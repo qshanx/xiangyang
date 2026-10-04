@@ -6,16 +6,16 @@ import sharp = require('sharp')
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { StudentNotebooksService } from '../src/student/notebooks/student-notebooks.service'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
-import { createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
-test('recognized crop handoff saves the wrong question then starts its original four-step learning session', { skip: !url }, async () => {
+test('recognized crop handoff saves the corrected question for the existing four-step learning screen', { skip: !url }, async () => {
   assert.equal(new URL(url!).hostname, '127.0.0.1')
   assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
   const uploads = new StudentUploadedWrongQuestionService(prisma, {} as any)
   uploads.collectKnowledgeTags = async () => {}
-  const photos = new PhotoStudyService(prisma, new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma)), uploads)
+  const photos = new PhotoStudyService(prisma, new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma)), createPrismaPhotoCollectionOwner(prisma), uploads)
   try {
     const user = await prisma.user.create({ data: { username: `map-${Date.now()}`, name: 'map fixture', password: 'test-only' } })
     const other = await prisma.user.create({ data: { username: `map-other-${Date.now()}`, name: 'foreign fixture', password: 'test-only' } })
@@ -26,9 +26,15 @@ test('recognized crop handoff saves the wrong question then starts its original 
     await prisma.photoStudyCandidate.update({ where: { id: candidateBatch.candidates[0].id }, data: { status: 'ready', card: { title: '12 + 8 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '', correctAnswer: '20', analysis: '12 加 8 等于 20' } } })
     const candidate = (await photos.readBatch(user.id, batch.id)).candidates[0]
     await assert.rejects(photos.startConversation(other.id, candidate.id, candidate.revision), /题目不存在/)
-    await assert.rejects(photos.startConversation(user.id, candidate.id, candidate.revision + 1), /更新/)
+    await assert.rejects(photos.startConversation(user.id, candidate.id, candidate.revision + 1), /完成题目识别|更新/)
+    const corrected = await photos.saveCandidate(user.id, batch.id, candidate.id, candidate.revision, { card: { ...candidate.card!, title: '12 + 8 = 20' } }, 'map-correction')
+    const correctedCandidate = corrected.candidates[0]
+    assert.equal(correctedCandidate.status, 'ready', 'editing recognized text does not require another recognition pass')
+    const correctedCard = (await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })).card as any
+    assert.equal(correctedCard.title, '12 + 8 = 20')
+    assert.equal(correctedCard.correctAnswer, '20', 'editing the visible question keeps the recognized answer')
     assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), 0)
-    const results = await Promise.all([photos.startConversation(user.id, candidate.id, candidate.revision), photos.startConversation(user.id, candidate.id, candidate.revision)])
+    const results = await Promise.all([photos.startConversation(user.id, candidate.id, correctedCandidate.revision), photos.startConversation(user.id, candidate.id, correctedCandidate.revision)])
     assert.equal(results[0].wrongQuestionId, results[1].wrongQuestionId)
     assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), 1)
     const saved = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: results[0].wrongQuestionId }, include: { sourceImage: true } })
@@ -39,10 +45,7 @@ test('recognized crop handoff saves the wrong question then starts its original 
     assert.equal(complete.status, 'completed')
     assert.equal(complete.candidates[0].wrongQuestionId, saved.id)
     assert.equal(complete.candidates[0].status, 'collected')
-    const teaching = await photos.startTeaching(user.id, candidate.id, 'map-teacher')
-    assert.ok(teaching.sessionId)
-    assert.equal((await photos.startTeaching(user.id, candidate.id, 'map-teacher-retry')).sessionId, teaching.sessionId)
-    assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 1, 'opens the original four-step learning session')
+    assert.equal(await prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 0, 'the corrected question continues in the existing wrong-question learning screen')
     assert.equal((await photos.startConversation(user.id, candidate.id, complete.candidates[0].revision)).wrongQuestionId, saved.id)
     assert.equal((await photos.listDrafts(user.id, 0)).items.length, 0)
   } finally { uploads.onModuleDestroy(); await prisma.$disconnect() }

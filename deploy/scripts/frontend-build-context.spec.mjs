@@ -1,0 +1,66 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const source = resolve('.')
+const contract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
+const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
+  .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive '))
+
+function filesBelow(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const path = join(directory, entry.name)
+    return entry.isDirectory() ? filesBelow(path) : [path]
+  })
+}
+
+function stageArchive(t, command) {
+  const staged = mkdtempSync(join(tmpdir(), 'frontend-release-files-'))
+  t.after(() => rmSync(staged, { recursive: true, force: true }))
+  const result = spawnSync('/bin/bash', ['-o', 'pipefail', '-c', command], {
+    cwd: source,
+    env: { ...process.env, PROJECT_DIR: source, DEPLOY_SHA: 'HEAD', release_dir: staged },
+    encoding: 'utf8', timeout: 30000,
+  })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  return staged
+}
+
+function missingExternalImports(staged) {
+  const frontend = join(staged, 'frontend')
+  const missing = new Set()
+  // Match the production tsconfig inputs; frontend/test also imports backend test code.
+  const inputs = [...filesBelow(join(frontend, 'src')), join(frontend, 'vite.config.ts')]
+  for (const file of inputs.filter(file => /\.(?:[cm]?[jt]sx?|vue)$/.test(file))) {
+    for (const match of readFileSync(file, 'utf8').matchAll(/\b(?:from\s*|import\s*\(\s*)['"](\.[^'"]+)['"]/g)) {
+      const target = resolve(dirname(file), match[1])
+      if (!relative(frontend, target).startsWith('../')) continue
+      const candidates = [target, `${target}.ts`, `${target}.js`, join(target, 'index.ts')]
+      if (!candidates.some(existsSync)) missing.add(relative(staged, target))
+    }
+  }
+  return [...missing].sort()
+}
+
+test('a frontend-only release archive reproduces the missing public type dependency', t => {
+  const staged = stageArchive(t, 'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend | tar -x -C "$release_dir"')
+  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3)])
+})
+
+test('the actual frontend release archive resolves external imports without backend runtime or private inputs', t => {
+  assert.equal(archiveLines.length, 1, 'Update staging if the deployment archive command changes shape')
+  const staged = stageArchive(t, archiveLines[0])
+  assert.deepEqual(missingExternalImports(staged), [])
+  const backendFiles = filesBelow(join(staged, 'backend')).map(file => relative(staged, file))
+  assert.deepEqual(backendFiles, [contract])
+  const expected = spawnSync('git', ['-C', source, 'show', `HEAD:${contract}`], { encoding: 'utf8' })
+  assert.equal(expected.status, 0, expected.stdout + expected.stderr)
+  assert.equal(readFileSync(join(staged, contract), 'utf8'), expected.stdout, 'Use the contract from the deployed commit')
+  assert.ok(filesBelow(staged).every(file => {
+    const path = relative(staged, file)
+    return path === 'frontend/.env.example' || !/(?:^|\/)\.env(?:\.[^/]+)?$|\.(?:sql|sqlite|db)$/.test(path)
+  }), 'The frontend archive must not include private environment or database files')
+})

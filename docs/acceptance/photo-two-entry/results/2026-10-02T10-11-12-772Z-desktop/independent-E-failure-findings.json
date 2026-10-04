@@ -1,0 +1,322 @@
+{
+  "sourceResult": "results/2026-10-02T10-11-12-772Z-desktop/result.json",
+  "sourceSha256": "93687555f099ca48855e4b5ecd9a8a36a6d3baeca2b90fc27001cc6cefc13c69",
+  "applicationCommit": "8ad0623cd62b8bdf26d348c697676ec351824305",
+  "scope": "Failed real E protected workflow; NOT valid same-Q1 artificial split precondition",
+  "structureRequestAndReceipt": {
+    "at": "2026-10-02T10:11:32.121Z",
+    "method": "POST",
+    "path": "/api/student/photo-study/batches/73e31b49-2cf3-4891-853b-8466bbf609ee/structure",
+    "status": 200,
+    "elapsedMs": 14,
+    "phase": "after_manual_edit",
+    "sourceKind": "persisted_business_state",
+    "request": {
+      "expectedRevision": 30,
+      "requestId": "87e4f7a9-5473-4fe1-9648-0f426876b683",
+      "allowProtectedRevision": true,
+      "candidates": [
+        {
+          "id": "fee1389f-f1a3-4531-bfc3-ec1c1d050913",
+          "expectedRevision": 5
+        },
+        {
+          "id": "341043bc-37bd-464a-b022-0a211e560237",
+          "expectedRevision": 7
+        }
+      ],
+      "groups": [
+        {
+          "regions": [
+            {
+              "rect": {
+                "x": 80,
+                "y": 264,
+                "width": 1120,
+                "height": 506
+              },
+              "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+            },
+            {
+              "rect": {
+                "x": 80,
+                "y": 1188,
+                "width": 800,
+                "height": 132
+              },
+              "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+            }
+          ]
+        }
+      ]
+    },
+    "response": {
+      "code": 200,
+      "message": "操作成功",
+      "data": {
+        "viewState": {
+          "filter": "all",
+          "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f",
+          "scrollTop": 1213,
+          "selectedCandidateId": "341043bc-37bd-464a-b022-0a211e560237"
+        },
+        "modelBudget": {
+          "startedAt": "2026-10-02T10:11:15.806Z",
+          "deadlineAt": "2026-10-02T10:21:15.806Z",
+          "paused": false,
+          "busy": false
+        },
+        "name": "本次上传 2026-10-02",
+        "contractVersion": 2,
+        "acquisitionStatus": "ended",
+        "decisionRevision": 3,
+        "id": "73e31b49-2cf3-4891-853b-8466bbf609ee",
+        "revision": 31,
+        "mode": "teacher",
+        "collectionStyle": "batch",
+        "targetNotebookId": 31,
+        "status": "draft",
+        "pages": [
+          {
+            "id": "d7f68657-717d-4be0-9157-28eb29765e9f",
+            "order": 0,
+            "width": 1600,
+            "height": 2200
+          }
+        ],
+        "candidates": [
+          {
+            "sessionId": null,
+            "lineage": null,
+            "verification": null,
+            "rawCard": null,
+            "recognitionEvidence": null,
+            "id": "d4c1d192-0d0b-4bf4-9d02-182d306ea7b1",
+            "revision": 2,
+            "regions": [
+              {
+                "rect": {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+              }
+            ],
+            "selected": false,
+            "status": "located",
+            "card": null,
+            "wrongQuestionId": null,
+            "error": null
+          },
+          {
+            "sessionId": null,
+            "lineage": {
+              "predecessorIds": [
+                "fee1389f-f1a3-4531-bfc3-ec1c1d050913",
+                "341043bc-37bd-464a-b022-0a211e560237"
+              ]
+            },
+            "verification": null,
+            "rawCard": null,
+            "recognitionEvidence": null,
+            "id": "9fef9415-9c39-436f-b9b7-0467f503eddc",
+            "revision": 1,
+            "regions": [
+              {
+                "rect": {
+                  "x": 80,
+                  "y": 264,
+                  "width": 1120,
+                  "height": 506
+                },
+                "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+              },
+              {
+                "rect": {
+                  "x": 80,
+                  "y": 1188,
+                  "width": 800,
+                  "height": 132
+                },
+                "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+              }
+            ],
+            "selected": true,
+            "status": "located",
+            "card": null,
+            "wrongQuestionId": null,
+            "error": null
+          },
+          {
+            "sessionId": null,
+            "lineage": null,
+            "verification": null,
+            "rawCard": {
+              "title": "解答题：解方程 $x + 3 = 8$，写出求解过程。",
+              "type": "short_answer",
+              "subject": "数学",
+              "options": [],
+              "userAnswer": "两边同时减去 3，得到 $x = 4$。"
+            },
+            "recognitionEvidence": {
+              "source": "image",
+              "missing": [],
+              "complete": true,
+              "answerStatus": "readable"
+            },
+            "id": "3e8b230e-1443-4513-b79e-b02cb14c3cab",
+            "revision": 8,
+            "regions": [
+              {
+                "rect": {
+                  "x": 85,
+                  "y": 272,
+                  "width": 1430,
+                  "height": 442
+                },
+                "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+              }
+            ],
+            "selected": false,
+            "status": "located",
+            "card": null,
+            "wrongQuestionId": null,
+            "error": null
+          },
+          {
+            "sessionId": null,
+            "lineage": null,
+            "verification": null,
+            "rawCard": {
+              "title": "多选题：下列数中，是 18 的因数的是（　）。",
+              "type": "multiple_choice",
+              "subject": "数学",
+              "options": [
+                {
+                  "label": "A",
+                  "content": "2"
+                },
+                {
+                  "label": "B",
+                  "content": "4"
+                },
+                {
+                  "label": "C",
+                  "content": "6"
+                },
+                {
+                  "label": "D",
+                  "content": "12"
+                }
+              ],
+              "userAnswer": "A、C"
+            },
+            "referenceAnswer": {
+              "value": "A、C",
+              "source": "model_reference"
+            },
+            "recognitionEvidence": {
+              "source": "image",
+              "missing": [],
+              "complete": true,
+              "answerStatus": "readable"
+            },
+            "id": "8021323c-4689-4530-a0c4-213f8c66beac",
+            "revision": 4,
+            "regions": [
+              {
+                "rect": {
+                  "x": 80,
+                  "y": 792,
+                  "width": 1120,
+                  "height": 264
+                },
+                "pageId": "d7f68657-717d-4be0-9157-28eb29765e9f"
+              }
+            ],
+            "selected": false,
+            "status": "ready",
+            "card": {
+              "title": "多选题：下列数中，是 18 的因数的是（　）。",
+              "type": "multiple_choice",
+              "subject": "数学",
+              "options": [
+                {
+                  "label": "A",
+                  "content": "2"
+                },
+                {
+                  "label": "B",
+                  "content": "4"
+                },
+                {
+                  "label": "C",
+                  "content": "6"
+                },
+                {
+                  "label": "D",
+                  "content": "12"
+                }
+              ],
+              "userAnswer": "A、C"
+            },
+            "wrongQuestionId": null,
+            "error": null
+          }
+        ]
+      },
+      "timestamp": "2026-10-02T10:11:32.114Z"
+    }
+  },
+  "routes": [
+    {
+      "label": "initial-review",
+      "path": "/student/photo-study",
+      "query": "?mode=teacher&batch=73e31b49-2cf3-4891-853b-8466bbf609ee",
+      "candidateTitles": [
+        "第 1 题 · 已识别",
+        "第 2 题 · 已识别",
+        "第 3 题 · 已识别",
+        "第 4 题 · 已识别"
+      ]
+    },
+    {
+      "label": "E-human-duplicate-full-Q1-real-recognition",
+      "path": "/student/photo-study",
+      "query": "?mode=teacher&batch=73e31b49-2cf3-4891-853b-8466bbf609ee",
+      "candidateTitles": [
+        "第 1 题 · 待识别",
+        "第 2 题 · 已识别",
+        "第 3 题 · 待识别",
+        "第 4 题 · 已识别",
+        "第 5 题 · 已识别"
+      ]
+    },
+    {
+      "label": "E-two-collected-human-structure-defects",
+      "path": "/student/photo-study",
+      "query": "?mode=teacher&batch=73e31b49-2cf3-4891-853b-8466bbf609ee&notebook=31",
+      "candidateTitles": [
+        "第 1 题 · 待识别",
+        "第 2 题 · 已收录",
+        "第 3 题 · 待识别",
+        "第 4 题 · 已识别",
+        "第 5 题 · 已收录"
+      ]
+    },
+    {
+      "label": "failure",
+      "path": "/student/wrong-book",
+      "query": "?book=list&status=pending&notebook=31",
+      "candidateTitles": []
+    }
+  ],
+  "driverPreconditionDefect": "New candidate id d4c1d192 was not chosen; API .at(-1) accidentally picked original Q3 for recognition and collection. Original Q4 id3e8b230e got edited. Actual protected merge was Q1+Q3, not Q1 duplicates.",
+  "confirmedProductDefects": [
+    "addRegion selects last returned candidate rather than newly added stable id",
+    "v2 batch collection leaves upload workspace and routes to wrong-book after async save"
+  ],
+  "nextVerification": "New independent batch after fixed app; original heterogeneous merge and wrong history preserved, not privately seeded or overwritten"
+}

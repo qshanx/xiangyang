@@ -67,6 +67,7 @@ mkdir -p "$report"
 printf '%s\n' "$plan" > "$report/plan.json"
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
+photo_study_checked=false
 step() {
   local label="$1"; shift
   echo "▶ ${label}（日志：$report/$label.log）"
@@ -111,11 +112,17 @@ for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DA
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
 install_package() { step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1; }
+photo_study_checks() {
+  if [[ "$photo_study_checked" == true ]]; then return 0; fi
+  photo_study_checked=true
+  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh
+}
 backend_checks() {
   install_package backend
   install_package services/pi-report
   step pi-report npm --prefix services/pi-report test || true
   step prisma npm --prefix backend run prisma:generate || exit 1
+  photo_study_checks || true
   step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
@@ -135,6 +142,7 @@ module_checks() {
   install_package "$owner"
   if [[ "$owner" == backend ]]; then
     step prisma npm --prefix backend run prisma:generate || exit 1
+    if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
     step backend-build npm --prefix backend run build || true
   else
@@ -208,7 +216,7 @@ esac
 if [[ "$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).reviewedScopeException || ""))')" == 'Issue #905 / PR #911: approved exact-diff partial CI' ]]; then
   base=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).base))')
   step whitespace git diff --check "$base" || true
-  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh || true
+  photo_study_checks || true
 fi
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }

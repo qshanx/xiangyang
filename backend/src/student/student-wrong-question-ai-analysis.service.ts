@@ -6,7 +6,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -75,6 +75,7 @@ export type UploadedWrongQuestionGeometryDiagram = {
 }
 
 export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
+  recognitionEvidence?: { complete: boolean; missing: string[]; answerStatus: 'readable' | 'blank' | 'not_provided' | 'unreadable' | 'partial'; source: 'image' | 'user' }
   diagram?: UploadedWrongQuestionGeometryDiagram
   diagramDescription?: string
   subject: string | null
@@ -156,15 +157,46 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   /** Photo study only sends image data to the two explicitly approved official endpoints. */
-  async recognizePhotoStudyQuestionImage(image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
+  async recognizePhotoStudyQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<UploadedWrongQuestionCard> {
     this.assertRecognizableImage(image)
     const model = await this.uploadedCoachRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     this.assertPhotoStudyOfficialDestination(model)
-    return this.measureAttempt('recognition', randomUUID(), 1, model, () => this.recognizeWithRetry(model, FIXED_WRONG_QUESTION_RECOGNITION, image))
+    return this.measureAttempt('recognition', randomUUID(), 1, model, async () => {
+      const instruction = PHOTO_STUDY_RECOGNITION
+      const content = await this.requests.complete({ model, messages: this.recognitionMessages(instruction, image), maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, purpose: 'recognition', signal })
+      const parsed = parseJson(content) as any
+      const evidence = parsed?.recognitionEvidence
+      const missing = Array.isArray(evidence?.missing) ? evidence.missing.filter((value: unknown) => typeof value === 'string').slice(0, 20) : ['模型未提供完整性依据']
+      const complete = evidence?.complete === true && !missing.length
+      const answerStatus = ['readable', 'blank', 'not_provided', 'unreadable', 'partial'].includes(evidence?.answerStatus) ? evidence.answerStatus : 'unreadable'
+      return { ...uploadCardBase({ ...parsed, title: parsed?.title || '题干未拍到，请补拍' }), userAnswer: typeof parsed?.userAnswer === 'string' ? parsed.userAnswer : '', recognitionEvidence: { complete, missing, answerStatus, source: 'image' }, variants: [] }
+    })
   }
 
-  async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }): Promise<Array<{ rect: Rect; materialRects: Rect[] }>> {
+  async reviewPhotoStudyQuestion(card: UploadedWrongQuestionCard, signal?: AbortSignal): Promise<{ correctAnswer: string; analysis: string }> {
+    const model = await this.uploadedCoachRecognitionModel()
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    this.assertPhotoStudyOfficialDestination(model)
+    return this.measureAttempt('recognition_review', randomUUID(), 1, model, async () => {
+      const content = await this.requests.complete({ model, purpose: 'recognition', signal, maxTokens: 6000, temperature: 0.2, messages: [
+        { role: 'system', content: '用户有来源地补录并核对题面。仅依据给出的题干、选项及图形说明独立求解，不能沿用旧答案、猜造缺失条件。条件不足、缺必要材料或图表、选项无正确项时返回 {"solvable":false}；可解时返回 {"solvable":true,"correctAnswer":"标准答案","analysis":"解题依据"}。多选答案只用已有标签以逗号分隔，不批改学生答案。' },
+        { role: 'user', content: JSON.stringify({ title: card.title, type: card.type, options: card.options, diagramDescription: card.diagramDescription || '' }) },
+      ] })
+      const value = parseJson(content) as any
+      if (value?.solvable !== true) throw new WrongQuestionAnalysisUnavailableError('题面仍缺必要条件，请补拍或补录')
+      const correctAnswer = requiredText(value.correctAnswer), analysis = requiredText(value.analysis)
+      if (['choice', 'single_choice', 'multiple_choice'].includes(card.type)) {
+        const compact = correctAnswer.trim().toUpperCase()
+        const labels = card.type === 'multiple_choice' && /^[A-Z]{2,}$/.test(compact) && card.options.every(option => /^[A-Z]$/i.test(option.label)) ? compact.split('') : compact.split(/[,，、\s]+/).filter(Boolean)
+        if (!labels.length || new Set(labels).size !== labels.length || (card.type !== 'multiple_choice' && labels.length !== 1) || labels.some(label => !card.options.some(option => option.label.toUpperCase() === label))) throw new WrongQuestionAnalysisUnavailableError('核对参考答案阶段：correctAnswer与options标签不匹配')
+        return { correctAnswer: labels.join(','), analysis }
+      }
+      return { correctAnswer, analysis }
+    })
+  }
+
+  async locateUploadedQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<Array<{ rect: Rect; materialRects: Rect[] }>> {
     this.assertRecognizableImage(image)
     const dimensions = await sharp(image.data).metadata()
     const pageWidth = dimensions.width, pageHeight = dimensions.height
@@ -173,7 +205,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 定位暂时不可用（无可用模型）')
     this.assertPhotoStudyOfficialDestination(model)
     return this.measureAttempt('recognition', randomUUID(), 1, model, async () => {
-      const content = await this.requests.complete({ model, purpose: 'recognition', maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, messages: [
+      const content = await this.requests.complete({ model, purpose: 'recognition', signal, maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, messages: [
         { role: 'system', content: '定位图片内各道独立题目和相关共用材料。坐标统一使用归一化千分坐标，不是原图像素：左上角为(0,0)，右下角为(1000,1000)，x、y、width、height 均为整数。完整题干、条件、选项、学生作答及关联图表必须被题框或材料框覆盖；框可适当留白，不能截断文字。每道题的材料框按阅读顺序列出，不要解题、评分或猜测缺失文字。只输出 JSON：{"coordinateSpace":"normalized_1000","pageWidth":原图宽度,"pageHeight":原图高度,"questions":[{"rect":{"x":0,"y":0,"width":100,"height":100},"materialRects":[]}]}。无法可靠定位时 questions 为 []。' },
         { role: 'user', content: [
           { type: 'text', text: `本次归一化图片的自然像素尺寸是宽 ${pageWidth}、高 ${pageHeight}。只输出 normalized_1000 千分坐标，并在 pageWidth/pageHeight 原样回填这两个尺寸；不要输出像素坐标。请定位每道题及其共用材料。` },
@@ -423,11 +455,23 @@ export class StudentWrongQuestionAiAnalysisService {
     return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + assessmentInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
+        // A follow-up may explain the existing task, never assess, replace, or
+        // finish it. Ignore those unused fields before quote/round checks.
+        if (context.intent === 'conversation' && value && ['ask', 'explain', 'finish'].includes(value.decision)) {
+          value = { ...value, decision: 'explain', assessment: null, question: null }
+        }
         const result = validateDialogueTurn(value, message, current)
         if (context.intent === 'start_practice' && (result.decision !== 'ask' || !result.question || result.assessment)) {
           throw new WrongQuestionAnalysisUnavailableError('开始练习需要一道完整新题，不能只返回讲解')
         }
         if (result.question) {
+          if (['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1 && result.question.responseMode !== 'open') {
+            throw new WrongQuestionAnalysisUnavailableError('已有一道独立答对，下一题必须检验独立解释或运用，使用开放作答 responseMode=open，不能用选择或判断题')
+          }
+          const prompt = result.question.prompt.replace(/\s+/g, '').toUpperCase()
+          if (context.practice.rounds.some(round => round.question.prompt.replace(/\s+/g, '').toUpperCase() === prompt)) {
+            throw new WrongQuestionAnalysisUnavailableError('新题与历史练习题干重复，请围绕同一知识目标重新设计条件和提问，不能重复 practice.rounds 中的题目')
+          }
           const diagram = geometryDiagram(value.question?.diagram)
           if (value.question?.diagram && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习图形无效，请重试')
           if ((value.question?.requiresDiagram === true || /如图|下图|图中/.test(result.question.prompt)) && !diagram) throw new WrongQuestionAnalysisUnavailableError('练习缺少必要图形，请重试')

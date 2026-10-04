@@ -27,7 +27,8 @@ export function validateRegions(regions: Region[], pages: Array<{ id: string; wi
   return regions.map(region => {
     const page = pages.find(page => page.id === region?.pageId)
     if (!page) throw new BadRequestException('题目区域不在本批次题图内')
-    return { pageId: page.id, rect: validateRect(region.rect, page.width, page.height) }
+    if (region.role !== undefined && !['stem', 'material', 'answer'].includes(region.role)) throw new BadRequestException('区域用途无效')
+    return { pageId: page.id, rect: validateRect(region.rect, page.width, page.height), ...(region.role ? { role: region.role } : {}) }
   })
 }
 

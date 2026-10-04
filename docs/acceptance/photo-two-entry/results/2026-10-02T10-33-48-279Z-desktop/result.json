@@ -1,0 +1,5281 @@
+{
+  "status": "failed",
+  "scope": "Real UI + real services/model, synthetic print images; mobile viewport is NOT real device/camera acceptance",
+  "base": "[url-redacted]",
+  "backend": "[url-redacted]",
+  "manifestSha256": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+  "codeVersion": "213a4dbb5a91467593688d3e336bc1fbd1742550",
+  "frozenArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6d891913cab1ffe0c5f4dc77b6d8484dddef4de814cfbf07e8c738b06cf235bd",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "c7d7fa25f5745463cb3b747d89cee77f2ccfa8edfcb07b094693e569af17be44",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2b8a5c53f0d27f11a41683b95551856b18225a236af7fbe6af2ea2a85bb6b737",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "d0dffb493cac59f69feac9796c18396d154010793c3b10fab5ea6c59afd9e5cc",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifacts": {
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2b8a5c53f0d27f11a41683b95551856b18225a236af7fbe6af2ea2a85bb6b737",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "d0dffb493cac59f69feac9796c18396d154010793c3b10fab5ea6c59afd9e5cc",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "evidenceArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6d891913cab1ffe0c5f4dc77b6d8484dddef4de814cfbf07e8c738b06cf235bd",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "c7d7fa25f5745463cb3b747d89cee77f2ccfa8edfcb07b094693e569af17be44",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+  },
+  "driverSha256": "6d891913cab1ffe0c5f4dc77b6d8484dddef4de814cfbf07e8c738b06cf235bd",
+  "worktreeDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "costAvailability": "Record only exposed provider/model/token/cost fields in real responses; no estimate if absent",
+  "acceptanceKind": "Exact application commit with separately hashed uncommitted driver/evidence; per-case acceptance only",
+  "runs": [
+    {
+      "scenario": "F-answer-only-repair",
+      "status": "pass_for_executed_scope",
+      "startedAt": "2026-10-02T10:33:50.049Z",
+      "network": [
+        {
+          "at": "2026-10-02T10:33:50.237Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb",
+          "status": 200,
+          "elapsedMs": 18,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:24:30.287Z",
+                "deadlineAt": "2026-10-02T10:34:30.287Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "collecting",
+              "decisionRevision": 6,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 10,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "第1题题干（题目文字与图形未拍到）"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.226Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.304Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/5f10dde2-54ee-47bb-937f-31c74bff837f/image",
+          "status": 200,
+          "elapsedMs": 66,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:33:50.304Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3/image",
+          "status": 200,
+          "elapsedMs": 66,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:33:50.350Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/6b0324a1-1152-4a1f-9919-4b6abd7b0c66/image",
+          "status": 200,
+          "elapsedMs": 112,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:33:50.413Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/acquisition",
+          "status": 200,
+          "elapsedMs": 10,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "action": "end",
+            "expectedRevision": 10,
+            "requestId": "2ff07c83-85f2-4b7d-b63e-38c7852b0597"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 11,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "第1题题干（题目文字与图形未拍到）"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.409Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.456Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 15,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 3,
+            "requestId": "5f8ac9c3-c738-475d-8378-40a6f1001233",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "role": "answer"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 12,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 4,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.453Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.515Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 14,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 4,
+            "requestId": "18e0bcbb-0bbf-415f-9c8d-299ba4ea42b7",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "role": "material",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 13,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 5,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "material",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.508Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.573Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 12,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 5,
+            "requestId": "524b8459-8ad9-43ce-a76c-dcaba66b78cb",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 0,
+                    "width": 1515,
+                    "height": 2200
+                  },
+                  "role": "material",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 14,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 6,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 0,
+                        "width": 1515,
+                        "height": 2200
+                      },
+                      "role": "material",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.570Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.627Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 23,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 6,
+            "requestId": "c6829de9-bf45-49ad-bf89-a54e8006a485",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1515,
+                    "height": 1858
+                  },
+                  "role": "material",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 15,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 7,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1515,
+                        "height": 1858
+                      },
+                      "role": "material",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.623Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.664Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 11,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 7,
+            "requestId": "7e37d9b5-1da5-44c7-9586-d47063a06d3c",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 1858
+                  },
+                  "role": "material",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 16,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 8,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 1858
+                      },
+                      "role": "material",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.662Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.701Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 13,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 8,
+            "requestId": "c42f5b78-5e84-4b10-a7cb-bf5af7c5ce90",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "material",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 17,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 9,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "material",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.698Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.721Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 12,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 9,
+            "requestId": "07675092-984f-4b27-a8fd-481dee6ded56",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 18,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 10,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.717Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.764Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 15,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 10,
+            "requestId": "cca16f37-16a1-4fe7-9b3f-7257c588cae5",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 19,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 11,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.759Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.803Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 16,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 11,
+            "requestId": "c7ffdb07-0589-496e-a32e-615bc20d7503",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 0,
+                    "width": 1515,
+                    "height": 2200
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 20,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 12,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 0,
+                        "width": 1515,
+                        "height": 2200
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.799Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.838Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 17,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 12,
+            "requestId": "eb2ce86b-a7c5-41bc-9f09-50f81cb777e4",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 322,
+                    "width": 1515,
+                    "height": 1878
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 21,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 13,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1515,
+                        "height": 1878
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.835Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.874Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 16,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 13,
+            "requestId": "008ee092-aaf3-43bb-851a-ac2a9a02c72e",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 322,
+                    "width": 1430,
+                    "height": 1878
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 22,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 14,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1878
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.871Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.921Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 17,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 14,
+            "requestId": "cb1ef35e-6dde-4418-a3cb-8ebcb7a9fe56",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 322,
+                    "width": 1430,
+                    "height": 1098
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 23,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 15,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1098
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.918Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.966Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 19,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 15,
+            "requestId": "8f8414d0-1d5a-4cad-a54a-7b205f6449f7",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 322,
+                    "width": 1430,
+                    "height": 1098
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 24,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 16,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1098
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.963Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:50.998Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "status": 200,
+          "elapsedMs": 16,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 16,
+            "requestId": "d348c698-cab6-4f2d-8b6d-befe7ecfafe3",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 322,
+                    "width": 1430,
+                    "height": 1098
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                },
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 25,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "题干未拍到，请补拍",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "第1题题干（题目文字与图形未拍到）"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 17,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1098
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:50.995Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.073Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb/recognize",
+          "status": 200,
+          "elapsedMs": 6991,
+          "phase": "after_manual_edit",
+          "sourceKind": "real_model_output",
+          "request": {
+            "expectedRevision": 17
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "sessionId": null,
+              "lineage": null,
+              "verification": null,
+              "rawCard": {
+                "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                "type": "short_answer",
+                "subject": "数学",
+                "options": [],
+                "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+              },
+              "referenceAnswer": {
+                "value": "(1) 周长 =（6+4）×2 = 20 厘米。(2) 面积 = 6×4 = 24 平方厘米。",
+                "source": "model_reference"
+              },
+              "recognitionEvidence": {
+                "source": "image",
+                "missing": [],
+                "complete": true,
+                "answerStatus": "readable"
+              },
+              "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+              "revision": 19,
+              "regions": [
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 342,
+                    "width": 1430,
+                    "height": 306
+                  },
+                  "role": "stem",
+                  "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 322,
+                    "width": 1430,
+                    "height": 1098
+                  },
+                  "role": "material",
+                  "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                },
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  },
+                  "role": "answer",
+                  "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                }
+              ],
+              "selected": true,
+              "status": "ready",
+              "card": {
+                "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                "type": "short_answer",
+                "subject": "数学",
+                "options": [],
+                "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+              },
+              "wrongQuestionId": null,
+              "error": null
+            },
+            "timestamp": "2026-10-02T10:33:58.071Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.088Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb",
+          "status": 200,
+          "elapsedMs": 13,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                "scrollTop": 908,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 27,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+                  },
+                  "referenceAnswer": {
+                    "value": "(1) 周长 =（6+4）×2 = 20 厘米。(2) 面积 = 6×4 = 24 平方厘米。",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 19,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1098
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:58.083Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.232Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/3ed6dce8-0850-440d-b252-c548e23d4feb/presentation",
+          "status": 200,
+          "elapsedMs": 17,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "viewState": {
+              "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+              "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+              "filter": "all",
+              "scrollTop": 1040
+            },
+            "expectedRevision": 27,
+            "requestId": "5bd6633f-c5a8-49dd-b0a5-3b3ebf497e8e"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                "scrollTop": 1040,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 28,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+                  },
+                  "referenceAnswer": {
+                    "value": "(1) 周长 =（6+4）×2 = 20 厘米。(2) 面积 = 6×4 = 24 平方厘米。",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 19,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1098
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:58.230Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.251Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb/verify",
+          "status": 200,
+          "elapsedMs": 18,
+          "phase": "after_manual_edit",
+          "sourceKind": "human_verification",
+          "request": {
+            "expectedRevision": 19,
+            "expectedBatchRevision": 28,
+            "requestId": "3edbc379-53b7-49be-aa06-4715262f1258",
+            "verification": {
+              "complete": true,
+              "structureConfirmed": true,
+              "missing": [],
+              "answerStatus": "readable",
+              "source": "image"
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                "scrollTop": 1040,
+                "selectedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:33:50.406Z",
+                "deadlineAt": "2026-10-02T10:43:50.406Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 7,
+              "id": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+              "revision": 29,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "5f10dde2-54ee-47bb-937f-31c74bff837f",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                },
+                {
+                  "id": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66",
+                  "order": 2,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable",
+                    "structureConfirmed": true
+                  },
+                  "rawCard": {
+                    "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+                  },
+                  "referenceAnswer": {
+                    "value": "(1) 周长 =（6+4）×2 = 20 厘米。(2) 面积 = 6×4 = 24 平方厘米。",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+                  "revision": 20,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 342,
+                        "width": 1430,
+                        "height": 306
+                      },
+                      "role": "stem",
+                      "pageId": "6a43ad60-a41c-4f30-9f54-33a9b3f7dfe3"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 322,
+                        "width": 1430,
+                        "height": 1098
+                      },
+                      "role": "material",
+                      "pageId": "6b0324a1-1152-4a1f-9919-4b6abd7b0c66"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "answer",
+                      "pageId": "5f10dde2-54ee-47bb-937f-31c74bff837f"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:33:58.250Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.269Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/63a7b6a9-aeb6-4957-9f1d-ac366a53babb/teacher",
+          "status": 201,
+          "elapsedMs": 16,
+          "phase": "after_manual_edit",
+          "sourceKind": "learning_handoff",
+          "request": {
+            "requestId": "c783d8aa-9a58-49aa-8013-b1e1175930b6",
+            "expectedRevision": 20,
+            "expectedBatchRevision": 29
+          },
+          "response": {
+            "code": 201,
+            "message": "操作成功",
+            "data": {
+              "sessionId": "6f5d1bd2-cda8-4671-a071-577434b21a28",
+              "wrongQuestionId": null
+            },
+            "timestamp": "2026-10-02T10:33:58.266Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.372Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/sessions/6f5d1bd2-cda8-4671-a071-577434b21a28/coaching",
+          "status": 200,
+          "elapsedMs": 10,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "wrongQuestionId": null,
+              "sessionId": "6f5d1bd2-cda8-4671-a071-577434b21a28",
+              "phase": "guide",
+              "version": 0,
+              "messages": [
+                {
+                  "role": "assistant",
+                  "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+                }
+              ],
+              "conversation": null,
+              "manualAdvance": false,
+              "question": {
+                "hasSourceImage": true,
+                "title": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+                "type": "short_answer",
+                "subject": "数学",
+                "difficulty": 1,
+                "options": [],
+                "userAnswer": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。",
+                "knowledgePoints": [
+                  "长方形的周长",
+                  "长方形的面积"
+                ]
+              },
+              "training": null,
+              "results": null
+            },
+            "timestamp": "2026-10-02T10:33:58.366Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:33:58.454Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/sessions/6f5d1bd2-cda8-4671-a071-577434b21a28/source-image",
+          "status": 200,
+          "elapsedMs": 82,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:33:59.420Z",
+          "path": "/api/student/photo-study/sessions/6f5d1bd2-cda8-4671-a071-577434b21a28/coaching/map/stream",
+          "requestFailure": "net::ERR_ABORTED"
+        },
+        {
+          "at": "2026-10-02T10:33:58.411Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/sessions/6f5d1bd2-cda8-4671-a071-577434b21a28/coaching/map/stream",
+          "status": 200,
+          "elapsedMs": 13,
+          "phase": "after_manual_edit",
+          "sourceKind": "real_model_output",
+          "request": {
+            "traceId": "8dc1c313-4583-44ef-8a70-417a8635f7fd"
+          },
+          "streamReadFailed": true
+        }
+      ],
+      "states": [
+        {
+          "label": "F-original-negative-before-source-repair",
+          "at": "2026-10-02T10:33:50.244Z",
+          "path": "/student/photo-study",
+          "query": "?batch=3ed6dce8-0850-440d-b252-c548e23d4feb",
+          "heading": "解题",
+          "candidateTitles": [],
+          "fields": [],
+          "alerts": [],
+          "bodyText": "← 返回\n解题\n3 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n已添加 3 / 3 张图片 · 按题干、图表、作答顺序排列\n\n第 1 张\n上移\n下移\n移除\n第 2 张\n上移\n下移\n移除\n第 3 张\n上移\n下移\n移除\n开始解题\n手动框选题目\n\n整批识别预算截止 18:34:30，已完成结果会保存；超时可暂停后继续。"
+        },
+        {
+          "label": "F-real-complete-sources-associated-before-recognition",
+          "at": "2026-10-02T10:33:51.000Z",
+          "path": "/student/photo-study",
+          "query": "?batch=3ed6dce8-0850-440d-b252-c548e23d4feb",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 待识别"
+          ],
+          "fields": [
+            {
+              "value": "题干未拍到，请补拍",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "short_answer",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "（1）周长 =（6 + 4）× 2 = 22 厘米。（2）面积 = 6 × 4 = 24 平方厘米。",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "第1题题干（题目文字与图形未拍到）",
+          "alerts": [
+            "系统提示：第1题题干（题目文字与图形未拍到）。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n3 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:43:50，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n第 3 页\n1\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 待识别\n收录此题\n题序上移\n题序下移\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 2 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 3 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 3 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n补录选项\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：第1题题干（题目文字与图形未拍到）。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n识别题目\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "F-after-clear-source-real-recognition",
+          "at": "2026-10-02T10:33:58.096Z",
+          "path": "/student/photo-study",
+          "query": "?batch=3ed6dce8-0850-440d-b252-c548e23d4feb",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 已识别"
+          ],
+          "fields": [
+            {
+              "value": "如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "short_answer",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "(1) 周长 =（6+4）×2 = 22 厘米。(2) 面积 = 6×4 = 24 平方厘米。",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "",
+          "alerts": [],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n3 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:43:50，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n第 3 页\n1\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 已识别\n收录此题\n题序上移\n题序下移\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 2 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 3 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 3 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n补录选项\n\n参考答案（模型提供，未作判错依据）：(1) 周长 =（6+4）×2 = 20 厘米。(2) 面积 = 6×4 = 24 平方厘米。\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n确认本题核对，准备收录\n确认题目，开始学习\n重新识别\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "F-source-repair-real-learning",
+          "at": "2026-10-02T10:33:59.429Z",
+          "path": "/student/photo-study/sessions/6f5d1bd2-cda8-4671-a071-577434b21a28",
+          "query": "?returnTo=/student/photo-study?batch=3ed6dce8-0850-440d-b252-c548e23d4feb%26candidate=63a7b6a9-aeb6-4957-9f1d-ac366a53babb&candidate=63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+          "candidateTitles": [],
+          "fields": [],
+          "alerts": [],
+          "bodyText": "向阳学力\n让每一次学习，都向阳而生\n\n学习 · STUDY\n\n今日学习\n我的课程\nAI 学习教练\n测试中心\n错题本\n\n成长 · GROWTH\n\n成长档案\n个人中心\n个人资料\n学生身份\n✕\n学生\n家长\n☀️\n同学\n退出\n← 本次上传\n学习地图\n费曼（可选）\n变式练习\n反思回顾\n查看原题\n\n如图所示，长方形的边长标注在图中。(1) 求这个长方形的周长。(2) 根据第(1)问确定的边长，求它的面积。（配图：长方形，长6厘米，宽4厘米，图形不按比例绘制）\n\n原题图片\n仅自己可见\n点击放大查看\n学习地图\n\n长方形周长公式是 \n𝐶\n=\n(\n长\n+\n宽\n)\n×\n2\nC=(长+宽)×2，代入长 \n6\n6 厘米、宽 \n4\n4 厘米：\n\n(\n6\n+\n4\n)\n×\n2\n=\n10\n×\n2\n=\n20\n(6+4)×2=10×2=20\n\n所以周长是 \n20\n20 厘米。面积公式是 \n𝑆\n=\n长\n×\n宽\nS=长×宽，即 \n6\n×\n4\n=\n24\n6×4=24，面积是 \n24\n24 平方厘米。\n\n你的面积计算正确；周长出错在 \n(\n6\n+\n4\n)\n×\n2\n(6+4)×2 这一步：\n6\n+\n4\n=\n10\n6+4=10，再乘 \n2\n2 应得 \n20\n20，你写成了 \n22\n22。\n\nAI 学习教练\n\n这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。\n\n＋\n发送\n\n已确认对话保留在原会话；未发送文字暂存于本浏览器。"
+        }
+      ],
+      "screenshots": [
+        "F-answer-only-repair-F-original-negative-before-source-repair.png",
+        "F-answer-only-repair-F-real-complete-sources-associated-before-recognition.png",
+        "F-answer-only-repair-F-after-clear-source-real-recognition.png",
+        "F-answer-only-repair-F-source-repair-real-learning.png"
+      ],
+      "manualEditStarted": true,
+      "limitations": [],
+      "batchId": "3ed6dce8-0850-440d-b252-c548e23d4feb",
+      "initialNegativeEvidence": "results/2026-10-02T10-24-21-225Z-desktop/result.json",
+      "initialNegativeApplication": "213a4dbb5a91467593688d3e336bc1fbd1742550",
+      "repairedCandidateId": "63a7b6a9-aeb6-4957-9f1d-ac366a53babb",
+      "sourceRepair": "Actual additional frozen PNG uploaded through public acquisition UI, no hidden text fill",
+      "resumedUploadedSourcesEvidence": "results/2026-10-02T10-30-00-195Z-desktop/result.json",
+      "uploadedClearSources": [
+        "B-01",
+        "B-02"
+      ],
+      "physicalPageOrder": [
+        "B-03",
+        "B-01",
+        "B-02"
+      ],
+      "readingOrderUsesPublicRegionControls": true,
+      "sessionPath": "/student/photo-study/sessions/6f5d1bd2-cda8-4671-a071-577434b21a28",
+      "recoveryScope": "Complete B stem+diagram+answer association, real nonempty map",
+      "finishedAt": "2026-10-02T10:33:59.506Z",
+      "elapsedMs": 9457
+    },
+    {
+      "scenario": "F-missing-options-repair",
+      "status": "fail",
+      "startedAt": "2026-10-02T10:34:00.162Z",
+      "network": [
+        {
+          "at": "2026-10-02T10:34:00.290Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34",
+          "status": 200,
+          "elapsedMs": 5,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:24:38.303Z",
+                "deadlineAt": "2026-10-02T10:34:38.303Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 3,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 7,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.289Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.308Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/42bbff56-16ac-4bea-8fd0-95c12af721f6/image",
+          "status": 200,
+          "elapsedMs": 7,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:34:00.386Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/acquisition",
+          "status": 200,
+          "elapsedMs": 14,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "action": "resume",
+            "expectedRevision": 7,
+            "requestId": "2d5082f5-a537-4965-bf38-cec7fda2943e"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:24:38.303Z",
+                "deadlineAt": "2026-10-02T10:34:38.303Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "collecting",
+              "decisionRevision": 4,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 8,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.383Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.431Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/pages",
+          "status": 201,
+          "elapsedMs": 36,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 201,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:24:38.303Z",
+                "deadlineAt": "2026-10-02T10:34:38.303Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "collecting",
+              "decisionRevision": 5,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 9,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.430Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.436Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/e736dfa5-9815-4649-a072-8b18d94f7aa2/image",
+          "status": 200,
+          "elapsedMs": 5,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T10:34:00.474Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/acquisition",
+          "status": 200,
+          "elapsedMs": 16,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "action": "end",
+            "expectedRevision": 9,
+            "requestId": "73549751-b701-479a-b125-05bfa4362b3c"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 10,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "模型未提供完整性依据"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.468Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.509Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 12,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 3,
+            "requestId": "464954db-55a8-48ca-8431-1c77ea92f3f7",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "role": "material"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 11,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 4,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.505Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.561Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 14,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 4,
+            "requestId": "a34f18e8-4c97-4b86-9bfe-144010785c66",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                },
+                {
+                  "role": "material",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1600,
+                    "height": 2200
+                  }
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 12,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 5,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1600,
+                        "height": 2200
+                      },
+                      "role": "material",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.559Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.599Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 12,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 5,
+            "requestId": "1af3f785-b0ad-4249-8e0c-902826cf7ad1",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 0,
+                    "width": 1515,
+                    "height": 2200
+                  },
+                  "role": "material",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 13,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 6,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 0,
+                        "width": 1515,
+                        "height": 2200
+                      },
+                      "role": "material",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.598Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.642Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 10,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 6,
+            "requestId": "ae186397-9c13-4cc6-8237-227fb5e533a5",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 272,
+                    "width": 1515,
+                    "height": 1928
+                  },
+                  "role": "material",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 14,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 7,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1515,
+                        "height": 1928
+                      },
+                      "role": "material",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.641Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.676Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 11,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 7,
+            "requestId": "6c0ebad2-d70e-4093-9af7-13022715219b",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 272,
+                    "width": 1430,
+                    "height": 1928
+                  },
+                  "role": "material",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 15,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 8,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 1928
+                      },
+                      "role": "material",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.673Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.711Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 11,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 8,
+            "requestId": "3577849e-2830-4845-9331-ae297b00dca2",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 272,
+                    "width": 1430,
+                    "height": 442
+                  },
+                  "role": "material",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 16,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 9,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "material",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.707Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.729Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 12,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 9,
+            "requestId": "829b3b50-a832-4623-a334-c4662a592c89",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                },
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 272,
+                    "width": 1430,
+                    "height": 442
+                  },
+                  "role": "stem",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 17,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 10,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    },
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "stem",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.725Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:00.758Z",
+          "method": "PATCH",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34/candidates/66d47977-6970-488e-8117-92175af39bf4",
+          "status": 200,
+          "elapsedMs": 15,
+          "phase": "after_manual_edit",
+          "sourceKind": "manual_edit",
+          "request": {
+            "expectedRevision": 10,
+            "requestId": "1e9ddcfd-0bdb-4ac5-91a6-1c2ad51810a7",
+            "patch": {
+              "regions": [
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 272,
+                    "width": 1430,
+                    "height": 442
+                  },
+                  "role": "stem",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                },
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                }
+              ]
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 18,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "单选题：下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      }
+                    ],
+                    "userAnswer": "未填写"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "模型未提供完整性依据"
+                    ],
+                    "complete": false,
+                    "answerStatus": "unreadable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 11,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "stem",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "located",
+                  "card": null,
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:00.749Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:07.597Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/66d47977-6970-488e-8117-92175af39bf4/recognize",
+          "status": 200,
+          "elapsedMs": 6754,
+          "phase": "after_manual_edit",
+          "sourceKind": "real_model_output",
+          "request": {
+            "expectedRevision": 11
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "sessionId": null,
+              "lineage": null,
+              "verification": null,
+              "rawCard": {
+                "title": "下列算式中，结果等于 12 的是（ ）。",
+                "type": "single_choice",
+                "subject": "数学",
+                "options": [
+                  {
+                    "label": "A",
+                    "content": "3 + 4"
+                  },
+                  {
+                    "label": "B",
+                    "content": "3 × 4"
+                  },
+                  {
+                    "label": "C",
+                    "content": "12 ÷ 2"
+                  },
+                  {
+                    "label": "D",
+                    "content": "12 − 3"
+                  }
+                ],
+                "userAnswer": "B"
+              },
+              "referenceAnswer": {
+                "value": "B",
+                "source": "model_reference"
+              },
+              "recognitionEvidence": {
+                "source": "image",
+                "missing": [
+                  "图片下方重复出现的第二道同题被截断，C、D 选项不完整"
+                ],
+                "complete": false,
+                "answerStatus": "readable"
+              },
+              "id": "66d47977-6970-488e-8117-92175af39bf4",
+              "revision": 13,
+              "regions": [
+                {
+                  "rect": {
+                    "x": 85,
+                    "y": 272,
+                    "width": 1430,
+                    "height": 442
+                  },
+                  "role": "stem",
+                  "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                },
+                {
+                  "rect": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 1430,
+                    "height": 245
+                  },
+                  "role": "material",
+                  "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                }
+              ],
+              "selected": true,
+              "status": "needs_review",
+              "card": {
+                "title": "下列算式中，结果等于 12 的是（ ）。",
+                "type": "single_choice",
+                "subject": "数学",
+                "options": [
+                  {
+                    "label": "A",
+                    "content": "3 + 4"
+                  },
+                  {
+                    "label": "B",
+                    "content": "3 × 4"
+                  },
+                  {
+                    "label": "C",
+                    "content": "12 ÷ 2"
+                  },
+                  {
+                    "label": "D",
+                    "content": "12 − 3"
+                  }
+                ],
+                "userAnswer": "B"
+              },
+              "wrongQuestionId": null,
+              "error": "图片下方重复出现的第二道同题被截断，C、D 选项不完整"
+            },
+            "timestamp": "2026-10-02T10:34:07.595Z"
+          }
+        },
+        {
+          "at": "2026-10-02T10:34:07.607Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/aea0b135-2def-4a08-9348-72cfb3513d34",
+          "status": 200,
+          "elapsedMs": 8,
+          "phase": "after_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                "scrollTop": 1130,
+                "selectedCandidateId": "66d47977-6970-488e-8117-92175af39bf4"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T10:34:00.465Z",
+                "deadlineAt": "2026-10-02T10:44:00.465Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 6,
+              "id": "aea0b135-2def-4a08-9348-72cfb3513d34",
+              "revision": 20,
+              "mode": "teacher",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "42bbff56-16ac-4bea-8fd0-95c12af721f6",
+                  "order": 0,
+                  "width": 1430,
+                  "height": 245
+                },
+                {
+                  "id": "e736dfa5-9815-4649-a072-8b18d94f7aa2",
+                  "order": 1,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（ ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [
+                      "图片下方重复出现的第二道同题被截断，C、D 选项不完整"
+                    ],
+                    "complete": false,
+                    "answerStatus": "readable"
+                  },
+                  "id": "66d47977-6970-488e-8117-92175af39bf4",
+                  "revision": 13,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 85,
+                        "y": 272,
+                        "width": 1430,
+                        "height": 442
+                      },
+                      "role": "stem",
+                      "pageId": "e736dfa5-9815-4649-a072-8b18d94f7aa2"
+                    },
+                    {
+                      "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 1430,
+                        "height": 245
+                      },
+                      "role": "material",
+                      "pageId": "42bbff56-16ac-4bea-8fd0-95c12af721f6"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "needs_review",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（ ）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "图片下方重复出现的第二道同题被截断，C、D 选项不完整"
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T10:34:07.606Z"
+          }
+        }
+      ],
+      "states": [
+        {
+          "label": "F-original-negative-before-source-repair",
+          "at": "2026-10-02T10:34:00.308Z",
+          "path": "/student/photo-study",
+          "query": "?batch=aea0b135-2def-4a08-9348-72cfb3513d34",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 需补充核对"
+          ],
+          "fields": [
+            {
+              "value": "单选题：下列算式中，结果等于 12 的是（　）。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "single_choice",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "未填写",
+              "tag": "INPUT"
+            },
+            {
+              "value": "A",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 + 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 × 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "C",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 ÷ 2",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "模型未提供完整性依据",
+          "alerts": [
+            "模型未提供完整性依据",
+            "系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n1 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:34:38，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n正在加载原图…\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 需补充核对\n收录此题\n题序上移\n题序下移\n\n模型未提供完整性依据\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n选项\n内容\n选项\n内容\n选项\n内容\n补录选项\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n调整后重试识别\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "F-real-complete-sources-associated-before-recognition",
+          "at": "2026-10-02T10:34:00.760Z",
+          "path": "/student/photo-study",
+          "query": "?batch=aea0b135-2def-4a08-9348-72cfb3513d34",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 待识别"
+          ],
+          "fields": [
+            {
+              "value": "单选题：下列算式中，结果等于 12 的是（　）。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "single_choice",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "未填写",
+              "tag": "INPUT"
+            },
+            {
+              "value": "A",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 + 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 × 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "C",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 ÷ 2",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "模型未提供完整性依据",
+          "alerts": [
+            "系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:44:00，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 待识别\n收录此题\n题序上移\n题序下移\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 2 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n选项\n内容\n选项\n内容\n选项\n内容\n补录选项\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：模型未提供完整性依据。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n识别题目\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "F-after-clear-source-real-recognition",
+          "at": "2026-10-02T10:34:07.623Z",
+          "path": "/student/photo-study",
+          "query": "?batch=aea0b135-2def-4a08-9348-72cfb3513d34",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 需补充核对"
+          ],
+          "fields": [
+            {
+              "value": "下列算式中，结果等于 12 的是（ ）。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "single_choice",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "A",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 + 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 × 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "C",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 ÷ 2",
+              "tag": "INPUT"
+            },
+            {
+              "value": "D",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 − 3",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "图片下方重复出现的第二道同题被截断，C、D 选项不完整",
+          "alerts": [
+            "图片下方重复出现的第二道同题被截断，C、D 选项不完整",
+            "系统提示：图片下方重复出现的第二道同题被截断，C、D 选项不完整。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:44:00，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 需补充核对\n收录此题\n题序上移\n题序下移\n\n图片下方重复出现的第二道同题被截断，C、D 选项不完整\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 2 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n选项\n内容\n选项\n内容\n选项\n内容\n选项\n内容\n补录选项\n\n参考答案（模型提供，未作判错依据）：B\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：图片下方重复出现的第二道同题被截断，C、D 选项不完整。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n调整后重试识别\n继续补拍\n确认收录 0 道"
+        },
+        {
+          "label": "failure",
+          "at": "2026-10-02T10:34:07.681Z",
+          "path": "/student/photo-study",
+          "query": "?batch=aea0b135-2def-4a08-9348-72cfb3513d34",
+          "heading": "解题",
+          "candidateTitles": [
+            "第 1 题 · 需补充核对"
+          ],
+          "fields": [
+            {
+              "value": "下列算式中，结果等于 12 的是（ ）。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "single_choice",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "A",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 + 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 × 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "C",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 ÷ 2",
+              "tag": "INPUT"
+            },
+            {
+              "value": "D",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 − 3",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "图片下方重复出现的第二道同题被截断，C、D 选项不完整",
+          "alerts": [
+            "图片下方重复出现的第二道同题被截断，C、D 选项不完整",
+            "系统提示：图片下方重复出现的第二道同题被截断，C、D 选项不完整。请补拍或编辑后重新识别，不能仅勾选确认。",
+            "请继续补拍或编辑题面，缺失内容修复前不能开始学习。"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n解题\n2 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 18:44:00，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n第 2 页\n1\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n1 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n第 1 题 · 需补充核对\n收录此题\n题序上移\n题序下移\n\n图片下方重复出现的第二道同题被截断，C、D 选项不完整\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 2 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n区域 2 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n误合并？拆分为两道独立题\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n选项\n内容\n选项\n内容\n选项\n内容\n选项\n内容\n补录选项\n\n参考答案（模型提供，未作判错依据）：B\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n\n系统提示：图片下方重复出现的第二道同题被截断，C、D 选项不完整。请补拍或编辑后重新识别，不能仅勾选确认。\n\n请继续补拍或编辑题面，缺失内容修复前不能开始学习。\n\n确认本题核对，准备收录\n确认题目，开始学习\n调整后重试识别\n继续补拍\n确认收录 0 道"
+        }
+      ],
+      "screenshots": [
+        "F-missing-options-repair-F-original-negative-before-source-repair.png",
+        "F-missing-options-repair-F-real-complete-sources-associated-before-recognition.png",
+        "F-missing-options-repair-F-after-clear-source-real-recognition.png",
+        "F-missing-options-repair-failure.png"
+      ],
+      "manualEditStarted": true,
+      "limitations": [],
+      "batchId": "aea0b135-2def-4a08-9348-72cfb3513d34",
+      "initialNegativeEvidence": "results/2026-10-02T10-24-21-225Z-desktop/result.json",
+      "initialNegativeApplication": "213a4dbb5a91467593688d3e336bc1fbd1742550",
+      "repairedCandidateId": "66d47977-6970-488e-8117-92175af39bf4",
+      "sourceRepair": "Actual additional frozen PNG uploaded through public acquisition UI, no hidden text fill",
+      "uploadedClearSources": [
+        "A-01"
+      ],
+      "physicalPageOrder": [
+        "F-missing-options",
+        "A-01"
+      ],
+      "readingOrderUsesPublicRegionControls": true,
+      "error": "New full sources must independently pass model completeness\n\nfalse !== true\n",
+      "finishedAt": "2026-10-02T10:34:07.729Z",
+      "elapsedMs": 7567
+    }
+  ],
+  "qualityEvaluations": [
+    {
+      "scenario": "F-answer-only-repair",
+      "scope": "negative case",
+      "modelQuality": [],
+      "humanRepairSeparate": true
+    },
+    {
+      "scenario": "F-missing-options-repair",
+      "scope": "negative case",
+      "modelQuality": [],
+      "humanRepairSeparate": true
+    }
+  ],
+  "artifactsAfterRun": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "6d891913cab1ffe0c5f4dc77b6d8484dddef4de814cfbf07e8c738b06cf235bd",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "c7d7fa25f5745463cb3b747d89cee77f2ccfa8edfcb07b094693e569af17be44",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "a76812ad79cf9fffff4f82cfa6b29981b2eeeb75b933c12b5d0049a6981b322a",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "cd9a9267f101cbc8783aefc7d0961d5e1d6cb083fafdf5911c09292ae9c5004c",
+    "backend/src/student/photo-study/photo-collection.service.ts": "bec04fd1a4c682ff12a047293ab4eee8604bf95f5762801602f979a41d688873",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2b8a5c53f0d27f11a41683b95551856b18225a236af7fbe6af2ea2a85bb6b737",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "d0dffb493cac59f69feac9796c18396d154010793c3b10fab5ea6c59afd9e5cc",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "1553c400de4e58c302480373274464e4d81b6efdf48285d052dbf413932803d0",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "02aab8853b220aac12ca2d4de09916019d9f98eda49aca4e39442e4c66b52fc4",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifactsChangedDuringRun": false,
+  "evidenceArtifactsChangedDuringRun": false,
+  "artifactsChangedDuringRun": false,
+  "provenanceDirty": false
+}

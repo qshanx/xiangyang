@@ -1,0 +1,3349 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "checkedBy": "owner-original-PDF-page-review",
+  "pages": [
+    {
+      "physicalPage": 133,
+      "printedPage": 126,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "cinema-intro",
+          "role": "activity",
+          "column": "情境问题",
+          "text": "（1）在电影院内如何找到电影票上所指的座位？\n（2）在电影票上，“3排6座”与“6排3座”中的“6”的含义有什么不同？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ]
+        },
+        {
+          "slug": "location-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）在电影院内，确定一个座位一般需要几个数据？\n（2）在生活中，确定物体的位置还有其他方法吗？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location",
+            "5-1:kp:bearing-distance"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　我国海军某舰艇编队在某海域展开实兵对抗训练，红蓝双方的对阵情况如图5-1所示（图中1 cm表示20 n mile）。对红方潜艇来说：\n（1）北偏东40°方向上有哪些目标？要确定蓝方战舰B的位置，还需要什么数据？\n（2）距离红方潜艇20 n mile的蓝方战舰有哪几艘？\n（3）要确定每艘蓝方战舰的位置，各需要几个数据？",
+          "figures": [
+            "5-1"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:bearing-distance"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "北偏东40°方向上有哪些目标？要确定蓝方战舰B的位置，还需要什么数据？"
+              },
+              {
+                "label": "2",
+                "text": "距离红方潜艇20 n mile的蓝方战舰有哪几艘？"
+              },
+              {
+                "label": "3",
+                "text": "要确定每艘蓝方战舰的位置，各需要几个数据？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：（1）如图5-1，对红方潜艇来说，北偏东40°方向上有两个目标，分别是蓝方战舰B和小岛。要确定蓝方战舰B的位置，还需要知道蓝方战舰B与红方潜艇之间的距离。\n（2）距离红方潜艇20 n mile的蓝方战舰有两艘：蓝方战舰A和蓝方战舰C。\n（3）要确定每艘蓝方战舰的位置，各需要两个数据：距离和方位角。例如：对红方潜艇来说，蓝方战舰A在正南方向，距离为20 n mile处；蓝方战舰B在北偏东40°方向，距离为28 n mile处；蓝方战舰C在正东方向，距离为20 n mile处。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:bearing-distance"
+          ],
+          "solutionFor": "example1",
+          "sourcePages": [
+            133,
+            134
+          ]
+        },
+        {
+          "slug": "nautical-mile-footnote",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "n mile是长度单位“海里”的符号。",
+          "figures": [],
+          "knowledgePointKeys": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-1",
+          "caption": "图5-1",
+          "normalizedLTRB": [
+            0.292,
+            0.611,
+            0.715,
+            0.79
+          ],
+          "labels": [
+            "北",
+            "红方潜艇",
+            "蓝方战舰A",
+            "蓝方战舰B",
+            "蓝方战舰C",
+            "红方战舰1号",
+            "红方战舰2号",
+            "小岛",
+            "40°"
+          ],
+          "belongsTo": "example1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 134,
+      "printedPage": 127,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "map-location-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）2020年7月23日，我国首次火星探测任务探测器“天问一号”在中国文昌航天发射场发射升空。中国文昌航天发射场位于东经110°、北纬19°左右。你能在地图上找到中国文昌航天发射场的大致位置吗？请试一试。\n（2）图5-2是北京奥林匹克公园简图的一部分，如何向同伴介绍“国家体育馆”所在的区域？“国家体育场”呢？",
+          "figures": [
+            "5-2"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ]
+        },
+        {
+          "slug": "position-count-activity",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）你能举出生活中需要确定位置的例子吗？与同伴进行交流。\n（2）在平面内，确定一个物体的位置一般需要几个数据？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ]
+        },
+        {
+          "slug": "position-two-data",
+          "role": "explanation",
+          "column": "平面位置的确定",
+          "text": "在平面内，确定一个物体的位置一般需要两个数据。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-2",
+          "caption": "图5-2",
+          "normalizedLTRB": [
+            0.279,
+            0.456,
+            0.714,
+            0.708
+          ],
+          "labels": [
+            "B",
+            "C",
+            "D",
+            "1",
+            "2",
+            "3",
+            "国家体育馆",
+            "国家体育场",
+            "国家游泳中心"
+          ],
+          "belongsTo": "map-location-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 135,
+      "printedPage": 128,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "inclass-q1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "1. 观察如图所示的象棋棋盘，回答下列问题：\n（1）说出“将”与“帅”的位置；\n（2）说出“马3进4”（即第3列的“马”前进到第4列）后的位置。",
+          "figures": [
+            "inclass-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "说出“将”与“帅”的位置。"
+              },
+              {
+                "label": "2",
+                "text": "说出“马3进4”（即第3列的“马”前进到第4列）后的位置。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "location-reading",
+          "role": "reading",
+          "column": "阅读·欣赏 · 平面定位的方式",
+          "text": "要确定图5-3中船只A的位置，可以像本节那样，选择某个参照点（如点B），确定点A相对于点B的方位角和距离（一个角度、一个距离）；或者确定点A相对于点B在东西、南北两个方向的距离，如A在B东面多少海里，南面多少海里（两个距离）。\n也可以选择两个参照点（如图中的B，C两点），同时测量船只A相对于两个观测点的方位角（两个角）。因为有了两个方位角，就确定了两条射线BA，CA，船只A既在射线BA上，又在射线CA上，两条射线的交点就是船只的位置。当然，知道船只A相对于两个观测点的距离BA，CA也可以。\n总之，要确定平面上的点，两个数据就可以了。聪明的你，想必还可以用其他数据确定船只的位置。\n实际上，北斗卫星导航系统的定位原理与此类似，只是在空间要通过更多的卫星确定用户终端到各卫星的距离而已。",
+          "figures": [
+            "5-3"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location",
+            "5-1:kp:bearing-distance"
+          ],
+          "sourcePages": [
+            135,
+            136
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-q1",
+          "caption": "随堂练习第1题 · 象棋棋盘",
+          "normalizedLTRB": [
+            0.405,
+            0.256,
+            0.623,
+            0.45
+          ],
+          "labels": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "将",
+            "帅",
+            "马"
+          ],
+          "belongsTo": "inclass-q1"
+        },
+        {
+          "slug": "5-3",
+          "caption": "图5-3",
+          "normalizedLTRB": [
+            0.4,
+            0.574,
+            0.888,
+            0.774
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "location-reading"
+        }
+      ]
+    },
+    {
+      "physicalPage": 136,
+      "printedPage": 129,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "exercise-q1",
+          "role": "exercise",
+          "column": "习题5.1.1 · 知识技能",
+          "text": "1. 在中国地图上确定北京、上海、南京、西安的经纬度，并分别找出与北京的经度大致相同的一个城市，以及与上海的纬度大致相同的一个城市。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-q2",
+          "role": "exercise",
+          "column": "习题5.1.1 · 知识技能",
+          "text": "2. 郑州市区的许多街道习惯用“经几纬几”来表示。如图，小颖所乘的汽车从“经七纬五”出发，经过“经六纬五”到达“经五纬一”。\n（1）在图上标出“经五纬一”的位置。\n（2）在图上标出小颖所乘汽车可能行驶的一条路线。还有其他可能吗？\n（3）你能说出图中“金信大厦”的位置吗？",
+          "figures": [
+            "exercise-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在图上标出“经五纬一”的位置。"
+              },
+              {
+                "label": "2",
+                "text": "在图上标出小颖所乘汽车可能行驶的一条路线。还有其他可能吗？"
+              },
+              {
+                "label": "3",
+                "text": "你能说出图中“金信大厦”的位置吗？"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-q2",
+          "caption": "习题5.1.1第2题 · 郑州街道示意图",
+          "normalizedLTRB": [
+            0.19,
+            0.577,
+            0.8,
+            0.912
+          ],
+          "labels": [
+            "经八路",
+            "经七路",
+            "经六路",
+            "经五路",
+            "花园路",
+            "纬五路",
+            "纬三路",
+            "纬一路",
+            "金信大厦",
+            "金像大厦",
+            "亚龙大厦",
+            "海通大厦",
+            "经纬体育馆",
+            "华元大厦",
+            "正文商务",
+            "省委机关幼儿园",
+            "广播大厦",
+            "新闻大厦"
+          ],
+          "belongsTo": "exercise-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 137,
+      "printedPage": 130,
+      "sectionCode": "5-1",
+      "items": [
+        {
+          "slug": "exercise-q3",
+          "role": "exercise",
+          "column": "习题5.1.1 · 问题解决",
+          "text": "3. 在某次军事演习中，狙击手位置如图。\n（1）狙击手发现目标A在他的2点钟方向，距离1 000 m，请在图中标出目标A的位置；\n（2）以狙击手的位置为基准，说出图中2号仓库的位置。你还能说出图中的哪些位置？",
+          "figures": [
+            "exercise-q3"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:bearing-distance"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "狙击手发现目标A在他的2点钟方向，距离1 000 m，请在图中标出目标A的位置。"
+              },
+              {
+                "label": "2",
+                "text": "以狙击手的位置为基准，说出图中2号仓库的位置。你还能说出图中的哪些位置？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-q4",
+          "role": "exercise",
+          "column": "习题5.1.1 · 问题解决",
+          "text": "4. 在海上作业的某渔船A观测到小岛O在北偏东40°的方向上，同时作业的某渔船B测得小岛O在北偏西20°的方向上。\n（1）请用适当的工具在图中画出表示小岛O的点；\n（2）如果渔船A到小岛O的距离为64 n mile，渔船B到小岛O的距离为80 n mile，小岛O上的观测人员能确定这两艘渔船的位置吗？如果能确定，请写出这两艘渔船的位置。",
+          "figures": [
+            "exercise-q4"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:bearing-distance"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "请用适当的工具在图中画出表示小岛O的点。"
+              },
+              {
+                "label": "2",
+                "text": "如果渔船A到小岛O的距离为64 n mile，渔船B到小岛O的距离为80 n mile，小岛O上的观测人员能确定这两艘渔船的位置吗？如果能确定，请写出这两艘渔船的位置。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-q5",
+          "role": "exercise",
+          "column": "习题5.1.1 · 联系拓广",
+          "text": "5. 画出你们学校的平面示意图，尝试向你的家人描述学校各个建筑物的位置，并请你的家人根据描述画出相应的示意图，将两个示意图进行对比，看看是否一致。如果有不一致的地方，分析不一致的原因是什么。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location",
+            "5-1:kp:bearing-distance"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-q6",
+          "role": "exercise",
+          "column": "习题5.1.1 · 联系拓广",
+          "text": "※6. 举出在空间确定物体位置的一种方法。在你的方法中用到了几个数据？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※6",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-q3",
+          "caption": "习题5.1.1第3题",
+          "normalizedLTRB": [
+            0.147,
+            0.299,
+            0.544,
+            0.56
+          ],
+          "labels": [
+            "狙击手",
+            "组装车间",
+            "加工车间",
+            "大门",
+            "水塔",
+            "1号仓库",
+            "2号仓库",
+            "500 m",
+            "1 000 m",
+            "1 500 m"
+          ],
+          "belongsTo": "exercise-q3"
+        },
+        {
+          "slug": "exercise-q4",
+          "caption": "习题5.1.1第4题",
+          "normalizedLTRB": [
+            0.609,
+            0.417,
+            0.86,
+            0.562
+          ],
+          "labels": [
+            "A",
+            "B",
+            "北",
+            "东"
+          ],
+          "belongsTo": "exercise-q4"
+        }
+      ]
+    },
+    {
+      "physicalPage": 138,
+      "printedPage": 131,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "coordinate-intro",
+          "role": "activity",
+          "column": "情境问题",
+          "text": "图5-4呈现了北京市部分景点的大致位置，小亮和来访的朋友位于卢沟桥，小亮如何向来访的朋友介绍图中各个景点的位置呢？",
+          "figures": [
+            "5-4"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:cartesian-system",
+            "5-2:kp:point-coordinates"
+          ]
+        },
+        {
+          "slug": "coordinate-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）如图5-5，小亮在景点图上画上了方格，标上数字，并用（0，0）表示卢沟桥的位置，用（11，4）表示天安门广场的位置，那么北京奥林匹克公园的位置如何表示？（5，12）表示哪个景点的位置？（6，5）呢？\n（2）如图5-6，如果小亮和他的朋友位于天安门广场，并用（0，0）表示天安门广场的位置，那么你能表示北京奥林匹克公园的位置吗？卢沟桥的位置呢？",
+          "figures": [
+            "5-5",
+            "5-6"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:cartesian-system",
+            "5-2:kp:point-coordinates",
+            "5-2:kp:choose-coordinate-system"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-4",
+          "caption": "图5-4",
+          "normalizedLTRB": [
+            0.476,
+            0.235,
+            0.88,
+            0.474
+          ],
+          "labels": [
+            "北",
+            "圆明园",
+            "北京奥林匹克公园",
+            "地坛公园",
+            "朝阳公园",
+            "玉渊潭公园",
+            "天安门广场",
+            "天坛公园",
+            "卢沟桥"
+          ],
+          "belongsTo": "coordinate-intro"
+        },
+        {
+          "slug": "5-5",
+          "caption": "图5-5",
+          "normalizedLTRB": [
+            0.12,
+            0.562,
+            0.49,
+            0.8
+          ],
+          "labels": [
+            "北",
+            "圆明园",
+            "北京奥林匹克公园",
+            "地坛公园",
+            "朝阳公园",
+            "玉渊潭公园",
+            "天安门广场",
+            "天坛公园",
+            "卢沟桥"
+          ],
+          "belongsTo": "coordinate-activity"
+        },
+        {
+          "slug": "5-6",
+          "caption": "图5-6",
+          "normalizedLTRB": [
+            0.532,
+            0.562,
+            0.882,
+            0.8
+          ],
+          "labels": [
+            "x",
+            "y",
+            "北",
+            "圆明园",
+            "北京奥林匹克公园",
+            "地坛公园",
+            "朝阳公园",
+            "玉渊潭公园",
+            "天安门广场",
+            "天坛公园",
+            "卢沟桥"
+          ],
+          "belongsTo": "coordinate-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 139,
+      "printedPage": 132,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "cartesian-definition",
+          "role": "explanation",
+          "column": "平面直角坐标系",
+          "text": "在平面内，两条互相垂直且有公共原点的数轴组成平面直角坐标系（rectangular plane coordinates system）。通常，两条数轴分别置于水平位置与铅直位置，取向右与向上的方向分别为两条数轴的正方向。水平的数轴称为x轴或横轴，铅直的数轴称为y轴或纵轴，x轴和y轴统称坐标轴，它们的公共原点O称为平面直角坐标系的原点。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:cartesian-system"
+          ]
+        },
+        {
+          "slug": "coordinate-thinking",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）建立了平面直角坐标系以后，对于平面内的某一点，例如图5-7中的点M，怎样用一对有序实数来表示呢？\n（2）给出有序实数对（−3，2），如何在平面直角坐标系中标出点A（−3，2）呢？",
+          "figures": [
+            "5-7"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ]
+        },
+        {
+          "slug": "coordinate-definition",
+          "role": "explanation",
+          "column": "点的坐标",
+          "text": "如图5-7，经过点M分别向x轴、y轴作垂线，垂足在x轴、y轴上对应的数4，3分别叫作点M的横坐标、纵坐标。有序实数对（4，3）叫作点M的坐标，记作M（4，3）。括号中横坐标写在纵坐标的前面，中间用逗号隔开。旁问：你能分别写出图5-7中点N，G，H，P的坐标吗？",
+          "figures": [
+            "5-7"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ]
+        },
+        {
+          "slug": "origin-coordinates",
+          "role": "explanation",
+          "column": "原点与有序实数对",
+          "text": "原点的坐标是（0，0），记作O（0，0）。\n这样，平面内的任何一点都可以用唯一的一对有序实数对（a，b）来表示。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ]
+        },
+        {
+          "slug": "point-plotting",
+          "role": "explanation",
+          "column": "由坐标描点",
+          "text": "如图5-8，经过x轴上对应的数为−3的点作x轴的垂线，经过y轴上对应的数为2的点作y轴的垂线，两条垂线的交点A就是和有序实数对（−3，2）相对应的点。同样，可以得到和有序实数对（2.5，−2）对应的点B，有序实数对（2，1）对应的点C。",
+          "figures": [
+            "5-8"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "sourcePages": [
+            139,
+            140
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-7",
+          "caption": "图5-7",
+          "normalizedLTRB": [
+            0.185,
+            0.544,
+            0.425,
+            0.728
+          ],
+          "labels": [
+            "O",
+            "M",
+            "N",
+            "G",
+            "H",
+            "P",
+            "x",
+            "y",
+            "−4",
+            "−3",
+            "−2",
+            "−1",
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "belongsTo": "coordinate-definition"
+        }
+      ]
+    },
+    {
+      "physicalPage": 140,
+      "printedPage": 133,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "quadrant-definition",
+          "role": "explanation",
+          "column": "四个象限",
+          "text": "如图5-9，在平面直角坐标系中，两条坐标轴将坐标平面分成了四部分。右上方的部分称为第一象限，其他三部分按逆时针方向依次称为第二象限、第三象限和第四象限。坐标轴上的点不在任何一个象限内。",
+          "figures": [
+            "5-9"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:quadrants"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　写出图5-10中的多边形ABCDEF各个顶点的坐标。",
+          "figures": [
+            "5-10"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：如图5-10，各个顶点的坐标分别为：A（−2，0），B（0，−3），C（3，−1），D（4，0），E（3，1），F（0，3）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "coordinate-points-activity",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "（1）在图5-11所示的平面直角坐标系中，描出下列各点：A（−4，1），B（2，5），C（4，4），D（2，1），E（4，−2），F（2，−3）。\n（2）依次连接A，B，C，D，E，F，A，你得到什么图形？\n（3）在平面直角坐标系中，点与有序实数对之间有何关系？与同伴进行交流。",
+          "figures": [
+            "5-11"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-8",
+          "caption": "图5-8",
+          "normalizedLTRB": [
+            0.219,
+            0.14,
+            0.463,
+            0.338
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "point-plotting"
+        },
+        {
+          "slug": "5-9",
+          "caption": "图5-9",
+          "normalizedLTRB": [
+            0.564,
+            0.16,
+            0.78,
+            0.338
+          ],
+          "labels": [
+            "第一象限",
+            "第二象限",
+            "第三象限",
+            "第四象限",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "quadrant-definition"
+        },
+        {
+          "slug": "5-10",
+          "caption": "图5-10",
+          "normalizedLTRB": [
+            0.651,
+            0.47,
+            0.88,
+            0.655
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O",
+            "x",
+            "y",
+            "1"
+          ],
+          "belongsTo": "example1"
+        },
+        {
+          "slug": "5-11",
+          "caption": "图5-11",
+          "normalizedLTRB": [
+            0.537,
+            0.684,
+            0.88,
+            0.909
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "1"
+          ],
+          "belongsTo": "coordinate-points-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 141,
+      "printedPage": 134,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "coordinate-bijection",
+          "role": "explanation",
+          "column": "坐标与点一一对应",
+          "text": "在平面直角坐标系中，对于平面上的任意一点，都有唯一的一个有序实数对（即点的坐标）与它对应；反过来，对于任意一个有序实数对，都有平面上唯一的一点与它对应。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 如图所示是某学校的示意图，以办公楼所在位置为原点，以图中小方格的边长为单位长度，建立平面直角坐标系。\n（1）请写出教学楼、实验楼、图书馆的坐标；\n（2）学校准备在（−3，−3）处建一栋学生公寓，请你标出学生公寓的位置。",
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-2:kp:choose-coordinate-system"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "请写出教学楼、实验楼、图书馆的坐标。"
+              },
+              {
+                "label": "2",
+                "text": "学校准备在（−3，−3）处建一栋学生公寓，请你标出学生公寓的位置。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 在如图所示的平面直角坐标系中，描出下列各点：A（−4，2），B（−10/3，−2/3），C（0，−4），D（3，−2），E（1.5，2.5），F（6，0）。",
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第一组第1题 · 学校示意图",
+          "normalizedLTRB": [
+            0.475,
+            0.311,
+            0.887,
+            0.602
+          ],
+          "labels": [
+            "比例尺1∶10000",
+            "北",
+            "办公楼",
+            "教学楼",
+            "图书馆",
+            "操场",
+            "校门",
+            "旗杆",
+            "实验楼",
+            "花坛"
+          ],
+          "belongsTo": "inclass-1-q1"
+        },
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第一组第2题",
+          "normalizedLTRB": [
+            0.471,
+            0.62,
+            0.85,
+            0.88
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "−6",
+            "−5",
+            "−4",
+            "−3",
+            "−2",
+            "−1",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6"
+          ],
+          "belongsTo": "inclass-1-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 142,
+      "printedPage": 135,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "3. （1）在同一平面直角坐标系中，描出下列各点：（2，3），（3，2），（−1，5），（5，−1），（−2，−4），（−4，−2），（2，0），（0，2）；\n（2）点（−1，5）与（5，−1）是否为同一个点？为什么？\n（3）点（a，b）与（b，a）是否可能为同一个点？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在同一平面直角坐标系中，描出下列各点：（2，3），（3，2），（−1，5），（5，−1），（−2，−4），（−4，−2），（2，0），（0，2）。"
+              },
+              {
+                "label": "2",
+                "text": "点（−1，5）与（5，−1）是否为同一个点？为什么？"
+              },
+              {
+                "label": "3",
+                "text": "点（a，b）与（b，a）是否可能为同一个点？为什么？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题5.2.1 · 知识技能",
+          "text": "1. （1）分别写出图中五边形各个顶点的坐标；\n（2）在图中标出下列各点：F（2，1），G（0，2），H（−2，1），I（0，−2）。",
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "分别写出图中五边形各个顶点的坐标。"
+              },
+              {
+                "label": "2",
+                "text": "在图中标出下列各点：F（2，1），G（0，2），H（−2，1），I（0，−2）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题5.2.1 · 知识技能",
+          "text": "2. 右图是画在方格纸上的某岛简图。\n（1）分别写出地点A，L，N，P，E的坐标；\n（2）坐标（4，7），（5，5），（2，5）所表示的分别是图中的哪个点？",
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "分别写出地点A，L，N，P，E的坐标。"
+              },
+              {
+                "label": "2",
+                "text": "坐标（4，7），（5，5），（2，5）所表示的分别是图中的哪个点？"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题5.2.1第1题",
+          "normalizedLTRB": [
+            0.535,
+            0.394,
+            0.866,
+            0.635
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-1-q1"
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题5.2.1第2题 · 岛屿图",
+          "normalizedLTRB": [
+            0.496,
+            0.69,
+            0.875,
+            0.893
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "L",
+            "M",
+            "N",
+            "P",
+            "Q",
+            "R",
+            "S",
+            "T",
+            "W"
+          ],
+          "belongsTo": "exercise-1-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 143,
+      "printedPage": 136,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题5.2.1 · 知识技能",
+          "text": "3. 如图，五个学生正在做游戏，建立适当的平面直角坐标系，写出这五个学生所在位置的坐标。",
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题5.2.1 · 问题解决",
+          "text": "4. 小明在如图所示的旅游简图上建立了平面直角坐标系，并写出了五个景点的坐标，但他只告诉小颖大学城的坐标是（2，6），景山的坐标是（5，−4）。聪明的小颖想了想，就在图中准确画出了平面直角坐标系，并说出了其他景点的坐标。你知道小颖是怎么做的吗？画出相应的平面直角坐标系，并写出其他景点的坐标。",
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题5.2.1 · 联系拓广",
+          "text": "※5. 建立适当的平面直角坐标系，描述你们学校各建筑物所在的位置。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※5",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题5.2.1第3题",
+          "normalizedLTRB": [
+            0.318,
+            0.174,
+            0.695,
+            0.431
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "exercise-1-q3"
+        },
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题5.2.1第4题",
+          "normalizedLTRB": [
+            0.549,
+            0.492,
+            0.893,
+            0.692
+          ],
+          "labels": [
+            "大学城",
+            "碑林",
+            "景山",
+            "映月湖",
+            "游乐园"
+          ],
+          "belongsTo": "exercise-1-q4"
+        }
+      ]
+    },
+    {
+      "physicalPage": 144,
+      "printedPage": 137,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "example2",
+          "role": "example",
+          "column": "例2",
+          "text": "例2　在平面直角坐标系中描出下列各点，并将各组内的点用线段依次连接。\n①D（−3，5），E（−7，3），C（1，3），D（−3，5）；\n②F（−6，3），G（−6，0），A（0，0），B（0，3）。\n观察所描出的图形，它像什么？根据图形回答下列问题：\n（1）图形中哪些点在坐标轴上，它们的坐标有什么特点？\n（2）线段EC与x轴有什么位置关系？点E和点C的纵坐标有什么共同特点？线段EC上其他点的坐标呢？\n（3）点F和点G的横坐标有什么共同特点？线段FG与y轴有怎样的位置关系？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:axis-parallel-coordinates",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "图形中哪些点在坐标轴上，它们的坐标有什么特点？"
+              },
+              {
+                "label": "2",
+                "text": "线段EC与x轴有什么位置关系？点E和点C的纵坐标有什么共同特点？线段EC上其他点的坐标呢？"
+              },
+              {
+                "label": "3",
+                "text": "点F和点G的横坐标有什么共同特点？线段FG与y轴有怎样的位置关系？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "column": "例2 · 原书解",
+          "text": "解：如图5-12，各点连接起来的图形像“房子”。\n（1）线段AG上的点都在x轴上，它们的纵坐标都是0；线段AB上的点、线段CD与y轴的交点都在y轴上，它们的横坐标都是0。\n（2）线段EC与x轴平行，点E和点C的纵坐标相同；线段EC上其他点的纵坐标也相同，都是3。\n（3）点F和点G的横坐标相同，线段FG与y轴平行。",
+          "figures": [
+            "5-12"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:axis-parallel-coordinates",
+            "5-2:kp:point-coordinates"
+          ],
+          "solutionFor": "example2"
+        },
+        {
+          "slug": "axis-point-thinking",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "在平面直角坐标系中，坐标轴上的点的坐标有什么特点？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:axis-parallel-coordinates"
+          ]
+        },
+        {
+          "slug": "smile-quadrants",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "图5-13中有一个“笑脸”。\n（1）在“笑脸”上找出几个位于第一象限的点，指出它们的坐标，说说这些点的坐标有什么特点。\n（2）在其他象限内分别找几个点，看看其他各个象限内的点的坐标有什么特点。\n（3）不描出点，分别判断A（1，2），B（−1，−3），C（2，−1），D（−3，4）所在的象限。",
+          "figures": [
+            "5-13"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:quadrants",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "sourcePages": [
+            144,
+            145
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-12",
+          "caption": "图5-12",
+          "normalizedLTRB": [
+            0.581,
+            0.378,
+            0.88,
+            0.574
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "example2-solution"
+        },
+        {
+          "slug": "5-13",
+          "caption": "图5-13",
+          "normalizedLTRB": [
+            0.556,
+            0.679,
+            0.88,
+            0.898
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "smile-quadrants"
+        }
+      ]
+    },
+    {
+      "physicalPage": 145,
+      "printedPage": 138,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "quadrant-signs",
+          "role": "explanation",
+          "column": "各象限内的坐标符号",
+          "text": "坐标平面内点的坐标符号规律如右图所示：第一象限（正，正），第二象限（负，正），第三象限（负，负），第四象限（正，负）。",
+          "figures": [
+            "quadrant-signs"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:quadrants"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 用“>”或“<”填空：\n（1）若点A（a，b）在第二象限，则a__0，b__0；\n（2）若点B（a，b）在第三象限，则a__0，b__0；\n（3）若点C（−a，b）在第四象限，则a__0，b__0；\n（4）若点D（a，−b）在第一象限，则a__0，b__0。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:quadrants"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "若点A（a，b）在第二象限，则a__0，b__0。"
+              },
+              {
+                "label": "2",
+                "text": "若点B（a，b）在第三象限，则a__0，b__0。"
+              },
+              {
+                "label": "3",
+                "text": "若点C（−a，b）在第四象限，则a__0，b__0。"
+              },
+              {
+                "label": "4",
+                "text": "若点D（a，−b）在第一象限，则a__0，b__0。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 在平面直角坐标系中描出下列各点，并将各组内的点用线段依次连接。\n①（2，5），（0，3），（4，3），（2，5）；\n②（1，3），（−2，0），（6，0），（3，3）；\n③（1，0），（1，−6），（3，−6），（3，0）。\n（1）观察得到的图形，你觉得它像什么？\n（2）图形中哪些点在坐标轴上？\n（3）上面这些点分别位于哪个象限？你是如何判断的？\n（4）图形中一些点之间具有特殊的位置关系，找出几对，看看它们的坐标有何特点，说说你的发现。",
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-2:kp:quadrants",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "观察得到的图形，你觉得它像什么？"
+              },
+              {
+                "label": "2",
+                "text": "图形中哪些点在坐标轴上？"
+              },
+              {
+                "label": "3",
+                "text": "上面这些点分别位于哪个象限？你是如何判断的？"
+              },
+              {
+                "label": "4",
+                "text": "图形中一些点之间具有特殊的位置关系，找出几对，看看它们的坐标有何特点，说说你的发现。"
+              }
+            ]
+          },
+          "sourcePages": [
+            145,
+            146
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "quadrant-signs",
+          "caption": "四象限坐标符号示意图",
+          "normalizedLTRB": [
+            0.342,
+            0.216,
+            0.885,
+            0.387
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "（负，正）",
+            "（正，正）",
+            "（负，负）",
+            "（正，负）"
+          ],
+          "belongsTo": "quadrant-signs"
+        },
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第二组第2题",
+          "normalizedLTRB": [
+            0.489,
+            0.61,
+            0.867,
+            0.903
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "inclass-2-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 146,
+      "printedPage": 139,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题5.2.2 · 知识技能",
+          "text": "1. 在平面直角坐标系中描出下列各点，并将各组内的点用线段依次连接。\n（1）（0，0），（1，3），（2，0），（3，3），（4，0）；\n（2）（0，3），（1，0），（2，3），（3，0），（4，3）。\n观察所得的图形，你觉得它像什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "（0，0），（1，3），（2，0），（3，3），（4，0）。"
+              },
+              {
+                "label": "2",
+                "text": "（0，3），（1，0），（2，3），（3，0），（4，3）。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题5.2.2 · 知识技能",
+          "text": "2. 图中所示的是2022年北京冬奥会的吉祥物冰墩墩头像的简笔画。\n（1）在图中每个象限选四个点，写出它们的坐标，并说说它们的坐标有什么特点；\n（2）在图中与坐标轴平行的线段上各选两个点，写出它们的坐标，并说说它们的坐标有什么特点。",
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:quadrants",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在图中每个象限选四个点，写出它们的坐标，并说说它们的坐标有什么特点。"
+              },
+              {
+                "label": "2",
+                "text": "在图中与坐标轴平行的线段上各选两个点，写出它们的坐标，并说说它们的坐标有什么特点。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题5.2.2 · 知识技能",
+          "text": "3. （1）写出图中八边形各顶点的坐标；\n（2）找出图中几个具有特殊位置关系的点，说说它们的坐标之间的关系。",
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "写出图中八边形各顶点的坐标。"
+              },
+              {
+                "label": "2",
+                "text": "找出图中几个具有特殊位置关系的点，说说它们的坐标之间的关系。"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题5.2.2第2题 · 冰墩墩头像",
+          "normalizedLTRB": [
+            0.147,
+            0.655,
+            0.449,
+            0.861
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-2-q2"
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题5.2.2第3题 · 八边形",
+          "normalizedLTRB": [
+            0.544,
+            0.612,
+            0.846,
+            0.861
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-2-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 147,
+      "printedPage": 140,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题5.2.2 · 知识技能",
+          "text": "4. 在平面直角坐标系中，点A（3，−4）到y轴的距离是多少？到x轴的距离是多少？到原点的距离是多少？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "column": "习题5.2.2 · 问题解决",
+          "text": "5. 在方格纸上设计一个由一些线段组成的图案，并给出一个说明，使同学按照你的说明能够比较顺利地“复制”你的图案。",
+          "figures": [
+            "exercise-2-q5"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "column": "例3",
+          "text": "例3　如图5-14，长方形ABCD的长与宽分别是6，4，建立适当的平面直角坐标系，写出各个顶点的坐标。",
+          "figures": [
+            "5-14"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "column": "例3 · 原书解",
+          "text": "解：如图5-15，以点C为坐标原点，分别以CD，CB所在直线为x轴、y轴，建立平面直角坐标系。此时点C的坐标是（0，0）。\n由CD=6，CB=4，可得D，B，A的坐标分别为D（6，0），B（0，4），A（6，4）。",
+          "figures": [
+            "5-15"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "solutionFor": "example3"
+        },
+        {
+          "slug": "coordinate-choice-thinking",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "对于例3的问题，你还有其他建立平面直角坐标系的方法吗？它们分别有什么特点？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q5",
+          "caption": "习题5.2.2第5题",
+          "normalizedLTRB": [
+            0.727,
+            0.212,
+            0.894,
+            0.316
+          ],
+          "labels": [],
+          "belongsTo": "exercise-2-q5"
+        },
+        {
+          "slug": "5-14",
+          "caption": "图5-14",
+          "normalizedLTRB": [
+            0.241,
+            0.619,
+            0.41,
+            0.74
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "4",
+            "6"
+          ],
+          "belongsTo": "example3"
+        },
+        {
+          "slug": "5-15",
+          "caption": "图5-15",
+          "normalizedLTRB": [
+            0.592,
+            0.596,
+            0.804,
+            0.74
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O",
+            "x",
+            "y",
+            "4",
+            "6"
+          ],
+          "belongsTo": "example3-solution"
+        }
+      ]
+    },
+    {
+      "physicalPage": 148,
+      "printedPage": 141,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "example4",
+          "role": "example",
+          "column": "例4",
+          "text": "例4　如图5-16，对于边长为2的等边三角形ABC，建立适当的平面直角坐标系，写出各个顶点的坐标。",
+          "figures": [
+            "5-16"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "4",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example4-solution",
+          "role": "solution",
+          "column": "例4 · 原书解",
+          "text": "解：以边BC所在直线为x轴，以过点A且垂直于边BC的直线为y轴建立平面直角坐标系，如图5-17。\n因为AB=BC=2，所以OB=OC=1。\n在Rt△AOB中，AO=√(AB²−BO²)=√(2²−1²)=√3，\n所以顶点A，B，C的坐标分别为A（0，√3），B（−1，0），C（1，0）。",
+          "figures": [
+            "5-17"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "solutionFor": "example4"
+        },
+        {
+          "slug": "treasure-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "如图5-18，在一次“寻宝”游戏中，寻宝人已经找到了A（3，2）和B（3，−2）两个标志点，并且知道藏宝地点的坐标为（4，4），除此之外不知道其他信息。如何确定平面直角坐标系找到“宝藏”？",
+          "figures": [
+            "5-18"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ]
+        },
+        {
+          "slug": "coordinate-reflection",
+          "role": "review",
+          "column": "回顾·反思",
+          "text": "回顾建立平面直角坐标系解决问题的过程，你积累了哪些经验？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-16",
+          "caption": "图5-16",
+          "normalizedLTRB": [
+            0.291,
+            0.205,
+            0.433,
+            0.332
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "2"
+          ],
+          "belongsTo": "example4"
+        },
+        {
+          "slug": "5-17",
+          "caption": "图5-17",
+          "normalizedLTRB": [
+            0.56,
+            0.182,
+            0.737,
+            0.332
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "x",
+            "y",
+            "1",
+            "1",
+            "2"
+          ],
+          "belongsTo": "example4-solution"
+        },
+        {
+          "slug": "5-18",
+          "caption": "图5-18",
+          "normalizedLTRB": [
+            0.378,
+            0.665,
+            0.61,
+            0.813
+          ],
+          "labels": [
+            "A（3，2）",
+            "B（3，−2）"
+          ],
+          "belongsTo": "treasure-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 149,
+      "printedPage": 142,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第三组",
+          "text": "1. 如图，建立适当的平面直角坐标系，写出这个四角星的8个“顶点”的坐标。",
+          "figures": [
+            "inclass-3-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第三组",
+          "text": "2. 在例4中，小明建立了如图所示的坐标系，请求出此时△ABC各顶点的坐标。",
+          "figures": [
+            "inclass-3-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "column": "习题5.2.3 · 知识技能",
+          "text": "1. 如图，围棋棋盘放在某平面直角坐标系中，已知黑棋（甲）的坐标为（−2，2），黑棋（乙）的坐标为（−1，−2），则白棋（甲）的坐标为______。",
+          "figures": [
+            "exercise-3-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "column": "习题5.2.3 · 知识技能",
+          "text": "2. 对于边长为4的正方形，建立适当的平面直角坐标系，写出各个顶点的坐标。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "column": "习题5.2.3 · 问题解决",
+          "text": "3. 如图，6个边长为2的等边三角形组成一个正六边形，建立适当的平面直角坐标系，写出这个正六边形各顶点的坐标。",
+          "figures": [
+            "exercise-3-q3"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-3-q1",
+          "caption": "随堂练习第三组第1题 · 四角星",
+          "normalizedLTRB": [
+            0.258,
+            0.218,
+            0.525,
+            0.409
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ],
+          "belongsTo": "inclass-3-q1"
+        },
+        {
+          "slug": "inclass-3-q2",
+          "caption": "随堂练习第三组第2题",
+          "normalizedLTRB": [
+            0.567,
+            0.266,
+            0.823,
+            0.409
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "inclass-3-q2"
+        },
+        {
+          "slug": "exercise-3-q1",
+          "caption": "习题5.2.3第1题 · 棋盘",
+          "normalizedLTRB": [
+            0.745,
+            0.611,
+            0.892,
+            0.754
+          ],
+          "labels": [
+            "黑（甲）",
+            "黑（乙）",
+            "白（甲）"
+          ],
+          "belongsTo": "exercise-3-q1"
+        },
+        {
+          "slug": "exercise-3-q3",
+          "caption": "习题5.2.3第3题 · 正六边形",
+          "normalizedLTRB": [
+            0.733,
+            0.792,
+            0.892,
+            0.911
+          ],
+          "labels": [],
+          "belongsTo": "exercise-3-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 150,
+      "printedPage": 143,
+      "sectionCode": "5-2",
+      "items": [
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "column": "习题5.2.3 · 问题解决",
+          "text": "4. 如图，A，B两点的坐标分别是（2，−1），（2，1），试确定（3，3）的位置。",
+          "figures": [
+            "exercise-3-q4"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q5",
+          "role": "exercise",
+          "column": "习题5.2.3 · 问题解决",
+          "text": "5. 如图，A，B两点的坐标分别是（2，−1），（4，1），试确定（3，3）的位置。",
+          "figures": [
+            "exercise-3-q5"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q6",
+          "role": "exercise",
+          "column": "习题5.2.3 · 联系拓广",
+          "text": "※6. 一个八角星如图所示，建立两个不同的平面直角坐标系，分别写出八角星各个“角”的顶点在每个平面直角坐标系中的坐标，并比较同一顶点在两个平面直角坐标系中的坐标。",
+          "figures": [
+            "exercise-3-q6"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※6",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q4",
+          "caption": "习题5.2.3第4题",
+          "normalizedLTRB": [
+            0.302,
+            0.178,
+            0.408,
+            0.294
+          ],
+          "labels": [
+            "A（2，−1）",
+            "B（2，1）"
+          ],
+          "belongsTo": "exercise-3-q4"
+        },
+        {
+          "slug": "exercise-3-q5",
+          "caption": "习题5.2.3第5题",
+          "normalizedLTRB": [
+            0.543,
+            0.169,
+            0.699,
+            0.295
+          ],
+          "labels": [
+            "A",
+            "B"
+          ],
+          "belongsTo": "exercise-3-q5"
+        },
+        {
+          "slug": "exercise-3-q6",
+          "caption": "习题5.2.3第6题 · 八角星",
+          "normalizedLTRB": [
+            0.302,
+            0.465,
+            0.686,
+            0.762
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H"
+          ],
+          "belongsTo": "exercise-3-q6"
+        }
+      ]
+    },
+    {
+      "physicalPage": 151,
+      "printedPage": 144,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "reflection-intro",
+          "role": "activity",
+          "column": "情境引入",
+          "text": "已知点P的坐标为（5，−3），那么点P关于x轴、y轴对称的点的坐标分别是什么？能说明理由吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　（1）写出图5-19中多边形ABCDEF各个顶点的坐标。\n（2）线段FE与BC有怎样的位置关系？\n（3）图中的多边形有哪些特点？",
+          "figures": [
+            "5-19"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              "写出多边形ABCDEF各个顶点的坐标。",
+              "线段FE与BC有怎样的位置关系？",
+              "图中的多边形有哪些特点？"
+            ]
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：（1）A，B，C，D，E，F各个顶点的坐标分别为（−2，0），（0，−3），（3，−3），（4，0），（3，3），（0，3）。\n（2）线段FE与BC关于x轴对称，它们所在的直线都与x轴平行。\n（3）多边形ABCDEF是轴对称图形，x轴是它的一条对称轴。",
+          "figures": [
+            "5-19"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "shape-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）在图5-20中，描出下列各点：A（−5，0），B（1，4），C（3，3），D（1，0），E（3，−3），F（1，−4）。\n（2）用线段依次连接A，B，C，D，E，F，A各点，得到一个图案。\n（3）这个图案有哪些特点？",
+          "figures": [
+            "5-20"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "sourcePages": [
+            151,
+            152
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-19",
+          "caption": "图5-19",
+          "normalizedLTRB": [
+            0.372,
+            0.457,
+            0.629,
+            0.652
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "example1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 152,
+      "printedPage": 145,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 填空：\n（1）点A（3，2）关于x轴对称的点的坐标为______。\n（2）点A（3，2）关于y轴对称的点的坐标为______。\n（3）点（−3，2）与点（−3，−2）关于______轴对称。\n（4）点（−3，2）与点（3，2）关于______轴对称。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [
+              "点A（3，2）关于x轴对称的点的坐标。",
+              "点A（3，2）关于y轴对称的点的坐标。",
+              "点（−3，2）与点（−3，−2）的对称轴。",
+              "点（−3，2）与点（3，2）的对称轴。"
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 写出图中五边形各个顶点的坐标，这个五边形有哪些特点？",
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-20",
+          "caption": "图5-20",
+          "normalizedLTRB": [
+            0.312,
+            0.187,
+            0.676,
+            0.423
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "shape-activity"
+        },
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第一组第2题 · 五边形",
+          "normalizedLTRB": [
+            0.348,
+            0.658,
+            0.659,
+            0.886
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "inclass-1-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 153,
+      "printedPage": 146,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题5.3.1 · 知识技能",
+          "text": "1. 如图，\n（1）△DEF与△ABC有怎样的位置关系？写出点A，B，C，D，E，F的坐标。\n（2）△PMN与△ABC有怎样的位置关系？写出点P，M，N的坐标。",
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              "△DEF与△ABC有怎样的位置关系？写出点A，B，C，D，E，F的坐标。",
+              "△PMN与△ABC有怎样的位置关系？写出点P，M，N的坐标。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题5.3.1 · 知识技能",
+          "text": "2. 写出图中八角星各个顶点的坐标，这个八角星有哪些特点？",
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题5.3.1 · 联系拓广",
+          "text": "※3. 在平面直角坐标系中，一个半径为5个单位长度的圆的圆心A的坐标为（3，0），这个圆与x轴交于B，C两点，与y轴交于E，F两点，如图。求点B，C，E，F的坐标。",
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※3",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题5.3.1第1题 · 三个三角形",
+          "normalizedLTRB": [
+            0.146,
+            0.35,
+            0.44,
+            0.632
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "P",
+            "M",
+            "N",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-1-q1"
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题5.3.1第2题 · 八角星",
+          "normalizedLTRB": [
+            0.464,
+            0.314,
+            0.864,
+            0.632
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "P",
+            "Q",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-1-q2"
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题5.3.1第3题 · 圆与坐标轴",
+          "normalizedLTRB": [
+            0.666,
+            0.738,
+            0.9,
+            0.92
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "E",
+            "F",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-1-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 154,
+      "printedPage": 147,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "flags-activity",
+          "role": "activity",
+          "column": "探究活动",
+          "text": "在图5-21所示的平面直角坐标系中，第一、第二象限内各有一面小旗。\n（1）两面小旗有怎样的位置关系？对应点A与A₁的坐标有什么共同特点？其他的对应点也有这个特点吗？\n（2）在这个平面直角坐标系中画出小旗ABCD关于x轴的对称图形，它的各个“顶点”的坐标与其对应点的坐标有什么关系？",
+          "figures": [
+            "5-21"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ]
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "column": "例2",
+          "text": "例2　（1）在平面直角坐标系中依次连接下列各点：（0，0），（5，4），（3，0），（5，1），（5，−1），（3，0），（4，−2），（0，0）。你得到了一个怎样的图案？\n（2）将所得图案的各个“顶点”的纵坐标保持不变，横坐标分别乘−1，依次连接这些点，你会得到怎样的图案？这个图案与原图案有什么样的位置关系？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": [
+              "连接给定各点，描述图案。",
+              "横坐标分别乘−1，纵坐标不变，描述新图案及其与原图案的位置关系。"
+            ]
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "column": "例2 · 原书解",
+          "text": "解：（1）依次连接各点得到的图案如图5-22所示，它像一条小鱼；\n（2）纵坐标保持不变，横坐标分别乘−1，所得各点的坐标依次是（0，0），（−5，4），（−3，0），（−5，1），（−5，−1），（−3，0），（−4，−2），（0，0），依次连接这些点，所得图案如图5-23所示，它与原图案关于y轴对称。",
+          "figures": [
+            "5-22",
+            "5-23"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "solutionFor": "example2"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "5-21",
+          "caption": "图5-21",
+          "normalizedLTRB": [
+            0.55,
+            0.117,
+            0.887,
+            0.453
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "A₁",
+            "B₁",
+            "C₁",
+            "D₁",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "flags-activity"
+        },
+        {
+          "slug": "5-22",
+          "caption": "图5-22",
+          "normalizedLTRB": [
+            0.138,
+            0.695,
+            0.472,
+            0.882
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "example2-solution"
+        },
+        {
+          "slug": "5-23",
+          "caption": "图5-23",
+          "normalizedLTRB": [
+            0.514,
+            0.695,
+            0.848,
+            0.882
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "example2-solution"
+        }
+      ]
+    },
+    {
+      "physicalPage": 155,
+      "printedPage": 148,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "fish-x-activity",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "将图5-22所示图案的各个“顶点”的横坐标保持不变，纵坐标分别乘−1，依次连接这些点，你会得到怎样的图案？这个图案与原图案又有怎样的位置关系？",
+          "figures": [
+            "5-22"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection"
+          ]
+        },
+        {
+          "slug": "reflection-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "关于x轴对称的两个点的坐标之间有什么关系？关于y轴对称的两个点呢？坐标具有这样关系的两个点，关于坐标轴对称吗？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ]
+        },
+        {
+          "slug": "x-reflection-definition",
+          "role": "definition",
+          "column": "教材结论",
+          "text": "关于x轴对称的两个点的坐标，横坐标相同，纵坐标互为相反数；反过来，横坐标相同、纵坐标互为相反数的两个点关于x轴对称。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection"
+          ]
+        },
+        {
+          "slug": "y-reflection-definition",
+          "role": "definition",
+          "column": "教材结论",
+          "text": "关于y轴对称的两个点的坐标，纵坐标相同，横坐标互为相反数；反过来，纵坐标相同、横坐标互为相反数的两个点关于y轴对称。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection"
+          ]
+        },
+        {
+          "slug": "chapter-reflection",
+          "role": "review",
+          "column": "回顾·反思",
+          "text": "回顾本章的学习，你对平面直角坐标系有哪些认识？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:cartesian-system",
+            "5-2:kp:point-coordinates",
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 如图，在第一象限里有一只“蝴蝶”，请画出一只与“蝴蝶”关于y轴成轴对称的“蝴蝶”，并与同伴交流你的画法。",
+          "figures": [
+            "inclass-2-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-2-q1",
+          "caption": "随堂练习第二组第1题 · 蝴蝶",
+          "normalizedLTRB": [
+            0.286,
+            0.7,
+            0.731,
+            0.922
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "inclass-2-q1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 156,
+      "printedPage": 149,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. （1）如图，与（1）中的三角形相比，（2）（3）（4）中的三角形分别发生了哪些变化？\n（2）图中的直角三角形顶点的坐标分别发生了哪些变化？",
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [
+              "描述三角形发生的变化。",
+              "描述直角三角形顶点坐标发生的变化。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题5.3.2 · 知识技能",
+          "text": "1. 如图，画出与字母M关于y轴成轴对称的图形，并写出所得图形相应各顶点的坐标。",
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第二组第2题 · 四幅三角形",
+          "normalizedLTRB": [
+            0.24,
+            0.217,
+            0.759,
+            0.55
+          ],
+          "labels": [
+            "（1）",
+            "（2）",
+            "（3）",
+            "（4）",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "inclass-2-q2"
+        },
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题5.3.2第1题 · 字母M",
+          "normalizedLTRB": [
+            0.308,
+            0.723,
+            0.685,
+            0.92
+          ],
+          "labels": [
+            "A",
+            "B（−4，3）",
+            "C（−2.5，0）",
+            "D（−1，3）",
+            "E",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-2-q1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 157,
+      "printedPage": 150,
+      "sectionCode": "5-3",
+      "items": [
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题5.3.2 · 知识技能",
+          "text": "2. 如图，在平面直角坐标系中，先画出△ABC关于x轴对称的图形，再画出所得图形关于y轴对称的图形。你是怎样做的？",
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题5.3.2 · 问题解决",
+          "text": "3. 在平面直角坐标系中，画一幅关于x轴（或y轴）对称的图案，并说明你是如何做的。",
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题5.3.2第2题",
+          "normalizedLTRB": [
+            0.36,
+            0.183,
+            0.65,
+            0.464
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-2-q2"
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题5.3.2第3题 · 作图网格",
+          "normalizedLTRB": [
+            0.33,
+            0.571,
+            0.685,
+            0.852
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-2-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 158,
+      "printedPage": 151,
+      "sectionCode": "5-4",
+      "items": [
+        {
+          "slug": "recap",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "1. 在平面内，确定点的位置一般需要几个数据？请举例说明。\n2. 在平面直角坐标系中，如何确定一个点的坐标？给定点的坐标，如何确定这个点的位置？请分别举例说明。\n3. 在平面直角坐标系中，坐标轴上的点具有什么特点？平行于坐标轴的线段上的点，它们的坐标有什么共同特点？请分别举例说明。\n4. 在平面直角坐标系中，关于坐标轴对称的点的坐标有怎样的关系？反过来，坐标具有这样关系的点关于坐标轴对称吗？这些结论可以帮助你解决哪些问题？\n5. 梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location",
+            "5-2:kp:cartesian-system",
+            "5-2:kp:point-coordinates",
+            "5-2:kp:axis-parallel-coordinates",
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 158,
+      "printedPage": 151,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "1. 在平面直角坐标系中，标出下列各点的坐标：\n（1）点A在x轴上，位于原点的左侧，距离坐标原点4个单位长度；\n（2）点B在y轴上，位于原点的上侧，距离坐标原点4个单位长度；\n（3）点C在y轴的右侧，在x轴的上侧，距离每个坐标轴都是4个单位长度。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": [
+              "标出点A的坐标。",
+              "标出点B的坐标。",
+              "标出点C的坐标。"
+            ]
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "2. 在平面直角坐标系中，如果a，b都为正数，那么点（0，a），（b，0）分别在什么位置？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-2:kp:axis-parallel-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "3. 长方形的两条边长分别为8，6，建立适当的平面直角坐标系，写出它的四个顶点的坐标。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": []
+          },
+          "sourcePages": [
+            158,
+            159
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 159,
+      "printedPage": 152,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "4. 描出图中的枫叶图案关于x轴成轴对称图形的简图。",
+          "figures": [
+            "review-q4"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "5. 在平面直角坐标系中，将坐标是（2，0），（2，2），（0，2），（0，3），（2，5），（3，5），（2，2），（5，3），（5，2），（3，0），（2，0）的点用线段依次连接形成一个图案。\n（1）每个点的纵坐标保持不变，横坐标分别乘−1，再将所得的点用线段依次连接，所得的图案与原图案有什么关系？\n（2）每个点的横坐标保持不变，纵坐标分别乘−1，顺次连接这些点，你会得到怎样的图案？这个图案与原图案又有怎样的位置关系？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "construction",
+            "parts": [
+              "纵坐标不变、横坐标乘−1，比较新旧图案。",
+              "横坐标不变、纵坐标乘−1，比较新旧图案。"
+            ]
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "6. 填空：\n（1）如果点（a，b）在第一象限，那么点（−b，a）在第______象限；\n（2）如果点（a，b）在第二象限，那么点（b，a）在第______象限；\n（3）如果点（a，b）在第四象限，那么点（−a，b）在第______象限；\n（4）如果点（a，b）在第一象限，那么点（a+b，b）在第______象限；\n（5）点（a，b）与点（−a，b）关于______对称；\n（6）点（a，b）与点（a，−b）关于______对称。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:quadrants",
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "fill_blank",
+            "parts": [
+              "确定（−b，a）的象限。",
+              "确定（b，a）的象限。",
+              "确定（−a，b）的象限。",
+              "确定（a+b，b）的象限。",
+              "确定（a，b）与（−a，b）的对称轴。",
+              "确定（a，b）与（a，−b）的对称轴。"
+            ]
+          }
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "7. 将某个图形各点的纵坐标不变，横坐标变为原来的相反数，此图形却未发生任何改变。你认为这可能吗？请举例说明。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "8. 长方形的两条边长分别为4，6，建立适当的平面直角坐标系，使长方形的一个顶点的坐标为（−2，−3）。与同伴进行交流，你们的答案相同吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:choose-coordinate-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "9. （1）与x轴平行的直线上的点，它们的坐标有什么共同特点？与y轴平行的直线上的点呢？\n（2）如果a，b同号，那么点P（a，b）在第几象限？如果a，b异号呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:axis-parallel-coordinates",
+            "5-2:kp:quadrants"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "type": "short_answer",
+            "parts": [
+              "平行于坐标轴的直线上点的坐标特点。",
+              "由a，b同号或异号判断P（a，b）的象限。"
+            ]
+          }
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "10. 试用有序实数对表示你们学校的旗杆相对于学校大门的位置。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location",
+            "5-2:kp:cartesian-system",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "10",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "11. 在世界地图上找出位于东经120°、北纬30°附近的城市。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "type": "short_answer",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q4",
+          "caption": "复习题第4题 · 枫叶",
+          "normalizedLTRB": [
+            0.667,
+            0.126,
+            0.9,
+            0.35
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "review-q4"
+        }
+      ]
+    },
+    {
+      "physicalPage": 160,
+      "printedPage": 153,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "12. 如图，某路公交车由实验中学出发，依次途经A2区、A3区、B3区、B2区、B1区、C1区、C2区、D2区、D1区，到达博物馆。请在图上描出该公交车的行车路线。",
+          "figures": [
+            "review-q12"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "12",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "13. 画出第一象限内的图形关于y轴对称的图形，你是怎样画的？这个图形与原图中对应点的坐标有什么关系？",
+          "figures": [
+            "review-q13"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "13",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "14. 在如图所示的平面直角坐标系中，四边形ABCD各个顶点的坐标分别是A（0，0），B（3，6），C（14，8），D（16，0），确定这个四边形的面积。你是怎么做的？与同伴进行交流。",
+          "figures": [
+            "review-q14"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "14",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※15. 如图，在△AOB中，A（−1，3），B（−3，0），如果将三角形各点的纵坐标、横坐标分别乘−1，那么所得的三角形与原三角形相比有什么变化？",
+          "figures": [
+            "review-q15"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection",
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※15",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q12",
+          "caption": "复习题第12题 · 公交地图",
+          "normalizedLTRB": [
+            0.155,
+            0.205,
+            0.481,
+            0.386
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "1",
+            "2",
+            "3",
+            "4",
+            "实验中学",
+            "火车站",
+            "博物馆",
+            "购物中心",
+            "电视台",
+            "体育馆"
+          ],
+          "belongsTo": "review-q12"
+        },
+        {
+          "slug": "review-q13",
+          "caption": "复习题第13题",
+          "normalizedLTRB": [
+            0.516,
+            0.208,
+            0.833,
+            0.387
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "review-q13"
+        },
+        {
+          "slug": "review-q14",
+          "caption": "复习题第14题",
+          "normalizedLTRB": [
+            0.191,
+            0.569,
+            0.512,
+            0.725
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "review-q14"
+        },
+        {
+          "slug": "review-q15",
+          "caption": "复习题第15题",
+          "normalizedLTRB": [
+            0.595,
+            0.555,
+            0.823,
+            0.741
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "review-q15"
+        }
+      ]
+    },
+    {
+      "physicalPage": 161,
+      "printedPage": 154,
+      "sectionCode": "5-5",
+      "items": [
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※16. 在平面直角坐标系中，△OAB的位置如图所示，∠B=90°，OA=2，OB=√3。求△OAB各顶点的坐标。",
+          "figures": [
+            "review-q16"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※16",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "17. 回顾关于x轴（y轴）对称的两个点之间关系的研究过程，你还想进一步研究什么？请设计一个研究方案，与同伴分享。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "17",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "18. 随着科技的发展，现代的定位方法与古代相比更加丰富、便捷。请结合本章所学知识，收集相关资料，以“古今定位方法演变”为主题，写一篇小短文。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location",
+            "5-1:kp:bearing-distance"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "18",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q16",
+          "caption": "复习题第16题",
+          "normalizedLTRB": [
+            0.39,
+            0.18,
+            0.6,
+            0.33
+          ],
+          "labels": [
+            "A",
+            "B",
+            "O",
+            "x",
+            "y",
+            "√3",
+            "2"
+          ],
+          "belongsTo": "review-q16"
+        }
+      ]
+    }
+  ]
+}

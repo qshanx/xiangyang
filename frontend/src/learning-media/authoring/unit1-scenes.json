@@ -1,0 +1,1984 @@
+{
+  "sourcePdfSha256": "a628409a0bccc66f03f99cc0020392215f721c4f295da248674a7a8ca699472e",
+  "clips": [
+    {
+      "id": "u1-01",
+      "title": "现在这一刻",
+      "scene": "school",
+      "lessonTitle": "UNIT 1 Here and Now",
+      "knowledgePointName": "单元导学",
+      "physicalPages": [
+        10
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "phone",
+          "voice": "Tingting",
+          "text": "人都在哪里？大家现在在做什么？先听一句，猜猜是谁。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "tengfei",
+          "action": "homework",
+          "voice": "Daniel",
+          "text": "I'm doing my homework.",
+          "translation": "我正在做作业。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "homework",
+          "voice": "Tingting",
+          "text": "听见正在做作业了吗？他手里的笔还在动。英语也能把这一刻讲出来。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "volleyball",
+          "voice": "Tingting",
+          "text": "这个单元，我们学会描述眼前的动作，也会打电话邀请朋友。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "phone",
+          "voice": "Samantha",
+          "text": "What are you doing?",
+          "translation": "你正在做什么？",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "walk",
+          "voice": "Tingting",
+          "text": "先看，再听，再试着说一句。别急着背一长段。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "shopping",
+          "voice": "Tingting",
+          "text": "同一刻，写作业的人、购物的人、看电影的人，过着不同的生活。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "一条电话，也能把三座城市联系起来。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Samantha",
+          "text": "What brings people together?",
+          "translation": "什么让人们联系在一起？",
+          "pauseAfterMs": 3500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "这是整个单元的大问题。你可以一边学，一边找自己的回答。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "tengfei",
+          "action": "homework",
+          "voice": "Daniel",
+          "text": "I'm doing my homework.",
+          "translation": "我正在做作业。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "homework",
+          "voice": "Tingting",
+          "text": "看看他的笔和作业本。下面帮他选一句话。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：写作业的同学现在会怎么说？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-01-q1",
+        "prompt": "写作业的同学现在会怎么说？",
+        "options": [
+          {
+            "id": "a",
+            "text": "I'm doing my homework."
+          },
+          {
+            "id": "b",
+            "text": "I'm washing the car."
+          },
+          {
+            "id": "c",
+            "text": "I'm riding a bike."
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "看看他手里的笔，再听一遍 homework。",
+        "explanation": "对，他正在做作业。接下来，我们把这些句子拆开看。"
+      },
+      "ending": [
+        {
+          "actor": "xiaolan",
+          "action": "homework",
+          "voice": "Tingting",
+          "text": "对，他正在做作业。接下来，把这些句子拆开看。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "walk",
+          "voice": "Samantha",
+          "text": "Let's find out!",
+          "translation": "一起去看看！",
+          "pauseAfterMs": 2500
+        }
+      ]
+    },
+    {
+      "id": "u1-02",
+      "title": "看动作说句子",
+      "scene": "actions",
+      "lessonTitle": "1-A Section A",
+      "knowledgePointName": "K1 现在进行时",
+      "physicalPages": [
+        11,
+        14
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "volleyball",
+          "voice": "Tingting",
+          "text": "球场任务开始！先看动作，再听英语。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "gardening",
+          "voice": "Daniel",
+          "text": "Gardening.",
+          "translation": "园艺。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "achen",
+          "action": "volleyball",
+          "voice": "Daniel",
+          "text": "Playing volleyball.",
+          "translation": "打排球。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "reading",
+          "voice": "Samantha",
+          "text": "Reading a book.",
+          "translation": "读书。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "achen",
+          "action": "bike",
+          "voice": "Daniel",
+          "text": "Riding a bike.",
+          "translation": "骑自行车。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "achen",
+          "action": "shopping",
+          "voice": "Daniel",
+          "text": "Shopping.",
+          "translation": "购物。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "achen",
+          "action": "dishes",
+          "voice": "Daniel",
+          "text": "Washing dishes.",
+          "translation": "洗餐具。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "achen",
+          "action": "volleyball",
+          "voice": "Daniel",
+          "text": "I'm playing volleyball.",
+          "translation": "我正在打排球。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "reading",
+          "voice": "Samantha",
+          "text": "He is reading a book.",
+          "translation": "他正在读书。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "achen",
+          "action": "bike",
+          "voice": "Daniel",
+          "text": "They are riding bikes.",
+          "translation": "他们正在骑自行车。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "blocks",
+          "voice": "Tingting",
+          "text": "说正在做什么，要有两个搭档：前面选对表示是的词，后面用动词的进行形式。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "blocks",
+          "voice": "Daniel",
+          "text": "I am reading. He is reading. They are reading.",
+          "translation": "I 配 am；he 配 is；they 配 are。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "blocks",
+          "voice": "Tingting",
+          "text": "别把前面的搭档丢掉。接着看动词怎样变。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "spelling",
+          "voice": "Daniel",
+          "text": "Read, reading. Make, making. Run, running. Swim, swimming.",
+          "translation": "read 直接加 ing；make 去 e；run 双写 n；swim 双写 m。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "spelling",
+          "voice": "Tingting",
+          "text": "不是每个动词都双写，先记住这些常用例子。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "reading",
+          "voice": "Daniel",
+          "text": "I am reading.",
+          "translation": "我正在读书。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "achen",
+          "action": "mooncakes",
+          "voice": "Daniel",
+          "text": "She is making mooncakes.",
+          "translation": "她正在做月饼。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "achen",
+          "action": "run",
+          "voice": "Daniel",
+          "text": "They are running.",
+          "translation": "他们正在跑步。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：They ___ playing volleyball.",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-02-q1",
+        "prompt": "They ___ playing volleyball.",
+        "options": [
+          {
+            "id": "a",
+            "text": "am"
+          },
+          {
+            "id": "b",
+            "text": "is"
+          },
+          {
+            "id": "c",
+            "text": "are"
+          }
+        ],
+        "correctOptionId": "c",
+        "hint": "They 表示他们，应该找哪个搭档？",
+        "explanation": "They are playing volleyball. 两个部分都在，句子才完整。"
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "volleyball",
+          "voice": "Daniel",
+          "text": "They are playing volleyball.",
+          "translation": "他们正在打排球。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "talk",
+          "voice": "Daniel",
+          "text": "Now it's your turn. What are you doing?",
+          "translation": "轮到你了。你正在做什么？",
+          "pauseAfterMs": 3500
+        }
+      ]
+    },
+    {
+      "id": "u1-03",
+      "title": "问一问，猜一猜",
+      "scene": "guessing",
+      "lessonTitle": "1-A Section A",
+      "knowledgePointName": "K1 现在进行时",
+      "physicalPages": [
+        14
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "curtain",
+          "voice": "Tingting",
+          "text": "幕布后面是谁？小岚先来猜。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "curtain",
+          "voice": "Samantha",
+          "text": "Are you running?",
+          "translation": "你正在跑步吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "curtain",
+          "voice": "Daniel",
+          "text": "No, I'm not.",
+          "translation": "不，我没有。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "skating",
+          "voice": "Daniel",
+          "text": "I'm skating.",
+          "translation": "我正在滑冰。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "skating",
+          "voice": "Samantha",
+          "text": "Are you skating?",
+          "translation": "你正在滑冰吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "skating",
+          "voice": "Daniel",
+          "text": "Yes, I am.",
+          "translation": "是的。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "blocks",
+          "voice": "Tingting",
+          "text": "提问时，把表示是的搭档放到前面。回答时，再把同一个搭档接回来。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "painting",
+          "voice": "Daniel",
+          "text": "Is she painting a flower?",
+          "translation": "她正在画一朵花吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "painting",
+          "voice": "Samantha",
+          "text": "No, she isn't. She's painting a tree.",
+          "translation": "不，她正在画一棵树。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "painting",
+          "voice": "Tingting",
+          "text": "否定时，在搭档后面加不。别丢掉前面的词。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "painting",
+          "voice": "Daniel",
+          "text": "She is not painting a flower.",
+          "translation": "她没有在画花。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "singing",
+          "voice": "Samantha",
+          "text": "Listen! What are they doing?",
+          "translation": "听！他们正在做什么？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "singing",
+          "voice": "Daniel",
+          "text": "They're singing and dancing.",
+          "translation": "他们正在唱歌跳舞。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "talk",
+          "voice": "Samantha",
+          "text": "What are you doing right now?",
+          "translation": "你现在正在做什么？",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "achen",
+          "action": "talk",
+          "voice": "Daniel",
+          "text": "At the moment.",
+          "translation": "此刻。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "painting",
+          "voice": "Tingting",
+          "text": "看眼前的动作，听到的声音，都能帮你选对表达。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：Is she painting a tree?",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-03-q1",
+        "prompt": "Is she painting a tree?",
+        "options": [
+          {
+            "id": "a",
+            "text": "Yes, she is."
+          },
+          {
+            "id": "b",
+            "text": "Yes, she does."
+          },
+          {
+            "id": "c",
+            "text": "No, she isn't."
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "问题从 Is 开始。先看动作，再用 is 回答。",
+        "explanation": "Yes, she is. She is painting a tree."
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "painting",
+          "voice": "Daniel",
+          "text": "Yes, she is. She is painting a tree.",
+          "translation": "是的，她正在画树。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "beth",
+          "action": "postcard",
+          "voice": "Daniel",
+          "text": "I'm writing to you from Pingyao. We're visiting my uncle.",
+          "translation": "我在平遥给你写信。我们正在探访叔叔。",
+          "pauseAfterMs": 3000
+        }
+      ]
+    },
+    {
+      "id": "u1-04",
+      "title": "球场上的三个电话",
+      "scene": "phone",
+      "lessonTitle": "1-A Section A",
+      "knowledgePointName": "K2 电话邀请与通话用语",
+      "physicalPages": [
+        11,
+        12,
+        13,
+        89,
+        90
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "phone",
+          "voice": "Tingting",
+          "text": "Peter 想约朋友去球场。三个电话，会有怎样的回答？",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "peter",
+          "action": "phone",
+          "voice": "Daniel",
+          "text": "Hi! It's Peter. What are you doing at the moment?",
+          "translation": "我是 Peter。你此刻正在做什么？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "tengfei",
+          "action": "homework",
+          "voice": "Daniel",
+          "text": "I'm doing my homework.",
+          "translation": "我正在做作业。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "peter",
+          "action": "phone",
+          "voice": "Daniel",
+          "text": "Do you want to play volleyball at the sports park?",
+          "translation": "想去体育公园打排球吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "tengfei",
+          "action": "homework",
+          "voice": "Daniel",
+          "text": "I'd love to, but I'm working on something important.",
+          "translation": "我很想去，但正忙着重要的事。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "phone",
+          "voice": "Tingting",
+          "text": "电话里先报名字。想去但没空，可以先表达愿意，再礼貌地说明原因。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "peter",
+          "action": "phone",
+          "voice": "Daniel",
+          "text": "This is Peter speaking.",
+          "translation": "我是 Peter。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "peter",
+          "action": "phone",
+          "voice": "Daniel",
+          "text": "Could I speak to Adam, please?",
+          "translation": "请问可以让 Adam 接电话吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "mrsclark",
+          "action": "shopping",
+          "voice": "Samantha",
+          "text": "Sorry, he's out at the moment. He's shopping. Can I take a message?",
+          "translation": "他现在外出购物了。需要我传话吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "peter",
+          "action": "message",
+          "voice": "Daniel",
+          "text": "Could you tell him to call me back?",
+          "translation": "能请他给我回电话吗？",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "mrsclark",
+          "action": "message",
+          "voice": "Samantha",
+          "text": "No problem.",
+          "translation": "没问题。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "message",
+          "voice": "Tingting",
+          "text": "人在旁边，可以请对方稍等；人不在，可以留言，让他回电话。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "mrsclark",
+          "action": "phone",
+          "voice": "Samantha",
+          "text": "Hold on, please.",
+          "translation": "请稍等。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "binbin",
+          "action": "film",
+          "voice": "Daniel",
+          "text": "I'm watching a film.",
+          "translation": "我正在看电影。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "peter",
+          "action": "phone",
+          "voice": "Daniel",
+          "text": "Would you like to play volleyball with me?",
+          "translation": "愿意和我一起打排球吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "binbin",
+          "action": "volleyball",
+          "voice": "Daniel",
+          "text": "Yes, I'd love to.",
+          "translation": "好呀，我很愿意。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "message",
+          "voice": "Tingting",
+          "text": "先听对方正在做什么，再决定怎样回应邀请。下面替 Peter 留句话。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：Adam 不在，你想请他回电话，应该说哪一句？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-04-q1",
+        "prompt": "Adam 不在，你想请他回电话，应该说哪一句？",
+        "options": [
+          {
+            "id": "a",
+            "text": "Could you tell him to call me back?"
+          },
+          {
+            "id": "b",
+            "text": "Hold on, please."
+          },
+          {
+            "id": "c",
+            "text": "This is Peter speaking."
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "回电话是 call me back。Hold on 是请对方稍等。",
+        "explanation": "Could you tell him to call me back? 你已能礼貌留言。"
+      },
+      "ending": [
+        {
+          "actor": "peter",
+          "action": "message",
+          "voice": "Daniel",
+          "text": "Could you tell him to call me back?",
+          "translation": "能请他给我回电话吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "mooncakes",
+          "voice": "Tingting",
+          "text": "Jane 在中国打家庭电话。她做月饼、看嫦娥节目；爸爸洗车，妈妈做园艺。用这些事练一通电话。",
+          "translation": "",
+          "pauseAfterMs": 2500
+        }
+      ]
+    },
+    {
+      "id": "u1-05",
+      "title": "声音小侦探",
+      "scene": "pronunciation",
+      "lessonTitle": "1-A Section A",
+      "knowledgePointName": "K3 u 的发音与句子重音练习",
+      "physicalPages": [
+        12
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "listen",
+          "voice": "Tingting",
+          "text": "同一个字母，听起来却不同。做一次声音小侦探。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "sound1",
+          "voice": "Tingting",
+          "text": "第一组，注意前面有像英文字母 y 的滑音。听示范。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "sound1",
+          "voice": "Daniel",
+          "text": "Use. Cute.",
+          "translation": "/juː/ · use / cute",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "sound1",
+          "voice": "Tingting",
+          "text": "轮到你，跟着读。",
+          "translation": "",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "achen",
+          "action": "sound1",
+          "voice": "Daniel",
+          "text": "Use. Cute.",
+          "translation": "/juː/ · use / cute",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "sound2",
+          "voice": "Tingting",
+          "text": "第二组，直接发长音。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "sound2",
+          "voice": "Daniel",
+          "text": "True. Ruler.",
+          "translation": "/uː/ · true / ruler",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "sound3",
+          "voice": "Tingting",
+          "text": "第三组，声音短促。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "sound3",
+          "voice": "Daniel",
+          "text": "Up. Cut.",
+          "translation": "/ʌ/ · up / cut",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "listen",
+          "voice": "Tingting",
+          "text": "中文提示只是帮你分辨，真正的发音，要听英文示范。再来一轮。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "listen",
+          "voice": "Daniel",
+          "text": "Use. True. Up.",
+          "translation": "听一听：/juː/ → /uː/ → /ʌ/",
+          "pauseAfterMs": 3500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "dog",
+          "voice": "Samantha",
+          "text": "What are you doing?",
+          "translation": "你正在做什么？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "dog",
+          "voice": "Daniel",
+          "text": "I'm walking my dog.",
+          "translation": "我正在遛狗。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "football",
+          "voice": "Samantha",
+          "text": "Would you like to play football with me at the sports park?",
+          "translation": "愿意和我去体育公园踢足球吗？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "football",
+          "voice": "Daniel",
+          "text": "Yes, I'd love to. When shall we meet?",
+          "translation": "好呀。我们什么时候见？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "clock3",
+          "voice": "Samantha",
+          "text": "Let's meet at three o'clock.",
+          "translation": "我们三点见。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "clock3",
+          "voice": "Tingting",
+          "text": "活动、地点、时间这些重要信息，可以读得更突出。重音也会随语境变化。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：哪一组与 cute 中的 u 发音相同？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-05-q1",
+        "prompt": "哪一组与 cute 中的 u 发音相同？",
+        "options": [
+          {
+            "id": "a",
+            "text": "use"
+          },
+          {
+            "id": "b",
+            "text": "ruler"
+          },
+          {
+            "id": "c",
+            "text": "cut"
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "再听 cute 和 use，开头都有那一下滑音。",
+        "explanation": "cute、use 属于 /juː/ 这一组。"
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "sound1",
+          "voice": "Daniel",
+          "text": "Cute. Use.",
+          "translation": "/juː/ · cute / use",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "clock3",
+          "voice": "Samantha",
+          "text": "Let's meet at three o'clock.",
+          "translation": "我们三点见。",
+          "pauseAfterMs": 3000
+        }
+      ]
+    },
+    {
+      "id": "u1-06",
+      "title": "同一刻，不同的钟",
+      "scene": "clocks",
+      "lessonTitle": "1-B Section B",
+      "knowledgePointName": "K4 时区时间问答",
+      "physicalPages": [
+        15
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "手机正在连线。重庆、内罗毕、纽约，来到同一个画面。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "他们正在同一刻通话，但当地的钟不一样。这是不同的时区。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "图上的时间是教材里的例子，不是今天的实时世界时钟。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "chongqing",
+          "voice": "Daniel",
+          "text": "It's eight o'clock in the evening in Chongqing.",
+          "translation": "重庆：晚上八点。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "achen",
+          "action": "nairobi",
+          "voice": "Daniel",
+          "text": "It's three o'clock in the afternoon in Nairobi.",
+          "translation": "内罗毕：下午三点。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "achen",
+          "action": "newyork",
+          "voice": "Daniel",
+          "text": "It's seven o'clock in the morning in New York.",
+          "translation": "纽约：早上七点。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "夜色、午后和晨光，可以在同一刻出现。把时间和眼前活动连起来。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "dinner",
+          "voice": "Daniel",
+          "text": "People are having dinner in Chongqing.",
+          "translation": "重庆有人正在吃晚餐。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "achen",
+          "action": "work",
+          "voice": "Daniel",
+          "text": "Some people are working in Nairobi.",
+          "translation": "内罗毕有人正在工作。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "newyork",
+          "voice": "Samantha",
+          "text": "What are people doing in New York?",
+          "translation": "纽约的人们正在做什么？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "breakfast",
+          "voice": "Daniel",
+          "text": "They're having breakfast.",
+          "translation": "他们正在吃早餐。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "先找城市，再看它的钟。不能因为我们这里是晚上，就说全世界都在吃晚餐。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "map",
+          "voice": "Daniel",
+          "text": "Seven in the morning. Three in the afternoon. Eight in the evening.",
+          "translation": "早上七点；下午三点；晚上八点。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：在教材这个情境中，纽约几点？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-06-q1",
+        "prompt": "在教材这个情境中，纽约几点？",
+        "options": [
+          {
+            "id": "a",
+            "text": "7 a.m."
+          },
+          {
+            "id": "b",
+            "text": "3 p.m."
+          },
+          {
+            "id": "c",
+            "text": "8 p.m."
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "先找纽约，再看它的钟。纽约画面是早晨。",
+        "explanation": "It's seven o'clock in the morning in New York."
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "newyork",
+          "voice": "Daniel",
+          "text": "It's seven o'clock in the morning in New York.",
+          "translation": "纽约：早上七点。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "map",
+          "voice": "Daniel",
+          "text": "Let's look around!",
+          "translation": "一起看看城市生活！",
+          "pauseAfterMs": 2500
+        }
+      ]
+    },
+    {
+      "id": "u1-07",
+      "title": "城市正在醒来",
+      "scene": "cities",
+      "lessonTitle": "1-B Section B",
+      "knowledgePointName": "K5 同一时刻世界各地的活动描述",
+      "physicalPages": [
+        15,
+        16
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "chongqing",
+          "voice": "Tingting",
+          "text": "阅读也能像一段城市电影。先去重庆。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "chongqing",
+          "voice": "Daniel",
+          "text": "The lights are shining brightly.",
+          "translation": "灯光正明亮地闪耀。",
+          "pauseAfterMs": 1800
+        },
+        {
+          "actor": "achen",
+          "action": "boat",
+          "voice": "Daniel",
+          "text": "Boats are moving slowly on the river.",
+          "translation": "船正缓缓驶过江面。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "achen",
+          "action": "dinner",
+          "voice": "Daniel",
+          "text": "Some people are enjoying hot pot and noodles.",
+          "translation": "一些人正在享用火锅和面条。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "boat",
+          "voice": "Tingting",
+          "text": "看看动词怎样把这一刻变成画面。慢慢地，明亮地，还能说明动作的样子。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "nairobi",
+          "voice": "Tingting",
+          "text": "接下来，走进内罗毕的午后。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "work",
+          "voice": "Daniel",
+          "text": "Some people are working.",
+          "translation": "一些人正在工作。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "shopping",
+          "voice": "Daniel",
+          "text": "Some are shopping for gifts.",
+          "translation": "一些人在选购礼物。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "animals",
+          "voice": "Daniel",
+          "text": "Others are walking in parks.",
+          "translation": "另一些人在公园散步。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "xiaolan",
+          "action": "nairobi",
+          "voice": "Tingting",
+          "text": "用一些人和另一些人，描述不同活动。一个城市的人，也不会都做同一件事。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "newyork",
+          "voice": "Tingting",
+          "text": "最后，纽约的早晨开始了。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "subway",
+          "voice": "Daniel",
+          "text": "People are rushing to work.",
+          "translation": "人们正匆忙赶去工作。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "achen",
+          "action": "taxi",
+          "voice": "Daniel",
+          "text": "Taxis are picking up and dropping off passengers.",
+          "translation": "出租车正在接送乘客。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "achen",
+          "action": "run",
+          "voice": "Daniel",
+          "text": "Some people are jogging in Central Park.",
+          "translation": "一些人正在中央公园慢跑。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "achen",
+          "action": "taxi",
+          "voice": "Daniel",
+          "text": "Rush. Drop off passengers.",
+          "translation": "rush：匆忙赶去；drop off：让乘客下车。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "读城市介绍，抓住地点、时间和正在做的事，画面就连起来了。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：根据教材阅读，哪座城市有早晨赶地铁上班的画面？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-07-q1",
+        "prompt": "根据教材阅读，哪座城市有早晨赶地铁上班的画面？",
+        "options": [
+          {
+            "id": "a",
+            "text": "New York"
+          },
+          {
+            "id": "b",
+            "text": "Chongqing"
+          },
+          {
+            "id": "c",
+            "text": "Nairobi"
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "回到早晨的画面，找 subway 这个线索。",
+        "explanation": "纽约。答案来自阅读线索，不表示其他城市没有地铁。"
+      },
+      "ending": [
+        {
+          "actor": "xiaolan",
+          "action": "subway",
+          "voice": "Tingting",
+          "text": "纽约。答案来自阅读里的线索，不表示其他城市没有地铁。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "park",
+          "voice": "Samantha",
+          "text": "Let's make our own video.",
+          "translation": "我们也来介绍眼前的生活。",
+          "pauseAfterMs": 2500
+        }
+      ]
+    },
+    {
+      "id": "u1-08",
+      "title": "做一名公园小记者",
+      "scene": "park",
+      "lessonTitle": "1-B Section B",
+      "knowledgePointName": "K5 同一时刻世界各地的活动描述",
+      "physicalPages": [
+        16
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "achen",
+          "action": "camera",
+          "voice": "Daniel",
+          "text": "Nice! Nice!",
+          "translation": "真好看！真好看！",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "camera",
+          "voice": "Tingting",
+          "text": "别人还不知道你在哪里、看到了什么。给他们四条线索。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "clock10",
+          "voice": "Samantha",
+          "text": "Now it's ten o'clock in the morning.",
+          "translation": "现在是早上十点。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "xiaolan",
+          "action": "park",
+          "voice": "Samantha",
+          "text": "I'm at People's Park.",
+          "translation": "我在人民公园。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "sun",
+          "voice": "Samantha",
+          "text": "The sun is shining.",
+          "translation": "阳光正照耀着。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "volleyball",
+          "voice": "Samantha",
+          "text": "Some children are playing volleyball.",
+          "translation": "一些孩子正在打排球。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "reading",
+          "voice": "Samantha",
+          "text": "A girl is reading a book.",
+          "translation": "一个女孩正在读书。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "bike",
+          "voice": "Samantha",
+          "text": "Two people are riding bikes.",
+          "translation": "两个人正在骑自行车。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "camera",
+          "voice": "Tingting",
+          "text": "先说时间，再说地点。用一句话说天气，然后选两三种活动。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "park",
+          "voice": "Tingting",
+          "text": "这是动画示范，不是教材原图的唯一答案。下面试着接一句。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "reading",
+          "voice": "Samantha",
+          "text": "She is...",
+          "translation": "她正在……",
+          "pauseAfterMs": 3500
+        },
+        {
+          "actor": "achen",
+          "action": "reading",
+          "voice": "Daniel",
+          "text": "She is reading a book.",
+          "translation": "她正在读书。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "bike",
+          "voice": "Samantha",
+          "text": "They are...",
+          "translation": "他们正在……",
+          "pauseAfterMs": 3500
+        },
+        {
+          "actor": "achen",
+          "action": "bike",
+          "voice": "Daniel",
+          "text": "They are riding bikes.",
+          "translation": "他们正在骑自行车。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "camera",
+          "voice": "Tingting",
+          "text": "不用背一长段。看见一个动作，就说一句。连起来，就能拍自己的英语小视频。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：两个同学在打排球，哪一句适合放进视频？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-08-q1",
+        "prompt": "两个同学在打排球，哪一句适合放进视频？",
+        "options": [
+          {
+            "id": "a",
+            "text": "They playing volleyball."
+          },
+          {
+            "id": "b",
+            "text": "They are playing volleyball."
+          },
+          {
+            "id": "c",
+            "text": "They is playing volleyball."
+          }
+        ],
+        "correctOptionId": "b",
+        "hint": "句子要同时有 are 和 playing。They 的搭档是 are。",
+        "explanation": "They are playing volleyball. 换一个你看见的动作再说。"
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "volleyball",
+          "voice": "Daniel",
+          "text": "They are playing volleyball.",
+          "translation": "他们正在打排球。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "camera",
+          "voice": "Tingting",
+          "text": "试着说三句：时间和地点，一个人的动作，几个人的动作。也可以打开教练一起练。",
+          "translation": "",
+          "pauseAfterMs": 3000
+        }
+      ]
+    },
+    {
+      "id": "u1-09",
+      "title": "给楼里的邻居配音",
+      "scene": "flats",
+      "lessonTitle": "1-OTY Over to You",
+      "knowledgePointName": "K6 公寓项目",
+      "physicalPages": [
+        17
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "flats",
+          "voice": "Tingting",
+          "text": "Sunny Flats 打开啦！看看每个房间，给邻居配一句旁白。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "liangliang",
+          "action": "painting",
+          "voice": "Daniel",
+          "text": "Liangliang is painting.",
+          "translation": "亮亮正在画画。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "achen",
+          "action": "piano",
+          "voice": "Daniel",
+          "text": "Miss Jones is playing the piano.",
+          "translation": "Jones 女士正在弹钢琴。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "achen",
+          "action": "film",
+          "voice": "Daniel",
+          "text": "Mr Zhang is watching TV.",
+          "translation": "张先生正在看电视。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "achen",
+          "action": "exercise",
+          "voice": "Daniel",
+          "text": "His wife is exercising on a mat.",
+          "translation": "他的妻子正在垫子上锻炼。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "flats",
+          "voice": "Tingting",
+          "text": "教材让小组画一栋楼，把人物和活动画进去。今天先给这栋楼配音，再想一栋自己的楼。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "piano",
+          "voice": "Samantha",
+          "text": "What is she doing?",
+          "translation": "她正在做什么？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "piano",
+          "voice": "Daniel",
+          "text": "She's playing the piano.",
+          "translation": "她正在弹钢琴。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "building",
+          "voice": "Tingting",
+          "text": "每个人负责一两句。小岚画一层，阿辰给另一层配音，再把它们拼起来。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "building",
+          "voice": "Tingting",
+          "text": "最后，给楼起一个有趣的名字。谁在做什么，要能从画面找到。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "flats",
+          "voice": "Daniel",
+          "text": "He is painting. She is playing the piano.",
+          "translation": "他正在画画。她正在弹钢琴。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "piano",
+          "voice": "Tingting",
+          "text": "合作介绍时，别忘记前面的搭档。也可以邀请同伴问一句，答一句。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：What is Miss Jones doing?",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-09-q1",
+        "prompt": "What is Miss Jones doing?",
+        "options": [
+          {
+            "id": "a",
+            "text": "She's playing the piano."
+          },
+          {
+            "id": "b",
+            "text": "She's washing the car."
+          },
+          {
+            "id": "c",
+            "text": "She's shopping."
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "她的手正在琴键上。",
+        "explanation": "She's playing the piano. 你已经能给一个房间配音了。"
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "piano",
+          "voice": "Daniel",
+          "text": "She's playing the piano.",
+          "translation": "她正在弹钢琴。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "flats",
+          "voice": "Tingting",
+          "text": "回顾四件事：描述动作，用现在进行时，打电话，介绍不同地方的生活。你还想练哪一件？",
+          "translation": "",
+          "pauseAfterMs": 3000
+        }
+      ]
+    },
+    {
+      "id": "u1-10",
+      "title": "给中文学习者出主意",
+      "scene": "interviews",
+      "lessonTitle": "1-OTY Over to You",
+      "knowledgePointName": "K7 在华留学生学中文",
+      "physicalPages": [
+        18,
+        19
+      ],
+      "optional": false,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "interview",
+          "voice": "Tingting",
+          "text": "今天采访四位中文学习者。听他们的处境，再给建议。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "leonardo",
+          "action": "interview",
+          "voice": "Daniel",
+          "text": "I want more chances to speak Chinese.",
+          "translation": "我希望有更多说中文的机会。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "leonardo",
+          "voice": "Tingting",
+          "text": "Leonardo 来自意大利。他学过语法，但说中文的机会少。来中国能了解历史文化，也能日常交流。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "emily",
+          "action": "interview",
+          "voice": "Samantha",
+          "text": "I study Chinese every day here.",
+          "translation": "我在这里每天学习中文。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "emily",
+          "voice": "Tingting",
+          "text": "Emily 来自美国。原来每周上两次课，现在在中国每天都学。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "mira",
+          "action": "interview",
+          "voice": "Samantha",
+          "text": "I'm practising with my Chinese friends.",
+          "translation": "我正在和中国朋友练习。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "mira",
+          "voice": "Tingting",
+          "text": "Mira 来自韩国，主修中文。以前课堂环境有明显的韩国口音，现在和中国朋友练习发音。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "mira",
+          "voice": "Daniel",
+          "text": "Pronunciation. Accent.",
+          "translation": "pronunciation：发音；accent：口音。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "reiko",
+          "action": "reading",
+          "voice": "Samantha",
+          "text": "I'm reading Chinese classics.",
+          "translation": "我正在阅读中文经典。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "reiko",
+          "voice": "Tingting",
+          "text": "Reiko 来自日本。以前的中文课用日语讲，现在用中文学习，也阅读经典作品。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "reiko",
+          "action": "reading",
+          "voice": "Samantha",
+          "text": "Classic works.",
+          "translation": "经典作品。",
+          "pauseAfterMs": 2200
+        },
+        {
+          "actor": "xiaolan",
+          "action": "reading",
+          "voice": "Tingting",
+          "text": "这里的经典的是形容词，用来修饰作品。词放在句子里，意思更清楚。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "interview",
+          "voice": "Tingting",
+          "text": "我们也在学一门外语。你会给这些朋友什么帮助？先找文章里的困难，再给贴合的建议。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：哪条建议最贴合 Mira 提到的发音困难？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-10-q1",
+        "prompt": "哪条建议最贴合 Mira 提到的发音困难？",
+        "options": [
+          {
+            "id": "a",
+            "text": "多和中文朋友练习，听清并模仿发音。"
+          },
+          {
+            "id": "b",
+            "text": "把更多时间放在新的语法规则上。"
+          },
+          {
+            "id": "c",
+            "text": "多阅读中文经典作品。"
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "回听 Mira 的困难，再选能帮助她练发音的建议。",
+        "explanation": "这条建议贴合发音困难。开放问题还能有其他合理建议。"
+      },
+      "ending": [
+        {
+          "actor": "xiaolan",
+          "action": "mira",
+          "voice": "Tingting",
+          "text": "这条建议贴合她的发音困难。开放问题还能有其他合理建议。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "interview",
+          "voice": "Samantha",
+          "text": "What brings people together?",
+          "translation": "什么让人们联系在一起？",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "achen",
+          "action": "interview",
+          "voice": "Daniel",
+          "text": "Talking and sharing.",
+          "translation": "交流与分享。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "interview",
+          "voice": "Tingting",
+          "text": "这是我们的一种回答。你也可以说自己的想法，和教练复述、练习、反思。",
+          "translation": "",
+          "pauseAfterMs": 3000
+        }
+      ]
+    },
+    {
+      "id": "u1-11",
+      "title": "选学：旅行中的新发现",
+      "scene": "travel",
+      "lessonTitle": "1-OTY Over to You",
+      "knowledgePointName": null,
+      "physicalPages": [
+        80
+      ],
+      "optional": true,
+      "beats": [
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "打开旅行相册。来自哪里，和此刻在哪里，是两个不同问题。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "paris",
+          "voice": "Tingting",
+          "text": "Sandra 来自里斯本，现在在巴黎看望一位朋友。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "paris",
+          "voice": "Samantha",
+          "text": "Sandra is visiting a friend in Paris.",
+          "translation": "Sandra 正在巴黎看望一位朋友。",
+          "pauseAfterMs": 2500
+        },
+        {
+          "actor": "xiaolan",
+          "action": "paris",
+          "voice": "Tingting",
+          "text": "游客参观博物馆、画廊，乘塞纳河游船。Sandra 和朋友正去埃菲尔铁塔拍照。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "falls",
+          "voice": "Tingting",
+          "text": "Liu Meng 来自上海，现在一家人在加拿大探访朋友。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "falls",
+          "voice": "Daniel",
+          "text": "Liu Meng is visiting Niagara Falls.",
+          "translation": "Liu Meng 正在游览尼亚加拉瀑布。",
+          "pauseAfterMs": 2800
+        },
+        {
+          "actor": "xiaolan",
+          "action": "falls",
+          "voice": "Tingting",
+          "text": "穿着雨衣坐船，衣服还是湿了。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "surf",
+          "voice": "Tingting",
+          "text": "Alex 来自瑞士，现在去泰国探访叔叔。第一次看到海，叔叔正教他冲浪。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "achen",
+          "action": "surf",
+          "voice": "Daniel",
+          "text": "Alex is learning to surf.",
+          "translation": "Alex 正在学习冲浪。",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "surf",
+          "voice": "Tingting",
+          "text": "海边还有游泳、晒太阳、做游戏的人。别只记国名，把人物、旅行地和动作连起来。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "falls",
+          "voice": "Samantha",
+          "text": "Where is Liu Meng now?",
+          "translation": "Liu Meng 现在在哪里？",
+          "pauseAfterMs": 3000
+        },
+        {
+          "actor": "achen",
+          "action": "falls",
+          "voice": "Daniel",
+          "text": "In Canada.",
+          "translation": "在加拿大。",
+          "pauseAfterMs": 2000
+        },
+        {
+          "actor": "xiaolan",
+          "action": "surf",
+          "voice": "Tingting",
+          "text": "她来自上海，但此刻在加拿大。现在，请找出正在学习冲浪的人。",
+          "translation": "",
+          "pauseAfterMs": 900
+        },
+        {
+          "actor": "xiaolan",
+          "action": "question",
+          "voice": "Tingting",
+          "text": "暂停想一想：根据拓展阅读，谁正在学习冲浪？",
+          "translation": "",
+          "pauseAfterMs": 600
+        }
+      ],
+      "checkpoint": {
+        "id": "u1-11-q1",
+        "prompt": "根据拓展阅读，谁正在学习冲浪？",
+        "options": [
+          {
+            "id": "a",
+            "text": "Alex"
+          },
+          {
+            "id": "b",
+            "text": "Sandra"
+          },
+          {
+            "id": "c",
+            "text": "Liu Meng"
+          }
+        ],
+        "correctOptionId": "a",
+        "hint": "去海边的画面找 surf 的动作。",
+        "explanation": "Alex is learning to surf."
+      },
+      "ending": [
+        {
+          "actor": "achen",
+          "action": "surf",
+          "voice": "Daniel",
+          "text": "Alex is learning to surf.",
+          "translation": "Alex 正在学习冲浪。",
+          "pauseAfterMs": 1700
+        },
+        {
+          "actor": "xiaolan",
+          "action": "map",
+          "voice": "Tingting",
+          "text": "假如你正在旅行，给朋友发一句英文消息。这是选学，你可以随时回到主线课程。",
+          "translation": "",
+          "pauseAfterMs": 3000
+        }
+      ]
+    }
+  ]
+}

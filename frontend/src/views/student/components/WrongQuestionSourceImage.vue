@@ -25,13 +25,13 @@ import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import WrongQuestionGeometryDiagram from './WrongQuestionGeometryDiagram.vue'
-const props = defineProps<{ wrongQuestionId: number; hasSourceImage?: boolean; coachingImageId?: number; diagram?: GeometryDiagram }>()
+const props = defineProps<{ wrongQuestionId?: number; photoSessionId?: string; hasSourceImage?: boolean; coachingImageId?: number; diagram?: GeometryDiagram }>()
 const supplemented = ref(false)
-const hasImage = computed(() => !!props.coachingImageId || props.hasSourceImage || supplemented.value)
+const hasImage = computed(() => !!props.photoSessionId || !!props.coachingImageId || props.hasSourceImage || supplemented.value)
 const imageUrl = ref(''), candidateUrl = ref(''), error = ref(''), loading = ref(false), saving = ref(false)
 const viewer = ref<HTMLDialogElement | null>(null)
 let candidate: File | null = null, disposed = false, generation = 0
-const path = () => props.coachingImageId ? `/student/wrong-questions/${props.wrongQuestionId}/coaching/images/${props.coachingImageId}` : '/student/wrong-questions/' + props.wrongQuestionId + '/source-image'
+const path = () => props.photoSessionId ? `/student/photo-study/sessions/${props.photoSessionId}/${props.coachingImageId ? `coaching/images/${props.coachingImageId}` : 'source-image'}` : props.coachingImageId ? `/student/wrong-questions/${props.wrongQuestionId}/coaching/images/${props.coachingImageId}` : '/student/wrong-questions/' + props.wrongQuestionId + '/source-image'
 function clearCandidate() { if (candidateUrl.value) URL.revokeObjectURL(candidateUrl.value); candidateUrl.value = ''; candidate = null }
 function choose(event: Event) {
   const input = event.target as HTMLInputElement, file = input.files?.[0]; input.value = ''

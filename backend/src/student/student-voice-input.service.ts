@@ -7,7 +7,7 @@ const TRANSCRIPTION_TIMEOUT_MS = 5_000
 const MODEL_RECHECK_MS = 500
 const DAILY_LIMIT_ENV = 'STUDENT_VOICE_INPUT_TEST_DAILY_LIMIT'
 
-export type VoiceInputSurface = 'ai_coach' | 'wrong_question'
+export type VoiceInputSurface = 'ai_coach' | 'wrong_question' | 'photo_session'
 
 @Injectable()
 export class StudentVoiceInputService {
@@ -20,10 +20,12 @@ export class StudentVoiceInputService {
 
   async availability(userId: number) {
     const model = await this.defaultTranscriptionModel()
-    const enabled = this.isTestEnabled(userId)
-      && Boolean(model)
-      && await this.isModelAvailable(model.modelCode)
-      && await this.hasDailyCapacity(userId)
+    const permitted = this.isTestEnabled(userId) && Boolean(model)
+    // A configured but unreachable gateway is retryable; configured disablement stays disabled.
+    if (permitted && !await this.isModelAvailable(model!.modelCode)) {
+      return { enabled: false, maxSeconds: 60, reason: 'temporarily_unavailable' }
+    }
+    const enabled = permitted && await this.hasDailyCapacity(userId)
     return { enabled, maxSeconds: 60 }
   }
 
@@ -45,7 +47,7 @@ export class StudentVoiceInputService {
       }
       this.assertNotCancelled(controller)
       const surface = this.surface(input.surface)
-      const contextId = this.id(input.contextId)
+      const contextId = this.contextId(surface, input.contextId)
       const file = input.file
       if (!file || !file.buffer?.length) throw new BadRequestException('没有收到录音，请重试')
       if (file.size > MAX_AUDIO_BYTES || file.buffer.byteLength > MAX_AUDIO_BYTES) throw new BadRequestException('录音过长，请控制在 60 秒内')
@@ -93,8 +95,10 @@ export class StudentVoiceInputService {
     if (controller.signal.aborted) throw new ServiceUnavailableException('语音识别已取消')
   }
 
-  private async assertOwnsContext(userId: number, surface: VoiceInputSurface, contextId: number) {
-    const record = surface === 'ai_coach'
+  private async assertOwnsContext(userId: number, surface: VoiceInputSurface, contextId: number | string) {
+    const record = surface === 'photo_session'
+      ? await this.prisma.photoStudySession.findFirst({ where: { id: contextId, userId, candidate: { batch: { userId }, status: { not: 'superseded' } } }, select: { id: true } })
+      : surface === 'ai_coach'
       ? await this.prisma.chatSession.findFirst({ where: { id: contextId, userId }, select: { id: true } })
       : await this.prisma.wrongQuestion.findFirst({ where: { id: contextId, userId }, select: { id: true } })
     if (!record) throw new NotFoundException(surface === 'ai_coach' ? '对话不存在' : '错题不存在')
@@ -185,8 +189,16 @@ export class StudentVoiceInputService {
   }
 
   private surface(value: unknown): VoiceInputSurface {
-    if (value === 'ai_coach' || value === 'wrong_question') return value
+    if (value === 'ai_coach' || value === 'wrong_question' || value === 'photo_session') return value
     throw new BadRequestException('语音输入场景无效')
+  }
+
+  private contextId(surface: VoiceInputSurface, value: unknown) {
+    if (surface === 'photo_session') {
+      if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new BadRequestException('语音输入上下文无效')
+      return value
+    }
+    return this.id(value)
   }
 
   private id(value: unknown) {

@@ -14,11 +14,22 @@ pg_root="$staging/postgres"
 pg_data="$pg_root/data"
 pg_log="$pg_root/postgres.log"
 env_file="$staging/backend.env"
-pg_port=55433 backend_port=3011 frontend_port=5181 ocr_port=3091
+# An optional private instance configuration keeps acceptance worktrees isolated.
+if [[ -f "$staging/instance.env" ]]; then
+  # shellcheck disable=SC1090
+  source "$staging/instance.env"
+fi
+instance="${LOCAL_STAGING_INSTANCE:-}"
+[[ -z "$instance" || "$instance" =~ ^[a-z0-9-]+$ ]] || { echo '非法 staging 实例名称' >&2; exit 2; }
+pg_port=${LOCAL_STAGING_PG_PORT:-55433} backend_port=${LOCAL_STAGING_BACKEND_PORT:-3011}
+frontend_port=${LOCAL_STAGING_FRONTEND_PORT:-5181} ocr_port=${LOCAL_STAGING_OCR_PORT:-3091}
+for port in "$pg_port" "$backend_port" "$frontend_port" "$ocr_port"; do
+  [[ "$port" =~ ^[0-9]{1,5}$ && "$port" -ge 1024 && "$port" -le 65535 ]] || { echo '非法 staging 端口' >&2; exit 2; }
+done
 db_name=xiangyang_staging db_user=xiangyang_staging
 pg_url="postgresql://$db_user@127.0.0.1:$pg_port/$db_name"
 db_url="$pg_url?schema=public"
-label=com.xiangyang.local-staging domain="gui/$(id -u)"
+label="com.xiangyang.local-staging${instance:+.$instance}" domain="gui/$(id -u)"
 plist="$staging/com.xiangyang.local-staging.plist" node_path="$staging/node-path"
 remote_env="$staging/remote.env"
 
@@ -43,7 +54,49 @@ runtime_env() {
   set_env LEARNING_ASSET_INGRESS_ROOT "$staging/private-assets/ingress"; set_env LEARNING_ASSET_STORAGE_ROOT "$staging/private-assets/storage"
   set_env DOCUMENT_VERSION_SOURCE_INCOMING_ROOT "$staging/private-assets/document-version-incoming"; set_env DOCUMENT_VERSION_SOURCE_STAGING_ROOT "$staging/private-assets/document-version-staging"; set_env DOCUMENT_VERSION_SOURCE_ROOT "$staging/private-assets/document-version-source"
 }
-stop() { launchctl bootout "$domain/$label" >/dev/null 2>&1 || true; }
+stop() {
+  launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
+  launchctl bootout "$domain/$label.gateway" >/dev/null 2>&1 || true
+}
+# Only the already configured loopback forward is managed; never expose the gateway publicly.
+gateway_managed() {
+  [[ -r "$env_file" ]] && node --env-file="$env_file" -e 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
+}
+gateway_serve() {
+  remote_config
+  need expect; need security; need ssh
+  expect -f - "$DOMESTIC_SSH_HOST" "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER" "$DOMESTIC_SSH_PASSWORD_KEYCHAIN_SERVICE" <<'GATEWAY'
+set timeout 90
+log_user 0
+lassign $argv host port user service
+if {[catch {exec security find-generic-password -w -a root -s $service} password]} {
+  puts stderr "无法读取现有网关 SSH 凭据"; exit 1
+}
+spawn ssh -N -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -L 127.0.0.1:33107:127.0.0.1:3107 -p $port $user@$host
+expect {
+  -re {(?i)password:} { send -- "$password\r"; set timeout -1; exp_continue }
+  eof { set result [wait]; exit [lindex $result 3] }
+  timeout { puts stderr "网关转发连接超时"; exit 1 }
+}
+GATEWAY
+}
+gateway_start() {
+  gateway_managed || return 0
+  remote_config
+  need expect; need security; need lsof
+  for _ in $(seq 1 5); do lsof -nP -iTCP:33107 -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
+  lsof -nP -iTCP:33107 -sTCP:LISTEN >/dev/null 2>&1 && fail '网关端口 33107 被其他进程占用，请先核对并停止原手工转发'
+  local gateway_plist="$staging/com.xiangyang.local-staging.gateway.plist"
+  cat > "$gateway_plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>$label.gateway</string><key>ProgramArguments</key><array><string>/bin/bash</string><string>$root/scripts/local-staging.sh</string><string>gateway-serve</string></array><key>WorkingDirectory</key><string>$root</string><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer><key>StandardErrorPath</key><string>$runtime/gateway.log</string></dict></plist>
+EOF
+  chmod 600 "$gateway_plist"
+  launchctl bootstrap "$domain" "$gateway_plist"
+  wait_url gateway "http://127.0.0.1:33107/health"
+}
+gateway_status() {
+  if gateway_managed; then status_url gateway "http://127.0.0.1:33107/health"; else info 'gateway: independent (no managed loopback forward configured)'; fi
+}
 remote_config() {
   [[ -r "$remote_env" ]] || fail "缺少本地远端配置：$remote_env"
   # shellcheck disable=SC1090
@@ -125,11 +178,35 @@ EXPECT
   createdb -h 127.0.0.1 -p "$pg_port" -U "$db_user" "$db_name"
   pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --dbname="$pg_url" "$snapshot"
   psql "$pg_url" -Atqc "SELECT count(*) FROM \"_prisma_migrations\" WHERE finished_at IS NOT NULL" >/dev/null
+  node "$root/scripts/local-staging-provenance.mjs" snapshot "$root" "$runtime" "$snapshot" "$local_hash"
   info "真实数据库快照已恢复：$snapshot"
   start
 }
 wait_url() { local name="$1" url="$2"; for _ in $(seq 1 30); do curl -fsS "$url" >/dev/null 2>&1 && { info "$name 已就绪：$url"; return; }; sleep 1; done; fail "$name 未能启动，请查看 $runtime/$name.log"; }
-status_url() { local name="$1" url="$2"; curl -fsS "$url" >/dev/null 2>&1 && info "$name: ready ($url)" || info "$name: stopped ($url)"; }
+status_url() {
+  local name="$1" url="$2"
+  if curl --connect-timeout 2 --max-time 5 -fsS "$url" >/dev/null 2>&1; then
+    info "$name: ready ($url)"
+  else
+    info "$name: stopped ($url)"
+    return 1
+  fi
+}
+status() {
+  local failed=0
+  node "$root/scripts/local-staging-provenance.mjs" status "$root" "$runtime" || failed=1
+  if PGCONNECT_TIMEOUT=3 psql "$pg_url" -X -Atqc 'SELECT 1' >/dev/null 2>&1; then
+    info 'PostgreSQL: ready'
+  else
+    info 'PostgreSQL: stopped'
+    failed=1
+  fi
+  status_url backend "http://127.0.0.1:$backend_port/api/health" || failed=1
+  status_url frontend "http://127.0.0.1:$frontend_port/" || failed=1
+  status_url ocr "http://127.0.0.1:$ocr_port/health" || failed=1
+  gateway_status || failed=1
+  return "$failed"
+}
 prepare() {
   for directory in backend frontend ocr-service; do [[ -d "$root/$directory/node_modules" ]] || fail "$directory 依赖未安装"; done
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
@@ -137,6 +214,7 @@ prepare() {
   (cd "$root/backend" && npm run build >/dev/null)
   rm -rf "$staging/backend-runtime"; mkdir -p "$staging/backend-runtime"
   cp -a "$root/backend/dist" "$staging/backend-runtime/dist"; ln -s "$root/backend/node_modules" "$staging/backend-runtime/node_modules"; ln -s "$staging/public-uploads" "$staging/backend-runtime/uploads"; cp "$env_file" "$staging/backend-runtime/.env"; chmod 600 "$staging/backend-runtime/.env"
+  "$node_bin" "$root/scripts/local-staging-provenance.mjs" build "$root" "$runtime"
 }
 serve() {
   local node_bin; node_bin=$(sed -n '1p' "$node_path")
@@ -148,7 +226,7 @@ serve() {
   exit 1
 }
 start() {
-  stop; runtime_env; prepare; need launchctl
+  stop; runtime_env; prepare; need launchctl; gateway_start
   cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>$label</string><key>ProgramArguments</key><array><string>/bin/bash</string><string>$root/scripts/local-staging.sh</string><string>serve</string></array><key>WorkingDirectory</key><string>$root</string><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>
 EOF
@@ -159,7 +237,8 @@ case "${1:-}" in
   start) layout; postgres; start ;;
   sync) sync ;;
   stop) stop ;;
-  status) pg_isready -h 127.0.0.1 -p "$pg_port" -U "$db_user" >/dev/null 2>&1 && info 'PostgreSQL: ready' || info 'PostgreSQL: stopped'; status_url backend "http://127.0.0.1:$backend_port/api/health"; status_url frontend "http://127.0.0.1:$frontend_port/"; status_url ocr "http://127.0.0.1:$ocr_port/health" ;;
+  status) status ;;
+  gateway-serve) gateway_serve ;;
   serve) serve ;;
   *) echo '用法：bash scripts/local-staging.sh <sync|start|stop|status>'; exit 2 ;;
 esac

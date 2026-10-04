@@ -15,7 +15,7 @@ export class PrismaLearnerStudyAnalysisSource implements LearnerStudyAnalysisSou
         this.readAuthorizedCourseIds(learnerId),
         this.prisma.wrongQuestion.groupBy({
           by: ['questionId'],
-          where: { userId: learnerId, wrongCount: { gt: 0 } },
+          where: { userId: learnerId, photoSupersededAt: null, wrongCount: { gt: 0 } },
           _count: true,
         }),
       ])

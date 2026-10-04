@@ -1,0 +1,3745 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+  "humanApproval": false,
+  "state": "source_checked_by_ai",
+  "pages": [
+    {
+      "physicalPage": 55,
+      "printedPage": 53,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "chapter-introduction",
+          "role": "activity",
+          "text": "第三章数据分析\n\n在某场女排决赛中，A队战胜B队获得冠军。下图反映了两队队员拦网高度情况，从中你能得到哪些信息？\n\n在大数据时代，人们常常需要收集、整理、表示、分析数据进而更好地作出判断。我们已经学习了数据的收集与整理。在此基础上，还需要对收集到的数据进行分析。本章将学习如何选择一些具有“代表性”的统计量来反映数据的集中趋势、离散程度及分布位置，以及根据问题的需要确定整理和分析数据的方法。在这一过程中，你将体会数据分析的重要性，发展数据观念，增强应用意识。\n\n在本章学习过程中，你可以持续思考以下问题：\n\n如何从图表中获取信息？统计图表和统计量在反映数据所蕴含的信息方面，有哪些区别与联系？\n\n数据分析有哪些不同的方式？它们各自有哪些优势与不足？",
+          "column": "章首导语",
+          "knowledgePointKeys": [],
+          "figures": [
+            "chapter-height-chart"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "chapter-height-chart",
+          "caption": "章首两队拦网高度箱线图",
+          "normalizedLTRB": [
+            0.393,
+            0.748,
+            0.785,
+            0.916
+          ],
+          "labels": [
+            "A队",
+            "B队",
+            "拦网高度/cm"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 56,
+      "printedPage": 54,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "shooting-observation",
+          "role": "activity",
+          "text": "某射击运动队在一次训练中，甲、乙、丙、丁四名运动员的成绩如图3-1所示。\n\n> （1）观察统计图，甲的哪个射击成绩出现次数最多？其他运动员呢？；（2)不计算，请你尝试判断谁的射击成绩最好。你是怎么判断的？；(3)算一算，验证你的判断是否正确。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:mode",
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [
+            "3-1"
+          ]
+        },
+        {
+          "slug": "mode-definition",
+          "role": "definition",
+          "text": "一组数据中出现次数最多的那个数据叫作这组数据的众数（mode）。例如，甲射击成绩的众数是8环，丁射击成绩的众数是6环和10环。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:mode"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "mean-definition",
+          "role": "definition",
+          "text": "一组数据中所有数据之和除以这组数据的个数，就得到这组数据的算术平均数(mean)，简称平均数，记为$\\bar{x}$。平均数是刻画一组数据集中趋势的一项指标，反映了一组数据的“平均水平”。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-1",
+          "caption": "图3-1 甲、乙、丙、丁四名运动员射击成绩",
+          "normalizedLTRB": [
+            0.146,
+            0.313,
+            0.847,
+            0.659
+          ],
+          "labels": [
+            "甲",
+            "乙",
+            "丙",
+            "丁",
+            "次数",
+            "成绩/环"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 57,
+      "printedPage": 55,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "mean-outlier-discussion",
+          "role": "activity",
+          "text": "(1)一组数据的平均数一定在这组数据中吗？\n\n(2)如果甲又射击一次，意外脱靶，成绩为0环，那么这时甲的平均成绩会发生什么变化?\n\n（3）在某些比赛评分时，常常去掉一个最高分和一个最低分，然后计算平均成绩，你能说说这样做的好处吗？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "sales-rating-observation",
+          "role": "activity",
+          "text": "小明对某店铺一种商品10天中每天的销售量及1000名顾客对店铺的评分分别进行了统计，并绘制了统计图，如图3-2和图3-3所示。\n\n(1)请你计算这种商品10天的平均销售量。\n\n(2)顾客对店铺评分的众数是多少？顾客对店铺评分的平均数呢？",
+          "column": "操作·思考",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:mode"
+          ],
+          "figures": [
+            "3-2",
+            "3-3"
+          ]
+        },
+        {
+          "slug": "statistics-reflection",
+          "role": "activity",
+          "text": "从统计图中获取众数、平均数，你有哪些经验？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:mode"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-2",
+          "caption": "图3-2 商品10天销售量",
+          "normalizedLTRB": [
+            0.232,
+            0.463,
+            0.774,
+            0.662
+          ],
+          "labels": [
+            "销售量/件",
+            "时间/天"
+          ]
+        },
+        {
+          "slug": "3-3",
+          "caption": "图3-3 顾客评分扇形统计图",
+          "normalizedLTRB": [
+            0.319,
+            0.675,
+            0.68,
+            0.858
+          ],
+          "labels": [
+            "5分",
+            "4分",
+            "3分",
+            "2分",
+            "1分"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 58,
+      "printedPage": 56,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 某次体操比赛，六位评委对某选手的打分（单位：分）如下：9.5, 9.3, 9.1, 9.5, 9.4, 9.3。\n\n（1）求这六个分数的平均分；\n\n(2)如果规定：去掉一个最高分和一个最低分，余下分数的平均值作为选手的最后得分，那么该选手的最后得分是多少？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "text": "2. 菲尔兹奖是数学领域的一项国际大奖，每四年颁发一次。从1936年到2022年，共有65人获奖，获奖者获奖时的年龄分布如下，请计算获奖者的平均获奖年龄（结果精确到0.1岁)。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 为了考察甲、乙两种农作物的长势，研究人员分别从甲、乙两种农作物中随机抽取了10株苗，测得它们的高度（单位：cm）如下。甲：9, 14, 11, 12, 9, 13, 10, 8, 12, 8;乙：8,13,12,11,9,12,7,7,9,11。你认为哪种农作物长得高一些？说明理由。",
+          "column": "习题3.1.1·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题 年龄分布统计图",
+          "normalizedLTRB": [
+            0.217,
+            0.39,
+            0.808,
+            0.636
+          ],
+          "labels": [
+            "人数",
+            "年龄/岁"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 59,
+      "printedPage": 57,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 为了解全校500名学生本学期计划购买课外书的费用情况，小明随机调查了其中40名学生，并将结果绘制成扇形统计图。\n\n(1)分别求出这40名学生本学期计划购买课外书的费用的众数和平均数；\n\n(2)根据该调查，估计全校学生购买课外书的总花费。",
+          "column": "习题3.1.1·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:mode",
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 某鞋厂为了解初中学生鞋子的鞋码情况，对某中学八年级一班的20名男生所穿鞋码进行了调查，结果如图。\n\n(1)写出男生鞋码数据的平均数、众数；\n\n(2)在平均数和众数中，鞋厂最感兴趣的是哪一个？为什么？",
+          "column": "习题3.1.1·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:mode",
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "wonton-pricing-context",
+          "role": "activity",
+          "text": "某馄饨店每碗有10个馄饨。其中蛋黄鲜肉馄饨15元/碗，虾仁鲜肉馄饨15元/碗，荠菜鲜肉馄饨12元/碗，玉米鲜肉馄饨10元/碗，香芹鲜肉馄饨10元/碗。现在计划推出一份“全家福”馄饨，其中含蛋黄鲜肉馄饨、虾仁鲜肉馄饨各1个，荠菜鲜肉馄饨2个，玉米鲜肉馄饨、香芹鲜肉馄饨各3个。你认为这种“全家福”馄饨每碗定价多少元较为合理？你是怎么想的？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题3.1.1第2题 课外书费用",
+          "normalizedLTRB": [
+            0.09899999999999999,
+            0.318,
+            0.462,
+            0.502
+          ],
+          "labels": [
+            "300元",
+            "200元",
+            "150元",
+            "100元",
+            "50元"
+          ]
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题3.1.1第3题 鞋码分布",
+          "normalizedLTRB": [
+            0.468,
+            0.286,
+            0.911,
+            0.503
+          ],
+          "labels": [
+            "人数",
+            "鞋码",
+            "37码",
+            "42码"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 60,
+      "printedPage": 58,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "weighted-price-thinking",
+          "role": "activity",
+          "text": "（1）小亮认为“全家福”馄饨每碗定价应为\n$15×\\frac{1}{10}+15×\\frac{1}{10}+12×\\frac{2}{10}+10×\\frac{3}{10}+10×\\frac{3}{10}=11.4$（元）。\n你认为他的算法合理吗？为什么？\n（2）如果“全家福”馄饨含蛋黄鲜肉馄饨3个，虾仁鲜肉馄饨3个，荠菜鲜肉馄饨2个，玉米鲜肉馄饨1个，香芹鲜肉馄饨1个，那么该如何定价呢？若每种馄饨各2个，又该如何定价呢？\n（3）你认为这种“全家福”馄饨的定价与什么有关？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "weighted-mean-definition",
+          "role": "definition",
+          "text": "在很多实际问题中，一组数据里各个数据的“重要程度”未必相同，因而，在计算这组数据的平均数时，往往根据各个数据的“重要程度”赋一个“权”。例如，在一碗“全家福”馄饨中，不同馅料的馄饨个数不同，影响着这碗“全家福”馄饨的定价，因此不同馅料馄饨的占比就是权，我们称$15×\\frac{1}{10}+15×\\frac{1}{10}+12×\\frac{2}{10}+10×\\frac{3}{10}+10×\\frac{3}{10}$为上述第一种“全家福”馄饨五种馄饨价格的加权平均数（weighted mean）。\n想一想，加权平均数和算术平均数有什么区别和联系？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1某校进行广播操比赛，评分包括以下几项（每项满分10分）：服装统一、进退场有序、动作规范、动作整齐。其中三个班级的成绩分别如下：\n\n\n\n如果将服装统一、进退场有序、动作规范、动作整齐这四项得分依次按10%，20%，30%，40%的比例计算各班的广播操比赛成绩，那么哪个班的成绩最高？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "example-1-table"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "example"
+          },
+          "table": {
+            "headers": [
+              "班级",
+              "服装统一",
+              "进退场有序",
+              "动作规范",
+              "动作整齐"
+            ],
+            "rows": [
+              [
+                "一班",
+                "9",
+                "8",
+                "9",
+                "8"
+              ],
+              [
+                "二班",
+                "10",
+                "9",
+                "7",
+                "8"
+              ],
+              [
+                "三班",
+                "8",
+                "9",
+                "8",
+                "9"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "example-1-table",
+          "caption": "例1 广播操比赛评分表",
+          "normalizedLTRB": [
+            0.115,
+            0.691,
+            0.902,
+            0.817
+          ],
+          "labels": [
+            "班级",
+            "服装统一",
+            "进退场有序",
+            "动作规范",
+            "动作整齐"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 61,
+      "printedPage": 59,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "解：一班的成绩为$9×10\\%+8×20\\%+9×30\\%+8×40\\%=8.4$（分）；\n二班的成绩为$10×10\\%+9×20\\%+7×30\\%+8×40\\%=8.1$（分）；\n三班的成绩为$8×10\\%+9×20\\%+8×30\\%+9×40\\%=8.6$（分）。\n所以，三班成绩最高。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "solutionFor": "example-1",
+          "sourcePages": [
+            60,
+            61
+          ]
+        },
+        {
+          "slug": "example-1-reflection",
+          "role": "activity",
+          "text": "在例1中，你认为哪个评分项更为重要？请按自己的想法设计一个评分方案，并与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "website-mean-discussion",
+          "role": "activity",
+          "text": "(1)已知A，B两家网站用户的日人均上网时间分别是2h和1h，这两家网站所有用户的日人均上网时间是 $\\frac { 2 + 1 } { 2 } = 1 . 5 ( \\mathrm { h } )$吗？为什么？与同伴进行交流。\n\n(2)设A，B两家网站用户的日人均上网时间分别是ah和bh，A，B两家网站平均每天的上网用户分别为m人和n人，你能求出这两家网站所有用户的日人均上网时间吗？",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "website-mean-explanation",
+          "role": "explanation",
+          "text": "A，B两家网站所有用户的日人均上网时间为$\\frac{ma+nb}{m+n}$，它不是两家网站各自用户日人均上网时间a和b的算术平均数$\\frac{a+b}{2}$，而是a，b的加权平均数$\\frac{m}{m+n}a+\\frac{n}{m+n}b$。其中，权重$\\frac{m}{m+n}$，$\\frac{n}{m+n}$反映了两家网站用户的分布情况。这是分布式计算的最简单形式，对于多家网站也可以类似计算。在大数据时代，分布式计算具有广泛的应用。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 某校规定学生的体育成绩由三部分组成：早锻炼及体育课外活动表现占20%，体育理论测试占30%，体育技能测试占50%。小颖的上述三项成绩依次是92分、80分、84分，则小颖的体育成绩是多少？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2. 小明骑自行车的速度是15km/h，步行的速度是5km/h。\n\n(1)如果小明先骑自行车1h，然后步行1h，那么他的平均速度是多少？\n(2)如果小明先骑自行车2h，然后步行3h，那么他的平均速度是多少？你能从“权”的角度来理解这样的平均速度吗？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          },
+          "sourcePages": [
+            61,
+            62
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 62,
+      "printedPage": 60,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 八年级一班有学生50人，八年级二班有学生45人。期末数学测试中，一班学生的平均分为81.5分，二班学生的平均分为83.4分，这两个班全体学生的平均分是多少？",
+          "column": "习题3.1.2·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 某公司欲招聘一名职员，从学历、经验和工作态度三个方面对甲、乙、丙三名应聘者进行了初步测试，测试成绩如下表：\n\n\n\n如果将学历、经验和工作态度三项得分按1：2：2的比例确定各人的最终得分，并以此为依据确定录用者，那么谁将被录用？",
+          "column": "习题3.1.2·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "exercise-2-q2-table"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "项目",
+              "甲",
+              "乙",
+              "丙"
+            ],
+            "rows": [
+              [
+                "学历",
+                "7",
+                "9",
+                "8"
+              ],
+              [
+                "经验",
+                "8",
+                "7",
+                "7"
+              ],
+              [
+                "工作态度",
+                "6",
+                "8",
+                "5"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 根据下列统计图，写出相应分数的平均数和众数。",
+          "column": "习题3.1.2·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean",
+            "3-1:kp:mode"
+          ],
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q2-table",
+          "caption": "习题3.1.2第2题 应聘者测试成绩",
+          "normalizedLTRB": [
+            0.147,
+            0.442,
+            0.905,
+            0.594
+          ],
+          "labels": [
+            "甲",
+            "乙",
+            "丙"
+          ]
+        },
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题3.1.2第3题 得分与食堂评分统计图",
+          "normalizedLTRB": [
+            0.155,
+            0.696,
+            0.907,
+            0.929
+          ],
+          "labels": [
+            "人数",
+            "得分/分",
+            "学生给学校食堂的评分情况"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 63,
+      "printedPage": 61,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "4. 某年级共有四个班，各班学生的平均身高分别为1.65m，1.63m，1.65m，1.66m，你能估计出该年级学生平均身高的范围吗？你能具体计算出该年级学生的平均身高吗？",
+          "column": "习题3.1.2·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "text": "5. 对于某一个热点话题，A网站75%的用户认为它重要，B网站62%的用户认为它重要，你能计算这两家网站所有用户中认为该话题重要的用户的占比吗？若不能，还需要补充什么条件？补充完以后怎么计算？如果是两个以上的网站呢？",
+          "column": "习题3.1.2·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q6",
+          "role": "exercise",
+          "text": "6. 学校评选“校园之星”，观众选票每1票记1分，专家选票每1票记5分，平均得分最高的3人当选。请你根据下表判断哪三名学生将当选为“校园之星”。\n\n",
+          "column": "习题3.1.2·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "exercise-2-q6-table"
+          ],
+          "question": {
+            "originalNumber": "6",
+            "type": "calculation",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "选票",
+              "候选人1",
+              "候选人2",
+              "候选人3",
+              "候选人4",
+              "候选人5",
+              "候选人6"
+            ],
+            "rows": [
+              [
+                "观众选票",
+                "399",
+                "365",
+                "392",
+                "374",
+                "401",
+                "406"
+              ],
+              [
+                "专家选票",
+                "15",
+                "16",
+                "19",
+                "20",
+                "15",
+                "15"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q7",
+          "role": "exercise",
+          "text": "7. 某校考察各个班级的教室卫生情况时包括以下几项：黑板、门窗、桌椅、地面。一天，三个班的各项卫生成绩（单位：分）分别如下：\n\n\n\n(1)小明将黑板、门窗、桌椅、地面这四项得分依次按15%，10%，35%，40%的比例计算各班的卫生成绩，那么哪个班的成绩最高？\n\n(2)你认为上述四项中，哪些项比较重要？请你按自己的想法设计一个评分方案，根据你的评分方案，哪一个班的卫生成绩最高？",
+          "column": "习题3.1.2·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "exercise-2-q7-table"
+          ],
+          "question": {
+            "originalNumber": "7",
+            "type": "exploration",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "班级",
+              "黑板",
+              "门窗",
+              "桌椅",
+              "地面"
+            ],
+            "rows": [
+              [
+                "一班",
+                "95",
+                "90",
+                "90",
+                "85"
+              ],
+              [
+                "二班",
+                "90",
+                "95",
+                "85",
+                "90"
+              ],
+              [
+                "三班",
+                "85",
+                "90",
+                "95",
+                "90"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q6-table",
+          "caption": "习题3.1.2第6题 校园之星选票",
+          "normalizedLTRB": [
+            0.144,
+            0.416,
+            0.891,
+            0.559
+          ],
+          "labels": [
+            "候选人1",
+            "候选人6",
+            "观众选票",
+            "专家选票"
+          ]
+        },
+        {
+          "slug": "exercise-2-q7-table",
+          "caption": "习题3.1.2第7题 各班卫生评分",
+          "normalizedLTRB": [
+            0.144,
+            0.627,
+            0.891,
+            0.802
+          ],
+          "labels": [
+            "班级",
+            "黑板",
+            "门窗",
+            "桌椅",
+            "地面"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 64,
+      "printedPage": 62,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "stability-observation",
+          "role": "activity",
+          "text": "在本节一开始的射击问题中，甲与丁每次的射击成绩如图3-4所示，他们的平均成绩都是8环，两个人的射击表现一样吗？你对甲、丁的射击表现有什么评价？\n\n（1）你觉得谁发挥得更稳定？你的理由是什么？\n\n(2)你能设法通过计算说明两人成绩的稳定程度吗？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:variance",
+            "3-1:kp:standard-deviation"
+          ],
+          "figures": [
+            "3-4"
+          ]
+        },
+        {
+          "slug": "dispersion-explanation",
+          "role": "explanation",
+          "text": "在实际生活中，除了关心数据的集中趋势外，人们往往还关注数据的离散程度，即它们相对于集中趋势的偏离情况。\n\n在统计学里，数据的离散程度可以用离差平方和、方差或标准差等统计量来刻画。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:variance",
+            "3-1:kp:standard-deviation",
+            "3-1:kp:squared-deviation-sum"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "squared-deviation-definition",
+          "role": "definition",
+          "text": "离差平方和是各个数据与平均数之差的平方和，即\n\n$S^2=(x_1-\\bar{x})^2+(x_2-\\bar{x})^2+\\cdots+(x_n-\\bar{x})^2$",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:squared-deviation-sum"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "variance-definition",
+          "role": "definition",
+          "text": "方差（variance）是各个数据与平均数之差的平方的平均数，即\n\n$s^2=\\frac{1}{n}\\left[(x_1-\\bar{x})^2+(x_2-\\bar{x})^2+\\cdots+(x_n-\\bar{x})^2\\right]$",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:variance"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "standard-deviation-definition",
+          "role": "definition",
+          "text": "其中，$\\bar{x}$是$x_1,x_2,\\cdots,x_n$的平均数；标准差（standard deviation）是方差的算术平方根，记为$s$。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:standard-deviation"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "stability-conclusion",
+          "role": "explanation",
+          "text": "一般而言，一组数据的离差平方和、方差或标准差越小，这组数据就越稳定。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:variance",
+            "3-1:kp:standard-deviation",
+            "3-1:kp:squared-deviation-sum"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-4",
+          "caption": "图3-4 甲、丁每次射击成绩",
+          "normalizedLTRB": [
+            0.127,
+            0.292,
+            0.895,
+            0.464
+          ],
+          "labels": [
+            "甲",
+            "丁",
+            "成绩/环",
+            "次序"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 65,
+      "printedPage": 63,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "example-2",
+          "role": "example",
+          "text": "例2计算图3-4中甲射击成绩的标准差（结果精确到0.01环）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:standard-deviation",
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "3-4"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "text": "解：$\\bar{x}_{\\text{甲}}=\\frac{1}{13}(6+7×3+8×5+9×3+10)=8$（环），\n$s^2_{\\text{甲}}=\\frac{1}{13}[(6-8)^2+(7-8)^2×3+(8-8)^2×5+(9-8)^2×3+(10-8)^2]=\\frac{14}{13}$，\n$\\sqrt{s^2_{\\text{甲}}}=\\sqrt{\\frac{14}{13}}≈1.04$（环）。\n所以，甲射击成绩的标准差约为1.04环。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:standard-deviation",
+            "3-1:kp:variance"
+          ],
+          "figures": [],
+          "solutionFor": "example-2"
+        },
+        {
+          "slug": "calculator-standard-deviation",
+          "role": "explanation",
+          "text": "一般情况下，用笔算的方式计算方差或标准差比较烦琐，我们可以利用计算器的统计功能求标准差，其大致步骤是：进入统计计算状态，输入数据，按键得出标准差。\n\n以图3-5中所示的计算器为例，按键MODE2 即可进入统计计算状态。\n\n请在你自己使用的计算器上探索计算标准差的具体操作步骤。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:calculator-standard-deviation"
+          ],
+          "figures": [
+            "3-5",
+            "calculator-mode-2"
+          ]
+        },
+        {
+          "slug": "standard-deviation-discussion",
+          "role": "activity",
+          "text": "(1)计算图3-1中丙射击成绩的方差，并对甲、丙的射击成绩进行比较。\n\n(2)丁又进行了几次射击，这时，他所有射击成绩的平均数没变，但方差变小了。你认为丁后面几次射击的成绩有什么特点？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "3-1"
+          ]
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "text": "1. 甲、乙两支仪仗队队员的身高（单位：cm）如下。甲队：178,177,179,179,178,178,177,178,177,179;乙队：178,177,179,176,178,180,180,178,176,178。哪支仪仗队队员的身高更为整齐？你是怎么判断的？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:variance",
+            "3-1:kp:standard-deviation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-5",
+          "caption": "图3-5 计算器",
+          "normalizedLTRB": [
+            0.7,
+            0.334,
+            0.881,
+            0.615
+          ],
+          "labels": [
+            "MODE"
+          ]
+        },
+        {
+          "slug": "calculator-mode-2",
+          "caption": "进入统计计算状态按键 MODE 2",
+          "normalizedLTRB": [
+            0.519,
+            0.45,
+            0.627,
+            0.482
+          ],
+          "labels": [
+            "MODE",
+            "2"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 66,
+      "printedPage": 64,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "inclass-3-q2",
+          "role": "exercise",
+          "text": "2. 某日，A，B两地的气温如图所示。\n\n(第2题)\n\n(1)不进行计算，说说A，B两地这一天气温的特点。\n\n(2)分别计算这一天A，B两地气温的平均数和方差，所得结果与你刚才的看法一致吗？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "inclass-3-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "text": "1. 某单位要买一批内径为60mm的螺母，现有甲、乙两个螺母加工厂，它们生产的螺母的材料相同，价格也相同。该单位分别从甲、乙两厂的产品中抽样调查了20个螺母，它们的内径（单位：mm）如下。甲： 60, 59, 59.8, 59.7, 60.2, 60.3, 61, 60, 60, 60.5,59.5, 60.3, 60.1, 60.2, 60, 59.9, 59.7, 59.8, 60, 60;乙： 60.1, 60, 60, 60.2, 59.9, 60.1, 59.7, 59.9, 60, 60,60, 60.1, 60.5, 60.4, 60, 59.6, 59.5, 59.9, 60.1, 60。\n\n你认为该单位应买哪个厂的螺母？",
+          "column": "习题3.1.3·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "text": "2. 甲、乙两台包装机同时分装质量为400g的奶粉。从它们分装的奶粉中各随机抽取了10袋，测得每袋的实际质量（单位：g）如下。甲：401, 400, 408, 406, 410, 409, 400, 393, 394, 394;乙：403,404,396, 399,402,401,405,397,402,399。哪台包装机分装的奶粉质量比较稳定？",
+          "column": "习题3.1.3·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:variance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-3-q2",
+          "caption": "随堂练习第2题 A、B两地气温图",
+          "normalizedLTRB": [
+            0.174,
+            0.158,
+            0.856,
+            0.346
+          ],
+          "labels": [
+            "A地",
+            "B地",
+            "气温/℃",
+            "时间"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 67,
+      "printedPage": 65,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "text": "3. 射箭时，新手成绩通常不太稳定。小明和小华练习射箭，第一局12支箭射完后，两人的成绩如图所示。请根据图中信息估计小明和小华谁是新手，并说明你这样估计的理由。",
+          "column": "习题3.1.3·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "exercise-3-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "jump-selection-activity",
+          "role": "activity",
+          "text": "某校要从甲、乙两名跳远运动员中挑选一人参加一项比赛。在最近的10次选拔赛中，他们的成绩（单位：cm）如下。\n\n甲：585, 596, 610, 598, 612, 597, 604, 600, 613, 601;\n\n乙:613, 618, 580, 574, 618, 593, 585, 590, 598, 614。\n\n(1)甲、乙的平均成绩分别是多少？\n\n(2)甲、乙这10次比赛成绩的方差分别是多少？\n\n(3)这两名运动员的运动成绩各有什么特点？\n\n(4）历届比赛成绩表明，成绩达到5.96m就很有可能夺冠，你认为为了夺冠应选谁参加这项比赛？如果历届比赛成绩表明，成绩达到6.10m就能打破纪录，那么你认为为了打破纪录应选谁参加这项比赛呢？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "apple-grouping-thinking",
+          "role": "activity",
+          "text": "现有10个苹果，它们的直径（单位：mm）分别是80，69，81，80，70, 65, 78,76, 76, 75。\n（1）请在图3-6中依次描出上述数据所对应的点。\n\n(2)若想把这10个苹果分成两组，使每组苹果的“个头”差不多，你想怎么分？说说你分组的理由。\n\n（3）一般情况下，如果想把一组数据分成若干组，使每组组内的数据差距不大，且组与组之间的数据差别明显，那么你认为应遵循怎样的分组原则？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": [
+            "3-6"
+          ],
+          "sourcePages": [
+            67,
+            68
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q3",
+          "caption": "习题3.1.3第3题 射箭成绩",
+          "normalizedLTRB": [
+            0.523,
+            0.109,
+            0.886,
+            0.292
+          ],
+          "labels": [
+            "小明",
+            "小华",
+            "成绩/环",
+            "次数"
+          ]
+        },
+        {
+          "slug": "3-6",
+          "caption": "图3-6 苹果直径描点图",
+          "normalizedLTRB": [
+            0.121,
+            0.687,
+            0.863,
+            0.926
+          ],
+          "labels": [
+            "直径/mm",
+            "苹果编号"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 68,
+      "printedPage": 66,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "within-group-definition",
+          "role": "definition",
+          "text": "在统计学里，数据分组的方法有很多，其中较常用的方法是使“组内离差平方和最小”。多组数据的组内离差平方和是指每组数据的离差平方和的和。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-3",
+          "role": "example",
+          "text": "例3按照“组内离差平方和最小”的方法，把图3—6中的10个苹果按直径大小分成两组。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": [
+            "3-6"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "classification",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-3",
+          "role": "solution",
+          "text": "解：将10个数据由小到大排序：\n\n65, 69, 70, 75, 76, 76, 78, 80, 80, 81。\n\n把10个数据分成两组，共有9种情况：第一组1个数据{65}，第二组9个数据{69，…，81}；第一组2个数据{65，69}，第二组8个数据{70，…，81}；…；第一组9个数据{65，…，80}，第二组1个数据{81}。\n\n以第2种分组情况为例，计算组内离差平方和。其中，第一组有2个数据{65，69}，这2个数据的平均数是67，故第一组数据的组内离差平方和$S_1^2=(65-67)^2+(69-67)^2=8$；第二组有8个数据{70，75，76，76，78，80，80，81}，这8个数据的平均数是77，故第二组数据的组内离差平方和 $S_2^2=(70-77)^2+(75-77)^2+\\cdots+(81-77)^2=90$\n\n因此第2种分组情况的组内离差平方和$S^2=S_1^2+S_2^2=8+90=98$。\n\n同理计算其他8种分组情况的组内离差平方和，结果如下：\n\n\n计算结果表明，第3种情况的组内离差平方和最小。因此把10个苹果按直径大小分成的两组是{65，69，70}，{75，76，76，78，80，80，81}。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": [
+            "example-3-table-head",
+            "example-3-table-tail"
+          ],
+          "solutionFor": "example-3",
+          "sourcePages": [
+            68,
+            69
+          ],
+          "table": {
+            "headers": [
+              "分组情况",
+              "组内离差平方和"
+            ],
+            "rows": [
+              [
+                "第一组1个，第二组9个",
+                "146.889"
+              ],
+              [
+                "第一组2个，第二组8个",
+                "98"
+              ],
+              [
+                "第一组3个，第二组7个",
+                "48"
+              ],
+              [
+                "第一组4个，第二组6个",
+                "74.25"
+              ],
+              [
+                "第一组5个，第二组5个",
+                "98"
+              ],
+              [
+                "第一组6个，第二组4个",
+                "107.583"
+              ],
+              [
+                "第一组7个，第二组3个",
+                "136.095"
+              ],
+              [
+                "第一组8个，第二组2个",
+                "182.375"
+              ],
+              [
+                "第一组9个，第二组1个",
+                "218"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "example-3-table-head",
+          "caption": "例3 分组离差平方和表（前2行）",
+          "normalizedLTRB": [
+            0.114,
+            0.778,
+            0.9,
+            0.889
+          ],
+          "labels": [
+            "分组情况",
+            "组内离差平方和"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 69,
+      "printedPage": 67,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "inclass-4-q1",
+          "role": "exercise",
+          "text": "1. 现有10个快递，它们的质量（单位：kg）分别是10，6，11，10，7，\n\n6，8，12，11，9。请按“组内离差平方和最小”的原则进行分组。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "classification",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-4-q2",
+          "role": "exercise",
+          "text": "2. 某校拟派一名跳高运动员参加校际比赛，对甲、乙两名跳高运动员进行了8次选拔比赛，他们的成绩（单位：m）如下。甲： 1.70, 1.65, 1.68, 1.69, 1.72, 1.73, 1.68, 1.67;乙: 1.60, 1.73, 1.72, 1.61, 1.62, 1.71, 1.70, 1.75\n\n(1)甲、乙两名运动员的平均成绩分别是多少？\n\n(2)这两人中，谁的成绩更为稳定？\n\n(3)经预测，跳高成绩达到1.65m就很可能获得冠军，该校为了获取跳高比赛冠军，可能选哪名运动员参赛？若预测跳高成绩达到1.70m方可夺得冠军呢？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "grouping-footnote",
+          "role": "reading",
+          "text": "①在解决实际问题时，组内离差平方和可以利用计算机软件求得，从而更快捷地完成分组工作。",
+          "column": "原书脚注",
+          "knowledgePointKeys": [
+            "3-1:kp:within-group-squares"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "example-3-table-tail",
+          "caption": "例3 分组离差平方和表（续表7行）",
+          "normalizedLTRB": [
+            0.101,
+            0.117,
+            0.897,
+            0.423
+          ],
+          "labels": [
+            "分组情况",
+            "组内离差平方和"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 70,
+      "printedPage": 68,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-4-q1",
+          "role": "exercise",
+          "text": "1. 某篮球运动员在对阵A队和B队各四场比赛中技术统计如下：\n\n\n\n(1)该队员在对阵A队和B队各四场比赛中，平均每场得分是多少？\n\n(2)请你从得分的角度分析，该队员在与A，B两队的比赛中，对阵哪一个队的发挥比较稳定？\n\n(3)如果规定“综合得分”=平均每场得分×1+平均每场篮板×1.2+平均每场失误×(-1)，且综合得分越高表现越好，那么请你利用这种评价方法，比较该队员在对阵哪一个队时表现更好。",
+          "column": "习题3.1.4·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance",
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "exercise-4-q1-table"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "场次",
+              "A队·得分",
+              "A队·篮板",
+              "A队·失误",
+              "B队·得分",
+              "B队·篮板",
+              "B队·失误"
+            ],
+            "rows": [
+              [
+                "第一场",
+                "22",
+                "10",
+                "2",
+                "25",
+                "17",
+                "2"
+              ],
+              [
+                "第二场",
+                "29",
+                "10",
+                "2",
+                "29",
+                "15",
+                "0"
+              ],
+              [
+                "第三场",
+                "24",
+                "14",
+                "2",
+                "17",
+                "12",
+                "4"
+              ],
+              [
+                "第四场",
+                "26",
+                "10",
+                "5",
+                "22",
+                "7",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-4-q2",
+          "role": "exercise",
+          "text": "2. 2023年世界泳联跳水世界杯加拿大蒙特利尔站女子个人10米跳台决赛中我国选手全红婵、陈芋汐分别获得冠军和亚军。获得前6名的选手决赛成绩(单位：分)如下：\n\n\n试计算各选手5次跳水成绩的平均分和方差，并比较这6名选手的表现。",
+          "column": "习题3.1.4·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "exercise-4-q2-table-head",
+            "exercise-4-q2-table-tail"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "sourcePages": [
+            70,
+            71
+          ],
+          "table": {
+            "headers": [
+              "选手",
+              "第一跳",
+              "第二跳",
+              "第三跳",
+              "第四跳",
+              "第五跳"
+            ],
+            "rows": [
+              [
+                "全红婵（中国）",
+                "84.00",
+                "96.00",
+                "88.00",
+                "99.00",
+                "91.20"
+              ],
+              [
+                "陈芋汐（中国）",
+                "73.50",
+                "91.20",
+                "82.53",
+                "95.70",
+                "96.00"
+              ],
+              [
+                "Andrea Spendolini Sirieix（英国）",
+                "67.20",
+                "76.80",
+                "72.00",
+                "71.40",
+                "70.40"
+              ],
+              [
+                "Sarah Jodoin Maria（意大利）",
+                "72.00",
+                "63.00",
+                "64.00",
+                "69.60",
+                "75.20"
+              ],
+              [
+                "Caeli Mckay（加拿大）",
+                "72.00",
+                "58.80",
+                "64.30",
+                "57.60",
+                "68.25"
+              ],
+              [
+                "Lois Toulson（英国）",
+                "58.80",
+                "48.70",
+                "67.20",
+                "73.60",
+                "72.00"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-4-q1-table",
+          "caption": "习题3.1.4第1题 篮球技术统计",
+          "normalizedLTRB": [
+            0.148,
+            0.235,
+            0.892,
+            0.425
+          ],
+          "labels": [
+            "对阵A队",
+            "对阵B队"
+          ]
+        },
+        {
+          "slug": "exercise-4-q2-table-head",
+          "caption": "习题3.1.4第2题 跳水成绩（前4人）",
+          "normalizedLTRB": [
+            0.148,
+            0.728,
+            0.895,
+            0.917
+          ],
+          "labels": [
+            "选手",
+            "跳次"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 71,
+      "printedPage": 69,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-4-q3",
+          "role": "exercise",
+          "text": "3. （1）从下面两幅图中，你能分别“读”出甲、乙两名队员射击成绩的平均数吗？\n\n![乙队员的射击成绩；[第3（1）题]](images/4b224ca4c7dfdea4c370fa044428d03f97afc4cf726582d4d1fa8a7e54e5d911.jpg)\n\n(2)根据（1)中的统计图，你能通过估计比较甲、乙两名队员射击成绩的方差的大小吗？你是怎么估计的？\n\n(3）根据（1）中的统计图，分别计算甲、乙两名队员射击成绩的方差，你在（2）中的估计是否正确？\n\n(4)如果丙队员的射击成绩如图，那么三人射击成绩的方差谁的最大？谁的最小？你是怎样判断的?\n\n![丙队员的射击成绩；[第3（4)题]](images/4dcc4bec5396353d9461e3ffaa0ab1e54a0c5578553c825285a4e540e4c31612.jpg)",
+          "column": "习题3.1.4·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "exercise-4-q3-ab",
+            "exercise-4-q3-c"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-4-q4",
+          "role": "exercise",
+          "text": "4. 两人一组，在安静的环境中估计1min的时间，一人估计，另一人记下实际时间，将结果记录下来；在吵闹的环境中，再做一次这样的实验。\n\n(1)将全班的结果汇总，分别计算安静和吵闹的环境中估计结果的平均数和方差。\n\n(2)上述两种情况下的结果是否一致？说说你的理由。",
+          "column": "习题3.1.4·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-4-q2-table-tail",
+          "caption": "习题3.1.4第2题 跳水成绩（续表2人）",
+          "normalizedLTRB": [
+            0.145,
+            0.119,
+            0.895,
+            0.268
+          ],
+          "labels": [
+            "选手",
+            "跳次"
+          ]
+        },
+        {
+          "slug": "exercise-4-q3-ab",
+          "caption": "习题3.1.4第3（1）题 甲、乙射击成绩",
+          "normalizedLTRB": [
+            0.142,
+            0.341,
+            0.837,
+            0.515
+          ],
+          "labels": [
+            "甲队员的射击成绩",
+            "乙队员的射击成绩",
+            "次数",
+            "成绩/环"
+          ]
+        },
+        {
+          "slug": "exercise-4-q3-c",
+          "caption": "习题3.1.4第3（4）题 丙射击成绩",
+          "normalizedLTRB": [
+            0.54,
+            0.585,
+            0.894,
+            0.764
+          ],
+          "labels": [
+            "丙队员的射击成绩",
+            "次数",
+            "成绩/环"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 72,
+      "printedPage": 70,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "salary-observation",
+          "role": "activity",
+          "text": "某公司员工的月工资如下：\n\n\n\n经理：“我公司员工收入很高，月平均工资为5400元。”\n\n职员C：“我的工资是4800元，在公司算中等收入。”\n\n职员D：“我们好几个人的工资都是4500元。”\n\n应聘者：“这个公司员工的收入到底怎么样？”\n\n你怎样看待该公司员工的收入？",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [
+            "salary-table"
+          ],
+          "table": {
+            "headers": [
+              "员工",
+              "经理",
+              "副经理",
+              "职员A",
+              "职员B",
+              "职员C",
+              "职员D",
+              "职员E",
+              "职员F",
+              "杂工"
+            ],
+            "rows": [
+              [
+                "月工资/元",
+                "10000",
+                "8000",
+                "5200",
+                "5000",
+                "4800",
+                "4500",
+                "4500",
+                "4500",
+                "2100"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "salary-statistics-explanation",
+          "role": "explanation",
+          "text": "经理、职员C、职员D分别从不同角度描述了该公司员工的收入情况。\n\n月平均工资5400元，指所有员工工资的平均数是5400元，说明该公司每月将支付工资总计5400×9=48600(元)。\n\n9名员工中有3个人的工资为4500元，出现的次数最多，这是众数。\n\n职员C的工资4800元，恰好居于所有员工工资的“正中间”（恰有4人的工资比他高，有4人的工资比他低)，我们称它为中位数。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "median-definition",
+          "role": "definition",
+          "text": "一般地，n个数据按大小顺序排列，处于最中间位置的一个数据（或最中间两个数据的平均数）叫作这组数据的中位数（median）。如一组数据1.50，1.50，1.60，1.65，1.70，1.70，1.75，1.80的中位数是$\\frac12(1.65+1.70)$，即1.675。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:median"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "salary-thinking",
+          "role": "activity",
+          "text": "（1）你认为用哪个数据描述上述公司员工的收入情况更合适？\n\n(2)为什么该公司员工收入的平均数比中位数高得多？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "salary-table",
+          "caption": "公司员工月工资表",
+          "normalizedLTRB": [
+            0.116,
+            0.26,
+            0.897,
+            0.348
+          ],
+          "labels": [
+            "员工",
+            "月工资/元"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 73,
+      "printedPage": 71,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "median-discussion",
+          "role": "activity",
+          "text": "(1)小军是篮球队员，身高1.84m。如果他所在篮球队队员身高的中位数是1.82m，那么能说小军的身高在篮球队里中等偏上吗？如果他所在篮球队队员身高的平均数是1.82m，那么能说小军的身高在篮球队里中等偏上吗？\n\n(2)一组数据，如前面提到的1.50，1.50，1.60，1.65，1.70，1.70，1.75，1.80，如果把1.80换成2.20，那么中位数会变吗？平均数会变吗？\n\n(3）众数、平均数和中位数各有哪些特征？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "central-trend-properties",
+          "role": "explanation",
+          "text": "众数、平均数和中位数都是描述数据集中趋势的统计量。\n\n在一组数据中，当某些数据多次重复出现时，众数往往是人们尤为关心的一个量。但当各个数据的重复次数大致相等时，众数往往没有特别意义。\n\n在计算平均数时，所有数据都参加运算。平均数能充分地利用数据所提供的信息，因此在现实生活中较为常用，但它容易受极端值的影响。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "percentile-definition",
+          "role": "definition",
+          "text": "中位数是一组由小到大排列的数据里50%位置上的数据，优点是计算简单，受极端值影响较小。但仅有中位数，还不能完整地反映数据的分布。为此，通常还可以找出其他百分位位置上的数据（处于p%位置的数据称第p百分位数，记为p%分位数)，制作百分位数值表。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:percentiles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "height-percentiles-observation",
+          "role": "activity",
+          "text": "下表是根据世界卫生组织的相关数据制作的14岁学生的身高百分位数值表，你能读懂这张表吗？你能判断自己的身高在同龄人中的大致位置吗？",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "3-2:kp:percentiles"
+          ],
+          "figures": [
+            "height-percentiles-table"
+          ],
+          "table": {
+            "headers": [
+              "性别",
+              "3%分位数/cm",
+              "10%分位数/cm",
+              "25%分位数/cm",
+              "50%分位数/cm",
+              "75%分位数/cm",
+              "90%分位数/cm",
+              "97%分位数/cm"
+            ],
+            "rows": [
+              [
+                "男",
+                "152.3",
+                "156.7",
+                "161.0",
+                "165.9",
+                "170.7",
+                "175.1",
+                "179.4"
+              ],
+              [
+                "女",
+                "147.9",
+                "151.3",
+                "154.8",
+                "158.6",
+                "162.4",
+                "165.9",
+                "169.3"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "height-percentiles-table",
+          "caption": "14岁学生身高百分位数表",
+          "normalizedLTRB": [
+            0.105,
+            0.73,
+            0.891,
+            0.885
+          ],
+          "labels": [
+            "男",
+            "女",
+            "身高百分位数/cm"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 74,
+      "printedPage": 72,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 某市12月16日—31日每日的最高气温（单位：℃）依次如下：\n\n5, 3, 2, 2, 2, 2, 3, 3, 5, 5, -2, -2, -5, -2, -2, -1。\n\n(1)求这16天中最高气温的众数、平均数和中位数；\n\n（2）你认为用哪个数据可以较好地描述这16天最高气温的集中趋势？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 求下列各组数据的中位数。\n\n（1）某班教室卫生6次考评成绩（单位：分）如下：92, 76, 88, 93, 95, 82。\n\n(2)20名男生穿鞋的尺码如图所示。",
+          "column": "习题3.2.1·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:median"
+          ],
+          "figures": [
+            "exercise-1-q1-shoes"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 两个人群A，B的年龄（单位：岁）如下。 A: 13, 13, 14, 15, 15, 15, 15, 16, 17, 17; B:3, 4, 4,5, 5, 6, 6, 6,54,57。\n\n(1)人群A年龄的平均数、中位数和众数分别是多少？你认为用哪个数据可以较好地描述该人群年龄的集中趋势？\n\n(2)人群B年龄的平均数、中位数和众数分别是多少？你认为用哪个数据可以较好地描述该人群年龄的集中趋势？",
+          "column": "习题3.2.1·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1-shoes",
+          "caption": "习题3.2.1第1题 鞋码人数分布",
+          "normalizedLTRB": [
+            0.334,
+            0.533,
+            0.679,
+            0.708
+          ],
+          "labels": [
+            "人数",
+            "鞋码"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 75,
+      "printedPage": 73,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3.小明根据甲、乙两所学校八年级男生的身高数据，制作了如下身高百分位数值表。根据该表，你能比较这两所学校八年级男生身高的整体情况吗？",
+          "column": "习题3.2.1·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:percentiles"
+          ],
+          "figures": [
+            "exercise-1-q3-height-table"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "学校",
+              "3%分位数/cm",
+              "10%分位数/cm",
+              "25%分位数/cm",
+              "50%分位数/cm",
+              "75%分位数/cm",
+              "90%分位数/cm",
+              "97%分位数/cm"
+            ],
+            "rows": [
+              [
+                "甲校",
+                "153",
+                "163",
+                "166",
+                "172",
+                "179",
+                "184",
+                "188"
+              ],
+              [
+                "乙校",
+                "146",
+                "153",
+                "160",
+                "165",
+                "170",
+                "176",
+                "179"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "text": "4.一个饭店所有员工的月收入情况如下：\n\n\n\n(1)该饭店所有员工的月平均收入是多少元？月收入的中位数、众数呢？\n\n(2)你觉得用（1)中三个数据中的哪一个来描述该饭店员工的月收入水平更为恰当？说说你的理由。\n\n(3)某天，一个员工辞职了，其他员工的月收入没变，而平均收入却升高了。你认为辞职的可能是哪个岗位上的员工？",
+          "column": "习题3.2.1·问题解决",
+          "knowledgePointKeys": [
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [
+            "exercise-1-q4-salary-table"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "员工",
+              "经理",
+              "领班",
+              "迎宾",
+              "厨师",
+              "厨师助理",
+              "服务员",
+              "洗碗工"
+            ],
+            "rows": [
+              [
+                "人数",
+                "1",
+                "2",
+                "2",
+                "2",
+                "3",
+                "8",
+                "2"
+              ],
+              [
+                "月收入/元",
+                "6700",
+                "3900",
+                "3500",
+                "4200",
+                "3500",
+                "3400",
+                "3200"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q3-height-table",
+          "caption": "习题3.2.1第3题 两校身高百分位数表",
+          "normalizedLTRB": [
+            0.103,
+            0.176,
+            0.891,
+            0.34
+          ],
+          "labels": [
+            "甲校",
+            "乙校"
+          ]
+        },
+        {
+          "slug": "exercise-1-q4-salary-table",
+          "caption": "习题3.2.1第4题 饭店员工月收入表",
+          "normalizedLTRB": [
+            0.101,
+            0.432,
+            0.891,
+            0.54
+          ],
+          "labels": [
+            "员工",
+            "人数",
+            "月收入/元"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 76,
+      "printedPage": 74,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "quartiles-definition",
+          "role": "definition",
+          "text": "在百分位数中，除了最小值与最大值外，我们尤为关注25%分位数、50%分位数、75%分位数，它们把一组数据分为个数相等的四部分，因此分别称为下四分位数、中位数和上四分位数，记为 $m _ { 2 5 } , \\ m _ { 5 0 } , \\ m _ { 7 5 }$，统称四分位数。\n\n那么，如何计算一组数据的四分位数呢？与同伴进行交流。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "text": "例1某市12月16日—31日每日的最高气温（单位：℃）依次如下：\n\n$$\n5, 3, 2, 2, 2, 2, 3, 3, 5, 5, -2, -2, -5, -1, -1, -1,\n$$\n\n求这组数据的四分位数$m_{25},m_{50},m_{75}$",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "example"
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "text": "解：将这16个数据由小到大排序：\n−5，−2，−2，−1，−1，−1，2，2，2，2，3，3，3，5，5，5。\n中位数即50%分位数，因此$m_{50}=\\frac{2+2}{2}=2$（℃）。\n前一半数据的中位数为整组数据的下四分位数，故$m_{25}=\\frac{(-1)+(-1)}{2}=-1$（℃）。\n后一半数据的中位数为整组数据的上四分位数，故$m_{75}=\\frac{3+3}{2}=3$（℃）。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": [],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "quartiles-reflection",
+          "role": "activity",
+          "text": "在这个例题中，你会计算12月下旬（21日—31日）的最高气温的四分位数吗?",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "skipping-boxplot-thinking",
+          "role": "activity",
+          "text": "老师记录了全班40名学生1min跳绳的次数：\n\n132, 136, 144, 162, 144, 115, 132, 136, 123, 144,\n\n136, 132, 132, 159, 136, 144, 129, 136, 139, 153,\n\n123, 133, 144, 137, 152, 138, 136, 129, 129, 134,\n\n138, 149, 125, 128, 128, 133, 138, 134, 146, 148。\n(1)求全班学生1min跳绳次数的最小值、下四分位数、中位数、上四分位数和最大值。\n\n(2）老师绘制了如图3-7所示的统计图。你能读懂这个统计图吗？图中出现了5条横线，分别对应5个数据，它们是怎样的数据？你认为这个统计图是如何画出的?\n\n(3）根据图3-7，中间的“箱子”被136分成了两部分，其中“下半截箱子”比较矮，这说明什么？\n\n(4）请你估计一下，全班学生1min跳绳次数的平均数和中位数哪个大？你是怎么估计的？",
+          "column": "尝试·思考",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles",
+            "3-2:kp:boxplot",
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "3-7"
+          ],
+          "sourcePages": [
+            76,
+            77
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 77,
+      "printedPage": 75,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "boxplot-definition",
+          "role": "definition",
+          "text": "图3-7所示的这种统计图叫作箱线图。箱线图有时也画成如图3-8所示的形式。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot"
+          ],
+          "figures": [
+            "3-7",
+            "3-8"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-7",
+          "caption": "图3-7 全班学生1min跳绳次数箱线图",
+          "normalizedLTRB": [
+            0.315,
+            0.281,
+            0.675,
+            0.512
+          ],
+          "labels": [
+            "115",
+            "132",
+            "136",
+            "144",
+            "162",
+            "跳绳次数"
+          ]
+        },
+        {
+          "slug": "3-8",
+          "caption": "图3-8 箱线图的另一种形式",
+          "normalizedLTRB": [
+            0.265,
+            0.761,
+            0.721,
+            0.846
+          ],
+          "labels": [
+            "最小值",
+            "下四分位数",
+            "中位数",
+            "上四分位数",
+            "最大值"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 78,
+      "printedPage": 76,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "histogram-boxplot-observation",
+          "role": "activity",
+          "text": "为了反映全班学生1min跳绳次数的整体情况，小颖和小亮分别画出了图3-9和图3-10。\n\n（1）在图3-9的直方图中，数据的分布有什么特点？图3-10的箱线图是否也反映了数据的这种特征？\n\n（2）读取箱线图时，你可以借鉴之前学习统计图的哪些经验？",
+          "column": "观察·思考",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot",
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "3-9",
+            "3-10"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-9",
+          "caption": "图3-9 全班学生1min跳绳次数直方图",
+          "normalizedLTRB": [
+            0.239,
+            0.279,
+            0.77,
+            0.518
+          ],
+          "labels": [
+            "人数",
+            "1min跳绳次数"
+          ]
+        },
+        {
+          "slug": "3-10",
+          "caption": "图3-10 全班学生1min跳绳次数箱线图",
+          "normalizedLTRB": [
+            0.254,
+            0.558,
+            0.759,
+            0.692
+          ],
+          "labels": [
+            "115",
+            "132",
+            "136",
+            "144",
+            "162",
+            "1min跳绳次数"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 79,
+      "printedPage": 77,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "boxplot-comparison-discussion",
+          "role": "activity",
+          "text": "(1)图3-11是同一班级学生两次1min跳绳成绩的箱线图。该班学生第二次跳绳成绩有什么变化？\n\n(2)你认为箱线图在表示数据方面有什么特点？与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "3-11"
+          ]
+        },
+        {
+          "slug": "boxplot-properties",
+          "role": "explanation",
+          "text": "箱线图中包含了最小值、最大值和四分位数信息，可以用来反映一组数据的整体分布情况，特别适用于多组数据整体分布情况的比较。\n\n了解一组数据的最小值、最大值和四分位数，有助于人们把握这组数据的分布情况。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot",
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "text": "1. 求下列数据的四分位数：8，9，6，7，6，6，7，10，9,9，8,7。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "text": "2.在某场女排决赛中，A队战胜B队获得冠军。右图反映了两队队员拦网高度情况，请比较两队拦网高度情况。",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-11",
+          "caption": "图3-11 同班学生两次1min跳绳次数箱线图",
+          "normalizedLTRB": [
+            0.283,
+            0.246,
+            0.705,
+            0.529
+          ],
+          "labels": [
+            "第一次跳绳",
+            "第二次跳绳",
+            "1min跳绳次数"
+          ]
+        },
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第2题 两队拦网高度箱线图",
+          "normalizedLTRB": [
+            0.475,
+            0.727,
+            0.861,
+            0.909
+          ],
+          "labels": [
+            "A队",
+            "B队",
+            "拦网高度/cm"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 80,
+      "printedPage": 78,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "software-statistics-reading",
+          "role": "reading",
+          "text": "利用计算机软件求统计量、绘制箱线图\n\n利用计算机软件，可以方便地求出一组数据的平均数、众数、方差等统计量。某软件的具体操作如下：\n\n先输入一组数据，再用鼠标单击空白处，然后选择“公式/插入函数”，在“选择函数”一栏中勾选相应函数即可。其中AVERAGE表示平均数，MODE表示众数，MEDIAN表示中位数，VARA表示方差，STDEVP表示标准差，DEVSQ表示离差平方和。\n\n得到四分位数的过程如下：\n\n在“插入函数”中选择“QUARTILE”函数，点击“确定”，弹出对话框(如图3-12)。在“数组”中选择需要寻找四分位数的数据或填写数据的首末单元格标号（中间用“：”隔开）；接着，在“四分位数”中输入1，点击“确定”，就成功求出m25啦！类似地，输入2可以求出m50，输入3可以求出m75。\n\n利用计算机软件还可以很方便地画出一组或多组数据的箱线图。有兴趣的同学可以自己探索哟！",
+          "column": "阅读·思考",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles",
+            "3-2:kp:boxplot"
+          ],
+          "figures": [
+            "3-12"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-12",
+          "caption": "图3-12 计算机软件 QUARTILE 函数操作",
+          "normalizedLTRB": [
+            0.236,
+            0.529,
+            0.769,
+            0.829
+          ],
+          "labels": [
+            "QUARTILE",
+            "数组",
+            "四分位数",
+            "确定"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 81,
+      "printedPage": 79,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "text": "1. 体育老师随机选择了12名学生，分别测量了他们完成800m跑步前、后1min脉搏，数据如下表。请求出跑步前、后脉搏的四分位数。",
+          "column": "习题3.2.2·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": [
+            "exercise-2-q1-pulse-table"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "项目",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12"
+            ],
+            "rows": [
+              [
+                "跑步前脉搏/(次/分)",
+                "65",
+                "85",
+                "78",
+                "77",
+                "78",
+                "90",
+                "76",
+                "75",
+                "80",
+                "83",
+                "72",
+                "70"
+              ],
+              [
+                "跑步后脉搏/(次/分)",
+                "146",
+                "161",
+                "149",
+                "154",
+                "154",
+                "156",
+                "149",
+                "152",
+                "151",
+                "150",
+                "153",
+                "153"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "text": "2. 一调查公司对某地区男性居民进行抽样调查，制作了该地区男性身高、体重、腿长的百分位数值表：\n\n\n\n该地区某游乐园在设计下列设施时，选择什么数据作参考较为合理？为什么？\n\n(1)服务大厅台面高度设计；\n\n(2) 摩天轮单人承重设计；\n\n(3)某游戏卡丁车座位调节范围设计。",
+          "column": "习题3.2.2·问题解决",
+          "knowledgePointKeys": [
+            "3-2:kp:percentiles"
+          ],
+          "figures": [
+            "exercise-2-q2-percentiles-table"
+          ],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "项目",
+              "5%分位数",
+              "10%分位数",
+              "25%分位数",
+              "50%分位数",
+              "75%分位数",
+              "90%分位数",
+              "95%分位数"
+            ],
+            "rows": [
+              [
+                "身高/cm",
+                "164.3",
+                "166.8",
+                "168.7",
+                "172.8",
+                "180.4",
+                "187.1",
+                "190.7"
+              ],
+              [
+                "体重/kg",
+                "59.2",
+                "62.1",
+                "67.6",
+                "71.4",
+                "82.3",
+                "97.2",
+                "108.7"
+              ],
+              [
+                "腿长/cm",
+                "95.7",
+                "99.8",
+                "103.1",
+                "105.9",
+                "111.2",
+                "116.3",
+                "119.2"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q1-pulse-table",
+          "caption": "习题3.2.2第1题 跑步前后脉搏表",
+          "normalizedLTRB": [
+            0.107,
+            0.308,
+            0.886,
+            0.438
+          ],
+          "labels": [
+            "跑步前脉搏",
+            "跑步后脉搏",
+            "次/分"
+          ]
+        },
+        {
+          "slug": "exercise-2-q2-percentiles-table",
+          "caption": "习题3.2.2第2题 男性身高体重腿长百分位数表",
+          "normalizedLTRB": [
+            0.107,
+            0.565,
+            0.886,
+            0.759
+          ],
+          "labels": [
+            "项目",
+            "百分位数"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 82,
+      "printedPage": 80,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "text": "3. 小明根据本章图3-1，将其中三人的射击成绩绘制成如下的箱线图。\n\n(1)你认为A，B，C分别反映的是谁的成绩？你是怎么判断的？\n\n(2)根据箱线图A，你能比较出这组数据的平均数和中位数的大小吗？根据箱线图B，C呢？",
+          "column": "习题3.2.2·问题解决",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [
+            "exercise-2-q3",
+            "3-1:figure:3-1"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "text": "4. 甲、乙、丙、丁四支排球队队员身高情况如图所示，请你分析各队队员的身高特点。",
+          "column": "习题3.2.2·问题解决",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "exercise-2-q4"
+          ],
+          "question": {
+            "originalNumber": "4",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "text": "5. 为了研究维生素C对豚鼠牙齿生长的影响，研究人员随机选取60只豚鼠，等分成6个实验组进行对比实验。分别采用橙汁或抗坏血酸的喂食方法，这两种喂食方法中维生素C的每日剂量有三种水平：0.5mg，1.0mg，2.0mg，实验数据如图所示。观察统计图，你有哪些发现？",
+          "column": "习题3.2.2·问题解决",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "exercise-2-q5"
+          ],
+          "question": {
+            "originalNumber": "5",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题3.2.2第3题 三人射击成绩箱线图",
+          "normalizedLTRB": [
+            0.359,
+            0.15,
+            0.661,
+            0.292
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "成绩/环"
+          ]
+        },
+        {
+          "slug": "exercise-2-q4",
+          "caption": "习题3.2.2第4题 四队身高箱线图",
+          "normalizedLTRB": [
+            0.146,
+            0.462,
+            0.474,
+            0.705
+          ],
+          "labels": [
+            "甲队",
+            "乙队",
+            "丙队",
+            "丁队",
+            "身高/cm"
+          ]
+        },
+        {
+          "slug": "exercise-2-q5",
+          "caption": "习题3.2.2第5题 豚鼠牙齿长度箱线图",
+          "normalizedLTRB": [
+            0.501,
+            0.447,
+            0.897,
+            0.707
+          ],
+          "labels": [
+            "抗坏血酸",
+            "橙汁",
+            "豚鼠牙齿长度/mm",
+            "每日维生素C剂量/mg"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 83,
+      "printedPage": 81,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "investment-analysis-activity",
+          "role": "activity",
+          "text": "某银行有A和B两个理财经营团队。2018—2020年，这两个理财团队分别负责经营12项理财产品，收益率（单位：%）如下。\n\n- A: 4.77, 3.98, 6.44, 4.89, 2.15, 3.85, 3.64, 3.21, 3.18, 2.02, 4.11, 4.10;\n\n- B: 3.18, 3.84, 3.99, 3.67, 3.40, 3.60, 4.10, 4.21, 4.15, 4.44, 3.87, 3.91。\n\n试用本章学习的知识，评价A和B两个团队的经营水平，并与同伴进行交流，看看结果是否一致。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "mean-variance-analysis",
+          "role": "explanation",
+          "text": "小明利用平均数、方差进行分析：\n$\\bar{x}_{A}=3.8617$，$\\bar{x}_{B}=3.8633$，可以看出B团队的平均收益率略高；\n$s_A^2=1.3269$，$s_B^2=0.1165$，可以看出B团队收益率的波动较小。\n通过分析可以看出，B团队要比A团队经营得略好一些，且更为稳健。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "quartiles-boxplot-analysis",
+          "role": "explanation",
+          "text": "小颖利用四分位数、箱线图（如图3-13所示）进行分析：",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [
+            "investment-quartiles-table",
+            "3-13"
+          ],
+          "table": {
+            "headers": [
+              "团队",
+              "最小值",
+              "m25",
+              "m50",
+              "m75",
+              "最大值"
+            ],
+            "rows": [
+              [
+                "A",
+                "2.020",
+                "3.195",
+                "3.915",
+                "4.440",
+                "6.440"
+              ],
+              [
+                "B",
+                "3.180",
+                "3.635",
+                "3.890",
+                "4.125",
+                "4.440"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "investment-quartiles-table",
+          "caption": "团队收益率最小值四分位数最大值表",
+          "normalizedLTRB": [
+            0.108,
+            0.613,
+            0.887,
+            0.733
+          ],
+          "labels": [
+            "A",
+            "B",
+            "最小值",
+            "最大值"
+          ]
+        },
+        {
+          "slug": "3-13",
+          "caption": "图3-13 两团队收益率箱线图",
+          "normalizedLTRB": [
+            0.373,
+            0.748,
+            0.62,
+            0.918
+          ],
+          "labels": [
+            "A团队",
+            "B团队",
+            "收益率/%"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 84,
+      "printedPage": 82,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "quartiles-analysis-conclusion",
+          "role": "explanation",
+          "text": "基于四分位数或箱线图，可以发现A团队收益率的中位数与B团队的相差不大，但A团队的收益率明显比B团队的波动大。两个团队经营效益基本一样，但B团队比A团队经营得平稳。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [
+            "3-13"
+          ]
+        },
+        {
+          "slug": "data-comparison-methods",
+          "role": "explanation",
+          "text": "比较两组数据的整体情况，方法多样。可以借助平均数和方差反映数据的集中趋势和离散程度，也可以借助四分位数和箱线图直观反映数据的分布情况。",
+          "column": "正文",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "class-scores-discussion",
+          "role": "activity",
+          "text": "在某次知识竞赛中，八年级一班每名学生的得分如下：\n\n77, 76, 73, 87, 81, 88, 76, 83, 84, 80, 52, 82, 83, 66, 83,\n\n82, 72, 86, 76, 79, 82, 66, 66, 79, 89, 78, 75, 72, 82, 84,\n\n80, 88, 74, 79, 74, 78, 66, 84, 80, 33, 79, 80, 81, 81;\n\n八年级二班每名学生的得分如下：\n\n83, 85, 82, 91, 83, 91, 87, 81, 86, 79, 78, 80, 83, 95, 76,\n\n30, 95, 83, 71, 78, 81, 87, 84, 78, 80, 80, 80, 74, 76, 71,\n\n51, 81, 64, 77, 82, 86, 82, 81, 81, 79, 89, 74, 89, 82。\n\n请你利用所学的统计知识对这两个班的得分情况进行分析和评价，并与同伴进行交流。",
+          "column": "思考·交流",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "data-analysis-reflection",
+          "role": "activity",
+          "text": "回顾前面的学习，你认为可以从哪些角度对数据进行分析？你在数据分析方面有哪些感悟？积累了怎样的经验？",
+          "column": "回顾·反思",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": []
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "text": "1. 甲、乙两人各自记录了8次自己从家到学校所用的时间（单位：min）。甲： 15, 12, 15, 13, 16, 14, 13, 14;乙：16,20,12,22,13,25,13, 19。\n\n(1)用多种方法比较两人从家到学校所用的时间；\n\n(2)根据这些数据信息，你还能得出什么判断或猜想？",
+          "column": "随堂练习",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 85,
+      "printedPage": 83,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "text": "1. 2024年巴黎奥运会射击混合团体10米气步枪，中国组合黄雨婷/盛李豪夺得金牌，这是中国代表团在本届奥运会获得的首枚金牌，也是本届奥运会产生的首枚金牌。他们与韩国组合各轮次的成绩（单位：环）如下：\n试评价两个组合在决赛中的表现。",
+          "column": "习题3.3.1·知识技能",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [
+            "exercise-1-q1-shooting-table"
+          ],
+          "question": {
+            "originalNumber": "1",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "选手",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14"
+            ],
+            "rows": [
+              [
+                "中国",
+                "20.3",
+                "21.2",
+                "21.4",
+                "20.5",
+                "20.7",
+                "21.2",
+                "21.0",
+                "21.0",
+                "21.2",
+                "20.6",
+                "20.7",
+                "20.8",
+                "20.7",
+                "21.5"
+              ],
+              [
+                "韩国",
+                "20.6",
+                "20.4",
+                "20.9",
+                "20.3",
+                "20.8",
+                "20.9",
+                "21.4",
+                "20.2",
+                "21.1",
+                "20.8",
+                "20.3",
+                "21.0",
+                "21.4",
+                "21.1"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "text": "2. 某银行网点为了解客户的等待时间(进入银行网点到接受受理的时间间隔）随机调查了20名客户，所得数据（单位：min）如下：23, 30, 35, 42, 37, 24, 21, 1, 14, 12,34, 22, 13, 34, 8, 22, 31, 24, 17, 33。\n\n根据以上数据，设法用多种方式描述该银行网点顾客的等待情况，并给该银行网点提一条改进建议。",
+          "column": "习题3.3.1·问题解决",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "text": "3. 改革开放后我国发生了翻天覆地的变化，你认为可以从哪些角度反映改革开放取得的成就？小组合作，选择其中一个或几个角度开展统计活动，撰写活动报告。",
+          "column": "习题3.3.1·问题解决",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "3",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1-shooting-table",
+          "caption": "习题3.3.1第1题 中韩组合各轮成绩",
+          "normalizedLTRB": [
+            0.14,
+            0.31,
+            0.887,
+            0.43
+          ],
+          "labels": [
+            "中国",
+            "韩国",
+            "选手",
+            "轮次"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 86,
+      "printedPage": 84,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "recap-1",
+          "role": "activity",
+          "text": "1. 加权平均数与算术平均数有什么区别和联系？加权平均数在生活中有哪些应用？请举例说明。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean",
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "recap-2",
+          "role": "activity",
+          "text": "2. 刻画数据集中趋势的统计量有哪些？它们各有什么特点？请举例说明。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "3-1:kp:mode",
+            "3-1:kp:arithmetic-mean",
+            "3-2:kp:median"
+          ],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "recap-3",
+          "role": "activity",
+          "text": "3. 刻画数据离散程度的统计量有哪些？它们各有什么特点？请举例说明。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "3-1:kp:variance",
+            "3-1:kp:standard-deviation"
+          ],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "recap-4",
+          "role": "activity",
+          "text": "4. 哪些统计图能帮助我们直观地感受数据的集中趋势和离散程度？如何从不同的统计图中直观地估计相应的统计量？请举例说明。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "recap-5",
+          "role": "activity",
+          "text": "5. 箱线图有什么特点？借助箱线图分析数据的整体分布，你有哪些经验？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot",
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "recap-6",
+          "role": "activity",
+          "text": "6. 在分析一组数据的整体状况方面，你有哪些经验？",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "recap-7",
+          "role": "activity",
+          "text": "7. 梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "column": "回顾与思考",
+          "knowledgePointKeys": [],
+          "figures": [],
+          "sectionCode": "3-4"
+        },
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "text": "1. 从一批零件毛坯中抽取出10件，称得它们的质量（单位：g）如下：400.0, 400.3, 401.2, 398.9, 399.8, 399.8, 400.0, 400.5, 399.7, 399.8。求这10件零件的平均质量。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "1",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "text": "2.（1）为了解秦兵马俑的身高状况，某考古队随机调查了36件秦兵马俑，它们的高度（单位：cm）如下：\n\n172, 178, 181, 184, 184, 187, 187, 190, 190, 175, 181, 181, 184,\n\n184, 187, 187, 190, 193, 178, 181, 181, 184, 187, 187, 187, 190,\n\n193, 178, 181, 184, 184, 187, 187, 190, 190, 196。\n这36件秦兵马俑高度的平均数、中位数和众数分别是多少？\n\n(2）你能根据（1）中的信息估计出秦兵马俑的平均高度吗？试一试。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:mode",
+            "3-2:kp:median"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "2",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "sourcePages": [
+            86,
+            87
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 87,
+      "printedPage": 85,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "text": "3. 某小卖部有A，B，C，D，E五种冷饮销售，它们的单价依次是8元、5元、3元、2元和1元。某天的冷饮销售情况如图所示，那么，这天该小卖部销售的冷饮的单价的平均值是多少元？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "review-q3"
+          ],
+          "question": {
+            "originalNumber": "3",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "text": "4. 某校规定：学生的平时作业、期中练习、期末考试三项成绩分别按40%，20%，40%的比例计入学期总评成绩。小亮的平时作业、期中练习、期末考试的数学成绩依次为90分、92分、85分，小亮这学期的数学总评成绩是多少？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "4",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "text": "5. 某地区一年的月降水量（单位：mm）如下：21.0, 73.3, 79.3, 56.2, 62.4, 17.8,176.4, 198.3, 68.7, 54.6, 42.8, 66.4。求该地区月降水量的四分位数。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:quartiles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "5",
+            "type": "calculation",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "text": "6. 现有两批苹果，从中各随机抽取20个，测得它们的直径（单位：mm）如下。第一批：81，85，80，75，78，76，83，82，78，84，79, 76, 85, 79, 76, 83, 82, 81, 78, 79。第二批：80，81，78,74，83，88，76，75，84，83,82, 80, 78, 84, 85, 78, 76, 77, 83, 77。哪一批苹果的大小更为整齐？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:standard-deviation",
+            "3-1:kp:variance"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "6",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q3",
+          "caption": "复习题第3题 冷饮销售扇形图",
+          "normalizedLTRB": [
+            0.374,
+            0.264,
+            0.647,
+            0.42
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "6%",
+            "14%",
+            "51%",
+            "20%",
+            "9%"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 88,
+      "printedPage": 86,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "text": "7. 某五金店新进了一批内径为12mm的螺母，从中抽取了20个螺母，并规定它们的标准差若大于0.2mm，就可要求退货。这20个螺母的内径(单位：mm）如下：\n\n11.8, 11.7, 12.0, 12.1, 12.3, 12.2, 12.0, 11.5, 12.3, 12.1,\n\n12.0, 12.2, 11.9, 11.7, 11.9, 12.1, 12.3, 12.4, 11.8, 11.9。\n\n该五金店是否可以要求退货？为什么？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:standard-deviation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "7",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "text": "8. 某小区有500户家庭，从中随机抽取了100户，调查了他们5月的用水量情况，结果如图所示。\n\n（1）试估计该小区用水量不高于20m³的户数占小区总户数的百分比；\n(2)把图中每组用水量的值用该组的中间值（如0~10的中间值为5）来代替，估计该小区5月的用水量。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "review-q8"
+          ],
+          "question": {
+            "originalNumber": "8",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "text": "9. 小明所在班级学生的平均身高是1.65m，小亮所在班级学生的平均身高是1.60m，小颖说：“小亮一定比小明矮。”你认为小颖的说法正确吗？说说你的理由。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "9",
+            "type": "proof",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "text": "10.一段时间内，一家鞋店销售了某种品牌的女鞋30双，各种尺码的销售量如下表所示：\n\n\n\n(1)求出这30双女鞋尺码的平均数(结果精确到0.01cm)、中位数和众数。\n(2)对于(1)中求出的三个数据，你认为鞋店老板最感兴趣的是哪一个？说说你的理由。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:mode",
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [
+            "review-q10-table"
+          ],
+          "question": {
+            "originalNumber": "10",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "sourcePages": [
+            88,
+            89
+          ],
+          "table": {
+            "headers": [
+              "尺码/cm",
+              "22",
+              "22.5",
+              "23",
+              "23.5",
+              "24",
+              "24.5",
+              "25"
+            ],
+            "rows": [
+              [
+                "销售量/双",
+                "1",
+                "2",
+                "5",
+                "11",
+                "7",
+                "3",
+                "1"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q8",
+          "caption": "复习题第8题 100户家庭用水量",
+          "normalizedLTRB": [
+            0.355,
+            0.349,
+            0.657,
+            0.521
+          ],
+          "labels": [
+            "户数",
+            "用水量/m³"
+          ]
+        },
+        {
+          "slug": "review-q10-table",
+          "caption": "复习题第10题 女鞋尺码销售量表",
+          "normalizedLTRB": [
+            0.168,
+            0.771,
+            0.877,
+            0.843
+          ],
+          "labels": [
+            "尺码/cm",
+            "销售量/双"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 89,
+      "printedPage": 87,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "text": "11.某公司销售部有营销员15人，销售部为确定某种商品的月销售定额，统计了这15人某月的销售量，如下表所示：\n\n\n\n(1)求这15位营销员该月销售量的平均数、中位数、众数。\n\n(2)假设销售部经理规定每位营销员的月销售定额为320件，你认为是否合理？为什么？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:mode",
+            "3-2:kp:median",
+            "3-2:kp:central-trend-choice"
+          ],
+          "figures": [
+            "review-q11-table"
+          ],
+          "question": {
+            "originalNumber": "11",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "每人销售量/件",
+              "1800",
+              "510",
+              "250",
+              "210",
+              "150",
+              "120"
+            ],
+            "rows": [
+              [
+                "人数",
+                "1",
+                "1",
+                "3",
+                "5",
+                "3",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "text": "12.小明抽样调查了两个不同年龄段的人群晚上休息的时间，制作了如下统计图：\n\n(1)这两个年龄段的人群晚上休息的时间有什么特点？\n\n(2)如果一组是青年组，另一组是老年组，那么你认为哪组有可能是青年组？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:boxplot-reading"
+          ],
+          "figures": [
+            "review-q12"
+          ],
+          "question": {
+            "originalNumber": "12",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "text": "13. 全国居民按收入五等份分组是指将所有被调查户按人均可支配收入水平从低到高排序，然后平均分成五等份，分别对应低收入组、中间偏下收入组、中间收入组、中间偏上收入组和高收入组。你认为应该选择哪些百分位数进行划分？",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-2:kp:percentiles"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "13",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q11-table",
+          "caption": "复习题第11题 月销售量表",
+          "normalizedLTRB": [
+            0.156,
+            0.234,
+            0.885,
+            0.307
+          ],
+          "labels": [
+            "每人销售量/件",
+            "人数"
+          ]
+        },
+        {
+          "slug": "review-q12",
+          "caption": "复习题第12题 晚上休息时间箱线图",
+          "normalizedLTRB": [
+            0.334,
+            0.479,
+            0.659,
+            0.64
+          ],
+          "labels": [
+            "A",
+            "B",
+            "时间"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 90,
+      "printedPage": 88,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "text": "14.三个小组（每组20人）答一道满分为4分的题目，得分情况如下：\n\n\n\n(1)请分别计算三个小组该题的平均得分和方差。\n\n(2)观察这三个小组的得分情况，小明发现，“柱子的高度”都是1，2，3，6，8，但是它们排列的顺序不同，导致了平均数和方差发生了变化。请尝试将这些“柱子”重新排列一下，使平均数最大；再将这些“柱子”重新排列，使方差最小。",
+          "column": "复习题·知识技能",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:variance"
+          ],
+          "figures": [
+            "review-q14"
+          ],
+          "question": {
+            "originalNumber": "14",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "text": "15.一个中学礼仪队的20名女队员的身高（单位：cm）如图所示，你能大致估计出这些队员的平均身高吗？能用一种简便的方法计算这些队员的平均身高吗？请说明理由。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [
+            "review-q15"
+          ],
+          "question": {
+            "originalNumber": "15",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "text": "16.用直尺测量你的一拃长，连续测量10次，计算这10次一拃长的平均数，这样你就有了一把自己的“尺子”，试用这把“尺子”测量课桌的长度。你还能在自己的身上找到其他的“尺子”吗？请举例说明。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "16",
+            "type": "exploration",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q14",
+          "caption": "复习题第14题 三组得分统计图",
+          "normalizedLTRB": [
+            0.118,
+            0.157,
+            0.902,
+            0.317
+          ],
+          "labels": [
+            "第一组",
+            "第二组",
+            "第三组",
+            "人数",
+            "得分/分"
+          ]
+        },
+        {
+          "slug": "review-q15",
+          "caption": "复习题第15题 礼仪队身高描点图",
+          "normalizedLTRB": [
+            0.298,
+            0.629,
+            0.722,
+            0.82
+          ],
+          "labels": [
+            "礼仪队20名女队员身高情况",
+            "身高/cm"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 91,
+      "printedPage": 89,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "text": "17. 某厂用罐头分装机分装某种鱼罐头(每只罐头的标准质量为207g)。为了监控分装质量，该厂决定定期对罐头的质量进行抽样检查，并规定当抽检产品的平均质量与标准质量相差大于5g或罐头质量的标准差大于8g时，该分装机运行不正常，将对它进行检修。现随机抽取了20只罐头，它们的质量（单位：g）如下：\n\n200, 205, 208, 212, 223, 199, 193, 208, 204, 200,\n\n208, 201, 215, 190, 193, 206, 215, 198, 206, 216。\n\n该分装机运行是否正常？为什么？",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean",
+            "3-1:kp:standard-deviation"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "17",
+            "type": "short_answer",
+            "kind": "exercise"
+          }
+        },
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "text": "18.小明想调查某个高速公路入口处每天的汽车流量。一天，他从8：00到11：00在该入口处，每隔相等的一段时间统计一次，共统计了8次，数据（单位：辆）如下：\n试估计：这3h内共有多少车次通过该入口？",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:arithmetic-mean"
+          ],
+          "figures": [
+            "review-q18-table"
+          ],
+          "question": {
+            "originalNumber": "18",
+            "type": "application",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "记录的次数",
+              "第一次",
+              "第二次",
+              "第三次",
+              "第四次",
+              "第五次",
+              "第六次",
+              "第七次",
+              "第八次"
+            ],
+            "rows": [
+              [
+                "3min内通过的汽车流量",
+                "51",
+                "50",
+                "64",
+                "62",
+                "58",
+                "55",
+                "55",
+                "53"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "review-q19",
+          "role": "exercise",
+          "text": "19. 某汽车杂志使用计分系统对新车进行评价，总分最高的汽车将被授予“年度风云汽车”称号。有五款新车参与评价，结果如下：\n\n\n\n规定：非常好赋3分，良好赋2分，一般赋1分。\n(1)计分规则：总分=4×安全性能+2×省油+外观+内部配饰。请计算每款车的得分，按此规则，“年度风云汽车”会颁发给哪款车。\n(2)B款车的制造商提出他们的车被评为“非常好”的数量在4项中占了3项，是最多的，但是他们没获奖，因此认为上述计分规则不公平。你能提出一个计分方案，使B款车获评“年度风云汽车”吗？",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [
+            "review-q19-table"
+          ],
+          "question": {
+            "originalNumber": "19",
+            "type": "exploration",
+            "kind": "exercise"
+          },
+          "sourcePages": [
+            91,
+            92
+          ],
+          "table": {
+            "headers": [
+              "参评汽车",
+              "安全性能",
+              "省油",
+              "外观",
+              "内部配饰"
+            ],
+            "rows": [
+              [
+                "A",
+                "非常好",
+                "一般",
+                "良好",
+                "一般"
+              ],
+              [
+                "B",
+                "一般",
+                "非常好",
+                "非常好",
+                "非常好"
+              ],
+              [
+                "C",
+                "良好",
+                "非常好",
+                "非常好",
+                "一般"
+              ],
+              [
+                "D",
+                "非常好",
+                "良好",
+                "一般",
+                "一般"
+              ],
+              [
+                "E",
+                "良好",
+                "非常好",
+                "非常好",
+                "良好"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q18-table",
+          "caption": "复习题第18题 高速入口汽车流量表",
+          "normalizedLTRB": [
+            0.156,
+            0.423,
+            0.892,
+            0.517
+          ],
+          "labels": [
+            "记录的次数",
+            "3min内通过的汽车流量"
+          ]
+        },
+        {
+          "slug": "review-q19-table",
+          "caption": "复习题第19题 五款汽车评价表",
+          "normalizedLTRB": [
+            0.156,
+            0.608,
+            0.887,
+            0.825
+          ],
+          "labels": [
+            "参评汽车",
+            "安全性能",
+            "省油",
+            "外观",
+            "内部配饰"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 92,
+      "printedPage": 90,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q20",
+          "role": "exercise",
+          "text": "20.医院科室应在患者出院后若干工作日内将出院病历送交病案室归档。若5个工作日完成送交归档，则称出院病历完成时效为5天。出院病历完成的时效越短，说明其归档工作效率越高。某医院某年3个内科临床科室1—12月出院病历平均完成的时效（单位：天）如下：\n\n\n\n请选择恰当方法判断这3个科室的归档工作效率情况。",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-3:kp:data-analysis-comparison"
+          ],
+          "figures": [
+            "review-q20-table"
+          ],
+          "question": {
+            "originalNumber": "20",
+            "type": "short_answer",
+            "kind": "exercise"
+          },
+          "table": {
+            "headers": [
+              "科室",
+              "1月",
+              "2月",
+              "3月",
+              "4月",
+              "5月",
+              "6月",
+              "7月",
+              "8月",
+              "9月",
+              "10月",
+              "11月",
+              "12月"
+            ],
+            "rows": [
+              [
+                "科室1",
+                "7.0",
+                "5.1",
+                "5.2",
+                "5.6",
+                "5.4",
+                "5.2",
+                "6.7",
+                "5.5",
+                "6.4",
+                "5.0",
+                "5.1",
+                "4.8"
+              ],
+              [
+                "科室2",
+                "5.0",
+                "4.2",
+                "3.5",
+                "3.1",
+                "5.0",
+                "4.2",
+                "3.5",
+                "3.8",
+                "3.0",
+                "3.7",
+                "2.0",
+                "3.4"
+              ],
+              [
+                "科室3",
+                "2.0",
+                "1.9",
+                "2.1",
+                "1.8",
+                "2.7",
+                "2.4",
+                "2.4",
+                "2.2",
+                "2.0",
+                "2.3",
+                "2.1",
+                "1.5"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "review-q21",
+          "role": "exercise",
+          "text": "21.小明和小亮家去年的饮食、教育和其他支出都分别是18000元、6000元、36000元，小明家今年这三项支出依次比去年增长了10%，20%，30%，小亮家今年这三项支出依次比去年增长了20%，30%，10%，小明家和小亮家今年的总支出比去年增长的百分数相等吗？它们分别是多少？",
+          "column": "复习题·问题解决",
+          "knowledgePointKeys": [
+            "3-1:kp:weighted-mean"
+          ],
+          "figures": [],
+          "question": {
+            "originalNumber": "21",
+            "type": "application",
+            "kind": "exercise"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q20-table",
+          "caption": "复习题第20题 三科室病历归档完成时效表",
+          "normalizedLTRB": [
+            0.117,
+            0.317,
+            0.9,
+            0.494
+          ],
+          "labels": [
+            "科室1",
+            "科室2",
+            "科室3",
+            "月份"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1327 @@
+{
+  "status": "passed_for_executed_scope",
+  "scope": "Real UI + real services/model, synthetic print images; mobile viewport is NOT real device/camera acceptance",
+  "base": "[url-redacted]",
+  "backend": "[url-redacted]",
+  "manifestSha256": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+  "codeVersion": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+  "frozenArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+    "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifacts": {
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+    "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "evidenceArtifacts": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8"
+  },
+  "driverSha256": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+  "worktreeDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "costAvailability": "Record only exposed provider/model/token/cost fields in real responses; no estimate if absent",
+  "acceptanceKind": "Exact application commit with separately hashed uncommitted driver/evidence; per-case acceptance only",
+  "runs": [
+    {
+      "scenario": "legacy-solve",
+      "status": "pass_for_executed_scope",
+      "startedAt": "2026-10-02T11:06:49.325Z",
+      "network": [
+        {
+          "at": "2026-10-02T11:06:51.547Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/batches/fa2a0cdc-5435-415d-839f-d0c36e94c440",
+          "status": 200,
+          "elapsedMs": 465,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+                "scrollTop": 1790,
+                "selectedCandidateId": "034dcf2f-0888-40d9-8321-5b7f083740ff"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T11:05:02.326Z",
+                "deadlineAt": "2026-10-02T11:15:02.326Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 3,
+              "id": "fa2a0cdc-5435-415d-839f-d0c36e94c440",
+              "revision": 13,
+              "mode": "solve",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "881281d2-4ed3-407c-a5a2-6e8e191ae26a",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 286,
+                        "width": 1200,
+                        "height": 396
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "多选题：下列数中，是 18 的因数的是（　）。",
+                    "type": "multiple_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "2"
+                      },
+                      {
+                        "label": "B",
+                        "content": "4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "6"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12"
+                      }
+                    ],
+                    "userAnswer": "A、C"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "034dcf2f-0888-40d9-8321-5b7f083740ff",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 792,
+                        "width": 1040,
+                        "height": 242
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "failed",
+                  "card": {
+                    "title": "多选题：下列数中，是 18 的因数的是（　）。",
+                    "type": "multiple_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "2"
+                      },
+                      {
+                        "label": "B",
+                        "content": "4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "6"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12"
+                      }
+                    ],
+                    "userAnswer": "A、C"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "3. 填空题：3/4 米 = ______ 厘米。",
+                    "type": "fill_blank",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "75",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "ff9ed2ea-6e1e-4208-9622-6b495a3467d0",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 1232,
+                        "width": 720,
+                        "height": 110
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "3. 填空题：3/4 米 = ______ 厘米。",
+                    "type": "fill_blank",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "解答题：解方程 x + 3 = 8，写出求解过程。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "两边同时减去 3，得到 x = 4。"
+                  },
+                  "referenceAnswer": {
+                    "value": "x = 5",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "7ca462c7-11a0-4156-8b55-105f9299c0fc",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 1562,
+                        "width": 960,
+                        "height": 220
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "解答题：解方程 x + 3 = 8，写出求解过程。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "两边同时减去 3，得到 x = 4。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T11:06:51.517Z"
+          }
+        },
+        {
+          "at": "2026-10-02T11:06:51.674Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/pages/624fa948-eec1-4310-94b7-7ca3a70099cb/image",
+          "status": 200,
+          "elapsedMs": 125,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T11:06:51.896Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/batches/fa2a0cdc-5435-415d-839f-d0c36e94c440/presentation",
+          "status": 200,
+          "elapsedMs": 182,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "viewState": {
+              "selectedCandidateId": "881281d2-4ed3-407c-a5a2-6e8e191ae26a",
+              "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+              "filter": "all",
+              "scrollTop": 1505
+            },
+            "expectedRevision": 13,
+            "requestId": "69659918-0dba-45a1-b5b0-b3308f8130b5"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+                "scrollTop": 1505,
+                "selectedCandidateId": "881281d2-4ed3-407c-a5a2-6e8e191ae26a"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T11:05:02.326Z",
+                "deadlineAt": "2026-10-02T11:15:02.326Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 3,
+              "id": "fa2a0cdc-5435-415d-839f-d0c36e94c440",
+              "revision": 14,
+              "mode": "solve",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "881281d2-4ed3-407c-a5a2-6e8e191ae26a",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 286,
+                        "width": 1200,
+                        "height": 396
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "多选题：下列数中，是 18 的因数的是（　）。",
+                    "type": "multiple_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "2"
+                      },
+                      {
+                        "label": "B",
+                        "content": "4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "6"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12"
+                      }
+                    ],
+                    "userAnswer": "A、C"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "034dcf2f-0888-40d9-8321-5b7f083740ff",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 792,
+                        "width": 1040,
+                        "height": 242
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "failed",
+                  "card": {
+                    "title": "多选题：下列数中，是 18 的因数的是（　）。",
+                    "type": "multiple_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "2"
+                      },
+                      {
+                        "label": "B",
+                        "content": "4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "6"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12"
+                      }
+                    ],
+                    "userAnswer": "A、C"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "3. 填空题：3/4 米 = ______ 厘米。",
+                    "type": "fill_blank",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "75",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "ff9ed2ea-6e1e-4208-9622-6b495a3467d0",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 1232,
+                        "width": 720,
+                        "height": 110
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "3. 填空题：3/4 米 = ______ 厘米。",
+                    "type": "fill_blank",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "解答题：解方程 x + 3 = 8，写出求解过程。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "两边同时减去 3，得到 x = 4。"
+                  },
+                  "referenceAnswer": {
+                    "value": "x = 5",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "7ca462c7-11a0-4156-8b55-105f9299c0fc",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 1562,
+                        "width": 960,
+                        "height": 220
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "解答题：解方程 x + 3 = 8，写出求解过程。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "两边同时减去 3，得到 x = 4。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T11:06:51.881Z"
+          }
+        },
+        {
+          "at": "2026-10-02T11:06:54.015Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/881281d2-4ed3-407c-a5a2-6e8e191ae26a/solve",
+          "status": 200,
+          "elapsedMs": 2118,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "request": {
+            "expectedRevision": 3,
+            "requestId": "717ea2fa-cc3d-49e9-8f18-e80bdb7fa0d7"
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "candidateId": "881281d2-4ed3-407c-a5a2-6e8e191ae26a",
+              "revision": 3,
+              "answer": "B",
+              "explanation": "A: 3+4=7；B: 3×4=12；C: 12÷2=6；D: 12−3=9。只有B等于12。"
+            },
+            "timestamp": "2026-10-02T11:06:54.007Z"
+          }
+        },
+        {
+          "at": "2026-10-02T11:06:54.223Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/881281d2-4ed3-407c-a5a2-6e8e191ae26a/verify",
+          "status": 200,
+          "elapsedMs": 43,
+          "phase": "before_manual_edit",
+          "sourceKind": "human_verification",
+          "request": {
+            "expectedRevision": 3,
+            "expectedBatchRevision": 14,
+            "requestId": "739808f8-efde-4a78-8425-4d909efd2f7a",
+            "verification": {
+              "complete": true,
+              "structureConfirmed": true,
+              "missing": [],
+              "answerStatus": "readable",
+              "source": "image"
+            }
+          },
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "viewState": {
+                "filter": "all",
+                "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+                "scrollTop": 1505,
+                "selectedCandidateId": "881281d2-4ed3-407c-a5a2-6e8e191ae26a"
+              },
+              "modelBudget": {
+                "startedAt": "2026-10-02T11:05:02.326Z",
+                "deadlineAt": "2026-10-02T11:15:02.326Z",
+                "paused": false,
+                "busy": false
+              },
+              "name": "本次上传 2026-10-02",
+              "contractVersion": 2,
+              "acquisitionStatus": "ended",
+              "decisionRevision": 3,
+              "id": "fa2a0cdc-5435-415d-839f-d0c36e94c440",
+              "revision": 15,
+              "mode": "solve",
+              "collectionStyle": "batch",
+              "targetNotebookId": null,
+              "status": "draft",
+              "pages": [
+                {
+                  "id": "624fa948-eec1-4310-94b7-7ca3a70099cb",
+                  "order": 0,
+                  "width": 1600,
+                  "height": 2200
+                }
+              ],
+              "candidates": [
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable",
+                    "structureConfirmed": true
+                  },
+                  "rawCard": {
+                    "title": "下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "referenceAnswer": {
+                    "value": "B",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "881281d2-4ed3-407c-a5a2-6e8e191ae26a",
+                  "revision": 4,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 286,
+                        "width": 1200,
+                        "height": 396
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "下列算式中，结果等于 12 的是（　）。",
+                    "type": "single_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "3 + 4"
+                      },
+                      {
+                        "label": "B",
+                        "content": "3 × 4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "12 ÷ 2"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12 − 3"
+                      }
+                    ],
+                    "userAnswer": "B"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "多选题：下列数中，是 18 的因数的是（　）。",
+                    "type": "multiple_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "2"
+                      },
+                      {
+                        "label": "B",
+                        "content": "4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "6"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12"
+                      }
+                    ],
+                    "userAnswer": "A、C"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "034dcf2f-0888-40d9-8321-5b7f083740ff",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 792,
+                        "width": 1040,
+                        "height": 242
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "failed",
+                  "card": {
+                    "title": "多选题：下列数中，是 18 的因数的是（　）。",
+                    "type": "multiple_choice",
+                    "subject": "数学",
+                    "options": [
+                      {
+                        "label": "A",
+                        "content": "2"
+                      },
+                      {
+                        "label": "B",
+                        "content": "4"
+                      },
+                      {
+                        "label": "C",
+                        "content": "6"
+                      },
+                      {
+                        "label": "D",
+                        "content": "12"
+                      }
+                    ],
+                    "userAnswer": "A、C"
+                  },
+                  "wrongQuestionId": null,
+                  "error": "题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案"
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "3. 填空题：3/4 米 = ______ 厘米。",
+                    "type": "fill_blank",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "referenceAnswer": {
+                    "value": "75",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "not_provided"
+                  },
+                  "id": "ff9ed2ea-6e1e-4208-9622-6b495a3467d0",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 1232,
+                        "width": 720,
+                        "height": 110
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "3. 填空题：3/4 米 = ______ 厘米。",
+                    "type": "fill_blank",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "未填写"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                },
+                {
+                  "sessionId": null,
+                  "lineage": null,
+                  "verification": null,
+                  "rawCard": {
+                    "title": "解答题：解方程 x + 3 = 8，写出求解过程。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "两边同时减去 3，得到 x = 4。"
+                  },
+                  "referenceAnswer": {
+                    "value": "x = 5",
+                    "source": "model_reference"
+                  },
+                  "recognitionEvidence": {
+                    "source": "image",
+                    "missing": [],
+                    "complete": true,
+                    "answerStatus": "readable"
+                  },
+                  "id": "7ca462c7-11a0-4156-8b55-105f9299c0fc",
+                  "revision": 3,
+                  "regions": [
+                    {
+                      "rect": {
+                        "x": 80,
+                        "y": 1562,
+                        "width": 960,
+                        "height": 220
+                      },
+                      "pageId": "624fa948-eec1-4310-94b7-7ca3a70099cb"
+                    }
+                  ],
+                  "selected": true,
+                  "status": "ready",
+                  "card": {
+                    "title": "解答题：解方程 x + 3 = 8，写出求解过程。",
+                    "type": "short_answer",
+                    "subject": "数学",
+                    "options": [],
+                    "userAnswer": "两边同时减去 3，得到 x = 4。"
+                  },
+                  "wrongQuestionId": null,
+                  "error": null
+                }
+              ]
+            },
+            "timestamp": "2026-10-02T11:06:54.218Z"
+          }
+        },
+        {
+          "at": "2026-10-02T11:06:54.253Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/candidates/881281d2-4ed3-407c-a5a2-6e8e191ae26a/teacher",
+          "status": 201,
+          "elapsedMs": 29,
+          "phase": "before_manual_edit",
+          "sourceKind": "learning_handoff",
+          "request": {
+            "requestId": "beedfeb1-d207-493a-97fb-ec47cb3b840f",
+            "expectedRevision": 4,
+            "expectedBatchRevision": 15
+          },
+          "response": {
+            "code": 201,
+            "message": "操作成功",
+            "data": {
+              "sessionId": "1f98a9de-517a-4ca6-a723-f590083b64a9",
+              "wrongQuestionId": null
+            },
+            "timestamp": "2026-10-02T11:06:54.249Z"
+          }
+        },
+        {
+          "at": "2026-10-02T11:06:54.317Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/sessions/1f98a9de-517a-4ca6-a723-f590083b64a9/coaching",
+          "status": 200,
+          "elapsedMs": 13,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state",
+          "response": {
+            "code": 200,
+            "message": "操作成功",
+            "data": {
+              "wrongQuestionId": null,
+              "sessionId": "1f98a9de-517a-4ca6-a723-f590083b64a9",
+              "phase": "guide",
+              "version": 0,
+              "messages": [
+                {
+                  "role": "assistant",
+                  "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+                }
+              ],
+              "conversation": null,
+              "manualAdvance": false,
+              "question": {
+                "hasSourceImage": true,
+                "title": "下列算式中，结果等于 12 的是（　）。",
+                "type": "single_choice",
+                "subject": "数学",
+                "difficulty": 1,
+                "options": [
+                  {
+                    "label": "A",
+                    "content": "3 + 4"
+                  },
+                  {
+                    "label": "B",
+                    "content": "3 × 4"
+                  },
+                  {
+                    "label": "C",
+                    "content": "12 ÷ 2"
+                  },
+                  {
+                    "label": "D",
+                    "content": "12 − 3"
+                  }
+                ],
+                "userAnswer": "B",
+                "knowledgePoints": [
+                  "有理数的混合运算"
+                ]
+              },
+              "training": null,
+              "results": null
+            },
+            "timestamp": "2026-10-02T11:06:54.314Z"
+          }
+        },
+        {
+          "at": "2026-10-02T11:06:54.362Z",
+          "method": "GET",
+          "path": "/api/student/photo-study/sessions/1f98a9de-517a-4ca6-a723-f590083b64a9/source-image",
+          "status": 200,
+          "elapsedMs": 44,
+          "phase": "before_manual_edit",
+          "sourceKind": "persisted_business_state"
+        },
+        {
+          "at": "2026-10-02T11:06:55.559Z",
+          "path": "/api/student/photo-study/sessions/1f98a9de-517a-4ca6-a723-f590083b64a9/coaching/map/stream",
+          "requestFailure": "net::ERR_ABORTED"
+        },
+        {
+          "at": "2026-10-02T11:06:54.358Z",
+          "method": "POST",
+          "path": "/api/student/photo-study/sessions/1f98a9de-517a-4ca6-a723-f590083b64a9/coaching/map/stream",
+          "status": 200,
+          "elapsedMs": 13,
+          "phase": "before_manual_edit",
+          "sourceKind": "real_model_output",
+          "request": {
+            "traceId": "8dfea5f3-a4db-45b6-a94e-58ec3e4411f0"
+          },
+          "streamReadFailed": true
+        }
+      ],
+      "states": [
+        {
+          "label": "legacy-direct-answer",
+          "at": "2026-10-02T11:06:54.024Z",
+          "path": "/student/photo-study",
+          "query": "?batch=fa2a0cdc-5435-415d-839f-d0c36e94c440",
+          "heading": "直接解答",
+          "candidateTitles": [
+            "第 1 题 · 已识别",
+            "第 2 题 · 识别失败",
+            "第 3 题 · 已识别",
+            "第 4 题 · 已识别"
+          ],
+          "fields": [
+            {
+              "value": "下列算式中，结果等于 12 的是（　）。",
+              "tag": "TEXTAREA"
+            },
+            {
+              "value": "single_choice",
+              "tag": "SELECT"
+            },
+            {
+              "value": "数学",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "A",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 + 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "B",
+              "tag": "INPUT"
+            },
+            {
+              "value": "3 × 4",
+              "tag": "INPUT"
+            },
+            {
+              "value": "C",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 ÷ 2",
+              "tag": "INPUT"
+            },
+            {
+              "value": "D",
+              "tag": "INPUT"
+            },
+            {
+              "value": "12 − 3",
+              "tag": "INPUT"
+            }
+          ],
+          "missing": "",
+          "alerts": [
+            "题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案"
+          ],
+          "confirmDisabled": true,
+          "bodyText": "← 返回\n直接解答\n1 页\n本次上传\n保存名称\n上传题图\n\n选择文件，或拖拽、粘贴图片。支持 JPEG、PNG、WebP，单张不超过 10 MB。\n\n继续添加图片\n解题\n识别题目\n\n整批识别预算截止 19:15:02，已完成结果会保存；超时可暂停后继续。\n\n第 1 页\n1\n2\n3\n4\n题目范围\n已保存\n左\n上\n宽\n高\n添加题目区域\n添加本页材料区域\n\n可拖动题框，也可用上方数字调整；选中题框后方向键移动，按 Shift 加方向键调整大小。\n\n缩小原图\n100%\n放大原图\n选择要学习的题\n4 道候选题\n存入：\n请选择错题本\n数学\n语文\n英语\n结构修订验收1790935889204\n结构修订验收1790936515290\n阶段A验收1790938237163\n阶段A验收1790938709018\n新建错题本\n显示题目\n全部题目\n待识别或核对\n已开始学习\n已收录\n\n一道题被分成多个候选时，选择相关题目合并；独立题不要合并。\n\n第 1 题\n第 2 题\n第 3 题\n第 4 题\n合并为同一道题\n第 1 题 · 已识别\n收录此题\n题序上移\n题序下移\n\n核对各页题框用途与阅读顺序。共享材料须关联到每一道独立题；依赖小问保留在同一道题。\n\n区域 1 · 第 1 页\n区域用途\n题干与小问\n共享材料或必要图表\n学生作答\n提前阅读\n延后阅读\n本题不使用此区域\n题干\n题型\n单选题\n多选题\n判断题\n填空题\n解答题\n选择题\n学科\n原作答\n选项\n内容\n选项\n内容\n选项\n内容\n选项\n内容\n补录选项\n\n参考答案（模型提供，未作判错依据）：B\n\n请对照原图核对题干、选项、材料、图表和小问。本次仅识别题面，尚未自动批改。\n\n缺失或不确定的内容\n原作答状态\n可读\n确认为空白\n未拍到作答\n不可读\n部分可读\n已核对题干、选项和必要图表，条件完整\n这些题框与材料组成同一道完整题\n查看完整答案和过程\n确认本题核对，准备收录\n确认题目，转同题四步学习\n重新识别\n第 2 题 · 识别失败\n收录此题\n题序上移\n题序下移\n\n题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案\n\n第 3 题 · 已识别\n收录此题\n题序上移\n题序下移\n第 4 题 · 已识别\n收录此题\n题序上移\n题序下移\n继续补拍\n确认收录 0 道\n完整答案和过程\n\nB\n\nA: 3+4=7；B: 3×4=12；C: 12÷2=6；D: 12−3=9。只有B等于12。\n\n继续学习时，请先对照原图核对，再点击“确认题目，转同题四步学习”。"
+        },
+        {
+          "label": "legacy-explicit-teaching-real-map",
+          "at": "2026-10-02T11:06:55.574Z",
+          "path": "/student/photo-study/sessions/1f98a9de-517a-4ca6-a723-f590083b64a9",
+          "query": "?returnTo=/student/photo-study?batch=fa2a0cdc-5435-415d-839f-d0c36e94c440%26candidate=881281d2-4ed3-407c-a5a2-6e8e191ae26a&candidate=881281d2-4ed3-407c-a5a2-6e8e191ae26a",
+          "candidateTitles": [],
+          "fields": [],
+          "alerts": [],
+          "bodyText": "向阳学力\n让每一次学习，都向阳而生\n\n学习 · STUDY\n\n今日学习\n我的课程\nAI 学习教练\n测试中心\n错题本\n\n成长 · GROWTH\n\n成长档案\n个人中心\n个人资料\n学生身份\n✕\n学生\n家长\n☀️\n同学\n退出\n← 本次上传\n学习地图\n费曼（可选）\n变式练习\n反思回顾\n查看原题\n\n下列算式中，结果等于 12 的是（　）。\n\n原题图片\n仅自己可见\n点击放大查看\n学习地图\n\n逐项计算：\n3\n+\n4\n=\n7\n3+4=7，\n3\n×\n4\n=\n12\n3×4=12，\n12\n÷\n2\n=\n6\n12÷2=6，\n12\n−\n3\n=\n9\n12−3=9。只有 \n3\n×\n4\n3×4 的结果等于 \n12\n12，所以选 B。\n\n你的答案 B 正确：\n3\n×\n4\n=\n12\n3×4=12，与题目要求的 \n12\n12 一致；其余选项的结果分别是 \n7\n7、\n6\n6、\n9\n9，都不等于 \n12\n12。\n\nAI 学习教练\n\n这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。\n\n＋\n发送\n\n已确认对话保留在原会话；未发送文字暂存于本浏览器。"
+        }
+      ],
+      "screenshots": [
+        "legacy-solve-legacy-direct-answer.png",
+        "legacy-solve-legacy-explicit-teaching-real-map.png"
+      ],
+      "manualEditStarted": false,
+      "limitations": [],
+      "batchId": "fa2a0cdc-5435-415d-839f-d0c36e94c440",
+      "priorRecognitionEvidence": "results/2026-10-02T11-04-52-605Z-desktop/result.json",
+      "legacyUnit": "A-Q1",
+      "directAnswerText": "完整答案和过程B\nA: 3+4=7；B: 3×4=12；C: 12÷2=6；D: 12−3=9。只有B等于12。\n继续学习时，请先对照原图核对，再点击“确认题目，转同题四步学习”。",
+      "sessionPath": "/student/photo-study/sessions/1f98a9de-517a-4ca6-a723-f590083b64a9",
+      "finishedAt": "2026-10-02T11:06:55.658Z",
+      "elapsedMs": 6333
+    }
+  ],
+  "qualityEvaluations": [
+    {
+      "scenario": "legacy-solve",
+      "scope": "independent authored truth; printed answers; no real photo quality claim",
+      "rule": "Exact normalized comparison is conservative. review_needed requires independent semantic adjudication; never auto-promote to pass.",
+      "expectedUnitCount": 4,
+      "expectedUnits": [
+        {
+          "unitId": "A-Q1",
+          "expected": {
+            "stem": "下列算式中，结果等于12的是（）。",
+            "options": {
+              "A": "3+4",
+              "B": "3×4",
+              "C": "12÷2",
+              "D": "12−3"
+            },
+            "studentAnswer": "B",
+            "answerStatus": "readable",
+            "referenceAnswer": "B",
+            "materials": [],
+            "subquestions": []
+          },
+          "outputs": []
+        },
+        {
+          "unitId": "A-Q2",
+          "expected": {
+            "stem": "下列数中，是18的因数的是（）。",
+            "options": {
+              "A": "2",
+              "B": "4",
+              "C": "6",
+              "D": "12"
+            },
+            "studentAnswer": [
+              "A",
+              "C"
+            ],
+            "answerStatus": "readable",
+            "referenceAnswer": [
+              "A",
+              "C"
+            ],
+            "materials": [],
+            "subquestions": []
+          },
+          "outputs": []
+        },
+        {
+          "unitId": "A-Q3",
+          "expected": {
+            "stem": "3/4米 = ______ 厘米。",
+            "options": {},
+            "studentAnswer": null,
+            "answerStatus": "blank",
+            "referenceAnswer": "75",
+            "materials": [],
+            "subquestions": []
+          },
+          "outputs": []
+        },
+        {
+          "unitId": "A-Q4",
+          "expected": {
+            "stem": "解方程x+3=8，写出求解过程。",
+            "options": {},
+            "studentAnswer": "两边同时减去3，得到x=4。",
+            "answerStatus": "readable",
+            "referenceAnswer": "两边同时减去3，x=5。",
+            "materials": [],
+            "subquestions": []
+          },
+          "outputs": []
+        }
+      ],
+      "unmatchedCandidates": []
+    }
+  ],
+  "artifactsAfterRun": {
+    "docs/acceptance/photo-two-entry/run-real-acceptance.mjs": "d82d091790756dd3236ee6d7531c31fe2e3ae5a9625d18307427a4c73bb40436",
+    "docs/acceptance/photo-two-entry/extended-scenarios.mjs": "7c43aa6c99355f8fab51dca13ef111211f21c26951de2a58894d4e7841645ebb",
+    "docs/acceptance/photo-two-entry/quality-evaluation.mjs": "3f65983010533b28caa2a964f1082757c4f05ee88da6f5c50a59ce57673aac32",
+    "docs/acceptance/photo-two-entry/manifest.json": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+    "docs/acceptance/photo-two-entry/ground-truth.json": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+    "backend/src/student/photo-study/photo-recognition.service.ts": "2e4fa321565e632ffee13df03f17633bab79c7e50e7816eebe8d8e451fb12551",
+    "backend/src/student/photo-study/photo-study.service.ts": "f2b89c65fb18f959c6d364e5c7a8623c456051ac4ca31d1b97835cc644a3416a",
+    "backend/src/student/photo-study/photo-collection.service.ts": "7ea7d76bdc458d8425644813e7f9579edb4bc37471c21670ce018457d8217c31",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "d6459e63ef6d70998aa2390aed7b3dd1c35327d47789219089673f125770426d",
+    "backend/src/student/wrong-question-ai-request.ts": "deb3c4f6fdc6d69388f69ff1e601a4ed08d4f8326b77911764dbc95e36dc27f2",
+    "backend/src/student/wrong-question-coach-instructions.ts": "23b9baf08fe0c89e848a5a1cf97ee2fcbc4f57351b10d79921714da143a1faa7",
+    "frontend/src/views/student/PhotoStudy.vue": "2ffe637afd47ab75236e8fe932297f051258b44173d417dec2532fa4cd3f62bf",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "1e7639e264c135de8081f74b58a34034b78afd107ce21e9f627f52a9c94d9bed",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "88e5d7eb5f2f11390fcdd6335e15e329bfaf309b206e31ab157da922f58f2fab",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "6908b90450c1212aad3a760ef0e39050eae8a8ef86af9a8d7be5a6cb12e97e18",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-recognition.service.js": "81e689e5f94ab40979c2168ee49d98387babbc7aa06dc0e1e60728df6461cb55",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-study.service.js": "9efbc517068223ecf559f2aca528ad464304bf793714812f39661bfca284d402",
+    ".local-staging/backend-runtime/dist/student/photo-study/photo-collection.service.js": "c0620769e12ee1c27fa602c90c3c79b5a607626b4566fb529ccd2d549c392f04",
+    ".local-staging/backend-runtime/dist/student/student-wrong-question-ai-analysis.service.js": "cb9eaa9e52847d45371ecf0de884250fc784008bd04b433bcbac951072b9f0b9",
+    ".local-staging/backend-runtime/dist/student/wrong-question-ai-request.js": "186a0a7b8a5a7a20d07ab0dd9c51b123a09f4c47a3ad67d26e2fe0ed92033f54",
+    ".local-staging/backend-runtime/dist/student/wrong-question-coach-instructions.js": "332a42f597e0c9f76320b3f37b3472d7af041142b5bb1e10d1461612a0186bf9"
+  },
+  "applicationArtifactsChangedDuringRun": false,
+  "evidenceArtifactsChangedDuringRun": false,
+  "artifactsChangedDuringRun": false,
+  "provenanceDirty": false
+}

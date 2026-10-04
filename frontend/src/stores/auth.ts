@@ -38,6 +38,8 @@ function toUserRole(role: string): UserRole {
   return role.startsWith('admin_') ? 'admin' : role as UserRole
 }
 
+const sessionStorageKeys = new Set(['xy-token', 'token', 'xy-refresh-token', 'xy-role'])
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem('xy-token') || '')
   const refreshToken = ref(localStorage.getItem('xy-refresh-token') || '')
@@ -97,6 +99,21 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem('xy-role', toUserRole(session.activeRole))
     sessionChecked.value = true
   }
+
+  let externalSessionReloadPending = false
+  function reloadAfterExternalSessionChange(event: StorageEvent) {
+    if (
+      externalSessionReloadPending
+      || event.storageArea !== localStorage
+      || (event.key !== null && !sessionStorageKeys.has(event.key))
+    ) return
+
+    externalSessionReloadPending = true
+    invalidateSessionEpoch()
+    window.location.reload()
+  }
+
+  window.addEventListener('storage', reloadAfterExternalSessionChange)
 
   setSessionInvalidationHandler(clearSession)
 

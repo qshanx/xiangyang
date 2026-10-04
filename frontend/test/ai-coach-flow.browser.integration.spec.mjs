@@ -34,6 +34,51 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
   })
 })
 
+for (const width of [1280, 390]) test(`重复选择题只显示卡片并可提交刷新（${width}px）`, { skip: skipReason, timeout: 25_000 }, async () => {
+  const stem = '下列方程中，是一元二次方程的是（　　）'
+  const question = { id: 'duplicate-choice', type: 'single_choice', stem, options: [
+    { label: 'A', text: 'x^2 + 1/x = 1' }, { label: 'B', text: '2x^2 - 3x = 0' },
+    { label: 'C', text: 'x^2 + y = 1' }, { label: 'D', text: '(x-1)^2 = x^2 + 2' },
+  ] }
+  const content = width === 390
+    ? '题型：概念辨析。\n\n题目：\n以下方程中，哪一个属于一元二次方程？ A. x^2 + 1/x = 1 B. 2x^2 - 3x = 0 C. x^2 + y = 1 D. (x-1)^2 = x^2 + 2\n\n想一想：最高次数是多少？\n[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]'
+    : String.raw`题型：概念辨析。
+
+**题目：**
+
+以下方程中，
+哪一个属于一元二次方程？
+
+A. $x^2 +
+\dfrac{1}{x} = 1$
+
+B. $2x^2 -
+3x = 0$
+
+C. $x^2 + y = 1$
+
+D. $(x-1)^2 = x^2 + 2$
+
+想一想：最高次数是多少？
+
+[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+  await withMockedCoach({ messages: [{ id: 1, role: 'assistant', content }], requests: [] }, async page => {
+    await page.setViewport({ width, height: 900 })
+    await page.waitForSelector('.ai-coach-question-card')
+    const text = await page.$eval('.messages-area', e => e.innerText)
+    assert.equal(text.split(stem).length - 1, 1)
+    assert.doesNotMatch(text, /以下方程中|哪一个属于/)
+    assert.match(text, /题型：概念辨析/)
+    assert.match(text, /想一想：最高次数是多少/)
+    await page.click('.ai-coach-question-card input[value="B"]')
+    await page.click('.ai-coach-submit')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+    await page.reload(); await page.waitForSelector('.ai-coach-question-card')
+    assert.equal(await page.$eval('.ai-coach-question-card input[value="B"]', e => e.checked && e.matches(':disabled')), true)
+    assert.equal((await page.$eval('.messages-area', e => e.innerText)).split(stem).length - 1, 1)
+  })
+})
+
 test('普通 AI 教练入口有历史记录时仍展示欢迎页，历史链接正常恢复', { skip: skipReason, timeout: 30_000 }, async () => {
   const requests = []
   await withMockedCoach({ route: '', requests, messages: [{ id: 1, role: 'assistant', content: '历史会话验证内容' }] }, async page => {
@@ -92,6 +137,25 @@ for(const type of ['single_choice','fill_blank'])test(`AI 教练 ${type} 题卡�
   const body=options.requests.find(r=>r.path.endsWith('/31/messages/stream'))?.body||''
   assert.match(body,/AI_COACH_ANSWER/)
  })
+})
+
+test('相同题目编号只恢复对应消息的答案，提交与刷新不串题', { skip: skipReason, timeout: 25_000 }, async () => {
+  const q = { id: 'reused-q1', type: 'single_choice', stem: '选择正确结果', options: ['A', 'B', 'C', 'D'].map(label => ({ label, text: label })) }
+  const card = '[AI_COACH_QUESTION]' + JSON.stringify(q) + '[/AI_COACH_QUESTION]'
+  const answer = '我的选择：B\n[AI_COACH_ANSWER]' + JSON.stringify({ questionId: q.id, questionMessageId: '20', questionType: q.type, answer: 'B' }) + '[/AI_COACH_ANSWER]'
+  const options = { messages: [{ id: 10, role: 'assistant', content: card }, { id: 20, role: 'assistant', content: card }, { id: 21, role: 'user', content: answer }], requests: [] }
+  await withMockedCoach(options, async page => {
+    await page.waitForSelector('.ai-coach-question-card')
+    const states = () => page.$$eval('.ai-coach-question-card', cards => cards.map(card => ({ answered: card.textContent.includes('已作答'), selected: card.querySelector('input:checked')?.value })))
+    assert.deepEqual(await states(), [{ answered: false }, { answered: true, selected: 'B' }])
+    await page.click('.ai-coach-question-card input[value="A"]')
+    await page.click('.ai-coach-question-card .ai-coach-submit')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+    const body = JSON.parse(options.requests.find(r => r.path.endsWith('/31/messages/stream')).body)
+    assert.match(body.content || body.message, /"questionMessageId":"10"/)
+    await page.reload(); await page.waitForSelector('.ai-coach-question-card')
+    assert.deepEqual(await states(), [{ answered: true, selected: 'A' }, { answered: true, selected: 'B' }])
+  })
 })
 
 test('聊天完成事件保留回答身份，显示反馈入口且不触发备用请求', { skip: skipReason, timeout: 20_000 }, async () => {
@@ -254,6 +318,70 @@ async function mockApi(request, options) {
   else if (path === '/api/health') data = {}
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
+
+test('跨标签切换身份后，旧 AI 教练页会重新校验会话而不拿新身份请求学生资源', { skip: skipReason, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const forbiddenStudentReads = []
+  try {
+    const studentTab = await browser.newPage()
+    await studentTab.setViewport({ width: 1440, height: 1000 })
+    await studentTab.evaluateOnNewDocument(() => {
+      if (!localStorage.getItem('xy-token')) {
+        localStorage.setItem('xy-token', 'student-token')
+        localStorage.setItem('xy-refresh-token', 'student-refresh')
+        localStorage.setItem('xy-role', 'student')
+      }
+    })
+    await studentTab.setRequestInterception(true)
+    studentTab.on('request', request => {
+      void (async () => {
+        const url = new URL(request.url())
+        if (!url.pathname.startsWith('/api/')) return request.continue()
+        const authorization = request.headers().authorization
+        if (url.pathname === '/api/auth/me') {
+          const activeRole = authorization === 'Bearer parent-token' ? 'parent' : 'student'
+          return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { activeRole, availableRoles: ['student', 'parent'] } }) })
+        }
+        if (authorization === 'Bearer parent-token' && url.pathname.startsWith('/api/student/')) {
+          forbiddenStudentReads.push(url.pathname)
+          return request.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 403, errorCode: 'active_role_forbidden', message: '当前角色无权访问' }) })
+        }
+        return mockApi(request, { sessions: [] })
+      })().catch(() => {})
+    })
+    await studentTab.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await studentTab.waitForSelector('.input-area', { timeout: 15_000 })
+
+    const roleTab = await browser.newPage()
+    await roleTab.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await roleTab.evaluate(() => {
+      localStorage.setItem('xy-token', 'parent-token')
+      localStorage.setItem('xy-refresh-token', 'parent-refresh')
+      localStorage.setItem('xy-role', 'parent')
+    })
+
+    const deadline = Date.now() + 10_000
+    while (new URL(studentTab.url()).pathname !== '/parent/dashboard' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    if (new URL(studentTab.url()).pathname !== '/parent/dashboard') {
+      const tokenState = await studentTab.evaluate(() => {
+        const token = localStorage.getItem('xy-token')
+        return token === 'parent-token' ? 'parent' : token ? 'other-present' : 'missing'
+      }).catch(() => 'unavailable')
+      throw new Error(`跨标签身份恢复超时：url=${studentTab.url()} token=${tokenState} forbidden=${forbiddenStudentReads.join(',')}`)
+    }
+    assert.equal(await studentTab.evaluate(() => localStorage.getItem('xy-token')), 'parent-token')
+    assert.deepEqual(forbiddenStudentReads, [])
+    assert.equal(await studentTab.$('.connection-error-banner'), null)
+  } catch (error) {
+    await captureCoreFailure(browser, 'ai-coach-cross-tab-role').catch(() => {})
+    throw error
+  } finally {
+    await browser.close()
+  }
+})
 
 
 test('切换历史会话后旧响应不能覆盖消息、模型与教材', { skip: skipReason, timeout: 25_000 }, async () => {

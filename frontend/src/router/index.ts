@@ -3,6 +3,14 @@ import type { RouteRecordRaw } from 'vue-router'
 import { setupGuards } from './guard'
 
 const routes: RouteRecordRaw[] = [
+  ...(import.meta.env.DEV && import.meta.env.MODE === 'ui-preview'
+    ? [{
+        path: '/prototype/ui-components',
+        name: 'UiComponentsPreview',
+        component: () => import('@/views/prototype/UiComponentsPreview.vue'),
+        meta: { title: '正式组件使用示例 · 开发预览', isPublic: true },
+      }]
+    : []),
   ...(import.meta.env.DEV
     ? [
         {
@@ -129,6 +137,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'lesson/:id/practice', name: 'StudentLessonPractice', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '课时练习' } },
       { path: 'ai-teacher', name: 'StudentAiTeacher', component: () => import('@/views/student/AiTeacher.vue'), meta: { title: 'AI 学习教练' } },
       { path: 'ai-teacher/vocabulary', name: 'StudentVocabularyCoach', component: () => import('@/views/student/VocabularyCoach.vue'), meta: { title: '词汇学习' } },
+      { path: 'photo-study/sessions/:sessionId', name: 'StudentPhotoSessionCoach', component: () => import('@/views/student/PhotoSessionStudy.vue'), meta: { title: '拍题学习' } },
       { path: 'ai-teacher/wrong-question/:id', name: 'StudentWrongQuestionCoach', component: () => import('@/views/student/WrongQuestionCoach.vue'), meta: { title: '错题辅导' } },
       { path: 'ai-teacher-v2', name: 'StudentAiTeacherV2', component: () => import('@/views/student/AiTeacherV2.vue'), meta: { title: 'AI对话新版' } },
       { path: 'practice', name: 'StudentPractice', component: () => import('@/views/student/Practice.vue'), meta: { title: '练习中心' } },

@@ -1,6 +1,6 @@
 # 向阳学力 — 开发环境标准化手册
 
-> 版本: V1.0 | 更新: 2026-06-26
+> 更新: 2026-10-03 | 验证与授权见 [local-ci.md](local-ci.md) 和 [AGENTS.md](../AGENTS.md)。
 
 ---
 
@@ -19,21 +19,11 @@
 
 ---
 
-## 二、默认开发 Shell
+## 二、开发与本地验收平台
 
-**macOS / Linux / Git Bash（Windows 环境）**
+单组件构建和测试使用 POSIX Shell。整套本地 staging 入口目前依赖 macOS 的 launchctl；Windows bat 入口拒绝直启，Linux/Git Bash 不能绕过 staging 另启整套环境。
 
-选择原因：
-1. 项目构建工具链（Node/npm/Prisma）原生支持 POSIX 路径风格，Git Bash 提供一致的 Unix 命令行体验
-2. npm scripts 中大量使用 Unix 命令（`&&`、`|`、`sed`、`grep`），CMD 中需要改写
-3. 团队在 Git Bash 中可以使用同一套 `.sh` 启动脚本
-4. 兼容 Windows 和类 Unix 环境的生产部署
-
-**禁止混用规则：**
-- `.bat` 脚本：在 CMD/双击运行时使用（Windows 原生入口）
-- `.sh` 脚本：在 Git Bash 中运行（**默认推荐**）
-- 禁止在 Git Bash 中执行 `.bat` 指令语法（如 `//F` 双斜杠参数）
-- 禁止在 CMD 中执行 `.sh` 指令语法（如 `$VAR` 变量引用）
+本地部署只使用第四节的 local-staging 入口，兼容 start/stop/restart 脚本转发到它。
 
 ---
 
@@ -42,16 +32,17 @@
 ```
 xiangyang/
 ├── scripts/               # 开发脚本（统一入口）
-│   ├── start-dev.bat      # 启动（CMD版）
-│   ├── stop-dev.bat       # 停止（CMD版）
-│   ├── restart-dev.bat    # 重启（CMD版）
+│   ├── local-staging.sh  # 本地部署唯一入口
+│   ├── start-dev.bat      # 拒绝绕过 staging 直启
+│   ├── stop-dev.bat       # Windows 兼容入口
+│   ├── restart-dev.bat    # 拒绝绕过 staging 直启
 │   ├── check-env.bat      # 环境检查（CMD版）
-│   ├── health-check.bat   # 健康检查（CMD版）
-│   ├── start-dev.sh       # 启动（Git Bash版）
-│   ├── stop-dev.sh        # 停止（Git Bash版）
-│   ├── restart-dev.sh     # 重启（Git Bash版）
+│   ├── health-check.bat   # 转发 staging status，失败返回非零
+│   ├── start-dev.sh       # 转发 staging start
+│   ├── stop-dev.sh        # 转发 staging stop
+│   ├── restart-dev.sh     # 转发 staging start
 │   ├── check-env.sh       # 环境检查（Git Bash版）
-│   └── health-check.sh    # 健康检查（Git Bash版）
+│   └── health-check.sh    # 转发 staging status，失败返回非零
 ├── backend/               # NestJS 后端
 │   ├── src/               # 源码
 │   ├── prisma/            # 数据库 Schema + Seed
@@ -67,184 +58,59 @@ xiangyang/
 
 ---
 
-## 四、启动方式
+## 四、本地部署与数据库
 
-### 首次启动
+首次 start 前由项目负责人预先配置 `backend/.env`；仅执行 sync 时，还需项目负责人预置快照脚本 `.local-staging/create-remote-snapshot.sh`，并配置 `.local-staging/remote.env` 及对应 SSH 凭据。钩子内部复制基础配置，再隔离覆写数据库、端口和资产路径；Agent 不手工读取或修改真实 `.env`。专用验收实例可由负责人通过 `.local-staging/instance.env` 配置，实际实例、端口和数据库以 status 输出为准。
 
-```bash
-# 1. 安装依赖
-(cd backend && npm ci)
-(cd frontend && npm ci)
-(cd ocr-service && npm ci)
-
-# 2. 数据库初始化
-cd backend
-npx prisma generate
-npx prisma db push
-npx ts-node --project prisma/tsconfig.json prisma/seed.ts
-
-# 3. 课程生成 Prompt 模板
-npx ts-node --project prisma/tsconfig.json prisma/seed-course-gen-prompts.ts
-
-# 4. 本地 19:00 三角色演示（仅专用 demo 数据库，且需显式确认）
-# 该 seed 还会配置学生可选的本地 Ollama 模型；选择别名 ollama:gemma4:latest。
-npm run seed:demo-three-role
-
-# 19:00 最小协作闭环（seed 输出的 studentId/taskId 填入教师页面）
-# 1. 以教师角色打开 /teacher/collaboration-reminders，发送“开始”提醒。
-# 2. 切换为学生角色，打开 /student/collaboration-reminders，点击“马上开始”。
-# 3. 切回教师角色，点击“查看回执”，确认学生回执已显示。
-
-# 19:00 教师任务闭环（仅专用 demo 后端进程，不写回 backend/.env）
-# seed 已创建“19:00 演示数学课程 / 加法基础 / 两位数加法”的正式可发布范围。
-# 下列随机值仅用于本地演示环境变量，不是账号或第三方凭据。
-export COLLABORATION_REMINDER_CURSOR_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
-export TEACHER_ASSIGNABLE_CONTENT_MODE=enabled
-export TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
-export TEACHER_INTERVENTION_V2_MODE=enabled
-export TEACHER_TASK_BATCH_WORKLIST_V2_MODE=enabled
-export DEMO_TEACHER_TASK_CURSOR_KEY="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
-export TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS="demo:${DEMO_TEACHER_TASK_CURSOR_KEY}"
-
-# 1. 以教师角色打开 /teacher/tasks，选择“19:00 三角色演示班”。
-# 2. 点击“发布任务”，选择“19:00 演示数学课程 / 加法基础”及“两位数加法”，发布给整班。
-# 3. 切换学生角色，在今日任务完成新任务；切回 /teacher/tasks，确认任务卡的“执行”显示已完成 1 人。
-
-# 5. 编译
-(cd backend && npm run build)
-(cd frontend && npm run build)
-```
-
-### 日常启动
+整套本地联调唯一入口：
 
 ```bash
-# Git Bash 推荐方式：
-bash scripts/start-dev.sh
-
-# Windows 双击方式：
-scripts\start-dev.bat
+bash scripts/local-staging.sh status  # 查看健康、checkout、提交、后端构建与快照信息
+bash scripts/local-staging.sh start   # 使用现有 xiangyang_staging，编译并启动
+bash scripts/local-staging.sh stop
+bash scripts/local-staging.sh sync    # 显式刷新真实服务器快照，覆盖独立 staging 库
 ```
 
-### 停止
+日常测试使用已有的 `xiangyang_staging` 和真实账号。不要运行 seed、db push 或直接 npm dev 来替代这个环境。仅在明确需要刷新数据时执行 sync；不会因为没有历史快照元数据而自动覆盖现有库。
 
-```bash
-bash scripts/stop-dev.sh        # Git Bash
-scripts\stop-dev.bat            # CMD 双击
-```
+后端构建信息在启动准备完成后记录。前端读取当前 checkout，源码改变但后端未重建时，status 明确显示不一致。旧数据库若没有恢复元数据则显示未记录；不把目录中最近的 dump 当作实际恢复证明。状态信息不输出数据库连接凭据。
 
-### 重启
+`start-dev.sh` / `stop-dev.sh` / `restart-dev.sh` 是兼容入口；Windows bat 不得绕过 staging 直接启动整套环境。`health-check.sh` / `health-check.bat` 只转发同一 status；任一隔离数据库或服务检查失败时返回非零，并继续输出其他状态。
 
-```bash
-bash scripts/restart-dev.sh     # Git Bash
-scripts\restart-dev.bat         # CMD 双击
-```
+## 五、修改与验证
 
-### 健康检查
+源码修改、文档和单组件测试无需先启动整套服务；完整联调和本地验收使用第四节的隔离入口。任务分支稳定后运行 `bash scripts/local-ci.sh`，默认自动规划实际受影响组件的部分 CI；需要诊断失败用例时运行最小检查，全量须阿磊对本次任务明确同意。验证后按第七节的已授权流程发布。
 
-```bash
-# 开发前必须运行，全部 PASS 后才能开始业务开发
-bash scripts/health-check.sh    # Git Bash
-scripts\health-check.bat        # CMD 双击
-```
+单个 Module 调试可使用其测试命令；单测通过、构建通过和健康就绪均不能替代完整用户路径验收。
 
----
+UI 修改先读 [当前设计系统](ui-design-system.md) 与 [组件使用合同](../frontend/src/components/README.md)，从生产页面范例选组件，并分别检查 garden / smart-blue、手机和电脑。根目录 `design.md` 是 Meadow 历史说明，当前主题规则见这两个入口。
 
-## 五、开发流程
+只核对共享组件状态时，可在 `frontend/` 运行 `npm run preview:student-ui`，打开 `http://127.0.0.1:5198/prototype/ui-components`。它使用真实组件与示例数据，仅在此预览模式注册；普通 dev 和生产无此入口。录音状态、可用性提示和完成反馈在这里仅用于展示，真实录音、朗读和学习记录仍须通过第四节的 staging 用户路径验收。
 
-```
-[1] bash scripts/health-check.sh     ← 全部 PASS 后才能继续
-[2] 开发业务功能
-[3] npm run build / vite build       ← 编译验证
-[4] vue-tsc / tsc --noEmit           ← 类型检查
-[5] bash scripts/health-check.sh     ← 回归验证
-```
+## 六、数据库变更
 
----
-
-## 六、数据库操作
-
-```bash
-# Schema 变更后同步数据库
-cd backend
-npx prisma db push
-
-# 生成 Prisma Client
-npx prisma generate
-
-# 查看数据库
-npx prisma studio
-
-# 创建迁移
-npx prisma migrate dev --name 迁移名称
-```
+结构变更使用已审阅的迁移，单独记录影响与验证。测试环境只操作独立 staging 库；不得以重新 seed 或 db push 的方式解决真实账号或数据缺失问题。
 
 ---
 
 ## 七、构建与发布
 
-```bash
-# 后端构建
-cd backend && npm run build
+生产发布使用仓库的已验证 PR 与部署流程，具体证明要求见 [local-ci.md](local-ci.md)。阿磊明确授权提交、推送、合并或发布后，在干净任务提交运行默认 CI，通过 `bash scripts/verified-pr.sh create "标题" 正文文件` 推送并登记证明、创建关联 Issue 的 PR；已获合并授权时使用 `bash scripts/verified-pr.sh merge PR编号`。
 
-# 前端构建
-cd frontend && npm run build
-
-# 生产启动
-cd backend && node dist/main.js
-# 前端 dist/ 由 Nginx 或静态服务器托管
-```
+合并产生的新提交须重新验证并登记对应 `local-ci` 成功记录，再按已授权发布入口部署。GitHub Actions 保留部署及独立生产验收；本地联调始终使用第四节入口。CI、构建和健康就绪不能替代专项线上路径验收。
 
 ---
 
 ## 八、常见问题
 
-### Q: localhost:5173 ERR_CONNECTION_REFUSED
+页面打不开、数据库未就绪或后端数据异常，先执行 `bash scripts/local-staging.sh status`，核对版本信息，再检查 `.local-staging/runtime` 的 backend/frontend/ocr 日志。需要重启时执行 start；需要刷新真实数据时才执行 sync。
 
-**原因：** Vite 进程被杀（如误用 `taskkill //IM node.exe`）
+版本不一致时重新 start；数据库快照信息未记录不代表数据库为空，也不能据此自动恢复或新建测试账号。
 
-**解决：**
-```bash
-bash scripts/start-dev.sh
-```
+## 九、日志与元数据
 
-### Q: 后端 3001 无法启动
+- `.local-staging/runtime/backend.log`、`frontend.log`、`ocr.log`
+- `.local-staging/runtime/backend-build.json`：实际构建提交、源码指纹及时间
+- `.local-staging/runtime/database-snapshot.json`：成功恢复的快照标识、校验与时间
 
-**原因：** 端口被占用 / 数据库未连接 / 编译产物过时
-
-**解决：**
-```bash
-# 检查端口
-netstat -ano | grep :3001
-
-# 重新编译
-cd backend && npm run build
-
-# 检查数据库连接
-psql -U postgres -h localhost -d xiangyang -c "SELECT 1"
-```
-
-### Q: Prisma 报错
-
-**原因：** Schema 变更后 Client 未更新
-
-**解决：**
-```bash
-cd backend && npx prisma generate && npx prisma db push
-```
-
-### Q: 前端类型检查报错
-
-**解决：**
-```bash
-cd frontend && npx vue-tsc --noEmit
-```
-
----
-
-## 九、日志文件
-
-| 文件 | 说明 |
-|------|------|
-| `backend.log` | 后端运行日志 |
-| `frontend.log` | 前端运行日志 |
-| `backend/prompt_logs/` | AI 课程生成 Prompt + 响应原文 |
+这些本地文件不提交仓库。元数据缺失或不可读取时明确显示未知。

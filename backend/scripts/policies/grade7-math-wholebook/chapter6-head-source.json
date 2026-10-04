@@ -1,0 +1,1904 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "checkedBy": "owner-original-PDF-page-review",
+  "pages": [
+    {
+      "physicalPage": 163,
+      "printedPage": 156,
+      "sectionCode": "6-1",
+      "items": [
+        {
+          "slug": "wheel-activity",
+          "role": "activity",
+          "column": "情境引入",
+          "text": "你坐过摩天轮吗？想一想，如果你坐在摩天轮上，随着时间的变化，你离地面的高度是如何变化的？\n图6-1反映了摩天轮上某一点离地面的高度h（单位：m）与旋转时间t（单位：min）之间的关系。\n（1）根据图6-1填表：t/min为0，1，2，3，4，5，…，对应h/m待填写。\n（2）对于给定的时间t，相应的高度h确定吗？",
+          "figures": [
+            "6-1"
+          ],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations"
+          ],
+          "table": {
+            "headers": [
+              "t/min",
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "…"
+            ],
+            "rows": [
+              [
+                "h/m",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "…"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "stack-activity",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "1. 圆柱形物体常常像图6-2那样堆放。随着层数的增加，物体的总数是如何变化的？填写下表：层数n为1，2，3，4，5，…，物体总数y待填写。",
+          "figures": [
+            "6-2"
+          ],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations"
+          ],
+          "sourcePages": [
+            163,
+            164
+          ],
+          "table": {
+            "headers": [
+              "层数n",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "…"
+            ],
+            "rows": [
+              [
+                "物体总数y",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "…"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "6-1",
+          "caption": "图6-1 · 摩天轮高度与时间",
+          "normalizedLTRB": [
+            0.285,
+            0.359,
+            0.725,
+            0.576
+          ],
+          "labels": [
+            "h/m",
+            "t/min",
+            "O"
+          ],
+          "belongsTo": "wheel-activity"
+        },
+        {
+          "slug": "6-2",
+          "caption": "图6-2 · 圆柱形物体堆放",
+          "normalizedLTRB": [
+            0.25,
+            0.816,
+            0.75,
+            0.928
+          ],
+          "labels": [],
+          "belongsTo": "stack-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 164,
+      "printedPage": 157,
+      "sectionCode": "6-1",
+      "items": [
+        {
+          "slug": "temperature-activity",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "2. 一定质量的气体在体积不变时，若温度降低到−273.15 ℃，则气体的压强为零。因此，物理学中把−273.15 ℃作为热力学温度的零度。热力学温度T（单位：K）与摄氏温度t（单位：℃）之间有如下数量关系：T=t+273.15，T≥0。\n（1）当t分别为−43 ℃，−27 ℃，0 ℃，18 ℃时，相应的热力学温度T是多少？\n（2）给定一个大于−273.15 ℃的t值，你都能求出相应的T值吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations",
+            "6-1:kp:function-value-range"
+          ]
+        },
+        {
+          "slug": "three-representations-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "上面三个问题都研究了两个变量之间的关系，它们有什么相同点和不同点？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations"
+          ]
+        },
+        {
+          "slug": "function-definition",
+          "role": "definition",
+          "column": "教材定义",
+          "text": "在上面各例中，都有两个变量，给定其中某一个变量的值，相应地就确定了另一个变量的值。\n一般地，如果在一个变化过程中有两个变量x和y，并且对于x的每一个值，变量y都有唯一的值与它对应，那么我们称y是x的函数（function），其中x是自变量，y是因变量。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition"
+          ]
+        },
+        {
+          "slug": "function-representations",
+          "role": "definition",
+          "column": "表示方法",
+          "text": "表示函数的方法一般有：列表法、表达式法和图象法。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-representations"
+          ]
+        },
+        {
+          "slug": "variable-range-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "上述问题中，自变量能取哪些值？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-value-range"
+          ]
+        },
+        {
+          "slug": "function-value",
+          "role": "definition",
+          "column": "教材定义",
+          "text": "对于自变量在可取值范围内的一个确定的值a，函数有唯一确定的对应值，这个对应值称为当自变量等于a时的函数值。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-value-range"
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 165,
+      "printedPage": 158,
+      "sectionCode": "6-1",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 下列各题中分别有几个变量？你能将其中某个变量看成另一个变量的函数吗？若能，请指出自变量的取值范围。\n（1）北京市某天气温的变化情况如图所示；\n（2）在平整的路面上，某型号汽车紧急刹车后仍会滑行s m，一般地，有经验公式s=v²/300，其中v表示刹车前汽车的速度（单位：km/h）。\n（3）在国内，将质量在100 g以内的普通信函投寄到外埠，应付邮资如下表：信件质量m/g为0<m≤20，20<m≤40，40<m≤60，60<m≤80，80<m≤100时，邮资y/元分别为1.20，2.40，3.60，4.80，6.00。",
+          "figures": [
+            "inclass-1-q1-temperature"
+          ],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              "气温变化图中的变量、函数关系和取值范围。",
+              "刹车公式中的变量、函数关系和取值范围。",
+              "信函邮资表中的变量、函数关系和取值范围。"
+            ]
+          },
+          "table": {
+            "headers": [
+              "信件质量m/g",
+              "0<m≤20",
+              "20<m≤40",
+              "40<m≤60",
+              "60<m≤80",
+              "80<m≤100"
+            ],
+            "rows": [
+              [
+                "邮资y/元",
+                "1.20",
+                "2.40",
+                "3.60",
+                "4.80",
+                "6.00"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题6.1.1 · 知识技能",
+          "text": "1. 右图是某物体的抛射曲线图，其中s表示物体与抛射点之间的水平距离，h表示物体的高度。\n（1）这个图象反映了哪两个变量之间的关系？\n（2）根据图象填表：s/m为0，1，2，3，4，5，6，h/m待填写。\n（3）当水平距离s取0至6 m之间一个确定的值时，相应的高度h确定吗？\n（4）高度h可以看成距离s的函数吗？",
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              "图象反映了哪两个变量之间的关系？",
+              "根据图象填表。",
+              "s确定时h确定吗？",
+              "h可以看成s的函数吗？"
+            ]
+          },
+          "sourcePages": [
+            165,
+            166
+          ],
+          "table": {
+            "headers": [
+              "s/m",
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6"
+            ],
+            "rows": [
+              [
+                "h/m",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1-temperature",
+          "caption": "随堂练习第一组第1题（1） · 气温曲线",
+          "normalizedLTRB": [
+            0.355,
+            0.24,
+            0.672,
+            0.417
+          ],
+          "labels": [
+            "气温/℃",
+            "时间",
+            "O"
+          ],
+          "belongsTo": "inclass-1-q1"
+        },
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题6.1.1第1题 · 抛射曲线",
+          "normalizedLTRB": [
+            0.503,
+            0.72,
+            0.899,
+            0.919
+          ],
+          "labels": [
+            "h/m",
+            "s/m",
+            "O"
+          ],
+          "belongsTo": "exercise-1-q1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 166,
+      "printedPage": 159,
+      "sectionCode": "6-1",
+      "items": [
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题6.1.1 · 知识技能",
+          "text": "2. 据研究，每人每天的食盐摄入量以不超过6 g为宜。为了控制食盐摄入量，某市向每个家庭发放一个小盐勺（容量2 g）。设家庭人口数为x，家庭每天所应摄入盐的勺数的最大值为y。\n（1）当x=3时，y的值是多少？\n（2）写出y与x之间的表达式和x的取值范围。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              "当x=3时，求y。",
+              "写出y与x的表达式和x的取值范围。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题6.1.1 · 问题解决",
+          "text": "3. 观察生活，寻找一个变化过程，说明其中的函数关系，并指出自变量的取值范围。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题6.1.1 · 联系拓广",
+          "text": "4. 六年级下册“变量之间的关系”一章中有如下三个问题，能否将其中变量之间的关系看成函数？\n（1）反应时间与反应距离之间的关系；\n（2）三角形一边上的高一定时，三角形的面积y与该边的长度x之间的关系；\n（3）由某港口某天从0:00到12:00的水深变化曲线所确定的水深与时间之间的关系。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-1:kp:function-definition",
+            "6-1:kp:function-representations"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "short_answer",
+            "parts": [
+              "反应时间与反应距离。",
+              "高一定的三角形面积与底边长度。",
+              "水深曲线确定的水深与时间。"
+            ]
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 167,
+      "printedPage": 160,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "water-intro",
+          "role": "activity",
+          "column": "情境引入",
+          "text": "一个滴漏的水龙头一年的漏水量大约有多少？够一个人一年使用吗？先猜一猜，再设计一个方案具体估算一下，并与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ]
+        },
+        {
+          "slug": "water-context",
+          "role": "explanation",
+          "column": "原书信息",
+          "text": "2020年，我国人均生活用水量：城镇（含公共用水）207升/天，农村100升/天。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ]
+        },
+        {
+          "slug": "water-experiment",
+          "role": "activity",
+          "column": "操作·思考",
+          "text": "（1）将水龙头拧到适当位置，造成滴漏现象，在水龙头下方放一个量杯。每隔1 min，记录一下量杯中的水量，并将数据填入下表。在坐标纸上描出（t，V）对应的点。你认为漏水量的变化具有什么规律？请你估计：这个水龙头一天的漏水量是多少？\n（2）下表是小明通过实验得到的数据。请你根据小明得到的数据，在坐标纸上描出（t，V）对应的点，并据此估计：小明实验用的这个水龙头一天的漏水量有多少？一年呢？够一个人一年使用吗？\n（3）分析小明的实验数据，你能帮助他写出漏水量V与时间t之间的表达式吗？\n（4）你的实验结果与小明的实验结果有何异同？\n实验记录表中时间t/min为1，2，3，4，5，6，7，8，9，10，…，漏水量V/mL待填。小明的数据中对应漏水量依次为5.5，11.0，16.5，22.0，27.5，33.0，38.5，44.0，49.5，55.0，…。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "table": {
+            "headers": [
+              "时间t/min",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "…"
+            ],
+            "rows": [
+              [
+                "漏水量V/mL",
+                "5.5",
+                "11.0",
+                "16.5",
+                "22.0",
+                "27.5",
+                "33.0",
+                "38.5",
+                "44.0",
+                "49.5",
+                "55.0",
+                "…"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 168,
+      "printedPage": 161,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "water-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "分享各组的实验结果，并交流下列问题：\n（1）比较各组的实验数据与结果，有什么共同之处，又有什么不同之处？\n（2）引起各组数据不一致的因素有哪些？这些因素的差别对表格、图象和表达式的影响分别体现在哪些方面？\n（3）假如漏水严重一些，表格、图象和表达式可能会发生什么变化？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ]
+        },
+        {
+          "slug": "incense-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "为了估计一根驱蚊线香可燃烧的时间，小颖点燃一根香，并每隔1 min测量一次香可燃烧部分的长度，数据如下：燃烧时间t/min为1，2，3，4，5，…，香可燃烧部分的长度l/cm分别为22.4，21.9，21.4，20.9，20.4，…。\n（1）根据小颖得到的数据，在平面直角坐标系中描出（t，l）对应的点；\n（2）估计燃烧10 min后这根香可燃烧部分的长度，并说明理由；\n（3）估计这根香可燃烧的时间，并说明理由；\n（4）试写出这根香可燃烧部分的长度l与燃烧时间t的表达式。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "table": {
+            "headers": [
+              "燃烧时间t/min",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "…"
+            ],
+            "rows": [
+              [
+                "香可燃烧部分的长度l/cm",
+                "22.4",
+                "21.9",
+                "21.4",
+                "20.9",
+                "20.4",
+                "…"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "uniform-change-definition",
+          "role": "definition",
+          "column": "原书注释",
+          "text": "所谓“均匀”变化是指：一个变量增加固定的数值时，另一个变量的改变量是相同的。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ]
+        },
+        {
+          "slug": "incense-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "在小颖的实验中，燃烧时间每增加1 min，香可燃烧部分的长度就减少0.5 cm。也就是说，随着时间的增加，可燃烧部分的长度在“均匀”地减少。为什么香的燃烧会有这样的“均匀”变化呢？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 生活中还有哪些“均匀”变化的现象？试举两例。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 169,
+      "printedPage": 162,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题6.2.1 · 知识技能",
+          "text": "1. 在量筒中倒入一定量的水，然后向量筒中投入同一种围棋子。随着投入围棋子数量的增加，量筒中水面会升高。\n（1）不做实验，你认为这样的升高是“均匀”的吗？说说你的理由。\n（2）实际做一做实验，验证你的想法。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "exploration",
+            "parts": [
+              "判断水面升高是否均匀并说明理由。",
+              "做实验验证。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题6.2.1 · 知识技能",
+          "text": "2. 在量筒中倒入一定量的水，然后向量筒中投入石子。随着投入石子数量的增加，量筒中水面会升高。为了保证水面均匀升高，你认为对石子应该有什么要求？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题6.2.1 · 知识技能",
+          "text": "※3. 从表格、图象和表达式的角度，你是如何判断一个量随着另一个量“均匀”变化的，说说你的体会。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-1:kp:function-representations"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※3",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题6.2.1 · 问题解决",
+          "text": "※4. （1）如何估计一种驱蚊线香可燃烧的最长时间？说明你的估计过程与结论。\n（2）在没有计时工具的情况下，你能利用（1）中的香的燃烧来计时吗？说说你的想法。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※4",
+            "type": "exploration",
+            "parts": [
+              "估计线香可燃烧的最长时间。",
+              "利用线香燃烧计时。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题6.2.1 · 问题解决",
+          "text": "5. （1）你知道自己的步行速度吗？设计一个方案，测出你的步行速度。\n（2）在（1）中方案执行过程中，哪些因素可能引起结果的变化和波动，你采取了哪些措施？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "exploration",
+            "parts": [
+              "设计方案测步行速度。",
+              "分析引起变化和波动的因素及应对措施。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q6",
+          "role": "exercise",
+          "column": "习题6.2.1 · 联系拓广",
+          "text": "※6. 根据本课时的学习经验，撰写一篇学习活动感受的小论文。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※6",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 170,
+      "printedPage": 163,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "spring-activity",
+          "role": "activity",
+          "column": "观察·思考",
+          "text": "在弹性限度内，某弹簧的长度y（单位：cm）与所挂物体的质量x（单位：kg）的关系如下表所示：x/kg为0，1，2，3，4，5，对应y/cm为3.0，3.5，4.0，4.5，5.0，5.5。\n（1）随着所挂物体质量x的增加，弹簧长度y的增长是“均匀”的吗？\n（2）写出y与x之间的表达式，并说明理由。",
+          "figures": [
+            "spring-activity-table"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-2:kp:linear-function"
+          ],
+          "table": {
+            "headers": [
+              "x/kg",
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "rows": [
+              [
+                "y/cm",
+                "3.0",
+                "3.5",
+                "4.0",
+                "4.5",
+                "5.0",
+                "5.5"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "fuel-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "某辆汽车油箱中原有汽油40 L，汽车每行驶50 km耗油4 L。\n（1）完成下表：行驶路程x/km为0，50，100，150，200，250，300，耗油量y/L待填。\n（2）写出耗油量y与汽车行驶路程x之间的表达式；\n（3）写出油箱剩余油量z（单位：L）与汽车行驶路程x之间的表达式。",
+          "figures": [
+            "fuel-activity-table"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "table": {
+            "headers": [
+              "行驶路程x/km",
+              "0",
+              "50",
+              "100",
+              "150",
+              "200",
+              "250",
+              "300"
+            ],
+            "rows": [
+              [
+                "耗油量y/L",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "linear-expression-observation",
+          "role": "activity",
+          "column": "观察·思考",
+          "text": "（1）在上面情境中，我们得到y=0.5x+3，y=(4/50)x，z=40−(4/50)x，它们有什么共同的特征？\n（2）请你写出一个具有这种特点的表达式。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ]
+        },
+        {
+          "slug": "linear-function-definition",
+          "role": "definition",
+          "column": "教材定义",
+          "text": "如果两个变量x，y之间的对应关系可以表示成y=kx+b（k，b为常数，k≠0）的形式，那么称y是x的一次函数。特别地，当b=0时，称y是x的正比例函数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ]
+        },
+        {
+          "slug": "linear-uniform-note",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "对一次函数而言，自变量每增加1，函数值就增加k，函数值的变化是“均匀”的。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-2:kp:linear-function"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "spring-activity-table",
+          "caption": "原书表格",
+          "normalizedLTRB": [
+            0.106,
+            0.172,
+            0.884,
+            0.254
+          ],
+          "labels": [],
+          "belongsTo": "spring-activity"
+        },
+        {
+          "slug": "fuel-activity-table",
+          "caption": "原书表格",
+          "normalizedLTRB": [
+            0.106,
+            0.424,
+            0.884,
+            0.506
+          ],
+          "labels": [],
+          "belongsTo": "fuel-activity"
+        }
+      ]
+    },
+    {
+      "physicalPage": 171,
+      "printedPage": 164,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　写出下列各题中y与x之间的表达式，并判断：y是否为x的一次函数？是否为正比例函数？\n（1）汽车以60 km/h的速度匀速行驶，行驶路程y（单位：km）与行驶时间x（单位：h）之间的关系；\n（2）圆的面积y（单位：cm²）与它的半径x（单位：cm）之间的关系；\n（3）某水池有水15 m³，现打开进水管进水，进水速度为5 m³/h，经过x h这个水池内有水y m³。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              "匀速汽车路程与时间。",
+              "圆面积与半径。",
+              "水池水量与进水时间。"
+            ]
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：（1）由路程=速度×时间，得y=60x，y是x的一次函数，也是x的正比例函数；\n（2）由圆的面积公式，得y=πx²，y不是x的正比例函数，也不是x的一次函数；\n（3）这个水池每小时增加水5 m³，x h增加水5x m³，因而y=15+5x，y是x的一次函数，但不是x的正比例函数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "coefficient-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）例1中，两个一次函数的一次项系数k和常数项b分别是多少？它们的实际意义是什么？\n（2）一般地，k，b对一次函数y=kx+b有怎样的影响？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:uniform-change"
+          ]
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "column": "例2",
+          "text": "例2　在一次测试中，某汽车紧急刹车后，每过1 s其速度减少35 km/h。\n（1）假设该汽车以120 km/h的速度行驶，试写出该汽车刹车后的速度y（单位：km/h）与刹车后所经过的时间t（单位：s）之间的表达式y=kt+b，并说明k和b的实际意义；\n（2）求出（1）中汽车从刹车到停止所需的时间。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:uniform-change",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              "写出y与t的表达式，解释k、b。",
+              "求从刹车到停止的时间。"
+            ]
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "column": "例2 · 原书解",
+          "text": "解：（1）刹车开始时汽车的速度为120 km/h，每过1 s汽车的速度减少35 km/h，于是经过t s汽车的速度减少了35t km/h，所以y与t的表达式是y=−35t+120。其中，k=−35表示每秒速度的变化量，b=120表示刹车开始时汽车的速度。\n（2）汽车停止时速度y=0，解方程0=−35t+120，得t=24/7≈3.43。因此，该汽车从刹车到停止所需的时间大约为3.43 s。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:uniform-change",
+            "6-1:kp:function-value-range"
+          ],
+          "solutionFor": "example2",
+          "sourcePages": [
+            171,
+            172
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 172,
+      "printedPage": 165,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 某种大米的单价是5.8元/千克，当购买x kg大米时，需要花费y元。y是x的一次函数吗？是正比例函数吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 如图，甲、乙两地相距500 km，一列“复兴号”动车组列车从乙地出发，以350 km/h的速度向丙地行驶。设x（单位：h）表示列车行驶的时间，y（单位：km）表示列车与甲地之间的距离。\n（1）写出y与x之间的表达式，并判断y是否为x的一次函数；\n（2）当x=0.5时，求y的值。",
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              "写出表达式并判断是否一次函数。",
+              "当x=0.5时求y。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题6.2.2 · 知识技能",
+          "text": "1. 根据下表写出y与x之间的一个表达式。x为−1，0，1，2，3时，y分别为3，0，−3，−6，−9。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          },
+          "table": {
+            "headers": [
+              "x",
+              "−1",
+              "0",
+              "1",
+              "2",
+              "3"
+            ],
+            "rows": [
+              [
+                "y",
+                "3",
+                "0",
+                "−3",
+                "−6",
+                "−9"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题6.2.2 · 知识技能",
+          "text": "2. 写出下列各题中y与x之间的表达式，并判断：y是否为x的一次函数？是否为正比例函数？\n（1）边长为x cm的正方形，其面积y（单位：cm²）与边长x（单位：cm）之间的关系；\n（2）周长为10 cm的长方形，其面积y（单位：cm²）与该长方形的一边长x（单位：cm）之间的关系。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [
+              "正方形面积与边长。",
+              "周长10 cm的长方形面积与一边长。"
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第二组第2题",
+          "normalizedLTRB": [
+            0.345,
+            0.364,
+            0.69,
+            0.464
+          ],
+          "labels": [
+            "甲",
+            "乙",
+            "丙",
+            "v=350 km/h"
+          ],
+          "belongsTo": "inclass-2-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 173,
+      "printedPage": 166,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题6.2.2 · 知识技能",
+          "text": "3. 如图，一个楼梯有n个台阶，每个台阶宽30 cm，高16 cm。设这个楼梯的竖直高度为y cm，侧面宽度为x cm。\n（1）写出x与n之间的表达式；\n（2）写出y与n之间的表达式；\n（3）写出y与x之间的表达式；\n※（4）你能借助楼梯估计一栋高楼的高度吗？说说你的想法。",
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": [
+              "写出x与n的表达式。",
+              "写出y与n的表达式。",
+              "写出y与x的表达式。",
+              "借助楼梯估计高楼高度。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题6.2.2 · 问题解决",
+          "text": "4. （1）写出两个一次函数的表达式，其中有一个是正比例函数；\n※（2）尝试给出（1）中两个一次函数的实际背景。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:proportional-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "exploration",
+            "parts": [
+              "写出两个一次函数。",
+              "给出两个函数的实际背景。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "column": "习题6.2.2 · 问题解决",
+          "text": "5. 出版社出版一本书的投入成本可以分为两部分，一部分与印刷数量有关，如所用纸张的费用等；另一部分与印刷数量无关，如这本书的编校费、排版费等。某出版社出版某种科普读物，当印刷数量不超过20 000册时，出版社的投入成本y（单位：元）与印刷数量x（单位：册）之间的关系可以近似地表示为y=5.5x+36 000。\n（1）当印刷数量为8 000册时，出版社的投入成本是多少？\n（2）表达式中的5.5的实际意义是什么？\n※（3）出版社的投入成本与印刷数量之间的关系，为什么可以近似地表示为一次函数？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": [
+              "求8 000册投入成本。",
+              "解释5.5的实际意义。",
+              "解释一次函数近似表示的原因。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q6",
+          "role": "exercise",
+          "column": "习题6.2.2 · 问题解决",
+          "text": "※6. 很多液体的体积会随着温度的升高而增大，利用这一原理，人们制成了液体温度计。观察一个水银温度计，思考：温度计内部水银的体积与温度之间的关系是不是一次函数？说说你的理由。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※6",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题6.2.2第3题 · 楼梯",
+          "normalizedLTRB": [
+            0.308,
+            0.179,
+            0.697,
+            0.348
+          ],
+          "labels": [
+            "30",
+            "16",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-2-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 174,
+      "printedPage": 167,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "bus-cost-activity",
+          "role": "activity",
+          "column": "情境问题",
+          "text": "某单位需租一辆45座大客车，咨询了甲、乙两家出租车公司。甲公司的计费标准：直接按里程计费，每千米15元。乙公司的计费标准：除了每千米10元的里程费外，另有服务费200元（不足1 km按1 km计算）。\n（1）假设该单位用车里程为30 km，你建议租用哪家公司的客车？\n（2）假设该单位用车里程为52 km，你建议租用哪家公司的客车？\n（3）用车里程为多少千米时，两家出租车公司的收费相同？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ]
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "column": "例3",
+          "text": "例3　为了鼓励市民节约用水，某市采用分档计费的方式计算水费。下表是家庭人口不超过4人时户年用水量及分档计费标准：第一档0<x≤220立方米，单价3.45元/立方米；第二档220<x≤300，单价4.83；第三档x>300，单价5.83。\n（1）当220<x≤300时，写出水费y（单位：元）与用水量x之间的表达式；\n（2）某户一年用水量是250 m³，求该户这一年的水费；\n（3）某户去年一年的水费是1 000.5元，求该户去年一年的用水量。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [
+              "写出第二档水费表达式。",
+              "求250 m³水费。",
+              "由1 000.5元求用水量。"
+            ]
+          },
+          "table": {
+            "headers": [
+              "计费档",
+              "户年用水量x/立方米",
+              "单价/（元/立方米）"
+            ],
+            "rows": [
+              [
+                "第一档",
+                "0<x≤220",
+                "3.45"
+              ],
+              [
+                "第二档",
+                "220<x≤300",
+                "4.83"
+              ],
+              [
+                "第三档",
+                "x>300",
+                "5.83"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "column": "例3 · 原书解",
+          "text": "解：（1）当220<x≤300时，用水量属于第二档。于是y=3.45×220+4.83×（x−220），即y=4.83x−303.6。\n（2）当x=250时，y=4.83×250−303.6=903.9（元）。\n（3）因为3.45×220=759，4.83×300−303.6=1 145.4，759<1 000.5<1 145.4，所以该户去年用水量属于第二档。设该户去年一年的用水量为x m³，则1 000.5=4.83x−303.6。解这个方程，得x=270。因此，该户去年一年的用水量为270 m³。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "solutionFor": "example3"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 175,
+      "printedPage": 168,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "tier-discussion",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）在例3中，当x>300时，你能写出水费y（单位：元）与用水量x之间的表达式吗？\n（2）像例3这样计费有什么意义？设计计费规则时要注意什么？生活中还有哪些情况用到类似的计费方法？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ]
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第三组",
+          "text": "1. 为了鼓励市民节约资源，某市采用分档计费的方式计算居民的管道天然气费用。下表是家庭人口不超过4人时户年用气量及分档计费标准：第一档0<x≤300立方米，单价2.73元/立方米；第二档300<x≤600，单价3.28；第三档x>600，单价3.82。\n（1）当300<x≤600时，写出燃气费y（单位：元）与用气量x之间的表达式；\n（2）某户一年用气量是400 m³，求该户这一年的燃气费；\n（3）某户去年一年的燃气费是1 311元，求该户去年一年的用气量。",
+          "figures": [
+            "inclass-3-q1-table"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              "写出第二档燃气费表达式。",
+              "求400 m³的燃气费。",
+              "由1 311元求用气量。"
+            ]
+          },
+          "table": {
+            "headers": [
+              "计费档",
+              "户年用气量x/立方米",
+              "单价/（元/立方米）"
+            ],
+            "rows": [
+              [
+                "第一档",
+                "0<x≤300",
+                "2.73"
+              ],
+              [
+                "第二档",
+                "300<x≤600",
+                "3.28"
+              ],
+              [
+                "第三档",
+                "x>600",
+                "3.82"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "water-clock-reading",
+          "role": "reading",
+          "column": "阅读·思考 · 漏刻计时",
+          "text": "在现代钟表发明之前，你知道古人是如何计时的吗？\n本节的学习也许可以给你不少启发！实际上，香的焚烧和水的滴漏都可以用来计时。在中国古代，许多地方使用水钟计时。\n水钟在我国古代叫“漏刻”或“漏壶”。图6-3是一种原始漏刻的示意图：水从上面的贮水壶慢慢漏入下方的受水壶中，受水壶中的浮子上竖直放置一根标尺（称为“漏箭”）。假设漏水量是均匀的，受水壶中的浮子就会均匀升高，也就是说浮子升高的高度h与所经历的时间t的关系是h=kt（k为常数）。\n利用这一关系，在漏箭上标上适当的刻度，就可以用来计时了（我国古代天文学家通常将一昼夜分为100刻）。\n当然，古人注意到随着贮水壶中水的减少，漏水速度会变慢，因此就出现了设置多个贮水壶（即“补偿壶”）的多级型漏壶，使水逐级下漏，以保证最后漏入受水壶的水流的均匀性（图6-4为唐代制造的一种四级漏刻的示意图）。另外，水流速度还受到四季温度变化等诸多因素的影响，因此古人设计漏刻时常会根据实际情况采取相应措施保证最后漏入受水壶的水流的均匀性和计时的准确性。",
+          "figures": [
+            "6-3",
+            "6-4"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-2:kp:proportional-function"
+          ],
+          "sourcePages": [
+            175,
+            176
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-3-q1-table",
+          "caption": "原书表格",
+          "normalizedLTRB": [
+            0.192,
+            0.395,
+            0.885,
+            0.552
+          ],
+          "labels": [],
+          "belongsTo": "inclass-3-q1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 176,
+      "printedPage": 169,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "column": "习题6.2.3 · 问题解决",
+          "text": "1. 为了鼓励居民合理用电，某市推行峰谷分时计费。在户年用电量不超过2 760 kW·h的情况下，采用峰谷电价的用户，峰段（8:00～22:00）用电的单价为0.56元/（kW·h），谷段（22:00～次日8:00）用电的单价为0.36元/（kW·h）；不采用峰谷电价的用户，用电的单价为0.53元/（kW·h）。已知某户一年用电量为2 400 kW·h。\n（1）假设该户这一年峰段用电量为1 500 kW·h，选择哪种计费方式电费较少？\n（2）假设该户这一年峰段用电量为2 000 kW·h，选择哪种计费方式电费较少？\n（3）一年中峰段用电量为多少时，两种计费方式的电费相同？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              "比较峰段1 500 kW·h的两种计费。",
+              "比较峰段2 000 kW·h的两种计费。",
+              "求两种计费电费相同的峰段用电量。"
+            ]
+          },
+          "sourcePages": [
+            176,
+            177
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "6-3",
+          "caption": "图6-3",
+          "normalizedLTRB": [
+            0.727,
+            0.116,
+            0.873,
+            0.247
+          ],
+          "labels": [],
+          "belongsTo": "water-clock-reading"
+        },
+        {
+          "slug": "6-4",
+          "caption": "图6-4",
+          "normalizedLTRB": [
+            0.614,
+            0.382,
+            0.861,
+            0.552
+          ],
+          "labels": [
+            "水海",
+            "平壶",
+            "分壶",
+            "日天池",
+            "夜天池"
+          ],
+          "belongsTo": "water-clock-reading"
+        }
+      ]
+    },
+    {
+      "physicalPage": 177,
+      "printedPage": 170,
+      "sectionCode": "6-2",
+      "items": [
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "column": "习题6.2.3 · 问题解决",
+          "text": "2. 为了鼓励市民节约用电，某市采用分档计费的方式计算电费。下表是户年用电量及分档计费标准：第一档0<x≤2 760 kW·h，单价0.53元/（kW·h）；第二档2 760<x≤4 800，单价0.58；第三档x>4 800，单价0.83。\n（1）当2 760<x≤4 800时，写出电费y（单位：元）与用电量x之间的表达式；\n（2）某户年用电量是4 000 kW·h，求该户这一年的电费；\n（3）某户去年一年的电费是1 834元，求该户去年一年的用电量。",
+          "figures": [
+            "exercise-3-q2-table"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              "写出第二档电费表达式。",
+              "求4 000 kW·h的电费。",
+              "由1 834元求用电量。"
+            ]
+          },
+          "table": {
+            "headers": [
+              "计费档",
+              "户年用电量x/（kW·h）",
+              "单价/［元/（kW·h）］"
+            ],
+            "rows": [
+              [
+                "第一档",
+                "0<x≤2 760",
+                "0.53"
+              ],
+              [
+                "第二档",
+                "2 760<x≤4 800",
+                "0.58"
+              ],
+              [
+                "第三档",
+                "x>4 800",
+                "0.83"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "column": "习题6.2.3 · 问题解决",
+          "text": "3. 在日常生活中，很多停车场都根据停车时长的不同采用不同的收费标准。请你选择一个这样的停车场，根据它的收费标准提出若干数学问题，并尝试解决。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-3-q4",
+          "role": "exercise",
+          "column": "习题6.2.3 · 联系拓广",
+          "text": "※4. 撰写小短文，谈谈你参与本节学习活动的感受。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-2:kp:linear-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※4",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-3-q2-table",
+          "caption": "原书表格",
+          "normalizedLTRB": [
+            0.152,
+            0.258,
+            0.892,
+            0.446
+          ],
+          "labels": [],
+          "belongsTo": "exercise-3-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 178,
+      "printedPage": 171,
+      "sectionCode": "6-3",
+      "items": [
+        {
+          "slug": "function-graph-definition",
+          "role": "definition",
+          "column": "教材定义",
+          "text": "把一个函数自变量的每一个值与对应的函数值分别作为点的横坐标和纵坐标，在平面直角坐标系中描出相应的点，所有这些点组成的图形叫作该函数的图象（graph）。本章第1节的图6-1就是摩天轮上某一点离地面的高度h（单位：m）与旋转时间t（单位：min）之间函数关系的图象，借助图象可以直观地认识函数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:plot-function"
+          ]
+        },
+        {
+          "slug": "graph-intro",
+          "role": "explanation",
+          "column": "探索引入",
+          "text": "在前一节的学习中，我们已经通过几个具体实例直观地感受到一次函数的图象好像是一条直线，真是这样吗？我们先从简单的正比例函数图象开始探究吧！",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:plot-function",
+            "6-3:kp:proportional-graph"
+          ]
+        },
+        {
+          "slug": "plot-proportional-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "画正比例函数y=2x的图象。\n（1）为了画出函数的图象，首先需要选取一些自变量的值，并将自变量的值及其对应的函数值用表格表示。那么，列表时选取自变量x的哪些值呢？观察这个函数表达式，x可以取0吗？可以取正数吗？可以取负数吗？\n（2）以你所列表中各组对应值为点的坐标，在平面直角坐标系中描出相应的点。\n（3）这些点真的在一条直线上吗？你能画出这条直线吗？\n（4）其他满足y=2x的点（x，y）也在上面画出的直线上吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:plot-function",
+            "6-3:kp:proportional-graph"
+          ]
+        },
+        {
+          "slug": "plot-proportional-method",
+          "role": "explanation",
+          "column": "作图方法",
+          "text": "画正比例函数y=2x图象的基本步骤如下。\n列表：x为…，−2，−1，0，1，2，…时，y分别为…，−4，−2，0，2，4，…。\n描点：以表中各组对应值作为点的坐标，在平面直角坐标系中描出相应的点。\n连线：把这些点依次连接起来，得到y=2x的图象（如图6-5），它是一条直线。",
+          "figures": [
+            "6-5"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:plot-function",
+            "6-3:kp:proportional-graph"
+          ],
+          "sourcePages": [
+            178,
+            179
+          ],
+          "table": {
+            "headers": [
+              "x",
+              "…",
+              "−2",
+              "−1",
+              "0",
+              "1",
+              "2",
+              "…"
+            ],
+            "rows": [
+              [
+                "y",
+                "…",
+                "−4",
+                "−2",
+                "0",
+                "2",
+                "4",
+                "…"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 179,
+      "printedPage": 172,
+      "sectionCode": "6-3",
+      "items": [
+        {
+          "slug": "plot-method-note",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "画函数图象的一般步骤：列表、描点、连线。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:plot-function"
+          ]
+        },
+        {
+          "slug": "proportional-graph-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）画正比例函数y=−3x的图象。\n（2）正比例函数y=2x和y=−3x的图象有什么共同特点？一般地，正比例函数y=kx的图象有什么特点？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:plot-function"
+          ]
+        },
+        {
+          "slug": "proportional-graph-definition",
+          "role": "definition",
+          "column": "教材结论",
+          "text": "正比例函数y=kx的图象是一条经过原点（0，0）的直线。因此，画正比例函数图象时，只要再确定一个点，过这个点与原点画直线就可以了。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:plot-function"
+          ]
+        },
+        {
+          "slug": "proportional-monotonicity-activity",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "（1）在同一平面直角坐标系中画出正比例函数y=x，y=3x，y=−(1/2)x和y=−4x的图象。\n（2）上述四个函数中，随着x值的增大，y的值分别如何变化？相应图象上的点的变化趋势如何？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:linear-monotonicity"
+          ]
+        },
+        {
+          "slug": "proportional-monotonicity",
+          "role": "definition",
+          "column": "教材结论",
+          "text": "在正比例函数y=kx中，当k>0时，y的值随着x值的增大而增大；当k<0时，y的值随着x值的增大而减小。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:linear-monotonicity"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "6-5",
+          "caption": "图6-5",
+          "normalizedLTRB": [
+            0.189,
+            0.191,
+            0.391,
+            0.379
+          ],
+          "labels": [
+            "y=2x",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "plot-proportional-method"
+        }
+      ]
+    },
+    {
+      "physicalPage": 180,
+      "printedPage": 173,
+      "sectionCode": "6-3",
+      "items": [
+        {
+          "slug": "rate-discussion",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）正比例函数y=x和y=3x中，随着x值的增大，y的值都增大了，其中哪一个增大得更快？你能解释其中的道理吗？\n（2）类似地，正比例函数y=−(1/2)x和y=−4x中，随着x值的增大，y的值都减小了，其中哪一个减小得更快？你是如何判断的？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-monotonicity",
+            "6-3:kp:proportional-graph"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 在同一平面直角坐标系中画出正比例函数y=(1/2)x与y=−(1/3)x的图象，并指出随着x值的增大，y的值分别如何变化。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题6.3.1 · 知识技能",
+          "text": "1. 下列哪些点在正比例函数y=−5x的图象上？（1，5），（−1，5），（0.5，−2.5），（−5，1）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:plot-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题6.3.1 · 知识技能",
+          "text": "2. 画出下列正比例函数的图象：\n（1）y=4x；（2）y=(2/3)x；（3）y=−(2/3)x。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:plot-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "construction",
+            "parts": [
+              "y=4x。",
+              "y=(2/3)x。",
+              "y=−(2/3)x。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题6.3.1 · 知识技能",
+          "text": "3. 下列正比例函数中，y的值随着x值的增大而减少的有______。\n（1）y=8x；（2）y=−0.6x；（3）y=√5x；（4）y=（√2−√3）x。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "fill_blank",
+            "parts": [
+              "y=8x。",
+              "y=−0.6x。",
+              "y=√5x。",
+              "y=（√2−√3）x。"
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题6.3.1 · 知识技能",
+          "text": "4. 写出图中直线l所对应的函数表达式。",
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "short_answer",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题6.3.1第4题",
+          "normalizedLTRB": [
+            0.393,
+            0.737,
+            0.601,
+            0.919
+          ],
+          "labels": [
+            "l",
+            "（1，3）",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-1-q4"
+        }
+      ]
+    },
+    {
+      "physicalPage": 181,
+      "printedPage": 174,
+      "sectionCode": "6-3",
+      "items": [
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题6.3.1 · 知识技能",
+          "text": "5. 写出3个函数值随着自变量的增大而增大的正比例函数，并说明其中哪个正比例函数增大得更快一些。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q6",
+          "role": "exercise",
+          "column": "习题6.3.1 · 联系拓广",
+          "text": "※6. 小明是这样理解“函数y=x的图象是一条经过原点的直线”的：如图，当x=0时，y=0，所以原点（0，0）在函数y=x的图象上；当x=t时，y=t，即MN=ON，∠MON=45°，而这个结论对任意的t值都成立，所以函数y=x的图象是一条经过原点、与水平方向成45°角的直线。你理解他的想法吗？",
+          "figures": [
+            "exercise-1-q6"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:proportional-graph",
+            "6-3:kp:plot-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※6",
+            "type": "exploration",
+            "parts": [],
+            "answerState": "original_partial",
+            "originalSolutionText": "小明的思考：当x=0时y=0；当x=t时y=t，所以MN=ON，∠MON=45°，从而图象为经过原点、与水平方向成45°角的直线。"
+          }
+        },
+        {
+          "slug": "linear-graph-intro",
+          "role": "activity",
+          "column": "探索引入",
+          "text": "正比例函数y=kx的图象是一条过原点的直线，那么一次函数y=kx+b的图象又是怎样的呢？与正比例函数的表达式相比，一次函数的表达式多了一个b，b对函数图象会有什么影响？请你先猜想一下，并带着这个猜想继续一次函数图象的学习。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ]
+        },
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　画出一次函数y=−2x+1的图象。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:plot-function"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：列表：x为…，−2，−1，0，1，2，…时，y分别为…，5，3，1，−1，−3，…。\n描点：以表中各组对应值作为点的坐标，在平面直角坐标系中描出相应的点。\n连线：把这些点依次连接起来，得到y=−2x+1的图象（如图6-6），它是一条直线。",
+          "figures": [
+            "6-6"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:plot-function"
+          ],
+          "solutionFor": "example1",
+          "table": {
+            "headers": [
+              "x",
+              "…",
+              "−2",
+              "−1",
+              "0",
+              "1",
+              "2",
+              "…"
+            ],
+            "rows": [
+              [
+                "y",
+                "…",
+                "5",
+                "3",
+                "1",
+                "−1",
+                "−3",
+                "…"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q6",
+          "caption": "习题6.3.1第6题",
+          "normalizedLTRB": [
+            0.64,
+            0.219,
+            0.87,
+            0.408
+          ],
+          "labels": [
+            "M",
+            "N",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "exercise-1-q6"
+        },
+        {
+          "slug": "6-6",
+          "caption": "图6-6",
+          "normalizedLTRB": [
+            0.676,
+            0.722,
+            0.895,
+            0.924
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "example1-solution"
+        }
+      ]
+    }
+  ]
+}

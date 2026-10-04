@@ -1,16 +1,17 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
 
-type VoiceSurface = 'ai_coach' | 'wrong_question'
+type VoiceSurface = 'ai_coach' | 'wrong_question' | 'photo_session'
+type VoiceContext = number | string
 type VoiceInputState = 'idle' | 'preparing' | 'recording' | 'transcribing'
 
 type VoiceInputOptions = {
   surface: VoiceSurface
-  contextId: () => number | null
+  contextId: () => VoiceContext | null
   /** Creates the authoritative conversation after a confirmed recording gesture. */
-  ensureContext?: () => Promise<number | null>
+  ensureContext?: () => Promise<VoiceContext | null>
   /** Includes stage when a page has more than one draft for the same object. */
-  targetKey?: (contextId: number) => string
+  targetKey?: (contextId: VoiceContext) => string
   draft?: () => string
   draftRevision?: () => number
   onTranscript: (text: string, caret: number) => void
@@ -19,7 +20,7 @@ type VoiceInputOptions = {
 
 type VoiceOperation = {
   id: number
-  contextId: number | null
+  contextId: VoiceContext | null
   targetKey: string | null
   draftRevision: number | undefined
   draft: string
@@ -36,6 +37,8 @@ let pendingMicrophoneRequest: Promise<MediaStream> | undefined
 
 export function useVoiceInput(options: VoiceInputOptions) {
   const available = ref(false)
+  const availabilityStatus = ref<'loading' | 'ready' | 'disabled' | 'error'>('loading')
+  let availabilityRevision = 0, mounted = true
   const state = ref<VoiceInputState>('idle')
   const keyboardHeld = ref(false)
   const holdHint = window.matchMedia?.('(pointer: fine)').matches
@@ -50,12 +53,18 @@ export function useVoiceInput(options: VoiceInputOptions) {
   let operation: VoiceOperation | undefined
 
   async function refreshAvailability() {
+    const revision = ++availabilityRevision
+    availabilityStatus.value = 'loading'
     try {
       const response: any = await request.get('/student/voice-input/availability')
+      if (!mounted || revision !== availabilityRevision) return
       const value = response?.data || response
       available.value = value?.enabled === true
+      availabilityStatus.value = available.value ? 'ready' : value?.reason === 'temporarily_unavailable' ? 'error' : 'disabled'
     } catch {
+      if (!mounted || revision !== availabilityRevision) return
       available.value = false
+      availabilityStatus.value = 'error'
     }
   }
 
@@ -166,14 +175,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
       }
       const contextId = options.contextId() ?? await options.ensureContext?.()
       if (!isCurrent(current)) return
-      if (!Number.isSafeInteger(contextId) || (contextId as number) < 1) {
+      if (options.surface === 'photo_session' ? typeof contextId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contextId) : !Number.isSafeInteger(contextId) || (contextId as number) < 1) {
         if (isCurrent(current)) {
           invalidate('idle')
           options.onError('当前没有可用对话，请稍后重试。')
         }
         return
       }
-      current.contextId = contextId as number
+      current.contextId = contextId as VoiceContext
       current.targetKey = targetKeyFor(current.contextId)
       stage = '申请麦克风'
       const candidate = await acquireMicrophone(() => isCurrent(current))
@@ -271,7 +280,7 @@ export function useVoiceInput(options: VoiceInputOptions) {
       && (!current.targetKey || targetKeyFor(current.contextId!) === current.targetKey)
   }
 
-  function targetKeyFor(contextId: number) {
+  function targetKeyFor(contextId: VoiceContext) {
     return options.targetKey?.(contextId) || `${options.surface}:${contextId}`
   }
 
@@ -306,12 +315,14 @@ export function useVoiceInput(options: VoiceInputOptions) {
     window.addEventListener('blur', cancelKeyboard)
   })
   onUnmounted(() => {
+    mounted = false
+    availabilityRevision++
     document.removeEventListener('visibilitychange', cancelWhenHidden)
     window.removeEventListener('pagehide', cancelOnPageHide)
     window.removeEventListener('blur', cancelKeyboard)
     cancel()
   })
-  return { available, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
+  return { available, availabilityStatus, state, keyboardHeld, holdHint, begin, finish, cancel, keydown, keyup, cancelKeyboard, refreshAvailability }
 }
 
 async function acquireMicrophone(isActive: () => boolean): Promise<MediaStream | undefined> {

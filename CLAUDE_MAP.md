@@ -4,7 +4,7 @@
 
 ## 当前真相与非显然入口
 
-- 跨 Agent 入口桥接 → `AGENTS.md`（共享规则只在 `CLAUDE.md`）
+- 协作流程、授权与 CI 门禁 → `AGENTS.md`；项目章程与架构规则 → `CLAUDE.md`；当前红线 → `PROJECT_STATUS.md`
 - 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
 - 当前产品架构基线 → `docs/PRD-学生家长教师协同学习平台V1.md`
 - 教师端两入口首期规格（草稿、未实施）→ `docs/教师端首期实施规格.md`；访谈依据 → `docs/教师端学情设计讨论.md`
@@ -18,7 +18,7 @@
 - 对外 API、字段和 V1/V2 兼容线 → `CONTRACT.md`
 - 关键特征测试与缺口 → `TESTS.md`
 - 下游影响和回归命令 → `REGRESSION.md`
-- 开发与验证规范 → `docs/DEV-STANDARDS.md`
+- 开发规范 → `docs/DEV-STANDARDS.md`；隔离本地环境 → `docs/README-dev.md`；检查范围、证明与 PR 衔接 → `docs/local-ci.md`
 - AI 凭据/直连迁移清单 → `docs/AI调用边界迁移清单-2026-08-23.md`
 - 生产与 CI 当前风险 → `docs/AI全权CI-CD审查-2026-08-23.md`
 - Issue、分流标签与领域文档操作 → `docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md`、`docs/agents/domain.md`
