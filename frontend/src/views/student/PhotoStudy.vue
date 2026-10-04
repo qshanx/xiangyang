@@ -1,8 +1,8 @@
 <template>
   <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture', 'is-review': stage === 'review', 'is-inline': inlineTeacher && !!batch?.pages.length }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
     <PhotoCamera v-if="stage === 'capture' && mobile && (manualSingle || cameraVisible) && !initializing && !batchLoadFailed" :mode="mode" :manual-single="manualSingle" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '') || []" :busy="busy || captureSubmitting || uploadLocked" :error="error" :failed-uploads="activeOperation ? 0 : failedUploads.length" @retry-upload="retryUploads" @discard-uploads="failedUploads=[]" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="closeCamera" @finish="value => value ? submitCapture(value) : finishCapture()" @preview="previewCapturedPage" @intent="chooseIntent" />
-    <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '识别题目' : mode === 'solve' ? '直接解答' : '拍题' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span></header>
-    <div v-if="!manualSingle && mode !== 'solve' && !initializing && !batchLoadFailed" class="capture-intent" role="group" aria-label="拍题用途"><button type="button" :aria-pressed="mode === 'teacher'" :disabled="busy || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('teacher')">解题</button><button type="button" :aria-pressed="mode === 'collect'" :disabled="busy || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('collect')">识别题目</button></div>
+    <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '错题本' : mode === 'solve' ? '直接解答' : '拍题' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span></header>
+    <div v-if="!manualSingle && mode !== 'solve' && !initializing && !batchLoadFailed" class="capture-intent" role="group" aria-label="拍题用途"><button type="button" :aria-pressed="mode === 'teacher'" :disabled="busy || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('teacher')">解题</button><button type="button" :aria-pressed="mode === 'collect'" :disabled="busy || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('collect')">错题本</button></div>
     <p v-if="initializing" class="notice" role="status">正在检查未完成的整理…</p>
     <section v-if="batch?.status === 'completed' && manualSingle" class="notice" aria-label="整理已完成"><p>{{ manualSingle ? '本批次已完成整理。' : '这批错题已全部收录，原有题目和学习记录已保留。' }}</p><button type="button" @click="goNotebook">{{ manualSingle ? '返回待订正' : '返回错题本' }}</button></section>
     <section v-else-if="batchLoadFailed" class="notice error" role="alert" aria-label="批次读取失败"><p>原批次暂时无法读取，图片与学习记录仍保留。请重试原批次，或明确开始新一批。</p><button type="button" :disabled="initializing" @click="loadRequestedBatch">重试读取原批次</button><button type="button" :disabled="initializing" @click="startNewAfterLoadFailure">保留原批次，开始新一批</button></section>
@@ -168,7 +168,7 @@ function toggleSelected(id: string, selected: boolean) { queue(id, { selected })
 function saveCard(id: string, card: EditableCard) { queue(id, { card }) }
 function retryPending() { if (!saveError.value) { error.value = ''; return }; error.value = ''; patchQueue.retry() }
 async function checkLatest() { if (!batch.value) return; try { latest.value = await photoStudyApi.batch(batch.value.id) } catch (cause) { error.value = photoError(cause) } }
-function replaceWithLatest() { if (!latest.value || patchQueue.saving || busy.value) return; patchQueue.discard(); cardDirty.value = false; collectionIntent = null; learningIntent = null; reviewKey.value++; error.value = ''; setBatch(latest.value); latest.value = null }
+function replaceWithLatest() { if (!latest.value || patchQueue.saving || busy.value) return; patchQueue.discard(); cardDirty.value = false; collectionIntent = null; collectionChecks.clear(); learningIntent = null; reviewKey.value++; error.value = ''; setBatch(latest.value); latest.value = null }
 function setBatch(view: BatchView) {
   const firstLoad = batch.value?.id !== view.id
   if (firstLoad) { inlineSession.value = null; recognizedCandidate.value = null; recognizingCandidateId.value = null; recognitionSyncPending.value = false }
@@ -212,6 +212,8 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   if (!canSwitchStudy()) return
   if (uploadLocked.value || batchLoadFailed.value || initializing.value || busy.value || pending.length || saveError.value || (!retry && failedUploads.value.length) || !files.length || (manualSingle.value && stage.value !== 'capture')) return
   const uploads = files
+  let reviewCandidateId: string | undefined
+  let reviewCollection = false
   if (!retry && !manualSingle.value && (batch.value?.pages.length || 0) + uploads.length > 3) { error.value = '每批最多 3 张图片，请移除多余图片后再添加。'; return }
   if (manualSingle.value && files.length > 1) { error.value = '历史单题整理一次只能添加一张图片。'; return }
   if (!uploads.every(validFile)) return
@@ -251,9 +253,14 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
       await locatePages(uploadedPageIds)
       const lastPageId = uploadedPageIds.at(-1)
       if (lastPageId) selectPage(lastPageId)
+      const uploadedCandidates = batch.value?.candidates.filter(item => !item.sessionId && !item.wrongQuestionId && item.regions.some(region => uploadedPageIds.includes(region.pageId))) || []
+      reviewCollection = mode.value === 'collect' && uploadedCandidates.length > 0 && !error.value
+      if (mode.value === 'teacher' && uploadedCandidates.length === 1 && !error.value) reviewCandidateId = uploadedCandidates[0].id
     }
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; cameraSubmitting.value = false; activity.value = '' }
+  if (reviewCollection) await finishCapture()
+  else if (reviewCandidateId) await finishCapture(reviewCandidateId)
 }
 async function retryUploads() { if (!failedUploads.value.length) return; await uploadFiles(failedUploads.value.map(item => item.file), undefined, true) }
 async function submitCapture(value: 'teacher' | 'collect') {
@@ -302,17 +309,11 @@ async function finishCapture(explicitCandidateId?: string) {
     if (recognitionSyncPending.value) { stage.value = 'review'; return }
     const selected = mode.value === 'teacher' ? batch.value?.candidates.find(item => item.id === candidateId.value) : null
     if (selected?.sessionId || selected?.wrongQuestionId) { busy.value = false; await resumeLearning(selected.id); return }
-    const verification = selected && automaticVerification(selected)
-    if (selected && verification) {
-      busy.value = false
-      if (!await confirmLearning(selected.id, verification)) stage.value = 'review'
-      return
-    }
     stage.value = 'review'
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
-function automaticVerification(candidate: CandidateView): PhotoVerification | null {
+function completeVerification(candidate: CandidateView): PhotoVerification | null {
   const evidence = candidate.recognitionEvidence
   if (candidate.status !== 'ready' || !candidate.card?.title.trim() || !candidate.card.type || !evidence || evidence.complete !== true || !Array.isArray(evidence.missing) || evidence.missing.length) return null
   return { complete: true, structureConfirmed: true, missing: [], answerStatus: evidence.answerStatus, source: evidence.source }
@@ -353,11 +354,17 @@ function selectPage(id: string) { pageId.value = id; if (!currentCandidate.value
 function openCaptureInput() { if (!canSwitchStudy() || busy.value) return; if (mobile.value) { stage.value = 'capture'; cameraVisible.value = true } else fileInput.value?.click() }
 function showCorrection() { if (!canSwitchStudy()) return; inlineSession.value = null; stage.value = 'review'; adjusting.value = false }
 function selectInlinePage(id: string) { if (!canSwitchStudy()) return; inlineSession.value = null; selectPage(id) }
-async function chooseIntent(value: 'teacher' | 'collect') { if (mode.value === value || !canSwitchStudy()) return; inlineSession.value = null; await completeModeSwitch(value) }
+async function chooseIntent(value: 'teacher' | 'collect') {
+  if (mode.value === value || !canSwitchStudy()) return
+  inlineSession.value = null
+  await completeModeSwitch(value)
+  if (mode.value === 'collect' && value === 'collect' && batch.value?.pages.length && !error.value) await finishCapture()
+}
 async function selectAndLearn(id: string) {
   if (!inlineTeacher.value) { selectCandidate(id); return }
   if (inlineSession.value?.candidateId === id) return
   if (busy.value || captureSubmitting.value || hasLocalChanges() || failedUploads.value.length || !canSwitchStudy()) return
+  inlineSession.value = null
   selectCandidate(id)
   await finishCapture(id)
 }
@@ -562,8 +569,37 @@ async function retryReadRecognition() {
 async function recognize(id: string) { const item = batch.value?.candidates.find(candidate => candidate.id === id); if (!item || busy.value || pending.length || saveError.value) return; busy.value = true; activity.value = '正在识别题目…'; error.value = ''; try { const result = await recognizeCandidate(item); if (result.status === 'failed') error.value = result.error || '识别不完整，请调整题框后重试。' } catch (cause) { error.value = photoError(cause); if (!recognitionSyncPending.value) await checkLatest() } finally { busy.value = false; activity.value = '' } }
 async function setTarget(id: number | null) { if (!batch.value || busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const view = await photoStudyApi.target(batch.value, id); setBatch(view); await updateRoute(view) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 async function createNotebook(name: string) { if (busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const book = await photoStudyApi.createNotebook(name); notebooks.value = [...notebooks.value, book]; if (batch.value) { const view = await photoStudyApi.target(batch.value, book.id); setBatch(view); await updateRoute(view) } } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
+// A final collection click is the human check. Unknown verify outcomes keep their
+// original request identity, so a retry cannot accidentally create a second check.
+const collectionChecks = new Map<string, { candidate: CandidateView; batchRevision: number; verification: PhotoVerification; requestId: string }>()
 async function collect(ids: string[]) {
-  if (!batch.value || !ids.length || busy.value || pending.length || saveError.value) return
+  await persistViewState()
+  if (!batch.value || !ids.length || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  if (!manualSingle.value) {
+    const selected = ids.map(id => batch.value!.candidates.find(item => item.id === id))
+    if (selected.some(item => !item || !item.selected || !completeVerification(item))) return
+    busy.value = true; error.value = ''; activity.value = '正在确认题目…'
+    let verifyingId: string | null = null
+    try {
+      for (const id of ids) {
+        const candidate = batch.value!.candidates.find(item => item.id === id)!
+        if (candidate.verification?.complete && candidate.verification.structureConfirmed && !candidate.verification.missing.length) { collectionChecks.delete(id); continue }
+        const verification = completeVerification(candidate)!
+        const previous = collectionChecks.get(id)
+        const intent = previous?.candidate.revision === candidate.revision ? previous : { candidate, batchRevision: batch.value!.revision, verification, requestId: crypto.randomUUID() }
+        collectionChecks.set(id, intent)
+        verifyingId = id
+        setBatch(await photoStudyApi.verify({ ...batch.value!, revision: intent.batchRevision }, intent.candidate, intent.verification, intent.requestId))
+        collectionChecks.delete(id)
+        verifyingId = null
+      }
+    } catch (cause) {
+      error.value = photoError(cause)
+      if (verifyingId && /更新|重新加载/.test(error.value)) { collectionChecks.delete(verifyingId); await checkLatest() }
+      return
+    }
+    finally { busy.value = false; activity.value = '' }
+  }
   const intent = collectionIntent = photoCollectionIntent(batch.value, ids, collectionIntent)
   if (!intent) return
   busy.value = true; activity.value = '正在逐题收录…'; error.value = ''; let completed = false

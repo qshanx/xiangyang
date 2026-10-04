@@ -287,7 +287,7 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   } finally { await browser.close() }
 })
 
-test('手机双入口多图采集需明确开始识别，原图核对与刷新恢复保持可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('手机多图自动框选、点题核对与明确收录保持原图和刷新恢复可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })
   const temp = await mkdtemp(join(tmpdir(),'mobile-release-'))
@@ -324,10 +324,10 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
       if(!path.startsWith('/api/'))return void r.continue()
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
-      if(path==='/api/student/wrong-question-notebooks')data=[]
+      if(path==='/api/student/wrong-question-notebooks')data=[{id:7,name:'数学',count:0}]
       const photoPath = path.replace('/api/student/photo-study', '')
       if(path.startsWith('/api/student/photo-study/')){
-        if(r.method() === 'POST') writes.push({ path: photoPath, body: photoPath.endsWith('/pages') ? null : JSON.parse(r.postData()) })
+        if(r.method() === 'POST' || r.method() === 'PATCH') writes.push({ path: photoPath, body: photoPath.endsWith('/pages') ? null : JSON.parse(r.postData()) })
         if(photoPath==='/draft' && r.method()==='GET'){
           data=null
         }else if(photoPath==='/drafts' && r.method()==='GET'){
@@ -336,18 +336,35 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
           batch={id:batchId,revision:1,contractVersion:2,acquisitionStatus:'collecting',decisionRevision:1,collectionStyle:'batch',mode:JSON.parse(r.postData()).mode,targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
         }else if(photoPath===`/batches/${batchId}/pages` && r.method()==='POST'){
           batch={...batch,revision:batch.revision+1,pages:[...batch.pages,{id:batch.pages.length ? `${pageId}-2` : pageId,order:batch.pages.length+1,width:240,height:160}]};data=batch
+        }else if(photoPath===`/batches/${batchId}/intention` && r.method()==='POST'){
+          const body=JSON.parse(r.postData());assert.equal(body.expectedRevision,batch.revision);assert.ok(body.requestId)
+          batch={...batch,revision:batch.revision+1,mode:body.mode};data=batch
         }else if(photoPath===`/batches/${batchId}/acquisition` && r.method()==='POST'){
-          batch={...batch,revision:batch.revision+1,acquisitionStatus:'ended'};data=batch
+          const body=JSON.parse(r.postData());assert.equal(body.expectedRevision,batch.revision);assert.ok(body.requestId)
+          batch={...batch,revision:batch.revision+1,acquisitionStatus:body.action==='resume' ? 'collecting' : 'ended'};data=batch
         }else if(/^\/pages\/[^/]+\/image$/.test(photoPath) && r.method()==='GET'){
           return void r.respond({status:200,contentType:'image/png',body:photoPath.split('/')[2]===pageId ? image : secondImage})
         }else if(/^\/pages\/[^/]+\/locate$/.test(photoPath) && r.method()==='POST'){
           const locatedPageId=photoPath.split('/')[2]
           const id=locatedPageId===pageId ? candidateId : `${candidateId}-2`
-          batch={...batch,revision:batch.revision+1,candidates:[...batch.candidates,{id,revision:1,regions:[{pageId:locatedPageId,rect:{x:10,y:30,width:220,height:80}}],selected:true,status:'located',card:null,wrongQuestionId:null,error:null}]};data=batch
+          batch={...batch,revision:batch.revision+1,candidates:[...batch.candidates,{id,revision:1,regions:[{pageId:locatedPageId,rect:{x:10,y:30,width:220,height:80}}],selected:true,status:'located',card:null,wrongQuestionId:null,sessionId:null,verification:null,recognitionEvidence:null,error:null}]};data=batch
         }else if(/^\/candidates\/[^/]+\/recognize$/.test(photoPath) && r.method()==='POST'){
           const id=photoPath.split('/')[2]
-          const candidate={...batch.candidates.find(item=>item.id===id),revision:2,status:'ready',card}
-          batch={...batch,revision:batch.revision+1,candidates:batch.candidates.map(item=>item.id===id ? candidate : item)};data=candidate
+          const current=batch.candidates.find(item=>item.id===id);assert.equal(JSON.parse(r.postData()).expectedRevision,current.revision)
+          const candidate={...current,revision:current.revision+2,status:'ready',card,rawCard:card,verification:null,recognitionEvidence:{complete:true,missing:[],answerStatus:'blank',source:'image'}}
+          batch={...batch,revision:batch.revision+2,candidates:batch.candidates.map(item=>item.id===id ? candidate : item)};data=candidate
+        }else if(/^\/candidates\/[^/]+\/verify$/.test(photoPath) && r.method()==='POST'){
+          const id=photoPath.split('/')[2],body=JSON.parse(r.postData()),current=batch.candidates.find(item=>item.id===id)
+          assert.equal(body.expectedRevision,current.revision);assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(batch.acquisitionStatus,'ended');assert.ok(body.requestId)
+          assert.deepEqual(body.verification,{complete:true,structureConfirmed:true,missing:[],answerStatus:'blank',source:'image'})
+          batch={...batch,revision:batch.revision+1,candidates:batch.candidates.map(item=>item.id===id ? {...item,revision:item.revision+1,verification:body.verification} : item)};data=batch
+        }else if(photoPath===`/batches/${batchId}/collect` && r.method()==='POST'){
+          const body=JSON.parse(r.postData());assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.targetNotebookId,7);assert.ok(body.requestId)
+          assert.deepEqual(body.candidates,batch.candidates.map(item=>({id:item.id,expectedRevision:item.revision})));assert.ok(batch.candidates.every(item=>item.verification?.complete&&item.verification.structureConfirmed&&!item.verification.missing.length))
+          batch={...batch,revision:batch.revision+1,status:'completed',candidates:batch.candidates.map((item,index)=>({...item,revision:item.revision+1,status:'collected',wrongQuestionId:71+index}))};data=batch.candidates.map(item=>({candidateId:item.id,wrongQuestionId:item.wrongQuestionId,error:null}))
+        }else if(photoPath===`/batches/${batchId}` && r.method()==='PATCH'){
+          const body=JSON.parse(r.postData());assert.equal(body.expectedRevision,batch.revision);assert.ok(body.requestId)
+          batch={...batch,revision:batch.revision+1,targetNotebookId:body.targetNotebookId};data=batch
         }else if(photoPath===`/batches/${batchId}/presentation` && r.method()==='POST'){
           batch={...batch,revision:batch.revision+1,viewState:JSON.parse(r.postData()).viewState};data=batch
         }else if(photoPath===`/batches/${batchId}` && r.method()==='GET'){
@@ -368,7 +385,7 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
     assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
-    assert.equal(await page.$('.mode-switch'),null,'拍题页只有拍完后的两个下一步动作')
+    assert.equal(await page.$('.mode-switch'),null,'采集和核对复用正式拍题页，不引入额外步骤导航')
     await page.goto(`${base}/student/photo-study`)
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(writes.length,0,'进入拍题不创建批次或触发识别')
@@ -387,7 +404,7 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(batch.acquisitionStatus,'collecting')
     assert.deepEqual(writes.filter(item=>!item.path.endsWith('/presentation')).map(item=>item.path),['/batches',`/batches/${batchId}/pages`,`/batches/${batchId}/pages`,`/pages/${pageId}/locate`,`/pages/${pageId}-2/locate`],'多图采集仅自动框选，不提前结束采集、识别题面或进入学习')
     assert.equal(await page.$('.card-fields textarea'),null)
-    assert.deepEqual(await page.$$eval('.capture-intent button',buttons=>buttons.map(button=>button.textContent.trim())),['解题','识别题目'])
+    assert.deepEqual(await page.$$eval('.capture-intent button',buttons=>buttons.map(button=>button.textContent.trim())),['解题','错题本'])
     const captureRevision=batch.revision
     await page.click('.capture-pages .region-box.active'); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
     await page.waitForSelector('.card-fields textarea')
@@ -407,6 +424,7 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(batch.candidates.find(item=>item.id===candidateId).card,null)
     assert.equal(writes.filter(item=>item.path.endsWith('/recognize')).length,1)
     assert.equal(await page.$eval('.card-fields textarea',e=>e.value),card.title)
+    assert.equal(writes.filter(item=>item.path.endsWith('/verify')||item.path.endsWith('/teacher')||item.path.endsWith('/collect')).length,0,'点题和编辑只展示识别结果，人工核对前不确认、建学习会话或收录')
     assert.equal(await page.$('.mobile-bottom-navigation'),null)
     assert.equal(await page.$('.photo-camera'),null)
     assert.equal(new URL(page.url()).searchParams.get('batch'),batchId)
@@ -435,6 +453,28 @@ test('手机双入口多图采集需明确开始识别，原图核对与刷新�
     assert.equal(await page.$('.desktop-upload'),null,'核对题目时不重复显示采集表单')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
     assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().left>=document.querySelector('.original-panel').getBoundingClientRect().right),'桌面保留原图与核对内容并排布局')
+    await page.setViewport({width:390,height:844})
+    await page.$$eval('.capture-intent button',buttons=>buttons.find(button=>button.textContent.trim()==='错题本').click())
+    await page.waitForFunction(()=>document.querySelectorAll('.photo-workspace .manual-question').length===2&&!document.querySelector('.review-footer button.primary')?.disabled)
+    assert.equal(batch.mode,'collect');assert.equal(batch.acquisitionStatus,'ended')
+    assert.equal(writes.filter(item=>item.path.endsWith('/recognize')).length,2,'切到错题本自动识别剩余题目，已识别题不重复请求')
+    assert.equal(await page.$('.capture-next'),null,'识别完成直接在原图旁核对，不再要求额外开始按钮')
+    assert.equal(writes.filter(item=>item.path.endsWith('/verify')||item.path.endsWith('/collect')).length,0,'完整结果仍等待用户明确确认收录')
+    await page.click('.review-footer button.primary')
+    await page.waitForSelector('.target-row select')
+    assert.equal(writes.filter(item=>item.path.endsWith('/verify')||item.path.endsWith('/collect')).length,0,'未选错题本时只展开目录，不提前写核对事实')
+    const targetSaved=page.waitForResponse(response=>response.url().endsWith(`/batches/${batchId}`)&&response.request().method()==='PATCH')
+    await page.select('.target-row select','7');await targetSaved
+    await page.waitForFunction(()=>document.querySelector('.review-footer button.primary')?.textContent.trim()==='确认加入错题本 2 道'&&!document.querySelector('.review-footer button.primary').disabled)
+    const collectionResponse=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/collect'))
+    await page.click('.review-footer button.primary')
+    assert.equal((await collectionResponse).status(),200)
+    await page.waitForFunction(()=>[...document.querySelectorAll('[role=status]')].some(node=>node.textContent.includes('已收录 2 道')))
+    assert.equal(await page.$$eval('.candidate-top label input:disabled',inputs=>inputs.length),2,'收录完成后两个题目均已锁定')
+    assert.equal(writes.filter(item=>item.path.endsWith('/verify')).length,2,'最终明确动作核对两个当前题面版本')
+    assert.equal(writes.filter(item=>item.path.endsWith('/collect')).length,1);assert.equal(batch.status,'completed');assert.equal(batch.pages.length,2)
+    assert.equal(new URL(page.url()).pathname,'/student/photo-study');assert.equal(new URL(page.url()).searchParams.get('batch'),batchId,'收录结束保留原批次核对工作区')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
     assert.deepEqual(unexpected,[])
   }finally{await browser.close();await rm(temp,{recursive:true,force:true})}
 })

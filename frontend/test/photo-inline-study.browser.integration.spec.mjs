@@ -49,8 +49,8 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     if(path.endsWith('/acquisition')){batch.acquisitionStatus=JSON.parse(request.postData()).action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
     if(request.method()==='PATCH'&&path.includes('/candidates/')){const c=batch.candidates.find(c=>path.includes(c.id));Object.assign(c,JSON.parse(request.postData()).patch);c.revision++;batch.revision++;calls.push(`patch:${c.id}`);return reply(batch)}
     if(path.endsWith('/recognize')){const c=batch.candidates.find(c=>path.includes(c.id));calls.push(`recognize:${c.id}`);Object.assign(c,{status:'ready',revision:c.revision+1,card:{title:`第${c.id}题：解方程 $x+3=8$`,type:'short_answer',subject:'数学',options:[],userAnswer:''},recognitionEvidence:{complete:true,missing:[],answerStatus:'blank',source:'image'}});batch.revision++;return reply(c)}
-    if(path.endsWith('/verify')){const c=batch.candidates.find(c=>path.includes(c.id));c.verification=JSON.parse(request.postData()).verification;c.revision++;batch.revision++;return reply(batch)}
-    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:false},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
+    if(path.endsWith('/verify')){const c=batch.candidates.find(c=>path.includes(c.id)),body=JSON.parse(request.postData());assert.equal(body.expectedRevision,c.revision);assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.verification.complete,true);assert.equal(body.verification.structureConfirmed,true);calls.push(`verify:${c.id}`);c.verification=body.verification;c.revision++;batch.revision++;return reply(batch)}
+    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));assert.ok(c.verification?.complete&&c.verification.structureConfirmed,'teaching requires the selected question to be explicitly checked');calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:false},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
     if(path.endsWith('/map/stream'))return request.continue({url:`http://127.0.0.1:${server.address().port}/${path.split('/')[5]}`})
     if(path.endsWith('/coaching')){const sid=path.split('/').at(-2);loads.push(sid);assert.ok(snapshots[sid]);return reply(snapshots[sid])}
     if(path.endsWith('/action/stream')||path.endsWith('/action')){const sid=path.split('/')[5],snapshot=snapshots[sid],body=JSON.parse(request.postData());actions.push(body);snapshot.version++;if(body.action==='navigate')snapshot.viewPhase=body.viewPhase;if(body.message)snapshot.messages.push({role:'user',content:body.message});return path.endsWith('/stream')?request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`}):reply(snapshot)}
@@ -87,7 +87,12 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
    assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),[])
-   const firstMap=nextMap();await page.click('.region-box.active')
+   await page.click('.region-box.active');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   assert.deepEqual(calls.filter(c=>/verify|teacher/.test(c)),[],'selecting a box only recognizes its question; no human confirmation is inferred')
+   assert.deepEqual(mapRequests,[],'the learning map cannot start before the review action')
+   assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'four-step learning appears after review')
+   assert.equal(await page.$eval('.inline-study .verification button.primary',el=>el.textContent),'核对无误，进入学习')
+   const firstMap=nextMap();await page.click('.inline-study .verification button.primary')
    assert.equal(await firstMap,batch.candidates[0].sessionId,'the map stream belongs to the selected first question')
    await page.waitForSelector('.inline-study .learning-map')
    assert.equal(new URL(page.url()).pathname,'/student/photo-study','teaching remains on the original page')
@@ -99,14 +104,18 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    streams[0].send('delta',{content:'第一题先移项，'})
    await page.waitForFunction(()=>document.querySelector('.map-stream')?.textContent.includes('第一题先移项'))
    // Busy map generation cannot be displaced by a second box.
-   await page.click('.region-box:not(.active)');assert.equal(calls.includes('recognize:c2'),false);assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'学习第 1 题')
+   await page.click('.region-box:not(.active)');assert.equal(calls.includes('recognize:c2'),false);assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'核对第 1 题')
    const sid1=batch.candidates[0].sessionId
    snapshots[sid1]={...snapshots[sid1],version:2,learningMap:{content:'第一题先移项，得到 $x=5$。'}}
    streams[0].send('done',snapshots[sid1]);streams[0].response.end()
    await page.waitForSelector('.inline-study textarea:not([readonly])')
    const draft='第一题保留的草稿'
    await page.$eval('.inline-study textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
-   const secondMap=nextMap();await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   await page.click('.region-box:not(.active)');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   assert.equal(batch.candidates[1].verification,undefined,'another question does not inherit the first human check')
+   assert.deepEqual(calls.filter(c=>c.startsWith('verify:')),['verify:c1']);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1']);assert.deepEqual(mapRequests,[sid1])
+   assert.equal(await page.$('.inline-study .learning-map'),null,'the second question remains in review until its own confirmation')
+   const secondMap=nextMap();await page.click('.inline-study .verification button.primary');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
    assert.equal(await secondMap,batch.candidates[1].sessionId,'wait for the second HTTP stream before sending its result')
    assert.equal(streams.length,2)
    const sid2=batch.candidates[1].sessionId
@@ -130,7 +139,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     // Keep the recording pointer held while a second activation reaches the public frame click handler.
     await page.$eval('.region-box:not(.active)',el=>el.click())
     await page.waitForFunction(()=>document.querySelector('.inline-study [role="alert"]')?.textContent.includes('请先结束语音输入'))
-    assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'学习第 1 题','recording cannot switch the active question')
+    assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'核对第 1 题','recording cannot switch the active question')
     assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'recording cannot open another coaching session')
     assert.equal(received.length,0,'blocked switching does not upload the held recording')
     await voice.evaluate(el=>el.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1})));await page.mouse.up()
