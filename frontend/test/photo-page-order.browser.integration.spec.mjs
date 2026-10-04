@@ -33,7 +33,7 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
    await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'source.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
   }
   await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2)
-  assert.equal(await page.$('.capture-pages article'), null, 'capture does not expose ordering controls')
+  assert.equal(await page.$('.capture-pages .original-panel article'), null, 'the source panel does not expose ordering controls')
   assert.deepEqual(batch.pages.map(item => item.id), ['p1', 'p2'])
   await page.waitForSelector('.capture-pages .region-stage img')
   const firstSource = await page.$eval('.capture-pages .region-stage img', image => image.src)
@@ -48,8 +48,8 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
   assert.equal(await page.$$eval('.capture-pages button', buttons => buttons.some(button => ['移除此图', '上移', '下移'].includes(button.textContent.trim()))), false, 'ordinary capture does not expose source-removal or reordering controls')
   assert.deepEqual(batch.pages.map(item => item.id), ['p1', 'p2']); assert.equal(pageOrders.length, 0)
   if (!existing) { assert.equal(batch.acquisitionStatus, 'collecting'); return }
-  await page.waitForFunction(() => !document.querySelector('.capture-next button')?.disabled)
-  await page.$$eval('.capture-next button', buttons => buttons.find(button => button.textContent.trim() === '解题').click())
+  await page.waitForFunction(() => !!document.querySelector('.capture-pages .region-box') && !document.querySelector('.capture-pages .region-box').disabled)
+  await page.click('.capture-pages .region-box')
   await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.region-relation')
   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
   await page.$$eval('.region-relation:last-of-type button', buttons => buttons.find(button => button.textContent === '提前阅读').click()); await saved

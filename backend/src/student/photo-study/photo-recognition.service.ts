@@ -51,8 +51,7 @@ export class PhotoRecognitionService {
     const detected = await this.withModelBudget(userId, page.batchId, page.batch.contractVersion, signal => this.ai.locateUploadedQuestionImage({ mimeType: page.mimeType, data: Buffer.from(page.data) }, signal))
     const questions = validateLocatedQuestions(detected, page)
     if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
-    // A sole question can use its entire uploaded page, preserving conditions and handwriting outside an imprecise model box.
-    const locatedRegions = questions.length === 1 ? [[{ pageId, rect: { x: 0, y: 0, width: page.width, height: page.height } }]] : questions
+    const locatedRegions = questions
     await this.prisma.$transaction(async tx => {
       const current = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: { where: { status: { not: 'superseded' } } } } } } })
       if (!current) throw new NotFoundException('图片不存在')

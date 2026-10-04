@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createServer } from 'node:http'
+import { readFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { withVoiceReceiver, voiceBrowserArgs } from './helpers/voice-input-browser.mjs'
+const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+const image = readFileSync(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+
+for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024,'garden'],[1440,'garden'],[320,'smart-blue'],[390,'smart-blue'],[430,'smart-blue'],[1024,'smart-blue'],[1440,'smart-blue']]) test(`inline boxed study, draft isolation and scrolling ${width} ${theme}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+ await withVoiceReceiver(async ({ setupVoice, received }) => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...voiceBrowserArgs] })
+  const calls = [], streams = [], actions = [], snapshots = {}, loads = [], mapRequests = []
+  const batch = { id:'inline-batch', revision:1, contractVersion:2, acquisitionStatus:'collecting', decisionRevision:1, mode:'teacher', collectionStyle:'batch', targetNotebookId:null, status:'draft', pages:[{id:'p1',order:0,width:1024,height:1536}], candidates:[1,2].map(n=>({id:`c${n}`,revision:1,status:'located',selected:true,card:null,wrongQuestionId:null,regions:[{pageId:'p1',role:'stem',rect:{x:100,y:n===1?200:760,width:800,height:420}}]})) }
+  const server = createServer(async (request, response) => {
+   response.setHeader('Access-Control-Allow-Origin', new URL(base).origin); response.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type'); response.setHeader('Access-Control-Allow-Methods','POST, OPTIONS')
+   if(request.method==='OPTIONS'){response.writeHead(204);response.end();return}
+   assert.equal(request.method,'POST');const sid=new URL(request.url,'http://fixture').pathname.slice(1);assert.ok(snapshots[sid],'map stream must target an existing selected session');mapRequests.push(sid);for await(const chunk of request){}
+   response.writeHead(200,{'Content-Type':'text/event-stream'});response.flushHeaders()
+   streams.push({response,send(event,data){if(!response.destroyed)response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)}})
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  try {
+   const page=await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({width,height:width<768?844:900})
+   await setupVoice(page)
+   await page.evaluateOnNewDocument(theme=>{localStorage.setItem('xy-token','photo-inline-test');localStorage.setItem('xy-role','student');localStorage.setItem('xy-student-style-theme',theme)},theme)
+   await page.setRequestInterception(true)
+   page.on('request',request=>{
+    const path=new URL(request.url()).pathname
+    if(!path.startsWith('/api/'))return request.continue()
+    const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+    if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
+    if(path.endsWith('/voice-input/availability'))return reply({enabled:true})
+    if(path.endsWith('/image'))return request.respond({status:200,contentType:'image/png',body:image})
+    if(path.endsWith('/inline-batch'))return reply(batch)
+    if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
+    if(path.endsWith('/acquisition')){batch.acquisitionStatus=JSON.parse(request.postData()).action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
+    if(request.method()==='PATCH'&&path.includes('/candidates/')){const c=batch.candidates.find(c=>path.includes(c.id));Object.assign(c,JSON.parse(request.postData()).patch);c.revision++;batch.revision++;calls.push(`patch:${c.id}`);return reply(batch)}
+    if(path.endsWith('/recognize')){const c=batch.candidates.find(c=>path.includes(c.id));calls.push(`recognize:${c.id}`);Object.assign(c,{status:'ready',revision:c.revision+1,card:{title:`第${c.id}题：解方程 $x+3=8$`,type:'short_answer',subject:'数学',options:[],userAnswer:''},recognitionEvidence:{complete:true,missing:[],answerStatus:'blank',source:'image'}});batch.revision++;return reply(c)}
+    if(path.endsWith('/verify')){const c=batch.candidates.find(c=>path.includes(c.id));c.verification=JSON.parse(request.postData()).verification;c.revision++;batch.revision++;return reply(batch)}
+    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:false},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
+    if(path.endsWith('/map/stream'))return request.continue({url:`http://127.0.0.1:${server.address().port}/${path.split('/')[5]}`})
+    if(path.endsWith('/coaching')){const sid=path.split('/').at(-2);loads.push(sid);assert.ok(snapshots[sid]);return reply(snapshots[sid])}
+    if(path.endsWith('/action/stream')||path.endsWith('/action')){const sid=path.split('/')[5],snapshot=snapshots[sid],body=JSON.parse(request.postData());actions.push(body);snapshot.version++;if(body.action==='navigate')snapshot.viewPhase=body.viewPhase;if(body.message)snapshot.messages.push({role:'user',content:body.message});return path.endsWith('/stream')?request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`}):reply(snapshot)}
+    return reply([])
+   })
+   await page.goto(`${base}/student/photo-study?mode=teacher&batch=inline-batch`)
+   await page.waitForSelector('.capture-pages .gesture-handle.resize:not(:disabled)');await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
+   // Mouse movement must save a crop without triggering identification or teaching.
+   const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
+   await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
+   await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
+   assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),[])
+   await page.click('.region-box.active')
+   await page.waitForSelector('.inline-study .learning-map')
+   assert.equal(new URL(page.url()).pathname,'/student/photo-study','teaching remains on the original page')
+   assert.equal(await page.$('.inline-study aside, .inline-study .coach-back'),null,'original and return controls are not duplicated')
+   assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1'])
+   assert.equal(batch.candidates[1].card,null,'other detected questions remain untouched')
+   await page.waitForFunction(()=>!!document.querySelector('.inline-study .map-stream')||document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   assert.equal(streams.length,1)
+   streams[0].send('delta',{content:'第一题先移项，'})
+   await page.waitForFunction(()=>document.querySelector('.map-stream')?.textContent.includes('第一题先移项'))
+   // Busy map generation cannot be displaced by a second box.
+   await page.click('.region-box:not(.active)');assert.equal(calls.includes('recognize:c2'),false);assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'学习第 1 题')
+   const sid1=batch.candidates[0].sessionId
+   snapshots[sid1]={...snapshots[sid1],version:2,learningMap:{content:'第一题先移项，得到 $x=5$。'}}
+   streams[0].send('done',snapshots[sid1]);streams[0].response.end()
+   await page.waitForSelector('.inline-study textarea:not([readonly])')
+   const draft='第一题保留的草稿'
+   await page.$eval('.inline-study textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
+   await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   assert.equal(streams.length,2)
+   const sid2=batch.candidates[1].sessionId
+   snapshots[sid2]={...snapshots[sid2],version:2,learningMap:{content:'第二题的学习地图'}};streams[1].send('done',snapshots[sid2]);streams[1].response.end()
+   await page.waitForSelector('.inline-study textarea:not([readonly])')
+   assert.equal(await page.$eval('.inline-study textarea',el=>el.value),'','second question does not inherit first draft')
+   await page.click('.region-box:not(.active)');await page.waitForFunction(draft=>document.querySelector('.inline-study textarea')?.value===draft,{},draft)
+   assert.equal(streams.length,2,'returning reuses the authoritative saved map');assert.deepEqual(mapRequests,[sid1,sid2]);assert.deepEqual(loads,[sid1,sid2,sid1]);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1','teacher:c2','teacher:c1'])
+   assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1','recognize:c2'])
+   const voice=await page.$('.inline-study [aria-label="按住说话"]');assert.ok(voice,'embedded coaching preserves voice')
+   await voice.evaluate(el=>el.scrollIntoView({block:'center'}))
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||[...document.querySelectorAll('.content-body,.inline-study')].some(el=>el.scrollWidth>el.clientWidth+1)),false)
+   const placement=await page.evaluate(()=>{const a=document.querySelector('.region-picker').getBoundingClientRect(),b=document.querySelector('.inline-study').getBoundingClientRect();return{left:a.left,right:a.right,top:a.top,bottom:a.bottom,width:a.width,bLeft:b.left,bRight:b.right,bTop:b.top,bWidth:b.width}})
+   if(width<768)assert.ok(placement.bTop>=placement.bottom-1,'phone results below full image');else {assert.ok(placement.bLeft>=placement.right-1,'desktop results beside image');assert.ok(placement.width>=300&&placement.bWidth>=300);assert.ok(placement.bRight<=width+1)}
+   if(width===390&&theme==='garden'){
+    await page.waitForSelector('.inline-study .voice-input-button:not(:disabled)')
+    // Fake microphone, real MediaRecorder/HTTP transport; ASR is the fixed receiver above.
+    const loadsBeforeRecording=loads.length,teachersBeforeRecording=calls.filter(call=>call.startsWith('teacher:')).length
+    const cancelledVoiceBounds=await voice.boundingBox();await page.mouse.move(cancelledVoiceBounds.x+cancelledVoiceBounds.width/2,cancelledVoiceBounds.y+cancelledVoiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback')
+    assert.equal(await page.$eval('.region-box:not(.active)',el=>el.disabled),false,'another frame remains available for the switching guard')
+    // Keep the recording pointer held while a second activation reaches the public frame click handler.
+    await page.$eval('.region-box:not(.active)',el=>el.click())
+    await page.waitForFunction(()=>document.querySelector('.inline-study [role="alert"]')?.textContent.includes('请先结束语音输入'))
+    assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'学习第 1 题','recording cannot switch the active question')
+    assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'recording cannot open another coaching session')
+    assert.equal(received.length,0,'blocked switching does not upload the held recording')
+    await voice.evaluate(el=>el.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1})));await page.mouse.up()
+    await page.waitForFunction(()=>!document.querySelector('.voice-recording-feedback')&&!document.querySelector('.inline-study textarea')?.readOnly)
+    assert.equal(received.length,0,'cancelled recording never reaches ASR');assert.equal(await page.$eval('.inline-study textarea',el=>el.value),draft,'cancel preserves the first draft')
+    await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('第二题的学习地图'))
+    assert.equal(await page.$eval('.inline-study textarea',el=>el.value),'','cancelled recording cannot contaminate the second draft')
+    await page.click('.region-box:not(.active)');await page.waitForFunction(draft=>document.querySelector('.inline-study textarea')?.value===draft,{},draft)
+    assert.equal(received.length,0);assert.equal(actions.length,0,'cancel and question switching do not send a learner message')
+    const returnedVoice=await page.waitForSelector('.inline-study .voice-input-button:not(:disabled)');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
+    await page.$eval('.inline-study textarea',el=>{el.setSelectionRange(el.value.length,el.value.length)})
+    const voiceBounds=await returnedVoice.boundingBox();await page.mouse.move(voiceBounds.x+voiceBounds.width/2,voiceBounds.y+voiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
+    await page.waitForFunction(()=>document.querySelector('.inline-study textarea')?.value.includes('音频已接收'))
+    assert.equal(received.length,1);assert.equal(received[0].contextId,sid1);assert.equal(received[0].surface,'photo_session');assert.ok(received[0].size>0);assert.equal(actions.length,0,'dictation stays draft until send')
+    await page.click('.inline-study button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.inline-study textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')
+   }
+   if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-inline-${width}-${theme}.png`),fullPage:true})}
+  } catch(error) {console.error({calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error((await page.evaluate(()=>document.body.innerText)).slice(-3000))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+ })
+})

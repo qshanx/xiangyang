@@ -300,7 +300,10 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(locatedResponse.status, 200, await locatedResponse.clone().text())
     const located = await locatedResponse.json() as any
     assert.equal(located.candidates.length, 1)
-    assert.deepEqual(located.candidates[0].regions, [{ pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 3, height: 2 } }], 'one detected question keeps the complete uploaded page for recognition')
+    assert.deepEqual(located.candidates[0].regions, [
+      { pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 3, height: 1 } },
+      { pageId: recognitionPage.id, rect: { x: 0, y: 1, width: 3, height: 1 } },
+    ], 'one detected question preserves its shared material and tight model box')
     assert.equal((await locate(studentToken, located.revision)).status, 409)
     assert.equal(locateCalls, 1)
     const wrongBefore = await prisma.wrongQuestion.count({ where: { userId: student.id } })
@@ -549,5 +552,19 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(multiLocatedResponse.status, 200, await multiLocatedResponse.clone().text())
     const multiLocated = await multiLocatedResponse.json() as any
     assert.deepEqual(multiLocated.candidates.map((item: any) => item.regions).sort((a: any, b: any) => a[0].rect.x - b[0].rect.x), locatedQuestions.map(question => [{ pageId: multiPage.id, rect: question.rect }]), 'multiple detected questions retain distinct editable boxes')
+    const assertRejectedLocation = async (requestId: string, questions: any[], expectedMessage: RegExp) => {
+      locatedQuestions = questions
+      const rejectedBatch = await (await send(studentToken, '/batches', json({ mode: 'solve', requestId }))).json() as any
+      const rejectedForm = new FormData()
+      rejectedForm.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'questions.png')
+      rejectedForm.append('requestId', `${requestId}-page`)
+      const rejectedPageBatch = await (await send(studentToken, `/batches/${rejectedBatch.id}/pages`, { method: 'POST', body: rejectedForm })).json() as any
+      const rejected = await send(studentToken, `/pages/${rejectedPageBatch.pages[0].id}/locate`, json({ expectedBatchRevision: rejectedPageBatch.revision }))
+      assert.equal(rejected.status, 400, await rejected.clone().text())
+      assert.match((await rejected.json() as any).message, expectedMessage)
+      assert.equal((await fresh.readBatch(student.id, rejectedBatch.id)).candidates.length, 0)
+    }
+    await assertRejectedLocation('empty-location-batch', [], /未定位到题目/)
+    await assertRejectedLocation('invalid-location-batch', [{ rect: { x: 0, y: 0, width: 0, height: 1 }, materialRects: [] }], /请调整题目范围/)
   } finally { await app.close(); await prisma.$disconnect(); if (before === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = before }
 })
