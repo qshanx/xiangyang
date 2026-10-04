@@ -445,3 +445,172 @@ for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, 
   await page.mouse.click(resultButton.x + resultButton.width / 2, resultButton.y + resultButton.height / 2); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
  } finally { await browser.close() }
 })
+
+function photoSlowGate() {
+ let enter, release
+ return { entered: new Promise(resolve => { enter = resolve }), released: new Promise(resolve => { release = resolve }), enter: () => enter(), release: () => release() }
+}
+async function withPhotoSlowFixture({ restored = false, delayUpload = false, delayLocate = false, delayRecognition = false, rejectFirstUpload = false, failReadAfterRecognition = false } = {}, run) {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const candidate = { id: 'slow-c1', revision: 1, regions: [{ pageId: 'slow-p1', rect: { x: 0, y: 0, width: 1024, height: 1536 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }
+ const batch = { id: 'slow-batch', revision: restored ? 3 : 1, contractVersion: 2, acquisitionStatus: restored ? 'ended' : 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: restored ? [{ id: 'slow-p1', order: 0, width: 1024, height: 1536 }] : [], candidates: restored ? [candidate] : [] }
+ const state = { batch, candidate, upload: photoSlowGate(), locate: photoSlowGate(), recognition: photoSlowGate(), calls: [], uploadRequestIds: [], verifyBodies: [], readFailed: photoSlowGate(), readUnavailable: false, handlerErrors: [], fixtureFailure: photoSlowGate() }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => { void (async () => {
+   const path = new URL(request.url()).pathname, method = request.method()
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   const unavailable = message => request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/batches') && method === 'POST') return reply(batch)
+   if (path.endsWith('/pages') && method === 'POST') {
+    state.calls.push('upload'); state.upload.enter()
+    const rawBody = await request.fetchPostData() ?? request.postData()
+    const boundary = request.headers()['content-type']?.match(/boundary=([^;]+)/)?.[1]?.replace(/^"|"$/g, '')
+    assert.ok(boundary && rawBody, 'the upload has a multipart boundary and body')
+    // Chrome/CDP reports this intercepted binary multipart body as base64.
+    // Accept either representation only when it matches the real HTTP boundary.
+    const body = rawBody.startsWith(`--${boundary}`) ? rawBody : Buffer.from(rawBody, 'base64').toString('utf8')
+    assert.ok(body.startsWith(`--${boundary}\r\n`), 'the decoded body matches the HTTP multipart boundary')
+    const requestId = body.match(/name="requestId"\r?\n\r?\n([^\r\n]+)/)?.[1]
+    assert.ok(requestId, 'the multipart upload includes a stable requestId')
+    state.uploadRequestIds.push(requestId)
+    if (delayUpload && state.uploadRequestIds.length === 1) { state.upload.enter(); await state.upload.released }
+    if (rejectFirstUpload && state.uploadRequestIds.length === 1) return unavailable('测试：保存图片暂时失败')
+    batch.pages = [{ id: 'slow-p1', order: 0, width: 1024, height: 1536 }]; batch.revision++
+    return reply(batch)
+   }
+   if (path.endsWith('/image')) { state.calls.push('image'); return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') }) }
+   if (path.endsWith('/locate')) {
+    state.calls.push('locate'); assert.equal(JSON.parse(request.postData()).expectedBatchRevision, batch.revision)
+    state.locate.enter(); if (delayLocate) await state.locate.released
+    batch.candidates = [candidate]; batch.revision++; return reply(batch)
+   }
+   if (path.endsWith('/intention')) { batch.mode = JSON.parse(request.postData()).mode; batch.revision++; batch.decisionRevision++; return reply(batch) }
+   if (path.endsWith('/acquisition')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, batch.revision); batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/recognize')) {
+    state.calls.push('recognize'); assert.equal(JSON.parse(request.postData()).expectedRevision, candidate.revision)
+    state.recognition.enter(); if (delayRecognition) await state.recognition.released
+    Object.assign(candidate, { revision: candidate.revision + 1, status: 'ready', recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' }, card: { title: '解方程：$2(x+3)=14$', type: 'short_answer', subject: '数学', options: [], userAnswer: '' } })
+    batch.revision++; state.readUnavailable = failReadAfterRecognition; return reply(candidate)
+   }
+   if (path.endsWith('/slow-batch') && method === 'GET') {
+    state.calls.push('read-batch')
+    if (state.readUnavailable) { state.readFailed.enter(); return unavailable('测试：识别已完成，批次暂时无法读取') }
+    return reply(batch)
+   }
+   if (path.endsWith('/verify')) {
+    const body = JSON.parse(request.postData()); state.verifyBodies.push(body)
+    assert.equal(state.readUnavailable, false, 'cannot verify until the canonical batch has been reread')
+    assert.equal(body.expectedBatchRevision, batch.revision, 'only the returned canonical revision can authorize a write')
+    assert.equal(body.expectedRevision, candidate.revision)
+    candidate.verification = body.verification; candidate.revision++; batch.revision++; return reply(batch)
+   }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
+   if (path.endsWith('/draft')) return reply(null)
+   if (path.endsWith('/teacher') || path.endsWith('/collect')) assert.fail('these regression scenarios must not start learning or collection')
+   return reply([])
+  })().catch(async cause => { state.handlerErrors.push(cause); state.fixtureFailure.enter(); if (!request.isInterceptResolutionHandled()) await request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 500, message: 'Test fixture assertion failed' }) }) }) })
+  const upload = () => page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'slow-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
+  const clickText = text => page.$$eval('button', (buttons, text) => { const button = buttons.find(item => item.textContent.trim() === text); if (!button) throw new Error(`Missing button: ${text}`); if (button.disabled) throw new Error(`Disabled button: ${text}`); button.click() }, text)
+  await page.goto(`${base}/student/photo-study?mode=collect${restored ? '&batch=slow-batch' : ''}`)
+  await page.waitForSelector(restored ? '.candidate-detail' : '.desktop-upload')
+  await Promise.race([run({ page, state, upload, clickText }), state.fixtureFailure.entered.then(() => { throw state.handlerErrors[0] })])
+  assert.deepEqual(state.handlerErrors, [], 'the API fixture accepted every outbound contract')
+ } finally {
+  state.upload.release(); state.locate.release(); state.recognition.release()
+  await browser.close()
+ }
+}
+
+test('photo wait state: an in-flight upload is not a failure; rejected upload retries the same receipt', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ delayUpload: true, rejectFirstUpload: true }, async ({ page, state, upload, clickText }) => {
+  await upload(); await state.upload.entered
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => /正在保存图片/.test(node.textContent)))
+  assert.equal(await page.$$eval('[role=alert]', nodes => nodes.some(node => /尚未确认上传|重试未完成图片|移除未完成图片/.test(node.textContent))), false, 'an unresolved POST /pages cannot render the red failedUploads alert')
+  assert.equal(state.uploadRequestIds.length, 1)
+  state.upload.release()
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=alert]')].some(node => /尚未确认上传/.test(node.textContent)))
+  assert.deepEqual(await page.$$eval('[role=alert] button', nodes => nodes.filter(node => /重试未完成图片|移除未完成图片/.test(node.textContent)).map(node => ({ text: node.textContent.trim(), disabled: node.disabled }))), [{ text: '重试未完成图片', disabled: false }, { text: '移除未完成图片', disabled: false }])
+  await clickText('重试未完成图片')
+  await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active') && !document.querySelector('.capture-next button')?.disabled)
+  assert.equal(state.uploadRequestIds.length, 2); assert.equal(state.uploadRequestIds[1], state.uploadRequestIds[0], 'retry keeps the first upload requestId')
+  assert.equal(state.batch.pages.length, 1); assert.equal(state.calls.filter(call => call === 'locate').length, 1)
+  assert.equal(await page.$$eval('[role=alert]', nodes => nodes.some(node => /尚未确认上传/.test(node.textContent))), false)
+ })
+})
+
+test('photo wait state: delayed locating already shows the uploaded original, page count and its own progress', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ delayLocate: true }, async ({ page, state, upload }) => {
+  await upload(); await state.locate.entered
+  await page.waitForFunction(() => document.querySelector('.capture-pages .region-picker img')?.complete && document.querySelector('.capture-pages .region-picker img')?.naturalWidth > 0)
+  assert.equal(await page.$eval('.photo-header span', node => node.textContent.trim()), '1 页')
+  assert.match(await page.$eval('.capture-pages [role=status]', node => node.textContent), /正在自动框选第 1 页/)
+  assert.equal(await page.$$eval('[role=alert]', nodes => nodes.some(node => /尚未确认上传/.test(node.textContent))), false)
+  assert.equal(state.calls.includes('recognize'), false)
+  state.locate.release()
+  await page.waitForFunction(() => document.querySelector('.capture-pages .region-box.active') && !document.querySelector('.capture-next button')?.disabled)
+  assert.equal(state.calls.filter(call => call === 'locate').length, 1)
+ })
+})
+
+test('photo wait state: delayed recognition describes the active question as recognizing', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ restored: true, delayRecognition: true }, async ({ page, state, clickText }) => {
+  await clickText('识别题目'); await state.recognition.entered
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => /正在识别/.test(node.textContent)))
+  assert.match(await page.$eval('.candidate-detail', node => node.textContent), /识别中|正在识别/, 'the active card presents the pending operation instead of an idle prompt')
+  assert.doesNotMatch(await page.$eval('.candidate-detail', node => node.textContent), /请先识别题目|尚未识别，请重试/)
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1)
+  state.recognition.release()
+  await page.waitForSelector('.manual-question')
+  assert.match(await page.$eval('.manual-question', node => node.textContent), /解方程/)
+  assert.equal(await page.$eval('.verification button.primary', node => node.disabled), false)
+ })
+})
+
+test('photo wait state: recognition success followed by batch-read failure retries only the canonical read', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ restored: true, failReadAfterRecognition: true }, async ({ page, state, clickText }) => {
+  await clickText('识别题目'); await state.readFailed.entered
+  await page.waitForSelector('[role=alert][aria-label="识别结果同步失败"]')
+  assert.match(await page.$eval('[aria-label="识别结果同步失败"]', node => node.textContent), /题目已识别.*暂未同步/)
+  assert.equal(await page.$$eval('button', nodes => nodes.some(node => node.textContent.trim() === '重试读取识别结果' && !node.disabled)), true, 'successful recognition with a failed batch read exposes a read-only retry')
+  await page.waitForSelector('.manual-question')
+  assert.match(await page.$eval('.manual-question', node => node.textContent), /解方程/)
+  assert.equal(await page.$eval('.verification button.primary', node => node.disabled), true, 'the returned card is a preview until the batch read supplies its revision')
+  assert.equal(state.verifyBodies.length, 0); assert.equal(state.calls.filter(call => call === 'recognize').length, 1)
+  state.readUnavailable = false
+  await clickText('重试读取识别结果')
+  await page.waitForFunction(() => document.querySelector('.verification button.primary') && !document.querySelector('.verification button.primary').disabled)
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1, 'retry cannot pay for or execute another recognition')
+  const canonicalRevision = state.batch.revision
+  await page.click('.verification button.primary')
+  await page.waitForFunction(() => document.querySelector('.verification button.primary')?.textContent.trim() === '已核对')
+  assert.equal(state.verifyBodies.length, 1)
+  assert.equal(state.verifyBodies[0].expectedBatchRevision, canonicalRevision)
+  assert.equal(state.verifyBodies[0].expectedRevision, 2)
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1)
+ })
+})
+
+test('photo wait state: an open leave dialog unlocks after recognition succeeds but batch synchronization fails', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ restored: true, delayRecognition: true, failReadAfterRecognition: true }, async ({ page, state, clickText }) => {
+  await clickText('识别题目'); await state.recognition.entered
+  await page.click('.photo-header > button')
+  await page.waitForSelector('[role=alertdialog][aria-label="离开拍题"]')
+  assert.equal(await page.$eval('[aria-label="离开拍题"] button:last-of-type', node => node.disabled), true, 'leaving waits for the active recognition request')
+  assert.match(await page.$eval('[aria-label="离开拍题"] p', node => node.textContent), /正在保存/)
+  state.recognition.release(); await state.readFailed.entered
+  await page.waitForSelector('[role=alert][aria-label="识别结果同步失败"]')
+  await page.waitForFunction(() => document.querySelector('[aria-label="离开拍题"] button:last-of-type')?.disabled === false)
+  assert.doesNotMatch(await page.$eval('[aria-label="离开拍题"] p', node => node.textContent), /正在保存|等待完成/)
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1); assert.equal(state.verifyBodies.length, 0)
+  await page.click('[aria-label="离开拍题"] button:last-of-type')
+  await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1, 'leaving cannot repeat the completed model request')
+ })
+})

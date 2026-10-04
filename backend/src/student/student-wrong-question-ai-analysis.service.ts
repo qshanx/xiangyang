@@ -6,7 +6,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -163,7 +163,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     this.assertPhotoStudyOfficialDestination(model)
     return this.measureAttempt('recognition', randomUUID(), 1, model, async () => {
-      const instruction = { ...FIXED_WRONG_QUESTION_RECOGNITION, systemPrompt: FIXED_WRONG_QUESTION_RECOGNITION.systemPrompt + '\n本次是题面识别，不是判错。只转录图片中实际可见的题干、材料、选项和学生作答；禁止从答案或解答反推题干、补造缺失条件、把参考答案覆盖学生作答。多张拼图按页序共同识别同一完整题。仅有作答、缺必要材料/选项/图表、关键文字模糊必须 complete=false。额外输出 recognitionEvidence:{complete:boolean,missing:[具体缺失项],answerStatus:"readable|blank|not_provided|unreadable|partial"}。完整题面必须给出 correctAnswer；若无法给出，complete=false 并写明缺失依据。作答区可见且为空为 blank，只有作答区未拍到或未入镜才是 not_provided；不可读严格分开。题干缺失时title="题干未拍到，请补拍"，correctAnswer=""，analysis=""，不得猜造。参考解答仅在完整题面时生成，来源为模型参考，未自动判错。' }
+      const instruction = PHOTO_STUDY_RECOGNITION
       const content = await this.requests.complete({ model, messages: this.recognitionMessages(instruction, image), maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, purpose: 'recognition', signal })
       const parsed = parseJson(content) as any
       const evidence = parsed?.recognitionEvidence
