@@ -603,6 +603,46 @@ test('拍题显式语音按钮在双主题手机、电脑和横屏常驻，按�
  })
 })
 
+test('拍题语音按钮转写禁用失焦不会取消已完成录音',{skip,timeout:15000},async()=>{
+ await withVoiceReceiver(async({setupVoice,received})=>{
+  await withPhotoVoice(async page=>{
+   await setupVoice(page)
+   await page.evaluateOnNewDocument(()=>{
+    const start=MediaRecorder.prototype.start
+    MediaRecorder.prototype.start=function(...args){
+     this.addEventListener('start',()=>{window.__photoVoiceRecorderStarted=true},{once:true})
+     this.addEventListener('dataavailable',event=>{window.__photoVoiceAudioBytes=(window.__photoVoiceAudioBytes||0)+event.data.size})
+     return start.apply(this,args)
+    }
+   })
+   const responseGate=await page.createCDPSession()
+   await responseGate.send('Fetch.enable',{patterns:[{urlPattern:'http://127.0.0.1:*/voice',requestStage:'Response'}]})
+   responseGate.on('Fetch.requestPaused',async event=>{
+    if(event.request.method==='POST')await new Promise(resolve=>setTimeout(resolve,100))
+    await responseGate.send('Fetch.continueRequest',{requestId:event.requestId}).catch(error=>{
+     // A canceled request can remove its interception while the response is held.
+     if(!error.message.includes('Invalid InterceptionId'))throw error
+    })
+   })
+  },async(page,actions)=>{
+   await page.setViewport({width:1024,height:768})
+   const button='button[aria-label="按住说话"]',input='textarea[aria-label="给教练的消息"]'
+   await page.$eval(input,node=>{node.value='我的想法';node.dispatchEvent(new Event('input',{bubbles:true}))})
+   const point=await page.$eval(button,node=>{const box=node.getBoundingClientRect();return{x:box.x+box.width/2,y:box.y+box.height/2}})
+   await page.mouse.move(point.x,point.y);await page.mouse.down()
+   await page.waitForFunction(()=>window.__photoVoiceRecorderStarted===true)
+   assert.equal(await page.$eval(button,node=>node===document.activeElement),true)
+   await page.mouse.up()
+   await page.waitForFunction(()=>window.__photoVoiceAudioBytes>0)
+   await page.waitForFunction(selector=>document.querySelector(selector)?.disabled===true,{},button)
+   await page.waitForFunction(selector=>document.querySelector(selector)!==document.activeElement,{},button)
+   await page.waitForFunction(selector=>document.querySelector(selector)?.value==='我的想法音频已接收',{},input)
+   assert.equal(received.length,1);assert.equal(received[0].size,await page.evaluate(()=>window.__photoVoiceAudioBytes))
+   assert.equal(actions.length,0,'失焦后转写仍只回填草稿')
+  },true)
+ })
+})
+
 test('拍题显式语音按钮取消、切阶段和离页均不上传旧录音',{skip,timeout:25000},async()=>{
  await withVoiceReceiver(async({setupVoice,received})=>{
   await withPhotoVoice(setupVoice,async(page,actions)=>{
