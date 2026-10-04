@@ -473,7 +473,7 @@ test('快捷提示断网时保留原有文字重试方式',{skip,timeout:20000},
  },{streamFailure:'before'})
 })
 
-async function withPhotoVoice(setupVoice, verify, capabilities=false) {
+async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...voiceBrowserArgs]})
   try {
@@ -482,14 +482,19 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false) {
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
     const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
     if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
-    const actions=[];let gatewayAvailable=capabilities!=='recover'
+    if(options.historical)snapshot.historicalVersion=true
+    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities)
     await page.setRequestInterception(true)
     page.on('request',request=>{
       const path=new URL(request.url()).pathname
       if(!path.startsWith('/api/'))return void request.continue()
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
-      else if(path==='/api/student/voice-input/availability'){data=gatewayAvailable?{enabled:true}:{enabled:false,reason:'temporarily_unavailable'}}
+      else if(path==='/api/student/voice-input/availability'){
+        if(capabilities==='loading')return
+        data=gatewayAvailable?{enabled:true}:{enabled:false,reason:capabilities==='disabled'?'not_configured':'temporarily_unavailable'}
+      }
+      else if(options.busy&&path.endsWith('/map/stream'))return
       else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action')||path.endsWith('/action/stream')){
@@ -504,7 +509,8 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false) {
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
     await page.waitForSelector('.photo-session-coach textarea')
-    if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
+    if(capabilities==='loading'||capabilities==='disabled')await page.waitForFunction(text=>document.querySelector('button[aria-label="按住说话"]')?.title===text,{},capabilities==='loading'?'正在连接语音':'语音未开启')
+    else if(capabilities==='recover')await page.waitForSelector('.voice-availability button')
     else await page.waitForFunction(()=>document.querySelector('textarea')?.placeholder.includes('按住空格'))
     await verify(page,actions,()=>{gatewayAvailable=true})
   } finally {await browser.close()}
@@ -521,6 +527,155 @@ test('拍题四步复用语音模块，连续空格录音回填草稿并仅手�
       assert.equal(actions.length,1);assert.equal(actions[0].message,draft.trim());assert.equal(actions[0].action,'chat')
     })
   })
+})
+
+test('拍题显式语音入口从按钮录音追加草稿，短按不录音且仅手动发送',{skip,timeout:25000},async()=>{
+ await withVoiceReceiver(async({setupVoice,received})=>{
+  await withPhotoVoice(setupVoice,async(page,actions)=>{
+   const button='button[aria-label="按住说话"]',input='textarea[aria-label="给教练的消息"]'
+   assert.ok(await page.$(button),'输入区必须有常驻可见语音按钮')
+   await page.click(button)
+   assert.equal(received.length,0);assert.equal(await page.$('.voice-recording-feedback'),null,'短按不录音')
+   for(const original of ['', '保留我的证明']){
+    await page.$eval(input,(node,text)=>{node.value=text;node.dispatchEvent(new Event('input',{bubbles:true}));node.setSelectionRange(0,0)},original)
+    const box=await page.$eval(button,node=>{const r=node.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})
+    await page.mouse.move(box.x,box.y);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
+    await page.waitForFunction((selector,text)=>document.querySelector(selector)?.value===text+'音频已接收',{},input,original)
+    assert.ok(await page.$(button),'非空草稿也保留入口')
+   }
+   assert.equal(received.length,2);assert.equal(actions.length,0,'按钮转写不自动发送')
+   assert.ok(received.every(item=>item.surface==='photo_session'&&item.contextId==='11111111-1111-4111-8111-111111111111'&&item.size>0))
+   await page.focus(button);await page.keyboard.press('Enter')
+   assert.equal(await page.$eval(input,node=>node===document.activeElement),true,'Enter聚焦输入框，保留原空格录音')
+   await page.click('.input-row .primary');await page.waitForFunction(()=>document.querySelector('textarea')?.value==='')
+   assert.equal(actions.length,1);assert.equal(actions[0].message,'保留我的证明音频已接收')
+  },true)
+ })
+})
+
+test('拍题显式语音按钮在双主题手机、电脑和横屏常驻，按住后回填',{skip,timeout:25000},async()=>{
+ await withVoiceReceiver(async({setupVoice,received})=>{
+  await withPhotoVoice(setupVoice,async(page,actions)=>{
+   const client=await page.createCDPSession(),button='button[aria-label="按住说话"]',input='textarea[aria-label="给教练的消息"]'
+   const viewports=[{width:320,height:720},{width:390,height:844},{width:430,height:844},{width:667,height:375},{width:1024,height:768},{width:1440,height:900}]
+   const themes=[]
+   for(const theme of ['garden','smart-blue']){
+    if(theme==='smart-blue'){
+     await page.evaluate(()=>localStorage.setItem('xy-student-style-theme','smart-blue'))
+     await page.reload()
+    }
+    for(const viewport of viewports){
+     const mobile=viewport.width<900
+     await page.setViewport({...viewport,isMobile:mobile,hasTouch:mobile})
+     await page.waitForFunction(selector=>document.querySelector(selector)?.disabled===false,{},button)
+     await page.mouse.move(0,0)
+     await page.$eval(input,node=>{node.value='我的想法';node.dispatchEvent(new Event('input',{bubbles:true}))})
+     const state=await page.$eval(button,node=>{
+      const r=node.getBoundingClientRect(),style=getComputedStyle(node)
+      const color=token=>{const parsed=document.createElement('span').style;parsed.color=style.getPropertyValue(token).trim();return parsed.color}
+      return{x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height,bottom:r.bottom,
+       theme:node.closest('[data-student-style]')?.getAttribute('data-student-style'),primary:style.getPropertyValue('--color-primary').trim(),
+       color:style.color,expectedColor:color('--color-text-primary'),border:style.borderTopColor,expectedBorder:color('--color-border'),
+       background:style.backgroundColor,expectedBackground:color('--color-bg-card'),visible:getComputedStyle(node).visibility==='visible',
+       unobscured:node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}
+     })
+     assert.equal(state.theme,theme)
+     assert.equal(state.primary,theme==='garden'?'#f3b544':'#1565c0')
+     assert.equal(state.color,state.expectedColor,'话筒文字消费当前主题')
+     assert.equal(state.border,state.expectedBorder,'话筒边框消费当前主题')
+     assert.equal(state.background,state.expectedBackground,'话筒背景消费当前主题')
+     assert.ok(state.visible&&state.unobscured&&state.width>=44&&state.height>=44&&state.bottom<=viewport.height+1,'话筒常驻可见、无遮挡且至少44×44')
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+     await page.screenshot({path:`/private/tmp/photo-voice-button-${theme}-${viewport.width}x${viewport.height}.png`})
+     if(mobile)await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:state.x,y:state.y}]})
+     else{await page.mouse.move(state.x,state.y);await page.mouse.down()}
+     await page.waitForSelector('.voice-recording-feedback')
+     if(mobile)await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+     else await page.mouse.up()
+     await page.waitForFunction(selector=>document.querySelector(selector)?.value==='我的想法音频已接收',{},input)
+     if(viewport.width===1440)themes.push({color:state.color,border:state.border})
+    }
+   }
+   assert.notDeepEqual(themes[0],themes[1],'切换蓝色后实际文字和边框不能沿用 garden')
+   assert.equal(received.length,12);assert.equal(actions.length,0,'两端按钮也不自动发送')
+   await client.detach()
+  },true)
+ })
+})
+
+test('拍题语音按钮转写禁用失焦不会取消已完成录音',{skip,timeout:15000},async()=>{
+ await withVoiceReceiver(async({setupVoice,received})=>{
+  await withPhotoVoice(async page=>{
+   await setupVoice(page)
+   await page.evaluateOnNewDocument(()=>{
+    const start=MediaRecorder.prototype.start
+    MediaRecorder.prototype.start=function(...args){
+     this.addEventListener('start',()=>{window.__photoVoiceRecorderStarted=true},{once:true})
+     this.addEventListener('dataavailable',event=>{window.__photoVoiceAudioBytes=(window.__photoVoiceAudioBytes||0)+event.data.size})
+     return start.apply(this,args)
+    }
+   })
+   const responseGate=await page.createCDPSession()
+   await responseGate.send('Fetch.enable',{patterns:[{urlPattern:'http://127.0.0.1:*/voice',requestStage:'Response'}]})
+   responseGate.on('Fetch.requestPaused',async event=>{
+    if(event.request.method==='POST')await new Promise(resolve=>setTimeout(resolve,100))
+    await responseGate.send('Fetch.continueRequest',{requestId:event.requestId}).catch(error=>{
+     // A canceled request can remove its interception while the response is held.
+     if(!error.message.includes('Invalid InterceptionId'))throw error
+    })
+   })
+  },async(page,actions)=>{
+   await page.setViewport({width:1024,height:768})
+   const button='button[aria-label="按住说话"]',input='textarea[aria-label="给教练的消息"]'
+   await page.$eval(input,node=>{node.value='我的想法';node.dispatchEvent(new Event('input',{bubbles:true}))})
+   const point=await page.$eval(button,node=>{const box=node.getBoundingClientRect();return{x:box.x+box.width/2,y:box.y+box.height/2}})
+   await page.mouse.move(point.x,point.y);await page.mouse.down()
+   await page.waitForFunction(()=>window.__photoVoiceRecorderStarted===true)
+   assert.equal(await page.$eval(button,node=>node===document.activeElement),true)
+   await page.mouse.up()
+   await page.waitForFunction(()=>window.__photoVoiceAudioBytes>0)
+   await page.waitForFunction(selector=>document.querySelector(selector)?.disabled===true,{},button)
+   await page.waitForFunction(selector=>document.querySelector(selector)!==document.activeElement,{},button)
+   await page.waitForFunction(selector=>document.querySelector(selector)?.value==='我的想法音频已接收',{},input)
+   assert.equal(received.length,1);assert.equal(received[0].size,await page.evaluate(()=>window.__photoVoiceAudioBytes))
+   assert.equal(actions.length,0,'失焦后转写仍只回填草稿')
+  },true)
+ })
+})
+
+test('拍题显式语音按钮取消、切阶段和离页均不上传旧录音',{skip,timeout:25000},async()=>{
+ await withVoiceReceiver(async({setupVoice,received})=>{
+  await withPhotoVoice(setupVoice,async(page,actions)=>{
+   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
+   const client=await page.createCDPSession(),button='button[aria-label="按住说话"]',input='textarea[aria-label="给教练的消息"]'
+   await page.waitForFunction(selector=>document.querySelector(selector)?.disabled===false,{},button)
+   await page.$eval(input,node=>{node.value='原有草稿';node.dispatchEvent(new Event('input',{bubbles:true}))})
+   const hold=async()=>{const point=await page.$eval(button,node=>{const r=node.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}});await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await page.waitForSelector('.voice-recording-feedback')}
+   await hold();await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]})
+   await page.waitForFunction(()=>!document.querySelector('.voice-recording-feedback'))
+   assert.equal(received.length,0);assert.equal(await page.$eval(input,node=>node.value),'原有草稿')
+   await hold();await page.focus('.phase-steps button:nth-child(2)');await page.keyboard.press('Enter')
+   await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+   await page.waitForFunction(()=>document.querySelector('[aria-current=step]')?.textContent.includes('费曼'))
+   assert.equal(received.length,0);assert.equal(await page.$('.voice-recording-feedback'),null)
+   await page.click('.phase-steps button:first-child');await page.waitForFunction(selector=>document.querySelector(selector)?.value==='原有草稿',{},input)
+   await hold();await page.goto(`${baseUrl}/student/wrong-book`)
+   assert.equal(await page.$('.photo-session-coach'),null);assert.equal(received.length,0)
+   assert.equal(actions.filter(action=>action.action==='chat').length,0);await client.detach()
+  },true)
+ })
+})
+
+test('拍题显式语音入口在加载、不可用、忙和历史状态仍可见且禁用',{skip,timeout:25000},async()=>{
+ for(const [capabilities,options,title] of [['loading',{},'正在连接语音'],['disabled',{},'语音未开启'],['recover',{},'语音连接暂时失败'],[false,{busy:true},'请等待讲解完成'],[true,{historical:true},'历史记录不能录音']]){
+  await withPhotoVoice(async()=>{},async(page,actions)=>{
+   const button='button[aria-label="按住说话"]'
+   await page.waitForFunction((selector,title)=>document.querySelector(selector)?.title===title,{},button,title)
+   assert.equal(await page.$eval(button,node=>node.disabled),true)
+   assert.ok(await page.$eval(button,node=>{const r=node.getBoundingClientRect();return r.width>=44&&r.height>=44&&getComputedStyle(node).visibility==='visible'}))
+   await page.click(button);assert.equal(await page.$('.voice-recording-feedback'),null);assert.equal(actions.length,0)
+  },capabilities,options)
+ }
 })
 
 test('拍题四步长按回填，录音中切换阶段取消并保留原阶段草稿',{skip,timeout:20000},async()=>{

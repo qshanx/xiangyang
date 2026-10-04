@@ -33,6 +33,9 @@ DATABASE_URL="$regression_url" ./node_modules/.bin/prisma db push --schema "$reg
 node - "$regression_root/pre-rag.prisma" <<'JS'
 const fs = require('fs');
 const source = fs.readFileSync('prisma/schema.prisma', 'utf8')
+  // Rehearse migration-owned telemetry tables in their actual schema below.
+  .replace(/^model JourneyLatency \{[\s\S]*?^\}\n/gm, '')
+  .replace(/^model AiCallMetric \{[\s\S]*?^\}\n/gm, '')
   .replace(/^\s*@@schema\([^\n]*\)\n/gm, '')
   .replace(/^\s*schemas = .*\n/gm, '')
   .replace(/^\s*previewFeatures = \["multiSchema"\]\n/gm, '');
@@ -47,11 +50,16 @@ ALTER TABLE knowledge_document_versions ADD CONSTRAINT knowledge_document_versio
 ALTER TABLE knowledge_documents ADD CONSTRAINT knowledge_documents_ready_pointer_fkey FOREIGN KEY (current_ready_version_document_id, current_ready_version_id) REFERENCES knowledge_document_versions(document_id, id) ON DELETE RESTRICT;
 SQL
 PGOPTIONS="-c xiangyang.rag_cutover=on" "$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20260920220000_activate_rag_schema/migration.sql >/dev/null
+"$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 \
+  -f prisma/migrations/20260909080000_ai_call_metrics/migration.sql \
+  -f prisma/migrations/20260914100000_ai_call_latency_details/migration.sql \
+  -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql >/dev/null
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"
 export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
+export AI_METRICS_TEST_DATABASE_URL="$regression_url"
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.

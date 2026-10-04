@@ -61,13 +61,22 @@ test('photo and wrongbook changes select their business chain, not whole compone
   for (const file of ['backend/src/student/photo-study/photo-study.service.ts', 'backend/src/student/wrong-question-conversation.ts', 'backend/src/learning-core/correction/implementation/wrong-question-progress-history.ts']) {
     assert.equal(classify([file]), 'backend-student-learning')
   }
-  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/PhotoStudyEntry.vue', 'frontend/src/components/photo-study/PhotoCamera.vue', 'frontend/src/modules/wrong-question-correction.ts']) {
+  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/PhotoStudyEntry.vue', 'frontend/src/components/photo-study/PhotoCamera.vue', 'frontend/src/modules/wrong-question-correction.ts', 'frontend/test/mobile-release.browser.integration.spec.mjs']) {
     assert.equal(classify([file]), 'frontend-student-learning')
   }
   assert.equal(classify(['backend/src/student/wrong-question-conversation.ts', 'frontend/src/views/student/WrongBook.vue']), 'partial')
   assert.equal(moduleComponent('backend/prisma/schema.prisma'), null)
   assert.equal(moduleComponent('backend/src/auth/auth.service.ts'), null)
   assert.equal(classify(['backend/src/student/student.service.ts']), 'backend')
+})
+
+test('photo and wrongbook UI changes always retain the voice browser regression gate', () => {
+  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/WrongQuestionCoach.vue', 'frontend/src/views/student/PhotoStudy.vue', 'frontend/src/views/student/PhotoSessionCoach.vue']) {
+    const component = moduleComponent(file)
+    assert.equal(component, 'frontend-student-learning', file)
+    assert.ok(moduleTests(component).includes('test/wrong-question-coach-entry.browser.integration.spec.mjs'), `${file} must run recording, transcription and manual-send browser cases`)
+    assert.ok(moduleTests(component).includes('test/photo-session-math.browser.integration.spec.mjs'), `${file} must retain photo-session input layout coverage`)
+  }
 })
 
 test('module includes database, shared contracts and browser cases but excludes unrelated suites', () => {

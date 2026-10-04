@@ -365,6 +365,70 @@ async function mockApi(request, options) {
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
 
+test('跨标签切换身份后，旧 AI 教练页会重新校验会话而不拿新身份请求学生资源', { skip: skipReason, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const forbiddenStudentReads = []
+  try {
+    const studentTab = await browser.newPage()
+    await studentTab.setViewport({ width: 1440, height: 1000 })
+    await studentTab.evaluateOnNewDocument(() => {
+      if (!localStorage.getItem('xy-token')) {
+        localStorage.setItem('xy-token', 'student-token')
+        localStorage.setItem('xy-refresh-token', 'student-refresh')
+        localStorage.setItem('xy-role', 'student')
+      }
+    })
+    await studentTab.setRequestInterception(true)
+    studentTab.on('request', request => {
+      void (async () => {
+        const url = new URL(request.url())
+        if (!url.pathname.startsWith('/api/')) return request.continue()
+        const authorization = request.headers().authorization
+        if (url.pathname === '/api/auth/me') {
+          const activeRole = authorization === 'Bearer parent-token' ? 'parent' : 'student'
+          return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { activeRole, availableRoles: ['student', 'parent'] } }) })
+        }
+        if (authorization === 'Bearer parent-token' && url.pathname.startsWith('/api/student/')) {
+          forbiddenStudentReads.push(url.pathname)
+          return request.respond({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 403, errorCode: 'active_role_forbidden', message: '当前角色无权访问' }) })
+        }
+        return mockApi(request, { sessions: [] })
+      })().catch(() => {})
+    })
+    await studentTab.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await studentTab.waitForSelector('.input-area', { timeout: 15_000 })
+
+    const roleTab = await browser.newPage()
+    await roleTab.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await roleTab.evaluate(() => {
+      localStorage.setItem('xy-token', 'parent-token')
+      localStorage.setItem('xy-refresh-token', 'parent-refresh')
+      localStorage.setItem('xy-role', 'parent')
+    })
+
+    const deadline = Date.now() + 10_000
+    while (new URL(studentTab.url()).pathname !== '/parent/dashboard' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    if (new URL(studentTab.url()).pathname !== '/parent/dashboard') {
+      const tokenState = await studentTab.evaluate(() => {
+        const token = localStorage.getItem('xy-token')
+        return token === 'parent-token' ? 'parent' : token ? 'other-present' : 'missing'
+      }).catch(() => 'unavailable')
+      throw new Error(`跨标签身份恢复超时：url=${studentTab.url()} token=${tokenState} forbidden=${forbiddenStudentReads.join(',')}`)
+    }
+    assert.equal(await studentTab.evaluate(() => localStorage.getItem('xy-token')), 'parent-token')
+    assert.deepEqual(forbiddenStudentReads, [])
+    assert.equal(await studentTab.$('.connection-error-banner'), null)
+  } catch (error) {
+    await captureCoreFailure(browser, 'ai-coach-cross-tab-role').catch(() => {})
+    throw error
+  } finally {
+    await browser.close()
+  }
+})
+
 
 test('切换历史会话后旧响应不能覆盖消息、模型与教材', { skip: skipReason, timeout: 25_000 }, async () => {
   let receiveA

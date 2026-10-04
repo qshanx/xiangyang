@@ -1,0 +1,7 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:16px;background:#eff2e9;font-family:Arial,"PingFang SC",sans-serif}*{box-sizing:border-box}#app{max-width:1220px;margin:auto}@media(max-width:640px){body{padding:6px}}</style></head><body><div id="app"></div><script type="module">
+import {createApp,h,ref} from 'vue';
+import Player from '/src/views/student/components/LessonAnimationPlayer.vue';
+import {useLessonAnimation} from '/src/composables/useLessonAnimation.ts';
+import {invalidateSessionEpoch} from '/src/modules/auth-session.ts';
+createApp({components:{Player},setup(){const refId=ref('lesson:92735'),animation=useLessonAnimation(refId);window.animationSession={switchLesson:()=>refId.value='lesson:92736',switchAccount:invalidateSessionEpoch};return ()=>animation.lesson.value?h(Player,{lesson:animation.lesson.value,saving:animation.saving.value,feedback:animation.feedback.value,saveError:animation.error.value,onPosition:animation.savePosition,onCheckpoint:animation.confirmOption,onRetrySave:animation.retrySave}):h('p',animation.error.value||'正在载入动画')}}).mount('#app')
+</script></body></html>

@@ -92,6 +92,7 @@ model VocabularyWord {
 
 /// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
 model User {
+  lessonAnimationProgress LessonAnimationProgress[]
   learningReportReads LearningReportRead[]
   photoStudyBatches PhotoStudyBatch[]
   photoStudySessions PhotoStudySession[]
@@ -789,6 +790,7 @@ model CourseGenerationPrompt {
 
 /// 章节 — 支持多级目录树（chapter.parentId 自引用）
 model Chapter {
+  lessonAnimationProgress LessonAnimationProgress[]
   id              Int      @id @default(autoincrement())
   courseId        Int      @map("course_id")
   parentId        Int?     @map("parent_id") // 父章节（NULL=根节点）
@@ -5743,5 +5745,34 @@ model LearningReportRead {
   reportVersion LearningReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Restrict, map: "learning_report_reads_version_fkey")
   @@id([parentUserId, reportId])
   @@map("learning_report_reads")
+  @@schema("public")
+}
+
+model LessonAnimationProgress {
+  id Int @id @default(autoincrement())
+  learnerId Int @map("learner_id")
+  lessonId Int @map("lesson_id")
+  catalogVersion String @map("catalog_version") @db.VarChar(100)
+  revision Int @default(0)
+  currentClipId String? @map("current_clip_id") @db.VarChar(30)
+  clips Json @default("{}")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  lesson Chapter @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  receipts LessonAnimationCommandReceipt[]
+  @@unique([learnerId, lessonId, catalogVersion], map: "lesson_animation_progress_learner_id_lesson_id_catalog_version_")
+  @@map("lesson_animation_progress")
+  @@schema("public")
+}
+model LessonAnimationCommandReceipt {
+  id Int @id @default(autoincrement())
+  progressId Int @map("progress_id")
+  commandId String @map("command_id") @db.VarChar(80)
+  requestFingerprint String @map("request_fingerprint") @db.Char(64)
+  response Json
+  createdAt DateTime @default(now()) @map("created_at")
+  progress LessonAnimationProgress @relation(fields: [progressId], references: [id], onDelete: Cascade)
+  @@unique([progressId, commandId])
+  @@map("lesson_animation_command_receipts")
   @@schema("public")
 }

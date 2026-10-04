@@ -1,5 +1,17 @@
 # 协作与可追溯规则
 
+## 项目导航
+
+- 首次实质工作前读取 `CLAUDE.md` 与 `PROJECT_STATUS.md` 顶部红线块；架构规则以 `CLAUDE.md` 为指南，协作流程与 CI 授权以本文件为准。
+- 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
+
+## UI 与组件开发入口
+
+- UI 开发先读 [当前设计系统](docs/ui-design-system.md) 和 [组件使用合同](frontend/src/components/README.md)，按正式组件、生产页面范例及主题适用范围实施；根目录 `design.md` 保留为 Meadow 历史设计，当前主题规则以这两个入口及实际源码为准。
+- 基础控件沿用 Element Plus；普通页头复用 `PageHeader`，需要页宽容器与正文时用 `StudentPageHeader` 默认 slot；业务共享组件按合同使用。不要推广遗留 `StudentCard`，不要把 Demo 的 `useLearningCoach` 当作生产统一层。
+- 同时审查组件选择和组件内部主题消费。默认 garden 保留黄色行动、绿色选中，smart-blue、教师/管理端、品牌与已批准的录音/手机错题本局部主题分别遵守适用范围；不得机械地把所有绿色替换为 primary。
+- 修改组件时，在关联 Issue 写明最低功能保证、受保护行为、例外及源码/单测、真实浏览器、真实后端三层证据。开发专用 `/prototype/ui-components` 示例仅在 `npm run preview:student-ui` 可用，不能当作生产路径验收。
+
 ## 手机端与电脑端 UI 独立验收
 
 - 手机端与电脑端分别设计布局、信息层级、导航和操作入口；共享业务数据与规则，不强制复制两套业务实现。
@@ -29,6 +41,8 @@
 - GitHub Actions 保留部署及独立生产验收；部署必须校验对应提交的 `local-ci` 成功记录。
 
 ## 节约本地 CI 资源
+
+- 修改拍题、AI 错题本或其四步学习页面时，必须执行模块门禁中的语音浏览器回归，验证入口持续可见、录音上传、转写回填、手动发送及取消/切阶段的草稿保护；不得以代码接线、地图/布局通过替代语音验收。确定性 ASR 接收器与真实识别服务的验收证据须分别记录。
 
 - 拍照、AI 错题本与 AI 教练按 backend-student-learning / frontend-student-learning 模块门禁执行，保留相关数据库、契约、构建与真实浏览器验收。其他业务尚未全部拆分，不得声称完整设计已落地。正常部分 CI 已有持续授权，不要求阿磊手工运行；入口问题由 AI 自主修复。
 

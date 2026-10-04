@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
 
-test('browser core gate includes the vocabulary learner journey', () => {
+test('browser core gate includes vocabulary and lesson animation learner journeys', () => {
   const suites = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url), 'utf8'))
   assert.ok(suites.browser.includes('test/vocabulary-coach.browser.integration.spec.mjs'))
+  assert.ok(suites.browser.includes('test/lesson-animation.browser.integration.spec.mjs'))
   assert.ok(suites.postgres.includes('test/vocabulary-learning.postgres.integration.spec.ts'))
 })
 

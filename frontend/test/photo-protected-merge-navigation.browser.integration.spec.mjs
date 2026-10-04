@@ -5,7 +5,7 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 test('collection followed by protected merge retains successor review workspace', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
- const batch = { id: 'protected-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', targetNotebookId: 7, pages: [{ id: 'p1', order: 0, width: 1, height: 1 }], candidates: [1, 2].map(n => ({ id: `c${n}`, revision: 1, status: 'ready', selected: true, wrongQuestionId: null, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: `原题 ${n}`, type: 'short_answer', options: [], userAnswer: '' }, verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' } })) }
+ const batch = { id: 'protected-batch', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', targetNotebookId: 7, pages: [{ id: 'p1', order: 0, width: 1, height: 1 }], candidates: [1, 2].map(n => ({ id: `c${n}`, revision: 1, status: 'ready', selected: true, wrongQuestionId: null, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: `原题 ${n}`, type: 'short_answer', options: [], userAnswer: '' }, verification: { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: 'image' } })) }
  let structures = 0, creates = 0, uploads = 0
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
@@ -20,6 +20,8 @@ test('collection followed by protected merge retains successor review workspace'
    if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学' }])
    if (path.endsWith('/batches') && request.method() === 'POST') { creates++; return reply({ ...batch, id: 'unexpected-new-batch', status: 'draft', pages: [], candidates: [] }) }
    if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/locate')) { batch.candidates.push({ id: 'new-page-candidate', revision: 1, status: 'located', selected: true, wrongQuestionId: null, sessionId: null, regions: [{ pageId: 'p2', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: null }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; return reply(batch) }
    if (path.endsWith('/collect')) { batch.status = 'completed'; batch.revision++; batch.candidates.forEach((item, n) => { item.status = 'collected'; item.wrongQuestionId = 41 + n; item.revision++ }); return reply(batch.candidates.map(item => ({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null }))) }
    if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/structure')) { const body = JSON.parse(request.postData()); assert.equal(body.allowProtectedRevision, true); assert.equal(body.candidates.length, 2); structures++; batch.status = 'draft'; batch.revision++; batch.candidates = [{ id: 'successor', revision: 1, status: 'located', selected: true, wrongQuestionId: null, sessionId: null, regions: body.groups[0].regions, card: null }]; return reply(batch) }
@@ -27,11 +29,11 @@ test('collection followed by protected merge retains successor review workspace'
    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply([])
   })
-  async function dispatchUpload(kind) { await page.evaluate((png, kind) => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'new.png', { type: 'image/png' })); const root = document.querySelector('.photo-study'); if (kind === 'input') { const input = root.querySelector('input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) } else if (kind === 'drop') root.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true })); else root.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true })) }, png, kind) }
-  await page.goto(`${base}/student/photo-study?batch=protected-batch`); await page.waitForSelector('.review-footer button.primary')
+  async function dispatchUpload(kind) { await page.evaluate((png, kind) => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'new.png', { type: 'image/png' })); const root = document.querySelector('.photo-study'); if (kind === 'input') { const input = root.querySelector('input[type=file]'); if (!input) return; input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) } else if (kind === 'drop') root.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true })); else root.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true })) }, png, kind) }
+  await page.goto(`${base}/student/photo-study?batch=protected-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.review-footer button.primary')
   await page.click('.review-footer button.primary'); await page.waitForFunction(() => document.querySelectorAll('.candidate-top > label input:disabled').length === 2 && !document.querySelector('.structure-choices input')?.disabled)
   assert.equal(await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').disabled), true, 'completed batches cannot resume collection')
-  assert.equal(await page.$eval('.upload-target button', button => button.disabled), true, 'completed cannot silently create a new upload group')
+  assert.equal(await page.$('.upload-target'), null, 'review does not duplicate the capture form')
   const completedRoute = page.url()
   for (const kind of ['input', 'drop', 'paste']) await dispatchUpload(kind)
   await new Promise(resolve => setTimeout(resolve, 250))
@@ -44,8 +46,8 @@ test('collection followed by protected merge retains successor review workspace'
   assert.equal(structures, 1); assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(new URL(page.url()).searchParams.get('batch'), 'protected-batch')
   assert.equal(await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').disabled), false, 'protected revision restores draft collection controls')
   assert.match(await page.$eval('.candidate-detail', node => node.textContent), /识别题目/); assert.equal(batch.candidates[0].wrongQuestionId, null)
-  assert.equal(await page.$eval('.upload-target button', button => button.disabled), false, 'draft successor allows adding source images')
-  await dispatchUpload('input'); await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页')
+  await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click()); await page.waitForSelector('.capture-toolbar > button:not(:disabled)')
+  await dispatchUpload('input'); await page.waitForSelector('.capture-next button:not(:disabled)'); await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页')
   assert.equal(creates, 0); assert.equal(uploads, 1); assert.equal(new URL(page.url()).searchParams.get('batch'), 'protected-batch')
  } finally { await browser.close() }
 })
