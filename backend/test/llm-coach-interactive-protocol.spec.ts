@@ -79,9 +79,12 @@ for (const streaming of [false, true]) test(`历史猜测不能在本轮核验�
   const messages = adapter.requests[0].messages
   assert.deepEqual(messages.slice(1, 3), [{ role: 'user', content: student }, { role: 'assistant', content: guessed }])
   assert.match(messages[0].content as string, /孤立答案.*不算过程/)
+  assert.match(messages[0].content as string, /先猜具体错因、随后补“待确认”同样不合格/)
+  assert.match(messages[0].content as string, /即使学生给出了一个错误算式.*不能进一步猜/)
   assert.equal(messages.at(-2)?.role, 'system')
   assert.match(messages.at(-2)?.content as string, /历史助手.*不能冒充学生过程/)
   assert.match(messages.at(-2)?.content as string, /逐字引用学生本人写出的那一步/)
+  assert.match(messages.at(-2)?.content as string, /已有错误算式也不能证明数字拼接/)
   assert.equal(messages.at(-1)?.content, '请重新核对我的答案。')
 })
 
