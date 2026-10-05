@@ -67,7 +67,7 @@ databaseTest('真实 PostgreSQL：修订固定已开始轮次，失效保留原�
 databaseTest('真实 PostgreSQL：旧轮次未答词切换本批四选一，已答事实与后续第六词连续学习不变', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   const suffix = randomUUID(), short = suffix.slice(0, 12)
-  const lessonScope = { grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: `CHOICE-${short}` }
+  const lessonScope = { grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'UNIT-1' }
   const actor = await prisma.user.create({ data: { username: `choice-admin-${short}`, password: 'test-only', name: '词汇内容管理员' } })
   const learner = await prisma.user.create({ data: { username: `choice-learner-${short}`, password: 'test-only', name: '词汇学习学生' } })
   const service = new VocabularyLearningService(prisma as any, { complete: async () => { throw new Error('external judge unavailable') } } as any)
