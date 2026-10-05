@@ -1,0 +1,116 @@
+{
+  "scope": "P2 only: empty model blank observation warns to inspect original source rather than asserts unfilled; no OCR quality repair",
+  "baseHead": "d84e66259ae3f545ed39d268fcc0637903d08938",
+  "product": {
+    "path": "frontend/src/components/photo-study/PhotoBatchReview.vue",
+    "beforeSHA256": "33d0ac5c78ff9e7b2081068855c4cec8351946bef7b48c189ff8095407cf1b5b",
+    "afterSHA256": "c1a66c015b9f21fe18de35ad80abc687edb3a812c85311e5a22563782216b186",
+    "diff": "single literal 未填写 -> 未识别到原作答，请核对原图 when empty userAnswer and answerStatus blank"
+  },
+  "test": {
+    "path": "frontend/test/photo-two-entry.browser.integration.spec.mjs",
+    "beforeSHA256": "019e1911bfaa224b15ee5138de1fbce97a21fd8dbcb71b69cebcf0dd2e1da1a9",
+    "afterSHA256": "950d8172cbc05bbd28e0e42f2d8b5841b77b877fbaf5cc3c259aeaa3bb911f76",
+    "insertions": 5,
+    "deletions": 1,
+    "scope": "existing blank single-question DOM expectation and mobile warning visibility/no horizontal overflow; all existing business assertions retained"
+  },
+  "red": {
+    "command": "node /private/tmp/issue995-blank-answer-red-browser.mjs /private/tmp/issue995-blank-answer-red-dist /private/tmp/issue995-blank-answer-red.log",
+    "indexSHA256": "3f0fbfb6d87ebe4e1e633274fa7ad1ddab5d4b4c90778724fd5e8c1fcb3c6828",
+    "status": 1,
+    "tests": 1,
+    "passed": 0,
+    "failed": 1,
+    "skipped": 0,
+    "actual": "原作答未填写",
+    "failure": "a model blank observation cannot confirm that the original source answer is empty"
+  },
+  "green": {
+    "command": "PHOTO_REVIEW_SCREENSHOTS=/private/tmp/issue995-blank-answer-screenshots node /private/tmp/issue995-blank-answer-green-browser.mjs /private/tmp/issue995-blank-answer-green-dist /private/tmp/issue995-blank-answer-green.log",
+    "indexSHA256": "13528d54f6febeeb6ccdd9972549f71c9f5994ae9972ecdf3dd45f18a6a98707",
+    "status": 0,
+    "tests": 5,
+    "passed": 5,
+    "failed": 0,
+    "skipped": 0,
+    "cases": [
+      "single uploaded question recognizes automatically and enters independent learning only after review (includes 390x844 unconfirmed-blank warning)",
+      "simple photo review teacher 1440x900 nonempty original B visible",
+      "dirty edit complete",
+      "dirty edit second-incomplete",
+      "dirty edit second-unselected"
+    ]
+  },
+  "build": {
+    "command": "node node_modules/vite/bin/vite.js build --outDir /private/tmp/issue995-blank-answer-green-dist",
+    "status": 0,
+    "privateOutputOnly": true,
+    "typecheckExecuted": false
+  },
+  "mobileBlank": {
+    "width": 390,
+    "height": 844,
+    "text": "未识别到原作答，请核对原图",
+    "rowVisibleInViewport": true,
+    "horizontalOverflow": false,
+    "screenshot": "/private/tmp/issue995-blank-answer-screenshots/photo-review-blank-390.png"
+  },
+  "protected": [
+    "not_provided reminder and nonempty original response unchanged",
+    "no answerStatus/crop/interface/completeness/API or flow changes",
+    "no layout/style changes",
+    "existing original-reference answer hidden before confirmation",
+    "existing explicit confirmation order retained",
+    "all three dirty-edit collection safeguards on same compiled green build",
+    "timeouts unchanged, no skips"
+  ],
+  "safety": {
+    "allApiIntercepted": true,
+    "uninterceptedApiFails503": true,
+    "realBackendOrModelCalls": false,
+    "stagingRestartedOrSynced": false,
+    "envReadOrWritten": false,
+    "formalCiExecuted": false,
+    "gitCommitOrPush": false,
+    "frontendDistChanged": false,
+    "syntaxCheck": true,
+    "diffCheck": true
+  },
+  "evidence": [
+    {
+      "path": "/private/tmp/issue995-blank-answer-red.log",
+      "sha256": "508c83fbff322133ddf9eb2739938d5c3bf0495dd29dd7592912d72c1d6d2424"
+    },
+    {
+      "path": "/private/tmp/issue995-blank-answer-green.log",
+      "sha256": "2fd064190d6c76c460625673c375b16f4ee6e32a6f165e92f29295818a04d230"
+    },
+    {
+      "path": "/private/tmp/issue995-blank-answer-build.log",
+      "sha256": "d70f1cb16ec952ca2a96e5cb941e936d55ffdb519830a32d09f56d113c16dcf1"
+    },
+    {
+      "path": "/private/tmp/issue995-blank-answer-red-browser.mjs",
+      "sha256": "f21855d8a4011d0f28c487dfa05c4d2f4820bd8e31bdcc359eab49bc65cd0a4c"
+    },
+    {
+      "path": "/private/tmp/issue995-blank-answer-green-browser.mjs",
+      "sha256": "a45f0806b903e6320fb64fd5dd1bdb704b063ce1fc624f23f7ccba4439a42d35"
+    },
+    {
+      "path": "/private/tmp/issue995-blank-answer-screenshots/photo-review-blank-390.png",
+      "sha256": "ae948159ca8019f2e8771c6fa1d8977e7b78b124d644ebdd14c4744b7a3ee3ee"
+    },
+    {
+      "path": "/private/tmp/issue995-blank-answer-screenshots/photo-review-teacher-1440.png",
+      "sha256": "48eb01e314c9a549886afb823ff723a800df11a7590d5c8e44592553265fb3e2"
+    }
+  ],
+  "limits": [
+    "controlled HTTP/Chrome component evidence only",
+    "actual run025 original-answer crop/recognition omission remains a real failed observation",
+    "manual correction succeeds separately and must not be claimed as initial model accuracy",
+    "root owns docs/final official CI/fresh review/deploy"
+  ]
+}

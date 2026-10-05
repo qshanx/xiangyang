@@ -225,7 +225,11 @@ test('single uploaded question recognizes automatically and enters the independe
   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'one-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
   await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
   assert.deepEqual(calls, ['upload', 'locate', 'end', 'recognize'], 'one question is recognized without a box click or implicit review')
-  assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未填写/, 'a confirmed blank original answer is not replaced by a model reference')
+  assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答，请核对原图/, 'a model blank observation cannot confirm that the original source answer is empty')
+  await page.setViewport({ width: 390, height: 844 })
+  assert.deepEqual(await page.$eval('.manual-answer-preview', node => { const rect = node.getBoundingClientRect(); return { text: node.lastElementChild.textContent, visible: rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && getComputedStyle(node).visibility === 'visible', overflow: document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1 } }), { text: '未识别到原作答，请核对原图', visible: true, overflow: false }, 'the unconfirmed blank warning remains visible without mobile horizontal overflow')
+  if (process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, 'photo-review-blank-390.png'), fullPage: true }) }
+  await page.setViewport({ width: 1440, height: 900 })
   assert.equal(await page.$eval('.correction-toggle', button => button.getAttribute('aria-expanded')), 'false')
   assert.equal(await page.$('.card-fields'), null)
   assert.equal(await page.$('.learning-map,.photo-session-coach'),null);assert.doesNotMatch(await page.$eval('.batch-review',node=>node.textContent),/尚未核对的参考答案/,'the review does not expose an answer before confirmation')
