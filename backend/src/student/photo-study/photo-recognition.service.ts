@@ -22,6 +22,18 @@ const completeCard = (card: UploadedWrongQuestionCard): boolean => {
   }
   return true
 }
+const completeQuestionWithoutReference = (card: UploadedWrongQuestionCard): boolean => completeCard({ ...card, correctAnswer: ['choice', 'single_choice', 'multiple_choice'].includes(card.type) ? card.options[0]?.label || '' : 'reference' })
+const normalizeAnswerStatus = (card: UploadedWrongQuestionCard): UploadedWrongQuestionCard => {
+  const evidence = card.recognitionEvidence
+  if (card.type !== 'fill_blank' || evidence?.complete !== true || !Array.isArray(evidence.missing) || evidence.missing.length || evidence.answerStatus !== 'not_provided' || readable(card.userAnswer)) return card
+  return { ...card, recognitionEvidence: { ...evidence, answerStatus: 'blank' } }
+}
+const needsReferenceReview = (card: UploadedWrongQuestionCard): boolean => {
+  const evidence = card.recognitionEvidence
+  return evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length && !readable(card.correctAnswer) && completeQuestionWithoutReference(card)
+}
+const unresolvedReference = (error: unknown): boolean => error instanceof WrongQuestionAnalysisUnavailableError && error.message === '题面仍缺必要条件，请补拍或补录'
+const unresolvedReferenceMessage = '参考答案无法确定，请补拍或补录'
 
 @Injectable()
 export class PhotoRecognitionService {
@@ -39,8 +51,7 @@ export class PhotoRecognitionService {
     const detected = await this.withModelBudget(userId, page.batchId, page.batch.contractVersion, signal => this.ai.locateUploadedQuestionImage({ mimeType: page.mimeType, data: Buffer.from(page.data) }, signal))
     const questions = validateLocatedQuestions(detected, page)
     if (!questions.length) throw new BadRequestException('未定位到题目，请手动框选')
-    // A sole question can use its entire uploaded page, preserving conditions and handwriting outside an imprecise model box.
-    const locatedRegions = questions.length === 1 ? [[{ pageId, rect: { x: 0, y: 0, width: page.width, height: page.height } }]] : questions
+    const locatedRegions = questions
     await this.prisma.$transaction(async tx => {
       const current = await tx.photoStudyPage.findFirst({ where: { id: pageId, batch: { userId } }, include: { batch: { include: { candidates: { where: { status: { not: 'superseded' } } } } } } })
       if (!current) throw new NotFoundException('图片不存在')
@@ -80,9 +91,11 @@ export class PhotoRecognitionService {
     let card: UploadedWrongQuestionCard
     let editableRecovery: EditableCard | undefined
     let rawCard: UploadedWrongQuestionCard | undefined
+    let reviewedAfterEdit = false
     try {
       const image = await cropRegions(claimed.regions, claimed.pages)
       card = await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.recognizePhotoStudyQuestionImage(image, signal))
+      card = normalizeAnswerStatus(card)
       rawCard = structuredClone(card)
       if (card.type === 'multiple_choice' && typeof card.correctAnswer === 'string' && /^[A-Z]{2,}$/i.test(card.correctAnswer.trim()) && card.options.every(option => /^[A-Z]$/i.test(option.label))) {
         card = { ...card, correctAnswer: card.correctAnswer.trim().toUpperCase().split('').join(',') }
@@ -98,9 +111,22 @@ export class PhotoRecognitionService {
             ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))
             : await this.ai.reviewUploadedQuestion(card as UploadedWrongQuestionCard, true)
           card = { ...card, ...reviewed, recognitionEvidence: { complete: true, missing: [], answerStatus: card.recognitionEvidence?.answerStatus ?? 'unreadable', source: 'user' } }
+          reviewedAfterEdit = true
         }
       }
       if (card.recognitionEvidence?.complete === false) return this.settleRecognition(userId, candidateId, claimed, { status: 'needs_review', rawCard: rawCard as unknown as Prisma.InputJsonValue, recognitionEvidence: card.recognitionEvidence as unknown as Prisma.InputJsonValue, card: card as unknown as Prisma.InputJsonValue, error: card.recognitionEvidence.missing.join('；') || '题面缺条件，请补拍或编辑' })
+      if (!reviewedAfterEdit && needsReferenceReview(card)) {
+        try {
+          const reviewed = claimed.contractVersion >= 2 && this.ai.reviewPhotoStudyQuestion
+            ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))
+            : await this.ai.reviewUploadedQuestion(card as UploadedWrongQuestionCard, true)
+          card = { ...card, ...reviewed }
+        } catch (error) {
+          if (!unresolvedReference(error)) throw error
+          const recognitionEvidence = { ...card.recognitionEvidence!, complete: false, missing: [unresolvedReferenceMessage] }
+          return this.settleRecognition(userId, candidateId, claimed, { status: 'needs_review', rawCard: rawCard as unknown as Prisma.InputJsonValue, recognitionEvidence: recognitionEvidence as unknown as Prisma.InputJsonValue, card: { ...card, recognitionEvidence } as unknown as Prisma.InputJsonValue, error: unresolvedReferenceMessage })
+        }
+      }
       if (!completeCard(card)) {
         editableRecovery = { title: card.title, type: card.type, subject: card.subject, options: card.options, userAnswer: card.userAnswer }
         throw new BadRequestException(['choice', 'single_choice', 'multiple_choice'].includes(card.type) ? '题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案' : '题卡校验阶段：title或correctAnswer缺失，请补题干后重新识别')

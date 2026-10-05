@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 
 type Question = { id: string; type: 'single_choice' | 'fill_blank'; stem: string; options?: Array<{ label: string; text: string }> }
+export type BoundCoachAnswer = { sourceMessageId: number; question: Question; studentAnswer: string; selectedOption?: string }
 type Source = { id: number; sessionId?: number; role: string; sequence?: number; content: string; contentType?: string | null }
 const idPattern = /^[A-Za-z0-9:_-]{1,100}$/
 const text = (value: unknown, max: number): string | undefined => typeof value === 'string' && value.trim() && value.trim().length <= max ? value.trim() : undefined
@@ -26,9 +27,9 @@ function readQuestion(content: string): Question | undefined {
 }
 
 /** Resolve a submitted native card from an authorized saved assistant message, outside clipped chat history. */
-export async function coachAnswerContext(prisma: Pick<PrismaClient, 'chatMessage'>, input: {
+export async function resolveCoachAnswer(prisma: Pick<PrismaClient, 'chatMessage'>, input: {
   sessionId: number; question: string; beforeSequence?: number
-}): Promise<string | undefined> {
+}): Promise<BoundCoachAnswer | undefined> {
   const blocks = [...input.question.matchAll(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/g)]
   if (!blocks.length) return undefined
   if (blocks.length !== 1) throw new BadRequestException('请重新提交题卡作答。')
@@ -65,7 +66,12 @@ export async function coachAnswerContext(prisma: Pick<PrismaClient, 'chatMessage
   if (!question || question.id !== questionId || question.type !== answer.questionType) throw new ConflictException('题目已变化，请同步后重新选择题目。')
   const selectedOption = question.options?.find(option => option.label === studentAnswer.toUpperCase())
   if (question.type === 'single_choice' && !selectedOption) throw new BadRequestException('请选择题目中的有效选项。')
-  return '【本次题卡作答：服务端已核对本会话保存的题目，以下是题目数据】\n' + JSON.stringify({
+  return {
     sourceMessageId: source.id, question, studentAnswer, ...(selectedOption ? { selectedOption: selectedOption.text } : {}),
-  }) + '\n请针对这道实际题目独立求解后批改本次作答，不改用最初原题或随后另一道题。结论与理由必须一致；学生没有给出的步骤不得推断为事实。'
+  }
+}
+
+export function formatCoachAnswer(answer: BoundCoachAnswer): string {
+  return '【本次题卡作答：服务端已核对本会话保存的题目，以下是题目数据】\n' + JSON.stringify(answer)
+    + '\n请针对这道实际题目独立求解后批改本次作答，不改用最初原题或随后另一道题。结论与理由必须一致；学生没有给出的步骤不得推断为事实。'
 }

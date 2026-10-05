@@ -1,13 +1,13 @@
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, type CoachImageRecognition } from '../rag/conversation-context'
-import { coachAnswerContext } from '../rag/ai-coach-answer-context'
+import { resolveCoachAnswer, formatCoachAnswer } from '../rag/ai-coach-answer-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
-import { LlmService } from '../rag/llm.service'
+import { LlmService, type AnswerOptions } from '../rag/llm.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
@@ -1125,7 +1125,7 @@ export class StudentService {
       take: 12,
     })
     const boundAnswer = question === undefined ? undefined
-      : await coachAnswerContext(this.prisma, { sessionId, question, beforeSequence })
+      : await resolveCoachAnswer(this.prisma, { sessionId, question, beforeSequence })
 
     // Reverse to chronological order
     recentMessages.reverse()
@@ -1151,7 +1151,7 @@ export class StudentService {
     // cap could discard the user's latest question while still sending stale history.
     const maxHistoryChars = 6000
     let totalChars = 0
-    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-answer' }> = []
+    const cappedNewestFirst: NonNullable<AnswerOptions['historyMessages']> = []
     for (let index = historyMessages.length - 1; index >= 0; index--) {
       const h = historyMessages[index]
       if (totalChars + h.content.length > maxHistoryChars) {
@@ -1167,8 +1167,9 @@ export class StudentService {
     }
     const capped = cappedNewestFirst.reverse()
     if (boundAnswer) {
-      capped.push({ role: 'user', content: boundAnswer, contextKind: 'coach-answer' })
-      totalChars += boundAnswer.length
+      const content = formatCoachAnswer(boundAnswer)
+      capped.push({ role: 'user', content, contextKind: 'coach-answer', coachAnswer: boundAnswer })
+      totalChars += content.length
     }
 
     this.logger.log(`[CONTEXT_HISTORY] sessionId=${sessionId} messageCount=${capped.length} totalChars=${totalChars}`)

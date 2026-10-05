@@ -70,6 +70,8 @@ const textbookScripts = new Set([
   'backend/scripts/textbook-outline-audit.js'
 ])
 export function moduleComponent(file) {
+  // This cross-cutting browser suite is already part of the learning module gate.
+  if (file === 'frontend/test/mobile-release.browser.integration.spec.mjs') return 'frontend-student-learning'
   if (textbookSource.test(file)
     || textbookScripts.has(file)
     || /^backend\/test\/[^/]+\.spec\.ts$/.test(file) && (textbookTest.test(file.split('/').at(-1)) || /grade[0-9].*-review-/i.test(file.split('/').at(-1)))

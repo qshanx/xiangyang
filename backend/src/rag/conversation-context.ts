@@ -2,7 +2,7 @@ import { measureAiCall } from '../ai-models/ai-call-metrics'
 import type { PrismaClient } from '@prisma/client'
 import type { RetrievalService, ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
-import { coachAnswerContext } from './ai-coach-answer-context'
+import { resolveCoachAnswer, formatCoachAnswer } from './ai-coach-answer-context'
 
 type History = NonNullable<AnswerOptions['historyMessages']>
 export type CoachImageRecognition = { version: 1; text: string }
@@ -72,7 +72,7 @@ export class ConversationContext {
         select: { role: true, sources: true, attachments: true },
       }) : Promise.resolve([]),
     ])
-    const boundAnswer = await coachAnswerContext(this.prisma, input)
+    const boundAnswer = await resolveCoachAnswer(this.prisma, input)
     const history: History = []
     let remaining = 6000
     for (const row of rows) {
@@ -104,7 +104,7 @@ export class ConversationContext {
       && (imageRow.sources as any)?.coachImageRecognition?.text === null) {
       history.unshift({ role: 'user', content: `【本会话${firstImage ? '最初' : '最近'}上传图片】该图识别未完成，没有可读取的题面；请重试识别或重新上传，不能用另一张图片的条件代替。` })
     }
-    if (boundAnswer) history.push({ role: 'user', content: boundAnswer, contextKind: 'coach-answer' })
+    if (boundAnswer) history.push({ role: 'user', content: formatCoachAnswer(boundAnswer), contextKind: 'coach-answer', coachAnswer: boundAnswer })
     const projectInstruction = input.learningRequirements?.trim() || undefined
     if (!ids.length) return {
       options: {

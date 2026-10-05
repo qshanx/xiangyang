@@ -34,6 +34,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
   let locateCalls = 0, recognizeCalls = 0, reviewCalls = 0
   let locatedQuestions = [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }]
   let recognizeImage: (signal?: AbortSignal) => Promise<any> = async () => ({ title: '题一', type: 'short_answer', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] })
+  let reviewReference: (card: any, signal?: AbortSignal) => Promise<any> = async card => { assert.equal(card.title, '修改后的题'); return { correctAnswer: 'B', analysis: '重新核对' } }
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController, PhotoCoachingController], providers: [
     JwtStrategy, PhotoStudyService, PhotoRecognitionService,
     { provide: QuestionCoachingService, useValue: new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma)), { discussLearning: async () => ({ reply: '历史题目应保持只读。' }) } as any) },
@@ -41,7 +42,8 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     { provide: StudentWrongQuestionAiAnalysisService, useValue: {
       locateUploadedQuestionImage: async () => { locateCalls++; return locatedQuestions },
       recognizePhotoStudyQuestionImage: async (_image: unknown, signal?: AbortSignal) => { recognizeCalls++; return recognizeImage(signal) },
-      reviewUploadedQuestion: async (card: any, officialOnly: boolean) => { reviewCalls++; assert.equal(officialOnly, true); assert.equal(card.title, '修改后的题'); return { correctAnswer: 'B', analysis: '重新核对' } },
+      reviewPhotoStudyQuestion: async (card: any, signal?: AbortSignal) => { reviewCalls++; return reviewReference(card, signal) },
+      reviewUploadedQuestion: async (card: any, officialOnly: boolean) => { reviewCalls++; assert.equal(officialOnly, true); return reviewReference(card) },
     } },
     { provide: StudentNotebooksService, useValue: { requireOwned: async (userId: number, id: number) => {
       const found = await prisma.studentWrongQuestionNotebook.findFirst({ where: { id, userId } })
@@ -298,7 +300,10 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(locatedResponse.status, 200, await locatedResponse.clone().text())
     const located = await locatedResponse.json() as any
     assert.equal(located.candidates.length, 1)
-    assert.deepEqual(located.candidates[0].regions, [{ pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 3, height: 2 } }], 'one detected question keeps the complete uploaded page for recognition')
+    assert.deepEqual(located.candidates[0].regions, [
+      { pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 3, height: 1 } },
+      { pageId: recognitionPage.id, rect: { x: 0, y: 1, width: 3, height: 1 } },
+    ], 'one detected question preserves its shared material and tight model box')
     assert.equal((await locate(studentToken, located.revision)).status, 409)
     assert.equal(locateCalls, 1)
     const wrongBefore = await prisma.wrongQuestion.count({ where: { userId: student.id } })
@@ -408,6 +413,63 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     const missingResponse = await recognize(manualCandidate.id, beforeMissing.revision)
     assert.equal((await missingResponse.json() as any).status, 'needs_review')
     assert.equal(await prisma.wrongQuestion.count({ where: { userId: student.id } }), wrongBefore)
+    const referenceBatchBefore = await (await send(studentToken, `/batches/${recognitionBatch.id}`)).json() as any
+    const referenceCandidateCreated = await send(studentToken, `/batches/${recognitionBatch.id}/candidates`, json({ expectedRevision: referenceBatchBefore.revision, requestId: 'reference-answer-completion', regions: [{ pageId: recognitionPage.id, rect: { x: 0, y: 0, width: 2, height: 1 } }] }))
+    assert.equal(referenceCandidateCreated.status, 201, await referenceCandidateCreated.clone().text())
+    const referenceBatch = await referenceCandidateCreated.json() as any
+    const referenceCandidateId = referenceBatch.candidates.find((candidate: any) => !referenceBatchBefore.candidates.some((before: any) => before.id === candidate.id))?.id
+    assert.ok(referenceCandidateId)
+    const reviewBeforeReferenceCompletion = reviewCalls
+    reviewReference = async card => {
+      assert.equal(card.title, '填空题：3/4 米 = ____ 厘米')
+      assert.equal(card.correctAnswer, '')
+      return { correctAnswer: '75', analysis: '1 米等于 100 厘米。' }
+    }
+    recognizeImage = async () => ({ title: '填空题：3/4 米 = ____ 厘米', type: 'fill_blank', subject: '数学', options: [], userAnswer: '', correctAnswer: '', analysis: '', variants: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' } })
+    let referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    const completedReferenceResponse = await recognize(referenceCandidateId, referenceCandidate.revision)
+    assert.equal(completedReferenceResponse.status, 200, await completedReferenceResponse.clone().text())
+    const completedReference = await completedReferenceResponse.json() as any
+    assert.equal(completedReference.status, 'ready')
+    assert.equal(completedReference.recognitionEvidence.answerStatus, 'blank')
+    assert.equal(completedReference.referenceAnswer.value, '75')
+    assert.equal(reviewCalls, reviewBeforeReferenceCompletion + 1, 'only the missing reference answer triggers one completion review')
+    const completedReferenceRow = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    assert.equal((completedReferenceRow.rawCard as any).correctAnswer, '')
+    assert.equal((completedReferenceRow.rawCard as any).recognitionEvidence.answerStatus, 'blank')
+    assert.equal((completedReferenceRow.card as any).correctAnswer, '75')
+    const reviewBeforeUnsolvable = reviewCalls
+    reviewReference = async () => { throw new WrongQuestionAnalysisUnavailableError('题面仍缺必要条件，请补拍或补录') }
+    referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    const unsolvableResponse = await recognize(referenceCandidateId, referenceCandidate.revision)
+    assert.equal(unsolvableResponse.status, 200, await unsolvableResponse.clone().text())
+    const unsolvable = await unsolvableResponse.json() as any
+    assert.equal(unsolvable.status, 'needs_review')
+    assert.equal(unsolvable.error, '参考答案无法确定，请补拍或补录')
+    assert.deepEqual(unsolvable.recognitionEvidence, { complete: false, missing: ['参考答案无法确定，请补拍或补录'], answerStatus: 'blank', source: 'image' })
+    assert.equal(reviewCalls, reviewBeforeUnsolvable + 1)
+    const reviewBeforeIncompleteEvidence = reviewCalls
+    recognizeImage = async () => ({ title: '填空题：3/4 米 = ____ 厘米', type: 'fill_blank', subject: '数学', options: [], userAnswer: '', correctAnswer: '', analysis: '', variants: [], recognitionEvidence: { complete: false, missing: ['答题区未入镜'], answerStatus: 'not_provided', source: 'image' } })
+    referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    const missingAnswerAreaResponse = await recognize(referenceCandidateId, referenceCandidate.revision)
+    assert.equal(missingAnswerAreaResponse.status, 200, await missingAnswerAreaResponse.clone().text())
+    const missingAnswerArea = await missingAnswerAreaResponse.json() as any
+    assert.equal(missingAnswerArea.status, 'needs_review')
+    assert.equal(missingAnswerArea.recognitionEvidence.answerStatus, 'not_provided')
+    assert.equal(reviewCalls, reviewBeforeIncompleteEvidence, 'missing answer area never triggers reference completion')
+    recognizeImage = async () => ({ title: '如图求角', type: 'short_answer', subject: '数学', options: [], userAnswer: '', correctAnswer: '', analysis: '', variants: [], recognitionEvidence: { complete: false, missing: ['图表未拍到'], answerStatus: 'blank', source: 'image' } })
+    referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    const missingDiagramResponse = await recognize(referenceCandidateId, referenceCandidate.revision)
+    assert.equal(missingDiagramResponse.status, 200, await missingDiagramResponse.clone().text())
+    assert.equal((await missingDiagramResponse.json() as any).status, 'needs_review')
+    assert.equal(reviewCalls, reviewBeforeIncompleteEvidence, 'missing diagram never triggers reference completion')
+    const reviewBeforeIncompleteQuestion = reviewCalls
+    recognizeImage = async () => ({ title: '选出正确项', type: 'single_choice', subject: '数学', options: [{ label: 'A', content: '甲' }], userAnswer: '', correctAnswer: '', analysis: '', variants: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
+    referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    const incompleteQuestionResponse = await recognize(referenceCandidateId, referenceCandidate.revision)
+    assert.equal(incompleteQuestionResponse.status, 200, await incompleteQuestionResponse.clone().text())
+    assert.equal((await incompleteQuestionResponse.json() as any).status, 'failed')
+    assert.equal(reviewCalls, reviewBeforeIncompleteQuestion, 'missing options never triggers reference completion')
     const safeDiagnostic = '核对参考答案阶段：correctAnswer与options标签不匹配'
     recognizeImage = async () => { throw new WrongQuestionAnalysisUnavailableError(safeDiagnostic) }
     let diagnosticBatch = await (await send(studentToken, `/batches/${recognitionBatch.id}`)).json() as any
@@ -490,5 +552,19 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(multiLocatedResponse.status, 200, await multiLocatedResponse.clone().text())
     const multiLocated = await multiLocatedResponse.json() as any
     assert.deepEqual(multiLocated.candidates.map((item: any) => item.regions).sort((a: any, b: any) => a[0].rect.x - b[0].rect.x), locatedQuestions.map(question => [{ pageId: multiPage.id, rect: question.rect }]), 'multiple detected questions retain distinct editable boxes')
+    const assertRejectedLocation = async (requestId: string, questions: any[], expectedMessage: RegExp) => {
+      locatedQuestions = questions
+      const rejectedBatch = await (await send(studentToken, '/batches', json({ mode: 'solve', requestId }))).json() as any
+      const rejectedForm = new FormData()
+      rejectedForm.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'questions.png')
+      rejectedForm.append('requestId', `${requestId}-page`)
+      const rejectedPageBatch = await (await send(studentToken, `/batches/${rejectedBatch.id}/pages`, { method: 'POST', body: rejectedForm })).json() as any
+      const rejected = await send(studentToken, `/pages/${rejectedPageBatch.pages[0].id}/locate`, json({ expectedBatchRevision: rejectedPageBatch.revision }))
+      assert.equal(rejected.status, 400, await rejected.clone().text())
+      assert.match((await rejected.json() as any).message, expectedMessage)
+      assert.equal((await fresh.readBatch(student.id, rejectedBatch.id)).candidates.length, 0)
+    }
+    await assertRejectedLocation('empty-location-batch', [], /未定位到题目/)
+    await assertRejectedLocation('invalid-location-batch', [{ rect: { x: 0, y: 0, width: 0, height: 1 }, materialRects: [] }], /请调整题目范围/)
   } finally { await app.close(); await prisma.$disconnect(); if (before === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = before }
 })

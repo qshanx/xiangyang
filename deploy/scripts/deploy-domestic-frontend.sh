@@ -82,7 +82,9 @@ trap 'exit 1' HUP INT QUIT TERM
 release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir" "$frontend_dir" "$public_frontend_dir"
 chmod 700 "$backup_dir"
-git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend | tar -x -C "$release_dir"
+# Frontend type checking imports this public contract using its repository path.
+# Include only that contract from the same commit, not backend runtime files.
+git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts | tar -x -C "$release_dir"
 
 (
   cd "$release_dir/frontend"

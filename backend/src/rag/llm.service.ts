@@ -1,4 +1,6 @@
 import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
+import type { BoundCoachAnswer } from './ai-coach-answer-context'
+import { coachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback } from './coach-answer-feedback'
 import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
@@ -59,7 +61,7 @@ export interface AnswerOptions {
   /** Project-scoped teaching preference, captured when the conversation starts. */
   projectInstruction?: string
   // Phase24-G.3: 历史对话上下文
-  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-image' | 'coach-answer' }>
+  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-image' | 'coach-answer'; coachAnswer?: BoundCoachAnswer }>
   responseMode?: 'teaching' | 'direct_answer'
   /** Backward-compatible formal learning-round hint; new coach entry uses promptProfile. */
   learningMode?: 'socratic_guidance'
@@ -567,6 +569,20 @@ export class LlmService {
     @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletionPort: ChatCompletionPort,
     @Optional() @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING) private readonly imageGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
   ) {}
+
+  private async verifyCoachAnswer(options: AnswerOptions | undefined, complete: (messages: ChatCompletionMessage[]) => Promise<string>): Promise<AnswerResult | undefined> {
+    const answer = options?.historyMessages?.slice().reverse().find(row => row.contextKind === 'coach-answer')?.coachAnswer
+    if (answer?.question.type !== 'single_choice') return undefined
+    options?.signal?.throwIfAborted()
+    try {
+      const output = await complete(coachAnswerSolverMessages(answer))
+      options?.signal?.throwIfAborted()
+      return { content: coachAnswerFeedback(answer, output), sources: [] }
+    } catch {
+      options?.signal?.throwIfAborted()
+      return { content: coachAnswerPendingFeedback(answer), sources: [] }
+    }
+  }
   /**
    * Phase24-G.3: Build the complete messages array for LLM calls.
    * Format: [system?, ...historyMessages (cleaned), currentUser]
@@ -604,6 +620,8 @@ export class LlmService {
     modelId: number,
     options?: AnswerOptions,
   ): Promise<AnswerResult> {
+    const verified = await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
+    if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
 
     // Phase26-B: 无chunks（无知识库）时仍调用LLM，传空context
@@ -730,6 +748,8 @@ export class LlmService {
     effectiveMaxTokens: number,
     options?: AnswerOptions,
   ): Promise<AnswerResult> {
+    const verified = await this.verifyCoachAnswer(options, async messages => (await this.chatCompletionPort.complete({ modelAlias, messages, maxTokens: 256, temperature: 0, signal: options?.signal })).content)
+    if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
@@ -772,6 +792,8 @@ export class LlmService {
     effectiveMaxTokens: number,
     options?: AnswerOptions,
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
+    const verified = await this.verifyCoachAnswer(options, async messages => (await this.chatCompletionPort.complete({ modelAlias, messages, maxTokens: 256, temperature: 0, signal: options?.signal })).content)
+    if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
@@ -792,6 +814,15 @@ export class LlmService {
   }
 
   async answer(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<AnswerResult> {
+    const verified = await this.verifyCoachAnswer(options, async messages => {
+      const models = await this.prisma.aiModel.findMany({ where: { isActive: 1, provider: { not: 'test' } }, orderBy: { sortOrder: 'asc' } })
+      for (const model of models) {
+        try { return await this.completeWithModelMessages(model.id, messages, 256, 0, undefined, options?.signal) }
+        catch { options?.signal?.throwIfAborted() }
+      }
+      throw new ModelCompletionError('model_unconfigured', '模型未配置')
+    })
+    if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
 
     if (chunks.length === 0) {
@@ -1380,6 +1411,8 @@ ${context}`)
     modelId: number,
     options?: AnswerOptions,
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
+    const verified = await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
+    if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = chunks.map((c, index) => ({
       citationLabel: `S${index + 1}`,
       knowledgeBaseId: c.knowledgeBaseId,
