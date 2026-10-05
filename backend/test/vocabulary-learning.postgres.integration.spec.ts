@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { PrismaClient } from '@prisma/client'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
 import { grade7UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade7-upper.ordered'
+import { orderedVocabularySourceHash } from '../src/vocabulary/ordered-vocabulary-source'
 
 const databaseUrl = process.env.VOCABULARY_LEARNING_TEST_DATABASE_URL || process.env.WRONG_QUESTION_ACCEPTANCE_DATABASE_URL
 const databaseTest = databaseUrl ? test : test.skip
@@ -124,7 +125,8 @@ databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍�
     assert.equal(current.unitTotal, 58)
     for (const expected of ['right now', 'ride', 'moment', 'at the moment', 'work on']) {
       assert.equal(current.prompt, expected)
-      await service.revealRoundTask(learner.id, current.taskId)
+      if (expected === 'right now') await service.answer(learner.id, current.taskId, current.direction, String(current.options.indexOf('测试释义')))
+      else await service.revealRoundTask(learner.id, current.taskId)
       current = await service.advanceRoundTask(learner.id, current.taskId)
     }
     assert.equal(current.prompt, 'hold')
@@ -133,6 +135,34 @@ databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍�
     service = new VocabularyLearningService(prisma as any, {} as any)
     assert.equal((await service.next(learner.id, testScope, current.roundId) as any).paused, true)
     await service.resume(learner.id, testScope)
+    const legacySnapshot = async () => ({
+      round: await prisma.vocabularyLearningRound.findUnique({ where: { id: current.roundId } }),
+      contents: await prisma.vocabularyLearningRoundContent.findMany({ where: { roundId: current.roundId }, orderBy: { id: 'asc' } }),
+      attempts: await prisma.vocabularyAttempt.findMany({ where: { learnerId: learner.id }, orderBy: { id: 'asc' } }),
+    })
+    const preserved = await legacySnapshot()
+    assert.equal(preserved.round?.sourceHash, grade7UpperOrderedVocabulary.sourceHash)
+    assert.equal(preserved.attempts.length, 1)
+    const compatible: any = await service.next(learner.id, testScope, current.roundId)
+    assert.equal(compatible.entryId, entries[5].id)
+    assert.equal(compatible.sourceOrder.sourceHash, grade7UpperOrderedVocabulary.sourceHash)
+    assert.notEqual(compatible.reason, 'source_changed')
+    assert.deepEqual(await legacySnapshot(), preserved)
+    const changed = JSON.parse(JSON.stringify(grade7UpperOrderedVocabulary))
+    changed.units[0].entries[0].word += ' changed'
+    const changedHash = orderedVocabularySourceHash(changed)
+    assert.notEqual(changedHash, grade7UpperOrderedVocabulary.sourceHash)
+    // A changed loaded catalog, with the same real transaction lock as public next.
+    const blocked: any = await prisma.$transaction(async tx => {
+      await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(650, $1::int)::text', learner.id)
+      const changedService: any = new VocabularyLearningService(tx as any, {} as any)
+      changedService.orderedBook = () => ({ ...changed, sourceHash: changedHash })
+      return changedService.nextForLearner(learner.id, testScope, current.roundId)
+    })
+    assert.equal(blocked.status, 'content_pending')
+    assert.equal(blocked.reason, 'source_changed')
+    assert.equal(blocked.recoverRoundId, current.roundId)
+    assert.deepEqual(await legacySnapshot(), preserved)
     const draft: any = await service.createRevision(learner.id, entries[5].id)
     await service.publish(learner.id, draft.id, 'isolated fixture revision')
     current = await service.startRound(learner.id, testScope)

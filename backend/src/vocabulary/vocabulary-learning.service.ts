@@ -8,11 +8,12 @@ import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/
 import { chineseAnswerCandidates, normalizeChineseAnswer, normalizeEnglishAnswer, type VocabularyVerdict } from './vocabulary-scheduler'
 import { grade7UpperOrderedVocabulary } from './source-data/grade7-upper.ordered'
 import { grade8UpperOrderedVocabulary } from './source-data/grade8-upper.ordered'
+import { orderedVocabularySourceHash } from './ordered-vocabulary-source'
 
 type LearningMode = 'mixed' | 'ordered' | 'review'
 type Scope = { grade: string; edition: string; volume: string; unitCode?: string; learningMode?: LearningMode }
 type OrderedBook = { scope: Pick<Scope, 'grade' | 'edition' | 'volume'>; sourceHash: string; totalWordCount: number; units: readonly { unitCode: string; unitTitle: string; entries: readonly { word: string; sourceEntryKey: string; position: number; bookOrder: number; physicalPage: number; printedPage: number }[] }[] }
-const ORDERED_BOOKS: readonly OrderedBook[] = [grade7UpperOrderedVocabulary, grade8UpperOrderedVocabulary]
+const ORDERED_BOOKS: readonly OrderedBook[] = [grade7UpperOrderedVocabulary, grade8UpperOrderedVocabulary].map(book => ({ ...book, sourceHash: orderedVocabularySourceHash(book) }))
 type ImportEntry = Scope & { unitCode: string; unitTitle: string; sortOrder: number; word: string; meaning: string; partOfSpeech?: string; phonetic?: string; example?: string; exampleTranslation?: string; contextHintZh?: string; acceptedEnglish?: string[]; acceptedChinese?: string[]; sourceNote?: string; contexts?: unknown; studyContent?: unknown }
 type Direction = 'english_to_chinese' | 'chinese_to_english' | 'context'
 type RoundTask = { id: string; roundId: string; entryId: string; direction: Direction; kind: 'review' | 'new'; position: number; status: string; verdict?: VocabularyVerdict | 'revealed'; entry: any; reviewData?: any }

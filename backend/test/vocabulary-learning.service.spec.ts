@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
 import { StudentVocabularyController } from '../src/vocabulary/vocabulary-learning.controller'
 import { grade7UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade7-upper.ordered'
+import { grade8UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade8-upper.ordered'
+import { createHash } from 'node:crypto'
+import { canonicalOrderedVocabulary, orderedVocabularySourceHash } from '../src/vocabulary/ordered-vocabulary-source'
 
 const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
 const word = (id: string, text: string, sortOrder: number) => ({ id, wordId: `stable:${id}`, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
@@ -92,6 +95,115 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
   prisma.__round = round
   return prisma
 }
+
+test('原序 canonical 两册真实来源摘要可重算并兼容既有轮次版本值', () => {
+  for (const [book, expectedDigest, expectedBytes] of [
+    [grade7UpperOrderedVocabulary, 'fcf2a2145b0434a0403f7573c6a626aa76b170b4d97ad0676590d60a4642d3b3', 51641],
+    [grade8UpperOrderedVocabulary, 'c2930aef35878fe12c81a00fd5bbe8e98b78390601b76b6176cc5161a8ed0efd', 60561],
+  ] as const) {
+    const canonical = canonicalOrderedVocabulary(book)
+    assert.equal(Buffer.byteLength(canonical), expectedBytes)
+    assert.equal(createHash('sha256').update(canonical, 'utf8').digest('hex'), expectedDigest)
+    assert.notEqual(expectedDigest, book.sourceHash)
+    assert.equal(orderedVocabularySourceHash(book), book.sourceHash)
+    const service: any = new VocabularyLearningService({} as any, {} as any)
+    assert.equal(service.orderedBook(book.scope).sourceHash, book.sourceHash)
+  }
+})
+
+test('原序 canonical 词头、出现顺序、位置和来源键变化使用新摘要而不回落旧字面值', () => {
+  const changes = [
+    (book: any) => { book.units[0].entries[0].word += ' changed' },
+    (book: any) => { [book.units[0].entries[0], book.units[0].entries[1]] = [book.units[0].entries[1], book.units[0].entries[0]] },
+    (book: any) => { book.units[0].entries[0].position += 1 },
+    (book: any) => { book.units[0].entries[0].sourceEntryKey += ':changed' },
+    (book: any) => { book.units[0].entries[0].bookOrder += 1 },
+    (book: any) => { book.units[0].entries[0].physicalPage += 1 },
+    (book: any) => { book.units[0].entries[0].printedPage += 1 },
+    (book: any) => { book.units[0].unitCode = 'UNIT-CHANGED' },
+    (book: any) => { book.units[0].unitTitle += ' changed' },
+    (book: any) => { book.scope.grade += ' changed' },
+    (book: any) => { book.scope.edition += ' changed' },
+    (book: any) => { book.scope.volume += ' changed' },
+  ]
+  for (const change of changes) {
+    const book = JSON.parse(JSON.stringify(grade7UpperOrderedVocabulary))
+    change(book)
+    const digest = createHash('sha256').update(canonicalOrderedVocabulary(book), 'utf8').digest('hex')
+    assert.notEqual(digest, 'fcf2a2145b0434a0403f7573c6a626aa76b170b4d97ad0676590d60a4642d3b3')
+    assert.equal(orderedVocabularySourceHash(book), digest)
+    assert.notEqual(orderedVocabularySourceHash(book), grade7UpperOrderedVocabulary.sourceHash)
+  }
+})
+
+test('原序 canonical 保留跨单元同词的两个独立出现关系', () => {
+  const book = JSON.parse(JSON.stringify(grade7UpperOrderedVocabulary))
+  book.units = [book.units[0], book.units[1]]
+  book.units[0].entries = [book.units[0].entries[0]]
+  book.units[1].entries = [{ ...book.units[0].entries[0], sourceEntryKey: 'grade7-english-upper-main:u2:e001', bookOrder: 2 }]
+  const payload = JSON.parse(canonicalOrderedVocabulary(book))
+  assert.equal(payload.units[0].entries[0].word, payload.units[1].entries[0].word)
+  assert.notEqual(payload.units[0].entries[0].sourceEntryKey, payload.units[1].entries[0].sourceEntryKey)
+  assert.equal(payload.units.flatMap((unit: any) => unit.entries).length, 2)
+  assert.equal(orderedVocabularySourceHash(book), createHash('sha256').update(canonicalOrderedVocabulary(book), 'utf8').digest('hex'))
+})
+
+test('原序 canonical 原对象属性排列和单独产物元数据变化不改变序列版本', () => {
+  const reverseProperties = (value: any): any => Array.isArray(value) ? value.map(reverseProperties) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).reverse().map(([key, item]) => [key, reverseProperties(item)])) : value
+  const book = reverseProperties(grade8UpperOrderedVocabulary)
+  book.sourceArtifactSha256 = '0'.repeat(64)
+  book.sourcePdfSha256 = '0'.repeat(64)
+  book.units[0].entries[0].id = 'unrelated-database-id'
+  book.units[0].entries[0].sortOrder = -1
+  assert.equal(canonicalOrderedVocabulary(book), canonicalOrderedVocabulary(grade8UpperOrderedVocabulary))
+  assert.equal(orderedVocabularySourceHash(book), grade8UpperOrderedVocabulary.sourceHash)
+})
+
+test('原序 canonical 旧字面值不可覆盖当前兼容映射或真实来源变更', () => {
+  const book = JSON.parse(JSON.stringify(grade8UpperOrderedVocabulary))
+  book.sourceHash = 'f'.repeat(64)
+  assert.equal(orderedVocabularySourceHash(book), grade8UpperOrderedVocabulary.sourceHash)
+  book.units[0].entries[0].word += ' changed'
+  assert.equal(orderedVocabularySourceHash(book), createHash('sha256').update(canonicalOrderedVocabulary(book), 'utf8').digest('hex'))
+})
+
+test('原序 canonical 实际服务续读旧版本不换冻结内容或已有作答', async () => {
+  for (const book of [grade7UpperOrderedVocabulary, grade8UpperOrderedVocabulary]) {
+    const orderedScope = { ...book.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+    const entries = book.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, 100 - index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+    const prisma: any = roundPrisma(entries)
+    const service = new VocabularyLearningService(prisma, {} as any)
+    const first: any = await service.startRound(7, orderedScope)
+    await service.answer(7, first.taskId, first.direction, '0')
+    const preserved = structuredClone({ contents: prisma.__round.contents, attempts: prisma.__attempts })
+    const continued: any = await service.next(7, orderedScope, first.roundId)
+    assert.equal(continued.roundId, first.roundId)
+    assert.notEqual(continued.reason, 'source_changed')
+    assert.equal(continued.sourceOrder.sourceHash, book.sourceHash)
+    assert.equal(prisma.__round.sourceHash, book.sourceHash)
+    assert.equal(prisma.__attempts.length, 1)
+    assert.deepEqual({ contents: prisma.__round.contents, attempts: prisma.__attempts }, preserved)
+  }
+})
+
+test('原序 canonical 实际服务检测新来源摘要并保留旧冻结轮次及作答', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, 100 - index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const prisma: any = roundPrisma(entries)
+  const service: any = new VocabularyLearningService(prisma, {} as any)
+  const first: any = await service.startRound(7, orderedScope)
+  await service.answer(7, first.taskId, first.direction, '0')
+  const preserved = structuredClone({ round: prisma.__round, attempts: prisma.__attempts })
+  const changed = JSON.parse(JSON.stringify(grade7UpperOrderedVocabulary))
+  changed.units[0].entries[0].word += ' changed'
+  service.orderedBook = () => ({ ...changed, sourceHash: orderedVocabularySourceHash(changed) })
+  // Exercise the same service projection used inside next's transaction with a new catalog.
+  const blocked: any = await service.nextForLearner(7, orderedScope, first.roundId)
+  assert.equal(blocked.status, 'content_pending')
+  assert.equal(blocked.reason, 'source_changed')
+  assert.equal(blocked.recoverRoundId, first.roundId)
+  assert.deepEqual({ round: prisma.__round, attempts: prisma.__attempts }, preserved)
+})
 
 test('今天的新词按学生选择的额度领取，同一词不在当天立刻反向出题', async () => {
   const entries = Array.from({ length: 12 }, (_, index) => word(`word:${index}`, `word-${index}`, index + 1))
