@@ -134,3 +134,86 @@ These records retain their original execution versions and limitations. They do 
   }
 }
 ```
+
+
+## 2026-10-05 当前两题真实编辑收录补测
+
+指定测试聊天补做 run024，前端 a7bd8bea272bd4f1f3cffb88f62d34731c2a674e，后端正式隔离服务冻结构建仍为4d044c56，构建时间2026-10-05T06:58:16.141Z。五个拍题前端文件测试前后SHA一致并与本文指纹一致；不能据此称新main后端组合已实测。
+
+正常UI合成身份登录201，实际上传两张自绘合成math-01/math-03，各首次定位/识别后有两道完整题，题干/原作答与图一致。旧四题批次先只读确认，不用于代替新路径。首驱动在选择数学本前用了错误的旧编号，收录前停止；first-driver-failure.json保留。校正为页面权威数学本41后，在同一新批次继续，没有重新上传或重跑首次定位/识别。因此这是同一新批次分两段操作，不能说成一段无中断浏览器运行。
+
+取消另一题，所选题干改为“解方程：2(x+3)=14。（合成复测024）”，原作答仍x=10，先选数学本，最终确认前verify/collect均为0。仅点一次最终收录按钮：题面PATCH200→内部recognize200→verify200→collect200（presentation写入另外记录）；回执成功1题，未选题仍未收录。内部recognize是修改后现有重新核验链路的一部分，不能说成全路径仅两次模型调用。目录从3增加到4，只有一条新题，刷新后同一修改文字、原作答和数量仍保持。旧批次已收录3题和剩余题状态未变化，没有重复旧题。
+
+原始result.json、初次失败指标和七张截图位于 /private/tmp/xiangyang-acceptance/oct05-5182-edit-once-024/；此处保留可读取摘要和下方白名单指标。该补测无拦截、固定模型回复或自动重试，不涉及学习四阶段、语音或生产验收；测试浏览器已关闭。本段证明当前前端/冻结正式后端组合的多题编辑保存和一次最终收录，历史run020/run023仍分别保留。
+
+## 最终任务模块门禁
+
+a7bd8bea272bd4f1f3cffb88f62d34731c2a674e 的默认部分 CI .runtime/local-ci/20261005-170521-88922 已全部通过。基线03f5261daf5fec2fe141ef218b7b28e624f8444d（本地可信证明）；实际组件backend-student-learning/frontend-student-learning。数据库25/25、后端543项中528通过/15既有条件跳过、前端274/274、双构建通过、真实组件浏览器212/212，0失败/跳过/取消、278692.907708ms。本合同样本说明与实际证据归档后的文档提交仍需由默认入口签发对应证明，不能把a7证明直接贴到新SHA。
+
+```json
+{
+  "runId": "oct05-5182-edit-once-024",
+  "status": "pass_for_executed_scope",
+  "frontendCommit": "a7bd8bea272bd4f1f3cffb88f62d34731c2a674e",
+  "frontendSourceSha256": {
+    "frontend/src/views/student/PhotoStudy.vue": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+    "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+  },
+  "frontendSourceSha256After": {
+    "frontend/src/views/student/PhotoStudy.vue": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+    "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+  },
+  "normalUiLogin": {
+    "status": 201,
+    "syntheticIdentityConfirmed": true
+  },
+  "finalCollectionClicks": 1,
+  "autoRetries": 0,
+  "executionPhases": "Initial upload/recognition preserved in first-driver-failure.json; corrected notebook precondition resumes the same newly uploaded batch. Not a single uninterrupted browser run; not borrowed from old runs020/023.",
+  "browserClosed": true,
+  "backendBuild": {
+    "commit": "4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc",
+    "dirty": false,
+    "backendFingerprint": "1fe95728dbcce17860c0a16b14b2ac57c11c52097d7e9f5cfa138866f2dc1aad",
+    "builtAt": "2026-10-05T06:58:16.141Z"
+  },
+  "fixtures": [
+    {
+      "name": "math-01.png",
+      "sha256": "538646c9988e1b62789676cbf03b66a8480eff435de5cd93a699f4a015b1763a"
+    },
+    {
+      "name": "math-03.png",
+      "sha256": "eeb60aed6b15a630d70321230b2066ce1e8ee32a3962bb01afabad508009c9ca"
+    }
+  ],
+  "beforeFinal": {
+    "titleDirty": true,
+    "notebookSelectedBeforeClick": true,
+    "verifyCount": 0,
+    "collectCount": 0
+  },
+  "receipt": {
+    "successfulCount": 1,
+    "errorCount": 0
+  },
+  "notebookAfter": {
+    "total": 4,
+    "mathCount": 4,
+    "savedTitle": "解方程：2(x+3)=14。（合成复测024）",
+    "savedAnswer": "x=10"
+  },
+  "notebookRefreshed": {
+    "total": 4,
+    "mathCount": 4,
+    "savedTitle": "解方程：2(x+3)=14。（合成复测024）",
+    "savedAnswer": "x=10"
+  }
+}
+```
