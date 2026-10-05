@@ -2,6 +2,59 @@ import { ServiceUnavailableException } from '@nestjs/common'
 import { ModelCompletionError } from '../rag/llm.service'
 import { ChatCompletionError } from '../learning-core/ports/chat-completion.port'
 
+// Only fixed field/rule codes leave validation. Never include payload values,
+// student text, provider text, or arbitrary exception messages in diagnostics.
+export const DIALOGUE_VALIDATION_HINTS = {
+  'json.invalid': '回复必须是完整合法 JSON。',
+  'payload.invalid': '回复未通过当前练习协议校验。',
+  'decision.invalid': 'decision 必须为 ask、explain 或 finish。',
+  'hintProvided.invalid': 'hintProvided 必须是布尔值。',
+  'target.invalid_text': 'target 必须是非空文本且不超过500字。',
+  'reply.invalid_text': 'reply 必须是非空文本且不超过6000字。',
+  'reason.invalid_text': 'reason 必须是非空文本且不超过1500字。',
+  'assessment.current_missing': '没有当前练习题，不能凭空评估。',
+  'assessment.current_closed': '当前题已关闭，不能重复评估。',
+  'assessment.verdict.invalid': 'assessment.verdict 必须为 correct、incorrect 或 unclear。',
+  'assessment.unclear.explain_required': 'unclear 评估必须 decision=explain、question=null，保留当前题供补充作答，不能换题或结束。',
+  'assessment.quote.invalid_text': 'assessment.quote 必须是非空文本且不超过4000字。',
+  'assessment.quote.not_student_answer': 'assessment.quote 必须逐字摘自本次学生作答。',
+  'assessment.feedback.invalid_text': 'assessment.feedback 必须是非空文本且不超过6000字。',
+  'question.missing': 'decision=ask 必须给出完整 question。',
+  'question.current_assessment_required': '当前题尚未关闭，出新题前必须给出当前作答的评估。',
+  'question.responseMode.invalid': 'question.responseMode 必须为 choice、judgment 或 open。',
+  'question.prompt.invalid_text': 'question.prompt 必须是非空文本且不超过6000字。',
+  'question.answer.invalid_text': 'question.answer 必须是非空参考答案且不超过6000字。',
+  'question.rubric.invalid_text': 'question.rubric 必须是非空判定依据且不超过6000字。',
+  'question.options.invalid': '选择或判断题 options 必须含2至26项。',
+  'question.options.label.invalid_text': '每项选项 label 必须是非空文本且不超过8字。',
+  'question.options.content.invalid_text': '每项选项 content 必须是非空文本且不超过2000字。',
+  'question.options.duplicate_label': '选项 label 不能重复。',
+  'question.answer.invalid_labels': 'answer 仅填写已有选项标签，多选用英文逗号分隔，不得重复标签，单选仅一个标签。',
+  'finish.assessment_required': 'finish 必须有当前题正确作答评估，不能仅凭确认理解结束。',
+  'start_practice.question_required': '开始练习需要一道完整新题，decision=ask、question 非空、assessment=null，不能只返回讲解。',
+  'question.responseMode.open_required': '已有一道独立答对，下一题必须使用开放作答 responseMode=open，不能用选择或判断题。',
+  'question.prompt.duplicate': '新题与历史练习题干重复，重新设计同知识目标的新题，不能重复 practice.rounds 中的题目。',
+  'question.diagram.invalid': '练习图形无效，检查坐标、点线引用和图形协议。',
+  'question.diagram.required': '练习缺少必要图形，补齐有效图形或重新设计条件完整、不依赖图形的题目。',
+  'question.diagram.relations_invalid': '练习图形与条件不一致，检查平行、等长和中点关系。',
+  'math.unclosed': '练习公式不完整，补齐数学定界符。',
+} as const
+
+export type DialogueValidationReason = keyof typeof DIALOGUE_VALIDATION_HINTS
+export type DialogueValidationDiagnostic = { initial: DialogueValidationReason; repair: DialogueValidationReason }
+
+export class WrongQuestionDialogueValidationError extends ServiceUnavailableException {
+  constructor(readonly validationReason: DialogueValidationReason, message = '这次练习回复不完整，你的回答已保留，请重试。') {
+    super(message)
+  }
+}
+
+export function dialogueValidationReason(error: unknown, parsed: boolean): DialogueValidationReason {
+  if (!parsed) return 'json.invalid'
+  return error instanceof WrongQuestionDialogueValidationError && Object.prototype.hasOwnProperty.call(DIALOGUE_VALIDATION_HINTS, error.validationReason)
+    ? error.validationReason : 'payload.invalid'
+}
+
 export class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableException {
   constructor(
     message: string,
@@ -9,11 +62,12 @@ export class WrongQuestionAnalysisUnavailableError extends ServiceUnavailableExc
     readonly upstreamStatus?: number,
     readonly responseFormat?: ModelCompletionError['responseFormat'],
     readonly modelDiagnostic?: { modelId: number; endpointKind: 'chat_completions' | 'other'; htmlCategory?: ModelCompletionError['htmlCategory'] },
+    readonly validationDiagnostic?: DialogueValidationDiagnostic,
   ) {
     super({
       code: 'wrong_question_ai_unavailable',
       message,
-      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}), ...(modelDiagnostic ? { modelDiagnostic } : {}) },
+      errors: { failure, ...(upstreamStatus !== undefined ? { upstreamStatus } : {}), ...(responseFormat ? { responseFormat } : {}), ...(modelDiagnostic ? { modelDiagnostic } : {}), ...(validationDiagnostic ? { validationDiagnostic } : {}) },
     })
   }
 }

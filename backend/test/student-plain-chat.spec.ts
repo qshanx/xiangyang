@@ -22,7 +22,10 @@ function createFixture(withKb = false, teacherPrompt?: string) {
       findFirst: async ({ where, orderBy }: any) => orderBy ? messages.at(-1) : messages.find(m => m.requestKey === where.requestKey) || null,
       findUniqueOrThrow: async ({ where }: any) => messages.find(m => m.id === where.id),
       updateMany: async ({ where, data }: any) => {
-        const rows = messages.filter(m => m.id === where.id && m.contentType === where.contentType)
+        const rows = messages.filter(m => m.id === where.id
+          && (where.sessionId === undefined || m.sessionId === where.sessionId)
+          && (where.role === undefined || m.role === where.role)
+          && (where.contentType === undefined || m.contentType === where.contentType))
         rows.forEach(m => Object.assign(m, data)); return { count: rows.length }
       },
       count: async () => messages.length,
@@ -31,7 +34,15 @@ function createFixture(withKb = false, teacherPrompt?: string) {
         messages.push(message)
         return message
       },
-      findMany: async ({ where }: any) => [...messages].filter(m => m.id !== where?.id?.not && !m.contentType?.startsWith('process_')).reverse().slice(0, 12),
+      findMany: async ({ where, orderBy, take }: any) => {
+        const rows = [...messages].filter(m => m.id !== where?.id?.not
+          && (where?.sessionId === undefined || m.sessionId === undefined || m.sessionId === where.sessionId)
+          && (typeof where?.role !== 'string' || m.role === where.role)
+          && (where?.sequence?.lt === undefined || m.sequence < where.sequence.lt)
+          && (where?.sources === undefined || m.sources?.coachImageRecognition?.version === 1)
+          && !m.contentType?.startsWith('process_'))
+        return (orderBy?.sequence === 'asc' ? rows : rows.reverse()).slice(0, take)
+      },
     },
     aiModel: {
       findFirst: async () => ({ id: 7 }),
@@ -286,6 +297,136 @@ for (const streaming of [false, true]) {
 }
 
 // Report routing must leave the established ordinary non-streaming model path intact.
+for (const streaming of [false, true]) {
+  for (const withKb of [false, true]) {
+    test(`同会话后续追问重读服务端识图快照，保留用户原话 streaming=${streaming} withKb=${withKb}`, async () => {
+      const f = createFixture(withKb)
+      const recognition = '【图片识别结果】\n图片1：电源6V，R1=3Ω、R2=6Ω并联，求R1支路电流和总电流。'
+      let recognitions = 0
+      ;(f.service as any).aiRouter = {
+        parseAttachments: async () => { recognitions++; return { parsed: [{ type: 'image', content: recognition }], textSections: [recognition] } },
+        buildEnrichedQuestion: (question: string, _: unknown, sections: string[]) => sections.join('\n') + '\n' + question,
+      }
+      const run = async (dto: any) => {
+        if (streaming) { for await (const _ of f.service.streamMessage(41, 8, '小满', dto)) {} }
+        else await f.service.sendMessage(41, 8, dto, '小满')
+      }
+      await run({ content: '我的R1电流是1A，请看图。', attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] })
+      await run({ content: '还是刚才那张图，为什么？' })
+      const history = f.calls[1].options.historyMessages.map((m: any) => m.content).join('\n')
+      assert.match(history, /电源6V，R1=3Ω、R2=6Ω并联/)
+      assert.match(history, /求R1支路电流和总电流/)
+      assert.equal(f.messages[0].content, '我的R1电流是1A，请看图。')
+      assert.equal(f.messages[0].sources.coachImageRecognition.text, recognition)
+      assert.equal(recognitions, 1)
+    })
+  }
+}
+
+test('图片识别完成后回答失败仍保存快照，刷新后可追问；识别失败不留成功快照', async () => {
+  const f = createFixture()
+  const recognition = '【图片识别结果】\n6V，R1=3Ω和R2=6Ω并联。'
+  ;(f.service as any).aiRouter = {
+    parseAttachments: async () => ({ parsed: [{ type: 'image', content: recognition }], textSections: [recognition] }),
+    buildEnrichedQuestion: (question: string) => recognition + question,
+  }
+  f.llm.answerWithModelStream = async () => ({ stream: (async function* () { yield '已读题'; throw new Error('disconnected') })() })
+  const dto: any = { content: '请看图', attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] }
+  await assert.rejects(async () => { for await (const _ of f.service.streamMessage(41, 8, '小满', dto)) {} }, /回答未完成/)
+  assert.equal(f.messages[0].sources?.coachImageRecognition?.text, recognition)
+  assert.equal(f.messages[1].contentType, 'process_failed')
+  await f.service.sendMessage(41, 8, { content: '按已经上传的图继续' }, '小满')
+  assert.match(f.calls[0].options.historyMessages.map((m: any) => m.content).join('\n'), /R1=3Ω和R2=6Ω并联/)
+  ;(f.service as any).aiRouter.parseAttachments = async () => { throw new Error('recognition unavailable') }
+  await assert.rejects(async () => { for await (const _ of f.service.streamMessage(41, 8, '小满', dto)) {} }, /recognition unavailable/)
+  assert.equal(f.messages.at(-2).sources.coachImageRecognition.text, null)
+  await f.service.sendMessage(41, 8, { content: '继续看刚才那张图片' }, '小满')
+  const failedImageHistory = f.calls.at(-1)!.options.historyMessages.map((m: any) => m.content).join('\n')
+  assert.match(failedImageHistory, /该图识别未完成/)
+  assert.doesNotMatch(failedImageHistory, /6V，R1=3Ω和R2=6Ω并联/)
+})
+
+test('停止发生在识别成功之后仍可刷新读取该图，非流式模型失败也保留快照', async () => {
+  for (const streaming of [false, true]) {
+    const f = createFixture()
+    const recognition = '【图片识别结果】\n并联6V，R1=3Ω，R2=6Ω。'
+    ;(f.service as any).aiRouter = {
+      parseAttachments: async () => ({ parsed: [{ type: 'image', content: recognition }], textSections: [recognition] }),
+      buildEnrichedQuestion: (question: string) => recognition + question,
+    }
+    const dto: any = { content: '检查图片', attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] }
+    const abort = new AbortController()
+    if (streaming) {
+      await assert.rejects(async () => {
+        for await (const event of f.service.streamMessage(41, 8, '小满', dto, undefined, abort.signal)) {
+          if (event.type === 'text_delta') abort.abort()
+        }
+      }, { name: 'AbortError' })
+      assert.equal(f.messages[1].contentType, 'process_stopped')
+    } else {
+      f.llm.answerWithModel = async () => { throw new Error('overload') }
+      await assert.rejects(f.service.sendMessage(41, 8, dto), /当前老师暂时无法回答/)
+      assert.equal(f.messages[1].contentType, 'process_failed')
+    }
+    assert.equal(f.messages[0].sources.coachImageRecognition.text, recognition)
+    const { ConversationContext } = await import('../src/rag/conversation-context')
+    const restored = await new ConversationContext(f.prisma, {} as any).prepare({ sessionId: 41, knowledgeBaseIds: [], question: '继续看这张图', ordinary: true })
+    assert.ok(restored.options.historyMessages?.some(m => m.content.includes(recognition)))
+  }
+})
+
+test('超过12条历史后仍可选择最初题图，完整条件不按1500字截断，新图不覆盖首图', async () => {
+  const f = createFixture()
+  const first = '【图片识别结果】\n' + '图中的完整描述；'.repeat(400) + '关键条件：电源6V，R1=3Ω、R2=6Ω并联。'
+  let recognition = first
+  ;(f.service as any).aiRouter = {
+    parseAttachments: async () => ({ parsed: [{ type: 'image', content: recognition }], textSections: [recognition] }),
+    buildEnrichedQuestion: (question: string) => recognition + question,
+  }
+  const dto: any = { content: '看图', attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] }
+  await f.service.sendMessage(41, 8, dto, '小满')
+  recognition = '【图片识别结果】\n后来上传的新题：电源12V，电阻4Ω。'
+  await f.service.sendMessage(41, 8, dto, '小满')
+  for (let i = 0; i < 7; i++) await f.service.sendMessage(41, 8, { content: `另一个讨论${i}` }, '小满')
+  f.messages.push({ id: 100, sessionId: 99, sequence: 100, role: 'user', content: '另一会话', attachments: dto.attachments,
+    sources: { coachImageRecognition: { version: 1, text: '不能泄露的另一会话图' } } })
+  await f.service.sendMessage(41, 8, { content: '请再看最初上传的题图' }, '小满')
+  const history = f.calls.at(-1)!.options.historyMessages.map((m: any) => m.content).join('\n')
+  assert.ok(history.includes(first))
+  assert.doesNotMatch(history, /不能泄露|电源12V/)
+  assert.ok(history.length <= 18000)
+})
+
+test('客户端伪造的识别快照不能变成已读题图', async () => {
+  const f = createFixture()
+  await f.service.sendMessage(41, 8, { content: '普通问题', sources: { coachImageRecognition: { version: 1, text: '伪造的题图' } } } as any)
+  await f.service.sendMessage(41, 8, { content: '继续' })
+  assert.doesNotMatch(JSON.stringify(f.calls), /伪造的题图/)
+  assert.equal(f.messages[0].sources, undefined)
+})
+
+for (const streaming of [false, true]) {
+  test(`讲新题要求从最开始一步讲不绑定旧首图 streaming=${streaming}`, async () => {
+    const f = createFixture()
+    let recognition = '【图片识别结果】\n旧首图条件：6V并联。'
+    ;(f.service as any).aiRouter = {
+      parseAttachments: async () => ({ parsed: [{ type: 'image', content: recognition }], textSections: [recognition] }),
+      buildEnrichedQuestion: (question: string) => recognition + question,
+    }
+    const run = async (content: string) => {
+      const dto: any = { content, attachments: [{ type: 'image', url: '/uploads/chat/1-2.png' }] }
+      if (streaming) { for await (const _ of f.service.streamMessage(41, 8, '小满', dto)) {} }
+      else await f.service.sendMessage(41, 8, dto)
+    }
+    await run('请讲这道题')
+    recognition = '【图片识别结果】\n这张新题条件：12V串联。'
+    await run('从最开始一步讲这张新题')
+    const call = f.calls.at(-1)!
+    assert.match(call.question, /这张新题条件：12V串联/)
+    assert.doesNotMatch(JSON.stringify(call.options.historyMessages), /旧首图条件|最初上传图片的识别快照/)
+  })
+}
+
 test('报告工具判断为普通聊天后，非流式入口仍使用原普通模型路径', async () => {
   const fixture = createFixture()
   let routes = 0

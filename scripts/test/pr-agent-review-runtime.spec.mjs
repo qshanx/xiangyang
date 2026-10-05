@@ -15,6 +15,7 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
   const previousReasoning = process.env.PR_REVIEW_REASONING
   const previousVersion = process.env.REVIEW_FIXTURE_VERSION
   const previousBinary = process.env.PR_REVIEW_CODEX_BIN
+  const previousComments = process.env.REVIEW_FIXTURE_COMMENTS_FILE
   try {
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true })
     const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim()
@@ -29,13 +30,24 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
     git('config', 'core.excludesFile', join(root, 'ignore'))
     writeFileSync(join(root, 'ignore'), '.runtime-body.md\nignore\nbin/\n')
     writeFileSync(body, '关联 #1012\nSpec: docs/specs/task.md\n验收范围: AC-01\n')
-    writeFileSync(join(root, 'bin/gh'), '#!/bin/sh\ncase "$1" in repo) echo fixture/repo;; issue) echo "{\\"number\\":1012,\\"body\\":\\"${REVIEW_FIXTURE_ISSUE:-fixed}\\"}";; api) echo "[[]]";; *) exit 1;; esac\n', { mode: 0o755 })
+    const comments = [[{ id: 101, body: 'original failure retained\n' + '证据'.repeat(600_000) }]]
+    const commentsFile = join(root, '.runtime/comments.json')
+    mkdirSync(join(root, '.runtime'))
+    writeFileSync(commentsFile, JSON.stringify(comments))
+    process.env.REVIEW_FIXTURE_COMMENTS_FILE = commentsFile
+    writeFileSync(join(root, 'bin/gh'), '#!/bin/sh\ncase "$1" in repo) echo fixture/repo;; issue) echo "{\\"number\\":1012,\\"body\\":\\"${REVIEW_FIXTURE_ISSUE:-fixed}\\"}";; api) cat "$REVIEW_FIXTURE_COMMENTS_FILE";; *) exit 1;; esac\n', { mode: 0o755 })
     writeFileSync(join(root, 'bin/codex'), `#!/usr/bin/env node
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 if(process.argv.includes('--version')){console.log(process.env.REVIEW_FIXTURE_VERSION||'codex-cli fixture-1');process.exit(0);}
 if(process.argv.indexOf('--ignore-user-config')<process.argv.indexOf('exec')){process.stderr.write('ignore-user-config is an exec option');process.exit(2);}
 let input='';for await(const chunk of process.stdin)input+=chunk;
+if(input.length>1048576){process.stderr.write('input too large');process.exit(97);}
 const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
+const snapshot=process.argv[process.argv.indexOf('-C')+1];
+const material=JSON.parse(readFileSync(snapshot+'/.pr-review-input/requirements.json','utf8'));
+const patch=readFileSync(snapshot+'/.pr-review-input/diff.patch','utf8');
+if(require('node:crypto').createHash('sha256').update(JSON.stringify(material)).digest('hex')!==identity.requirementsHash||material.issues[0].comments[0].body!==JSON.parse(readFileSync(process.env.REVIEW_FIXTURE_COMMENTS_FILE,'utf8'))[0][0].body||!patch.includes('fixed public behavior')){process.stderr.write('incomplete immutable review input');process.exit(98);}
+appendFileSync(${JSON.stringify(join(root, '.runtime/input-lengths'))},JSON.stringify({prompt:input.length,requirements:JSON.stringify(material).length})+'\\n');
 const spec=input.includes('审查轴：Spec。');
 appendFileSync(${JSON.stringify(join(root, '.runtime/calls'))},(spec?'spec':'standards')+'\\n');
 appendFileSync(${JSON.stringify(join(root, '.runtime/argv'))},JSON.stringify(process.argv.slice(2))+'\\n');
@@ -59,6 +71,11 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     assert.doesNotThrow(() => verify(root, body, receipt))
     assert.deepEqual(readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').sort(), ['spec', 'spec', 'spec', 'standards', 'standards', 'standards'])
     const runtime = JSON.parse(readFileSync(receipt, 'utf8')).runtime
+    for (const input of readFileSync(join(root, '.runtime/input-lengths'), 'utf8').trim().split('\n').map(JSON.parse)) {
+      assert.ok(input.prompt < 1048576)
+      assert.ok(input.requirements > 1048576)
+    }
+    assert.deepEqual(JSON.parse(readFileSync(join(receipt, '../requirements.json'), 'utf8')).issues[0].comments, comments[0])
     assert.deepEqual(runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
     for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
       assert.deepEqual(args.slice(0, 4), ['-a', 'never', 'exec', '--ignore-user-config'])
@@ -100,6 +117,7 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     if (previousReasoning === undefined) delete process.env.PR_REVIEW_REASONING; else process.env.PR_REVIEW_REASONING = previousReasoning
     if (previousVersion === undefined) delete process.env.REVIEW_FIXTURE_VERSION; else process.env.REVIEW_FIXTURE_VERSION = previousVersion
     if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
+    if (previousComments === undefined) delete process.env.REVIEW_FIXTURE_COMMENTS_FILE; else process.env.REVIEW_FIXTURE_COMMENTS_FILE = previousComments
     rmSync(root, { recursive: true, force: true })
   }
 })

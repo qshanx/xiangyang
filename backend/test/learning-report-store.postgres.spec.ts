@@ -11,6 +11,68 @@ const url = process.env.LEARNING_REPORT_TEST_DATABASE_URL
 const content = (scope: GenerateRequest['scope']): ReportContent => ({ schemaVersion: 1, title: '学习报告', learnerName: '测试学生', scope,
   sections: [{ id: 'plan', title: '巩固计划', kind: 'plan', subject: null, items: [{ id: 'p1', title: '复习', basis: 'suggested', evidenceRefs: [], questionIds: [], answerFor: [], blocks: [{ kind: 'paragraph', content: [{ kind: 'text', text: '复习已学内容' }] }] }] }], limitations: [] })
 
+test('isolated PostgreSQL: published report day boundaries and keyset pages are invariant across database time zones', { skip: !url }, async t => {
+  const target = new URL(url!)
+  assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
+  const db = new PrismaClient({ datasources: { db: { url } } })
+  try {
+    const learner = await db.user.create({ data: { username: `report-zone-${randomUUID()}`, password: 'test-only', name: '报告学生' } })
+    const parent = await db.user.create({ data: { username: `report-parent-${randomUUID()}`, password: 'test-only', name: '报告家长' } })
+    const session = await db.chatSession.create({ data: { userId: learner.id } })
+    const scope = { sessionId: session.id, cutoffSequence: 1, subjects: [], from: null, to: null }
+    const from = new Date('2026-09-29T00:00:00.000+08:00'), to = new Date('2026-09-29T23:59:59.999+08:00')
+    const times = [new Date(from.getTime() - 1), from, ...Array.from({ length: 22 }, () => new Date('2026-09-29T04:00:00.000Z')), to, new Date(to.getTime() + 1)]
+    const reports: Array<{ reportId: string; title: string; latestVersion: number; readVersion: number; publishedAt: string }> = []
+    for (const publishedAt of times) {
+      const report = await db.learningReport.create({ data: { learnerId: learner.id, sessionId: session.id, publishedVersion: 1,
+        versions: { create: { version: 1, content: content(scope) as Prisma.InputJsonValue, scope, sourceMessageIds: [],
+          contentHash: 'a'.repeat(64), fileKey: 'private/time-zone.docx', publishedAt } } } })
+      reports.push({ reportId: report.id, title: '学习报告', latestVersion: 1, readVersion: 0, publishedAt: publishedAt.toISOString() })
+    }
+    const expected = reports.filter(row => row.publishedAt >= from.toISOString() && row.publishedAt <= to.toISOString())
+      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.reportId.localeCompare(a.reportId))
+    await new PrismaReportStore(db).markRead(learner.id, parent.id, expected[0].reportId, 1)
+    expected[0].readVersion = 1
+    const zones = {
+      UTC: Prisma.sql`SET LOCAL TIME ZONE 'UTC'`,
+      'Asia/Shanghai': Prisma.sql`SET LOCAL TIME ZONE 'Asia/Shanghai'`,
+      'Asia/Kathmandu': Prisma.sql`SET LOCAL TIME ZONE 'Asia/Kathmandu'`,
+    }
+    for (const [zone, statement] of Object.entries(zones)) {
+      await t.test(`${zone}: Beijing day boundaries`, async () => {
+        await db.$transaction(async tx => {
+          await tx.$executeRaw(statement)
+          const store = new PrismaReportStore(tx as PrismaClient)
+          const first = await store.listPublished(learner.id, parent.id, from, to, null)
+          assert.deepEqual(first.items, expected.slice(0, 20), `${zone}: first page must preserve UTC publication instants and Beijing day bounds`)
+          assert.ok(first.nextCursor)
+          const cursor = JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString())
+          assert.deepEqual(cursor, { at: expected[19].publishedAt, id: expected[19].reportId })
+          const second = await store.listPublished(learner.id, parent.id, from, to, cursor)
+          assert.deepEqual(second, { items: expected.slice(20), nextCursor: null }, `${zone}: equal-time keyset rows must not repeat or disappear`)
+          assert.equal(new Set([...first.items, ...second.items].map(row => row.reportId)).size, 24)
+          assert.deepEqual((await store.listPublished(learner.id, parent.id, from, from, null)).items, expected.filter(row => row.publishedAt === from.toISOString()))
+          assert.deepEqual((await store.listPublished(learner.id, parent.id, to, to, null)).items, expected.filter(row => row.publishedAt === to.toISOString()))
+        })
+      })
+      await t.test(`${zone}: equal-time pagination`, async () => {
+        await db.$transaction(async tx => {
+          await tx.$executeRaw(statement)
+          const store = new PrismaReportStore(tx as PrismaClient)
+          const wideFrom = new Date('2026-09-20T00:00:00.000Z'), wideTo = new Date('2026-10-05T00:00:00.000Z')
+          const all = [...reports].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.reportId.localeCompare(a.reportId))
+          const first = await store.listPublished(learner.id, parent.id, wideFrom, wideTo, null)
+          assert.deepEqual(first.items, all.slice(0, 20))
+          assert.ok(first.nextCursor)
+          const cursor = JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString())
+          const second = await store.listPublished(learner.id, parent.id, wideFrom, wideTo, cursor)
+          assert.deepEqual(second, { items: all.slice(20), nextCursor: null }, `${zone}: cursor must compare the same UTC timestamp, including tied UUID order`)
+        })
+      })
+    }
+  } finally { await db.$disconnect() }
+})
+
 test('published report dates include only the Shanghai day boundaries in UTC and Shanghai DB sessions', { skip: !url }, async () => {
   const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
   const db = new PrismaClient({ datasources: { db: { url } } })

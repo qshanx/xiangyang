@@ -165,14 +165,18 @@ test('学生端直连流式模型实际收到完整 AI 学习教练提示词', a
     globalThis.fetch = originalFetch
   }
 
-  assert.match(requestParams.system, /基于当前选择的教材和地区考情/)
-  assert.match(requestParams.system, /所有题目参考我上传的习题/)
-  assert.match(requestParams.system, /行动复盘/)
-  assert.match(requestParams.system, /每次回复最多只出一道可作答题目/)
-  assert.match(requestParams.system, /课前小测固定为 3 题/)
-  assert.match(requestParams.system, /归纳结束后只能询问“是否开始课后小测？”，然后等待学生答复/)
-  assert.match(requestParams.system, /确认恰好只有一个选项正确/)
-  assert.match(requestParams.system, /所有数学公式都用 \$\.\.\.\$ 表示行内 KaTeX/)
   assert.equal(requestParams.messages[0].role, 'system')
-  assert.equal(requestParams.messages[0].content, requestParams.system)
+  const systemPrompt = requestParams.messages[0].content
+  assert.match(systemPrompt, /基于当前选择的教材和地区考情/)
+  assert.match(systemPrompt, /所有题目参考我上传的习题/)
+  assert.match(systemPrompt, /行动复盘/)
+  assert.match(systemPrompt, /每次回复最多只出一道可作答题目/)
+  assert.match(systemPrompt, /课前小测固定为 3 题/)
+  assert.match(systemPrompt, /归纳结束后只能询问“是否开始课后小测？”，然后等待学生答复/)
+  assert.match(systemPrompt, /确认恰好只有一个选项正确/)
+  assert.match(systemPrompt, /所有数学公式都用 \$\.\.\.\$ 表示行内 KaTeX/)
+  assert.equal(requestParams.system, undefined, '系统规则只由完整 messages 表达')
+  const systemMessages = requestParams.messages.filter((message: any) => message.role === 'system')
+  assert.equal(systemMessages.length, 2)
+  assert.match(systemMessages[1].content, /本轮若出选择题或填空题/)
 })

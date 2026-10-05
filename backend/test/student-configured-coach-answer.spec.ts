@@ -1,0 +1,204 @@
+import 'reflect-metadata'
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { StudentService } from '../src/student/student.service'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+
+const card = {
+  id: 'linear-1', type: 'single_choice', stem: '解方程：3(x−2)=15，x是多少？',
+  options: [{ label: 'A', text: '3' }, { label: 'B', text: '5' }, { label: 'C', text: '7' }, { label: 'D', text: '9' }],
+}
+const source = (question = card, sessionId = 41, sequence = 3) => ({
+  id: 42, sessionId, sequence, role: 'assistant', contentType: null,
+  content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]',
+})
+const submission = '我的选择：C\n[AI_COACH_ANSWER]' + JSON.stringify({
+  questionId: card.id, questionType: card.type, answer: 'C', questionMessageId: '42',
+}) + '[/AI_COACH_ANSWER]'
+
+function fixture(saved = source()) {
+  const session = { id: 41, userId: 8, status: 1, selectedKbIds: '[11]', selectedModelId: 7, instructionVersionId: 9, subject: '数学', grade: '七年级' }
+  const messages: any[] = [saved, ...Array.from({ length: 12 }, (_, index) => ({
+    id: 100 + index, sessionId: 41, sequence: 100 + index, role: index % 2 ? 'assistant' : 'user',
+    content: '随后另一道题的讨论。'.repeat(100), contentType: null,
+  }))]
+  const calls: any[] = [], sourceQueries: any[] = [], imageQueries: any[] = []
+  const matches = (message: any, where: any) => message.sessionId === where.sessionId
+    && (typeof where.id !== 'number' || message.id === where.id)
+    && (where.id?.not === undefined || message.id !== where.id.not)
+    && (typeof where.role !== 'string' || message.role === where.role)
+    && (!where.role?.in || where.role.in.includes(message.role))
+    && (where.sequence?.lt === undefined || message.sequence < where.sequence.lt)
+    && (where.requestKey === undefined || message.requestKey === where.requestKey)
+    && (where.contentType === undefined || message.contentType === where.contentType)
+    && (where.sources === undefined || message.sources?.coachImageRecognition?.version === 1)
+    && (!where.OR || !message.contentType?.startsWith('process_'))
+  const prisma: any = {
+    knowledgeBase: { findMany: async () => [{ id: 11, isActive: 1 }] },
+    aiModel: { findMany: async () => [{ id: 7, provider: 'openai', modelCode: 'test', maxTokensLimit: 4096 }] },
+    chatSession: { findFirst: async ({ where }: any) => where.id === 41 && where.userId === 8 ? session : null, updateMany: async () => ({ count: 1 }), update: async () => session },
+    chatMessage: {
+      findMany: async ({ where, orderBy, take }: any) => {
+        if (where.sources) imageQueries.push({ where, orderBy, take })
+        return messages.filter(message => matches(message, where))
+          .sort((a, b) => orderBy?.sequence === 'asc' ? a.sequence - b.sequence : b.sequence - a.sequence).slice(0, take)
+      },
+      findFirst: async ({ where, orderBy }: any) => {
+        if (typeof where.id === 'number') sourceQueries.push({ where })
+        const rows = messages.filter(message => matches(message, where))
+        return (orderBy ? rows.sort((a, b) => b.sequence - a.sequence) : rows)[0] || null
+      },
+      findUniqueOrThrow: async ({ where }: any) => messages.find(message => message.id === where.id),
+      count: async ({ where }: any) => messages.filter(message => matches(message, where)).length,
+      create: async ({ data }: any) => {
+        const message = { id: Math.max(...messages.map(row => row.id)) + 1, createdAt: new Date(), ...data }
+        messages.push(message); return message
+      },
+      updateMany: async ({ where, data }: any) => {
+        const rows = messages.filter(message => (where.sessionId === undefined || message.sessionId === where.sessionId) && message.id === where.id && (where.contentType === undefined || message.contentType === where.contentType))
+        rows.forEach(message => Object.assign(message, data)); return { count: rows.length }
+      },
+    },
+    $transaction: async (work: any) => work(prisma),
+    $executeRaw: async () => 0,
+  }
+  const service = new StudentService(prisma, { retrieve: async () => assert.fail('配置不要求教材检索') } as any,
+    { answerWithGatewayModelStream: async (question: string, _chunks: unknown[], _model: string, _maxTokens: number, options: any) => {
+      calls.push({ question, options }); return { stream: (async function* () { yield '已核对本题。' })() }
+    } } as any, {} as any, {} as any, { selectForAnswer: () => [] } as any,
+    new ChatGatewayRouting(true, { 'openai:test': 'test-alias' }), undefined,
+    { resolveTeachingInstruction: async () => ({ kind: 'selected', instruction: { versionId: 9, requiresKnowledgeBase: false, systemPrompt: '教学指令' } }) } as any)
+  const ask = async (streaming: boolean, content = submission) => {
+    if (!streaming) return service.sendMessage(41, 8, { content })
+    const events: any[] = []
+    for await (const event of service.streamMessage(41, 8, undefined, { content })) events.push(event)
+    return events.find(event => event.type === 'completed')
+  }
+  return { ask, calls, messages, sourceQueries, imageQueries, prisma }
+}
+
+const image = (id: number, sequence: number, text: string | null, sessionId = 41) => ({
+  id, sequence, sessionId, role: 'user', contentType: null, content: '请看这张题图。',
+  attachments: [{ type: 'image', fileName: 'synthetic-question.png' }],
+  sources: { coachImageRecognition: { version: 1, text } },
+})
+
+for (const streaming of [false, true]) {
+  const transport = streaming ? '流式' : '非流式'
+  test(`配置教练${transport}入口绑定超出最近12条的服务端题卡`, async () => {
+    const f = fixture(); await f.ask(streaming)
+    assert.equal(f.calls.length, 1)
+    assert.equal(f.calls[0].question, submission)
+    const bound = f.calls[0].options.historyMessages.at(-1)
+    assert.equal(bound.contextKind, 'coach-answer')
+    assert.ok(bound.content.includes(card.stem))
+    assert.ok(bound.content.includes('"selectedOption":"7"'))
+    assert.equal(f.sourceQueries[0].where.sessionId, 41)
+    assert.equal(f.sourceQueries[0].where.role, 'assistant')
+    if (streaming) assert.deepEqual(f.sourceQueries[0].where.sequence, { lt: 112 })
+  })
+
+  test(`配置教练${transport}入口在历史裁剪后保留完整长题面和选项`, async () => {
+    const longCard = { ...card, stem: '前置条件；'.repeat(300) + '最终必要条件：必须保留这个尾部。', options: card.options.map(option => ({ ...option, text: option.text + '选项中的必要说明；'.repeat(40) })) }
+    const f = fixture(source(longCard, 41, 111)); await f.ask(streaming)
+    const bound = f.calls[0].options.historyMessages.at(-1)
+    assert.equal(bound.contextKind, 'coach-answer')
+    assert.ok(bound.content.includes(JSON.stringify(longCard)), '长题卡应完整传递，不能只传普通历史的1500字节选')
+    assert.ok(bound.content.includes('最终必要条件：必须保留这个尾部。'))
+    assert.ok(bound.content.length > 3000)
+    const ordinary = f.calls[0].options.historyMessages.filter((row: any) => !row.contextKind)
+    assert.ok(ordinary.every((row: any) => row.content.length <= 1500))
+    assert.ok(ordinary.reduce((sum: number, row: any) => sum + row.content.length, 0) <= 6000)
+  })
+
+  test(`配置教练${transport}入口拒绝另一会话的同ID题卡且不调用模型`, async () => {
+    const f = fixture(source(card, 999))
+    await assert.rejects(f.ask(streaming), /题目已变化|无法读取/)
+    assert.equal(f.calls.length, 0)
+    assert.equal(f.sourceQueries[0].where.sessionId, 41)
+    if (streaming) assert.equal(f.messages.at(-1).contentType, 'process_failed')
+  })
+
+  test(`配置教练${transport}模型请求保留超12条历史之外的完整图片和题卡`, async () => {
+    const text = '原图有模糊数字[?]，不得补造条件。'.repeat(180) + '最后必要条件：3(x−2)=18。'
+    const f = fixture(); f.messages.push(image(1, 1, text))
+    await f.ask(streaming)
+    const history = f.calls[0].options.historyMessages
+    const snapshot = history.find((row: any) => row.contextKind === 'coach-image')
+    assert.ok(snapshot.content.includes(text), '图片题面不能按普通历史1500字符裁剪')
+    assert.ok(snapshot.content.includes('最后必要条件：3(x−2)=18。'))
+    assert.ok(snapshot.content.length > 1500)
+    assert.equal(history.at(-1).contextKind, 'coach-answer')
+    assert.ok(history.at(-1).content.includes(card.stem))
+    assert.equal(f.imageQueries[0].where.sessionId, 41)
+    if (streaming) {
+      const current = f.messages.find(row => row.role === 'user' && row.content === submission)
+      assert.deepEqual(f.imageQueries[0].where.id, { not: current.id })
+      assert.deepEqual(f.imageQueries[0].where.sequence, { lt: current.sequence })
+    }
+  })
+
+  test(`配置教练${transport}图片选择区分最初和最近且不读另一会话`, async () => {
+    for (const first of [false, true]) {
+      const f = fixture()
+      f.messages.push(image(1, 1, '首图完整条件：x+1=3。'), image(2, 2, '最近图完整条件：x+4=9。'), image(900, 900, '另一会话私有条件，不得读取。', 999))
+      await f.ask(streaming, first ? '请核对最初上传的题图。' : '请再核对图片的条件。')
+      const snapshot = f.calls[0].options.historyMessages.find((row: any) => row.contextKind === 'coach-image')
+      assert.ok(snapshot.content.includes(first ? '首图完整条件' : '最近图完整条件'))
+      assert.equal(snapshot.content.includes(first ? '最近图完整条件' : '首图完整条件'), false)
+      assert.equal(snapshot.content.includes('另一会话私有条件'), false)
+      assert.equal(f.imageQueries[0].orderBy.sequence, first ? 'asc' : 'desc')
+    }
+  })
+
+  test(`配置教练${transport}最近图片未完成时不退回旧图`, async () => {
+    const f = fixture(); f.messages.push(image(1, 1, '旧图条件不可替代新图。'), image(2, 2, null))
+    await f.ask(streaming, '请继续核对图片的题面。')
+    const history = f.calls[0].options.historyMessages
+    assert.ok(history.some((row: any) => row.content.includes('该图识别未完成，没有可读取的题面')))
+    assert.equal(history.some((row: any) => row.content.includes('旧图条件不可替代新图')), false)
+    assert.equal(history.some((row: any) => row.contextKind === 'coach-image'), false)
+  })
+
+  test(`配置教练${transport}图片12000预算以内完整保留，超预算不用节选冒充完整题面`, async () => {
+    for (const oversized of [false, true]) {
+      const text = '条件'.repeat(oversized ? 6000 : 5900) + '不可丢失的尾部条件。'
+      const f = fixture(); f.messages.push(image(1, 1, text))
+      await f.ask(streaming, '请按这张图片的完整题面核对。')
+      const snapshot = f.calls[0].options.historyMessages.find((row: any) => row.contextKind === 'coach-image')
+      if (oversized) {
+        assert.match(snapshot.content, /超过本轮完整题面预算/)
+        assert.equal(snapshot.content.includes('条件条件'), false)
+        assert.equal(snapshot.content.includes('不可丢失的尾部条件'), false)
+      } else {
+        assert.ok(snapshot.content.includes(text))
+        assert.ok(snapshot.content.length <= 12000)
+      }
+    }
+  })
+}
+
+test('配置教练流式图片快照排除当前轮和之后的消息', async () => {
+  const f = fixture(); f.messages.push(image(1, 1, '当前轮之前的完整图条件。'))
+  const originalFindMany = f.prisma.chatMessage.findMany
+  f.prisma.chatMessage.findMany = async (query: any) => {
+    if (query.where.sources) {
+      const current = f.messages.find(row => row.role === 'user' && row.content === '请继续核对题图。')
+      current.attachments = [{ type: 'image' }]
+      current.sources = { coachImageRecognition: { version: 1, text: '当前轮不能作为历史图。' } }
+      f.messages.push(image(900, current.sequence + 1, '未来轮题图不能读取。'))
+    }
+    return originalFindMany(query)
+  }
+  await f.ask(true, '请继续核对题图。')
+  const snapshot = f.calls[0].options.historyMessages.find((row: any) => row.contextKind === 'coach-image')
+  assert.ok(snapshot.content.includes('当前轮之前的完整图条件。'))
+  assert.equal(snapshot.content.includes('当前轮不能作为历史图'), false)
+  assert.equal(snapshot.content.includes('未来轮题图'), false)
+})
+
+test('配置教练普通聊天不查题卡，保留原有历史预算', async () => {
+  const f = fixture(); await f.ask(false, '请再解释一步。')
+  assert.equal(f.sourceQueries.length, 0)
+  assert.ok(f.calls[0].options.historyMessages.every((row: any) => !row.contextKind))
+})
