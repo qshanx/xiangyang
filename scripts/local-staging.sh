@@ -215,7 +215,31 @@ EXPECT
   start
 }
 wait_url() { local name="$1" url="$2"; for _ in $(seq 1 30); do curl -fsS "$url" >/dev/null 2>&1 && { info "$name 已就绪：$url"; return; }; sleep 1; done; fail "$name 未能启动，请查看 $runtime/$name.log"; }
-status_url() { local name="$1" url="$2"; curl -fsS "$url" >/dev/null 2>&1 && info "$name: ready ($url)" || info "$name: stopped ($url)"; }
+status_url() {
+  local name="$1" url="$2"
+  if curl --connect-timeout 2 --max-time 5 -fsS "$url" >/dev/null 2>&1; then
+    info "$name: ready ($url)"
+  else
+    info "$name: stopped ($url)"
+    return 1
+  fi
+}
+status() {
+  local failed=0
+  node "$root/scripts/local-staging-lease.mjs" status "$root" "$staging" "$label" "$(lease_ports)" -- "$@" || failed=1
+  node "$root/scripts/local-staging-provenance.mjs" status "$root" "$runtime" || failed=1
+  if PGCONNECT_TIMEOUT=3 psql "$pg_url" -X -Atqc 'SELECT 1' >/dev/null 2>&1; then
+    info 'PostgreSQL: ready'
+  else
+    info 'PostgreSQL: stopped'
+    failed=1
+  fi
+  status_url backend "http://127.0.0.1:$backend_port/api/health" || failed=1
+  status_url frontend "http://127.0.0.1:$frontend_port/" || failed=1
+  status_url ocr "http://127.0.0.1:$ocr_port/health" || failed=1
+  gateway_status || failed=1
+  return "$failed"
+}
 prepare() {
   node "$root/scripts/local-staging-provenance.mjs" assert-restored "$root" "$runtime"
   for directory in backend frontend ocr-service; do [[ -d "$root/$directory/node_modules" ]] || fail "$directory 依赖未安装"; done
@@ -256,7 +280,7 @@ case "${1:-}" in
   start) lease_run "$@"; layout; postgres; start ;;
   sync) lease_run "$@"; sync ;;
   stop) lease_run "$@"; stop ;;
-  status) node "$root/scripts/local-staging-lease.mjs" status "$root" "$staging" "$label" "$(lease_ports)" -- "$@"; pg_isready -h 127.0.0.1 -p "$pg_port" -U "$db_user" >/dev/null 2>&1 && info 'PostgreSQL: ready' || info 'PostgreSQL: stopped'; status_url backend "http://127.0.0.1:$backend_port/api/health"; status_url frontend "http://127.0.0.1:$frontend_port/"; status_url ocr "http://127.0.0.1:$ocr_port/health"; gateway_status ;;
+  status) status "$@" ;;
   gateway-serve) gateway_serve ;;
   serve) serve ;;
   *) echo '用法：bash scripts/local-staging.sh <sync|start|stop|status> [--owner issue:编号]；status --claim-unowned 只登记旧环境，stop --release 明确释放，start --inherit 继承已记录数据'; exit 2 ;;

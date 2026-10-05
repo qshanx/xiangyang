@@ -1,0 +1,253 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const urls = {
+  backend: 'http://127.0.0.1:3011/api/health',
+  frontend: 'http://127.0.0.1:5181/',
+  ocr: 'http://127.0.0.1:3091/health',
+}
+const gatewayUrl = 'http://127.0.0.1:33107/health'
+const gatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
+const leaseGatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 2)'
+const fakeGatewayEnv = 'AI_GATEWAY_URL=http://127.0.0.1:33107\n'
+// Exported functions override the hook's Homebrew PATH as well as the system PATH.
+// A fixture can therefore never contact a real database, service or deployment tool.
+const stubs = `
+curl() {
+  printf 'curl' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+  [[ "$FAIL_URL" != '*' && "\${!#}" != "$FAIL_URL" ]]
+}
+psql() {
+  printf 'psql' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\tPGCONNECT_TIMEOUT=%s\\n' "$PGCONNECT_TIMEOUT" >> "$STUB_LOG"
+  [[ "$FAIL_DB" != 1 ]]
+}
+node() {
+  if [[ "$1" == "$STUB_ROOT/scripts/local-staging-lease.mjs" && "$2" == status ]]; then
+    printf 'lease' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+    [[ "$FAIL_LEASE" != 1 ]]
+  elif [[ "$STUB_MANAGED_GATEWAY" == 1 && "$#" == 3 && "$1" == "--env-file=$STUB_ROOT/.local-staging/backend.env" && "$2" == -e && "$3" == '${leaseGatewayDetection}' ]]; then
+    printf 'lease-gateway' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+    return 0
+  elif [[ "$#" == 4 && "$1" == "$STUB_ROOT/scripts/local-staging-provenance.mjs" && "$2" == status && "$3" == "$STUB_ROOT" && "$4" == "$STUB_ROOT/.local-staging/runtime" ]]; then
+    printf 'node' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+    [[ "$FAIL_PROVENANCE" != 1 ]]
+  elif [[ "$STUB_MANAGED_GATEWAY" == 1 && "$#" == 3 && "$1" == "--env-file=$STUB_ROOT/.local-staging/backend.env" && "$2" == -e && "$3" == '${gatewayDetection}' ]]; then
+    printf 'node' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+    return 0
+  else
+    printf 'forbidden:node\\n' >> "$STUB_LOG"; return 99
+  fi
+}
+export -f curl psql node
+${['launchctl', 'initdb', 'pg_ctl', 'pg_isready', 'createdb', 'dropdb', 'pg_restore', 'npm', 'docker', 'expect', 'security', 'ssh', 'scp', 'cp', 'mkdir', 'chmod'].map(command => `${command}() { printf 'forbidden:${command}\\n' >> "$STUB_LOG"; return 99; }; export -f ${command}`).join('\n')}
+exec bash "$@"
+`
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'staging-status-'))
+  mkdirSync(join(root, 'scripts'))
+  for (const name of ['local-staging.sh', 'local-pi-report.sh', 'health-check.sh']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+  const log = join(root, 'commands')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BASH_ENV' && key !== 'ENV' && key !== 'PI_REPORT_ONLY' && !key.startsWith('LOCAL_STAGING_') && !key.startsWith('BASH_FUNC_')))
+  return {
+    root,
+    run: (script = 'local-staging.sh', extra = {}) => spawnSync('bash', ['-c', stubs, 'fixture', join(root, 'scripts', script), 'status'], {
+      cwd: root, env: { ...env, STUB_LOG: log, STUB_ROOT: root, FAIL_URL: '', FAIL_DB: '', FAIL_PROVENANCE: '', FAIL_LEASE: '', STUB_MANAGED_GATEWAY: '', ...extra }, encoding: 'utf8', timeout: 5000,
+    }),
+    calls: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => line.split('\t')).filter(call => !call[0].startsWith('lease')) : [],
+    leaseCalls: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => line.split('\t')).filter(call => call[0] === 'lease') : [],
+    remove: () => rmSync(root, { recursive: true, force: true }),
+  }
+}
+
+function assertReadOnlyChecks(f, managedGateway = false) {
+  const calls = f.calls()
+  const leases = f.leaseCalls()
+  assert.equal(leases.length, 1, 'lease status checked exactly once')
+  assert.equal(leases[0][2], 'status')
+  assert.equal(leases[0][6], `55433,3011,5181,3091${managedGateway ? ',33107' : ''}`)
+  assert.equal(calls.length, managedGateway ? 7 : 5, 'all checks run exactly once; deployment commands never run')
+  assert.deepEqual(calls[0], ['node', join(f.root, 'scripts/local-staging-provenance.mjs'), 'status', f.root, join(f.root, '.local-staging/runtime')])
+  assert.deepEqual(calls[1], ['psql', 'postgresql://xiangyang_staging@127.0.0.1:55433/xiangyang_staging', '-X', '-Atqc', 'SELECT 1', 'PGCONNECT_TIMEOUT=3'])
+  assert.deepEqual(calls.slice(2, 5), Object.values(urls).map(url => ['curl', '--connect-timeout', '2', '--max-time', '5', '-fsS', url]))
+  if (managedGateway) {
+    assert.deepEqual(calls[5], ['node', `--env-file=${join(f.root, '.local-staging/backend.env')}`, '-e', gatewayDetection])
+    assert.deepEqual(calls[6], ['curl', '--connect-timeout', '2', '--max-time', '5', '-fsS', gatewayUrl])
+    assert.deepEqual(readdirSync(join(f.root, '.local-staging')), ['backend.env'], 'status does not add runtime or database files to the fixture directory')
+    assert.equal(readFileSync(join(f.root, '.local-staging/backend.env'), 'utf8'), fakeGatewayEnv, 'the synthetic gateway configuration is unchanged')
+  } else {
+    assert.equal(existsSync(join(f.root, '.local-staging')), false, 'status never initializes runtime or database files')
+  }
+  assert.equal(existsSync(join(f.root, 'backend/.env')), false, 'status needs no daily backend configuration')
+}
+
+test('staging status succeeds only when the isolated database and all HTTP endpoints are ready', () => {
+  const f = fixture()
+  try {
+    const result = f.run()
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /PostgreSQL: ready/)
+    assert.match(result.stdout, /gateway: independent/)
+    for (const service of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${service}: ready`))
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+for (const [service, url] of Object.entries(urls)) {
+  test(`staging status reports every service and fails when ${service} is unavailable`, () => {
+    const f = fixture()
+    try {
+      const result = f.run('local-staging.sh', { FAIL_URL: url })
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stdout, /PostgreSQL: ready/)
+      for (const name of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${name}: ${name === service ? 'stopped' : 'ready'}`))
+      assertReadOnlyChecks(f)
+    } finally { f.remove() }
+  })
+}
+
+test('staging status checks the named database and still reports HTTP status when its query fails', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', { FAIL_DB: '1' })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stdout, /PostgreSQL: stopped/)
+    for (const service of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${service}: ready`))
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+test('staging status fails after reporting every component when the whole environment is stopped', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', { FAIL_DB: '1', FAIL_URL: '*' })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stdout, /PostgreSQL: stopped/)
+    for (const service of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${service}: stopped`))
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+test('staging status preserves provenance failure and still reports every component', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', { FAIL_PROVENANCE: '1' })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stdout, /PostgreSQL: ready/)
+    for (const service of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${service}: ready`))
+    assert.match(result.stdout, /gateway: independent/)
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+test('staging status preserves lease failure and still reports every component', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', { FAIL_LEASE: '1' })
+    assert.equal(result.status, 1, result.stderr)
+    for (const service of ['PostgreSQL', 'backend', 'frontend', 'ocr']) assert.match(result.stdout, new RegExp(`${service}: ready`))
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+test('staging status retains isolated instance port overrides', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', {
+      LOCAL_STAGING_INSTANCE: 'acceptance', LOCAL_STAGING_PG_PORT: '55439',
+      LOCAL_STAGING_BACKEND_PORT: '3019', LOCAL_STAGING_FRONTEND_PORT: '5189', LOCAL_STAGING_OCR_PORT: '3099',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const calls = f.calls()
+    assert.equal(calls.length, 5)
+    assert.equal(calls[1][1], 'postgresql://xiangyang_staging@127.0.0.1:55439/xiangyang_staging')
+    assert.deepEqual(calls.slice(2).map(call => call.at(-1)), ['http://127.0.0.1:3019/api/health', 'http://127.0.0.1:5189/', 'http://127.0.0.1:3099/health'])
+    assert.equal(existsSync(join(f.root, '.local-staging')), false)
+  } finally { f.remove() }
+})
+
+for (const available of [true, false]) {
+  test(`staging status aggregates managed gateway ${available ? 'ready' : 'unavailable'} state without deployment`, () => {
+    const f = fixture()
+    try {
+      mkdirSync(join(f.root, '.local-staging'))
+      writeFileSync(join(f.root, '.local-staging/backend.env'), fakeGatewayEnv)
+      const result = f.run('local-staging.sh', { STUB_MANAGED_GATEWAY: '1', FAIL_URL: available ? '' : gatewayUrl })
+      assert.equal(result.status, available ? 0 : 1, result.stderr)
+      assert.match(result.stdout, /PostgreSQL: ready/)
+      for (const service of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${service}: ready`))
+      assert.match(result.stdout, new RegExp(`gateway: ${available ? 'ready' : 'stopped'}`))
+      assert.doesNotMatch(result.stdout, /gateway: independent/)
+      assertReadOnlyChecks(f, true)
+    } finally { f.remove() }
+  })
+}
+
+test('Pi-only status preserves its existing uninitialized semantics without running normal staging checks', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', { PI_REPORT_ONLY: '1' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, 'Pi local service not initialized\n')
+    assert.deepEqual(f.calls(), [])
+    assert.equal(existsSync(join(f.root, '.local-staging')), false)
+  } finally { f.remove() }
+})
+
+test('health-check preserves Pi-only dispatch and delegated failures', () => {
+  const f = fixture()
+  try {
+    writeFileSync(join(f.root, 'scripts/local-pi-report.sh'), 'printf "pi-forwarded:%s\\n" "$*"\nexit 23\n')
+    const result = f.run('health-check.sh', { PI_REPORT_ONLY: '1' })
+    assert.equal(result.status, 23, result.stderr)
+    assert.equal(result.stdout, 'pi-forwarded:status\n')
+    assert.deepEqual(f.calls(), [])
+  } finally { f.remove() }
+})
+
+test('health-check compatibility entry runs the same read-only isolated status checks', () => {
+  const f = fixture()
+  try {
+    const result = f.run('health-check.sh')
+    assert.equal(result.status, 0, result.stderr)
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+test('health-check forwards only status and preserves the staging hook exit code', () => {
+  const f = fixture()
+  try {
+    writeFileSync(join(f.root, 'scripts/local-staging.sh'), 'printf "forwarded:%s\\n" "$*"\nexit 23\n')
+    const result = spawnSync('bash', [join(f.root, 'scripts/health-check.sh'), 'sync'], { cwd: f.root, encoding: 'utf8' })
+    assert.equal(result.status, 23)
+    assert.equal(result.stdout, 'forwarded:status\n')
+  } finally { f.remove() }
+})
+
+test('health compatibility entries delegate checks instead of retaining independent environment or API logic', () => {
+  const forbidden = /\b(curl|psql|pg_isready|prisma|node|npm|tsc|vue-tsc|pause|netstat)\b|dotenv|\.env|\bSELECT\s+1\b|\/auth\/|Authorization|accessToken|password|\b(5173|3001|3090)\b/i
+  for (const name of ['health-check.sh', 'health-check.bat']) {
+    const source = readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
+    assert.doesNotMatch(source, forbidden, `${name} must keep environment, login and build checks in their own authorized entrypoints`)
+    const commands = source.match(/^\s*(?:exec\s+)?bash\b[^\r\n]+$/gm) || []
+    assert.equal(commands.length, 1, `${name} delegates exactly once`)
+    assert.match(commands[0], /local-staging\.sh"?\s+status\s*$/)
+  }
+})
+
+test('Windows health compatibility quotes its project path and preserves the delegated exit code before popd', () => {
+  const lines = readFileSync(new URL('../health-check.bat', import.meta.url), 'utf8').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+  assert.ok(lines.includes('pushd "%~dp0.."'), 'project directory remains quoted for paths with spaces')
+  assert.ok(lines.includes('if errorlevel 1 exit /b 1'), 'failed directory entry must not run in another project')
+  const delegate = lines.indexOf('bash scripts/local-staging.sh status')
+  assert.ok(delegate > lines.indexOf('if errorlevel 1 exit /b 1'))
+  const capture = /^set "([A-Za-z_][A-Za-z_0-9]*)=%ERRORLEVEL%"$/i.exec(lines[delegate + 1])
+  assert.ok(capture, 'capture the hook status immediately before another command changes ERRORLEVEL')
+  assert.equal(lines[delegate + 2], 'popd')
+  assert.equal(lines[delegate + 3], `exit /b %${capture[1]}%`)
+  assert.equal(lines.length, delegate + 4, 'the wrapper exits immediately after restoring the directory')
+})

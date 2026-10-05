@@ -30,10 +30,10 @@ for (const restored of [false, true]) test(`desktop legacy solve preserves direc
    return reply([])
   })
   await page.goto(`${base}/student/photo-study?mode=solve${restored ? '&batch=old-batch' : ''}`)
-  await page.waitForFunction(() => document.querySelector('.photo-header h1')?.textContent === '直接解答')
+  await page.waitForFunction(() => document.querySelector('.photo-header h1')?.textContent === (document.querySelector('.desktop-upload') ? '拍题' : '直接解答'))
   if (!restored) {
-   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'q.png', { type: 'image/png' })); const input = document.querySelector('.desktop-upload input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
-   await page.waitForSelector('.capture-pages > button:first-of-type'); await page.click('.capture-pages > button:first-of-type')
+   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'q.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
+   await page.waitForSelector('.capture-next button:not(:disabled)'); await page.click('.capture-next button:not(:disabled)')
   }
   await page.waitForSelector('.verification')
   await page.$$eval('.verification button', buttons => buttons.find(button => button.textContent === '查看完整答案和过程').click())
@@ -67,9 +67,9 @@ for (const mode of ['solve', 'teacher']) test(`batch restore transient failure r
   await page.waitForSelector('[aria-label="批次读取失败"]'); assert.equal(await page.$('.desktop-upload'), null)
   assert.equal(new URL(page.url()).searchParams.get('batch'), 'recover-batch')
   await page.click('[aria-label="批次读取失败"] button:first-of-type')
-  await page.waitForSelector('.candidate-detail textarea'); await page.waitForSelector('.original-panel img')
+  await page.waitForSelector('.candidate-detail'); if (mode === 'teacher') { await page.click('.correction-toggle') }; await page.waitForSelector('.candidate-detail textarea'); await page.waitForSelector('.original-panel img')
   assert.equal(await page.$eval('.candidate-detail textarea', node => node.value), '保留原题')
-  assert.equal(await page.$eval('.photo-header h1', node => node.textContent), mode === 'solve' ? '直接解答' : '解题')
+  assert.equal(await page.$eval('.photo-header h1', node => node.textContent), mode === 'solve' ? '直接解答' : '拍题')
   assert.equal(new URL(page.url()).searchParams.get('batch'), 'recover-batch'); assert.equal(reads, 2); assert.equal(creates, 0)
  } finally { await browser.close() }
 })

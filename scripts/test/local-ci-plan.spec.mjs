@@ -65,7 +65,22 @@ test('planner verifies the complete working tree diff against the real baseline'
 
 test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
+  assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
+  assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
+  for (const path of ['ARCHITECTURE.md', 'PROJECT_LOG.md']) {
+    assert.equal(classify([path]), 'docs', path)
+    assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
+    assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
+  }
+  for (const path of ['ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
+})
+test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
+  assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
+  assert.equal(classify(['scripts/local-staging.sh']), 'partial')
+  assert.equal(isCritical('scripts/local-staging.sh'), true)
+  assert.equal(classify(['scripts/health-check.sh', 'scripts/local-staging-new.sh']), 'full')
+  assert.equal(classify(['scripts/test/local-staging-new.spec.mjs']), 'full')
 })
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')
@@ -159,6 +174,12 @@ test('shared, schema and dependency changes select components; unknown paths blo
   for (const [path, scope] of [['backend/prisma/schema.prisma', 'backend'], ['backend/prisma/migrations/new/migration.sql', 'backend'], ['frontend/package-lock.json', 'frontend'], ['backend/src/auth/auth.service.ts', 'partial'], ['frontend/src/modules/auth-session.ts', 'partial'], ['backend/src/learning-core/public/v1/index.ts', 'partial'], ['scripts/new-unmapped-script.sh', 'full'], ['docs/prompt.txt', 'full']]) assert.equal(classify([path]), scope, path)
 
   assert.equal(classify(['frontend/src/App.vue', 'backend/src/tokens/tokens.service.ts']), 'partial')
+})
+
+test('frontend archive release and its regression test select config without exempting adjacent deployment files', () => {
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh', 'deploy/scripts/frontend-build-context.spec.mjs']), 'config')
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh', 'backend/prisma/schema.prisma']), 'partial')
+  assert.equal(classify(['deploy/scripts/unknown-frontend-release.sh']), 'full')
 })
 
 test('reviewed release probe scripts select configuration without widening unknown deployment files', () => {
@@ -310,4 +331,13 @@ test('Pi container and staging configuration require backend and config checks',
   assert.equal(classify(['services/pi-report/package-lock.json']), 'partial')
   assert.equal(classify(['services/pi-report/agent.mjs']), 'backend')
   assert.equal(isCritical('services/unknown/Dockerfile'), false)
+})
+
+test('only versioned Unit 1 final media is registered as frontend impact', () => {
+  const media = ['mp4','vtt','jpg'].map(ext => 'frontend/public/learning-media/english-unit1/v1/u1-02-abcdef12.' + ext)
+  media.push('frontend/public/learning-media/english-unit1/v1/media-manifest.json')
+  assert.equal(classify(media), 'frontend')
+  assert.equal(classify([...media, 'backend/prisma/schema.prisma', 'frontend/src/views/student/CourseCoach.vue', 'scripts/local-ci-plan.mjs']), 'partial')
+  assert.equal(classify(['frontend/public/unknown.mp4']), 'full')
+  assert.equal(classify(['frontend/public/learning-media/english-unit1/v1/private-answers.json']), 'full')
 })
