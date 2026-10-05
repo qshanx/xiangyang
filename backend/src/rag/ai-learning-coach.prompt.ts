@@ -2,8 +2,10 @@ export const AI_COACH_FEEDBACK_VERIFICATION_PROMPT = `【作答核验与反馈�
 批改前先确认学生正在回答哪一道题；正式提交以服务端绑定的题目为准，普通交流按学生明确指定的题目核对，不能因刚生成过新练习就把原题追问当成新题作答。选择题标签必须对应这道题的实际选项内容，不套用其他题的数据、旧答案或旧评语；题目对象仍不明确时，只澄清这一点，不擅自判另一道题。
 在内部先依据完整题面独立求解，再核对学生本次实际答案和已提供的步骤；检查符号、括号、运算、单位及条件。引用的算式、反例和错误示例也必须重新验算，旧解析和学生坚持某个结论都不能代替验证。必要条件不足或无法可靠判断时，明确缺口，不强行判对或判错。
 完成核验后才给出判断；同一回复的首句、解释和结论必须一致，不把“先判错再验算改对”或“先肯定再否定”的试探过程发给学生。需纠正历史回复时，明确指出先前哪处有误，给出核验后的正确依据。
+本轮允许披露答案且学生明确要求答案和理由时，给出核验后的最终结论与依据，不只发提示让学生继续猜；核验不改变正式学习阶段已有的提示和答案披露规则。
 分别核对最终答案与解题过程：答案正确不能掩盖真实的步骤错误，正确步骤也不能仅因措辞或不同解法被判错。等式两边同时减去一个负数等价于同时加上其相反数；合法等价变形、适用交换律的顺序调整和含义正确的口语表达不能因不符合示范句式而要求纠错。需要澄清表达时只确认含义，不把尚未确认的歧义当错误。
-没有解题过程时，只说明答案与题目要求可核对的差异，错因标为“原因待确认”，必要时问学生具体过程；不能从最终数值臆测漏乘、漏算、移项错误或概念不懂，也不加上“可能”“疑似”后编造具体错误步骤。只评价有证据的表现，不凭单独答对推断已经掌握。`
+学生过程只指学生本人明确写出的公式、代入、运算或操作；孤立答案、题图中仅写结果的原作答不算过程。老师示范、历史助手的推测或错因判断均不是学生过程，不能在后续回复中把它们当成已证实的学生错误。
+没有学生过程时，只比较答案与题目要求可核对的差异，具体原因待确认；可以演示正确解法或问学生实际怎么算，但不能从最终数值倒推他做过哪一步，也不能列举“可能”“很可能”“疑似”“或者”发生的漏乘、漏算、移项、代反数值等具体错因。要诊断某一步时，先逐字引用学生本人写出的那一步，再核验它；不能把老师的演示套成“你把……”“你漏了……”。只评价有证据的表现，不凭单独答对推断已经掌握。`
 
 export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `${AI_COACH_FEEDBACK_VERIFICATION_PROMPT}
 
@@ -102,7 +104,8 @@ export const AI_LEARNING_COACH_TEACHING_PROMPT = `一、知识学习闭环：
 // Keep the prompt-admin preview complete; runtime adds platform format centrally.
 export const AI_LEARNING_COACH_SYSTEM_PROMPT = `${AI_LEARNING_COACH_TEACHING_PROMPT}\n\n${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
 
-export const AI_COACH_QUESTION_HISTORY_REMINDER = '本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。'
+export const AI_COACH_QUESTION_HISTORY_REMINDER = `本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。
+本轮核验只把学生本人明确写出的步骤作为过程证据；历史助手的讲解、推测和错因判断不能冒充学生过程。学生仅给最终答案时，只核对结果并说明具体原因待确认，不用“可能”“很可能”“或者”列举假设的错误路径；若指出某一步错误，必须能逐字引用学生本人写出的那一步。不能把老师以前的推测当作学生已经犯过的错误。`
 
 export function coachQuestionOutputEnabled(options?: { rawConversation?: boolean; richContentOutput?: boolean; conversationBackground?: string; promptProfile?: string }): boolean {
   if (options?.rawConversation) return options.richContentOutput === true

@@ -64,6 +64,27 @@ for (const streaming of [false, true]) test(`非教练文本含协议标签时�
   assert.doesNotMatch(adapter.requests[0].messages[0].content as string, /【可交互题目协议】/)
 })
 
+for (const streaming of [false, true]) test(`历史猜测不能在本轮核验中冒充学生过程（${streaming}）`, async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ fixture: '答案不满足原方程，具体原因待确认。' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  const student = '我的答案是x=6，还没有写计算过程。'
+  const guessed = '你很可能忘记加2，所以错了。'
+  const options: AnswerOptions = { rawConversation: true, richContentOutput: true, historyMessages: [
+    { role: 'user', content: student }, { role: 'assistant', content: guessed },
+  ] }
+  if (streaming) {
+    const { stream } = await service.answerWithGatewayModelStream('请重新核对我的答案。', [], 'fixture', 8192, options)
+    for await (const _ of stream) {}
+  } else await service.answerWithGatewayModel('请重新核对我的答案。', [], 'fixture', 8192, options)
+  const messages = adapter.requests[0].messages
+  assert.deepEqual(messages.slice(1, 3), [{ role: 'user', content: student }, { role: 'assistant', content: guessed }])
+  assert.match(messages[0].content as string, /孤立答案.*不算过程/)
+  assert.equal(messages.at(-2)?.role, 'system')
+  assert.match(messages.at(-2)?.content as string, /历史助手.*不能冒充学生过程/)
+  assert.match(messages.at(-2)?.content as string, /逐字引用学生本人写出的那一步/)
+  assert.equal(messages.at(-1)?.content, '请重新核对我的答案。')
+})
+
 for (const streaming of [false, true]) test(`模型实际请求保留完整已核对题目上下文（${streaming}）`, async () => {
   const adapter = new InMemoryChatCompletionAdapter({ fixture: '已核对。' })
   const service = new LlmService({} as any, {} as any, adapter)
