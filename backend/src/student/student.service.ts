@@ -1,7 +1,6 @@
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, type CoachImageRecognition } from '../rag/conversation-context'
-import { resolveCoachAnswer, formatCoachAnswer } from '../rag/ai-coach-answer-context'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
@@ -1125,70 +1124,16 @@ export class StudentService {
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
   private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string) {
-    const where: any = { sessionId, role: { in: ['user', 'assistant'] }, OR: [{ contentType: null }, { NOT: { contentType: { startsWith: 'process_' } } }] }
-    if (excludeMessageId) {
-      where.id = { not: excludeMessageId }
-    }
-    if (beforeSequence !== undefined) {
-      where.sequence = { lt: beforeSequence }
-    }
-
-    const recentMessages = await this.prisma.chatMessage.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: 12,
+    // Configured coaching already resolves its materials above; share only the
+    // conversation owner's history, including complete server-recognized images.
+    const { options } = await this.conversation.prepare({
+      sessionId, excludeMessageId, beforeSequence, question: question || '',
+      knowledgeBaseIds: [], ordinary: true,
     })
-    const boundAnswer = question === undefined ? undefined
-      : await resolveCoachAnswer(this.prisma, { sessionId, question, beforeSequence })
-
-    // Reverse to chronological order
-    recentMessages.reverse()
-
-    const historyMessages: Array<{ role: 'user' | 'assistant'; content: string }> = []
-    for (const msg of recentMessages) {
-      let content = msg.content || ''
-      if (msg.role === 'assistant') {
-        content = content.split(/\n━━━ 引用来源/)[0].split('{"llmCalled"')[0].trim()
-      }
-      if (content && content.length > 0) {
-        historyMessages.push({
-          role: msg.role as 'user' | 'assistant',
-          content: content.length > 1500 ? content.substring(0, 1492) + '…[历史节选]' : content,
-        })
-      } else if (msg.role === 'user' && msg.attachments && Array.isArray(msg.attachments) && msg.attachments.length > 0) {
-        const att = msg.attachments as any; const attNames = att.map((a) => a.fileName || '文件').join('、');
-        historyMessages.push({ role: 'user', content: '[上传了文件：' + attNames + ']' });
-      }
-    }
-
-    // Keep the most recent turns when trimming context. The previous oldest-first
-    // cap could discard the user's latest question while still sending stale history.
-    const maxHistoryChars = 6000
-    let totalChars = 0
-    const cappedNewestFirst: NonNullable<AnswerOptions['historyMessages']> = []
-    for (let index = historyMessages.length - 1; index >= 0; index--) {
-      const h = historyMessages[index]
-      if (totalChars + h.content.length > maxHistoryChars) {
-        const remaining = maxHistoryChars - totalChars
-        if (remaining > 100) {
-          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, Math.max(0, remaining - 8)) + '…[历史节选]' })
-          totalChars += remaining
-        }
-        break
-      }
-      cappedNewestFirst.push(h)
-      totalChars += h.content.length
-    }
-    const capped = cappedNewestFirst.reverse()
-    if (boundAnswer) {
-      const content = formatCoachAnswer(boundAnswer)
-      capped.push({ role: 'user', content, contextKind: 'coach-answer', coachAnswer: boundAnswer })
-      totalChars += content.length
-    }
-
-    this.logger.log(`[CONTEXT_HISTORY] sessionId=${sessionId} messageCount=${capped.length} totalChars=${totalChars}`)
-
-    return capped
+    const history = options.historyMessages || []
+    const totalChars = history.reduce((sum, row) => sum + row.content.length, 0)
+    this.logger.log(`[CONTEXT_HISTORY] sessionId=${sessionId} messageCount=${history.length} totalChars=${totalChars}`)
+    return history
   }
 
   async getActiveSubjects() {

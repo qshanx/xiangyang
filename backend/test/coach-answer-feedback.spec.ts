@@ -4,6 +4,8 @@ import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
 import { COACH_ANSWER_PENDING } from '../src/rag/coach-answer-feedback'
 import { resolveCoachAnswer } from '../src/rag/ai-coach-answer-context'
+import { OpenAiAdapter } from '../src/ai-models/adapters/providers/openai.adapter'
+import { encrypt } from '../src/common/crypto.util'
 
 const card = { id: 'linear-1', type: 'single_choice', stem: '解方程 3(x−2)=15，x 等于多少？', options: ['3', '5', '7', '9'].map((text, index) => ({ label: 'ABCD'[index], text })) }
 function pendingCard(content: string) {
@@ -65,6 +67,86 @@ for (const output of ['{"answer":null}', '{"answer":"Z"}', '{"answer":"C","reaso
     pendingCard((await service.answerWithGatewayModel('C', [], 'test', 8192, await options())).content)
   })
 }
+for (const output of [
+  '{"answer":"C","answer":"C"}',
+  '{"answer":"A","answer":"C"}',
+  '{"answer":"A","\\u0061nswer":"C"}',
+  '{"\\u0061nswer":"C","answer":"C"}',
+]) test(`duplicate reference keys stay pending: ${output}`, async () => {
+  const service = new LlmService({} as any, {} as any, { complete: async () => ({ content: output }) } as any)
+  pendingCard((await service.answerWithGatewayModel('C', [], 'test', 8192, await options())).content)
+})
+
+test('a valid single escaped reference key and value remain usable', async () => {
+  const service = new LlmService({} as any, {} as any, { complete: async () => ({ content: ' \n{"\\u0061nswer":"\\u0043"}\t' }) } as any)
+  assert.match((await service.answerWithGatewayModel('C', [], 'test', 8192, await options())).content, /这次选择正确/)
+})
+
+async function withDefaultModelAdapter(run: (service: LlmService, requests: any[], selectedModels: number[]) => Promise<void>, reply: (request: any) => Promise<Response>) {
+  const originalFetch = globalThis.fetch
+  const originalEncryptionKey = process.env.ENCRYPTION_KEY
+  process.env.ENCRYPTION_KEY = 'synthetic-coach-answer-test-encryption-key'
+  try {
+    const requests: any[] = []
+    const selectedModels: number[] = []
+    const models = [7, 8].map(id => ({ id, name: `fixture-${id}`, provider: 'openai', modelCode: `fixture-${id}`, apiEndpoint: 'http://127.0.0.1:1/v1/chat/completions', encryptedApiKey: encrypt('synthetic-coach-answer-test-key') }))
+    const adapter = new OpenAiAdapter()
+    const service = new LlmService({ aiModel: {
+      findMany: async () => models,
+      findUnique: async ({ where }: any) => { selectedModels.push(where.id); return models.find(model => model.id === where.id) },
+    } } as any, { get: () => adapter } as any, {} as any)
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), models[0].apiEndpoint, 'all transport calls are intercepted before any network request')
+      const request = JSON.parse(String(init?.body))
+      requests.push(request)
+      return reply(request)
+    }
+    await run(service, requests, selectedModels)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY
+    else process.env.ENCRYPTION_KEY = originalEncryptionKey
+  }
+}
+
+test('default native reference failure calls only the first adapter and offers a pending new card', async () => {
+  await withDefaultModelAdapter(async (service, requests, selectedModels) => {
+    pendingCard((await service.answer('学生秘密', [], await options())).content)
+    assert.deepEqual(selectedModels, [7], 'the failed model must not trigger another independent solver')
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].model, 'fixture-7')
+    assert.equal(requests[0].temperature, 0)
+    assert.equal(requests[0].max_tokens, 256)
+    assert.deepEqual(JSON.parse(requests[0].messages[1].content), { stem: card.stem, options: card.options })
+    assert.doesNotMatch(JSON.stringify(requests[0]), /学生秘密|studentAnswer|selectedOption/)
+  }, async request => request.model === 'fixture-7'
+    ? new Response('synthetic unavailable', { status: 503 })
+    : new Response(JSON.stringify({ choices: [{ message: { content: '{"answer":"C"}' } }] }), { status: 200 }))
+})
+
+test('default native reference cancellation propagates and never calls a fallback adapter', async () => {
+  const controller = new AbortController()
+  await withDefaultModelAdapter(async (service, requests, selectedModels) => {
+    const input = await options()
+    await assert.rejects(service.answer('C', [], { ...input, signal: controller.signal }), { name: 'AbortError' })
+    assert.deepEqual(selectedModels, [7])
+    assert.equal(requests.length, 1)
+    await assert.rejects(service.answer('C', [], { ...input, signal: controller.signal }), { name: 'AbortError' })
+    assert.equal(requests.length, 1, 'a request already cancelled must not invoke any adapter')
+  }, async () => { controller.abort(); throw new DOMException('synthetic request cancelled', 'AbortError') })
+})
+
+test('ordinary default chat retains fallback to the next database model', async () => {
+  await withDefaultModelAdapter(async (service, requests) => {
+    ;(service as any).tryEnvKeys = async () => null
+    const result = await service.answer('教材定义是什么？', [{ chunkId: 1, documentId: 1, fileName: 'fixture.txt', knowledgeBaseId: 1, score: 1, content: '合成教材定义。' }], { rawConversation: true })
+    assert.equal(result.content, '合成普通回答。')
+    assert.deepEqual(requests.map(request => request.model), ['fixture-7', 'fixture-8'])
+  }, async request => request.model === 'fixture-7'
+    ? new Response('synthetic unavailable', { status: 503 })
+    : new Response(JSON.stringify({ choices: [{ message: { content: '合成普通回答。' } }] }), { status: 200 }))
+})
+
 test('solver failure remains pending and cancellation never becomes feedback', async () => {
   const service = new LlmService({} as any, {} as any, { complete: async () => { throw Error('synthetic upstream failure') } } as any)
   const input = await options()

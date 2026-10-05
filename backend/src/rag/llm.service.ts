@@ -816,11 +816,9 @@ export class LlmService {
   async answer(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<AnswerResult> {
     const verified = await this.verifyCoachAnswer(options, async messages => {
       const models = await this.prisma.aiModel.findMany({ where: { isActive: 1, provider: { not: 'test' } }, orderBy: { sortOrder: 'asc' } })
-      for (const model of models) {
-        try { return await this.completeWithModelMessages(model.id, messages, 256, 0, undefined, options?.signal) }
-        catch { options?.signal?.throwIfAborted() }
-      }
-      throw new ModelCompletionError('model_unconfigured', '模型未配置')
+      const model = models[0]
+      if (!model) throw new ModelCompletionError('model_unconfigured', '模型未配置')
+      return this.completeWithModelMessages(model.id, messages, 256, 0, undefined, options?.signal)
     })
     if (verified) return verified
     const sources = this.buildAnswerSources(chunks)

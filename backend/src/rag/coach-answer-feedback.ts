@@ -25,6 +25,8 @@ export function coachAnswerSolverMessages(answer: BoundCoachAnswer): ChatComplet
 export function coachAnswerFeedback(answer: BoundCoachAnswer, solverOutput: string): string {
   let reference: unknown
   try {
+    // JSON.parse folds duplicate keys, so first require exactly one scalar member.
+    if (!/^\s*\{\s*"(?:\\.|[^"\\])*"\s*:\s*(?:"(?:\\.|[^"\\])*"|null)\s*\}\s*$/.test(solverOutput)) return coachAnswerPendingFeedback(answer)
     const value = JSON.parse(solverOutput)
     if (!value || Array.isArray(value) || Object.keys(value).length !== 1 || !Object.prototype.hasOwnProperty.call(value, 'answer')) return coachAnswerPendingFeedback(answer)
     reference = value.answer

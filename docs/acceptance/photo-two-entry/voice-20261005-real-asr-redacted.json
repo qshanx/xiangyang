@@ -1,0 +1,122 @@
+{
+  "status": "pass_for_executed_scope",
+  "scope": "desktop Space voice gesture; synthetic recording only; no learning chat or collection",
+  "startedAt": "2026-10-05T07:26:00.043Z",
+  "completedAt": "2026-10-05T07:26:17.135Z",
+  "codeVersion": "4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc",
+  "driverSha256": "a9ca9caaed4db7aa07fcb000c28a90e220a65f8be3e3d1e3f7e4348b7a30ad69",
+  "syntheticAudioSha256": "a2cb46653729d33b72eade89d5c703b047204ff96644e433768c3e3e4d8348ac",
+  "syntheticAudioBytes": 150554,
+  "sourceSha256": {
+    "frontend/src/composables/useVoiceInput.ts": "18f1b6268ddffed9caffbd625da69f688954f6772456a1f8d290a50030883748",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+    "backend/src/student/student-voice-input.service.ts": "3a18c035189257f9a6f5f5253f731cdf721a9c672255986f381aa4c3a40f8a56"
+  },
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "chromiumFakeAudioDevice": true,
+  "realASR": true,
+  "requestInterception": false,
+  "login": {
+    "status": 201,
+    "normalUI": true
+  },
+  "preflight": {
+    "status": 200,
+    "authenticatedRead": true,
+    "sameLoginIdentity": true,
+    "sameSyntheticSession": true,
+    "existingMap": true,
+    "historical": false,
+    "pendingDialogue": false,
+    "responseReadable": true,
+    "readOnlyGET": true,
+    "learningPageOpened": false,
+    "passed": true
+  },
+  "availability": [
+    {
+      "status": 200,
+      "enabled": true,
+      "elapsedMs": 197
+    }
+  ],
+  "transcriptions": [
+    {
+      "index": 1,
+      "method": "POST",
+      "endpoint": "voice-transcriptions",
+      "multipart": true,
+      "hasRequestBody": true,
+      "status": 201,
+      "elapsedMs": 945,
+      "transcriptLength": 21,
+      "nonempty": true,
+      "syntheticKeywords": {
+        "expand": true,
+        "brackets": true,
+        "calculate": true
+      },
+      "requestFailed": false
+    },
+    {
+      "index": 2,
+      "method": "POST",
+      "endpoint": "voice-transcriptions",
+      "multipart": true,
+      "hasRequestBody": true,
+      "status": 201,
+      "elapsedMs": 1206,
+      "transcriptLength": 22,
+      "nonempty": true,
+      "syntheticKeywords": {
+        "expand": true,
+        "brackets": true,
+        "calculate": true
+      },
+      "requestFailed": false
+    }
+  ],
+  "pageErrorCount": 0,
+  "nativeDialogCount": 0,
+  "initial": {
+    "empty": true,
+    "placeholderMatches": true,
+    "fullHintFits": true,
+    "fieldVisible": true,
+    "editable": true,
+    "secureContext": true,
+    "nativeMediaAPIs": true
+  },
+  "shortSpace": {
+    "durationMs": 80,
+    "oneSpaceInserted": true,
+    "recordingStarted": false,
+    "transcriptionRequestsAdded": 0,
+    "originalPreserved": true
+  },
+  "final": {
+    "realPOST2xx": true,
+    "nonemptySyntheticKeywordTranscripts": true,
+    "realTranscriptionCount": 2,
+    "automaticLearningChatCount": 0,
+    "collectionOrLearningWrites": 0,
+    "manualSendAttempted": false,
+    "optionalSecondExecuted": true
+  },
+  "originalReportSha256": "be4aab46cf7476ae50a7a6eaa75fd20ae7d41bf62207043cede11315c8c715c3",
+  "screenshots": [
+    {
+      "path": "images/voice-20261005-empty-draft-complete-space-hint.png",
+      "sha256": "1b6a39b128a651c5f67eb03397442c3c9c97f862e0cf57d091a280a807507c10",
+      "composerOnly": true
+    },
+    {
+      "path": "images/voice-20261005-first-space-refilled.png",
+      "sha256": "a26c1ce5cfb407c72bad7a46ddf461697c874c91435f62483399dd466fa6c657",
+      "composerOnly": true
+    }
+  ]
+}

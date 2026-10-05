@@ -516,10 +516,37 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
   } finally {await browser.close()}
 }
 
+async function assertPhotoVoiceLabel(page, selector, context) {
+ const label=await page.$eval(selector,node=>{
+  const span=node.querySelector('span'),range=document.createRange()
+  range.selectNodeContents(span)
+  const r=range.getBoundingClientRect(),button=node.getBoundingClientRect(),style=getComputedStyle(span)
+  const points=[[r.left+r.width/2,r.top+r.height/2],[r.left+1,r.top+1],[r.right-1,r.top+1],[r.left+1,r.bottom-1],[r.right-1,r.bottom-1]]
+  return{text:span.textContent.trim(),width:r.width,height:r.height,fontSize:parseFloat(style.fontSize),
+   visible:style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)>0,
+   inside:r.left>=button.left&&r.right<=button.right&&r.top>=button.top&&r.bottom<=button.bottom,
+   unobscured:points.every(([x,y])=>span.contains(document.elementFromPoint(x,y)))}
+ })
+ assert.equal(label.text,'按住说话',`${context}：按钮显示真实四字标签`)
+ assert.ok(label.visible&&label.width>0&&label.height>0&&label.fontSize>0,`${context}：按住说话文字可见且有实际尺寸 ${JSON.stringify(label)}`)
+ assert.ok(label.inside,`${context}：文字完整位于语音按钮内 ${JSON.stringify(label)}`)
+ assert.ok(label.unobscured,`${context}：文字中心和边角无遮挡 ${JSON.stringify(label)}`)
+}
+
 test('拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送',{skip,timeout:25000},async()=>{
   await withVoiceReceiver(async({setupVoice,received})=>{
     await withPhotoVoice(setupVoice,async(page,actions)=>{
-      await verifyHoldSpace(page,'textarea[aria-label="给教练的消息"]',received,'photo_session','11111111-1111-4111-8111-111111111111')
+      const input='textarea[aria-label="给教练的消息"]'
+      assert.equal(await page.$eval(input,e=>e.value),'')
+      assert.equal(await page.$eval(input,e=>e.placeholder),'输入想法，按住空格说话')
+      await page.focus(input);await page.keyboard.press('Space')
+      assert.equal(await page.$eval(input,e=>e.value),' ','短按空格正常输入空格')
+      await new Promise(resolve=>setTimeout(resolve,400))
+      assert.equal(await page.$('.voice-recording-feedback'),null,'短按释放后超过录音阈值仍不录音')
+      assert.equal(received.length,0,'短按空格不上传音频')
+      assert.equal(await page.$eval(input,e=>e.readOnly),false)
+      await page.$eval(input,e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));e.setSelectionRange(0,0)})
+      await verifyHoldSpace(page,input,received,'photo_session','11111111-1111-4111-8111-111111111111')
       assert.equal(actions.length,0,'转写不能自动提交学习请求')
       const draft=await page.$eval('textarea',e=>e.value)
       await page.click('.input-row .primary')
@@ -579,14 +606,25 @@ test('拍题显式语音按钮在双主题手机、电脑和横屏常驻，按�
        background:style.backgroundColor,expectedBackground:color('--color-bg-card'),visible:getComputedStyle(node).visibility==='visible',
        unobscured:node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}
      })
+     const context=`${theme} ${viewport.width}×${viewport.height}`
+     await page.screenshot({path:`/private/tmp/photo-voice-button-${theme}-${viewport.width}x${viewport.height}.png`})
+     await assertPhotoVoiceLabel(page,button,context)
+     const composer=await page.evaluate(()=>{
+      const inspect=selector=>{
+       const node=document.querySelector(selector),r=node.getBoundingClientRect(),style=getComputedStyle(node)
+       return{width:r.width,height:r.height,inViewport:r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1,
+        visible:style.display!=='none'&&style.visibility==='visible',unobscured:node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))}
+      }
+      return{input:inspect('.input-row textarea'),upload:inspect('.input-row .desktop-upload'),send:inspect('.input-row button[type=submit]')}
+     })
+     for(const [name,entry] of Object.entries(composer))assert.ok(entry.visible&&entry.unobscured&&entry.inViewport&&entry.width>=44&&entry.height>=44,`${context}：${name} 保留可点尺寸且完整位于视口内 ${JSON.stringify(entry)}`)
      assert.equal(state.theme,theme)
      assert.equal(state.primary,theme==='garden'?'#f3b544':'#1565c0')
      assert.equal(state.color,state.expectedColor,'话筒文字消费当前主题')
      assert.equal(state.border,state.expectedBorder,'话筒边框消费当前主题')
      assert.equal(state.background,state.expectedBackground,'话筒背景消费当前主题')
      assert.ok(state.visible&&state.unobscured&&state.width>=44&&state.height>=44&&state.bottom<=viewport.height+1,'话筒常驻可见、无遮挡且至少44×44')
-     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
-     await page.screenshot({path:`/private/tmp/photo-voice-button-${theme}-${viewport.width}x${viewport.height}.png`})
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${context}：无横向溢出`)
      if(mobile)await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:state.x,y:state.y}]})
      else{await page.mouse.move(state.x,state.y);await page.mouse.down()}
      await page.waitForSelector('.voice-recording-feedback')
@@ -672,8 +710,13 @@ test('拍题显式语音入口在加载、不可用、忙和历史状态仍可�
    const button='button[aria-label="按住说话"]'
    await page.waitForFunction((selector,title)=>document.querySelector(selector)?.title===title,{},button,title)
    assert.equal(await page.$eval(button,node=>node.disabled),true)
-   assert.ok(await page.$eval(button,node=>{const r=node.getBoundingClientRect();return r.width>=44&&r.height>=44&&getComputedStyle(node).visibility==='visible'}))
-   await page.click(button);assert.equal(await page.$('.voice-recording-feedback'),null);assert.equal(actions.length,0)
+   for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+    await page.setViewport(viewport)
+    await assertPhotoVoiceLabel(page,button,`${title} ${viewport.width}×${viewport.height}`)
+    assert.ok(await page.$eval(button,node=>{const r=node.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&getComputedStyle(node).visibility==='visible'}))
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+    await page.click(button);assert.equal(await page.$('.voice-recording-feedback'),null);assert.equal(actions.length,0)
+   }
   },capabilities,options)
  }
 })

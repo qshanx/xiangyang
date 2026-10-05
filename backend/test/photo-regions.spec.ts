@@ -59,3 +59,69 @@ test('crop keeps ordered material and question pixels from two normalized pages'
   assert.ok(pixels[2 * 3 * 3 + 2] > pixels[2 * 3 * 3], 'question remains last')
   await assert.rejects(cropRegions([{ pageId: 'foreign', rect: { x: 0, y: 0, width: 1, height: 1 } }], [{ id: 'material', width: 2, height: 2, data: red }]))
 })
+
+for (const fixture of [
+  {
+    name: 'geometry diagram and both dimension labels',
+    material: '<rect x="32" y="52" width="140" height="84" fill="none" stroke="#166534" stroke-width="4"/><text x="72" y="42" fill="#1d4ed8">6 cm</text><text x="178" y="100" fill="#be185d">4 cm</text>',
+    stem: 'Find the perimeter.',
+    markers: [
+      { x: 28, y: 48, width: 16, height: 16, color: [22, 101, 52], minimum: 30, label: 'top-left diagram corner' },
+      { x: 160, y: 48, width: 16, height: 16, color: [22, 101, 52], minimum: 30, label: 'top-right diagram corner' },
+      { x: 28, y: 124, width: 16, height: 16, color: [22, 101, 52], minimum: 30, label: 'bottom-left diagram corner' },
+      { x: 160, y: 124, width: 16, height: 16, color: [22, 101, 52], minimum: 30, label: 'bottom-right diagram corner' },
+      { x: 70, y: 20, width: 16, height: 28, color: [29, 78, 216], minimum: 40, label: '6 width value' },
+      { x: 89, y: 20, width: 39, height: 28, color: [29, 78, 216], minimum: 60, label: 'cm width unit' },
+      { x: 176, y: 78, width: 16, height: 28, color: [190, 24, 93], minimum: 10, label: '4 height value' },
+      { x: 195, y: 78, width: 35, height: 28, color: [190, 24, 93], minimum: 30, label: 'cm height unit' },
+    ],
+  },
+  {
+    name: 'bar chart and all numeric labels',
+    material: '<path d="M30 44 V140 H180" fill="none" stroke="#555555" stroke-width="2"/><rect x="42" y="118" width="24" height="20" fill="#166534"/><rect x="94" y="98" width="24" height="40" fill="#166534"/><rect x="146" y="78" width="24" height="60" fill="#166534"/><g fill="#1d4ed8"><text x="47" y="112">2</text><text x="99" y="92">4</text><text x="151" y="72">6</text></g><text x="130" y="40" fill="#be185d">books</text>',
+    stem: 'Total books?',
+    markers: [
+      { x: 42, y: 118, width: 24, height: 20, color: [22, 101, 52], minimum: 300, label: 'two-book bar' },
+      { x: 94, y: 98, width: 24, height: 40, color: [22, 101, 52], minimum: 700, label: 'four-book bar' },
+      { x: 146, y: 78, width: 24, height: 60, color: [22, 101, 52], minimum: 1000, label: 'six-book bar' },
+      { x: 44, y: 90, width: 20, height: 26, color: [29, 78, 216], minimum: 40, label: '2 value label' },
+      { x: 96, y: 70, width: 20, height: 26, color: [29, 78, 216], minimum: 40, label: '4 value label' },
+      { x: 148, y: 50, width: 20, height: 26, color: [29, 78, 216], minimum: 40, label: '6 value label' },
+      { x: 126, y: 18, width: 68, height: 28, color: [190, 24, 93], minimum: 50, label: 'books unit label' },
+    ],
+  },
+]) test(`crop preserves a synthetic ${fixture.name} before its cross-page question`, async () => {
+  // These self-authored images verify crop content, not a model's visual recognition.
+  const material = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180"><rect width="240" height="180" fill="white"/><g font-family="sans-serif" font-size="20">${fixture.material}</g></svg>`)).png().toBuffer()
+  const question = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="112"><rect width="240" height="112" fill="white"/><text x="20" y="56" font-family="sans-serif" font-size="18" fill="#c2410c">${fixture.stem}</text></svg>`)).png().toBuffer()
+  const materialRect = { x: 16, y: 16, width: 216, height: 144 }
+  const result = await cropRegions([
+    { pageId: 'material', rect: materialRect, role: 'material' },
+    { pageId: 'question', rect: { x: 8, y: 20, width: 200, height: 64 }, role: 'stem' },
+  ], [
+    { id: 'material', width: 240, height: 180, data: material },
+    { id: 'question', width: 240, height: 112, data: question },
+  ])
+  const { data: pixels, info } = await sharp(result.data).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.equal(result.mimeType, 'image/jpeg')
+  assert.deepEqual([info.width, info.height], [216, 208])
+  const countColor = (x: number, y: number, width: number, height: number, color: number[]) => {
+    let count = 0
+    for (let row = y; row < y + height; row++) for (let column = x; column < x + width; column++) {
+      const offset = (row * info.width + column) * info.channels
+      // JPEG chroma subsampling spreads thin blue glyphs across adjacent pixels.
+      // Keep their blue contrast in the label's own bounds rather than exact RGB.
+      const matches = color[2] > color[0] + 60 && color[2] > color[1] + 30
+        ? pixels[offset + 2] > pixels[offset] + 60 && pixels[offset + 2] > pixels[offset + 1] + 30
+        : color.every((channel, index) => Math.abs(pixels[offset + index] - channel) <= 50)
+      if (matches) count++
+    }
+    return count
+  }
+  for (const marker of fixture.markers) assert.ok(
+    countColor(marker.x - materialRect.x, marker.y - materialRect.y, marker.width, marker.height, marker.color) >= marker.minimum,
+    `${marker.label} remains at its material position without clipping or swapping`,
+  )
+  assert.ok(countColor(0, 144, 200, 64, [194, 65, 12]) >= 80, 'question text remains after the complete material')
+  assert.equal(countColor(0, 0, 216, 144, [194, 65, 12]), 0, 'question text is not substituted for the diagram')
+})
