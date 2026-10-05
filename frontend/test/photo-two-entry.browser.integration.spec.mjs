@@ -562,7 +562,9 @@ for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of revi
   if (incomplete) {
    if (!noEvidence && mode==='teacher') { assert.match(await page.$eval('.verification [role=alert]', node => node.textContent), /必要图表/); assert.equal(await page.$eval('.verification [role=alert]', node => Number.parseFloat(getComputedStyle(node).fontSize)), 16) }
    await page.click(confirmSelector); assert.deepEqual(calls, [], 'missing evidence cannot be bypassed by clicking the disabled action')
+   const resumeRequest = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/student/photo-study/batches/review-batch/acquisition' && JSON.parse(request.postData()).action === 'resume')
    if(mode==='collect')await page.click('.collection-capture');else await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click()); await page.waitForSelector('.capture-pages')
+   await resumeRequest
    assert.deepEqual(calls, ['resume']); assert.equal(batch.id, 'review-batch'); return
   }
   await page.$eval('.correction-toggle', button => button.scrollIntoView({ block: 'center', inline: 'nearest' }))
@@ -876,8 +878,10 @@ for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, 
   assert.equal(await page.$eval('.review-footer button.primary', node => node.disabled), false)
   await screenshot('actions')
   assert.deepEqual(calls,[],'scrolling and opening the editor do not check or collect any question')
+  const collectRequest = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/student/photo-study/batches/scroll-batch/collect')
   await page.mouse.click(collectButton.x + collectButton.width / 2, collectButton.y + collectButton.height / 2)
   await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some(node => node.textContent.includes('正在逐题收录')))
+  await collectRequest
   assert.equal(typeof releaseCollection,'function');assert.deepEqual(calls,['verify:scroll-c1','verify:scroll-c2','verify:scroll-c3','verify:scroll-c4','collect'],'one final action saves each selected human check before the collection manifest')
   const busyTop = await scrollTop(); await page.mouse.move(size.width - 20, Math.min(size.height - 40, 300)); await page.mouse.wheel({ deltaY: -400 }); await new Promise(resolve => setTimeout(resolve, 150))
   assert.ok(await scrollTop() < busyTop, 'collection disables commands while keeping page scrolling available')
