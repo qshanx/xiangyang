@@ -367,6 +367,7 @@
                 v-else
                 v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
                 class="msg-text"
+                :data-coach-trace-id="msg.traceId"
                 @mouseup="captureReplySelection($event, i)"
                 @keyup="captureReplySelection($event, i)"
                 v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown, msg.streaming)"
@@ -699,7 +700,8 @@ import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import { createCoachConnection } from './coach-connection'
 import { createCoachPreview } from './coach-preview'
-import { sendChatTurn } from '@/modules/chat-turn'
+import { sendChatTurn, ChatTurnTimeoutError } from '@/modules/chat-turn'
+import { createCoachLatency, type CoachLatency } from '@/modules/ai-coach-latency'
 import { learningProjectsApi, type LearningProject } from '@/api/learning-projects'
 import { Folder, ArrowRight, Plus, Camera, Top, VideoPause, Check, Close, EditPen, Sunny, House, ChatDotRound, Reading, Document, Back } from '@element-plus/icons-vue'
 import { welcomeTasks } from './coachWelcomeTasks'
@@ -2449,6 +2451,9 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   const sendAttachments = edited?.attachments ?? pendingAttachments.value
   const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
+  const traceId = crypto.randomUUID()
+  const latency = createCoachLatency(traceId, 'ordinary')
+  const latencyEpoch = captureSessionEpoch()
   if (!currentSessionId.value) {
     const created = await createNewSession()
     if (!created || !currentSessionId.value) {
@@ -2456,6 +2461,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
       return
     }
   }
+  latency.mark('sessionReadyMs')
 
   invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
@@ -2468,6 +2474,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     && roundState.value.round.target.kind === 'knowledge_point'
     ? 'socratic_guidance'
     : undefined
+  latency.setMode(learningMode ? 'learning' : 'ordinary')
   const learningTarget = learningMode && roundState.value.round?.target.kind === 'knowledge_point'
     ? roundState.value.round.target.knowledgePointTitle
     : undefined
@@ -2479,6 +2486,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
 
   const assistantMessage = reactive<Record<string, unknown>>({
     role: 'assistant',
+    traceId,
     content: sendingKbIds.length > 0 ? '正在检索教材并生成回答…' : '正在生成回答…',
     streaming: true,
   })
@@ -2489,6 +2497,23 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
   const isActiveOperation = () => goalSuggestionResource.isActive(operation)
     && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
+  let framePromise: Promise<void> | null = null
+  const markFirstContent = (text: string) => {
+    if (!text.trim() || latency.snapshot().firstContentMs !== null) return
+    latency.mark('firstContentMs')
+    if (document.visibilityState !== 'visible') return
+    framePromise = nextTick().then(() => new Promise<void>(resolve => {
+      const timeout = setTimeout(resolve, 250)
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        clearTimeout(timeout)
+        const element = document.querySelector(`[data-coach-trace-id="${traceId}"]`)
+        if (document.visibilityState === 'visible' && element?.textContent?.trim() && element.getClientRects().length) {
+          latency.mark('firstFrameMs')
+        }
+        resolve()
+      }))
+    }))
+  }
 
   const body = {
     content, attachments, kbIds: sendingKbIds,
@@ -2496,17 +2521,20 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     ...(learningTarget ? { learningTarget } : {}),
   }
   let fullContent = ''
+  let latencyOutcome: CoachLatency['outcome'] = 'failed'
   try {
     const msg = await sendChatTurn({
+      requestId: traceId,
       signal: operation.signal,
-      stream: ({ headers, signal }) => fetch(
-        `${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`,
-        {
+      stream: async ({ headers, signal }) => {
+        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
           method: 'POST', signal,
           headers: { ...headers, 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('xy-token')}` },
           body: JSON.stringify(body),
-        },
-      ),
+        })
+        latency.mark('headersMs')
+        return response
+      },
       fallback: learningMode ? async ({ headers, signal }) => {
         const response = await request.post(`/student/chat-sessions/${sendingSessionId}/messages`, body, { headers, signal, timeout: 60000 })
         return (response as any).data
@@ -2515,14 +2543,17 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
         if (!isCurrentOperation()) return
         fullContent = text
         assistantMessage.content = text
+        markFirstContent(text)
         scrollToBottom(false)
       },
       onFallback: () => {
+        latency.useFallback()
         if (isCurrentOperation()) assistantMessage.content = '回答连接中断，正在恢复完整回复…'
       },
     })
-    if (!isCurrentOperation()) return
+    if (!isCurrentOperation()) { latencyOutcome = 'cancelled'; return }
     assistantMessage.content = msg.content
+    markFirstContent(msg.content)
     if (Array.isArray(msg.attachments)) assistantMessage.attachments = msg.attachments.map(decodeReportAttachment).filter(Boolean)
     assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
     if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
@@ -2538,7 +2569,9 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     }
     delete assistantMessage.streaming
     scrollToBottom(false)
+    latencyOutcome = 'success'
   } catch (error) {
+    latencyOutcome = error instanceof ChatTurnTimeoutError ? 'timeout' : operation.signal.aborted ? 'cancelled' : 'failed'
     if (!isActiveOperation()) return
     if (learningMode) {
       const errorData = (error as any)?.response?.data
@@ -2550,6 +2583,21 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     }
     scrollToBottom(false)
   } finally {
+    latency.finish(latencyOutcome)
+    const report = async () => {
+      if (framePromise) await framePromise
+      if (!isSessionEpochCurrent(latencyEpoch)) return
+      const token = localStorage.getItem('xy-token')
+      if (!token) return
+      try {
+        await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/latency`, {
+          method: 'POST', keepalive: true,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(latency.snapshot()),
+        })
+      } catch { /* Metrics must not change the answer. */ }
+    }
+    void report()
     delete assistantMessage.streaming
     if (isActiveOperation()) { isLoading.value = false; void loadSessions() }
   }

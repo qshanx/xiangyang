@@ -20,13 +20,14 @@ export class ChatTurnTimeoutError extends Error {
 
 /** One user turn keeps its identity across streaming and recovery. */
 export async function sendChatTurn(input: {
+  requestId?: string
   signal: AbortSignal
   stream(request: TurnRequest): Promise<Pick<Response, 'ok' | 'status' | 'body'>>
   fallback?(request: TurnRequest): Promise<ChatTurnResult>
   onText(content: string): void
   onFallback(): void
 }): Promise<ChatTurnResult> {
-  const key = globalThis.crypto?.randomUUID?.()
+  const key = input.requestId || globalThis.crypto?.randomUUID?.()
     || `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const controller = new AbortController()
   const request = {
