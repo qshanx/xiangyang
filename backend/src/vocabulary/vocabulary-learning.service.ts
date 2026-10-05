@@ -173,7 +173,16 @@ export class VocabularyLearningService {
     return this.adminEntry(await this.prisma.vocabularyEntry.findUniqueOrThrow({ where: { id: entryId } }))
   }
 
-  async listAdminEntries(status?: string) { return (await this.prisma.vocabularyEntry.findMany({ where: status ? { status } : undefined, orderBy: [{ createdAt: 'desc' }], take: 200 })).map((entry: any) => this.adminEntry(entry)) }
+  async listAdminEntries(status?: string, filters: Partial<Pick<Scope, 'grade' | 'edition' | 'volume' | 'unitCode'>> & { word?: string } = {}) {
+    const where: Record<string, string> = status ? { status } : {}
+    for (const key of ['grade', 'edition', 'volume', 'unitCode', 'word'] as const) {
+      const value = filters[key]
+      if (value === undefined) continue
+      if (typeof value !== 'string' || value.length > 100) throw new BadRequestException('查找条件无效，请填写完整教材身份和单词')
+      if (value.trim()) where[key] = value.trim()
+    }
+    return (await this.prisma.vocabularyEntry.findMany({ where: Object.keys(where).length ? where : undefined, orderBy: [{ createdAt: 'desc' }], take: 200 })).map((entry: any) => this.adminEntry(entry))
+  }
 
   async invalidationPreview(entryId: string, direction?: Direction) {
     const entry = await this.prisma.vocabularyEntry.findUnique({ where: { id: entryId } })

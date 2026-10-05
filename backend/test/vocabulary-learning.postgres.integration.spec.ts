@@ -123,10 +123,16 @@ databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍�
     let current: any = await service.startRound(learner.id, testScope)
     assert.equal(current.prompt, 'right now')
     assert.equal(current.unitTotal, 58)
+    const firstFiveInputs: { taskId: string; entryId: string; answer: string; verdict: string }[] = []
     for (const expected of ['right now', 'ride', 'moment', 'at the moment', 'work on']) {
       assert.equal(current.prompt, expected)
-      if (expected === 'right now') await service.answer(learner.id, current.taskId, current.direction, String(current.options.indexOf('测试释义')))
-      else await service.revealRoundTask(learner.id, current.taskId)
+      const answer = expected === 'right now' ? String(current.options.indexOf('测试释义')) : '[查看答案]'
+      const verdict = expected === 'right now' ? 'correct' : 'revealed'
+      firstFiveInputs.push({ taskId: current.taskId, entryId: current.entryId, answer, verdict })
+      const result: any = expected === 'right now'
+        ? await service.answer(learner.id, current.taskId, current.direction, answer)
+        : await service.revealRoundTask(learner.id, current.taskId)
+      assert.equal(result.verdict, verdict)
       current = await service.advanceRoundTask(learner.id, current.taskId)
     }
     assert.equal(current.prompt, 'hold')
@@ -142,7 +148,21 @@ databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍�
     })
     const preserved = await legacySnapshot()
     assert.equal(preserved.round?.sourceHash, grade7UpperOrderedVocabulary.sourceHash)
-    assert.equal(preserved.attempts.length, 1)
+    // One submitted answer and four reveals are five immutable first-attempt records.
+    assert.equal(preserved.attempts.length, 5)
+    assert.equal(new Set(preserved.attempts.map(attempt => attempt.id)).size, 5)
+    for (const input of firstFiveInputs) {
+      const attempt = preserved.attempts.find(item => item.entryId === input.entryId)!
+      assert.ok(attempt)
+      const evidence = attempt.evidence as any
+      assert.deepEqual({ entryId: attempt.entryId, answer: attempt.answer, verdict: attempt.verdict, direction: attempt.direction, isRetry: attempt.isRetry, taskId: evidence.taskId, contentVersion: evidence.contentVersion, answerExposed: evidence.answerExposed }, { ...input, direction: 'english_to_chinese', isRetry: false, contentVersion: input.entryId, answerExposed: input.verdict === 'revealed' })
+      const state = await prisma.vocabularyLearningState.findUniqueOrThrow({ where: { learnerId_entryId: { learnerId: learner.id, entryId: input.entryId } } })
+      assert.equal(state.firstDirectionDone, input.verdict === 'correct')
+      assert.equal(state.reverseDirectionDone, false)
+      const directionState = await prisma.vocabularyDirectionState.findUniqueOrThrow({ where: { learnerId_entryId_direction: { learnerId: learner.id, entryId: input.entryId, direction: 'english_to_chinese' } } })
+      assert.equal(directionState.correctStreak, input.verdict === 'correct' ? 1 : 0)
+      assert.equal(directionState.lastOutcome, input.verdict === 'correct' ? 'independent' : 'explained')
+    }
     const compatible: any = await service.next(learner.id, testScope, current.roundId)
     assert.equal(compatible.entryId, entries[5].id)
     assert.equal(compatible.sourceOrder.sourceHash, grade7UpperOrderedVocabulary.sourceHash)
@@ -180,7 +200,18 @@ databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍�
         const beforePlan: any = await service.planForLearner(learner.id, testScope)
         assert.notEqual(beforePlan.firstStudyComplete, true)
         const pending: any = await service.next(learner.id, testScope, current.roundId)
+        assert.equal(pending.taskId, current.taskId)
         assert.equal(pending.progress.orderedCompletedWordCount, 57)
+        const lastTask = await prisma.vocabularyLearningRoundTask.findUniqueOrThrow({ where: { id: current.taskId } })
+        const unfinishedRound = await prisma.vocabularyLearningRound.findUniqueOrThrow({ where: { id: current.roundId } })
+        assert.equal(lastTask.status, 'answered')
+        assert.equal(lastTask.completedAt, null)
+        assert.equal(unfinishedRound.status, 'active')
+        assert.equal(unfinishedRound.completedAt, null)
+        assert.equal(await prisma.vocabularyLearningRoundTask.count({ where: { roundId: current.roundId, status: 'advanced' } }), 57)
+        const lastState = await prisma.vocabularyLearningState.findUniqueOrThrow({ where: { learnerId_entryId: { learnerId: learner.id, entryId: current.entryId } } })
+        assert.equal(lastState.firstDirectionDone, true)
+        assert.equal(lastState.reverseDirectionDone, false)
       } else await service.revealRoundTask(learner.id, current.taskId)
       current = await service.advanceRoundTask(learner.id, current.taskId)
     }
@@ -189,6 +220,17 @@ databaseTest('真实 PostgreSQL：原书顺序冻结版本，暂停重启后仍�
     assert.equal(current.firstStudyComplete, true)
     assert.equal(current.nextUnitCode, 'UNIT-2')
     assert.equal(current.nextUnitStatus, 'content_pending')
+    const firstStudyStates = await prisma.vocabularyLearningState.findMany({ where: { learnerId: learner.id } })
+    assert.equal(firstStudyStates.length, 58)
+    assert.equal(firstStudyStates.filter(state => state.firstDirectionDone).length, 2)
+    assert.equal(firstStudyStates.every(state => !state.reverseDirectionDone), true)
+    assert.equal(await prisma.vocabularyDirectionState.count({ where: { learnerId: learner.id, direction: 'chinese_to_english' } }), 0)
+    const finalAttempts = await prisma.vocabularyAttempt.findMany({ where: { learnerId: learner.id }, orderBy: { id: 'asc' } })
+    assert.equal(finalAttempts.length, 58)
+    assert.equal(finalAttempts.filter(attempt => attempt.verdict === 'correct').length, 2)
+    assert.equal(finalAttempts.filter(attempt => attempt.verdict === 'revealed').length, 56)
+    assert.equal(finalAttempts.every(attempt => attempt.direction === 'english_to_chinese' && !attempt.isRetry), true)
+    assert.deepEqual(finalAttempts.filter(attempt => preserved.attempts.some(prior => prior.id === attempt.id)), preserved.attempts)
     const scopes: any[] = await service.listPublishedScopes(learner.id)
     const book = scopes.find(item => item.grade === '七年级' && item.edition === testScope.edition)
     assert.equal(book.lessons[0].completed, true)
@@ -315,6 +357,133 @@ databaseTest('真实 PostgreSQL：原序失效修订后显式恢复，保留历�
       await prisma.vocabularyEntry.deleteMany({ where: { wordId: { in: wordIds } } })
       await prisma.vocabularyWord.deleteMany({ where: { id: { in: wordIds } } })
     }
+    await prisma.$disconnect()
+  }
+})
+
+databaseTest('真实 PostgreSQL：显式复习冻结已学版本，到期及隔日反向队列不混入或追加新词', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = randomUUID(), testScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'review' as const }
+  let learnerId: number | undefined
+  const wordIds: string[] = []
+  // Synthetic scheduling prerequisites, not elapsed wall time or production history.
+  const past = new Date(Date.now() - 2 * 86400_000), future = new Date(Date.now() + 7 * 86400_000)
+  const fixture = [{ word: 'right now', meaning: '现在' }, { word: 'ride', meaning: '骑' }, { word: 'moment', meaning: '片刻' }]
+  try {
+    const learner = await prisma.user.create({ data: { username: `review-${suffix}`, password: 'test-only', name: '独立复习隔离验收' } })
+    learnerId = learner.id
+    const entries: any[] = []
+    for (const [index, item] of fixture.entries()) {
+      const identity = await prisma.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`${suffix}:${item.word}`).digest('hex'), ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', word: item.word } })
+      wordIds.push(identity.id)
+      const entry = await prisma.vocabularyEntry.create({ data: { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', unitTitle: 'Unit 1 Here and Now', wordId: identity.id, ...item, sortOrder: index + 1, partOfSpeech: 'test', example: `We use ${item.word}.`, phonetic: '/test/', wordAudioRef: '/uploads/test/review.mp3', status: 'published', isCurrent: true, publishedAt: new Date(), sourceNote: 'isolated review fixture', contentHash: createHash('sha256').update(`${suffix}:entry:${index}`).digest('hex') } })
+      await prisma.vocabularyWord.update({ where: { id: identity.id }, data: { currentEntryId: entry.id } })
+      entries.push(entry)
+    }
+    for (const [index, entry] of entries.slice(0, 2).entries()) {
+      await prisma.vocabularyLearningState.create({ data: { learnerId: learner.id, entryId: entry.id, firstDirectionDone: true, reverseDirectionDone: index === 0, createdAt: past, lastAnsweredAt: past } })
+      await prisma.vocabularyDirectionState.create({ data: { learnerId: learner.id, entryId: entry.id, direction: 'english_to_chinese', dueAt: index === 0 ? past : future, lastAnsweredAt: past } })
+    }
+    const firstFacts = () => prisma.vocabularyLearningState.findMany({ where: { learnerId: learner.id }, orderBy: { id: 'asc' }, select: { id: true, entryId: true, firstDirectionDone: true } })
+    const beforeFacts = await firstFacts()
+    const service = new VocabularyLearningService(prisma as any, { complete: async () => { throw new Error('No external model in review tests') } } as any)
+    const plan: any = await service.planForLearner(learner.id, testScope)
+    assert.equal(plan.learningMode, 'review')
+    assert.equal(plan.newWordCount, 0)
+    assert.equal(plan.dueReviewCount, 2)
+    assert.equal(plan.totalTaskCount, 2)
+    const first: any = await service.startRound(learner.id, testScope)
+    assert.equal(first.learningMode, 'review')
+    assert.equal(first.entryId, entries[0].id)
+    assert.equal(first.direction, 'english_to_chinese')
+    assert.equal(first.options, undefined)
+    const queue = () => prisma.vocabularyLearningRoundTask.findMany({ where: { roundId: first.roundId }, orderBy: { position: 'asc' }, select: { id: true, entryId: true, direction: true, kind: true, position: true } })
+    const frozenQueue = await queue()
+    assert.deepEqual(frozenQueue.map(({ entryId, direction, kind }) => ({ entryId, direction, kind })), [{ entryId: entries[0].id, direction: 'english_to_chinese', kind: 'review' }, { entryId: entries[1].id, direction: 'chinese_to_english', kind: 'review' }])
+    const frozenContents = await prisma.vocabularyLearningRoundContent.findMany({ where: { roundId: first.roundId }, orderBy: { id: 'asc' } })
+    const revision: any = await service.createRevision(learner.id, entries[0].id)
+    await service.saveStudyContent(learner.id, revision.id, { schemaVersion: 1, mnemonic: '观察短语 right now', example: entries[0].example, translation: fixture[0].meaning, options: [fixture[0].meaning, '昨天', '明天', '从前'], correctIndex: 0, source: 'isolated reviewed fixture', generationBatch: 'grade7-lujiao-top-v1' })
+    await service.publish(learner.id, revision.id, '隔离复习版本冻结验收')
+    assert.equal((await prisma.vocabularyWord.findUniqueOrThrow({ where: { id: entries[0].wordId } })).currentEntryId, revision.id)
+    const refreshed: any = await new VocabularyLearningService(prisma as any, {} as any).next(learner.id, testScope, first.roundId)
+    assert.equal(refreshed.taskId, first.taskId)
+    assert.equal(refreshed.entryId, entries[0].id)
+    assert.equal(refreshed.options, undefined)
+    assert.deepEqual(await queue(), frozenQueue)
+    assert.deepEqual(await prisma.vocabularyLearningRoundContent.findMany({ where: { roundId: first.roundId }, orderBy: { id: 'asc' } }), frozenContents)
+    assert.equal((await service.answer(learner.id, first.taskId, first.direction, fixture[0].meaning, false, `review-due:${suffix}`)).verdict, 'correct')
+    const reverse: any = await service.advanceRoundTask(learner.id, first.taskId)
+    assert.equal(reverse.roundId, first.roundId)
+    assert.equal(reverse.entryId, entries[1].id)
+    assert.equal(reverse.direction, 'chinese_to_english')
+    assert.equal((await service.answer(learner.id, reverse.taskId, reverse.direction, fixture[1].word, false, `review-reverse:${suffix}`)).verdict, 'correct')
+    const complete: any = await service.advanceRoundTask(learner.id, reverse.taskId)
+    assert.equal(complete.status, 'round_complete')
+    assert.equal(complete.learningMode, 'review')
+    assert.equal(complete.round.totalTaskCount, 2)
+    assert.equal(complete.round.completedTaskCount, 2)
+    assert.deepEqual(await queue(), frozenQueue)
+    assert.deepEqual(await prisma.vocabularyLearningRoundContent.findMany({ where: { roundId: first.roundId }, orderBy: { id: 'asc' } }), frozenContents)
+    assert.deepEqual(await firstFacts(), beforeFacts)
+    assert.equal((await prisma.vocabularyLearningState.findUniqueOrThrow({ where: { learnerId_entryId: { learnerId: learner.id, entryId: entries[1].id } } })).reverseDirectionDone, true)
+    assert.equal(await prisma.vocabularyLearningState.count({ where: { learnerId: learner.id, entryId: entries[2].id } }), 0)
+    assert.equal(await prisma.vocabularyLearningRoundTask.count({ where: { round: { learnerId: learner.id }, kind: 'new' } }), 0)
+    assert.equal(await prisma.vocabularyAttempt.count({ where: { learnerId: learner.id } }), 2)
+    const attempts = await prisma.vocabularyAttempt.findMany({ where: { learnerId: learner.id } })
+    assert.deepEqual(entries.slice(0, 2).map(entry => {
+      const attempt = attempts.find(item => item.entryId === entry.id)!
+      return { entryId: attempt.entryId, answer: attempt.answer }
+    }), [{ entryId: entries[0].id, answer: fixture[0].meaning }, { entryId: entries[1].id, answer: fixture[1].word }])
+    assert.equal((await service.next(learner.id, testScope, first.roundId) as any).status, 'not_started')
+    assert.equal((await service.planForLearner(learner.id, testScope) as any).status, 'complete')
+    assert.equal(await prisma.vocabularyLearningRound.count({ where: { learnerId: learner.id } }), 1)
+  } finally {
+    if (learnerId) await prisma.user.delete({ where: { id: learnerId } })
+    if (wordIds.length) {
+      await prisma.vocabularyWord.updateMany({ where: { id: { in: wordIds } }, data: { currentEntryId: null } })
+      await prisma.vocabularyEntry.deleteMany({ where: { wordId: { in: wordIds } } })
+      await prisma.vocabularyWord.deleteMany({ where: { id: { in: wordIds } } })
+    }
+    await prisma.$disconnect()
+  }
+})
+
+databaseTest('真实 PostgreSQL：管理员精确查找可读取最近两百条之外的旧词条，隔离范围并拒绝非法条件', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = randomUUID(), targetScope = { grade: '查找验收年级', edition: suffix, volume: '上册', unitCode: 'UNIT-1' }
+  const now = new Date()
+  // This old timestamp only exercises list pagination in an isolated synthetic fixture.
+  const fixture = [
+    { ...targetScope, word: 'hold', createdAt: new Date(0) },
+    { ...targetScope, grade: '另一验收年级', word: 'hold', createdAt: now },
+    { ...targetScope, edition: `${suffix}-other`, word: 'hold', createdAt: now },
+    { ...targetScope, volume: '下册', word: 'hold', createdAt: now },
+    { ...targetScope, unitCode: 'UNIT-2', word: 'hold', createdAt: now },
+    { ...targetScope, word: 'now', createdAt: now },
+    { ...targetScope, word: 'right now', createdAt: now },
+    ...Array.from({ length: 200 }, (_, index) => ({ ...targetScope, word: `query-fixture-${index}`, createdAt: now })),
+  ].map(row => ({ ...row, id: randomUUID(), wordId: randomUUID() }))
+  const wordIds = fixture.map(row => row.wordId)
+  try {
+    await prisma.vocabularyWord.createMany({ data: fixture.map(({ grade, edition, volume, unitCode, word, wordId }) => ({ id: wordId, grade, edition, volume, unitCode, word, identityKey: createHash('sha256').update(wordId).digest('hex') })) })
+    await prisma.vocabularyEntry.createMany({ data: fixture.map(({ wordId, ...row }, index) => ({ ...row, wordId, unitTitle: '查找验收单元', sortOrder: index, partOfSpeech: 'test', meaning: '列表查找合成占位', example: 'Query fixture only.', sourceNote: 'isolated admin query fixture', status: index === 0 ? 'published' : 'draft', contentHash: createHash('sha256').update(`${suffix}:${index}`).digest('hex') })) })
+    const service = new VocabularyLearningService(prisma as any, {} as any)
+    const defaults: any[] = await service.listAdminEntries()
+    assert.equal(defaults.length, 200)
+    assert.equal(defaults.some(entry => entry.id === fixture[0].id), false)
+    const exact: any[] = await service.listAdminEntries(undefined, { ...targetScope, word: 'hold' })
+    assert.deepEqual(exact.map(entry => entry.id), [fixture[0].id])
+    assert.deepEqual((await service.listAdminEntries('published', { ...targetScope, word: 'hold' })).map(entry => entry.id), [fixture[0].id])
+    assert.deepEqual((await service.listAdminEntries('draft', { ...targetScope, word: 'hold' })).map(entry => entry.id), [])
+    assert.deepEqual((await service.listAdminEntries(undefined, { ...targetScope, word: 'now' })).map(entry => entry.id), [fixture[5].id])
+    assert.deepEqual((await service.listAdminEntries(undefined, { ...targetScope, word: 'right now' })).map(entry => entry.id), [fixture[6].id])
+    for (const key of ['grade', 'edition', 'volume', 'unitCode', 'word']) {
+      await assert.rejects(() => service.listAdminEntries(undefined, { ...targetScope, word: 'hold', [key]: ['hold'] } as any), /查找条件无效/)
+      await assert.rejects(() => service.listAdminEntries(undefined, { ...targetScope, word: 'hold', [key]: 'x'.repeat(101) }), /查找条件无效/)
+    }
+  } finally {
+    await prisma.vocabularyEntry.deleteMany({ where: { wordId: { in: wordIds } } })
+    await prisma.vocabularyWord.deleteMany({ where: { id: { in: wordIds } } })
     await prisma.$disconnect()
   }
 })

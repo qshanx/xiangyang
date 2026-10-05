@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VocabularyLearningService } from '../src/vocabulary/vocabulary-learning.service'
-import { StudentVocabularyController } from '../src/vocabulary/vocabulary-learning.controller'
+import { StudentVocabularyController, VocabularyAdminController } from '../src/vocabulary/vocabulary-learning.controller'
 import { grade7UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade7-upper.ordered'
 import { grade8UpperOrderedVocabulary } from '../src/vocabulary/source-data/grade8-upper.ordered'
 import { createHash } from 'node:crypto'
@@ -10,6 +10,20 @@ import { canonicalOrderedVocabulary, orderedVocabularySourceHash } from '../src/
 const scope = { grade: '七年级', edition: '人教版', volume: '上册', unitCode: 'UNIT-1' }
 const word = (id: string, text: string, sortOrder: number) => ({ id, wordId: `stable:${id}`, ...scope, unitTitle: 'Unit 1', sortOrder, word: text, meaning: text === 'right now' ? '现在；立刻' : '书法', phonetic: '/test/', wordAudioRef: `/uploads/${id}.mp3`, acceptedEnglish: [], acceptedChinese: [], state: 'new' })
 const directionStateFields = new Set(['learnerId', 'entryId', 'direction', 'state', 'correctStreak', 'intervalDays', 'dueAt', 'pausedAt', 'lastAnsweredAt', 'createdAt', 'updatedAt', 'id', 'lastOutcome', 'lastContextId'])
+
+test('教师精确查找旧词条仍按教材身份隔离并保留有界最近列表', async () => {
+  const calls: any[] = []
+  const prisma: any = { vocabularyEntry: { findMany: async (query: any) => { calls.push(query); return [] } } }
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const controller = new VocabularyAdminController(service)
+  await controller.entries({ grade: ' 七年级 ', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'UNIT-1', word: 'right now', status: 'published' })
+  assert.deepEqual(calls[0], { where: { status: 'published', grade: '七年级', edition: '鲁教版（五四学制）', volume: '上册', unitCode: 'UNIT-1', word: 'right now' }, orderBy: [{ createdAt: 'desc' }], take: 200 })
+  await controller.entries({})
+  assert.deepEqual(calls[1], { where: undefined, orderBy: [{ createdAt: 'desc' }], take: 200 })
+  await assert.rejects(() => controller.entries({ word: ['hold', 'ride'] as any }), /查找条件无效/)
+  await assert.rejects(() => controller.entries({ word: 'x'.repeat(101) }), /查找条件无效/)
+  assert.equal(calls.length, 2, 'Malformed filters must not query or widen the list')
+})
 
 function assertDirectionStateShape(data: Record<string, unknown>) {
   const invalid = Object.keys(data).find(key => !directionStateFields.has(key))

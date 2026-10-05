@@ -59,7 +59,7 @@ export class VocabularyAdminController {
   constructor(private readonly vocabulary: VocabularyLearningService) {}
   @Post('entries/:entryId/generate-study-content') @Permission('course:edit') generateStudyContent(@Param('entryId') id: string, @Req() req: any) { return this.vocabulary.generateStudyContent(req.user.id, id) }
   @Post('entries/:entryId/study-content') @Permission('course:edit') studyContent(@Param('entryId') id: string, @Body() body: unknown, @Req() req: any) { return this.vocabulary.saveStudyContent(req.user.id, id, body) }
-  @Get('entries') @Permission('course:edit') entries(@Query('status') status?: string) { return this.vocabulary.listAdminEntries(status) }
+  @Get('entries') @Permission('course:edit') entries(@Query() query: Partial<ScopeQuery> & { status?: string; word?: string }) { return this.vocabulary.listAdminEntries(query.status, query) }
   @Post('entries/import') @Permission('course:edit') importDrafts(@Body() body: { entries: any[] }, @Req() req: any) { return this.vocabulary.importDrafts(req.user.id, body.entries) }
   @Post('entries/:entryId/generate-british-audio') @Permission('course:edit') generateAudio(@Param('entryId') entryId: string) { return this.vocabulary.generateBritishAudio(entryId) }
   @Post('entries/:entryId/revisions') @Permission('course:edit') revision(@Param('entryId') entryId: string, @Req() req: any) { return this.vocabulary.createRevision(req.user.id, entryId) }

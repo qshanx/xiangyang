@@ -20,6 +20,8 @@ StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用
 
 2026-10-04 原序恢复（#1013，独立工作区实现）：既有开始轮次命令可携带本人失效轮次的 `recoverRoundId`。owner 在现有 learner advisory lock 事务内复核当前整单元的已审核版本与原序后，将旧轮次终结为 `invalidated`、中断会话并保留冻结内容/作答；后继任务持有 `recoveredFromRoundId`。缺词或未核准内容不终结旧轮次、不绕过单元。曾有原序任务的词仅以有效推进事实计首次完成，旧“已答未推进”状态不能因恢复而跳词。无新增 Schema/migration，API、回滚及验收限制见 `docs/acceptance/2026-10-03-english-ordered-vocabulary.md`；未发布或验收两册真实教材。
 
+2026-10-06 教师词条定位（#1013）：原词汇管理读取接口可按年级、版别、册别、单元和精确单词过滤，仍使用既有 `course:edit` 权限与 200 条上限；无过滤保持最近词条行为。页面在同一列表查找旧词条，再调用原修订、发布与失效命令，不新增内容或学习状态所有者。
+
 ## 私人学习项目（2026-09-10，本地实现）
 
 `LearningProjects` 由 LearningRuntime 组装私有 Prisma owner，持有 `StudentLearningProject` 的学生归属、默认教材、学习要求和乐观锁版本。学生 Controller 仅通过 public/v1 Interface 调用；不能复用教师教学方案 `Project` 的权限含义。教材发现与校验复用 `ContentCatalog.listAvailableForLearner`。
