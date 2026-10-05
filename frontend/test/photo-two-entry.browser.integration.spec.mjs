@@ -681,7 +681,10 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
   await page.waitForFunction(() => document.querySelectorAll('.candidate-summary').length === 2 && document.querySelectorAll('.candidate-detail').length === 1 && document.querySelector('.collection-primary')?.disabled === false)
   for (let index = 0; index < 2; index++) {
    const card = `.candidate-card:nth-child(${index + 1})`
-   await page.click(`${card} .candidate-summary`); await page.waitForSelector(`${card}.active .correction-toggle`); await page.click(`${card} .correction-toggle`); await page.waitForSelector(`${card} .card-fields textarea`)
+   await page.click(`${card} .candidate-summary`); await page.waitForSelector(`${card}.active .correction-toggle`)
+   await page.$eval(`${card} .correction-toggle`, button => button.scrollIntoView({ block: 'center', inline: 'nearest' }))
+   await page.waitForFunction(selector => { const button = document.querySelector(selector), rect = button?.getBoundingClientRect(), footer = document.querySelector('.review-footer')?.getBoundingClientRect(); return button?.disabled === false && rect && footer && rect.top >= 0 && rect.bottom <= footer.top && rect.bottom <= innerHeight && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)) }, {}, `${card}.active .correction-toggle`)
+   await page.click(`${card} .correction-toggle`); await page.waitForSelector(`${card} .card-fields textarea`)
    await page.click(`${card} .card-fields textarea`); await page.$eval(`${card} .card-fields textarea`, textarea => textarea.select()); await page.keyboard.type(editedTitles[index])
    assert.equal(await page.$eval(`${card} .card-fields textarea`, textarea => textarea.value), editedTitles[index], 'each dirty draft contains the exact replacement before final confirmation')
    await page.waitForSelector('.save-status')

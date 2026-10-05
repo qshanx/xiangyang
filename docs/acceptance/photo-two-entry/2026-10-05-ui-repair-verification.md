@@ -7,13 +7,13 @@
 | 合同 | 可执行检查 / 可读原始断言 | 实际证据与边界 |
 |---|---|---|
 | AC-01 | `frontend/test/photo-study-state.spec.mjs`、`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `new WrongBook capture defaults...` | 2026-10-05 正式本地错题本实际按钮（未选本/已选数学本）和仅 notebook 新链接默认 teacher，手动 collect 有效；只读，没有上传或模型事实。Issue 后续记录与 PROJECT_LOG 同日默认入口段。 |
-| AC-02 | 同浏览器文件的 `two-entry acquisition...`、`single uploaded question...`、`simple photo review...`、`one final collection action...`；`photo-protected-merge-navigation`、`photo-inline-study` 等保持旧异常/修订断言 | 2026-10-04 合成 math-02 的真实本地上传，人工补原作答/修改题干，只点一次最终确认，保存后进入真实地图；报告目录 `/private/tmp/photo-review-simplified/`，Issue #995 后续评论和 PROJECT_LOG 记录该版本及原作答首次遗漏。原始自动质量失败仍失败。 |
-| AC-03 | 同文件 `compact collection keeps notebook and durable receipt...`、`multi-question review scroll...`、部分/未知回执及重试分支 | 指定测试聊天的真实隔离服务 run020：自制四题A-01取消Q3，真实收录Q1/Q2/Q4，目录刷新为三条。run021保留完成态错误，run022修复后通过，冻结源码独立run023验证完成态/剩余题320/390/430/1024/1440、390滚动及刷新，目录仍仅Q1/Q2/Q4，无控制台错误；报告 `/private/tmp/xiangyang-acceptance/oct05-mobile-collection-023/REPORT.md`。导航可能写presentation元数据，不声称零写入或生产验收。 |
+| AC-02 | 同浏览器文件的 `two-entry acquisition...`、`single uploaded question...`、`simple photo review...`、`one final collection action...`；`photo-protected-merge-navigation`、`photo-inline-study` 等保持旧异常/修订断言 | 当前run025：8497aa0e五产品SHA冻结，真实普通修改＋唯一最终确认保存/核验/teacher，随后独立正式GET确认持久非空地图并刷新；首SSE观测失败保持，0模型重试，首次原作答遗漏仍失败，详见下方两阶段摘要。2026-10-04历史单题缺运行时指纹，不作当前路径替代。 |
+| AC-03 | 同文件 `compact collection keeps notebook and durable receipt...`、`multi-question review scroll...`、部分/未知回执及重试分支 | run024的a7前端＋冻结4d后端真实两题编辑，一次最终确认收录所选1题，目录3→4，刷新保存且另一题未选/旧题无重复。新增原作答展示行之后的相同命令链由最新受控浏览器复核；旧run020四题三收录及run023五尺寸只读恢复分别保留版本与限制，不拼接为当前新全路径。 |
 | AC-04 布局 | `frontend/test/photo-session-math.browser.integration.spec.mjs` 的独立页、原模板、地图恢复；`mobile-release.browser.integration.spec.mjs` 的语音与双主题尺寸/取消/手动发送保护 | 本地复用持久合成会话验证“本次上传→同批次→继续学习”，原左题右学习、顶部四步，无右侧新返回核对、用途/添加图片，无新模型调用。报告 `/private/tmp/photo-learning-original/`。455px及双主题六尺寸实际MediaRecorder/HTTP控制回归通过，固定ASR回包不算真实ASR。 |
 | AC-04 真实ASR | [脱敏原始指标](voice-20261005-real-asr-redacted.json) 与下列两张真实输入区截图；该运行无请求拦截 | 4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc，正常UI登录、正式服务原生MediaRecorder、两次实际ASR201（945/1206ms）；关键词、原样回填/保留原草稿、短按仅一空格、无自动业务发送通过。完整六图及原始指标在 Issue #995，指定测试聊天独立审查无新增桌面最小链路阻碍。不是人声/物理麦克风/其他浏览器或100%全文准确率。 |
 | AC-05 | `backend/test/photo-regions.spec.ts` 两条自绘图裁图/单位像素；`photo-two-entry.browser.integration.spec.mjs` 的5条 `synthetic geometry/chart...`；`photo-session-math.browser.integration.spec.mjs` 的2条保存/SSE几何地图恢复 | 总门禁包含2裁图＋7图形浏览器，合成图和确定性模型，不代表真实识图准确率。旧真实图表/跨页专项保持 [final-report.md](final-report.md) 和 [acceptance-matrix.md](acceptance-matrix.md) 的版本/失败限制，没有重新归属。 |
 
-默认正式检查入口为 `bash scripts/local-ci.sh`，自动选择 `backend-student-learning` / `frontend-student-learning` 并保留迁移、实际浏览器与双构建。单条诊断复用锁定的构建和隔离受控HTTP页面，以 `node --experimental-strip-types --test --test-reporter=tap --test-name-pattern='用例完整前缀' test/photo-two-entry.browser.integration.spec.mjs` 执行，不构成本地部署或发布证明。
+默认正式检查入口为 `bash scripts/local-ci.sh`，按实际差异自动选择受影响的学生学习模块；上一次a7组合选择后端/前端，本次默认展示行只选前端模块及其构建/实际浏览器，不把部分检查写成全仓。单条诊断复用锁定的构建和隔离受控HTTP页面，以 `node --experimental-strip-types --test --test-reporter=tap --test-name-pattern='用例完整前缀' test/photo-two-entry.browser.integration.spec.mjs` 执行，不构成本地部署或发布证明。
 
 ## 已执行门禁和最小失败闭环
 
@@ -227,3 +227,25 @@ Independent tester final allowlisted record: [run024](collection-20261005-real-e
 5edaf0c7 的独立 Standards/Spec 审查没有通过：默认简化核对卡未展示原作答；当前源码单题修改至独立地图路径缺少可绑定版本的真实证据。旧单题报告没有运行时文件指纹，不能补作新版本成功记录。按 Issue #995 评论5991889594，仅在已有题干/选项下补原作答展示，复用安全富文本渲染；空白明确“未填写”，未识别明确提示补录，不回填参考答案。普通修改入口、最终确认、两栏与原四步学习页保持原样。新定向实际DOM、run025和正式门禁结果分别追加，完成前不称当前单题全路径验收通过。
 
 受控实际Chrome DOM红测2/2复现默认原作答节点缺失；补展示行后同用例2/2通过，追加未识别、390手机与collect桌面3/3通过，0跳过。原编辑关闭、参考答案不泄露、44px/无横向溢出和原确认顺序断言保留。私有Vite构建通过，未跑类型检查/正式CI或真实业务，该结果不能替代run025。[原始白名单报告](default-original-answer-20261005-dom.json)保留命令、源文件/产物/日志hash以及一次准备cwd错误，排除该旧源码临时构建为绿证据。
+
+
+## 2026-10-05 当前单题修改至持久地图 run025
+
+[指定测试聊天的白名单摘要](single-20261005-real-edited-summary.json)绑定前端8497aa0e0db0269ea85670d1c9a54f85abb9f1a4；五个产品文件开始及只读续核前后SHA一致，包含新增原作答行的PhotoBatchReview 33d0ac5c。后端构建元数据冻结为4d044c56、builtAt06:58:16.141Z、fingerprint1fe95728；实际是该混合本地组合，不宣称新的完整后端版本验收或Git标签运行二进制实证。正式local-staging只读状态的归属/来源记录不足保留，实际页面/API operational、数据库connected不代替完整路径。
+
+正常UI合成身份登录，上传一张自绘math-02（SHA b581791f），自动定位/首次识别各一次。默认右侧原作答标签可见；普通修改题干加“合成复测025”，人工补录(x+3)²，原作答字段保持焦点到唯一最终确认。确认前cardPATCH/verify/teacher均0；一次“核对无误，进入学习”后真实cardPATCH200→内部recognize200→verify200→teacher201→独立地图stream200各一次（presentation200单独记录），无额外保存/收起/手动重识别点击，collect0。
+
+首驱动在stream200后看到net::ERR_ABORTED，SSE正文无法取得，因此result.json/initial-execution.json继续为failed_or_blocked，不修改为pass，也没有重试模型。原失败截图已经显示完成地图。随后独立只读续核先正式GET本轮session确认持久地图非空(version1/recordedAt09:51:29.785Z)，再打开已持久页及刷新；实际GET批次/会话确认题干标记025、原作答(x+3)²和同一地图全文保持。续核只有7个photo-study GET，新POST/PATCH及模型请求0，新增学习点击0。实际DOM为原四步、左上“本次上传”，没有用途/添加图片或右侧“返回核对”，完整空格提示仍可见；两阶段pageErrors0、浏览器关闭。这些证据证明一次人工确认保存并进入持久地图及恢复，不能称一段无中断浏览器/SSE通过。
+
+质量分开记录：首次题干1/1；原作答0/1失败，自动rect y144/height198截止342漏原图作答行，模型answerStatus=blank却全图有作答，界面因此显示“未填写”。人工补录成功不能转成首次OCR质量合格；修改后userAnswer非空而recognition/verification的answerStatus仍not_provided，元数据不一致也保留。人工按固定代数真值独立阅读该例完整持久地图：答案(x−3)²、−6x完全平方推理与原(x+3)²产生+6x的错误解释均正确（各1/1），不推论总体准确率或后续三学习阶段。
+
+步骤截图： [首次自动核对](images/single-20261005-default-review.png)、[编辑保持焦点至最终确认](images/single-20261005-edit-before-confirm.png)、[已持久原四步地图](images/single-20261005-original-four-step-map.png)。原报告及初次/续核driver哈希、实际响应、刷新截图在摘要中完整保留。后续只改受控浏览器等待/文档时以这五个产品字节的对应关系引用，不改写运行HEAD；原作答漏定位、SSE观测及托管归属限制继续作为未完成的质量/环境范围。
+
+
+## 8497aa0e 浏览器失败闭环：手机修改前先真实滚动
+
+默认正式CI .runtime/local-ci/20261005-175059-54468 的前端模块及构建通过，浏览器209/212；三个one final collection action用例都在点击修改后等textarea失败。锁定相同构建红测0/3，实际pointer/elementFromPoint证明修改按钮中心y789.45被固定收录栏top775遮挡，真实命中collection-primary，编辑未打开。只在相应测试循环点击修改之前复用原生scrollIntoView(center)，检查完整按钮在footer上方/viewport内、enabled及命中归属，再真实page.click。没有改产品、增加8s/30s超时、脚本点击或降低保存/重新识别/verify/collect数量/顺序/不完整/未选断言。
+
+同锁定构建三个完整正式用例3/3绿、0跳过；独立真实点位检查3/3通过。首题scrollTop0→187、按钮580.45–624.45，最后题scroll224、按钮674.23–718.23，footer775–844；两题完整44px按钮可达且真实点击，未将遮挡状态冒作无障碍通过。产品PhotoBatchReview SHA仍33d0ac5c，五产品源与run025保持。原红/诊断/最终绿报告将归档，正式精确提交入口结果另记，单条诊断不签发布证明。
+
+[手机修改点击完整红绿摘要](collection-edit-scroll-20261005-dom.json)保留锁定构建、命令、日志/截图/驱动SHA，以及临时要求最后题必须额外滚动的过强观察失败；最后题原已完整可见，最终独立观测按真实可达与命中判断，不篡改原失败。

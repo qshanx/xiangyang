@@ -1,0 +1,362 @@
+{
+  "runId": "oct05-5182-edit-learn-025",
+  "assessment": "single_confirmation_save_and_persistent_map_verified_in_two_phases_with_stream_observation_gap",
+  "environment": "http://127.0.0.1:5182",
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "frontendCommit": "8497aa0e0db0269ea85670d1c9a54f85abb9f1a4",
+  "frontendSourceSha256": {
+    "frontend/src/views/student/PhotoStudy.vue": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "33d0ac5c78ff9e7b2081068855c4cec8351946bef7b48c189ff8095407cf1b5b",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+    "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+  },
+  "sourceFreezeChecksPassed": true,
+  "backendBuild": {
+    "commit": "4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc",
+    "branch": "codex/photo-review-two-flows",
+    "dirty": false,
+    "backendFingerprint": "1fe95728dbcce17860c0a16b14b2ac57c11c52097d7e9f5cfa138866f2dc1aad",
+    "builtAt": "2026-10-05T06:58:16.141Z"
+  },
+  "frontendBackendSameCommit": false,
+  "fixture": {
+    "name": "math-02.png",
+    "sha256": "b581791f5c544056a9c611daf2353ce7f03ac1151b86b217a5c5e984dc9103e2"
+  },
+  "independentTruth": {
+    "title": "分解因式：x²−6x+9。",
+    "sourceOriginalAnswer": "(x+3)²",
+    "correctAnswer": "(x-3)²",
+    "reason": "x²−6x+9=x²−2×3x+3²；(x+3)²的中间项为+6x。"
+  },
+  "initialExecution": {
+    "status": "failed_or_blocked",
+    "startedAt": "2026-10-05T09:51:14.158Z",
+    "endedAt": "2026-10-05T09:51:36.129Z",
+    "firstFailure": {
+      "stage": "one-final-learning-click",
+      "message": "First HTTP/network failure: /api/student/photo-study/sessions/ad9bbe38-f36b-445b-a209-aea6742de087/coaching/map/stream"
+    },
+    "driverSha256": "a351a79f1defdc33338d0af6c0150de10ec35d492393bab8cd8028e792b585f6",
+    "finalLearningClicks": 1,
+    "beforeFinal": {
+      "modifiedTitle": "请订正这道题：分解因式：x²−6x+9。（合成复测025）",
+      "originalAnswer": "(x+3)²",
+      "inputFocused": true,
+      "titleDirty": true,
+      "verifyCount": 0,
+      "teacherCount": 0,
+      "recognizeCount": 1,
+      "cardPatchCount": 0
+    },
+    "requestCounts": {
+      "locate": 1,
+      "recognize": 2,
+      "verify": 1,
+      "teacher": 1,
+      "collect": 0,
+      "mapStream": 1,
+      "cardPatch": 1
+    },
+    "stream": {
+      "attempts": 1,
+      "observed": false,
+      "observationUnavailable": true
+    },
+    "networkObservation": "HTTP200 map stream then net::ERR_ABORTED; raw body unavailable. First driver stopped; screenshot nevertheless shows completed map."
+  },
+  "readbackPhase": {
+    "status": "readback_pass_for_existing_run025_facts",
+    "startedAt": "2026-10-05T09:54:56.147Z",
+    "endedAt": "2026-10-05T09:55:03.317Z",
+    "driverSha256": "44c8bfe6b7454f1f22c57376938e87f32834fa5657012ea0d7b30d2425d6805d",
+    "photoPostCount": 0,
+    "newLearningClicks": 0,
+    "coachingGetCount": 4,
+    "batchGetCount": 1,
+    "normalUiLogin": {
+      "status": 201,
+      "syntheticIdentityConfirmed": true
+    },
+    "browserClosed": true
+  },
+  "quality": {
+    "firstRecognition": {
+      "titleMatchesFixture": true,
+      "sourceOriginalAnswer": "(x+3)²",
+      "recognizedOriginalAnswer": "",
+      "originalAnswerMatchesFixture": false,
+      "complete": true,
+      "answerStatus": "blank"
+    },
+    "initialUiOriginalAnswerDisplay": "原作答 未填写",
+    "initialSourceCrop": [
+      {
+        "rect": {
+          "x": 55,
+          "y": 144,
+          "width": 605,
+          "height": 198
+        },
+        "pageId": "0c8d43fe-4241-4fd3-9033-bcbe000110f3"
+      }
+    ],
+    "sourceCropExcludesOriginalAnswer": true,
+    "postEditMetadata": {
+      "recognitionAnswerStatus": "not_provided",
+      "verificationAnswerStatus": "not_provided",
+      "savedUserAnswer": "(x+3)²"
+    },
+    "mapIndependentReview": {
+      "reviewed": 1,
+      "answerAndKeyReasoningCorrect": 1,
+      "originalAnswerMistakeAddressed": 1,
+      "source": "Full persisted map and initial/refreshed screenshots compared with independent fixed algebraic truth",
+      "rubric": "(x−3)², middle term−6x; (x+3)² expands to x²+6x+9 and is wrong. No overall model accuracy claim."
+    }
+  },
+  "syntheticState": {
+    "batchId": "2aa7e3c6-abcc-4c8e-ab6b-066b1072a8e0",
+    "candidateId": "64f6ba46-d9c7-46ed-a334-9c97972761c2",
+    "sessionId": "ad9bbe38-f36b-445b-a209-aea6742de087",
+    "savedCandidate": {
+      "id": "64f6ba46-d9c7-46ed-a334-9c97972761c2",
+      "status": "ready",
+      "revision": 8,
+      "sessionId": "ad9bbe38-f36b-445b-a209-aea6742de087",
+      "wrongQuestionId": null,
+      "card": {
+        "title": "请订正这道题：分解因式：x²−6x+9。（合成复测025）",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "(x+3)²"
+      },
+      "verification": {
+        "source": "user",
+        "missing": [],
+        "complete": true,
+        "answerStatus": "not_provided",
+        "structureConfirmed": true
+      },
+      "recognitionEvidence": {
+        "source": "user",
+        "missing": [],
+        "complete": true,
+        "answerStatus": "not_provided"
+      }
+    },
+    "coaching": {
+      "status": 200,
+      "sessionId": "ad9bbe38-f36b-445b-a209-aea6742de087",
+      "wrongQuestionId": null,
+      "version": 1,
+      "phase": "guide",
+      "question": {
+        "hasSourceImage": true,
+        "title": "请订正这道题：分解因式：x²−6x+9。（合成复测025）",
+        "type": "short_answer",
+        "subject": "数学",
+        "difficulty": 1,
+        "options": [],
+        "userAnswer": "(x+3)²",
+        "knowledgePoints": [
+          "因式分解",
+          "完全平方公式"
+        ]
+      },
+      "learningMap": {
+        "content": "把 $x^2-6x+9$ 与完全平方公式对照：$x^2$ 是 $x^2$，$9=3^2$，中间项 $-6x=-2\\cdot x\\cdot 3$，符合 $a^2-2ab+b^2=(a-b)^2$，所以\n\n$$x^2-6x+9=(x-3)^2$$\n\n你的答案 $(x+3)^2$ 展开后是 $x^2+6x+9$，中间项是 $+6x$，与原式的 $-6x$ 不符；符号应由中间项决定，这里应取减号。",
+        "recordedAt": "2026-10-05T09:51:29.785Z"
+      },
+      "historicalVersion": false,
+      "dialoguePending": false,
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+        }
+      ]
+    },
+    "coachingAfterRefresh": {
+      "status": 200,
+      "sessionId": "ad9bbe38-f36b-445b-a209-aea6742de087",
+      "wrongQuestionId": null,
+      "version": 1,
+      "phase": "guide",
+      "question": {
+        "hasSourceImage": true,
+        "title": "请订正这道题：分解因式：x²−6x+9。（合成复测025）",
+        "type": "short_answer",
+        "subject": "数学",
+        "difficulty": 1,
+        "options": [],
+        "userAnswer": "(x+3)²",
+        "knowledgePoints": [
+          "因式分解",
+          "完全平方公式"
+        ]
+      },
+      "learningMap": {
+        "content": "把 $x^2-6x+9$ 与完全平方公式对照：$x^2$ 是 $x^2$，$9=3^2$，中间项 $-6x=-2\\cdot x\\cdot 3$，符合 $a^2-2ab+b^2=(a-b)^2$，所以\n\n$$x^2-6x+9=(x-3)^2$$\n\n你的答案 $(x+3)^2$ 展开后是 $x^2+6x+9$，中间项是 $+6x$，与原式的 $-6x$ 不符；符号应由中间项决定，这里应取减号。",
+        "recordedAt": "2026-10-05T09:51:29.785Z"
+      },
+      "historicalVersion": false,
+      "dialoguePending": false,
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+        }
+      ]
+    }
+  },
+  "pageDom": {
+    "stepCount": 4,
+    "stepText": "1学习地图2费曼（可选）3变式练习4反思回顾",
+    "backText": "← 本次上传",
+    "questionText": "查看原题请订正这道题：分解因式：x²−6x+9。（合成复测025）\n原题图片仅自己可见点击放大查看原题图片关闭原图",
+    "buttonTexts": [
+      "← 本次上传",
+      "1学习地图",
+      "2费曼（可选）",
+      "3变式练习",
+      "4反思回顾",
+      "点击放大查看",
+      "关闭原图",
+      "继续下一步 →",
+      "＋ 上传解题过程",
+      "按住说话",
+      "发送"
+    ],
+    "composerPlaceholder": "输入想法，按住空格说话"
+  },
+  "observedMutationSequence": [
+    {
+      "seq": 1,
+      "stage": "upload-first-recognition",
+      "method": "POST",
+      "path": "/api/student/photo-study/batches",
+      "at": "2026-10-05T09:51:16.831Z",
+      "status": 201
+    },
+    {
+      "seq": 2,
+      "stage": "upload-first-recognition",
+      "method": "POST",
+      "path": "/api/student/photo-study/batches/2aa7e3c6-abcc-4c8e-ab6b-066b1072a8e0/pages",
+      "at": "2026-10-05T09:51:16.852Z",
+      "status": 201
+    },
+    {
+      "seq": 4,
+      "stage": "upload-first-recognition",
+      "method": "POST",
+      "path": "/api/student/photo-study/pages/0c8d43fe-4241-4fd3-9033-bcbe000110f3/locate",
+      "at": "2026-10-05T09:51:16.896Z",
+      "status": 200
+    },
+    {
+      "seq": 5,
+      "stage": "upload-first-recognition",
+      "method": "POST",
+      "path": "/api/student/photo-study/batches/2aa7e3c6-abcc-4c8e-ab6b-066b1072a8e0/acquisition",
+      "at": "2026-10-05T09:51:18.997Z",
+      "status": 200
+    },
+    {
+      "seq": 6,
+      "stage": "upload-first-recognition",
+      "method": "POST",
+      "path": "/api/student/photo-study/candidates/64f6ba46-d9c7-46ed-a334-9c97972761c2/recognize",
+      "at": "2026-10-05T09:51:19.013Z",
+      "status": 200
+    },
+    {
+      "seq": 8,
+      "stage": "one-final-learning-click",
+      "method": "PATCH",
+      "path": "/api/student/photo-study/batches/2aa7e3c6-abcc-4c8e-ab6b-066b1072a8e0/candidates/64f6ba46-d9c7-46ed-a334-9c97972761c2",
+      "at": "2026-10-05T09:51:23.146Z",
+      "status": 200
+    },
+    {
+      "seq": 9,
+      "stage": "one-final-learning-click",
+      "method": "POST",
+      "path": "/api/student/photo-study/batches/2aa7e3c6-abcc-4c8e-ab6b-066b1072a8e0/presentation",
+      "at": "2026-10-05T09:51:23.161Z",
+      "status": 200
+    },
+    {
+      "seq": 10,
+      "stage": "one-final-learning-click",
+      "method": "POST",
+      "path": "/api/student/photo-study/candidates/64f6ba46-d9c7-46ed-a334-9c97972761c2/recognize",
+      "at": "2026-10-05T09:51:23.175Z",
+      "status": 200
+    },
+    {
+      "seq": 12,
+      "stage": "one-final-learning-click",
+      "method": "POST",
+      "path": "/api/student/photo-study/candidates/64f6ba46-d9c7-46ed-a334-9c97972761c2/verify",
+      "at": "2026-10-05T09:51:28.271Z",
+      "status": 200
+    },
+    {
+      "seq": 13,
+      "stage": "one-final-learning-click",
+      "method": "POST",
+      "path": "/api/student/photo-study/candidates/64f6ba46-d9c7-46ed-a334-9c97972761c2/teacher",
+      "at": "2026-10-05T09:51:28.292Z",
+      "status": 201
+    },
+    {
+      "seq": 16,
+      "stage": "one-final-learning-click",
+      "method": "POST",
+      "path": "/api/student/photo-study/sessions/ad9bbe38-f36b-445b-a209-aea6742de087/coaching/map/stream",
+      "at": "2026-10-05T09:51:28.347Z",
+      "status": 200
+    }
+  ],
+  "checks": {
+    "singleFinalClickSavedBothEditedFields": true,
+    "inputFocusHeldBeforeFinalClick": true,
+    "noCardPatchVerifyOrTeacherBeforeFinalClick": true,
+    "defaultOriginalAnswerLabelVisible": true,
+    "oneTeacherSessionAndMapRequest": true,
+    "persistentMapNonempty": true,
+    "savedTitleAndAnswerUsedInQuestionSnapshot": true,
+    "fourStepIndependentPageAndOriginalNavigation": true,
+    "refreshKeepsMapTitleAndAnswer": true,
+    "readbackNoNewPhotoMutationOrModelRequest": true
+  },
+  "limits": [
+    "Initial driver stays failed_or_blocked; separate readback proves stored facts. Not a no-interruption single browser run or successful raw-SSE capture.",
+    "First automatic original-answer recognition failed (0/1); human repair success does not convert it to quality success. UI currently says 未填写 although full fixture has an answer outside its detected crop.",
+    "Edited nonempty original answer has recognition/verification answerStatus not_provided; preserved as metadata inconsistency.",
+    "Desktop1440 only; no new mobile layout, remaining three teaching stages, practice/grading, real voice/student/production acceptance.",
+    "Version pairing is frozen backend build4d plus frontend8497; no new full-backend deploy validation. Public API counts are not provider billing traces.",
+    "Health200/databaseconnected and unmodified local build metadata do not replace full path or prove a Git-tagged running binary."
+  ],
+  "scopeExclusions": [
+    "No product code/configuration/service lifecycle/CI/deployment/Issue comments",
+    "No mocks/interception/automatic retries",
+    "Only run025 own synthetic session/batch; no human browser/draft/session"
+  ],
+  "rawEvidence": [
+    "initial-execution.json",
+    "result.json",
+    "driver-initial.mjs",
+    "driver.mjs",
+    "readback-result.json",
+    "readback.mjs"
+  ],
+  "sharePolicy": "Allowlisted synthetic state, no username/password/tokens/cookies/signed URLs or real student material."
+}
