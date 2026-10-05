@@ -1,0 +1,136 @@
+# 拍题核对与空格语音局部修复：验证映射
+
+关联 #995 / PR #1034；合同 [2026-10-05-photo-review-ui-repair.md](../../specs/2026-10-05-photo-review-ui-repair.md)。本记录区分局部路径、受控浏览器、真实数据库/模型与发布证明，不表示整个 v3.2 已验收。
+
+## 检查映射
+
+| 合同 | 可执行检查 / 可读原始断言 | 实际证据与边界 |
+|---|---|---|
+| AC-01 | `frontend/test/photo-study-state.spec.mjs`、`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `new WrongBook capture defaults...` | 2026-10-05 正式本地错题本实际按钮（未选本/已选数学本）和仅 notebook 新链接默认 teacher，手动 collect 有效；只读，没有上传或模型事实。Issue 后续记录与 PROJECT_LOG 同日默认入口段。 |
+| AC-02 | 同浏览器文件的 `two-entry acquisition...`、`single uploaded question...`、`simple photo review...`、`one final collection action...`；`photo-protected-merge-navigation`、`photo-inline-study` 等保持旧异常/修订断言 | 2026-10-04 合成 math-02 的真实本地上传，人工补原作答/修改题干，只点一次最终确认，保存后进入真实地图；报告目录 `/private/tmp/photo-review-simplified/`，Issue #995 后续评论和 PROJECT_LOG 记录该版本及原作答首次遗漏。原始自动质量失败仍失败。 |
+| AC-03 | 同文件 `compact collection keeps notebook and durable receipt...`、`multi-question review scroll...`、部分/未知回执及重试分支 | 指定测试聊天的真实隔离服务 run020：自制四题A-01取消Q3，真实收录Q1/Q2/Q4，目录刷新为三条。run021保留完成态错误，run022修复后通过，冻结源码独立run023验证完成态/剩余题320/390/430/1024/1440、390滚动及刷新，目录仍仅Q1/Q2/Q4，无控制台错误；报告 `/private/tmp/xiangyang-acceptance/oct05-mobile-collection-023/REPORT.md`。导航可能写presentation元数据，不声称零写入或生产验收。 |
+| AC-04 布局 | `frontend/test/photo-session-math.browser.integration.spec.mjs` 的独立页、原模板、地图恢复；`mobile-release.browser.integration.spec.mjs` 的语音与双主题尺寸/取消/手动发送保护 | 本地复用持久合成会话验证“本次上传→同批次→继续学习”，原左题右学习、顶部四步，无右侧新返回核对、用途/添加图片，无新模型调用。报告 `/private/tmp/photo-learning-original/`。455px及双主题六尺寸实际MediaRecorder/HTTP控制回归通过，固定ASR回包不算真实ASR。 |
+| AC-04 真实ASR | [脱敏原始指标](voice-20261005-real-asr-redacted.json) 与下列两张真实输入区截图；该运行无请求拦截 | 4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc，正常UI登录、正式服务原生MediaRecorder、两次实际ASR201（945/1206ms）；关键词、原样回填/保留原草稿、短按仅一空格、无自动业务发送通过。完整六图及原始指标在 Issue #995，指定测试聊天独立审查无新增桌面最小链路阻碍。不是人声/物理麦克风/其他浏览器或100%全文准确率。 |
+| AC-05 | `backend/test/photo-regions.spec.ts` 两条自绘图裁图/单位像素；`photo-two-entry.browser.integration.spec.mjs` 的5条 `synthetic geometry/chart...`；`photo-session-math.browser.integration.spec.mjs` 的2条保存/SSE几何地图恢复 | 总门禁包含2裁图＋7图形浏览器，合成图和确定性模型，不代表真实识图准确率。旧真实图表/跨页专项保持 [final-report.md](final-report.md) 和 [acceptance-matrix.md](acceptance-matrix.md) 的版本/失败限制，没有重新归属。 |
+
+默认正式检查入口为 `bash scripts/local-ci.sh`，自动选择 `backend-student-learning` / `frontend-student-learning` 并保留迁移、实际浏览器与双构建。单条诊断复用锁定的构建和隔离受控HTTP页面，以 `node --experimental-strip-types --test --test-reporter=tap --test-name-pattern='用例完整前缀' test/photo-two-entry.browser.integration.spec.mjs` 执行，不构成本地部署或发布证明。
+
+## 已执行门禁和最小失败闭环
+
+- **20c136cc920fafd84091cb98f9a4ab6ac60b86c2** 干净提交默认部分 CI 全部通过：`.runtime/local-ci/20261005-162849-35518`，数据库25/25、后端525通过/15既有条件跳过、前端274/274、双构建通过、浏览器212/212且0跳过/失败。可信本地基线c137ea1cc1ca154b84e4b6780f05359712168cde，只覆盖列出的两个模块。已推送到PR，并在 Issue #995 comment5991037092 登记。
+- 原aafcb464门禁2个mobile框选计数失败，等待条件在题框不存在时提前成立。原版临时副本将第二张合成upload延迟200ms，两项稳定失败；修复同条件2/2、真实十条流程10/10。只等待有效原图、实际忙态解除和真实操作目标，不改数量/业务断言。
+- 原a36209c3门禁211/212，390px收录进度投影先于collect请求到达，releaseCollection仍undefined。临时原生XHR发送门闩原版失败，补精确实际请求等待后门闩1/1、八尺寸主题8/8；原触摸、忙态滚动、四次verify及collect顺序、完成态均保留。
+- 同文件补拍旧选择器已存在，精确resume发送门闩原版稳定复现calls为空；补精确POST/path/action请求等待后门闩1/1、四个缺材料/模型证据分支4/4。上述诊断汇总 `/private/tmp/issue995-photo-mobile.verification.json` 和 `/private/tmp/issue995-photo-two-entry-request-waits.verification.json`，失败原日志保留；没有跳过或增加超时。
+- 首次ASR driver误把正常201限定为200、首次verify门闩不是正确竞态位置、临时驱动String.replace误处理$$eval，均保留失败记录并修正诊断，未由此改变产品或把失败记为通过。
+
+## 当前源码与旧真实路径的关系
+
+同步新main bce5b137（#1018）仅带来上游协作门禁/后端改动；本PR前端产品文件在4d真实路径后没有再次改变，见 [源文件指纹](ui-repair-source-fingerprints.json)。这些指纹只支持对应前端/语音的局部证据复用，不支持新后端组合或合并提交全面验收。真实ASR运行时后端来自4d冻结构建，后续CI中的新后端与生产静态发布各自记录，不改写旧运行归属。
+
+新合同、记录和新main的最后干净提交必须重新通过默认门禁及独立Standards/Spec，精确版本结果继续追加Issue。未取得对应成功记录之前，旧20c门禁不能替代新提交证明；公网静态资源/健康页通过也不能替代生产完整学习路径。
+
+## 真实输入区截图
+
+以下都是合成学生会话的输入区，没有真实账号/学生题目、凭据或配置。采集合成音轨4.702375秒，约5秒录音可能包含末尾重复片段；指标只证明关键词与原样插入。
+
+![空草稿完整空格提示](images/voice-20261005-empty-draft-complete-space-hint.png)
+
+![真实ASR松开后回填](images/voice-20261005-first-space-refilled.png)
+
+## 仍未覆盖
+
+原图自动框选遗漏学生原作答、真实拍摄/手写、模型总体准确率、人声/实机/Firefox/Safari、实际真实ASR后的手动发送及完整四阶段教学质量不在本记录中通过。准备合成会话的SSE完成观测未成功，后续GET200证明地图持久化，但不是该SSE专项通过。指定验收人仍需独立人工确认；不关闭 #995 或其总范围。
+
+
+## Archived historical reports (redacted)
+
+These records retain their original execution versions and limitations. They do not establish a new whole-path acceptance for the current commit. The single-question report has no per-file execution fingerprint; the four-step report does not record a HEAD. run023 is read-only restored-state evidence.
+
+### Single-question historical UI observation
+
+> # #995 简化普通编辑与最终确认
+> 
+> 工作树 codex/photo-review-two-flows，HEAD bb9176604ff96f25275a94fbaaf320bce8d93acd 加本轮未提交修改。
+> 正式本地 staging 127.0.0.1:5182，批次 [synthetic record]。
+> 合成夹具 tests/e2e/fixtures/images/math-02.png；非生产学生数据。
+> 
+> 实际 UI 路径：上传→自动框选与识别→普通“修改题目”→把题干改为“分解因式：x² − 6x + 9。”、原作答补为“(x+3)²”→保持原作答输入焦点直接点击一次“核对无误，进入学习”→保存、内部重新核验、人工确认、建立会话、自动显示学习地图。
+> 没有点击保存修改、重新识别、收起编辑或第二次进入学习。讲解明确使用修正后的原作答，并说明正确答案为 (x−3)²。
+> 
+> 01-edit-and-confirm.jpg 为点击前真实页面；后续仅将普通 textarea 从4行收至2行、更多调整按钮改为原小按钮样式，截图保留实际操作时刻。
+> 02-entered-learning.jpg 为该一次确认完成后的真实学习地图。
+> 
+> 本次首次框选未包含原作答、识别原作答为空，人工补录后路径成功。自动框选和识别准确性仍有已知限制。
+> 多题草稿保存相关实现完成并经只读源码审查，新增浏览器回归未执行。本轮未运行CI、未提交或部署。语音入口可见但账号能力未开启；未验证录音或完成后续三个学习阶段。
+
+### Original four-step historical UI observation
+
+> # 原四步学习页本地核查
+> 
+> 2026-10-04。阿磊已确认最初四步学习截图作为展示基线。
+> 
+> - 本地 staging 5182，复用已有合成题目及学习地图，无新模型调用。
+> - 左原题、右学习，顶部四步，左上“本次上传”，原 AI 标识与原图卡片恢复。
+> - 无右侧“返回核对”，无拍题用途或添加图片控件进入学习页。
+> - 实际点击本次上传返回同一批次和候选，再点击继续学习恢复同一 session。
+> - 语音入口可见，本地账号语音配置未启用；未实际录音。
+> - 新上传首次确认、后续三步、自动化回归与 CI 本轮未执行，未提交或部署。
+> 
+> 截图：01-original-learning-desktop.jpg
+
+### run023 historical read-only restored-state observation
+
+> # run023 手机收录界面最终本地复验
+> 
+> 关联 Issue #995；2026-10-05。独立验收使用真实 Codex IAB 页面，前端 [local staging]，实现工作树 [owned worktree]。HEAD bb9176604ff96f25275a94fbaaf320bce8d93acd + 未提交修改。没有执行提交、推送、合并或部署。
+> 
+> ## 版本与环境
+> 
+> - PhotoStudy.vue SHA256：04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd
+> - PhotoBatchReview.vue SHA256：087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63
+> - 产品和两个浏览器回归文件的验收前后 hash 一致，见 source-before.json / source-after.json。
+> - 主验收受限 shell 执行 local-staging status 曾返回全部 stopped；负责工作树在具备所需权限的同一钩子探测 ready（PostgreSQL、3012 backend、5182 frontend、3092 OCR）。本轮真实 IAB 随后实际读取已有批次与错题目录成功，确认页面可用。未执行 start/restart/sync、未清库；不能仅凭受限探测推断服务停止。
+> 
+> ## 真实页面验收：6项定向检查通过
+> 
+> 1. 既有合成批次70d826d8-4be0-48fa-a3a6-37719c16e117有4题，已收录Q1/Q2/Q4共3题。打开批次显示“已加入3题”，可见按钮仅返回、查看错题本、继续核对剩余1题。旧暂停提示/用途切换、灰色勾选、题卡、参考答案、确认0道不出现在完成态。
+> 2. 点击继续核对只显示未收录Q3：“填空题：3/4米 = ______ 厘米。”，收录此题未勾选；存入数学本，按钮“加入错题本（0道）”禁用符合当前未选题状态。修改题目可展开题干/原作答/补录选项，再收起编辑；没有修改任何字段、收录或模型操作。
+> 3. 完成态和剩余题页各检验320/390/430/1024/1440共10个实际viewport观察，documentWidth/bodyWidth等于viewport，均无横向溢出。三个手机宽度底部主按钮固定，桌面正常随内容排列。390×844实际滚动到底scrollTop194.5：最后题卡bottom732.156，footer top775，按钮top788/bottom832；44px修改入口完整可见，没有遮挡最后题卡。尺寸/坐标见metrics JSON。
+> 4. 收起编辑及若干页面观察后，首次刷新成功恢复干净完成态“已加入3题 + 剩余1题”。本轮没有刷新失败或离开确认，未绕过未保存编辑保护。
+> 5. 查看错题本实际导航数学本41的待订正目录，恰好Q4方程、Q2因数、Q1算式3条；没有Q3单位换算。再次刷新目录仍3条。见notebook-reloaded.json及DOM。
+> 6. 浏览器返回批次恢复结果；页面返回入口到错题本首页，数学3道/全部3道。控制台warn/error 0。本轮临时标签关闭、viewport已reset。
+> 
+> 证据：final-completion-390.jpg、completion-reloaded-390.jpg、remaining-bottom-390.jpg、edit-entry-open-390.jpg、notebook-390.jpg、return-home-390.jpg及对应DOM/metrics。
+> 
+> ## 已核验最终相关模块检查
+> 
+> 负责工作树默认部分CI .runtime/local-ci/20261005-110306-3854，实际summary全部PASS、命令exit0。计划scope=partial，components=backend-student-learning/frontend-student-learning。
+> 
+> - 拍题迁移多个TAP子套件合计25/25通过（逐套相加，非仅取最后一项）。
+> - backend-student-learning 537项：522通过，15跳过，0失败。
+> - frontend-student-learning 271/271通过。
+> - 前后端构建通过。
+> - student-learning-browser 210/210通过，0失败/跳过/取消；此为负责工作树受控真实组件回归，与本报告的真实已有状态页面验收分开。
+> 
+> ## 保留的首次观察与限制
+> 
+> - run021完成态仍混入旧暂停提示/用途切换失败已保留；run022立即滚动后reload未导航的首次观察保留。最终run023使用新源码指纹，不覆盖旧版本报告。
+> - CI第一次172通过38失败、第二次208通过2失败及最小诊断由实现聊天记录，最终210通过属于修复后的新CI运行，不能混算通过率。
+> - 本轮剩余题430截图最初捕获为390像素，已原样保留remaining-430-first-capture-was-390.jpg；实际430 DOM/metrics正确，补拍remaining-430.jpg，经file核对为430×844。其余尺寸截图已核对，final-completion为390×844。
+> - 这是已有真实收录状态的本地界面恢复复验，不是一次新的完整上传/识别/收录/学习模型评估。没有重新提交收录、识别、作答或付费模型请求；查看/滚动可能自动保存presentation元数据，未抓请求级证据，不声称绝对零写入。
+> - 本轮没有独立SQL/API请求审计；恢复后的批次与目录是页面可观察业务事实。模型正确率、原图理解、真实ASR、教师界面、Space与生产验收均不在此次手机最小布局修复范围。
+> - 工作区仍有未提交修改，部分CI成功不构成发布证明。未运行全量CI，未恢复已暂停的定时测试；Issue保持等待指定验收人独立确认，AI不代写/accept。
+
+### run023 source fingerprint
+
+```json
+{
+  "head": "bb9176604ff96f25275a94fbaaf320bce8d93acd",
+  "files": {
+    "frontend/src/views/student/PhotoStudy.vue": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63",
+    "frontend/test/photo-two-entry.browser.integration.spec.mjs": "39b10b4a564e0959228aff38f0ddcf8d8d87e912c7cbfc35edc5ce7ff3e32846",
+    "frontend/test/photo-inline-study.browser.integration.spec.mjs": "a5a402777afe18281365025c45fad2bc849e204d48ae696925bef4adf66d5a49"
+  }
+}
+```

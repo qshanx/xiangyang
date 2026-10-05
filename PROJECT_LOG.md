@@ -555,3 +555,6 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 - 干净提交 a36209c30044b5899e06a08f425eeca9553c540a 的默认部分门禁（.runtime/local-ci/20261005-160258-58133）保留另一失败：数据库25/25、后端525通过/15既有条件跳过、前端274/274及双构建通过，浏览器211/212通过，原两条框选竞态通过。唯一失败是390×844收录进度已显示，但collect请求尚未进入夹具，releaseCollection仍undefined；并非触摸接口失效，也并非四次verify未完成。
 - 最小对照在临时测试副本以原生XHR发送门闩暂停collect：原用例稳定复现undefined，修复版同条件1/1通过；真实八尺寸/主题8/8通过，保留两次390px实际CDP触摸、忙碌滚动、四次核对与收录顺序及完成态。仅点击前建立并等待精确collect POST请求，未等待被夹具暂停的响应、增加超时或修改产品。证据 /private/tmp/issue995-review-scroll.before.verification.json 和 .after.verification.json。首次尝试暂停verify的诊断超时保留，不把它记作竞态复现。
 - 同文件补拍分支的旧.capture-pages选择器已存在于teacher核对页，不能证明resume请求到达。原390px缺材料用例在精确resume发送门闩下稳定复现calls为空；同样补点击前精确method/path/action的请求等待后，门闩1/1、四个teacher/collect缺材料/模型证据分支4/4通过。两处合计仅新增四行测试，无产品或超时变化，独立只读审查无阻碍。汇总 /private/tmp/issue995-photo-two-entry-request-waits.verification.json。临时驱动字符串替换误处理$$eval的失败保留，修正驱动后仅重跑该门闩一项。
+
+- 20c136cc920fafd84091cb98f9a4ab6ac60b86c2 的默认部分门禁通过：数据库25/25、后端525通过/15既有条件跳过、前端274/274、双构建及真实组件浏览器212/212，日志.runtime/local-ci/20261005-162849-35518；已推送PR #1034并向Issue #995记录，尚未合并或部署。
+- 同步main bce5b137（#1018）后，按新验收合同和独立PR审查门禁归档本PR局部AC-01至AC-05、检查映射、脱敏真实ASR指标与两张合成输入区截图。八份相关源文件与4d真实路径逐字节相同；只支持对应局部证据复用，不代表新后端组合、最终提交或生产完整验收。新干净提交门禁与实际发布仍待追加。

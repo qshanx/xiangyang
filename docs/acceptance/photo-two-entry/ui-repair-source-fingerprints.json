@@ -1,0 +1,55 @@
+{
+  "originalRunCommit": "4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc",
+  "comparisonCommit": "a0b58238a9c1ed493394ec90497d2d6a919fa4ec",
+  "sourceFiles": [
+    {
+      "path": "frontend/src/components/photo-study/PhotoBatchReview.vue",
+      "originalSHA256": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63",
+      "currentSHA256": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63",
+      "same": true
+    },
+    {
+      "path": "frontend/src/components/photo-study/PhotoRegionPicker.vue",
+      "originalSHA256": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+      "currentSHA256": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+      "same": true
+    },
+    {
+      "path": "frontend/src/modules/photo-study.ts",
+      "originalSHA256": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4",
+      "currentSHA256": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4",
+      "same": true
+    },
+    {
+      "path": "frontend/src/views/student/PhotoSessionCoach.vue",
+      "originalSHA256": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+      "currentSHA256": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+      "same": true
+    },
+    {
+      "path": "frontend/src/views/student/PhotoStudy.vue",
+      "originalSHA256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+      "currentSHA256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+      "same": true
+    },
+    {
+      "path": "frontend/src/views/student/WrongBook.vue",
+      "originalSHA256": "f143585eb275f2be8606e0b2f3ddb712b469ec5a493a10c31d2916e9be08ce4a",
+      "currentSHA256": "f143585eb275f2be8606e0b2f3ddb712b469ec5a493a10c31d2916e9be08ce4a",
+      "same": true
+    },
+    {
+      "path": "frontend/src/composables/useVoiceInput.ts",
+      "originalSHA256": "18f1b6268ddffed9caffbd625da69f688954f6772456a1f8d290a50030883748",
+      "currentSHA256": "18f1b6268ddffed9caffbd625da69f688954f6772456a1f8d290a50030883748",
+      "same": true
+    },
+    {
+      "path": "backend/src/student/student-voice-input.service.ts",
+      "originalSHA256": "3a18c035189257f9a6f5f5253f731cdf721a9c672255986f381aa4c3a40f8a56",
+      "currentSHA256": "3a18c035189257f9a6f5f5253f731cdf721a9c672255986f381aa4c3a40f8a56",
+      "same": true
+    }
+  ],
+  "scope": "Only these source files; not a new whole-path or backend-combination acceptance."
+}
