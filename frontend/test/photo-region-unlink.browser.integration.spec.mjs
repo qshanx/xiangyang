@@ -22,13 +22,13 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
    if (path.endsWith('/recognize')) { calls.push('recognize'); candidate.card = structuredClone(clear); candidate.rawCard = structuredClone(clear); candidate.status = 'ready'; candidate.recognitionEvidence = { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' }; candidate.revision++; batch.revision++; return reply(candidate) }
    if (path.endsWith('/verify')) { calls.push('verify'); candidate.verification = JSON.parse(request.postData()).verification; candidate.revision++; batch.revision++; return reply(batch) }
    if (path.endsWith('/teacher')) { calls.push('teacher'); return reply({ sessionId: sid, wrongQuestionId: null }) }
-   if (path.endsWith('/coaching')) return reply({ sessionId: sid, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: clear.title, hasSourceImage: false }, messages: [], learningMap: { content: '2 是偶数。' } })
+   if (path.endsWith('/coaching')) return reply({ sessionId: sid, wrongQuestionId: null, version: 1, phase: 'guide', question: { title: clear.title, hasSourceImage: true }, messages: [], learningMap: { content: '2 是偶数。' } })
    if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
    if (path.endsWith('/unlink-batch')) return reply(batch)
-   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply(null)
   })
-  await page.goto(`${base}/student/photo-study?batch=unlink-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('[data-testid=exclude-photo-region]')
+  await page.goto(`${base}/student/photo-study?batch=unlink-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('[data-testid=exclude-photo-region]')
   const disabled = await page.$$eval('[data-testid=exclude-photo-region]', buttons => buttons.map(button => button.disabled))
   if (protection !== 'editable') { assert.deepEqual(disabled, [true, true]); assert.equal(calls.length, 0); return }
   assert.deepEqual(disabled, [true, false], 'the only stem cannot be excluded')
@@ -39,8 +39,13 @@ for (const protection of ['editable', 'learned', 'collected']) test(`exclude wro
   assert.equal(await page.$eval('.verification button.primary', button => button.disabled), true, 'removing a region cannot retain old readiness')
   await page.click('.candidate-detail .card-actions button'); await page.waitForFunction(() => document.querySelector('.candidate-detail textarea')?.value === '下列数哪个是偶数？')
   assert.deepEqual(calls, ['patch', 'recognize'], 'an explicit correction stays in manual verification until confirmed')
-  await page.click('.verification input[type=checkbox]'); await page.click('.verification label:last-of-type input'); await page.click('.verification button.primary'); await page.waitForSelector('.inline-study .learning-map')
-  assert.equal(new URL(page.url()).pathname, '/student/photo-study', 'correcting and teaching keep the original source workspace open')
+  await page.click('.verification input[type=checkbox]'); await page.click('.verification label:last-of-type input'); await page.click('.verification button.primary'); await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map'); await page.waitForSelector('.workspace aside .preview img')
+  assert.equal(new URL(page.url()).pathname, `/student/photo-study/sessions/${sid}`, 'correcting and confirming enter the existing independent study route')
+  assert.equal(await page.$('.capture-intent,.capture-toolbar,.inline-study'), null, 'capture controls remain in review rather than entering the study page')
+  assert.match(await page.$eval('.workspace aside', node => node.innerText), /下列数哪个是偶数/)
+  assert.equal(await page.$eval('.coach-back', node => node.getAttribute('aria-label')), '返回本次上传'); assert.equal(await page.$eval('.coach-back', node => node.textContent.trim()), '← 本次上传', '确认后的学习页使用原本次上传入口')
+  const placement = await page.evaluate(() => { const source = document.querySelector('.workspace > aside').getBoundingClientRect(), learning = document.querySelector('.workspace > .learning-panel').getBoundingClientRect(); return { sourceRight: source.right, learningLeft: learning.left } })
+  assert.ok(placement.learningLeft >= placement.sourceRight - 1, '原模板左原题、右学习')
   assert.deepEqual(calls, ['patch', 'recognize', 'verify', 'teacher']); assert.equal(candidate.wrongQuestionId, null); assert.deepEqual(batch.pages.map(item => item.id), ['old-crop', 'clear-page'])
  } finally { await browser.close() }
 })

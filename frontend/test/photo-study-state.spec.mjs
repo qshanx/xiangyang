@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent, photoEntryMode } from '../src/modules/photo-study.ts'
+import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent, photoEntryMode, photoError } from '../src/modules/photo-study.ts'
 import { decodeNotebooks } from '../src/modules/wrong-question-notebooks.ts'
 import { decodeWrongQuestionList } from '../src/modules/wrong-question-correction.ts'
 import { stopStream } from '../src/composables/usePhotoCamera.ts'
@@ -8,10 +8,20 @@ import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
 import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
 
-test('new entry defaults to four-step learning and preserves explicit historical intent', () => {
-  assert.equal(photoEntryMode(undefined, null), 'teacher')
-  assert.equal(photoEntryMode(undefined, 7), 'collect')
-  for (const mode of ['solve', 'teacher', 'collect']) assert.equal(photoEntryMode(mode, 7), mode)
+test('new entry defaults to four-step learning even with a notebook and preserves explicit historical intent', () => {
+  for (const notebook of [null, 7]) {
+    assert.equal(photoEntryMode(undefined, notebook), 'teacher')
+    for (const mode of ['solve', 'teacher', 'collect']) assert.equal(photoEntryMode(mode, notebook), mode)
+  }
+})
+
+test('photo errors preserve a changed-question review message and HTTP failure details', () => {
+  const changed = '核验后题目内容有变化，请核对右侧结果再进入学习。'
+  assert.equal(photoError(new Error(changed)), changed)
+  const http = Object.assign(new Error('Request failed with status code 503'), { response: { data: { message: '修改后的题目暂时无法核验' } } })
+  assert.equal(photoError(http), '修改后的题目暂时无法核验')
+  assert.equal(photoError({ response: { data: { message: ['题面不完整', '缺必要图表'] } } }), '题面不完整；缺必要图表')
+  assert.equal(photoError({}), '操作未确认，请检查网络后重试。')
 })
 
 test('three photo modes choose the next real step', () => {

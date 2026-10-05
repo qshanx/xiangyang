@@ -9,7 +9,7 @@ const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_P
 const imagePath = fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
 const image = readFileSync(imagePath)
 
-for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024,'garden'],[1440,'garden'],[320,'smart-blue'],[390,'smart-blue'],[430,'smart-blue'],[1024,'smart-blue'],[1440,'smart-blue']]) test(`inline boxed study, draft isolation and scrolling ${width} ${theme}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024,'garden'],[1440,'garden'],[320,'smart-blue'],[390,'smart-blue'],[430,'smart-blue'],[1024,'smart-blue'],[1440,'smart-blue']]) test(`boxed review to original study, draft isolation and scrolling ${width} ${theme}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
  await withVoiceReceiver(async ({ setupVoice, received }) => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...voiceBrowserArgs] })
@@ -30,7 +30,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   try {
-   const page=await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({width,height:width<768?844:900})
+   const page=await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({width,height:width<768?844:900,isMobile:width<768,hasTouch:width<768})
    await setupVoice(page)
    if(width===320)await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
    await page.evaluateOnNewDocument(theme=>{localStorage.setItem('xy-token','photo-inline-test');localStorage.setItem('xy-role','student');localStorage.setItem('xy-student-style-theme',theme)},theme)
@@ -41,7 +41,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
     if(path.endsWith('/voice-input/availability'))return reply({enabled:true})
-    if(path.endsWith('/image'))return request.respond({status:200,contentType:'image/png',body:image})
+    if(path.endsWith('/image')||path.endsWith('/source-image'))return request.respond({status:200,contentType:'image/png',body:image})
     if(path.endsWith('/inline-batch'))return reply(batch)
     if(request.method()==='POST'&&path.endsWith('/pages')){calls.push('upload:p1');batch.pages.push({id:'p1',order:0,width:1024,height:1536});batch.revision++;return reply(batch)}
     if(path.endsWith('/locate')){calls.push('locate:p1');releaseLocate=()=>{if(width===430&&calls.filter(call=>call==='locate:p1').length===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'框选暂时失败，请重试'})});batch.candidates=locatedCandidates;batch.revision++;return reply(batch)};locateStarted();return}
@@ -50,7 +50,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     if(request.method()==='PATCH'&&path.includes('/candidates/')){const c=batch.candidates.find(c=>path.includes(c.id));Object.assign(c,JSON.parse(request.postData()).patch);c.revision++;batch.revision++;calls.push(`patch:${c.id}`);return reply(batch)}
     if(path.endsWith('/recognize')){const c=batch.candidates.find(c=>path.includes(c.id));calls.push(`recognize:${c.id}`);Object.assign(c,{status:'ready',revision:c.revision+1,card:{title:`第${c.id}题：解方程 $x+3=8$`,type:'short_answer',subject:'数学',options:[],userAnswer:''},recognitionEvidence:{complete:true,missing:[],answerStatus:'blank',source:'image'}});batch.revision++;return reply(c)}
     if(path.endsWith('/verify')){const c=batch.candidates.find(c=>path.includes(c.id)),body=JSON.parse(request.postData());assert.equal(body.expectedRevision,c.revision);assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.verification.complete,true);assert.equal(body.verification.structureConfirmed,true);calls.push(`verify:${c.id}`);c.verification=body.verification;c.revision++;batch.revision++;return reply(batch)}
-    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));assert.ok(c.verification?.complete&&c.verification.structureConfirmed,'teaching requires the selected question to be explicitly checked');calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:false},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
+    if(path.endsWith('/teacher')){const c=batch.candidates.find(c=>path.includes(c.id));assert.ok(c.verification?.complete&&c.verification.structureConfirmed,'teaching requires the selected question to be explicitly checked');calls.push(`teacher:${c.id}`);c.sessionId=`11111111-1111-4111-8111-11111111111${c.id.slice(-1)}`;snapshots[c.sessionId]??={sessionId:c.sessionId,wrongQuestionId:null,version:1,phase:'guide',question:{title:c.card.title,hasSourceImage:true},messages:[]};return reply({sessionId:c.sessionId,wrongQuestionId:null})}
     if(path.endsWith('/map/stream'))return request.continue({url:`http://127.0.0.1:${server.address().port}/${path.split('/')[5]}`})
     if(path.endsWith('/coaching')){const sid=path.split('/').at(-2);loads.push(sid);assert.ok(snapshots[sid]);return reply(snapshots[sid])}
     if(path.endsWith('/action/stream')||path.endsWith('/action')){const sid=path.split('/')[5],snapshot=snapshots[sid],body=JSON.parse(request.postData());actions.push(body);snapshot.version++;if(body.action==='navigate')snapshot.viewPhase=body.viewPhase;if(body.message)snapshot.messages.push({role:'user',content:body.message});return path.endsWith('/stream')?request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`}):reply(snapshot)}
@@ -92,74 +92,113 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    assert.deepEqual(mapRequests,[],'the learning map cannot start before the review action')
    assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'four-step learning appears after review')
    assert.equal(await page.$eval('.inline-study .verification button.primary',el=>el.textContent),'核对无误，进入学习')
-   const firstMap=nextMap();await page.click('.inline-study .verification button.primary')
+   async function activate(selector) {
+    const element=await page.waitForSelector(selector);await element.evaluate(el=>el.scrollIntoView({block:'center'}))
+    if(width<768){
+     let point
+     try {
+      const settled=await page.waitForFunction(async el=>{
+       const before=el.getBoundingClientRect()
+       await new Promise(resolve=>requestAnimationFrame(resolve))
+       const after=el.getBoundingClientRect(),x=after.x+after.width/2,y=after.y+after.height/2
+       return el.isConnected&&!el.disabled&&after.width>0&&after.height>0&&['x','y','width','height'].every(key=>before[key]===after[key])&&el.contains(document.elementFromPoint(x,y))?{x,y}:false
+      },{polling:'raf',timeout:8000},element)
+      point=await settled.jsonValue();await settled.dispose()
+     } catch(cause) {
+      const geometry=await element.evaluate(el=>{const rect=el.getBoundingClientRect(),hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);return{target:rect.toJSON(),regionStage:el.closest('.region-stage')?.getBoundingClientRect().toJSON(),hit:hit?.outerHTML.slice(0,500),activeLabel:document.querySelector('.region-box.active')?.getAttribute('aria-label')}})
+      throw new Error(`Touch target did not settle or receive its center hit: ${selector}; ${JSON.stringify(geometry)}`,{cause})
+     }
+     await page.touchscreen.tap(point.x,point.y)
+    }else await element.click()
+   }
+   async function returnToReview() {
+    await activate('[aria-label="返回本次上传"]')
+    await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach'))
+    await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
+   }
+   async function assertOriginalStudy(sessionId) {
+    await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
+    assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sessionId}`,'confirmation opens the original independent four-step learning route')
+    assert.equal(await page.$eval('.photo-session-coach .coach-back',el=>el.getAttribute('aria-label')),'返回本次上传','the original upload-return accessible name remains');assert.equal(await page.$eval('.photo-session-coach .coach-back',el=>el.textContent.trim()),'← 本次上传','the original upload-return text remains')
+    assert.equal(await page.$('.capture-intent,.capture-toolbar,.inline-study,.region-box'),null,'capture controls and purpose choices do not carry into learning')
+    assert.equal(await page.$$eval('button',buttons=>buttons.some(button=>button.textContent.includes('继续添加图片'))),false,'learning does not show the capture add-image action')
+    assert.equal(await page.$$eval('.phase-steps > button',buttons=>buttons.length),4,'the existing four learning steps remain')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||[...document.querySelectorAll('.workspace,.learning-panel')].some(el=>el.scrollWidth>el.clientWidth+1)),false)
+    if(width>=900){const placement=await page.evaluate(()=>{const learning=document.querySelector('.workspace>.learning-panel').getBoundingClientRect(),source=document.querySelector('.workspace>aside').getBoundingClientRect(),back=document.querySelector('.coach-back').getBoundingClientRect(),steps=document.querySelector('.phase-steps').getBoundingClientRect();return{learningLeft:learning.left,learningRight:learning.right,learningTop:learning.top,learningWidth:learning.width,sourceLeft:source.left,sourceRight:source.right,sourceWidth:source.width,backLeft:back.left,backRight:back.right,stepsLeft:steps.left,stepsTop:steps.top}});assert.ok(placement.learningLeft>=placement.sourceRight-1,'the original desktop template keeps source left and learning right');assert.ok(placement.learningWidth>placement.sourceWidth&&placement.sourceWidth>0);assert.ok(placement.learningRight<=width+1);assert.ok(placement.backLeft<=placement.sourceLeft+1&&placement.stepsLeft>=placement.backRight-1,'the original upload return stays upper left with the four steps beside it');assert.ok(placement.stepsTop<placement.learningTop,'the original four steps stay above learning')}
+   }
+   const firstMap=nextMap();await activate('.inline-study .verification button.primary')
    assert.equal(await firstMap,batch.candidates[0].sessionId,'the map stream belongs to the selected first question')
-   await page.waitForSelector('.inline-study .learning-map')
-   assert.equal(new URL(page.url()).pathname,'/student/photo-study','teaching remains on the original page')
-   assert.equal(await page.$('.inline-study aside, .inline-study .coach-back'),null,'original and return controls are not duplicated')
+   const sid1=batch.candidates[0].sessionId
+   await assertOriginalStudy(sid1)
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1'])
    assert.equal(batch.candidates[1].card,null,'other detected questions remain untouched')
-   await page.waitForFunction(()=>!!document.querySelector('.inline-study .map-stream')||document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   await page.waitForFunction(()=>!!document.querySelector('.map-stream')||document.querySelector('.learning-map')?.textContent.includes('正在生成'))
    assert.equal(streams.length,1)
    streams[0].send('delta',{content:'第一题先移项，'})
    await page.waitForFunction(()=>document.querySelector('.map-stream')?.textContent.includes('第一题先移项'))
-   // Busy map generation cannot be displaced by a second box.
-   await page.click('.region-box:not(.active)');assert.equal(calls.includes('recognize:c2'),false);assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'核对第 1 题')
-   const sid1=batch.candidates[0].sessionId
-   snapshots[sid1]={...snapshots[sid1],version:2,learningMap:{content:'第一题先移项，得到 $x=5$。'}}
+   assert.equal(await page.$('.region-box'),null,'question selection remains in review instead of displacing a generating map')
+   const firstMapContent='第一题先移项，得到 $x=5$。\n\n'+Array.from({length:18},(_,index)=>`第 ${index+1} 步：检查等式两边的变化，代回原式验证。`).join('\n\n')
+   snapshots[sid1]={...snapshots[sid1],version:2,learningMap:{content:firstMapContent}}
    streams[0].send('done',snapshots[sid1]);streams[0].response.end()
-   await page.waitForSelector('.inline-study textarea:not([readonly])')
+   await page.waitForSelector('.photo-session-coach textarea:not([readonly])')
+   const conversation=await (await page.$('.conversation')).boundingBox();assert.ok(conversation)
+   await page.mouse.move(conversation.x+conversation.width/2,conversation.y+conversation.height/2);await page.mouse.wheel({deltaY:400})
+   await page.waitForFunction(()=>document.querySelector('.conversation').scrollTop>0)
+   if(width<768){const beforeTouch=await page.$eval('.conversation',el=>el.scrollTop),touch=await page.createCDPSession(),x=conversation.x+conversation.width/2,y=conversation.y+Math.min(40,conversation.height/4);await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(const distance of [30,60,90,120])await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+distance}]});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForFunction(before=>document.querySelector('.conversation').scrollTop<before,{},beforeTouch);await touch.detach()}
+   assert.ok(await page.$eval('[aria-label="给教练的消息"]',el=>el.getBoundingClientRect().bottom<=innerHeight+1),'the original composer stays visible while the learning conversation scrolls')
    const draft='第一题保留的草稿'
-   await page.$eval('.inline-study textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
-   await page.click('.region-box:not(.active)');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   await page.$eval('.photo-session-coach textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
+   await returnToReview()
+   const secondRecognition=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/candidates/c2/recognize'))
+   await activate('.region-box[aria-label="核对第 2 题"]:not(:disabled)');await secondRecognition
+   await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+   assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'核对第 2 题','the selected second question survives acquisition and recognition batch reloads')
+   assert.match(await page.$eval('.inline-study .manual-question',el=>el.textContent),/第c2题/,'the second review shows the requested question')
    assert.equal(batch.candidates[1].verification,undefined,'another question does not inherit the first human check')
    assert.deepEqual(calls.filter(c=>c.startsWith('verify:')),['verify:c1']);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1']);assert.deepEqual(mapRequests,[sid1])
-   assert.equal(await page.$('.inline-study .learning-map'),null,'the second question remains in review until its own confirmation')
-   const secondMap=nextMap();await page.click('.inline-study .verification button.primary');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('正在生成'))
+   assert.equal(await page.$('.photo-session-coach,.inline-study .learning-map'),null,'the second question stays in review until its own confirmation')
+   const reviewPlacement=await page.evaluate(()=>{const source=document.querySelector('.region-picker').getBoundingClientRect(),review=document.querySelector('.inline-study').getBoundingClientRect();return{sourceRight:source.right,sourceBottom:source.bottom,reviewLeft:review.left,reviewTop:review.top,reviewRight:review.right}})
+   if(width<768)assert.ok(reviewPlacement.reviewTop>=reviewPlacement.sourceBottom-1,'phone recognition stays below its image');else {assert.ok(reviewPlacement.reviewLeft>=reviewPlacement.sourceRight-1,'only the capture review has image left and recognition right');assert.ok(reviewPlacement.reviewRight<=width+1)}
+   const secondMap=nextMap();await activate('.inline-study .verification button.primary')
    assert.equal(await secondMap,batch.candidates[1].sessionId,'wait for the second HTTP stream before sending its result')
-   assert.equal(streams.length,2)
    const sid2=batch.candidates[1].sessionId
+   await assertOriginalStudy(sid2)
+   assert.equal(streams.length,2)
    snapshots[sid2]={...snapshots[sid2],version:2,learningMap:{content:'第二题的学习地图'}};streams[1].send('done',snapshots[sid2]);streams[1].response.end()
-   await page.waitForSelector('.inline-study textarea:not([readonly])')
-   assert.equal(await page.$eval('.inline-study textarea',el=>el.value),'','second question does not inherit first draft')
-   await page.click('.region-box:not(.active)');await page.waitForFunction(draft=>document.querySelector('.inline-study textarea')?.value===draft,{},draft)
+   await page.waitForSelector('.photo-session-coach textarea:not([readonly])')
+   assert.equal(await page.$eval('.photo-session-coach textarea',el=>el.value),'','second question does not inherit the first draft')
+   await returnToReview();await activate('.region-box[aria-label="核对第 1 题"]:not(:disabled)');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
+   await assertOriginalStudy(sid1)
    assert.equal(streams.length,2,'returning reuses the authoritative saved map');assert.deepEqual(mapRequests,[sid1,sid2]);assert.deepEqual(loads,[sid1,sid2,sid1]);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1','teacher:c2','teacher:c1'])
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1','recognize:c2'])
-   const voice=await page.$('.inline-study [aria-label="按住说话"]');assert.ok(voice,'embedded coaching preserves voice')
+   const voice=await page.$('.photo-session-coach [aria-label="按住说话"]');assert.ok(voice,'the original independent coaching page preserves voice input')
    await voice.evaluate(el=>el.scrollIntoView({block:'center'}))
-   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||[...document.querySelectorAll('.content-body,.inline-study')].some(el=>el.scrollWidth>el.clientWidth+1)),false)
-   const placement=await page.evaluate(()=>{const a=document.querySelector('.region-picker').getBoundingClientRect(),b=document.querySelector('.inline-study').getBoundingClientRect();return{left:a.left,right:a.right,top:a.top,bottom:a.bottom,width:a.width,bLeft:b.left,bRight:b.right,bTop:b.top,bWidth:b.width}})
-   if(width<768)assert.ok(placement.bTop>=placement.bottom-1,'phone results below full image');else {assert.ok(placement.bLeft>=placement.right-1,'desktop results beside image');assert.ok(placement.width>=300&&placement.bWidth>=300);assert.ok(placement.bRight<=width+1)}
    if(width===390&&theme==='garden'){
-    await page.waitForSelector('.inline-study .voice-input-button:not(:disabled)')
+    await page.waitForSelector('.photo-session-coach .voice-input-button:not(:disabled)')
     // Fake microphone, real MediaRecorder/HTTP transport; ASR is the fixed receiver above.
     const loadsBeforeRecording=loads.length,teachersBeforeRecording=calls.filter(call=>call.startsWith('teacher:')).length
     const cancelledVoiceBounds=await voice.boundingBox();await page.mouse.move(cancelledVoiceBounds.x+cancelledVoiceBounds.width/2,cancelledVoiceBounds.y+cancelledVoiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback')
-    assert.equal(await page.$eval('.region-box:not(.active)',el=>el.disabled),false,'another frame remains available for the switching guard')
-    // Keep the recording pointer held while a second activation reaches the public frame click handler.
-    await page.$eval('.region-box:not(.active)',el=>el.click())
-    await page.waitForFunction(()=>document.querySelector('.inline-study [role="alert"]')?.textContent.includes('请先结束语音输入'))
-    assert.equal(await page.$eval('.region-box.active',el=>el.getAttribute('aria-label')),'核对第 1 题','recording cannot switch the active question')
-    assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'recording cannot open another coaching session')
-    assert.equal(received.length,0,'blocked switching does not upload the held recording')
-    await voice.evaluate(el=>el.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1})));await page.mouse.up()
-    await page.waitForFunction(()=>!document.querySelector('.voice-recording-feedback')&&!document.querySelector('.inline-study textarea')?.readOnly)
-    assert.equal(received.length,0,'cancelled recording never reaches ASR');assert.equal(await page.$eval('.inline-study textarea',el=>el.value),draft,'cancel preserves the first draft')
-    await page.click('.region-box:not(.active)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('第二题的学习地图'))
-    assert.equal(await page.$eval('.inline-study textarea',el=>el.value),'','cancelled recording cannot contaminate the second draft')
-    await page.click('.region-box:not(.active)');await page.waitForFunction(draft=>document.querySelector('.inline-study textarea')?.value===draft,{},draft)
-    assert.equal(received.length,0);assert.equal(actions.length,0,'cancel and question switching do not send a learner message')
-    const returnedVoice=await page.waitForSelector('.inline-study .voice-input-button:not(:disabled)');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
-    await page.$eval('.inline-study textarea',el=>{el.setSelectionRange(el.value.length,el.value.length)})
+    // Keep the recording pointer held while the original return handler cancels and leaves.
+    await page.$eval('[aria-label="返回本次上传"]',el=>el.click())
+    await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach')&&!document.querySelector('.voice-recording-feedback'));await page.mouse.up()
+    await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
+    assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'returning does not open another coaching session')
+    assert.equal(received.length,0,'returning cancels the held recording without uploading old audio')
+    await activate('.region-box[aria-label="核对第 2 题"]:not(:disabled)');await page.waitForFunction(()=>document.querySelector('.learning-map')?.textContent.includes('第二题的学习地图'));await assertOriginalStudy(sid2)
+    assert.equal(await page.$eval('.photo-session-coach textarea',el=>el.value),'','cancelled recording cannot contaminate the second draft')
+    await returnToReview();await activate('.region-box[aria-label="核对第 1 题"]:not(:disabled)');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
+    assert.equal(received.length,0);assert.equal(actions.length,0,'cancel, return and selection do not send a learner message');assert.deepEqual(mapRequests,[sid1,sid2],'cached sessions do not request new maps')
+    const returnedVoice=await page.waitForSelector('.photo-session-coach .voice-input-button:not(:disabled)');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
+    await page.$eval('.photo-session-coach textarea',el=>{el.setSelectionRange(el.value.length,el.value.length)})
     const voiceBounds=await returnedVoice.boundingBox();await page.mouse.move(voiceBounds.x+voiceBounds.width/2,voiceBounds.y+voiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
-    await page.waitForFunction(()=>document.querySelector('.inline-study textarea')?.value.includes('音频已接收'))
+    await page.waitForFunction(()=>document.querySelector('.photo-session-coach textarea')?.value.includes('音频已接收'))
     assert.equal(received.length,1);assert.equal(received[0].contextId,sid1);assert.equal(received[0].surface,'photo_session');assert.ok(received[0].size>0);assert.equal(actions.length,0,'dictation stays draft until send')
-    await page.click('.inline-study button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.inline-study textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')
+    await page.click('.photo-session-coach button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.photo-session-coach textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')
    }
-   if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-inline-${width}-${theme}.png`),fullPage:true})}
-   await page.click('.inline-correction');await page.waitForSelector('.inline-study .correction-toggle:not(:disabled)')
-   assert.equal(await page.$('.inline-study .photo-session-coach'),null,'correction replaces the coach with the review panel')
-   assert.ok(await page.$('.inline-study .batch-review'),'explicit correction keeps manual review accessible')
+   if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-session-${width}-${theme}.png`),fullPage:true})}
+   await returnToReview();await page.waitForSelector('.inline-study .correction-toggle:not(:disabled)')
+   assert.equal(await page.$('.inline-study .photo-session-coach'),null,'returning restores the original review panel')
+   assert.ok(await page.$('.inline-study .batch-review'),'manual review remains accessible after learning')
   } catch(error) {console.error({calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error((await page.evaluate(()=>document.body.innerText)).slice(-3000))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
  })
 })

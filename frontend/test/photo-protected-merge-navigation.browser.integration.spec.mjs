@@ -45,7 +45,7 @@ test('explicit collection followed by protected merge and automatic recognition 
    return reply([])
   })
   async function dispatchUpload(kind) { await page.evaluate((png, kind) => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'new.png', { type: 'image/png' })); const root = document.querySelector('.photo-study'); if (kind === 'input') { const input = root.querySelector('input[type=file]'); if (!input) return; input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) } else if (kind === 'drop') root.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true })); else root.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true })) }, png, kind) }
-  await page.goto(`${base}/student/photo-study?batch=protected-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.review-footer button.primary')
+  await page.goto(`${base}/student/photo-study?batch=protected-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('.structure-choices'); await page.waitForSelector('.review-footer button.primary')
   assert.equal(verifications, 0, 'restoring recognized results does not silently confirm them')
   await page.click('.review-footer button.primary'); await page.waitForFunction(() => document.querySelectorAll('.candidate-top > label input:disabled').length === 2 && !document.querySelector('.structure-choices input')?.disabled)
   assert.equal(verifications, 2, 'the explicit collection action confirms both current question revisions')
@@ -64,7 +64,7 @@ test('explicit collection followed by protected merge and automatic recognition 
   assert.equal(await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').disabled), false, 'protected revision restores draft collection controls')
   assert.match(await page.$eval('.candidate-detail', node => node.textContent), /识别题目/); assert.equal(batch.candidates[0].wrongQuestionId, null)
   await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click()); await page.waitForSelector('.capture-toolbar > button:not(:disabled)')
-  await dispatchUpload('input'); await page.waitForFunction(() => document.querySelectorAll('.photo-workspace .candidate-card').length === 2 && document.querySelector('.review-footer button.primary')?.textContent === '确认加入错题本 2 道' && !document.querySelector('.review-footer button.primary').disabled)
+  await dispatchUpload('input'); await page.waitForFunction(() => document.querySelectorAll('.photo-workspace .candidate-card').length === 2 && document.querySelector('.review-footer button.primary')?.textContent === '加入错题本（2道）' && !document.querySelector('.review-footer button.primary').disabled)
   assert.equal(await page.$('.capture-next'), null, 'supplementary upload automatically returns to recognized-result review')
   assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2, 'both original and supplementary pages remain available')
   assert.match(await page.$eval('.batch-review', node => node.textContent), /合并后的完整题面/); assert.match(await page.$eval('.batch-review', node => node.textContent), /补拍题面/)

@@ -50,7 +50,7 @@ for (const existing of [false, true]) test(`source page order ${existing ? 'lock
   if (!existing) { assert.equal(batch.acquisitionStatus, 'collecting'); return }
   await page.waitForFunction(() => !!document.querySelector('.capture-pages .region-box') && !document.querySelector('.capture-pages .region-box').disabled)
   await page.click('.capture-pages .region-box')
-  await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.region-relation')
+  await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('.region-relation')
   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
   await page.$$eval('.region-relation:last-of-type button', buttons => buttons.find(button => button.textContent === '提前阅读').click()); await saved
   assert.equal(regionOrders.length, 1); assert.deepEqual(regionOrders[0].map(region => region.role), ['material', 'stem']); assert.deepEqual(batch.pages.map(item => item.id), ['p1', 'p2'])
