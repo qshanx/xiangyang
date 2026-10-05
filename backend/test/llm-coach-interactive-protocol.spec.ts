@@ -219,6 +219,61 @@ for (const streaming of [false, true]) {
   })
 }
 
+for (const streaming of [false, true]) {
+  for (const configured of [false, true]) test(`${configured ? '配置' : '普通'}教练${streaming ? '流式' : '非流式'}答案请求优先与题卡介绍一致性传入Anthropic最终正文`, async t => {
+    const bodies: Array<{ system: string; messages: Array<{ role: string; content: string }>; stream?: boolean }> = []
+    t.mock.method(require('../src/common/crypto.util'), 'decrypt', () => 'synthetic-provider-key-12345')
+    t.mock.method(globalThis, 'fetch', async (url: unknown, options?: RequestInit) => {
+      assert.equal(url, 'http://127.0.0.1:1/synthetic-anthropic')
+      bodies.push(JSON.parse(options?.body as string))
+      return streaming
+        ? new Response('data: {"type":"content_block_delta","delta":{"text":"合成传输收据。"}}\n\ndata: {"type":"message_stop"}\n\n', { status: 200 })
+        : new Response(JSON.stringify({ content: [{ type: 'text', text: '合成传输收据。' }] }), { status: 200 })
+    })
+    const service = new LlmService({ aiModel: { findUnique: async () => ({
+      id: 7, name: 'fixture', provider: 'anthropic', modelCode: 'fixture',
+      encryptedApiKey: 'synthetic-opaque', apiEndpoint: 'http://127.0.0.1:1/synthetic-anthropic',
+    }) } } as any, { get: () => new AnthropicAdapter() } as any, {} as any)
+    const instruction = '优先苏格拉底提示，让学生自己继续算；讲解后先出变式，不要一次给出答案。'
+    const history: NonNullable<AnswerOptions['historyMessages']> = [
+      { role: 'user', content: '【完整题图识别快照】题面与必要条件完整，尚未提供过程。', contextKind: 'coach-image' },
+      { role: 'assistant', content: '旧题介绍与题卡条件可能不一致，不能沿用旧介绍。' },
+      { role: 'user', content: '当前仅讨论原题；新题需要先依据它自己的完整条件。' },
+    ]
+    const historyBefore = history.map(message => ({ ...message }))
+    const question = '这轮我需要原题的完整答案和理由，请先回答原问题，再决定是否练习。'
+    const options: AnswerOptions = configured
+      ? { promptProfile: 'ai_learning_coach', coachInstruction: { instructionId: 3, versionId: 7,
+        name: '合成提示偏好', requiresKnowledgeBase: false, systemPrompt: instruction }, historyMessages: history }
+      : { rawConversation: true, richContentOutput: true, projectInstruction: instruction, historyMessages: history }
+    if (streaming) {
+      const { stream } = await service.answerWithModelStream(question, [], 7, options)
+      for await (const _ of stream) {}
+    } else await service.answerWithModel(question, [], 7, options)
+    assert.equal(bodies.length, 1, '补充本轮行为约束不能增加模型或私有求解调用')
+    const body = bodies[0]
+    assert.equal(body.stream === true, streaming)
+    assert.equal(body.system.split(instruction).length - 1, 1, '调用者教师偏好必须原样保留')
+    assert.equal(body.system.split('【作答核验与反馈一致性').length - 1, 1)
+    assert.equal(body.system.split(AI_COACH_QUESTION_HISTORY_REMINDER).length - 1, 1, '末尾system提醒必须完整传到实际provider正文')
+    assert.ok(body.system.endsWith(AI_COACH_QUESTION_HISTORY_REMINDER))
+    assert.deepEqual(body.messages, [...historyBefore.map(({ role, content }) => ({ role, content })), { role: 'user', content: question }])
+    assert.deepEqual(options.historyMessages, historyBefore)
+    if (configured) assert.equal(options.coachInstruction?.systemPrompt, instruction)
+    else assert.equal(options.projectInstruction, instruction)
+    const reminderStart = body.system.lastIndexOf(AI_COACH_QUESTION_HISTORY_REMINDER)
+    for (const policy of [body.system.slice(0, reminderStart), body.system.slice(reminderStart)]) {
+      assert.match(policy, /普通对话允许披露时.*明确请求答案和理由.*优先于教师或会话的提示偏好/)
+      assert.match(policy, /本次回复先完成原请求.*核验后的答案和必要依据.*再按学生意愿可选出题/)
+      assert.match(policy, /不能只提示后要求继续.*仍须遵守现有阶段的答案披露规则/)
+      assert.match(policy, /正文介绍.*实际 JSON 的题干、选项、符号和条件必须一致/)
+      assert.match(policy, /比较时只依据实际新题.*不沿用旧介绍/)
+      assert.match(policy, /无法确认比较是否成立时省略比较.*不改写题卡迁就介绍/)
+    }
+    // Final serialized request capture proves transport only, not model compliance.
+  })
+}
+
 for (const streaming of [false, true]) test(`非教练文本含协议标签时不启用题卡提醒（${streaming}）`, async () => {
   const adapter = new InMemoryChatCompletionAdapter({ fixture: '普通回答' })
   const service = new LlmService({} as any, {} as any, adapter)
