@@ -81,6 +81,9 @@ for (const streaming of [false, true]) test(`历史猜测不能在本轮核验�
   assert.match(messages[0].content as string, /孤立答案.*不算过程/)
   assert.match(messages[0].content as string, /先猜具体错因、随后补“待确认”同样不合格/)
   assert.match(messages[0].content as string, /即使学生给出了一个错误算式.*不能进一步猜/)
+  assert.match(messages[0].content as string, /逐项按量名、符号、单位.*对应核对/)
+  assert.match(messages[0].content as string, /不能把总量当作分量/)
+  assert.match(messages[0].content as string, /数值恰好相同.*不能.*对调.*过程/)
   assert.match(messages[0].content as string, /没有几何条件的代数方程题不强配几何图/)
   assert.match(messages[0].content as string, /辅助图不得新增或改写已知条件/)
   assert.match(messages[0].content as string, /左式和右式都减去该数并保留所有项/)
@@ -88,11 +91,35 @@ for (const streaming of [false, true]) test(`历史猜测不能在本轮核验�
   assert.match(messages.at(-2)?.content as string, /历史助手.*不能冒充学生过程/)
   assert.match(messages.at(-2)?.content as string, /逐字引用学生本人写出的那一步/)
   assert.match(messages.at(-2)?.content as string, /已有错误算式也不能证明数字拼接/)
+  assert.match(messages.at(-2)?.content as string, /按量名、符号、单位对应核对/)
+  assert.match(messages.at(-2)?.content as string, /不把总量当作分量/)
+  assert.match(messages.at(-2)?.content as string, /数值恰好相同.*不能.*对调.*过程/)
   assert.match(messages.at(-2)?.content as string, /不把数或运算项改成边长、角度或直角关系/)
   assert.match(messages.at(-2)?.content as string, /历史错误配图不是题目条件/)
   assert.match(messages.at(-2)?.content as string, /合法双边同加减不改变解集/)
   assert.match(messages.at(-2)?.content as string, /不能把移项错误冒充双边运算/)
   assert.equal(messages.at(-1)?.content, '请重新核对我的答案。')
+})
+
+for (const streaming of [false, true]) test(`平台答错策略不评价学生未展示的思路或猜测偏差（${streaming}）`, async () => {
+  const adapter = new InMemoryChatCompletionAdapter({ fixture: '感谢你给出结果，具体原因待确认。' })
+  const service = new LlmService({} as any, {} as any, adapter)
+  const student = '我只给了两个量的最终结果，没有写过程。'
+  const options: AnswerOptions = { subject: '数学', historyMessages: [{ role: 'user', content: student }] }
+  if (streaming) {
+    const { stream } = await service.answerWithGatewayModelStream('请核对结果。', [], 'fixture', 8192, options)
+    for await (const _ of stream) {}
+  } else await service.answerWithGatewayModel('请核对结果。', [], 'fixture', 8192, options)
+  const messages = adapter.requests[0].messages
+  const strategy = (messages[0].content as string).match(/▎状态2：学生答错了([\s\S]*?)▎状态3：/)?.[1]
+  assert.ok(strategy, '实际模型请求必须带平台答错策略')
+  assert.doesNotMatch(strategy, /你的思路有一部分是对的|我们来看看哪一步出现了偏差/)
+  assert.match(strategy, /先认可学生实际作答的尝试.*不评价未展示的思路/)
+  assert.match(strategy, /逐字引用学生本人写出的步骤.*定位偏差/)
+  assert.match(strategy, /只有结果时.*量名、符号、单位.*对应核对/)
+  assert.match(strategy, /不把总量当作分量/)
+  assert.match(strategy, /数值恰好相同.*不能.*对调.*过程/)
+  assert.deepEqual(messages.slice(1), [{ role: 'user', content: student }, { role: 'user', content: '请核对结果。' }], '边界修复不改写学生历史或请求顺序')
 })
 
 for (const streaming of [false, true]) test(`模型实际请求保留完整已核对题目上下文（${streaming}）`, async () => {
