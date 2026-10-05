@@ -226,7 +226,7 @@ async function updateRoute(view: BatchView) {
   delete query.collectionStyle
   await replaceInternalRoute({ path: '/student/photo-study', query: { ...query, ...(view.collectionStyle === 'manual_single' ? { collectionStyle: view.collectionStyle } : {}), mode: view.mode, batch: view.id, notebook: view.targetNotebookId || undefined } })
 }
-async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, mode.value === 'collect' ? requestedNotebook.value : null, manualSingle.value ? 'manual_single' : undefined); setBatch(created); await updateRoute(created); return created }
+async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, requestedNotebook.value, manualSingle.value ? 'manual_single' : undefined); setBatch(created); await updateRoute(created); return created }
 function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { error.value = '请选择 10 MB 以内的 JPEG、PNG 或 WebP 图片。'; return false }; return true }
 async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   if (uploadLocked.value || batchLoadFailed.value || initializing.value || busy.value || pending.length || saveError.value || (!retry && failedUploads.value.length) || !files.length || (manualSingle.value && stage.value !== 'capture')) return

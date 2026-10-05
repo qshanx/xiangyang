@@ -1,0 +1,393 @@
+{
+  "issue": 995,
+  "planComment": 5992989099,
+  "baseHead": "4b763245b9386d5c07b3e1af5ca1529b1112b926",
+  "observedHead": "4b763245b9386d5c07b3e1af5ca1529b1112b926",
+  "worktree": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang",
+  "change": "ensureBatch create第二参数仅移除collect条件，传现有requestedNotebook.value；不改URL fallback、后端、PATCH、模型、版面、历史批次。",
+  "files": {
+    "frontend/src/views/student/PhotoStudy.vue": {
+      "sha256": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
+      "base_sha256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd"
+    },
+    "frontend/test/photo-two-entry.browser.integration.spec.mjs": {
+      "sha256": "2b653bc608bce3f3ac709b0ff30afd118ae19f26a3748a95fa005601a15da1ae",
+      "base_sha256": "950d8172cbc05bbd28e0e42f2d8b5841b77b877fbaf5cc3c259aeaa3bb911f76"
+    }
+  },
+  "diff": {
+    "path": "/private/tmp/issue995-notebook-inheritance.diff",
+    "sha256": "1e01271af6d3d10fc08bcfab9aaa69b5a3accdb5d5ff88b8047be324018778c5"
+  },
+  "frozen": true,
+  "oldDist": {
+    "directory": "/private/tmp/issue995-notebook-inheritance-old-dist",
+    "files": 344,
+    "bytes": 76947451,
+    "manifest": "/private/tmp/issue995-notebook-inheritance-old-dist.manifest.json",
+    "manifest_sha256": "9f427ec674d080dc90876c5956278a3b73cf1bcafac3b4d1cf99a1dbf066ef04"
+  },
+  "newDist": {
+    "directory": "/private/tmp/issue995-notebook-inheritance-green-dist",
+    "files": 329,
+    "bytes": 76349704,
+    "manifest": "/private/tmp/issue995-notebook-inheritance-green-dist.manifest.json",
+    "manifest_sha256": "040baa0358e479baa42b90f914d22916a951815596572bca5f23552b00af64fa"
+  },
+  "logs": {
+    "red": {
+      "path": "/private/tmp/issue995-notebook-inheritance-red.log",
+      "sha256": "e6f653e276cab182a0443bbccb619a22641dce4ea8302f710cacb29f8801ae94"
+    },
+    "green": {
+      "path": "/private/tmp/issue995-notebook-inheritance-green.log",
+      "sha256": "e39772d8e7e290e6ae988387426405b5a0ecd7998afa8a6c7205cfeb695ecd5e"
+    },
+    "build": {
+      "path": "/private/tmp/issue995-notebook-inheritance-build.log",
+      "sha256": "997480d57fb1846bd991fc2e6e263c99e8355dfd52abda4104421142a2e06b88"
+    }
+  },
+  "drivers": [
+    {
+      "path": "/private/tmp/issue995-notebook-inheritance-browser.mjs",
+      "sha256": "bf94542cba54c069df4077c2b3e12b2eb51608b542e892ee316d362b8c19f0cb"
+    },
+    {
+      "path": "/private/tmp/issue995-notebook-inheritance-green-browser.mjs",
+      "sha256": "354f10ef26d8a99c31f539401a1d9ec3e875681ae4c6d743d8ca131fc8b07df1"
+    }
+  ],
+  "commands": [
+    {
+      "cwd": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang/frontend",
+      "command": "node /private/tmp/issue995-notebook-inheritance-browser.mjs /private/tmp/issue995-notebook-inheritance-old-dist /private/tmp/issue995-notebook-inheritance-red.log",
+      "exitCode": 1,
+      "tests": 2,
+      "pass": 1,
+      "fail": 1,
+      "skipped": 0,
+      "testDurationMs": 4688.369375
+    },
+    {
+      "cwd": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang/frontend",
+      "command": "node node_modules/vite/bin/vite.js build --outDir /private/tmp/issue995-notebook-inheritance-green-dist > /private/tmp/issue995-notebook-inheritance-build.log 2>&1",
+      "exitCode": 0
+    },
+    {
+      "cwd": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang/frontend",
+      "command": "node /private/tmp/issue995-notebook-inheritance-green-browser.mjs /private/tmp/issue995-notebook-inheritance-green-dist /private/tmp/issue995-notebook-inheritance-green.log",
+      "exitCode": 0,
+      "tests": 7,
+      "pass": 7,
+      "fail": 0,
+      "skipped": 0,
+      "testDurationMs": 9931.340416
+    },
+    {
+      "cwd": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang",
+      "command": "git diff --check",
+      "exitCode": 0
+    },
+    {
+      "cwd": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang",
+      "command": "node --check frontend/test/photo-two-entry.browser.integration.spec.mjs",
+      "exitCode": 0
+    }
+  ],
+  "redEvidence": "真实WrongBook选择数学7，入口URL notebook7；POST create mode teacher,targetNotebookId null；首上传同批null；updateRoute后notebook参数消失，断言null !==7。无本对照完整链路通过。",
+  "greenEvidence": "选本create/首上传mode teacher,target7；切换collect不新建、不重认、不核对/教学/收录；图片/候选/批次与默认本7保留。最终真实click仅一次collect target7，权威wrongQuestionId42和刷新回执保留。未选本create/上传/切换仍null，上传不需先选本，只在最终收录前通过UI明确选7。",
+  "traces": {
+    "red": [
+      {
+        "chooseNotebook": true,
+        "phase": "upload",
+        "entryUrl": "http://127.0.0.1:50431/student/photo-study?mode=teacher&notebook=7&returnTo=/student/wrong-book?book=list%26status=all%26notebook=7",
+        "uploadUrl": "http://127.0.0.1:50431/student/photo-study?mode=teacher&returnTo=/student/wrong-book?book=list%26status=all%26notebook=7&batch=notebook-entry-batch",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": null,
+            "requestId": "6ef9c569-244c-44de-93f5-23c918036c5d"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": null
+          }
+        ],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "mode": "teacher",
+          "targetNotebookId": null
+        }
+      },
+      {
+        "chooseNotebook": false,
+        "phase": "upload",
+        "entryUrl": "http://127.0.0.1:50431/student/photo-study?mode=teacher&returnTo=/student/wrong-book?book=list%26status=all",
+        "uploadUrl": "http://127.0.0.1:50431/student/photo-study?mode=teacher&returnTo=/student/wrong-book?book=list%26status=all&batch=notebook-entry-batch",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": null,
+            "requestId": "0e2fb30a-4e67-4fd1-a6d6-8ea9b2796de5"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": null
+          }
+        ],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "mode": "teacher",
+          "targetNotebookId": null
+        }
+      },
+      {
+        "chooseNotebook": false,
+        "phase": "receipt",
+        "collectionUrl": "http://127.0.0.1:50431/student/photo-study?mode=collect&returnTo=/student/wrong-book?book=list%26status=all&batch=notebook-entry-batch&notebook=7",
+        "refreshUrl": "http://127.0.0.1:50431/student/photo-study?mode=collect&returnTo=/student/wrong-book?book=list%26status=all&batch=notebook-entry-batch&notebook=7",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": null,
+            "requestId": "0e2fb30a-4e67-4fd1-a6d6-8ea9b2796de5"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": null
+          }
+        ],
+        "manifests": [
+          {
+            "expectedBatchRevision": 10,
+            "targetNotebookId": 7,
+            "candidates": [
+              {
+                "id": "notebook-entry-c1",
+                "expectedRevision": 3
+              }
+            ],
+            "requestId": "254e11c5-d86c-438a-a1a3-2c7eb8bfc3e2"
+          }
+        ],
+        "calls": [
+          "create",
+          "upload",
+          "locate",
+          "end",
+          "recognize",
+          "intention:collect",
+          "end",
+          "target:7",
+          "verify",
+          "collect"
+        ],
+        "refreshDialogs": [],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "targetNotebookId": 7,
+          "status": "completed",
+          "wrongQuestionId": 42
+        }
+      }
+    ],
+    "green": [
+      {
+        "chooseNotebook": true,
+        "phase": "upload",
+        "entryUrl": "http://127.0.0.1:51611/student/photo-study?mode=teacher&notebook=7&returnTo=/student/wrong-book?book=list%26status=all%26notebook=7",
+        "uploadUrl": "http://127.0.0.1:51611/student/photo-study?mode=teacher&notebook=7&returnTo=/student/wrong-book?book=list%26status=all%26notebook=7&batch=notebook-entry-batch",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": 7,
+            "requestId": "4ac4b5d1-638f-4aaa-8ce4-7c9f5d67efd2"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": 7
+          }
+        ],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "mode": "teacher",
+          "targetNotebookId": 7
+        }
+      },
+      {
+        "chooseNotebook": true,
+        "phase": "receipt",
+        "collectionUrl": "http://127.0.0.1:51611/student/photo-study?mode=collect&notebook=7&returnTo=/student/wrong-book?book=list%26status=all%26notebook=7&batch=notebook-entry-batch",
+        "refreshUrl": "http://127.0.0.1:51611/student/photo-study?mode=collect&notebook=7&returnTo=/student/wrong-book?book=list%26status=all%26notebook=7&batch=notebook-entry-batch",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": 7,
+            "requestId": "4ac4b5d1-638f-4aaa-8ce4-7c9f5d67efd2"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": 7
+          }
+        ],
+        "manifests": [
+          {
+            "expectedBatchRevision": 9,
+            "targetNotebookId": 7,
+            "candidates": [
+              {
+                "id": "notebook-entry-c1",
+                "expectedRevision": 3
+              }
+            ],
+            "requestId": "e4065bf7-fb53-4fe4-80e7-112fab66e819"
+          }
+        ],
+        "calls": [
+          "create",
+          "upload",
+          "locate",
+          "end",
+          "recognize",
+          "intention:collect",
+          "end",
+          "verify",
+          "collect"
+        ],
+        "refreshDialogs": [],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "targetNotebookId": 7,
+          "status": "completed",
+          "wrongQuestionId": 42
+        }
+      },
+      {
+        "chooseNotebook": false,
+        "phase": "upload",
+        "entryUrl": "http://127.0.0.1:51611/student/photo-study?mode=teacher&returnTo=/student/wrong-book?book=list%26status=all",
+        "uploadUrl": "http://127.0.0.1:51611/student/photo-study?mode=teacher&returnTo=/student/wrong-book?book=list%26status=all&batch=notebook-entry-batch",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": null,
+            "requestId": "666bc508-a8f6-4534-a279-937043d7e948"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": null
+          }
+        ],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "mode": "teacher",
+          "targetNotebookId": null
+        }
+      },
+      {
+        "chooseNotebook": false,
+        "phase": "receipt",
+        "collectionUrl": "http://127.0.0.1:51611/student/photo-study?mode=collect&returnTo=/student/wrong-book?book=list%26status=all&batch=notebook-entry-batch&notebook=7",
+        "refreshUrl": "http://127.0.0.1:51611/student/photo-study?mode=collect&returnTo=/student/wrong-book?book=list%26status=all&batch=notebook-entry-batch&notebook=7",
+        "creates": [
+          {
+            "mode": "teacher",
+            "targetNotebookId": null,
+            "requestId": "666bc508-a8f6-4534-a279-937043d7e948"
+          }
+        ],
+        "uploads": [
+          {
+            "batchId": "notebook-entry-batch",
+            "mode": "teacher",
+            "targetNotebookId": null
+          }
+        ],
+        "manifests": [
+          {
+            "expectedBatchRevision": 10,
+            "targetNotebookId": 7,
+            "candidates": [
+              {
+                "id": "notebook-entry-c1",
+                "expectedRevision": 3
+              }
+            ],
+            "requestId": "88298cd5-76f7-4a92-b285-d015befd8f02"
+          }
+        ],
+        "calls": [
+          "create",
+          "upload",
+          "locate",
+          "end",
+          "recognize",
+          "intention:collect",
+          "end",
+          "target:7",
+          "verify",
+          "collect"
+        ],
+        "refreshDialogs": [],
+        "batch": {
+          "id": "notebook-entry-batch",
+          "targetNotebookId": 7,
+          "status": "completed",
+          "wrongQuestionId": 42
+        }
+      },
+      {
+        "width": 1440,
+        "outcome": "selected",
+        "refreshDialogs": [],
+        "collections": 1
+      }
+    ]
+  },
+  "testNames": [
+    "WrongBook notebook survives teacher upload and collection selected",
+    "WrongBook notebook survives teacher upload and collection unselected",
+    "single uploaded question recognizes automatically and enters the independent learning route only after review",
+    "one final collection action saves every dirty text before rechecking selected questions complete",
+    "one final collection action saves every dirty text before rechecking selected questions second-incomplete",
+    "one final collection action saves every dirty text before rechecking selected questions second-unselected",
+    "compact collection keeps notebook and durable receipt 1440 selected"
+  ],
+  "fixtureAuthority": "夹具targetNotebookId初始null；POST create处理器从实际request.postData的body.targetNotebookId写入batch，初次page上传记录该值；选本流程禁止任何修正target PATCH。",
+  "resources": {
+    "componentBuilds": 1,
+    "serialBrowserInvocations": 2,
+    "chromeProcesses": "每用例headless Chrome，finally关闭；私有HTTP server完成关闭",
+    "realBackendCalls": 0,
+    "paidModelCalls": 0,
+    "fullServiceStarts": 0,
+    "formalCIInvocations": 0,
+    "serviceConfigChanges": 0
+  },
+  "limits": [
+    "受控HTTP真实组件专项诊断，不是后端模型质量/真实业务验收",
+    "未运行正式local-ci，不生成发布证明",
+    "未提交Git/改tracked docs/重启或sync本地服务；root管理正式门禁与真实复测",
+    "历史已null批次不迁移或补写"
+  ]
+}

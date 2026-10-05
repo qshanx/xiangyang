@@ -52,6 +52,91 @@ test('new WrongBook capture defaults to solving before and after choosing a note
   } finally { await browser.close() }
 })
 
+// Notebook authority is read from the actual creation request, never prefilled by this HTTP fixture.
+for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives teacher upload and collection ${chooseNotebook ? 'selected' : 'unselected'}`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const calls = [], creates = [], uploads = [], manifests = [], handlerErrors = []
+ const batch = { id: 'notebook-entry-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'teacher', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
+ const candidate = { id: 'notebook-entry-c1', revision: 1, regions: [{ pageId: 'notebook-entry-p1', rect: { x: 100, y: 240, width: 800, height: 800 } }], selected: true, status: 'located', card: null, wrongQuestionId: null, error: null }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'notebook-entry-fixture'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   try {
+    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+    if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学', count: manifests.length }])
+    if (path.endsWith('/draft')) return reply(null)
+    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
+    if (path.endsWith('/batches') && request.method() === 'POST') { const body = JSON.parse(request.postData()); creates.push(body); calls.push('create'); batch.mode = body.mode; batch.targetNotebookId = body.targetNotebookId; return reply(batch) }
+    if (path.endsWith('/pages') && request.method() === 'POST') { assert.equal(path, `/api/student/photo-study/batches/${batch.id}/pages`); uploads.push({ batchId: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId }); calls.push('upload'); batch.pages.push({ id: 'notebook-entry-p1', order: 0, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
+    if (path.endsWith('/locate')) { assert.equal(JSON.parse(request.postData()).expectedBatchRevision, batch.revision); calls.push('locate'); batch.candidates = [candidate]; batch.revision++; return reply(batch) }
+    if (path.endsWith('/acquisition')) { const body = JSON.parse(request.postData()); assert.equal(body.action, 'end'); assert.equal(body.expectedRevision, batch.revision); calls.push('end'); batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
+    if (path.endsWith('/recognize')) { assert.equal(JSON.parse(request.postData()).expectedRevision, candidate.revision); calls.push('recognize'); Object.assign(candidate, { revision: candidate.revision + 1, status: 'ready', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, card: { title: '解方程：$x+3=8$', type: 'short_answer', subject: '数学', options: [], userAnswer: '5' } }); batch.revision++; return reply(candidate) }
+    if (path.endsWith('/intention')) { const body = JSON.parse(request.postData()); assert.equal(body.mode, 'collect'); assert.equal(body.expectedRevision, batch.revision); calls.push('intention:collect'); batch.mode = body.mode; batch.revision++; return reply(batch) }
+    if (path.endsWith(`/${batch.id}`) && request.method() === 'PATCH') { assert.equal(chooseNotebook, false, 'an inherited notebook needs no corrective PATCH'); const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, 7); assert.equal(body.expectedRevision, batch.revision); calls.push('target:7'); batch.targetNotebookId = body.targetNotebookId; batch.revision++; return reply(batch) }
+    if (path.endsWith('/verify')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' }); calls.push('verify'); candidate.verification = body.verification; candidate.revision++; batch.revision++; return reply(batch) }
+    if (path.endsWith('/collect')) { const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, 7); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }]); assert.ok(body.requestId); assert.ok(candidate.verification?.structureConfirmed); assert.equal(manifests.length, 0, 'one explicit final action writes one collection'); manifests.push(body); calls.push('collect'); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.status = 'completed'; batch.revision++; return reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }]) }
+    if (path.endsWith(`/${batch.id}`) && request.method() === 'GET') return reply(batch)
+    if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, batch.revision); batch.viewState = body.viewState; batch.revision++; return reply(batch) }
+    if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
+    return reply([])
+   } catch (error) { handlerErrors.push(error.message); return request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
+  })
+  await page.goto(`${base}/student/wrong-book?book=list&status=all`)
+  await page.waitForSelector('.book-workspace')
+  if (chooseNotebook) {
+   const picker = '.notebook-picker input[role=combobox]'
+   await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
+   await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 1)
+   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
+   await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
+  }
+  await page.waitForSelector('.header-actions .capture-action.upload:not(:disabled)', { visible: true }); await page.click('.header-actions .capture-action.upload')
+  await page.waitForSelector('.desktop-upload button:not(:disabled)', { visible: true })
+  const entryUrl = page.url(), target = chooseNotebook ? 7 : null
+  assert.equal(new URL(entryUrl).searchParams.get('notebook'), chooseNotebook ? '7' : null)
+  assert.equal(await page.$eval('.capture-intent button:first-child', button => button.getAttribute('aria-pressed')), 'true')
+  assert.deepEqual(calls, [], 'a notebook selection and capture entry do not create a batch')
+  await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'notebook-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
+  await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
+  const uploadUrl = page.url()
+  if (process.env.PHOTO_REVIEW_DIAGNOSTICS) console.log(JSON.stringify({ chooseNotebook, phase: 'upload', entryUrl, uploadUrl, creates, uploads, batch: { id: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId } }))
+  assert.equal(creates.length, 1); assert.equal(creates[0].mode, 'teacher'); assert.equal(creates[0].targetNotebookId, target, 'teacher creation inherits only the notebook selected in WrongBook')
+  assert.deepEqual(uploads, [{ batchId: batch.id, mode: 'teacher', targetNotebookId: target }])
+  assert.equal(new URL(uploadUrl).searchParams.get('batch'), batch.id); assert.equal(new URL(uploadUrl).searchParams.get('mode'), 'teacher'); assert.equal(new URL(uploadUrl).searchParams.get('notebook'), chooseNotebook ? '7' : null)
+  assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize']); assert.deepEqual(handlerErrors, [])
+  const retained = structuredClone({ id: batch.id, pages: batch.pages, candidates: batch.candidates })
+  await page.waitForSelector('.capture-intent button:last-child:not(:disabled)', { visible: true }); await page.click('.capture-intent button:last-child')
+  await page.waitForFunction(target => document.querySelector('.target-row select')?.value === (target === null ? '' : String(target)) && document.querySelector('.capture-intent button:last-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.capture-intent button:last-child')?.disabled === false, {}, target)
+  assert.equal(batch.mode, 'collect'); assert.equal(batch.targetNotebookId, target); assert.deepEqual({ id: batch.id, pages: batch.pages, candidates: batch.candidates }, retained, 'changing intent retains the same uploaded image and recognized candidate')
+  assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), chooseNotebook ? '7' : null)
+  assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize', 'intention:collect', 'end'], 'switching intent never confirms, teaches, collects or repeats recognition')
+  assert.equal(await page.$('.learning-map'), null); assert.equal(await page.$$eval('.region-box', nodes => nodes.length), 1); assert.equal(await page.$$eval('.candidate-summary', nodes => nodes.length), 1)
+  if (!chooseNotebook) { assert.equal(await page.$eval('.collection-primary', button => button.disabled), true, 'uploading and recognizing require no notebook; only collection does'); await page.select('.target-row select', '7') }
+  await page.waitForSelector('.collection-primary:not(:disabled)', { visible: true })
+  assert.equal(await page.$eval('.target-row select', select => select.value), '7'); assert.equal(calls.some(call => ['verify', 'teacher', 'collect'].includes(call)), false)
+  const collectionUrl = page.url()
+  await page.click('.collection-primary')
+  async function assertReceipt() {
+   await page.waitForFunction(() => document.querySelector('.collection-result[aria-label="收录结果"]')?.textContent.replace(/\s/g, '').includes('已加入1题') && document.querySelector('.collection-result-actions button:first-child')?.disabled === false)
+   assert.equal(await page.$('.candidate-list,.collection-primary,.capture-intent'), null); assert.equal(await page.$eval('.collection-result-actions button:first-child', button => button.textContent.trim()), '查看错题本')
+   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), '7'); assert.equal(batch.candidates[0].wrongQuestionId, 42); assert.equal(batch.targetNotebookId, 7); assert.deepEqual(handlerErrors, [])
+  }
+  await assertReceipt(); assert.equal(manifests.length, 1); assert.deepEqual(calls.slice(-2), ['verify', 'collect'])
+  const refreshDialogs = [], acceptRefresh = dialog => { refreshDialogs.push(dialog.type()); void dialog.accept() }
+  page.on('dialog', acceptRefresh)
+  try { await page.reload({ waitUntil: 'domcontentloaded' }); await assertReceipt() } finally { page.off('dialog', acceptRefresh) }
+  assert.ok(refreshDialogs.every(type => type === 'beforeunload')); assert.equal(manifests.length, 1, 'refreshing the authoritative receipt does not recollect'); assert.equal(calls.filter(call => call === 'verify').length, 1); assert.equal(calls.includes('teacher'), false)
+  if (process.env.PHOTO_REVIEW_DIAGNOSTICS) console.log(JSON.stringify({ chooseNotebook, phase: 'receipt', collectionUrl, refreshUrl: page.url(), creates, uploads, manifests, calls, refreshDialogs, batch: { id: batch.id, targetNotebookId: batch.targetNotebookId, status: batch.status, wrongQuestionId: candidate.wrongQuestionId } }))
+ } finally { await browser.close() }
+})
+
 async function assertIndependentLearning(page, sessionId, batchId, candidateId) {
  await page.waitForFunction(id => location.pathname === `/student/photo-study/sessions/${id}`, {}, sessionId)
  await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-panel .learning-map')

@@ -77,7 +77,7 @@
   ],
   "scope": "Per-file source evidence only. Voice source files remain identical to the real ASR run. Historical collection/mobile evidence predates the display-only change. Not a new whole-path or backend-combination acceptance.",
   "postReviewChange": "PhotoBatchReview default original-answer display, then one blank warning wording correction. Historical comparisons and run025 are retained. New run026 records exact execution commit/source hashes.",
-  "currentSingleUiRun": {
+  "singleUiRun026BeforeNotebookRepair": {
     "runId": "oct05-5182-edit-learn-026",
     "frontendCommit": "b723b60b50337a2c0ebf8c61287e5fc23c8b60d6",
     "sourceFrozenBeforeAfter": true,
@@ -90,5 +90,10 @@
     },
     "evidence": "single-20261005-current-ui-summary.json",
     "scope": "One new local desktop batch; ordinary edit; sole final confirmation; completed independent map DOM, persisted GET and refresh. Frozen backend4d; first original-answer OCR and rawSSE not accepted."
+  },
+  "notebookInheritanceRepair": {
+    "productFile": "frontend/src/views/student/PhotoStudy.vue",
+    "sha256": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
+    "change": "One create argument retains requested notebook in explicit teacher; no layout/backend/model change. Old run026 source remains separately versioned; new027/028 pending."
   }
 }

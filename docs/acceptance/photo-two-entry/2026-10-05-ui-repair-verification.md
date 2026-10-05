@@ -269,3 +269,12 @@ d84e66259ae3f545ed39d268fcc0637903d08938 的默认部分CI .runtime/local-ci/202
 截图：[当前默认核对](images/single-20261005-current-default-review.png)、[编辑保持焦点](images/single-20261005-current-edit-before-confirm.png)、[完成独立四步地图](images/single-20261005-current-four-step-map.png)、[刷新恢复](images/single-20261005-current-refreshed-map.png)。原报告/driver/raw结果及所有散列存于 /private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-026/。旧run025首次失败与两阶段记录均保留，不混算当前通过率。
 
 同一干净 b723b60b 的默认部分CI .runtime/local-ci/20261005-182558-89866 全部通过，exit0：实际frontend-student-learning（可信本地基线d84e6625），前端274/274、构建通过、实际组件浏览器212/212，0失败/跳过/取消，272872.024334ms。该部分证明不含全仓/backend重跑；此前a7组合的后端/数据库门禁各自保留版本。后续纯证据归档提交重新默认门禁，按完整树差异与可信b723证明自动选择范围，再进行独立Standards/Spec。合并及发布精确版本另记Issue。
+
+
+## 第二轮正式审查：指定错题本继承修复
+
+4b763245 的正式Standards PASS；Spec AC-02/04/05 PASS，但AC-01发现指定本新teacher上传丢失归属，AC-03缺当前组件真实两题全路径。Issue5992989099在实现前记录最小目标/验收。继承原v3.2指定本规则，不增加新的模式或版面；后端显式teacher＋目标本及切换保留已有支持。仅PhotoStudy.ensureBatch创建第二参数统一传requestedNotebook.value，不加URL fallback、第二次目标PATCH或旧批次补写。
+
+[指定本继承DOM红绿证据](notebook-inheritance-20261005-dom.json)绑定产品836cac81与测试2b653bc6。原锁定构建2例：选本红(create/首upload target=null，URL notebook7丢失)，无本全路径绿；一行修复后同一私有构建7/7绿、0跳过，包含选本/无本、默认单题、收录回执及三条dirtyedit。新选本实际WrongBook选择7→默认teacher上传，HTTP夹具只从真实create请求取target，create/upload及URL保留7；切collect同批/图/候选不变，无隐式verify/teacher/collect或救场targetPATCH；一次最终收录与刷新回执保留7。无本上传仍null，只有明确收录前人工选择本。Vite8.96秒、红4.69秒、绿9.93秒，私有组件诊断未跑正式CI/真实模型或整套本地服务，不构成新真实AC-03验收。
+
+PhotoStudy源已由04b53ba5变为836cac81；run026仍属于b723，不能继续称其五文件与这轮最终源码全同。相关语音三文件保持；新的027/028将在干净修复提交独立固定5产品指纹，串行执行单题普通编辑确认地图和指定本入口两题编辑一次收录。原025/026的原作答遗漏、状态不一致、rawSSE及冻结后端元数据限制继续保留；新真实版本及正式门禁结果另记，不在运行前宣称通过。
