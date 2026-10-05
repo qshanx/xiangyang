@@ -1,10 +1,11 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
+import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_QUESTION_HISTORY_REMINDER, AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService, type AnswerOptions } from '../src/rag/llm.service'
 import { ConversationContext } from '../src/rag/conversation-context'
 import { encrypt } from '../src/common/crypto.util'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
+import { AnthropicAdapter } from '../src/ai-models/adapters/providers/anthropic.adapter'
 
 for (const streaming of [false, true]) {
   for (const mode of ['plain', 'material', 'configured', 'builtin', 'configured-builtin'] as const) {
@@ -50,6 +51,115 @@ for (const streaming of [false, true]) {
       }
     })
   }
+}
+
+for (const streaming of [false, true]) {
+  for (const turn of ['first-image', 'first-empty', 'follow-up', 'non-coach'] as const) {
+    test(`${turn} ${streaming ? '流式' : '普通'}实际请求每轮保留核验提醒与原始历史`, async () => {
+      const adapter = new InMemoryChatCompletionAdapter({ fixture: '已收到本轮请求。' })
+      const service = new LlmService({} as any, {} as any, adapter)
+      const image = '【图片识别快照】' + '题面完整条件。'.repeat(400) + '末尾必要条件：量甲与量乙分别标注。'
+      const history: NonNullable<AnswerOptions['historyMessages']> = turn === 'first-image'
+        ? [{ role: 'user', content: image, contextKind: 'coach-image' }]
+        : turn === 'first-empty' ? [] : [
+          { role: 'user', content: '我只提供了量甲、量乙的结果，没有步骤。' },
+          { role: 'assistant', content: '旧回复：你可能做了一个未展示的步骤。' },
+          { role: 'user', content: '请保留我原本标注的量。' },
+        ]
+      const historyBefore = history.map(message => ({ ...message }))
+      const question = '请依据题目核对本次结果。'
+      const options: AnswerOptions = { rawConversation: true, richContentOutput: turn !== 'non-coach',
+        projectInstruction: '自然简短地交流。', historyMessages: history }
+      if (streaming) {
+        const { stream } = await service.answerWithGatewayModelStream(question, [], 'fixture', 8192, options)
+        for await (const _ of stream) {}
+      } else await service.answerWithGatewayModel(question, [], 'fixture', 8192, options)
+      assert.equal(adapter.requests.length, 1, '增加提醒不能增加模型请求')
+      const messages = adapter.requests[0].messages
+      const originalHistory = historyBefore.map(({ role, content }) => ({ role, content }))
+      if (turn === 'non-coach') {
+        assert.deepEqual(messages.slice(1), [...originalHistory, { role: 'user', content: question }])
+        assert.doesNotMatch(messages[0].content as string, /【作答核验与反馈一致性|AI_COACH_QUESTION/)
+      } else {
+        assert.deepEqual(messages.slice(1, -2), originalHistory, '完整题图和后续原历史顺序、内容均不能改写')
+        assert.equal(messages.at(-2)?.role, 'system', '无助手历史的首轮也必须重申核验规则')
+        for (const content of [messages[0].content, messages.at(-2)?.content]) {
+          assert.match(content as string, /先呈现各量的核算依据和核验值/)
+          assert.match(content as string, /按学生原本的量名、符号、单位逐项比较/)
+          assert.match(content as string, /最后给出一次统一判断/)
+          assert.match(content as string, /不要求输出内部思维链/)
+          assert.match(content as string, /遵守本轮答案披露规则/)
+        }
+      }
+      assert.deepEqual(messages.at(-1), { role: 'user', content: question })
+      assert.deepEqual(options.historyMessages, historyBefore, '发送过程不能修改调用者的历史')
+    })
+  }
+}
+
+for (const streaming of [false, true]) test(`首张题图${streaming ? '流式' : '普通'}直连适配器收到末尾核验提醒`, async () => {
+  const requests: Array<{ messages: Array<{ role: string; content: string }> }> = []
+  const capture = (_key: string, params: typeof requests[number]) => {
+    requests.push(params)
+    throw new Error('Captured synthetic provider request before network')
+  }
+  const service = new LlmService({ aiModel: { findUnique: async () => ({
+    id: 7, name: 'fixture', provider: 'ollama', modelCode: 'fixture', encryptedApiKey: '',
+  }) } } as any, { get: () => ({ displayName: 'Fixture', supportsStreaming: () => true,
+    buildChatRequest: capture, buildStreamRequest: capture }) } as any, {} as any)
+  const image = '【完整识别题面】' + '已知条件。'.repeat(400) + '末尾条件：每个量都有独立标签。'
+  const question = '请核对题目要求的各量。'
+  const options: AnswerOptions = { rawConversation: true, richContentOutput: true,
+    historyMessages: [{ role: 'user', content: image, contextKind: 'coach-image' }] }
+  await assert.rejects(async () => {
+    if (streaming) {
+      const { stream } = await service.answerWithModelStream(question, [], 7, options)
+      for await (const _ of stream) {}
+    } else await service.answerWithModel(question, [], 7, options)
+  }, /Captured synthetic provider request before network/)
+  assert.equal(requests.length, 1)
+  assert.deepEqual(requests[0].messages[1], { role: 'user', content: image })
+  assert.equal(requests[0].messages.at(-2)?.role, 'system')
+  assert.match(requests[0].messages.at(-2)?.content as string, /先呈现各量的核算依据和核验值/)
+  assert.deepEqual(requests[0].messages.at(-1), { role: 'user', content: question })
+})
+
+for (const streaming of [false, true]) {
+  for (const followUp of [false, true]) test(`Anthropic最终正文${streaming ? '流式' : '普通'}${followUp ? '后续' : '首次题图'}保留全部系统规则`, async t => {
+    const bodies: Array<{ system: string; messages: Array<{ role: string; content: string }>; stream?: boolean }> = []
+    t.mock.method(require('../src/common/crypto.util'), 'decrypt', () => 'synthetic-provider-key-12345')
+    t.mock.method(globalThis, 'fetch', async (url: unknown, options?: RequestInit) => {
+      assert.equal(url, 'http://127.0.0.1:1/synthetic-anthropic')
+      bodies.push(JSON.parse(options?.body as string))
+      return streaming
+        ? new Response('data: {"type":"content_block_delta","delta":{"text":"已收到。"}}\n\ndata: {"type":"message_stop"}\n\n', { status: 200 })
+        : new Response(JSON.stringify({ content: [{ type: 'text', text: '已收到。' }] }), { status: 200 })
+    })
+    const adapter = new AnthropicAdapter()
+    const service = new LlmService({ aiModel: { findUnique: async () => ({
+      id: 7, name: 'fixture', provider: 'anthropic', modelCode: 'fixture',
+      encryptedApiKey: 'synthetic-opaque', apiEndpoint: 'http://127.0.0.1:1/synthetic-anthropic',
+    }) } } as any, { get: () => adapter } as any, {} as any)
+    const image = '【完整题图识别快照】' + '题面完整条件。'.repeat(400) + '末尾必要条件：量甲与量乙各自标注。'
+    const history: NonNullable<AnswerOptions['historyMessages']> = [{ role: 'user', content: image, contextKind: 'coach-image' }]
+    if (followUp) history.push({ role: 'assistant', content: '先前回复。' }, { role: 'user', content: '我只给出了结果，没有过程。' })
+    const historyBefore = history.map(message => ({ ...message }))
+    const question = '请按照题面标签核对本次结果。'
+    const options: AnswerOptions = { rawConversation: true, richContentOutput: true,
+      projectInstruction: '自然交流，不改变事实。', historyMessages: history }
+    if (streaming) {
+      const { stream } = await service.answerWithModelStream(question, [], 7, options)
+      for await (const _ of stream) {}
+    } else await service.answerWithModel(question, [], 7, options)
+    assert.equal(bodies.length, 1, '合并系统规则不增加模型请求')
+    const body = bodies[0]
+    assert.equal(body.system.split('【项目 AI 教练指令】').length - 1, 1, '首条系统底座只序列化一次')
+    assert.equal(body.system.split('【作答核验与反馈一致性').length - 1, 1)
+    assert.equal(body.system.split(AI_COACH_QUESTION_HISTORY_REMINDER).length - 1, 1, '末尾提醒不得被首system字段覆盖')
+    assert.deepEqual(body.messages, [...historyBefore.map(({ role, content }) => ({ role, content })), { role: 'user', content: question }])
+    assert.deepEqual(options.historyMessages, historyBefore)
+    assert.equal(body.stream === true, streaming)
+  })
 }
 
 for (const streaming of [false, true]) test(`非教练文本含协议标签时不启用题卡提醒（${streaming}）`, async () => {

@@ -605,9 +605,9 @@ export class LlmService {
       }
     }
 
-    // Restate format and evidence boundaries after legacy replies, without
-    // treating the assistant's old diagnoses as the student's actual steps.
-    if (questionOutputEnabled && messages.some(message => message.role === 'assistant')) {
+    // Restate format and evidence boundaries on every enabled coach turn,
+    // including the first recognized image without an assistant history.
+    if (questionOutputEnabled) {
       messages.push({ role: 'system', content: AI_COACH_QUESTION_HISTORY_REMINDER })
     }
     messages.push({ role: 'user', content: question });
@@ -1286,7 +1286,6 @@ ${context}`)
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
       messages,
-      ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature: 0.3,
       topP: 1,
@@ -1509,7 +1508,6 @@ ${context}`)
     const request = adapter.buildChatRequest(apiKey, {
       model: model.modelCode,
       messages: (messagesOverride || this.buildLlmMessages(systemPrompt, question, historyMessages)) as any,
-      ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature,
       topP: 1,
