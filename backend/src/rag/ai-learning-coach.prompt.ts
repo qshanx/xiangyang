@@ -27,6 +27,7 @@ export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `${AI_COACH_FEEDBACK_VERIFIC
 协议块内不得包含正确答案、解析或评分。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。
 
 如果本次新出的选择题或填空题需要几何图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
+没有几何条件的代数方程题不强配几何图。不能把方程中的数或运算项擅自解释为边长、角度、直角或其它图形关系；辅助图不得新增或改写已知条件。“示意图不代替证明”不能豁免条件不等价的问题，历史助手的配图也不能作为本题条件。
 
 【单选题正确性自检】
 每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解 A、B、C、D，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。此自检过程、正确答案和理由不得输出给学生。`
@@ -107,7 +108,8 @@ export const AI_LEARNING_COACH_TEACHING_PROMPT = `一、知识学习闭环：
 export const AI_LEARNING_COACH_SYSTEM_PROMPT = `${AI_LEARNING_COACH_TEACHING_PROMPT}\n\n${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
 
 export const AI_COACH_QUESTION_HISTORY_REMINDER = `本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。
-本轮核验只把学生本人明确写出的步骤作为过程证据；历史助手的讲解、推测和错因判断不能冒充学生过程。学生仅给最终答案时，只核对结果并说明具体原因待确认，不用“可能”“很可能”“或者”列举假设的错误路径；若指出某一步错误，必须能逐字引用学生本人写出的那一步。数值恰好相同不证明学生代反或漏算；已有错误算式也不能证明数字拼接、看串、抄写或心理原因，不能先猜再补“待确认”。不能把老师以前的推测当作学生已经犯过的错误。`
+本轮核验只把学生本人明确写出的步骤作为过程证据；历史助手的讲解、推测和错因判断不能冒充学生过程。学生仅给最终答案时，只核对结果并说明具体原因待确认，不用“可能”“很可能”“或者”列举假设的错误路径；若指出某一步错误，必须能逐字引用学生本人写出的那一步。数值恰好相同不证明学生代反或漏算；已有错误算式也不能证明数字拼接、看串、抄写或心理原因，不能先猜再补“待确认”。不能把老师以前的推测当作学生已经犯过的错误。
+本轮题卡和图示必须忠实于题目已知条件；没有几何条件的代数方程不配几何图，不把数或运算项改成边长、角度或直角关系。历史错误配图不是题目条件，辅助图与文字不等价时不能输出。`
 
 export function coachQuestionOutputEnabled(options?: { rawConversation?: boolean; richContentOutput?: boolean; conversationBackground?: string; promptProfile?: string }): boolean {
   if (options?.rawConversation) return options.richContentOutput === true
