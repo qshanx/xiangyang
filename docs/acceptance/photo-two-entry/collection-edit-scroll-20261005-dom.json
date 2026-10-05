@@ -1,0 +1,206 @@
+{
+  "scope": "Three failing mobile multi-draft collection browser cases; test click preconditions only",
+  "baseHead": "8497aa0e0db0269ea85670d1c9a54f85abb9f1a4",
+  "productUnchanged": {
+    "path": "frontend/src/components/photo-study/PhotoBatchReview.vue",
+    "beforeSHA256": "33d0ac5c78ff9e7b2081068855c4cec8351946bef7b48c189ff8095407cf1b5b",
+    "afterSHA256": "33d0ac5c78ff9e7b2081068855c4cec8351946bef7b48c189ff8095407cf1b5b"
+  },
+  "testDiff": {
+    "path": "frontend/test/photo-two-entry.browser.integration.spec.mjs",
+    "insertions": 4,
+    "deletions": 1,
+    "beforeSHA256": "22d01eac14c29d02891d53a8926855b622cc2dcdbcd646f6a4b37363c6ad0ead",
+    "afterSHA256": "019e1911bfaa224b15ee5138de1fbce97a21fd8dbcb71b69cebcf0dd2e1da1a9"
+  },
+  "fixedDist": {
+    "path": "/private/tmp/issue995-dirty-edit-red-dist",
+    "indexSHA256": "3f0fbfb6d87ebe4e1e633274fa7ad1ddab5d4b4c90778724fd5e8c1fcb3c6828",
+    "sameAcrossRedAndGreen": true
+  },
+  "red": {
+    "command": "node /private/tmp/issue995-dirty-edit-browser.mjs /private/tmp/issue995-dirty-edit-red-dist /private/tmp/issue995-dirty-edit-red.log",
+    "tests": 3,
+    "pass": 0,
+    "fail": 3,
+    "skip": 0,
+    "status": 1
+  },
+  "cause": {
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "buttonRect": {
+      "top": 767.453125,
+      "bottom": 811.453125
+    },
+    "footerRect": {
+      "top": 775,
+      "bottom": 844
+    },
+    "click": {
+      "x": 73,
+      "y": 789.453125,
+      "actualTarget": "primary collection-primary",
+      "actualText": "加入错题本（2道）"
+    },
+    "correctionsExpandedAfter": false,
+    "editFieldsAfter": 0
+  },
+  "fix": "Native scrollIntoView(center), wait enabled/full button above fixed footer/in viewport/elementFromPoint belongs to target, then actual page.click",
+  "green": {
+    "command": "node /private/tmp/issue995-dirty-edit-browser.mjs /private/tmp/issue995-dirty-edit-red-dist /private/tmp/issue995-dirty-edit-green-final.log",
+    "tests": 3,
+    "pass": 3,
+    "fail": 0,
+    "skip": 0,
+    "status": 0
+  },
+  "independentAccessibilityObservation": {
+    "command": "node /private/tmp/issue995-dirty-edit-accessibility-fixed.mjs /private/tmp/issue995-dirty-edit-red-dist /private/tmp/issue995-dirty-edit-accessibility-fixed.log",
+    "tests": 3,
+    "pass": 3,
+    "fail": 0,
+    "skip": 0,
+    "status": 0,
+    "first": {
+      "scrollTopBefore": 0,
+      "scrollTopAfter": 187,
+      "buttonTop": 580.453125,
+      "buttonBottom": 624.453125,
+      "footerTop": 775,
+      "enabled": true,
+      "hitOwned": true
+    },
+    "last": {
+      "scrollTopBefore": 224,
+      "scrollTopAfter": 224,
+      "buttonTop": 674.234375,
+      "buttonBottom": 718.234375,
+      "footerTop": 775,
+      "enabled": true,
+      "hitOwned": true,
+      "note": "Already visible after selecting last card; center scrolling correctly makes no additional move"
+    }
+  },
+  "retainedDiagnosticFailure": {
+    "log": "/private/tmp/issue995-dirty-edit-accessibility.log",
+    "reason": "Temporary observer wrongly required an extra scroll for every already visible editor; first entrance moved 0->187 but last was already visible at224. Formal tests/assertions were not altered to hide this, observer now asserts movement only for initially obscured first entrance and full reachability for both."
+  },
+  "protected": [
+    "30s case timeout and 8s page timeout unchanged",
+    "existing business/save/recognition/verification/collection order and count assertions unchanged",
+    "incomplete second recheck blocks all verification/collection",
+    "unselected edited card saved without recognition or collection",
+    "no DOM evaluate.click bypass; only native scrolling and actual pointer click"
+  ],
+  "checks": {
+    "nodeCheck": true,
+    "diffCheck": true,
+    "formalCiExecutedByWorker": false,
+    "stagingRestartedOrSynced": false,
+    "realApiOrModelCalls": false,
+    "productEdits": false,
+    "gitCommits": false
+  },
+  "evidence": [
+    {
+      "path": "/private/tmp/issue995-dirty-edit-red.log",
+      "sha256": "0ca6c7c32564694c1a1e60f0d857dc815e212e8665a3d76bba6f789f5a0d9605"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-diagnostic.log",
+      "sha256": "4833bc393ce9b540b0812583cbe173016c87cc054e239d7091908688fe85d0e8"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-diagnostic-0-before.json",
+      "sha256": "7419ffc00867e0eb1156433113906f00e71cb76dfd5f2c62b52f620adff610f2"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-diagnostic-0-before.png",
+      "sha256": "9536b01a73d28220706c1e0c4bd7116035c9f84893a2b264c8c58969aec720d5"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-final.log",
+      "sha256": "07774821f323ee3eada87ddb1ce3e1a5d48eee355fafebdd18612ab1cdacafeb"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-accessibility.log",
+      "sha256": "50a507eabf6c1d1f18a93cffc7deb1f410a6ff92bfad4fb042588b2b4284fa99"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-accessibility.spec.mjs",
+      "sha256": "b8fe97e24cfda64adeedee159aea8e8d1924b1ad0875bf2fbe51c3d8288a2c60"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-accessibility-fixed.log",
+      "sha256": "185300a3040deaf9319bf6bbf63133a3cf0c276515aa8949dcae9b860eb18283"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-accessibility-fixed.spec.mjs",
+      "sha256": "66e230227ef5bf3d5a6a8d30a7079b620faa448ed250c3017c4a0dd53dd67232"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-browser.mjs",
+      "sha256": "fd41682a223674221facf8d7c059744a67ab5bc55242a383ec0ff1ca4a0eaca7"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-probe.mjs",
+      "sha256": "bb5d84e0da77e58043d864c2554ab2f84615313815ffd5f7315529d0efe6f366"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-accessibility-fixed.mjs",
+      "sha256": "d4041a97c3d721a347c14254bb6e3411cdd9735715bb47add1d9da896034206e"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-complete-0.json",
+      "sha256": "487d92c1c9a6ab2af723ba0291c36a1b7b5a7a5b3a6bd8d450580110b83e1254"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-complete-1.json",
+      "sha256": "c33da791c6a301ceeb672886babd0bb64c4557cbbd2d1d1921f1a6d4301630a5"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-incomplete-0.json",
+      "sha256": "487d92c1c9a6ab2af723ba0291c36a1b7b5a7a5b3a6bd8d450580110b83e1254"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-incomplete-1.json",
+      "sha256": "c33da791c6a301ceeb672886babd0bb64c4557cbbd2d1d1921f1a6d4301630a5"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-unselected-0.json",
+      "sha256": "487d92c1c9a6ab2af723ba0291c36a1b7b5a7a5b3a6bd8d450580110b83e1254"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-unselected-1.json",
+      "sha256": "c33da791c6a301ceeb672886babd0bb64c4557cbbd2d1d1921f1a6d4301630a5"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-complete-0.png",
+      "sha256": "3fefe26e2f351a9bc0ea0cf9de8c62d0d0155540b572dc223671b60b97578457"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-complete-1.png",
+      "sha256": "dfada690e219cd5ad6b341e1308b991179e64adaa759cfaf79ea0cc649d99c4f"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-incomplete-0.png",
+      "sha256": "3fefe26e2f351a9bc0ea0cf9de8c62d0d0155540b572dc223671b60b97578457"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-incomplete-1.png",
+      "sha256": "dfada690e219cd5ad6b341e1308b991179e64adaa759cfaf79ea0cc649d99c4f"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-unselected-0.png",
+      "sha256": "3fefe26e2f351a9bc0ea0cf9de8c62d0d0155540b572dc223671b60b97578457"
+    },
+    {
+      "path": "/private/tmp/issue995-dirty-edit-green-second-unselected-1.png",
+      "sha256": "dfada690e219cd5ad6b341e1308b991179e64adaa759cfaf79ea0cc649d99c4f"
+    }
+  ],
+  "limits": "Controlled HTTP/Chrome component diagnostics only; root must rerun official partial CI and fresh review. This does not replace external real local run025."
+}

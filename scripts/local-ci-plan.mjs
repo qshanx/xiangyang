@@ -6,6 +6,13 @@ import { moduleComponent } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
+  'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
+  'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
+  'scripts/product-usage-review.mjs', 'scripts/test/product-usage-review.spec.mjs',
+  'scripts/wrongbook-eval/teaching-replay.mjs', 'scripts/wrongbook-eval/teaching-replay.test.mjs',
+  'scripts/wrongbook-eval/teaching-replay-cli.mjs', 'scripts/wrongbook-eval/teaching-replay-cli.test.mjs',
+  'scripts/wrongbook-eval/teaching-cases.json',
   'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging-provenance.spec.mjs',
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
   'scripts/test/core-learning-runner.spec.mjs',
@@ -19,6 +26,9 @@ const ciFiles = new Set([
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
   'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs',
+  'scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs',
+  'scripts/textbook-deployment-benchmark.mjs',
+  'docs/textbook-deployment-grade8-math.example.json',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
   // Authorized release probe configuration, covered by local-ci-config.sh.
@@ -140,6 +150,7 @@ export function isCritical(file) {
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
+  if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
   if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints)\.md)$/.test(file)) return []
   if (['docs/acceptance/photo-two-entry/run-real-acceptance.mjs', 'docs/acceptance/photo-two-entry/extended-scenarios.mjs'].includes(file)) return ['backend', 'frontend']
   if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']

@@ -4,7 +4,7 @@ export type Region = { role?: 'stem' | 'material' | 'answer'; pageId: string; re
 export type EditableCard = { title: string; type: string; subject: string | null; options: Array<{ label: string; content: string }>; userAnswer: string }
 export type PhotoVerification = { complete: boolean; structureConfirmed: boolean; missing: string[]; answerStatus: 'readable' | 'blank' | 'not_provided' | 'unreadable' | 'partial'; source: 'image' | 'user' }
 export type CandidateView = { sessionId?: string | null; verification?: PhotoVerification | null; rawCard?: EditableCard | null; referenceAnswer?: { value: string; source: 'model_reference' | 'provided_reference' } | null; recognitionEvidence?: { complete: boolean; missing: string[]; answerStatus: PhotoVerification['answerStatus']; source: 'image' | 'user' } | null; id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'ready' | 'failed' | 'needs_review' | 'collected'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
-export function photoEntryMode(value: unknown, notebook: number | null): PhotoMode { return value === 'solve' || value === 'teacher' || value === 'collect' ? value : notebook ? 'collect' : 'teacher' }
+export function photoEntryMode(value: unknown, _notebook: number | null): PhotoMode { return value === 'solve' || value === 'teacher' || value === 'collect' ? value : 'teacher' }
 export type PhotoFilter = 'all' | 'needs_review' | 'learned' | 'collected'
 export type BatchViewState = { selectedCandidateId?: string | null; pageId?: string | null; filter?: PhotoFilter; scrollTop?: number }
 export type BatchView = { viewState?: BatchViewState | null; modelBudget?: { startedAt: string | null; deadlineAt: string | null; paused: boolean; busy: boolean }; name?: string | null; contractVersion?: number; acquisitionStatus?: 'collecting' | 'ended'; decisionRevision?: number; id: string; revision: number; mode: PhotoMode; collectionStyle?: 'batch' | 'manual_single'; targetNotebookId: number | null; status: 'draft' | 'completed' | 'abandoned'; pages: Array<{ id: string; order: number; width: number; height: number }>; candidates: CandidateView[] }
@@ -57,7 +57,7 @@ export function displayRectToNatural(rect: Rect, bounds: DisplayBounds, imageWid
 export function photoError(error: unknown): string {
   const value = error as { response?: { data?: { message?: string | string[] } } }
   const message = value?.response?.data?.message
-  return Array.isArray(message) ? message.join('；') : message || '操作未确认，请检查网络后重试。'
+  return Array.isArray(message) ? message.join('；') : message || (error instanceof Error ? error.message : '') || '操作未确认，请检查网络后重试。'
 }
 
 export function unwrapPhotoResponse<T>(value: unknown): T {

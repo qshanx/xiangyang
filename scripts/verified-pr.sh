@@ -13,16 +13,12 @@ sha=$(git rev-parse HEAD)
 branch=$(git branch --show-current)
 [[ -n "$branch" && "$branch" != main ]] || { echo '请在任务分支执行。' >&2; exit 1; }
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-if [[ "$1" == create ]]; then
-  # Issue linkage is part of the repository contract, not inferred from the branch.
-  rg -q '关联 #[0-9]+' "$3" || { echo 'PR 正文必须明确关联 Issue。' >&2; exit 1; }
-  while IFS= read -r issue; do
-    gh issue view "${issue#关联 #}" --repo "$repo" --json number >/dev/null
-  done < <(rg -o '关联 #[0-9]+' "$3" | sort -u)
-  git push -u origin "$branch"
-else
-  metadata=$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)
-  printf '%s' "$metadata" | node -e '
+review_receipt=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-review.XXXXXX")
+merge_body=''
+merge_body_latest=''
+trap 'rm -f "$review_receipt"; [[ -z "$merge_body" ]] || rm -f "$merge_body"; [[ -z "$merge_body_latest" ]] || rm -f "$merge_body_latest"' EXIT
+assert_merge_metadata() {
+  printf '%s' "$1" | node -e '
 let text="";process.stdin.on("data",d=>text+=d).on("end",()=>{
   const pr=JSON.parse(text)
   if(pr.headRefOid!==process.argv[1] || pr.baseRefName!=="main" || pr.state!=="OPEN" || pr.isDraft || pr.isCrossRepository) {
@@ -30,14 +26,47 @@ let text="";process.stdin.on("data",d=>text+=d).on("end",()=>{
     process.exit(1)
   }
 })' "$sha"
+}
+if [[ "$1" == create ]]; then
+  review_body="$3"
+  # Issue linkage is part of the repository contract, not inferred from the branch.
+  rg -q '关联 #[0-9]+' "$3" || { echo 'PR 正文必须明确关联 Issue。' >&2; exit 1; }
+  while IFS= read -r issue; do
+    gh issue view "${issue#关联 #}" --repo "$repo" --json number >/dev/null
+  done < <(rg -o '关联 #[0-9]+' "$3" | sort -u)
+else
+  merge_body=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-body.XXXXXX")
+  gh pr view "$2" --repo "$repo" --json body --jq .body > "$merge_body"
+  review_body="$merge_body"
+  metadata=$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)
+  assert_merge_metadata "$metadata"
   git fetch origin main
   git merge-base --is-ancestor origin/main "$sha" || { echo '请同步最新 main 后重新验证。' >&2; exit 1; }
+fi
+# Fresh read-only reviewers run automatically; a stale or failed receipt never authorizes a PR.
+node scripts/pr-agent-review.mjs run "$review_body" "$review_receipt"
+if [[ "$1" == create ]]; then
+  # Long reviews can outlive main or the tested tree; reject drift before any remote write.
+  git fetch origin main
+  bash scripts/local-ci.sh --verify
+  [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '提交已变化，停止 PR 操作。' >&2; exit 1; }
+  node scripts/pr-agent-review.mjs verify "$review_body" "$review_receipt"
+  git push -u origin "$branch"
 fi
 # A failed publication must never be hidden by a later successful gh command.
 bash scripts/publish-local-ci.sh
 GH_TOKEN="${GH_TOKEN:-$(gh auth token)}" GITHUB_REPOSITORY="$repo" bash scripts/require-successful-ci.sh "$sha"
+git fetch origin main
 bash scripts/local-ci.sh --verify
 [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '提交已变化，停止 PR 操作。' >&2; exit 1; }
+if [[ "$1" == merge ]]; then
+  merge_body_latest=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-body-current.XXXXXX")
+  gh pr view "$2" --repo "$repo" --json body --jq .body > "$merge_body_latest"
+  cmp -s "$merge_body" "$merge_body_latest" || { echo 'PR 正文已变化，请重新审查。' >&2; exit 1; }
+  assert_merge_metadata "$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)"
+  git merge-base --is-ancestor origin/main "$sha" || { echo 'main 已变化，请同步后重新验证。' >&2; exit 1; }
+fi
+node scripts/pr-agent-review.mjs verify "$review_body" "$review_receipt"
 if [[ "$1" == create ]]; then
   gh pr create --repo "$repo" --base main --head "$branch" --title "$2" --body-file "$3"
 else

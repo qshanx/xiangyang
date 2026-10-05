@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "kind": "domestic-snapshot",
+    "reference": "国内生产只读快照 production-20261002T113031Z.dump；恢复身份记录核对",
+    "capturedAt": "2026-10-02T11:36:52.857Z",
+    "environment": "production",
+    "codeCommit": "unknown",
+    "deployedVersion": "unknown",
+    "snapshotSha256": "fdb8680a83825b9917876b6efe74968db1816774e5649c34afa3a8ca0617faeb",
+    "analysisScriptSha256": "e79936565fa0190010183ebfcdca560ac3223c084b3fa0ccf5c5cfbb465d83a4",
+    "trafficExclusion": {
+      "status": "unknown",
+      "policy": "未获得生产排除清单；保留非禁用student角色账号，不能区分测试账号",
+      "excludedUsers": null
+    }
+  },
+  "dashboard": {
+    "startDate": "2026-09-03",
+    "endDate": "2026-10-02",
+    "asOf": "2026-10-02T11:30:31.000Z"
+  }
+}

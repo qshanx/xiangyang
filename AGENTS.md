@@ -30,6 +30,10 @@
 
 ## PR 检查
 
+- 功能 Spec 使用 `docs/agents/spec-contract.md`：每项功能必须写最低保证、保护行为和可执行验证合同；本期 AC 不因实现困难自行延期。
+- 产品功能编号和业务衔接维护在 `docs/product/function-map.md` 及同源 JSON，代码架构独立维护，不把源码存在写成验收通过。
+- 正式 PR 入口自动执行 `docs/agents/pr-agent-review.md` 的独立 Standards / Spec 审查；正文必须有 `Spec: docs/路径.md` 与 `验收范围: AC-编号`。缺源、缺证据、审查失败或版本变化时修复后重审，不能直接用 gh 绕过。
+
 - 创建 PR 前核对关联 Issue 已存在且 PR 描述包含关联编号。
 - PR 描述说明最终行为、影响范围、验证结果和仍未完成的验收；不把聊天历史当作 PR 描述。
 - 无法确定应关联哪个 Issue 时，先创建或补充 Issue，再创建 PR。

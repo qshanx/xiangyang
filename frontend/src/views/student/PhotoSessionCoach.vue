@@ -1,14 +1,14 @@
 <template>
   <component :is="embedded ? 'section' : 'main'" class="photo-session-coach question-learning-page" :class="{ 'is-embedded': embedded }">
-    <header v-if="!embedded || snapshot" class="coach-topbar"><button v-if="!embedded" class="coach-back" type="button" :aria-label="returnToUpload ? '返回核对' : '返回错题本'" @click="back">← {{ returnToUpload ? '返回核对' : '错题本' }}</button><nav class="phase-steps" v-if="snapshot" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
+    <header v-if="!embedded || snapshot" class="coach-topbar"><button v-if="!embedded" class="coach-back" type="button" :aria-label="returnToUpload ? '返回本次上传' : '返回错题本'" @click="back">← {{ returnToUpload ? '本次上传' : '错题本' }}</button><nav class="phase-steps" v-if="snapshot" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.id" type="button" :aria-current="phase === step.id ? 'step' : undefined" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(step.id)"><b aria-hidden="true">{{ index + 1 }}</b>{{ step.label }}</button></nav></header>
     <p v-if="!snapshot" role="status">{{ error || '正在恢复原拍题会话…' }} <button v-if="error" type="button" @click="load">重试读取</button></p>
     <p v-if="snapshot?.historicalVersion" class="error" role="status">旧版本依据 · 仅供查看历史。请返回本次上传，核对并学习有效新版题目。</p>
     <div v-if="snapshot" class="workspace">
       <aside v-if="!embedded"><details :open="wide"><summary>查看原题</summary><div class="rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><WrongQuestionSourceImage :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :has-source-image="snapshot.question.hasSourceImage" /></details></aside>
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
-          <article v-if="phase === 'guide'" class="message assistant learning-map"><div v-if="snapshot.learningMap" class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /><template v-else-if="mapGenerating"><div v-if="streamed" class="rich-copy map-stream" aria-busy="true" v-html="renderStreamingMarkdown(streamed)" /><p v-else role="status">正在生成学习地图…</p></template><button v-else-if="canPrepareMap" type="button" @click="prepareMap">{{ mapAttempted ? '重试讲解' : '开始讲解' }}</button><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /></article>
-          <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role"><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
+          <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="snapshot.learningMap" class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /><template v-else-if="mapGenerating"><div v-if="streamed" class="rich-copy map-stream" aria-busy="true" v-html="renderStreamingMarkdown(streamed)" /><p v-else role="status">正在生成学习地图…</p></template><button v-else-if="canPrepareMap" type="button" @click="prepareMap">{{ mapAttempted ? '重试讲解' : '开始讲解' }}</button><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /></article>
+          <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role"><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
           <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" /><CoachAnswerOptions v-if="round.options.length" v-model="answers[round.id]" :options="round.options" :multiple="round.multiple" :disabled="snapshot?.historicalVersion || busy || round.closed || phase !== 'practice'" /><p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p><template v-else-if="phase === 'practice'"><p v-if="!round.options.length">在下方输入答案或证明过程。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !(round.options.length ? answers[round.id] : input.trim())" @click="answerRound(round)">提交答案</button></template></section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(streamed)" /></article>
@@ -230,10 +230,6 @@ button:disabled { cursor:default; }
 .workspace { display:grid; grid-template-columns:220px minmax(0,1fr); gap:18px; min-height:0; flex:1; }
 aside { overflow:auto; font-size:16px; line-height:1.8; }
 aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
-.photo-session-coach aside :deep(.original-image) { padding:0; border:0; font-size:16px; }
-.photo-session-coach aside :deep(.heading strong),.photo-session-coach aside :deep(.preview span) { display:none; }
-.photo-session-coach aside :deep(.heading span) { font-size:16px; }
-.photo-session-coach aside :deep(.preview) { padding:0; border:0; min-height:44px; }
 .learning-panel { display:flex; flex-direction:column; min-height:0; min-width:0; border:1px solid var(--color-border); border-radius:12px; overflow:hidden; }
 .conversation { overflow:auto; flex:1; min-height:0; padding:28px; display:flex; flex-direction:column; gap:28px; }
 .conversation > * { flex-shrink:0; }
@@ -246,13 +242,9 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .practice-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .stage-next { margin-left:auto; flex-shrink:0; }
 .error { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:var(--color-danger); padding:12px 20px; margin:0; background:color-mix(in srgb,var(--color-danger) 5%,var(--color-bg-card)); }
-.photo-session-coach.question-learning-page .message.assistant { padding-left:0; }
-.photo-session-coach.question-learning-page :is(.coach-back,.stage-next,.practice-actions button,.input-row > .desktop-upload) { font-size:16px; min-height:44px; }
 .photo-session-coach.question-learning-page .input-row > .desktop-upload { min-width:44px; }
 .photo-session-coach.question-learning-page .input-row > .voice-input-button { display:flex; align-items:center; justify-content:center; gap:6px; min-width:44px; min-height:44px; padding:8px; font-size:16px; touch-action:none; user-select:none; }
 .voice-input-button svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; }
-.photo-session-coach.question-learning-page .question-card p { font-size:16px; }
-.photo-session-coach.question-learning-page .coach-topbar .phase-steps > button { font-size:16px; }
 .reflection-save { margin-top:12px; }
 .photo-session-coach.is-embedded { height:auto; min-width:0; padding:0; }
 .photo-session-coach.is-embedded .coach-topbar { display:block; }
@@ -262,7 +254,8 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .photo-session-coach.is-embedded .coach-topbar .phase-steps > button { flex-direction:column; gap:4px; padding:8px 2px; font-size:15px; }
 .photo-session-coach.is-embedded .input-row > :is(.desktop-upload,.voice-input-button) span { display:none; }
 @media(max-width:899px) {
- .voice-input-button span { display:none; }
+ .voice-input-button span { white-space:nowrap; font-size:14px; }
+ .voice-input-button svg { display:none; }
  .photo-session-coach { padding:8px; }
  .workspace { display:flex; flex-direction:column; gap:8px; }
  aside { max-height:25dvh; flex-shrink:0; }
