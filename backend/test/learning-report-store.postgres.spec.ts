@@ -73,6 +73,66 @@ test('isolated PostgreSQL: published report day boundaries and keyset pages are 
   } finally { await db.$disconnect() }
 })
 
+test('published report dates include only the Shanghai day boundaries in UTC and Shanghai DB sessions', { skip: !url }, async () => {
+  const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
+  const db = new PrismaClient({ datasources: { db: { url } } })
+  try {
+    const learner = await db.user.create({ data: { username: `report-dates-${randomUUID()}`, name: '日期边界学生', password: 'test-only' } })
+    const session = await db.chatSession.create({ data: { userId: learner.id } })
+    const timestamps = ['2026-10-02T15:59:59.999Z', '2026-10-02T16:00:00.000Z', '2026-10-03T15:59:59.999Z', '2026-10-03T16:00:00.000Z']
+    const reports: string[] = []
+    for (const publishedAt of timestamps) {
+      const report = await db.learningReport.create({ data: { learnerId: learner.id, sessionId: session.id, publishedVersion: 1 } })
+      await db.learningReportVersion.create({ data: { reportId: report.id, version: 1, scope: {}, sourceMessageIds: [], content: { title: publishedAt },
+        publishedAt: new Date(publishedAt), contentHash: 'a'.repeat(64), fileKey: `private/${report.id}.docx` } })
+      reports.push(report.id)
+    }
+    for (const zone of ['UTC', 'Asia/Shanghai']) {
+      const result = await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`
+        const store = new PrismaReportStore(tx as unknown as PrismaClient)
+        return store.listPublished(learner.id, learner.id, new Date('2026-10-03T00:00:00.000+08:00'), new Date('2026-10-03T23:59:59.999+08:00'), null)
+      })
+      assert.deepEqual(result.items.map(row => row.reportId), [reports[2], reports[1]], zone)
+      assert.deepEqual(result.items.map(row => row.publishedAt), [timestamps[2], timestamps[1]], zone)
+      assert.equal(result.nextCursor, null, zone)
+    }
+  } finally { await db.$disconnect() }
+})
+
+test('published report cursor returns all same-timestamp reports once in UTC and Shanghai DB sessions', { skip: !url }, async () => {
+  const target = new URL(url!); assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
+  const db = new PrismaClient({ datasources: { db: { url } } })
+  try {
+    const learner = await db.user.create({ data: { username: `report-cursor-${randomUUID()}`, name: '分页学生', password: 'test-only' } })
+    const session = await db.chatSession.create({ data: { userId: learner.id } })
+    const ids = Array.from({ length: 25 }, (_, n) => `ac070000-0000-4000-8000-${(n + 1).toString(16).padStart(12, '0')}`)
+    for (const id of ids) {
+      await db.learningReport.create({ data: { id, learnerId: learner.id, sessionId: session.id, publishedVersion: 1 } })
+      await db.learningReportVersion.create({ data: { reportId: id, version: 1, scope: {}, sourceMessageIds: [], content: { title: id },
+        publishedAt: new Date('2026-10-03T04:00:00.000Z'), contentHash: 'b'.repeat(64), fileKey: `private/${id}.docx` } })
+    }
+    const expected = ids.slice().reverse()
+    for (const zone of ['UTC', 'Asia/Shanghai']) {
+      await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`
+        const store = new PrismaReportStore(tx as unknown as PrismaClient)
+        const from = new Date('2026-10-03T00:00:00.000+08:00'), to = new Date('2026-10-03T23:59:59.999+08:00')
+        const first = await store.listPublished(learner.id, learner.id, from, to, null)
+        assert.deepEqual(first.items.map(row => row.reportId), expected.slice(0, 20), zone)
+        assert.ok(first.nextCursor, zone)
+        const cursor = JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString())
+        const second = await store.listPublished(learner.id, learner.id, from, to, cursor)
+        assert.deepEqual(second.items.map(row => row.reportId), expected.slice(20), zone)
+        assert.equal(second.nextCursor, null, zone)
+        const all = [...first.items, ...second.items].map(row => row.reportId)
+        assert.equal(new Set(all).size, 25, zone)
+        assert.deepEqual(all, expected, zone)
+      })
+    }
+  } finally { await db.$disconnect() }
+})
+
 test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versions', { skip: !url }, async () => {
   const target = new URL(url!)
   assert.equal(target.hostname, '127.0.0.1'); assert.equal(target.pathname, '/learning_report_test')
@@ -113,7 +173,17 @@ test('isolated PostgreSQL: idempotency, leases, fencing, CAS and retained versio
     await assert.rejects(store.publish(reclaimed, forged, { fileKey: 'private/forged.docx', contentHash: 'a'.repeat(64) }), /report_source_changed/)
     await assert.rejects(store.publish({ ...reclaimed, sourceMessageIds: [] }, content(request.scope), { fileKey: 'private/forged.docx', contentHash: 'a'.repeat(64) }), /report_source_changed/)
     await store.freezeCandidate(reclaimed, content(request.scope))
+    const beforePublish = new Date()
     await store.publish(reclaimed, content(request.scope), { fileKey: 'private/one.docx', contentHash: 'a'.repeat(64) })
+    const afterPublish = new Date(), published = await store.published(learner.id, one.reportId, null)
+    assert.ok(new Date(published.publishedAt) >= beforePublish && new Date(published.publishedAt) <= afterPublish)
+    for (const zone of ['UTC', 'Asia/Shanghai']) {
+      const list = await db.$transaction(async tx => {
+        await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`
+        return new PrismaReportStore(tx as unknown as PrismaClient).listPublished(learner.id, learner.id, beforePublish, afterPublish, null)
+      })
+      assert.deepEqual(list.items.map(row => ({ id: row.reportId, at: row.publishedAt })), [{ id: one.reportId, at: published.publishedAt }], zone)
+    }
     assert.equal((await service.job(request.actor, one.id)).status, 'completed')
     assert.equal((await store.published(learner.id, one.reportId, null)).fileKey, 'private/one.docx')
     await assert.rejects(store.published(other.id, one.reportId, 1), /report_not_found/)

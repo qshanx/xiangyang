@@ -6,6 +6,20 @@ import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wr
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步', async () => {
+ let request:any
+ const message='x=63。两边除以3得x-2=61，再两边减去-2。'
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]}} as any,
+  {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'incorrect',quote:'x-2=61',feedback:'18÷3应为6；减去-2等价于加2，这一步合法。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'submit_answer',message,practice:{status:'active',target:'等式变形',rounds:[{id:'equation',closed:false,hinted:false,responses:[],question:{responseMode:'open',prompt:'解方程3(x-2)=18。',answer:'x=8',rubric:'代回成立'}}]}})
+ assert.match(request.messages[0].content,/先依据完整题干独立求解/)
+ assert.match(request.messages[0].content,/最终答案与每个中间步骤分别核验/)
+ assert.match(request.messages[0].content,/减去负数等价于加上它的相反数/)
+ assert.equal(JSON.parse(request.messages.at(-1).content).studentAnswer,message)
+ assert.doesNotMatch(JSON.stringify(request.messages),/"answer":"x=8"/)
+})
 test('提交答案最后一条数据绑定当前题号题干与原话，不从相似历史题猜测当前题',async()=>{
  let request:any
  const service=new StudentWrongQuestionAiAnalysisService(

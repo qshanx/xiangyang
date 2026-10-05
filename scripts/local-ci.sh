@@ -112,6 +112,13 @@ for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DA
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
 install_package() { step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1; }
+backend_test_dependencies() {
+  # The offline eval exercises the real frontend card parser, which imports
+  # markdown-it. A backend-only checkout still needs its locked dependencies.
+  if [[ -f backend/test/wrongbook-eval-runner.spec.ts ]] && node -e 'const selected = process.env.LOCAL_CI_TEST_FILES; process.exit(!selected || JSON.parse(selected).includes("test/wrongbook-eval-runner.spec.ts") ? 0 : 1)'; then
+    install_package frontend
+  fi
+}
 photo_study_checks() {
   if [[ "$photo_study_checked" == true ]]; then return 0; fi
   photo_study_checked=true
@@ -119,6 +126,7 @@ photo_study_checks() {
 }
 backend_checks() {
   install_package backend
+  backend_test_dependencies
   install_package services/pi-report
   step pi-report npm --prefix services/pi-report test || true
   step prisma npm --prefix backend run prisma:generate || exit 1
@@ -141,6 +149,7 @@ module_checks() {
   printf '%s\n' "$selection" > "$report/$component-tests.json"
   install_package "$owner"
   if [[ "$owner" == backend ]]; then
+    backend_test_dependencies
     step prisma npm --prefix backend run prisma:generate || exit 1
     if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true

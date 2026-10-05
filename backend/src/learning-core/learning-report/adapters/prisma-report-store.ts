@@ -212,7 +212,8 @@ export class PrismaReportStore {
         COALESCE(rd.version, 0) AS "readVersion", v.published_at AS "publishedAt"
       FROM learning_reports r JOIN learning_report_versions v ON v.report_id = r.id AND v.version = r.published_version
       LEFT JOIN learning_report_reads rd ON rd.report_id = r.id AND rd.parent_user_id = ${parentUserId}
-      WHERE r.learner_id = ${learnerId} AND v.published_at >= (${from}::timestamptz AT TIME ZONE 'UTC') AND v.published_at <= (${to}::timestamptz AT TIME ZONE 'UTC')
+      WHERE r.learner_id = ${learnerId} AND v.published_at >= (${from}::timestamptz AT TIME ZONE 'UTC')
+        AND v.published_at <= (${to}::timestamptz AT TIME ZONE 'UTC')
         AND (${cursor?.at ?? null}::timestamptz IS NULL OR (v.published_at, r.id) < ((${cursor?.at ?? null}::timestamptz AT TIME ZONE 'UTC'), ${cursor?.id ?? null}::uuid))
       ORDER BY v.published_at DESC, r.id DESC LIMIT 21`
     const items = rows.slice(0, 20).map(row => ({ ...row, publishedAt: row.publishedAt.toISOString() }))

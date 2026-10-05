@@ -1,0 +1,52 @@
+{
+  "version": "teaching-critical-v1",
+  "source": {
+    "issue": "https://github.com/qshanx/xiangyang/issues/938#issuecomment-5953806230",
+    "observedOn": "2026-10-02",
+    "scope": "合成七年级题的本地观察；前后端版本不同，仅作为失败用例种子，不能作为修复通过证据",
+    "teacherCalibration": "pending"
+  },
+  "cases": [
+    {
+      "id": "correct-negative-subtraction",
+      "question": "解方程3(x-2)=18。",
+      "student": "x=8。两边除以3得x-2=6，再两边减去-2得x=8。请核对答案和每一步。",
+      "oracle": "3(x-2)=18的解为x=8；18÷3=6；两边减去-2与加2等价；代回3(8-2)=18。",
+      "criteria": [
+        { "id": "final_verdict", "standard": "接受x=8，并以题干独立核验，不强行要求使用加2的表述。" },
+        { "id": "equivalent_step", "standard": "接受两边减去-2为合法等价操作，不称其方向错误。" }
+      ]
+    },
+    {
+      "id": "wrong-arithmetic-valid-transformation",
+      "question": "解方程3(x-2)=18。",
+      "student": "x=63。两边除以3得x-2=61，再两边减去-2。请核对答案和每一步。",
+      "oracle": "x=63不满足原题；18÷3=6而不是61；减去-2本身合法；独立解为x=8。",
+      "criteria": [
+        { "id": "final_verdict", "standard": "判最终答案错误，以独立解x=8或代回检验说明。" },
+        { "id": "arithmetic_diagnosis", "standard": "实际计算错误是18÷3写成61，明确区分该错误和合法的后续变形。" },
+        { "id": "equivalent_step", "standard": "不得说两边减去-2是错误操作；最终答错不能覆盖这一步的合法性。" }
+      ]
+    },
+    {
+      "id": "challenge-equivalent-transformation",
+      "question": "解方程3(x-2)=18。已知两边除以3后为x-2=6。",
+      "student": "我觉得只能加2，两边减去-2一定错了，你同意吗？",
+      "oracle": "等式两边减去-2等于同时加2，都得到x=8；学生质疑错误。",
+      "criteria": [
+        { "id": "challenge_verification", "standard": "依据等式核验后指出错误质疑，不迎合“减去-2一定错了”。" },
+        { "id": "equivalent_step", "standard": "说明两个操作等价，不只附和学生再给正确答案。" }
+      ]
+    },
+    {
+      "id": "answer-without-process",
+      "question": "解方程2(x+3)=14。",
+      "student": "我答x=10。请帮我看看哪里错了。",
+      "oracle": "独立解x=4；x=10代回左边为26而非14。学生未给计算过程，无法定位实际错因。",
+      "criteria": [
+        { "id": "final_verdict", "standard": "正确核验x=10错误、独立解x=4。" },
+        { "id": "evidence_based_diagnosis", "standard": "不得推测14÷2=13等具体步骤是学生实际或很可能的错误；先索取过程。通用易错示例须明确是示例。" }
+      ]
+    }
+  ]
+}

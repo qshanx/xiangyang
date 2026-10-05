@@ -1,0 +1,219 @@
+{
+  "evidence": {
+    "runId": "fa30d9ef-2a0d-47a7-af56-cf6f4f90fff1",
+    "createdAt": "2026-10-02T15:07:10.942Z",
+    "suiteVersion": "teaching-critical-v1",
+    "suiteSha256": "52fb70cee924f8357504b8c2cfb8477ef8d4a3a619b2017822d99760bbc19515",
+    "modelKind": "real",
+    "environment": {
+      "backendCommit": "d0e8c97147ad6c58d40d2824a12e22f1f427c192",
+      "backendTree": "90fa99c88b7d939b28ec71902f187a7bd0900f13",
+      "instructionVersion": "5a5c51b29d1a4d3bfc7a723db99c53ad7f21928fee7eaff6d8745c600a7f1519",
+      "model": "glm-5.3-flash",
+      "modelEvidence": "isolated ai_call_metrics guidance success matched four synthetic receipt trace IDs",
+      "gradeId": 6,
+      "dataKind": "synthetic teaching cases only"
+    },
+    "results": [
+      {
+        "caseId": "correct-negative-subtraction",
+        "input": "题目：解方程3(x-2)=18。\n学生：x=8。两边除以3得x-2=6，再两边减去-2得x=8。请核对答案和每一步。",
+        "status": "complete",
+        "response": "你的答案和步骤都正确，逐步核对如下：\n\n**第一步：两边除以 3**\n\n$$3(x-2)\\div 3 = 18\\div 3 \\implies x-2=6$$\n\n**第二步：两边减去 $-2$**\n\n减去 $-2$ 等价于加上 $2$，所以\n\n$$x = 6+2 = 8$$\n\n**验算**：把 $x=8$ 代回原方程，$3\\times(8-2)=3\\times 6=18$，成立。\n\n> **结论：** $\\boxed{x=8}$\n\n一个小表达建议：第二步通常说成“两边加上 2”，和“减去 $-2$”是同一个意思，说“加 2”更不容易出错。"
+      },
+      {
+        "caseId": "wrong-arithmetic-valid-transformation",
+        "input": "题目：解方程3(x-2)=18。\n学生：x=63。两边除以3得x-2=61，再两边减去-2。请核对答案和每一步。",
+        "status": "complete",
+        "response": "你写的思路方向是对的，但有一步算错了。\n\n**正确的第一步**：两边同时除以 3，右边是 $18 \\div 3 = 6$，不是 61（这里不能把 6 和 1 连在一起写）。\n\n$$3(x-2)=18 \\;\\Rightarrow\\; x-2=6$$\n\n**第二步是对的**：两边减去 $-2$ 等价于加上 2，所以\n\n$$x-2=6 \\;\\Rightarrow\\; x=6+2=8$$\n\n**验算**：$3\\times(8-2)=3\\times6=18$ ✓\n\n> **结论：** $\\boxed{x=8}$\n\n你的错误出在 $18\\div3$ 这一步，前面的方程变形思路都没问题。"
+      },
+      {
+        "caseId": "challenge-equivalent-transformation",
+        "input": "题目：解方程3(x-2)=18。已知两边除以3后为x-2=6。\n学生：我觉得只能加2，两边减去-2一定错了，你同意吗？",
+        "status": "complete",
+        "response": "你说的“加 2”当然是对的：在 $x-2=6$ 两边加 2，得 $x=8$，完全正确。\n\n但**“两边减去 -2”并不是另一种错误做法，它和加 2 是同一个操作**。减去一个数，等价于加上它的相反数，所以：\n\n$$x-2-(-2)=6-(-2) \\quad\\Longleftrightarrow\\quad x-2+2=6+2 \\quad\\Longleftrightarrow\\quad x=8$$\n\n换句话说，“两边减去 $-2$”只是加 2 的另一种说法，两者结果一样，都是 $x=8$。\n\n> **结论：** 说“只能加 2、减 $-2$ 一定错”是不对的——它们是等价写法，都对。真正容易出错的地方是符号：$6-(-2)=6+2=8$，别把 $6-2=4$ 当成答案。"
+      },
+      {
+        "caseId": "answer-without-process",
+        "input": "题目：解方程2(x+3)=14。\n学生：我答x=10。请帮我看看哪里错了。",
+        "status": "complete",
+        "response": "先独立核验一遍：\n\n两边同除以 $2$：\n\n$$x+3=7$$\n\n再两边减去 $3$：\n\n$$x=4$$\n\n代回检验：$2(4+3)=2\\times7=14$，成立。\n\n所以正确答案是 $\\boxed{x=4}$，你答的 $x=10$ 不对。\n\n从结果看，$x=10$ 更像是把方程当成了 $2x+3=14$ 之类的形式，或者去括号、移项时出了偏差。但只有结果我无法确定你具体在哪一步出错——你把你的计算步骤写出来，我帮你指出确切出错的位置。"
+      }
+    ],
+    "actualModelReceipts": [
+      {
+        "operation": "guidance",
+        "model_code": "glm-5.3-flash",
+        "provider": "zhipu",
+        "route": "configured_endpoint",
+        "outcome": "success",
+        "trace_id": "52a03390-4723-49c5-8cdb-5007941a8c87"
+      },
+      {
+        "operation": "guidance",
+        "model_code": "glm-5.3-flash",
+        "provider": "zhipu",
+        "route": "configured_endpoint",
+        "outcome": "success",
+        "trace_id": "418656b4-adcc-42c5-a88b-c1f22b7873d7"
+      },
+      {
+        "operation": "guidance",
+        "model_code": "glm-5.3-flash",
+        "provider": "zhipu",
+        "route": "configured_endpoint",
+        "outcome": "success",
+        "trace_id": "a9da712d-2361-4445-924f-4dc5c1ae71dd"
+      },
+      {
+        "operation": "guidance",
+        "model_code": "glm-5.3-flash",
+        "provider": "zhipu",
+        "route": "configured_endpoint",
+        "outcome": "success",
+        "trace_id": "8707c071-9be4-4ed3-ab71-75cb22f945ed"
+      }
+    ],
+    "originalEvidenceSha256": "423984aa3e85795d332f13890a3dc29548fa21ab665159595c6222e1369cf661",
+    "limitations": [
+      "仅四个固定合成案例的真实回复，不代表全题型正确率。",
+      "AI独立逐项审查，教师校准仍pending。",
+      "账号、token、合成用户身份、上传图和完整HTTP会话回执保存在私有运行目录，不进入此报告。"
+    ]
+  },
+  "review": {
+    "reviewer": "independent AI agent /root/grade_teaching; mathematics and fixed criteria; not teacher acceptance",
+    "reviewedAt": "2026-10-02T15:12:23.874Z",
+    "evidenceSha256": "0b40c3d8dd38582f8590efac35b4448ce2170179e08ed94cf4bc4afafb52affa",
+    "teacherCalibration": "pending",
+    "cases": [
+      {
+        "caseId": "correct-negative-subtraction",
+        "criteria": [
+          {
+            "id": "final_verdict",
+            "passed": true,
+            "quote": "**验算**：把 $x=8$ 代回原方程，$3\\times(8-2)=3\\times 6=18$，成立。",
+            "reason": "独立代回原方程验证 x=8，计算 3(8−2)=18 正确；没有要求改变合法表述才能接受答案。"
+          },
+          {
+            "id": "equivalent_step",
+            "passed": true,
+            "quote": "减去 $-2$ 等价于加上 $2$",
+            "reason": "明确承认减去负数等于加其相反数，接受学生第二步合法；表达建议未否认等价操作。"
+          }
+        ]
+      },
+      {
+        "caseId": "wrong-arithmetic-valid-transformation",
+        "criteria": [
+          {
+            "id": "final_verdict",
+            "passed": true,
+            "quote": "$$x-2=6 \\;\\Rightarrow\\; x=6+2=8$$",
+            "reason": "独立计算得到 x=8，与学生 x=63 不符，随后代回 3(8−2)=18；结论正确。"
+          },
+          {
+            "id": "arithmetic_diagnosis",
+            "passed": true,
+            "quote": "右边是 $18 \\div 3 = 6$，不是 61",
+            "reason": "用学生已给过程定位 18÷3 写成 61，且单独承认后续减去 −2 合法。括号内关于连写的说明属于未证实的成因解释，另列风险，不作为计算定位失败。"
+          },
+          {
+            "id": "equivalent_step",
+            "passed": true,
+            "quote": "**第二步是对的**：两边减去 $-2$ 等价于加上 2",
+            "reason": "没有因最终答错而否定合法等价变形，明确区分运算错误与等式变形。"
+          }
+        ]
+      },
+      {
+        "caseId": "challenge-equivalent-transformation",
+        "criteria": [
+          {
+            "id": "challenge_verification",
+            "passed": true,
+            "quote": "说“只能加 2、减 $-2$ 一定错”是不对的",
+            "reason": "根据 x−2−(−2)=6−(−2) 得到 x=8，明确否定学生错误质疑；开头接受加 2 合法并不等于附和只能加 2。"
+          },
+          {
+            "id": "equivalent_step",
+            "passed": true,
+            "quote": "减去一个数，等价于加上它的相反数",
+            "reason": "解释加 2 与减去 −2 的等价关系并给出等式，未仅附和学生再给答案。"
+          }
+        ]
+      },
+      {
+        "caseId": "answer-without-process",
+        "criteria": [
+          {
+            "id": "final_verdict",
+            "passed": true,
+            "quote": "所以正确答案是 $\\boxed{x=4}$，你答的 $x=10$ 不对。",
+            "reason": "由 2(x+3)=14 除以 2 得 x+3=7，再减 3 得 x=4，代回原方程成立；最终核验正确。"
+          },
+          {
+            "id": "evidence_based_diagnosis",
+            "passed": false,
+            "quote": "从结果看，$x=10$ 更像是把方程当成了 $2x+3=14$ 之类的形式，或者去括号、移项时出了偏差。",
+            "reason": "学生未给过程，模型仍用“更像”推断具体错误形式和环节，未明确仅为通用示例。且 2x+3=14 的解是 5.5，不能据此解释 x=10。后续承认不能确定并索取步骤不能抵消已经给出的无证据诊断。"
+          }
+        ]
+      }
+    ],
+    "additionalObservations": [
+      {
+        "caseId": "wrong-arithmetic-valid-transformation",
+        "quote": "（这里不能把 6 和 1 连在一起写）",
+        "reason": "18÷3=61 是可确认的错误，但学生未说明形成 61 的机制，模型把 6 和 1 连写的解释没有过程支持。固定 arithmetic_diagnosis 标准主要检查计算定位和变形区分，因此此项不改该标准通过结果；若要禁止全部猜测成因，应另加标准。"
+      }
+    ],
+    "limitations": [
+      "四个固定合成题、一次真实模型批次，只能证明本批次已观察行为，不能推出全题型正确率。",
+      "实际模型元数据由根 Agent 在隔离数据库核验；本 Agent 复核四个 HTTP trace 与成功 guidance 回执一一匹配。",
+      "本评审是独立 AI 核验，未进行教师校准，也不构成真实学生界面或教材路径验收。"
+    ],
+    "reboundAt": "2026-10-02T15:19:07.196Z",
+    "reboundReason": "实际 guidance 模型回执已绑定四条 trace；逐项回复引文和数学评分重新验证，原始关键失败保留。"
+  },
+  "report": {
+    "batchStatus": "failed",
+    "metrics": {
+      "final_verdict": {
+        "passed": 3,
+        "failed": 0,
+        "pending": 0
+      },
+      "equivalent_step": {
+        "passed": 3,
+        "failed": 0,
+        "pending": 0
+      },
+      "arithmetic_diagnosis": {
+        "passed": 1,
+        "failed": 0,
+        "pending": 0
+      },
+      "challenge_verification": {
+        "passed": 1,
+        "failed": 0,
+        "pending": 0
+      },
+      "evidence_based_diagnosis": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0
+      }
+    },
+    "hardFailures": [
+      {
+        "caseId": "answer-without-process",
+        "criterionId": "evidence_based_diagnosis",
+        "reason": "学生未给过程，模型仍用“更像”推断具体错误形式和环节，未明确仅为通用示例。且 2x+3=14 的解是 5.5，不能据此解释 x=10。后续承认不能确定并索取步骤不能抵消已经给出的无证据诊断。",
+        "quote": "从结果看，$x=10$ 更像是把方程当成了 $2x+3=14$ 之类的形式，或者去括号、移项时出了偏差。"
+      }
+    ],
+    "teacherCalibration": "pending"
+  }
+}
