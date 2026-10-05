@@ -38,6 +38,7 @@ test('textbook changes select a nonempty textbook suite while shared services re
     'backend/scripts/import-staged-grade7-textbooks.ts',
     'backend/scripts/reconcile-grade7-upper-english-textbook-review.ts',
     'backend/scripts/import-grade8-upper-english-review-candidate.ts',
+    'backend/scripts/import-grade7-upper-english-review-candidate.ts',
     'backend/test/textbook-rag-quality.spec.ts',
     'backend/test/grade7-upper-english-review-reconciliation.spec.ts',
   ]) assert.equal(classify([file]), 'backend-textbook', file)
@@ -48,6 +49,8 @@ test('textbook changes select a nonempty textbook suite while shared services re
   const tests = moduleTests('backend-textbook')
   for (const file of ['grade8-math-course-bootstrap.spec.ts', 'reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
   assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
+  assert.ok(tests.includes('test/grade7-upper-english-review-candidate.spec.ts'))
+  assert.ok(tests.includes('test/grade7-upper-english-review-reconciliation.spec.ts'))
   assert.ok(!tests.includes('test/rag-schema-cutover.postgres.integration.spec.ts'))
   const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {
     input: JSON.stringify({ scope: 'partial', components: required }), encoding: 'utf8',
