@@ -86,6 +86,42 @@ test('verified textbook staging accepts the internal verified_import receipt sco
   } finally { await f.dispose() }
 })
 
+test('verified textbook staging resolves configured roots when the request is handled', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'verified-textbook-runtime-roots-'))
+  const incoming = join(root, 'incoming')
+  const staging = join(root, 'staging')
+  const objects = join(root, 'objects')
+  const previousIncoming = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+  const previousStaging = process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT
+  const previousObjects = process.env.DOCUMENT_VERSION_SOURCE_ROOT
+  try {
+    await Promise.all([fs.mkdir(incoming), fs.mkdir(staging), fs.mkdir(objects)])
+    delete process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+    delete process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT
+    delete process.env.DOCUMENT_VERSION_SOURCE_ROOT
+    const storage = new LocalDocumentVersionSourceStorage()
+
+    process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incoming
+    process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT = staging
+    process.env.DOCUMENT_VERSION_SOURCE_ROOT = objects
+    const trustedIncoming = await fs.realpath(incoming)
+    const source = join(trustedIncoming, 'verified_textbook', 'book.json')
+    await fs.mkdir(join(trustedIncoming, 'verified_textbook'))
+    await fs.writeFile(source, 'reviewed textbook manifest')
+
+    const staged = await storage.acceptStaging({ incomingPath: source, receiptScope: 'verified_import:62' })
+    assert.deepEqual(await fs.readFile(join(staging, staged.storageObjectRef.slice('staging/'.length)), 'utf8'), 'reviewed textbook manifest')
+  } finally {
+    if (previousIncoming === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+    else process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = previousIncoming
+    if (previousStaging === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT
+    else process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT = previousStaging
+    if (previousObjects === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_ROOT
+    else process.env.DOCUMENT_VERSION_SOURCE_ROOT = previousObjects
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
 test('local source storage only stages a trusted regular staging file into its content-addressed immutable ref', async () => {
   const f = await fixture()
   try {

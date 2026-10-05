@@ -7,7 +7,8 @@ const file = '.runtime/local-ci/coverage.json'
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
 const covers = (selected, required) => selected.includes('full') || required.every(component =>
   component === 'docs' || selected.includes(component)
-  || (['coach-prompts', 'read-aloud'].includes(component) && selected.includes('backend')))
+  || (['coach-prompts', 'read-aloud', 'backend-textbook', 'backend-student-learning'].includes(component) && selected.includes('backend'))
+  || (component === 'frontend-student-learning' && selected.includes('frontend')))
 
 try {
   switch (process.argv[2]) {

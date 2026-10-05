@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent } from '../src/modules/photo-study.ts'
+import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent, photoEntryMode } from '../src/modules/photo-study.ts'
 import { decodeNotebooks } from '../src/modules/wrong-question-notebooks.ts'
 import { decodeWrongQuestionList } from '../src/modules/wrong-question-correction.ts'
 import { stopStream } from '../src/composables/usePhotoCamera.ts'
 import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
 import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
+
+test('new entry defaults to four-step learning and preserves explicit historical intent', () => {
+  assert.equal(photoEntryMode(undefined, null), 'teacher')
+  assert.equal(photoEntryMode(undefined, 7), 'collect')
+  for (const mode of ['solve', 'teacher', 'collect']) assert.equal(photoEntryMode(mode, 7), mode)
+})
 
 test('three photo modes choose the next real step', () => {
   assert.equal(nextPhotoStep('teacher', 2), 'select-one')

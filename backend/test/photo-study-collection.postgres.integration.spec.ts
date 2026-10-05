@@ -6,6 +6,7 @@ import sharp = require('sharp')
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
+import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { createPrismaWrongQuestionCoachingOwner, createPrismaPhotoCollectionOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { PrismaWrongQuestionBookReader, createPrismaWrongQuestionBookStore } from '../src/learning-core/correction/adapters/prisma-wrong-question-book-reader'
@@ -27,8 +28,10 @@ test('explicit collection preserves one teaching session, assigns notebook atomi
   try {
     const user = await prisma.user.create({ data: { username: `photo-collection-owner-${Date.now()}`, name: 'owner', password: 'test' } })
     const book = await prisma.studentWrongQuestionNotebook.create({ data: { userId: user.id, name: '收藏测试' } })
-    const photos = new PhotoStudyService(prisma, { requireOwned: async () => book } as any)
+    const photos = new PhotoStudyService(prisma, { requireOwned: async () => book } as any, createPrismaPhotoCollectionOwner(prisma))
     const batch = await photos.createBatch(user.id, 'collect', 'collection-batch', book.id)
+    // The pre-existing direct-service fixture covers legacy compatibility; versioned commands use public HTTP tests.
+    await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 1, acquisitionStatus: 'ended' } })
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, 'collection-page')
     const card = { title: '2 + 3 = ?', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '识别答案A', analysis: '识别解析A', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [] }
@@ -96,19 +99,20 @@ test('partial failure, edited titles, target races, authorization and collection
     const other = await prisma.user.create({ data: { username: `photo-collection-foreign-${Date.now()}`, name: 'other', password: 'test' } })
     const book = await prisma.studentWrongQuestionNotebook.create({ data: { userId: user.id, name: '数学' } })
     const another = await prisma.studentWrongQuestionNotebook.create({ data: { userId: user.id, name: '复习' } })
-    const photos = new PhotoStudyService(prisma, { requireOwned: async () => book } as any)
+    const photos = new PhotoStudyService(prisma, { requireOwned: async () => book } as any, createPrismaPhotoCollectionOwner(prisma))
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const card = { title: '计算', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '旧识别答案', analysis: '识别提示', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [] }
     let sequence = 0, calls = 0
     let review: (card: any) => Promise<any> = async () => ({ correctAnswer: '5', analysis: '完整解析' })
     const ai: any = { reviewUploadedQuestion: async (card: any, official: boolean) => { calls++; assert.equal(official, true); return review(card) }, discussLearning: async (_input: any, official: boolean) => { assert.equal(official, true); return { reply: '请解释你的思路。' } } }
     const service = new PhotoCollectionService(prisma, ai, createPrismaPhotoCollectionOwner(prisma))
-    const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
+    const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma), new WrongQuestionConversationSession(prisma, ai))
     const common = new QuestionCoachingService(store, ai)
     const legacy = new StudentUploadedWrongQuestionService(prisma, ai, common)
     const fixture = async (titles = ['计算'], target: number | null = book.id, collectionStyle: 'batch' | 'manual_single' = 'batch') => {
       const key = `case-${++sequence}`
       const batch = await photos.createBatch(user.id, 'collect', key, target, collectionStyle)
+      await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 1, acquisitionStatus: 'ended' } })
       const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, key)
       const candidates = await Promise.all(titles.map(title => prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', card: { ...card, title }, regions: [{ pageId: page.pages[0].id, rect: { x: 0, y: 0, width: 8, height: 8 } }] } })))
       return { batch, candidates }
@@ -373,14 +377,15 @@ test('partial failure, edited titles, target races, authorization and collection
     })
     await t.test('unprocessed pages prevent completion after all selected candidates are collected', async () => {
       const { batch, candidates: [candidate] } = await fixture()
-      await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, 'unprocessed-page')
+      const distinctPage = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#eee' } }).png().toBuffer()
+      await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: distinctPage } as any, 'unprocessed-page')
       assert.ok((await service.collect(user.id, batch.id, [candidate.id], 'unprocessed'))[0].wrongQuestionId)
       assert.equal((await photos.readBatch(user.id, batch.id)).status, 'draft')
     })
     await t.test('owner failure rolls back both content and correction rows and remains retryable', async () => {
       const { batch, candidates: [candidate] } = await fixture()
       const owner = createPrismaPhotoCollectionOwner(prisma)
-      const faulty = new PhotoCollectionService(prisma, ai, { create: async (input, tx) => { await owner.create(input, tx); throw new Error('synthetic rollback') } })
+      const faulty = new PhotoCollectionService(prisma, ai, { ...owner, create: async (input, tx) => { await owner.create(input, tx); throw new Error('synthetic rollback') } })
       const beforeQuestions = await prisma.question.count(), beforeWrong = await prisma.wrongQuestion.count()
       assert.equal((await faulty.collect(user.id, batch.id, [candidate.id], 'rollback'))[0].wrongQuestionId, null)
       assert.equal(await prisma.question.count(), beforeQuestions); assert.equal(await prisma.wrongQuestion.count(), beforeWrong)

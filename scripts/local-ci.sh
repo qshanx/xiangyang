@@ -17,16 +17,16 @@ if [[ "${1:-}" == --verify ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
   # Standing authorization for ordinary changes; scope and reason are recorded.
-  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -67,6 +67,7 @@ mkdir -p "$report"
 printf '%s\n' "$plan" > "$report/plan.json"
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
+photo_study_checked=false
 step() {
   local label="$1"; shift
   echo "▶ ${label}（日志：$report/$label.log）"
@@ -106,15 +107,22 @@ step() {
   fi
 }
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
+unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
 install_package() { step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1; }
+photo_study_checks() {
+  if [[ "$photo_study_checked" == true ]]; then return 0; fi
+  photo_study_checked=true
+  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh
+}
 backend_checks() {
   install_package backend
   install_package services/pi-report
   step pi-report npm --prefix services/pi-report test || true
   step prisma npm --prefix backend run prisma:generate || exit 1
+  photo_study_checks || true
   step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
@@ -125,6 +133,25 @@ frontend_checks() {
   install_package frontend
   step frontend npm --prefix frontend run test:ci || true
   step frontend-build npm --prefix frontend run build
+}
+module_checks() {
+  local component="$1" owner="${1%%-*}" selection
+  selection=$(node scripts/local-ci-modules.mjs "$component") || exit 1
+  export LOCAL_CI_TEST_FILES="$selection" LOCAL_CI_BUSINESS_MODULE="${component#*-}"
+  printf '%s\n' "$selection" > "$report/$component-tests.json"
+  install_package "$owner"
+  if [[ "$owner" == backend ]]; then
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
+    step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+    step backend-build npm --prefix backend run build || true
+  else
+    step "$component" npm --prefix frontend run test:ci || true
+    if step frontend-build npm --prefix frontend run build; then
+      step student-learning-browser bash scripts/run-core-learning-browser.sh browser || true
+    fi
+  fi
+  unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE
 }
 read_aloud_checks() {
   install_package backend
@@ -151,6 +178,7 @@ case "$LOCAL_CI_SCOPE" in
     step backend-build npm --prefix backend run build || true
     ;;
   read-aloud) read_aloud_checks ;;
+  backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -167,7 +195,8 @@ case "$LOCAL_CI_SCOPE" in
           step backend-build npm --prefix backend run build || true
           ;;
         read-aloud) read_aloud_checks ;;
-        backend) backend_checks ;;
+        backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$component" ;;
+  backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
         *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;
@@ -187,7 +216,7 @@ esac
 if [[ "$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).reviewedScopeException || ""))')" == 'Issue #905 / PR #911: approved exact-diff partial CI' ]]; then
   base=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).base))')
   step whitespace git diff --check "$base" || true
-  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh || true
+  photo_study_checks || true
 fi
 cat "$report/summary.txt"
 [[ "$failed" == 0 ]] || { echo "CI 失败，禁止推送。报告：$report"; exit 1; }

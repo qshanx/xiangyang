@@ -421,7 +421,11 @@ function createApiClient({ baseUrl, accessToken, fetchImpl, requestTimeoutMs = 1
     },
     async validateSourceAccess(source, pageStart) {
       return retrySourceAccess(async () => {
-        const accessPath = `/api/student/sources/${source.documentId}/access-url?fileHash=${encodeURIComponent(source.fileHash)}`
+        const accessParams = new URLSearchParams({ fileHash: source.fileHash })
+        if (Number.isInteger(source.documentVersionId) && source.documentVersionId > 0) {
+          accessParams.set('documentVersionId', String(source.documentVersionId))
+        }
+        const accessPath = `/api/student/sources/${source.documentId}/access-url?${accessParams.toString()}`
         const accessResponse = await authorizedJson(accessPath)
         const rawUrl = accessResponse?.url
         if (typeof rawUrl !== 'string') throw new Error('原文 access-url 未返回 url')

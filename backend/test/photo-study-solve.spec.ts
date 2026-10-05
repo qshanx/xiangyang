@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { PhotoCollectionService } from '../src/student/photo-study/photo-collection.service'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { createPrismaPhotoCollectionOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 
 test('explicit solve returns a complete private solution without enrolling and rejects a stale revision', async () => {
   const id = '00000000-0000-4000-8000-000000000001'
@@ -30,6 +31,6 @@ test('explicit solve returns a complete private solution without enrolling and r
   await assert.rejects(service.solve(7, id, 99, 'stale'))
   await assert.rejects(service.solve(8, id, 1, 'foreign'))
   assert.equal(calls, 1)
-  const view = await new PhotoStudyService(db, {} as any).readBatch(7, id)
+  const view = await new PhotoStudyService(db, {} as any, createPrismaPhotoCollectionOwner(db)).readBatch(7, id)
   assert.doesNotMatch(JSON.stringify(view), /recognition hint|得到 5|correctAnswer|solution/)
 })

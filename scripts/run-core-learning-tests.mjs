@@ -1,3 +1,4 @@
+import { moduleTests } from './local-ci-modules.mjs'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -37,6 +38,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const suites = JSON.parse(readFileSync(resolve(root, 'scripts/core-learning-suites.json'), 'utf8'))
   const name = process.argv[2]
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
+  if (process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning' && name === 'browser') {
+    const selected = new Set(moduleTests('frontend-student-learning', root))
+    suites[name] = suites[name].filter(file => selected.has(file))
+    if (!suites[name].length) throw Error('模块缺少真实浏览器验收')
+  }
   const backend = name === 'backend' || name === 'postgres'
   // Browser files each launch Chrome; serialize them to avoid competing for
   // resources within the existing per-test timeouts on a developer machine.

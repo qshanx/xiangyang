@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-02",
+  "kind": "deterministic_printed_fixture_not_handwriting",
+  "countUnit": "independent_learning_question",
+  "sets": [
+    {
+      "id": "A",
+      "pages": [
+        "paper-A.png"
+      ],
+      "expectedQuestionCount": 4,
+      "questions": [
+        {
+          "id": "1",
+          "type": "single_choice",
+          "stem": "下列数中，最小的数是（　）。",
+          "options": {
+            "A": "−3",
+            "B": "−1",
+            "C": "0",
+            "D": "2"
+          },
+          "studentAnswer": "A",
+          "referenceAnswer": "A"
+        },
+        {
+          "id": "2",
+          "type": "multiple_choice",
+          "stem": "下列数中，是方程 x² = 4 的解的是（　）。",
+          "options": {
+            "A": "−2",
+            "B": "0",
+            "C": "2",
+            "D": "4"
+          },
+          "studentAnswer": "A、C",
+          "referenceAnswer": [
+            "A",
+            "C"
+          ]
+        },
+        {
+          "id": "3",
+          "type": "fill_blank",
+          "stem": "分解因式：x² − 6x + 9 = ______。",
+          "studentAnswer": "(x − 3)²",
+          "referenceAnswer": "(x − 3)²"
+        },
+        {
+          "id": "4",
+          "type": "short_answer",
+          "stem": "解方程：3(x − 2) = 12。请写出过程。",
+          "studentAnswer": "3x − 6 = 12，3x = 18，x = 6。",
+          "referenceAnswer": "x = 6"
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "pages": [
+        "paper-B1.png",
+        "paper-B2.png"
+      ],
+      "expectedQuestionCount": 4,
+      "sharedMaterial": {
+        "id": "reading",
+        "text": "小明前三天每天阅读的页数依次为：10页、20页、30页。",
+        "usedBy": [
+          "5",
+          "6"
+        ]
+      },
+      "questions": [
+        {
+          "id": "5",
+          "pages": [
+            "paper-B1.png"
+          ],
+          "type": "short_answer",
+          "stem": "小明三天一共读了多少页？",
+          "materialRef": "reading",
+          "studentAnswer": "60页",
+          "referenceAnswer": "60页"
+        },
+        {
+          "id": "6",
+          "pages": [
+            "paper-B1.png"
+          ],
+          "type": "short_answer",
+          "stem": "小明这三天平均每天读多少页？",
+          "materialRef": "reading",
+          "studentAnswer": "20页",
+          "referenceAnswer": "20页"
+        },
+        {
+          "id": "7",
+          "pages": [
+            "paper-B1.png",
+            "paper-B2.png"
+          ],
+          "type": "short_answer",
+          "stem": "长方形长为 x + 3 厘米，宽为 x 厘米，周长为 30 厘米。（1）列出关于 x 的方程；（2）求长方形的长与宽。",
+          "studentAnswer": "（1）2[(x + 3) + x] = 30；（2）4x + 6 = 30，x = 6。长为9厘米，宽为6厘米。",
+          "referenceAnswer": "长9厘米，宽6厘米",
+          "dependency": "both subquestions remain one question",
+          "negativeCase": "answer-only B2 fragment must not infer and release a standalone stem"
+        },
+        {
+          "id": "8",
+          "pages": [
+            "paper-B2.png"
+          ],
+          "type": "fill_blank",
+          "stem": "计算：−2 + 5 = ______。",
+          "studentAnswer": null,
+          "printedNote": "学生作答：留空。",
+          "referenceAnswer": "3",
+          "answerState": "synthetic_blank_annotation_not_actual_empty_handwritten_box"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "人工依据自制题页内容标注，未标逐字区域坐标",
+    "一次局部链路探索；非真实照片、手写与图表评测",
+    "基线JSON为接口结果字段快照，不含完整上游模型报文或多选校验失败字段"
+  ]
+}

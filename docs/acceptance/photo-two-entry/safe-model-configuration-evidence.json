@@ -1,0 +1,12 @@
+{
+  "source": "Root read-only safe SELECT id,name,provider,model_code FROM ai_models WHERE id=19 in isolated task PG55434, reported 2026-10-02",
+  "queryScope": "Current configuration only; no key, endpoint, price or billing fields read",
+  "model": {
+    "id": 19,
+    "name": "glm-5.3",
+    "provider": "zhipu",
+    "modelCode": "glm-5.3-flash"
+  },
+  "linkRule": "Join only real runtime attempt modelId=19; do not assume learning-map uses19",
+  "tokenAndCostAvailability": "No token or billed-cost field exposed in observed UI business responses; unavailable, no estimate"
+}

@@ -12,6 +12,18 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
 
   private async resolve(userId: number, target: CoachTarget, tx: Prisma.TransactionClient | PrismaClient = this.prisma): Promise<CoachTarget> {
     if (target.kind === 'wrong-question') {
+      let candidate = await tx.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: target.id, batch: { userId } }, include: { session: true } })
+      const seen = new Set<string>()
+      while (candidate?.status === 'superseded') {
+        if (seen.has(candidate.id) || seen.size >= 20) throw new ConflictException({ message: '识别版本关系待核对，请返回本次上传', recovery: { batchId: candidate.batchId } })
+        seen.add(candidate.id)
+        const successors = (candidate.lineage as any)?.successorIds
+        if (!Array.isArray(successors) || successors.length !== 1) throw new ConflictException({ message: '题目已拆分或合并，请从本次上传选题核对', recovery: { batchId: candidate.batchId } })
+        candidate = await tx.photoStudyCandidate.findFirst({ where: { id: successors[0], batch: { userId } }, include: { session: true } })
+        if (!candidate) throw new ConflictException('后继题目待核对，请返回本次上传')
+        if (candidate.status !== 'superseded' && !candidate.session) throw new ConflictException({ message: '新版本待核对或学习，请从本次上传继续', recovery: { batchId: candidate.batchId } })
+      }
+      if (candidate?.session) return { kind: 'photo-session', id: candidate.session.id }
       const linked = await tx.photoStudySession?.findFirst({ where: { userId, candidate: { wrongQuestionId: target.id } }, select: { id: true } })
       return linked ? { kind: 'photo-session', id: linked.id } : target
     }
@@ -26,7 +38,7 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
       if (!row) throw new NotFoundException('学习会话不存在')
       const card = row.candidate.card as any
       if (!card?.title || typeof card.correctAnswer !== 'string') throw new BadRequestException('题卡不完整，请重新识别')
-      return { id: row.id, userId, target, photoStudyOrigin: true, coachingRevision: row.revision, wrongQuestionId: row.candidate.wrongQuestionId, coachingState: row.coachingState as any, user: row.user,
+      return { id: row.id, userId, target, photoStudyOrigin: true, coachingRevision: row.revision, wrongQuestionId: requested.kind === 'wrong-question' ? requested.id : row.candidate.wrongQuestionId, coachingState: { ...(row.coachingState as any), ...(row.candidate.status === 'superseded' ? { historicalVersion: true } : {}) } as any, user: row.user,
         uploadCoachCard: card, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer, difficulty: card.difficulty || 2, errorReason: card.errorReason,
         question: { title: card.title, type: card.type, options: card.options || [], analysis: card.analysis, subject: card.subject ? { name: card.subject } : null, knowledgePoints: (card.knowledgePoints || []).map((name: string) => ({ knowledgePoint: { name } })) },
         hasSourceImage: Array.isArray(row.candidate.regions) && row.candidate.regions.length > 0,
@@ -34,12 +46,16 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
       }
     }
     const id = target.id
-    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { photoStudyCandidate: { select: { regions: true } }, user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId, photoSupersededAt: null }, include: { photoStudyCandidate: { select: { regions: true } }, user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
     if (!row) throw new NotFoundException('错题不存在')
     const source = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
     return { ...row, coachingState: row.coachingState as any, target, photoStudyOrigin: !!row.photoStudyCandidate,
       question: row.photoStudyCandidate ? { ...row.question, analysis: (row.uploadCoachCard as any)?.analysis || null } : row.question,
       hasSourceImage: !!source || (Array.isArray(row.photoStudyCandidate?.regions) && row.photoStudyCandidate.regions.length > 0),
+      runConversationAction: this.conversations ? async (body, stream) => {
+        await this.conversations!.requireTarget(userId, id)
+        await this.conversations!.action(userId, id, body, stream)
+      } : undefined,
       readConversation: async () => this.conversations ? this.conversations.read(userId, id) : null,
       readTraining: async () => {
         const set = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'desc' } })
@@ -71,7 +87,7 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
         throw error
       }
     }
-    const saved = await tx.photoStudySession.updateMany({ where: { id: target.id, userId, ...(expectedRevision !== undefined ? { revision: expectedRevision } : {}), candidate: { batch: { userId } }, coachingState: { equals: expected as any ?? Prisma.DbNull } }, data: { coachingState: clean, revision: { increment: 1 } } })
+    const saved = await tx.photoStudySession.updateMany({ where: { id: target.id, userId, ...(expectedRevision !== undefined ? { revision: expectedRevision } : {}), candidate: { batch: { userId }, status: { not: 'superseded' } }, coachingState: { equals: expected as any ?? Prisma.DbNull } }, data: { coachingState: clean, revision: { increment: 1 } } })
     if (saved.count !== 1) throw new ConflictException('学习进度已更新，请同步后继续')
     return clean
   }

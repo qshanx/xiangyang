@@ -54,6 +54,28 @@ function fileStorage(folder: string = '') {
   })
 }
 
+export function verifiedTextbookStorage() {
+  return diskStorage({
+    // Controllers load before ConfigModule reads .env. Resolve this on each
+    // upload instead of at decorator construction so production uses the
+    // configured versioned incoming root rather than the application uploads.
+    destination: (_req, _file, cb) => {
+      try {
+        const incomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT || uploadDir
+        const destination = join(incomingRoot, 'verified_textbook')
+        if (!existsSync(destination)) mkdirSync(destination, { recursive: true })
+        cb(null, destination)
+      } catch (error) {
+        cb(error instanceof Error ? error : new Error('教材可信暂存目录不可用'), '')
+      }
+    },
+    filename: (_req, file, cb) => {
+      const name = Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)
+      cb(null, name)
+    },
+  })
+}
+
 @Controller('knowledge-admin')
 export class KnowledgeAdminController {
   private readonly logger = new Logger(KnowledgeAdminController.name)
@@ -251,7 +273,7 @@ export class KnowledgeAdminController {
     { name: 'source', maxCount: 1 },
     { name: 'manifest', maxCount: 1 },
   ], {
-    storage: fileStorage('verified_textbook'),
+    storage: verifiedTextbookStorage(),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
   }))
@@ -275,7 +297,7 @@ export class KnowledgeAdminController {
     // The versioned cutover only accepts files under its configured incoming
     // root. Keep RAG-only manifests in the same trusted staging location as
     // the regular verified textbook import.
-    storage: fileStorage('verified_textbook'),
+    storage: verifiedTextbookStorage(),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 64 * 1024 * 1024 },
   }))

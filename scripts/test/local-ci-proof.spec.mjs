@@ -6,6 +6,32 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS'].includes(key)))
+test('a database migration without a verified baseline plans backend partial CI', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'ci-migration-plan-'))
+  const root = join(temp, 'repo'), bin = join(temp, 'bin')
+  const run = (command, args) => spawnSync(command, args, {
+    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', PATH: `${bin}:${env.PATH}` },
+  })
+  const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
+  try {
+    for (const path of [root, bin, join(root, 'scripts'), join(root, 'backend/prisma/migrations/reconcile')]) mkdirSync(path, { recursive: true })
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+    git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid')
+    git('add', '.'); git('commit', '-qm', 'baseline')
+    git('update-ref', 'refs/remotes/origin/main', git('rev-parse', 'HEAD'))
+    writeFileSync(join(root, 'backend/prisma/migrations/reconcile/migration.sql'), 'SELECT 1;\n')
+    git('add', '.'); git('commit', '-qm', 'rag state migration')
+    const result = run(process.execPath, ['scripts/local-ci-plan.mjs'])
+    assert.equal(result.status, 0, result.stderr)
+    const plan = JSON.parse(result.stdout)
+    assert.equal(plan.scope, 'partial')
+    assert.deepEqual(plan.components, ['backend'])
+    assert.equal(plan.blocked, undefined)
+    assert.equal(plan.baselineVerified, false)
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
 test('reuse full local evidence across worktrees and equal trees without remote status', () => {
   const temp = mkdtempSync(join(tmpdir(), 'ci-proof-test-'))
   const root = join(temp, 'repo'), sibling = join(temp, 'tested'), bin = join(temp, 'bin')
@@ -19,7 +45,7 @@ test('reuse full local evidence across worktrees and equal trees without remote 
   const git = (...args) => run('git', ['-c', 'core.hooksPath=/dev/null', ...args])
   const plan = () => JSON.parse(run(process.execPath, ['scripts/local-ci-plan.mjs']))
   try {
-    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
     writeFileSync(join(root, '.gitignore'), '.runtime/\n')
     writeFileSync(join(root, 'frontend/src/page.vue'), 'old\n')
     writeFileSync(join(root, 'backend/src/auth/auth.ts'), 'old\n')
@@ -51,14 +77,14 @@ test('reuse full local evidence across worktrees and equal trees without remote 
     rmSync(join(root, 'unmapped.txt'))
     writeFileSync(partialProofPath, JSON.stringify({ ...partialProof, components: ['frontend', 'partial'] }))
     result = plan()
-    assert.equal(result.scope, 'full')
-    assert.equal(result.blocked, true, 'malformed partial coverage fails closed')
+    assert.equal(result.scope, 'partial')
+    assert.deepEqual(result.components, ['frontend'], 'malformed receipt cannot become a verified baseline')
     const legacyPartialProof = { ...partialProof }
     delete legacyPartialProof.components
     writeFileSync(partialProofPath, JSON.stringify(legacyPartialProof))
     result = plan()
-    assert.equal(result.scope, 'full')
-    assert.equal(result.blocked, true, 'legacy partial tombstones without components fail closed')
+    assert.equal(result.scope, 'partial')
+    assert.deepEqual(result.components, ['frontend'], 'legacy receipt cannot become a verified baseline')
     rmSync(partialProofPath)
     git('restore', 'frontend/src/page.vue')
     git('worktree', 'add', '--detach', sibling, baseline)
@@ -77,15 +103,15 @@ test('reuse full local evidence across worktrees and equal trees without remote 
     assert.deepEqual(result.files, ['frontend/src/page.vue'])
     run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'])
     result = plan()
-    assert.equal(result.scope, 'full', 'a cancelled full run cannot downgrade using another equal-tree proof')
-    assert.equal(result.blocked, true, 'a complete rerun still requires an explicit request')
+    assert.equal(result.scope, 'frontend', 'a cancelled full run cannot trigger another full run')
+    assert.deepEqual(result.components, ['frontend'])
     git('add', '.'); git('commit', '-qm', 'frontend fix')
     assert.equal(plan().scope, 'frontend', 'a new targeted fix uses the last successful baseline')
     writeFileSync(join(root, 'backend/src/auth/auth.ts'), 'changed shared authentication\n')
     result = plan()
-    assert.equal(result.scope, 'full', 'shared code still identifies the full gate')
-    assert.equal(result.blocked, undefined, 'authentication is an explicitly permitted critical trigger')
-    assert.deepEqual(result.criticalFiles, ['backend/src/auth/auth.ts'])
+    assert.equal(result.scope, 'partial', 'shared authentication selects affected components')
+    assert.deepEqual(result.components, ['backend', 'frontend'])
+    assert.equal(result.blocked, undefined)
     writeFileSync(join(root, 'unmapped.txt'), 'unknown alongside critical change\n')
     result = plan()
     assert.equal(result.blocked, true, 'a critical change does not authorize unknown changes')
@@ -129,5 +155,33 @@ test('reuse full local evidence across worktrees and equal trees without remote 
     assert.equal(plan().baselineVerified, false)
     writeFileSync(proofPath, JSON.stringify({ ...proof, state: 'revoked' }))
     assert.equal(plan().baselineVerified, false, 'invalid receipts never become trusted baselines')
+  } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+test('task branch uses its local main ancestor without rechecking older migrations', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'ci-task-base-'))
+  const root = join(temp, 'repo'), bin = join(temp, 'bin')
+  const run = (command, args) => spawnSync(command, args, {
+    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', PATH: `${bin}:${env.PATH}` },
+  })
+  const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
+  try {
+    for (const path of [root, bin, join(root, 'scripts'), join(root, 'backend/prisma/migrations/older')]) mkdirSync(path, { recursive: true })
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+    git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid')
+    git('add', '.'); git('commit', '-qm', 'remote baseline'); git('branch', '-M', 'main')
+    git('update-ref', 'refs/remotes/origin/main', git('rev-parse', 'HEAD'))
+    writeFileSync(join(root, 'backend/prisma/migrations/older/migration.sql'), 'SELECT 1;\n')
+    git('add', '.'); git('commit', '-qm', 'older local migration')
+    git('checkout', '-qb', 'task')
+    writeFileSync(join(root, 'scripts/local-ci-env.sh'), '# config change\n')
+    git('add', '.'); git('commit', '-qm', 'task config change')
+    const result = run(process.execPath, ['scripts/local-ci-plan.mjs'])
+    assert.equal(result.status, 0, result.stderr)
+    const plan = JSON.parse(result.stdout)
+    assert.equal(plan.scope, 'partial')
+    assert.deepEqual(plan.components, ['config'])
+    assert.equal(plan.baselineVerified, false)
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })

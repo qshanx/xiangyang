@@ -10,6 +10,18 @@ function compact(value) {
     .trim()
 }
 
+// Only preserve identity observed in responses; a numeric version row ID is not
+// the generation in document-version:<documentId>:<generation>.
+function observedSourceIdentity(source) {
+  const sourceSha256 = source?.sourceSha256 ?? source?.fileHash
+  return {
+    documentId: Number(source?.documentId) || null,
+    documentVersionRef: source?.documentVersionRef || null,
+    sourceSha256: typeof sourceSha256 === 'string' && /^[a-f0-9]{64}$/.test(sourceSha256)
+      && (!source?.fileHash || source.fileHash === sourceSha256) ? sourceSha256 : null,
+  }
+}
+
 function rawChunks(rawResponse) {
   const groups = Array.isArray(rawResponse?.results) ? rawResponse.results : []
   return groups
@@ -175,6 +187,9 @@ function evaluateQualityCase(testCase, observation) {
     failures,
     evidence: {
       rawMessage: String(observation?.rawResponse?.message || ''),
+      rawSources: (Array.isArray(observation?.rawResponse?.results) ? observation.rawResponse.results : [])
+        .flatMap(group => (Array.isArray(group?.chunks) ? group.chunks : [])
+          .map(chunk => observedSourceIdentity({ ...group, ...chunk }))),
       chunks: chunks.map(chunk => ({
         chunkIndex: chunk.chunkIndex,
         start: chunk.content.replace(/\s+/g, ' ').slice(0, 160),
@@ -182,8 +197,9 @@ function evaluateQualityCase(testCase, observation) {
       })),
       answer,
       sources: sources.map(source => ({
+        ...observedSourceIdentity(source),
         citationLabel: source?.citationLabel || null,
-        documentId: Number(source?.documentId) || null,
+        documentVersionId: Number(source?.documentVersionId) || null,
         documentName: source?.documentName || null,
         sectionCode: source?.sectionCode || null,
         pageStart: Number(source?.pageStart) || null,

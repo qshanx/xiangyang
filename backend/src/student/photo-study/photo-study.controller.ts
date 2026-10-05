@@ -5,7 +5,7 @@ import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
-import type { CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, Region } from './photo-study.types'
+import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
@@ -20,9 +20,24 @@ export class PhotoStudyController {
 
   @Post('batches')
   @Header('Cache-Control', 'private, no-store')
-  create(@Req() req: any, @Body() body: { mode: PhotoMode; requestId: string; targetNotebookId?: number | null; collectionStyle?: CollectionStyle }) {
+  create(@Req() req: any, @Body() body: { mode?: PhotoMode; requestId: string; targetNotebookId?: number | null; collectionStyle?: CollectionStyle }) {
     if (body?.targetNotebookId !== undefined && body.targetNotebookId !== null && (!Number.isSafeInteger(body.targetNotebookId) || body.targetNotebookId < 1)) throw new BadRequestException('错题本编号无效')
     return this.photos.createBatch(this.studentId(req), body?.mode, body?.requestId, body?.targetNotebookId ?? null, body?.collectionStyle === undefined ? 'batch' : body.collectionStyle)
+  }
+
+  @Get('batches')
+  @Header('Cache-Control', 'private, no-store')
+  batches(@Req() req: any, @Query('offset') rawOffset?: string) {
+    const offset = rawOffset === undefined ? 0 : Number(rawOffset)
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new BadRequestException('页码无效')
+    return this.photos.listBatches(this.studentId(req), offset)
+  }
+
+  @Post('batches/:id/presentation')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  presentation(@Req() req: any, @Param('id') id: string, @Body() body: { name?: string; candidateIds?: string[]; viewState?: BatchViewState; expectedRevision: number; requestId: string }) {
+    return this.photos.presentation(this.studentId(req), id, body, body?.requestId)
   }
 
   @Get('draft')
@@ -46,6 +61,41 @@ export class PhotoStudyController {
   updateTarget(@Req() req: any, @Param('id') id: string, @Body() body: { targetNotebookId: number | null; expectedRevision: number; requestId: string }) {
     if (!body || !Object.prototype.hasOwnProperty.call(body, 'targetNotebookId') || Object.keys(body).some(key => !['targetNotebookId', 'expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('仅可修改目标错题本')
     return this.photos.updateTarget(this.studentId(req), id, body.targetNotebookId, body.expectedRevision, body.requestId)
+  }
+
+  @Post('batches/:id/intention')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  intention(@Req() req: any, @Param('id') id: string, @Body() body: { mode: PhotoMode; expectedRevision: number; requestId: string }) {
+    return this.photos.changeIntention(this.studentId(req), id, body?.mode, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/acquisition')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  acquisition(@Req() req: any, @Param('id') id: string, @Body() body: { action: 'end' | 'resume'; expectedRevision: number; requestId: string }) {
+    return this.photos.acquisition(this.studentId(req), id, body?.action, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/pages/reorder')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  reorder(@Req() req: any, @Param('id') id: string, @Body() body: { pageIds: string[]; expectedRevision: number; requestId: string }) {
+    return this.photos.reorderPages(this.studentId(req), id, body?.pageIds, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('candidates/:id/verify')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  verify(@Req() req: any, @Param('id') id: string, @Body() body: { verification: QuestionVerification; expectedRevision: number; expectedBatchRevision: number; requestId: string }) {
+    return this.photos.verifyCandidate(this.studentId(req), id, body?.verification, body?.expectedRevision, body?.expectedBatchRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/structure')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  structure(@Req() req: any, @Param('id') id: string, @Body() body: StructureCommand & { requestId: string }) {
+    return this.photos.changeStructure(this.studentId(req), id, body, body?.requestId)
   }
 
   @Post('batches/:id/pages')
@@ -86,6 +136,14 @@ export class PhotoStudyController {
   locate(@Req() req: any, @Param('id') id: string, @Body() body: { expectedBatchRevision: number }) {
     if (!body || Object.keys(body).some(key => key !== 'expectedBatchRevision')) throw new BadRequestException('版本号无效')
     return this.recognition.locate(this.studentId(req), id, body.expectedBatchRevision)
+  }
+
+  @Post('candidates/:id/conversation')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  conversation(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number }) {
+    if (!body || Object.keys(body).some(key => key !== 'expectedRevision')) throw new BadRequestException('版本号无效')
+    return this.photos.startConversation(this.studentId(req), id, body.expectedRevision)
   }
 
   @Post('candidates/:id/recognize')

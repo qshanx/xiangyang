@@ -101,7 +101,11 @@ function createQualityApiClient({ baseUrl, accessToken, fetchImpl = globalThis.f
       if (!source?.documentId || !source?.fileHash) {
         return { passed: false, reason: '来源缺少 documentId 或 fileHash' }
       }
-      const accessPath = `/api/student/sources/${source.documentId}/access-url?fileHash=${encodeURIComponent(source.fileHash)}`
+      const accessParams = new URLSearchParams({ fileHash: source.fileHash })
+      if (Number.isInteger(source.documentVersionId) && source.documentVersionId > 0) {
+        accessParams.set('documentVersionId', String(source.documentVersionId))
+      }
+      const accessPath = `/api/student/sources/${source.documentId}/access-url?${accessParams.toString()}`
       const access = await authorizedJson(accessPath)
       if (typeof access?.url !== 'string') return { passed: false, reason: 'access-url 未返回 url' }
 
@@ -123,7 +127,8 @@ function createQualityApiClient({ baseUrl, accessToken, fetchImpl = globalThis.f
       const etag = response.headers.get('etag') || ''
       const statusOk = response.status === 200 || response.status === 206
       const contentTypeOk = !/\.pdf$/i.test(source.documentName || '') || /application\/pdf/i.test(contentType)
-      const etagOk = etag.includes(`sha256-${source.fileHash}`)
+      const sourceSha256 = etag.match(/^"sha256-([a-f0-9]{64})"$/)?.[1] || null
+      const etagOk = etag === `"sha256-${source.fileHash}"`
       return {
         passed: statusOk && contentTypeOk && etagOk,
         sanitizedUrl: `${sourceUrl.pathname}?ticket=REDACTED#page=${source.pageStart || 1}`,
@@ -132,6 +137,11 @@ function createQualityApiClient({ baseUrl, accessToken, fetchImpl = globalThis.f
         statusOk,
         contentTypeOk,
         etagOk,
+        documentId: Number(sourceUrl.pathname.split('/').at(-1)),
+        // access-url must provide an actual version reference. Do not substitute
+        // the requested citation or infer a generation from documentVersionId.
+        documentVersionRef: access.documentVersionRef || null,
+        sourceSha256,
       }
     },
   }

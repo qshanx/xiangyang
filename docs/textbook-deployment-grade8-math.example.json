@@ -10,6 +10,6 @@
   "manifestPath": "/data/xiangyang-maintenance/grade8-math-20260930/manifest-import-production.json",
   "manifestSha256": "a98dc3938270b7705e90a5acdf36dd6f6fdf3b3a20475093e09ee9be5014bcc4",
   "backupPath": "/data/xiangyang-backups/20260930T102145Z-pre-9c80d849d34c9434cbc033546e25d5f1fbc8d4b6/database.dump",
-  "codeSha": "9c80d849d34c9434cbc033546e25d5f1fbc8d4b6",
+  "expectedCodeSha": "9c80d849d34c9434cbc033546e25d5f1fbc8d4b6",
   "deploymentRunUrl": "https://github.com/qshanx/xiangyang/actions/runs/36701877076"
 }

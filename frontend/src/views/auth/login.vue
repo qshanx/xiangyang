@@ -4,10 +4,9 @@
     <h1>欢迎回到向阳学力</h1>
     <p class="auth-subtitle">开启今天的学习成长之旅</p>
     <RoleSelector v-model="selectedRole" :disabled="submitting" />
-    <p class="role-hint" aria-live="polite">{{ selectedRole === 'parent' ? '家长请使用学生账号，以家长身份登录' : '请选择你的身份，使用手机号和密码登录' }}</p>
+    <p class="role-hint" aria-live="polite">{{ selectedRole === 'parent' ? '家长请使用学生账号，以家长身份登录' : '请选择你的身份，使用手机号和密码登录' }} <router-link to="/admin/login">管理员登录 →</router-link></p>
     <PasswordLoginForm ref="passwordFormRef" :role="selectedRole" @login="handlePasswordLogin" />
     <p class="register-entry">还没有账号？ <router-link to="/register">立即注册</router-link></p>
-    <router-link to="/admin/login" class="admin-entry">管理员登录 →</router-link>
   </div>
 </template>
 
@@ -17,6 +16,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '@/components/BrandLogo.vue'
 import type { UserRole } from '@/types'
+import { loginErrorMessage } from '@/utils/loginError'
 import RoleSelector from './components/RoleSelector.vue'
 import PasswordLoginForm from './components/PasswordLoginForm.vue'
 
@@ -64,13 +64,7 @@ async function handlePasswordLogin(params: {
     })
     await router.push(getRedirectPath(authStore.activeRole))
   } catch (error: unknown) {
-    const failure = error as { response?: { status?: number }; code?: string }
-    const message = failure.code === 'ECONNABORTED' || failure.code === 'ERR_NETWORK'
-      ? '网络连接未完成，请稍后重试'
-      : failure.response?.status && failure.response.status >= 500
-        ? '服务暂时不可用，请稍后再试'
-        : '账号信息需要再确认一下，请检查手机号、密码和登录身份'
-    passwordFormRef.value?.setError(message)
+    passwordFormRef.value?.setError(loginErrorMessage(error))
   } finally {
     submitting.value = false
     passwordFormRef.value?.setLoading(false)
@@ -84,8 +78,7 @@ async function handlePasswordLogin(params: {
 .auth-brand { --brand-logo-size: 43px; margin-bottom: 21px; }
 h1 { color: #0b3375; font-size: 30px; font-weight: 750; letter-spacing: 1px; margin-bottom: 8px; }
 .auth-subtitle { color: #748199; font-size: 16px; margin-bottom: 27px; }
-.role-hint { font-size: 12px; color: #748199; text-align: center; margin: 16px 0 23px; }
+.role-hint { font-size: 12px; color: #748199; text-align: center; margin: 16px 0 23px; }.role-hint a{color:#397b3e;font-weight:600;white-space:nowrap}.role-hint a:hover{text-decoration:underline}
 .register-entry { font-size: 14px; color: #738199; margin-top: 22px; }.register-entry a { color: #e86d00; font-weight: 600; }.register-entry a:hover { text-decoration: underline; }
-.admin-entry { font-size: 12px; color: #617da0; margin-top: 15px; }.admin-entry:hover { color: #0678f4; }
 @media (max-width: 640px) { .auth-brand { --brand-logo-size: 33px; margin-bottom: 23px; } h1 { font-size: 24px; }.auth-subtitle { font-size: 14px; margin-bottom: 23px; }.role-hint { font-size: 11px; margin: 14px 0 20px; } }
 </style>

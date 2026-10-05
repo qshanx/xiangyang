@@ -40,16 +40,26 @@ export function assessBenchmarkReport(suite, report, target) {
   if (!Array.isArray(report?.results) || report.results.length !== suite.cases.length) return { status: 'FAIL', failures: ['报告缺少用例结果'] }
   const byId = new Map(report.results.map(item => [item.id, item]))
   const failures = []
+  const matchesTarget = source => source?.documentId === target.documentId
+    && source.documentVersionRef === target.expectedVersionRef
+    && source.sourceSha256 === target.sourceSha256
   for (const item of suite.cases) {
     const result = byId.get(item.id)
     if (!result || result.status !== 'PASS') { failures.push(`${item.id}: 未通过`); continue }
     if (item.scenario !== 'unanswerable') {
       const sources = result.evidence?.sources
-      if (!Array.isArray(sources) || sources.length === 0 || sources.some(source => source.documentId !== target.documentId)) {
-        failures.push(`${item.id}: 来源混入其他教材或缺失`)
+      const rawSources = result.evidence?.rawSources
+      if (!Array.isArray(rawSources) || rawSources.length === 0 || rawSources.some(source => !matchesTarget(source))) {
+        failures.push(`${item.id}: 原始检索的原书、版本或哈希不符/缺失`)
+      }
+      if (!Array.isArray(sources) || sources.length === 0 || sources.some(source => !matchesTarget(source))) {
+        failures.push(`${item.id}: 来源混入其他教材、版本、哈希或缺失`)
       }
       const access = result.evidence?.sourceAccess
-      if (!Array.isArray(access) || access.length === 0 || access.some(source => source.passed !== true)) failures.push(`${item.id}: 原 PDF 链接未全部验证`)
+      if (!Array.isArray(access) || access.length === 0 || access.length !== sources?.length
+        || access.some(source => source.passed !== true || !matchesTarget(source))) {
+        failures.push(`${item.id}: 原 PDF 链接的目标版本/哈希未全部验证`)
+      }
     } else if (result.evidence?.sources?.length) failures.push(`${item.id}: 拒答伪造来源`)
   }
   if (byId.size !== suite.cases.length) failures.push('报告包含未声明的用例')

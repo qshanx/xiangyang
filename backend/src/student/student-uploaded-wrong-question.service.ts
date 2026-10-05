@@ -114,29 +114,33 @@ export class StudentUploadedWrongQuestionService {
 
   /** Save private source evidence before any model call. Same upload request replays one record. */
   async startImageConversation(userId: number, image: UploadedImage, body: any) {
+    const data = await readFile(image.path)
+    const result = await this.prisma.$transaction(tx => this.saveImageConversation(tx, userId, { mimeType: image.mimetype, data }, body))
+    void this.collectKnowledgeTags()
+    return result
+  }
+
+  /** Reuse the original image-first entry inside a caller's atomic handoff. */
+  async saveImageConversation(tx: Prisma.TransactionClient, userId: number, image: { mimeType: string; data: Buffer }, body: any) {
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId) || typeof body.userAnswer !== 'string' || body.userAnswer.length > 4000) throw new BadRequestException('上传请求格式不正确')
     const notebookId = body.notebookId === undefined ? undefined : Number(body.notebookId)
     if (notebookId !== undefined && (!/^[1-9]\d*$/.test(String(body.notebookId)) || !Number.isSafeInteger(notebookId) || notebookId > 2147483647)) throw new BadRequestException('错题本格式不正确')
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = sourceImageData(image.mimeType, image.data)
     const ref = `conversation-upload:${body.requestId}`
     // Keep the original target immutable even after the learner moves the question.
     const targetRef = notebookId === undefined ? ref : `${ref}:n${notebookId}`
-    const result = await this.prisma.$transaction(async tx => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${userId}:${ref}`}))`
-      const existing = await tx.wrongQuestion.findFirst({ where: { userId, OR: [{ sourceContextRef: ref }, { sourceContextRef: { startsWith: `${ref}:n` } }] }, include: { sourceImage: true } })
-      if (existing) {
-        if (existing.sourceContextRef !== targetRef || existing.sourceImage?.sha256 !== source.sha256 || existing.userAnswer !== body.userAnswer) throw new ConflictException('上传请求内容已变化')
-        return { wrongQuestionId: existing.id, startCoaching: true }
-      }
-      if (notebookId !== undefined && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: notebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
-      const bank = await publicBank(tx, userId)
-      const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: '上传的原题（请查看图片）', type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
-      const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: { knowledgeTagRecognition: 'pending' }, coaching: newCoaching() })
-      await tx.studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: wrong.id } })
-      return { wrongQuestionId: wrong.id, startCoaching: true }
-    })
-    void this.collectKnowledgeTags()
-    return result
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${userId}:${ref}`}))`
+    const existing = await tx.wrongQuestion.findFirst({ where: { userId, OR: [{ sourceContextRef: ref }, { sourceContextRef: { startsWith: `${ref}:n` } }] }, include: { sourceImage: true } })
+    if (existing) {
+      if (existing.sourceContextRef !== targetRef || existing.sourceImage?.sha256 !== source.sha256 || existing.userAnswer !== body.userAnswer) throw new ConflictException('上传请求内容已变化')
+      return { wrongQuestionId: existing.id, startCoaching: true }
+    }
+    if (notebookId !== undefined && !await tx.studentWrongQuestionNotebook.findFirst({ where: { id: notebookId, userId }, select: { id: true } })) throw new NotFoundException('错题本不存在')
+    const bank = await publicBank(tx, userId)
+    const question = await tx.question.create({ data: { questionBankId: bank.id, createdById: userId, title: '上传的原题（请查看图片）', type: 'short_answer', content: {}, correctAnswer: '', status: 0, reviewStatus: 'pending_review', sourceLabel: '学生上传', sourceRef: ref } })
+    const wrong = await createUploadedWrongQuestion(tx, { userId, questionId: question.id, notebookId, sourceContextRef: targetRef, userAnswer: body.userAnswer, correctAnswer: '', errorReason: '待核对', remediation: '', analysis: '', difficulty: 1, sourceVersion: source.sha256, card: { knowledgeTagRecognition: 'pending' }, coaching: newCoaching() })
+    await tx.studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: wrong.id } })
+    return { wrongQuestionId: wrong.id, startCoaching: true }
   }
 
   async saveConversationImage(userId: number, id: number, image: UploadedImage, body: any) {
@@ -280,11 +284,6 @@ export class StudentUploadedWrongQuestionService {
   }
 
   async learningAction(userId: number, id: number, body: any, stream?: ConversationStream) {
-    if (typeof body?.action === 'string' && body.action.startsWith('conversation_')) {
-      await this.conversations.requireTarget(userId, id)
-      await this.conversations.action(userId, id, body, stream)
-      return this.coaching(userId, id)
-    }
     return this.common.learningAction(userId, { kind: 'wrong-question', id }, body, stream)
   }
 

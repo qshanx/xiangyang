@@ -10,6 +10,10 @@
 4. **计划与自动验收**：先运行 `node scripts/textbook-deployment-verify.mjs --config <批次配置.json> --cases <本册Benchmark.json>`；默认只校验合同并输出五段工作流计划，**不访问生产、不运行用例**。实际发布后，在能访问服务器原件的发布主机上，使用 `XIANGYANG_ACCEPTANCE_ADMIN_TOKEN` 与 `XIANGYANG_ACCEPTANCE_TOKEN` 环境变量提供验收账号，显式运行 `node scripts/textbook-deployment-verify.mjs --config <批次配置.json> --cases <本册Benchmark.json> --execute --report <报告.json>`。执行时才校验服务器文件、健康、教师复核 API 与真实学生 RAG；缺少凭据或本册用例时失败关闭。脚本只做发布后读验，不触发识别或重复导入。配置结构可参考 [批次样例](textbook-deployment-grade8-math.example.json)，Benchmark 合同见 [独立标准](textbook-deployment-benchmark.md)。
 5. **浏览器复核**：管理员实际打开 `/teacher/textbook-knowledge-review`，选定试点，抽查首/中/末小节完整正文、原 PDF 页和刷新后状态；学生实际打开问答页并点击来源。将截图/录屏或验收记录关联到 Issue #937。脚本的 API 检查不能替代浏览器和人工内容判断；在这两项证据缺失时只标记“候选已上架”，不标记“完整验收”。
 
+批次配置用 `expectedCodeSha` 记录预期部署提交。报告分开记录 `expectedCodeSha` 与 `observedCodeSha`，配置 SHA 或 Actions run URL 不能作为正在运行的代码证明。当前系统没有供本脚本核验运行提交的版本 API 或可信部署回执读侧，`observedCodeSha` 保持 null，`checks.deploymentCode` 为 `NOT_VERIFIED`；即使其他 API 模拟检查全部通过，也只记录 `API_CHECKS_PASSED_CODE_NOT_VERIFIED_BROWSER_PENDING`，CLI 仍非零退出，不宣称完整 API 验收。浏览器/人工状态继续为 `NOT_VERIFIED`。
+
+教材身份还需来自实际检索、引用与 PDF 响应，缺字段时失败关闭；当前学生接口的具体证据缺口见 [Benchmark 合同](textbook-deployment-benchmark.md)。教师 PDF 读取现有实际版本头并核验完整字节哈希。此修复不增加生产读侧、不执行真实教材、导入或发布。
+
 ## 上线效果门槛
 
 | 阶段 | 必须成立 | 不可替代的证据 |

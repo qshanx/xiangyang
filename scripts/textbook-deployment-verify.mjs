@@ -20,11 +20,12 @@ export function validateConfig(config, suite) {
   for (const key of ['knowledgeBaseId', 'documentId', 'courseId', 'expectedPointCount']) {
     if (!positive(config[key])) throw new Error(`${key} 必须为正整数`)
   }
-  for (const key of ['sourcePath', 'sourceSha256', 'manifestPath', 'manifestSha256', 'backupPath', 'expectedVersionRef', 'codeSha', 'deploymentRunUrl']) {
+  for (const key of ['sourcePath', 'sourceSha256', 'manifestPath', 'manifestSha256', 'backupPath', 'expectedVersionRef', 'expectedCodeSha', 'deploymentRunUrl']) {
     if (typeof config[key] !== 'string' || !config[key].trim()) throw new Error(`缺少 ${key}`)
   }
   if (!/^[a-f0-9]{64}$/.test(config.sourceSha256) || !/^[a-f0-9]{64}$/.test(config.manifestSha256)) throw new Error('原件或清单 SHA-256 不合法')
-  if (!/^[a-f0-9]{40}$/.test(config.codeSha)) throw new Error('codeSha 必须为精确 40 位提交')
+  if (!/^[a-f0-9]{40}$/.test(config.expectedCodeSha)) throw new Error('expectedCodeSha 必须为精确 40 位提交')
+  if (!new RegExp(`^document-version:${config.documentId}:[1-9]\\d*$`).test(config.expectedVersionRef)) throw new Error('expectedVersionRef 必须属于目标文档及精确 generation')
   validateBenchmarkSuite(suite, config)
 }
 
@@ -32,11 +33,11 @@ export function buildWorkflowPlan(config, suite) {
   validateConfig(config, suite)
   return {
     mode: 'PLAN_ONLY', benchmarkSha256: hash(JSON.stringify(suite)), target: { knowledgeBaseId: config.knowledgeBaseId, documentId: config.documentId, courseId: config.courseId,
-      sourceSha256: config.sourceSha256, manifestSha256: config.manifestSha256, codeSha: config.codeSha },
+      expectedVersionRef: config.expectedVersionRef, sourceSha256: config.sourceSha256, manifestSha256: config.manifestSha256, expectedCodeSha: config.expectedCodeSha },
     stages: [
       { id: 'code_release', executor: 'existing-deploy-production-workflow', evidence: ['signed-local-ci', 'deploymentRunUrl', 'backupPath'] },
       { id: 'versioned_import', executor: 'existing-verified-textbook-import-cli', evidence: ['same-document-root', 'expectedVersionRef'] },
-      { id: 'postdeploy_api', executor: 'textbook-deployment-verify --execute', evidence: ['serverFiles', 'health', 'teacherReview'] },
+      { id: 'postdeploy_api', executor: 'textbook-deployment-verify --execute', evidence: ['serverFiles', 'deploymentCode', 'health', 'teacherReview'] },
       { id: 'benchmark', executor: 'textbook-deployment-verify --execute', scenarios: REQUIRED_SCENARIOS },
       { id: 'browser_and_human_review', executor: 'independent-review', evidence: ['browser-record', 'human-decision'] },
     ],
@@ -78,28 +79,34 @@ async function checkReview(config, adminToken, fetchImpl) {
   visit(course.chapters)
   if (ids.length !== config.expectedPointCount || new Set(ids).size !== ids.length) throw new Error(`复核知识点数不符：${ids.length}`)
   const failures = []
+  const sources = []
   for (const id of ids) {
     try {
       const point = await authorized(config.baseUrl, `/api/courses-admin/textbook-reviews/points/${id}`, adminToken, fetchImpl)
       if (point.courseId !== config.courseId || point.bodyState !== 'present' || !point.description?.trim()) throw new Error('正文缺失或课程不符')
       if (point.source?.documentId !== config.documentId || point.source.documentVersionRef !== config.expectedVersionRef) throw new Error('原书来源或版本不符')
       const pdf = await fetchImpl(new URL(`/api/courses-admin/textbook-reviews/points/${id}/source-file?expectedVersionRef=${encodeURIComponent(config.expectedVersionRef)}`, config.baseUrl), {
-        headers: { authorization: `Bearer ${adminToken}`, range: 'bytes=0-0' }, redirect: 'manual',
+        headers: { authorization: `Bearer ${adminToken}` }, redirect: 'manual',
       })
-      if (![200, 206].includes(pdf.status) || !/application\/pdf/i.test(pdf.headers.get('content-type') || '')) throw new Error(`原 PDF 不可打开：HTTP ${pdf.status}`)
-      await pdf.body?.cancel()
+      if (pdf.status !== 200 || !/application\/pdf/i.test(pdf.headers.get('content-type') || '')) { await pdf.body?.cancel(); throw new Error(`完整原 PDF 不可打开：HTTP ${pdf.status}`) }
+      const documentVersionRef = pdf.headers.get('x-document-version-ref')
+      if (documentVersionRef !== config.expectedVersionRef) { await pdf.body?.cancel(); throw new Error('原 PDF 实际版本不符或缺失') }
+      const sourceSha256 = hash(Buffer.from(await pdf.arrayBuffer()))
+      if (sourceSha256 !== config.sourceSha256) throw new Error('原 PDF 实际 SHA-256 不匹配')
+      sources.push({ pointId: id, documentId: point.source.documentId, documentVersionRef, sourceSha256 })
     } catch (error) { failures.push({ pointId: id, reason: String(error.message || error) }) }
   }
   if (failures.length) throw new Error(`教师复核链路失败 ${failures.length}/${ids.length}：${JSON.stringify(failures.slice(0, 5))}`)
-  return { courseId: config.courseId, documentId: config.documentId, versionRef: config.expectedVersionRef, pointsChecked: ids.length, humanReview: 'NOT_ASSERTED' }
+  return { courseId: config.courseId, documentId: config.documentId, sources, pointsChecked: ids.length, humanReview: 'NOT_ASSERTED' }
 }
 
 export async function verify(config, suite, { adminToken, studentToken, fetchImpl = globalThis.fetch } = {}) {
   validateConfig(config, suite)
   if (!adminToken || !studentToken) throw new Error('缺少验收用管理员或学生 Token 环境变量')
-  const report = { schemaVersion: 1, codeSha: config.codeSha, deploymentRunUrl: config.deploymentRunUrl,
+  const report = { schemaVersion: 2, expectedCodeSha: config.expectedCodeSha, observedCodeSha: null, deploymentRunUrl: config.deploymentRunUrl,
     benchmarkSha256: hash(JSON.stringify(suite)), generatedAt: new Date().toISOString(), checks: {}, status: 'FAIL',
     browserVerification: 'NOT_VERIFIED', humanReview: 'NOT_VERIFIED' }
+  report.checks.deploymentCode = { status: 'NOT_VERIFIED', reason: '当前没有可核验运行提交的版本 API 或可信部署回执读侧；配置 SHA 和 run URL 仅为预期，不是运行证据' }
   const stage = async (name, run) => {
     try { report.checks[name] = { status: 'PASS', evidence: await run() } }
     catch (error) { report.checks[name] = { status: 'FAIL', reason: String(error.message || error) } }
@@ -122,7 +129,9 @@ export async function verify(config, suite, { adminToken, studentToken, fetchImp
   } catch (error) {
     report.checks.studentRag = { status: 'FAIL', reason: String(error.message || error) }
   }
-  report.status = Object.values(report.checks).every(item => item.status === 'PASS') ? 'API_VERIFIED_BROWSER_PENDING' : 'FAIL'
+  const apiChecks = Object.entries(report.checks).filter(([name]) => name !== 'deploymentCode')
+  report.status = apiChecks.every(([, item]) => item.status === 'PASS')
+    ? 'API_CHECKS_PASSED_CODE_NOT_VERIFIED_BROWSER_PENDING' : 'FAIL'
   return report
 }
 
@@ -141,7 +150,7 @@ async function main() {
   const safe = sanitizeReport(report)
   await writeFile(resolve(option('report')), `${JSON.stringify(safe, null, 2)}\n`, { mode: 0o600 })
   process.stdout.write(`${JSON.stringify({ status: safe.status, checks: Object.fromEntries(Object.entries(safe.checks).map(([key, value]) => [key, value.status])) })}\n`)
-  if (safe.status !== 'API_VERIFIED_BROWSER_PENDING') process.exitCode = 1
+  if (Object.values(safe.checks).some(check => check.status !== 'PASS')) process.exitCode = 1
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

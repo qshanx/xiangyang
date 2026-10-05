@@ -33,3 +33,8 @@ test('explicit all/off and ordinary keep; credentials stay at the gateway', t =>
   assert.equal(readFileSync(gateway, 'utf8'), before)
   assert.notEqual(run(JSON.stringify({ audience: 'all', command: 'arbitrary' })).status, 0)
 })
+
+test('ordinary domestic releases close optional voice configuration stdin', () => {
+  const release = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
+  assert.match(release, /configure-domestic-voice\.cjs" "\$domestic_gateway_env" "\$backend_dir\/\.env" <\/dev\/null/)
+})
