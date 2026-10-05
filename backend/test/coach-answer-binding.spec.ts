@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import { ConversationContext } from '../src/rag/conversation-context'
+import { resolveCoachAnswer } from '../src/rag/ai-coach-answer-context'
 
 const original = {
   id: 42, sessionId: 7, role: 'assistant', sequence: 3, contentType: null,
@@ -59,4 +60,40 @@ test('legacy duplicate question IDs outside recent history are never guessed',as
   let calls=0
   const prisma:any={chatMessage:{findMany:async()=>++calls===1?[original]:[original,{...original,id:41,sequence:1}],findFirst:async()=>null}}
   await assert.rejects(()=>new ConversationContext(prisma,{} as any).prepare({sessionId:7,knowledgeBaseIds:[],question:submission({questionMessageId:undefined}),ordinary:false,beforeSequence:200}),/题目/)
+})
+
+function boundedSources(count: number) {
+  // All rows are eligible saved cards; the unique submitted card is last.
+  const cards = Array.from({length:count-1},(_,i)=>({...original,id:43+i,sequence:10+i,content:original.content.replace('linear-1','other-'+i)}))
+  cards.push(original)
+  const queries: any[] = []
+  const prisma:any = {chatMessage:{
+    findMany:async(query:any)=>{queries.push({method:'findMany',query});return cards.slice(0,query.take)},
+    findFirst:async(query:any)=>{queries.push({method:'findFirst',query});return cards.find(row=>row.id===query.where.id && row.sessionId===query.where.sessionId && row.role===query.where.role && row.sequence<query.where.sequence.lt) || null},
+  }}
+  return {cards,queries,prisma}
+}
+test('legacy binding rejects 201 queried cards even when only one matches the submitted ID',async()=>{
+  const f=boundedSources(201)
+  await assert.rejects(()=>resolveCoachAnswer(f.prisma,{sessionId:7,question:submission({questionMessageId:undefined}),beforeSequence:1000}),/无法确认题目来源/)
+  assert.equal(f.queries.length,1); assert.equal(f.queries[0].method,'findMany')
+  const query=f.queries[0].query
+  assert.equal(query.take,201)
+  assert.deepEqual(query.where,{sessionId:7,role:'assistant',content:{contains:'[AI_COACH_QUESTION]'},sequence:{lt:1000},OR:[{contentType:null},{NOT:{contentType:{startsWith:'process_'}}}]})
+})
+test('legacy binding accepts a unique legal card at the end of exactly 200 queried cards',async()=>{
+  const f=boundedSources(200)
+  const result=await resolveCoachAnswer(f.prisma,{sessionId:7,question:submission({questionMessageId:undefined}),beforeSequence:1000})
+  assert.equal(f.cards[199].id,42)
+  assert.equal(result?.sourceMessageId,42); assert.equal(result?.question.id,'linear-1')
+  assert.equal(result?.studentAnswer,'C'); assert.equal(result?.selectedOption,'7')
+  assert.equal(f.queries.length,1); assert.equal(f.queries[0].method,'findMany'); assert.equal(f.queries[0].query.take,201)
+})
+test('an explicit source message ID binds directly even when over 200 saved cards exist',async()=>{
+  const f=boundedSources(250)
+  f.prisma.chatMessage.findMany=async()=>{assert.fail('explicit source binding must not use the legacy bounded query')}
+  const result=await resolveCoachAnswer(f.prisma,{sessionId:7,question:submission(),beforeSequence:1000})
+  assert.equal(result?.sourceMessageId,42); assert.equal(result?.selectedOption,'7')
+  assert.equal(f.queries.length,1); assert.equal(f.queries[0].method,'findFirst')
+  assert.deepEqual(f.queries[0].query.where,{id:42,sessionId:7,role:'assistant',sequence:{lt:1000},OR:[{contentType:null},{NOT:{contentType:{startsWith:'process_'}}}]})
 })

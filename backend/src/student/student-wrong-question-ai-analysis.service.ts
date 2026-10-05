@@ -399,9 +399,10 @@ export class StudentWrongQuestionAiAnalysisService {
           ...messages,
         ]
         const content = await this.completeGuidance(model, requestMessages, 6000, photoStudyOfficialOnly)
+        const parse = repair === 'dialogue' ? parseDialogueJson : parseJson
         let parsed = false
         return repairWrongQuestionTeachingJson(
-          () => { const value = parseJson(content); parsed = true; return validate(value) },
+          () => { const value = parse(content); parsed = true; return validate(value) },
           () => !!repair && !repairUsed && content.length <= 24000 && (repair === 'dialogue' || !parsed),
           async error => {
             repairUsed = true
@@ -414,7 +415,7 @@ export class StudentWrongQuestionAiAnalysisService {
           ], 6000, photoStudyOfficialOnly)
           let repairParsed = false
           try {
-            const value = parseJson(repaired)
+            const value = parse(repaired)
             repairParsed = true
             return validate(value)
           } catch (repairError) {
@@ -915,6 +916,15 @@ function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstructio
   return /^kimi-k3(?:\.|$)/.test(String(model.modelCode || ''))
     ? Math.max(configured, 16384)
     : configured
+}
+
+function parseDialogueJson(content: string): unknown {
+  const trimmed = content.trim()
+  // Keep the existing complete JSON-fence contract, but never extract a child
+  // object or ignore prose around the authoritative practice envelope.
+  const fenced = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(trimmed)
+  try { return JSON.parse(fenced ? fenced[1] : trimmed) }
+  catch { throw new WrongQuestionDialogueValidationError('json.invalid') }
 }
 
 function parseJson(content: string): unknown {

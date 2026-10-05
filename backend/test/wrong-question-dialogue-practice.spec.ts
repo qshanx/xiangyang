@@ -249,6 +249,64 @@ test('截断 JSON 修复原因区分语法失败，修复后仍需完整练习�
  assert.equal(requests.length,2)
  assert.match(requests[1].messages.at(-1).content,/本次校验原因码：json\.invalid/)
 })
+const strictStudentAnswer='中间项不同，不能直接写成该完全平方。'
+const strictAssessment={...ask,reply:'模型私有评估草稿',decision:'explain',question:null,assessment:{verdict:'correct',quote:'中间项不同',feedback:'判断正确。'}}
+const strictAssessmentJson=JSON.stringify(strictAssessment)
+const truncatedNestedAssessment='{"draft":'+strictAssessmentJson
+const wrongAssessmentEnvelope=JSON.stringify({draft:strictAssessment,extra:'完整外层但不是练习协议'})
+for(const invalid of [
+ {name:'初稿嵌套截断且修复稿同坏',draft:truncatedNestedAssessment,repair:truncatedNestedAssessment,initialReason:'json.invalid',repairReason:'json.invalid'},
+ {name:'修复稿嵌套截断不能抽取内部评估',draft:'{"decision":',repair:truncatedNestedAssessment,initialReason:'json.invalid',repairReason:'json.invalid'},
+ {name:'完整外层包装不能替代练习整包协议',draft:wrongAssessmentEnvelope,repair:wrongAssessmentEnvelope,initialReason:'decision.invalid',repairReason:'decision.invalid'},
+ {name:'JSON围栏内部嵌套截断',draft:'```json\n'+truncatedNestedAssessment+'\n```',repair:'```json\n'+truncatedNestedAssessment+'\n```',initialReason:'json.invalid',repairReason:'json.invalid'},
+ {name:'完整JSON围栏外仍有额外解释',draft:'额外解释\n```json\n'+strictAssessmentJson+'\n```',repair:'额外解释\n```json\n'+strictAssessmentJson+'\n```',initialReason:'json.invalid',repairReason:'json.invalid'},
+]) test(`严格练习整包：${invalid.name}保留待处理原答案和阶段进度`,async()=>{
+ const requests:any[]=[]
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'},{id:2,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:requests.length===1?invalid.draft:invalid.repair}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:ask.target,rounds:[{id:'strict-current',question:ask.question,hinted:false,responses:[],closed:false}]}
+ const before=structuredClone(f.row.coachingState)
+ await assert.rejects(()=>f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'strict-current',message:strictStudentAnswer,version:1,requestId:'strict-envelope-0001'}),(error:any)=>{
+  assert.equal(error.getStatus(),503)
+  const response=error.getResponse()
+  assert.equal(response.errors.failure,'dialogue_invalid_payload')
+  assert.deepEqual(response.errors.validationDiagnostic,{initial:invalid.initialReason,repair:invalid.repairReason})
+  assert.doesNotMatch(JSON.stringify(response),/中间项不同|模型私有评估草稿|额外解释|完整外层/)
+  return true
+ })
+ assert.equal(requests.length,2,'同一次请求最多修复一次，不换下一模型')
+ assert.match(requests[1].messages.at(-1).content,new RegExp('本次校验原因码：'+invalid.initialReason.replaceAll('.','\\.')))
+ assert.equal(f.row.coachingState.dialoguePending.message,strictStudentAnswer)
+ assert.equal(f.row.coachingState.dialoguePending.requestId,'strict-envelope-0001')
+ assert.deepEqual(f.row.coachingState.dialoguePractice,before.dialoguePractice)
+ assert.deepEqual(f.row.coachingState.messages,before.messages)
+ assert.equal(f.row.coachingState.phase,before.phase)
+ assert.equal(f.row.coachingState.version,before.version)
+ assert.equal(dialogueProgress(f.row.coachingState.dialoguePractice).assessed,0)
+ assert.equal(f.row.isMastered,undefined)
+})
+test('严格练习整包：初稿嵌套截断只经一次完整合法修复后才写评估',async()=>{
+ const requests:any[]=[]
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:requests.length===1?truncatedNestedAssessment:strictAssessmentJson}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:ask.target,rounds:[{id:'strict-current',question:ask.question,hinted:false,responses:[],closed:false}]}
+ await f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'strict-current',message:strictStudentAnswer,version:1,requestId:'strict-repair-0001'})
+ assert.equal(requests.length,2,'初稿不能抽出评估直接判分，必须先走一次完整格式修复')
+ assert.match(requests[1].messages.at(-1).content,/本次校验原因码：json\.invalid/)
+ assert.equal(f.row.coachingState.dialoguePending,undefined)
+ assert.equal(f.row.coachingState.version,2)
+ assert.equal(dialogueProgress(f.row.coachingState.dialoguePractice).assessed,1)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,1)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses[0].answer,strictStudentAnswer)
+})
 test('变式判分及费曼实际请求复用反馈核验规则，纯图片转录不混入教学规则',async()=>{
  const requests:any[]=[]
  const service=new StudentWrongQuestionAiAnalysisService(
