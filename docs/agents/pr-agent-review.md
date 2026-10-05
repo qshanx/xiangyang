@@ -12,6 +12,8 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 
 入口先核对已提交、干净代码树和 local-ci 证明，再以现有 Codex 登录态自动运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
 
+完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
+
 审核 CLI 与 Desktop 的模型和推理级别可能不同。2026-10-02 本机 PATH 中 CLI 0.147.0 继承 Desktop 的 `gpt-6.1-sol` / `ultra` 后，实际审查进程失败；原日志保留，失败不能视为通过。旧 CLI 显式使用 `gpt-5.5` / `high` 的最小只读 JSON 探测成功，该记录不代表默认配置或正式审查通过。同一登录态使用已安装 Desktop 中 CLI 0.159.2，以 `gpt-6.1-sol` / `high` 运行最小只读 JSON 探测成功，因此入口以此模型与推理级别为明确默认值。
 
 `PR_REVIEW_CODEX_BIN` 可显式指定 CLI 的绝对路径，优先级最高；未指定时，macOS 优先使用已存在的 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`，其他环境解析 PATH 中的 `codex`。可用 `PR_REVIEW_MODEL`、`PR_REVIEW_REASONING` 显式指定已在当前账号和 CLI 核验的选择。模型标识不得为空或含空白；推理值只接受已知级别，具体组合是否可用仍由实际 CLI 执行核验，入口不猜模型可用性、不自动换二进制或模型重试。不可用时停止 PR 并保留错误日志，不修改全局配置或登录凭据。
