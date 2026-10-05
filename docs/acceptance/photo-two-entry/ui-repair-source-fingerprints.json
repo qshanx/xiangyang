@@ -76,5 +76,19 @@
     }
   ],
   "scope": "Per-file source evidence only. Voice source files remain identical to the real ASR run. Historical collection/mobile evidence predates the display-only change. Not a new whole-path or backend-combination acceptance.",
-  "postReviewChange": "PhotoBatchReview default original-answer display, then one blank warning wording correction. Historical comparisons and run025 are retained. New run026 records exact execution commit/source hashes."
+  "postReviewChange": "PhotoBatchReview default original-answer display, then one blank warning wording correction. Historical comparisons and run025 are retained. New run026 records exact execution commit/source hashes.",
+  "currentSingleUiRun": {
+    "runId": "oct05-5182-edit-learn-026",
+    "frontendCommit": "b723b60b50337a2c0ebf8c61287e5fc23c8b60d6",
+    "sourceFrozenBeforeAfter": true,
+    "files": {
+      "frontend/src/views/student/PhotoStudy.vue": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+      "frontend/src/components/photo-study/PhotoBatchReview.vue": "c1a66c015b9f21fe18de35ad80abc687edb3a812c85311e5a22563782216b186",
+      "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+      "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+      "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+    },
+    "evidence": "single-20261005-current-ui-summary.json",
+    "scope": "One new local desktop batch; ordinary edit; sole final confirmation; completed independent map DOM, persisted GET and refresh. Frozen backend4d; first original-answer OCR and rawSSE not accepted."
+  }
 }
