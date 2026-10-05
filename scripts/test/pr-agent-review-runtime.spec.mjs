@@ -1,0 +1,125 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { review, verify, invokeCodex } from '../pr-agent-review.mjs'
+
+test('fresh CLI reviewers are automatic, failure blocks, and changed Issue invalidates receipt', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-runtime-'))
+  const savedPath = process.env.PATH
+  const previousMode = process.env.REVIEW_FIXTURE_MODE
+  const previousIssue = process.env.REVIEW_FIXTURE_ISSUE
+  const previousModel = process.env.PR_REVIEW_MODEL
+  const previousReasoning = process.env.PR_REVIEW_REASONING
+  const previousVersion = process.env.REVIEW_FIXTURE_VERSION
+  const previousBinary = process.env.PR_REVIEW_CODEX_BIN
+  try {
+    mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true })
+    const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim()
+    git('init'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'Fixture')
+    writeFileSync(join(root, '.gitignore'), '.runtime/\n')
+    writeFileSync(join(root, 'AGENTS.md'), 'Scoped changes only.\n')
+    git('add', '.'); git('commit', '-m', 'baseline'); git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    writeFileSync(join(root, 'docs/specs/task.md'), 'AC-01: fixed public behavior\n')
+    git('add', '.'); git('commit', '-m', 'implement fixture')
+    const body = join(root, '.runtime-body.md')
+    // Body is deliberately outside the tracked tree, as in normal verified-pr usage.
+    git('config', 'core.excludesFile', join(root, 'ignore'))
+    writeFileSync(join(root, 'ignore'), '.runtime-body.md\nignore\nbin/\n')
+    writeFileSync(body, '关联 #1012\nSpec: docs/specs/task.md\n验收范围: AC-01\n')
+    writeFileSync(join(root, 'bin/gh'), '#!/bin/sh\ncase "$1" in repo) echo fixture/repo;; issue) echo "{\\"number\\":1012,\\"body\\":\\"${REVIEW_FIXTURE_ISSUE:-fixed}\\"}";; api) echo "[[]]";; *) exit 1;; esac\n', { mode: 0o755 })
+    writeFileSync(join(root, 'bin/codex'), `#!/usr/bin/env node
+import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+if(process.argv.includes('--version')){console.log(process.env.REVIEW_FIXTURE_VERSION||'codex-cli fixture-1');process.exit(0);}
+if(process.argv.indexOf('--ignore-user-config')<process.argv.indexOf('exec')){process.stderr.write('ignore-user-config is an exec option');process.exit(2);}
+let input='';for await(const chunk of process.stdin)input+=chunk;
+const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
+const spec=input.includes('审查轴：Spec。');
+appendFileSync(${JSON.stringify(join(root, '.runtime/calls'))},(spec?'spec':'standards')+'\\n');
+appendFileSync(${JSON.stringify(join(root, '.runtime/argv'))},JSON.stringify(process.argv.slice(2))+'\\n');
+if(process.env.REVIEW_FIXTURE_MODE==='cli-fail'){process.stderr.write('unsupported model fixture');process.exit(2);}
+const failed=process.env.REVIEW_FIXTURE_MODE==='fail'&&spec;
+const report={...identity,verdict:failed?'fail':'pass',findings:[],criteria:spec?[{id:'AC-01',verdict:failed?'not_verified':'pass',evidence:'fixed fixture public result'}]:[],limitations:[]};
+writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(report));
+`, { mode: 0o755 })
+    // Extensionless fake CLI defaults to CJS, so use require rather than import.
+    const stub = readFileSync(join(root, 'bin/codex'), 'utf8').replace("import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';", "const {readFileSync,writeFileSync,appendFileSync}=require('node:fs');(async()=>{") + '\n})().catch(()=>process.exit(1));\n'
+    writeFileSync(join(root, 'bin/codex'), stub, { mode: 0o755 })
+    process.env.PATH = `${root}/bin:${savedPath}`
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
+    delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING; delete process.env.REVIEW_FIXTURE_VERSION
+    process.env.REVIEW_FIXTURE_MODE = 'cli-fail'
+    await assert.rejects(review(root, body), /独立审查进程失败\(2\)/)
+    process.env.REVIEW_FIXTURE_MODE = 'fail'
+    await assert.rejects(review(root, body), /spec 审查未通过/)
+    process.env.REVIEW_FIXTURE_MODE = 'pass'
+    const receipt = await review(root, body)
+    assert.doesNotThrow(() => verify(root, body, receipt))
+    assert.deepEqual(readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').sort(), ['spec', 'spec', 'spec', 'standards', 'standards', 'standards'])
+    const runtime = JSON.parse(readFileSync(receipt, 'utf8')).runtime
+    assert.deepEqual(runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
+    for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
+      assert.deepEqual(args.slice(0, 4), ['-a', 'never', 'exec', '--ignore-user-config'])
+      assert.equal(args[args.indexOf('-m') + 1], 'gpt-6.1-sol')
+      for (const setting of ['model_reasoning_effort="high"', 'features.apps=false', 'features.multi_agent=false']) {
+        assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === setting))
+      }
+      assert.equal(args[args.indexOf('-s') + 1], 'read-only')
+    }
+    for (const [key, value] of [['PR_REVIEW_MODEL', 'another-model'], ['PR_REVIEW_REASONING', 'medium'], ['REVIEW_FIXTURE_VERSION', 'codex-cli fixture-2']]) {
+      process.env[key] = value
+      assert.throws(() => verify(root, body, receipt), /运行配置/)
+      delete process.env[key]
+    }
+    copyFileSync(join(root, 'bin/codex'), join(root, 'bin/codex-other'))
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex-other')
+    assert.throws(() => verify(root, body, receipt), /运行配置/)
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/missing-codex')
+    assert.throws(() => verify(root, body, receipt), /ENOENT/)
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
+    process.env.PR_REVIEW_MODEL = 'available-model'; process.env.PR_REVIEW_REASONING = 'medium'
+    const selectedReceipt = await review(root, body)
+    assert.deepEqual(JSON.parse(readFileSync(selectedReceipt, 'utf8')).runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'available-model', reasoningEffort: 'medium' })
+    for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
+      assert.equal(args[args.indexOf('-m') + 1], 'available-model')
+      assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === 'model_reasoning_effort="medium"'))
+    }
+    delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING
+    process.env.REVIEW_FIXTURE_ISSUE = 'changed'
+    assert.throws(() => verify(root, body, receipt), /requirementsHash/)
+    delete process.env.REVIEW_FIXTURE_ISSUE
+    writeFileSync(join(root, 'AGENTS.md'), 'modified after review')
+    assert.throws(() => verify(root, body, receipt), /干净/)
+  } finally {
+    process.env.PATH = savedPath
+    if (previousMode === undefined) delete process.env.REVIEW_FIXTURE_MODE; else process.env.REVIEW_FIXTURE_MODE = previousMode
+    if (previousIssue === undefined) delete process.env.REVIEW_FIXTURE_ISSUE; else process.env.REVIEW_FIXTURE_ISSUE = previousIssue
+    if (previousModel === undefined) delete process.env.PR_REVIEW_MODEL; else process.env.PR_REVIEW_MODEL = previousModel
+    if (previousReasoning === undefined) delete process.env.PR_REVIEW_REASONING; else process.env.PR_REVIEW_REASONING = previousReasoning
+    if (previousVersion === undefined) delete process.env.REVIEW_FIXTURE_VERSION; else process.env.REVIEW_FIXTURE_VERSION = previousVersion
+    if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('timeout kills a reviewer that ignores SIGTERM and waits for it to exit', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-timeout-'))
+  const savedPath = process.env.PATH
+  const previousBinary = process.env.PR_REVIEW_CODEX_BIN
+  try {
+    mkdirSync(join(root, 'bin'))
+    const pidFile = join(root, 'pid')
+    writeFileSync(join(root, 'bin/codex'), `#!/bin/bash\ntrap '' TERM\necho $$ > '${pidFile}'\nwhile true; do sleep 1; done\n`, { mode: 0o755 })
+    process.env.PATH = `${root}/bin:${savedPath}`
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
+    await assert.rejects(invokeCodex(root, 'fixture', join(root, 'schema'), join(root, 'out'), join(root, 'log'), 1000), /超时/)
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+    assert.throws(() => process.kill(pid, 0), error => error.code === 'ESRCH')
+  } finally {
+    process.env.PATH = savedPath
+    if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
+    rmSync(root, { recursive: true, force: true })
+  }
+})
