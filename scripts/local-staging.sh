@@ -21,6 +21,9 @@ if [[ -f "$staging/instance.env" ]]; then
 fi
 instance="${LOCAL_STAGING_INSTANCE:-}"
 [[ -z "$instance" || "$instance" =~ ^[a-z0-9-]+$ ]] || { echo '非法 staging 实例名称' >&2; exit 2; }
+shared_gateway="${LOCAL_STAGING_SHARED_GATEWAY:-0}"
+[[ "$shared_gateway" == 0 || "$shared_gateway" == 1 ]] || { echo '非法 staging 共享 gateway 配置' >&2; exit 2; }
+export LOCAL_STAGING_SHARED_GATEWAY="$shared_gateway"
 pg_port=${LOCAL_STAGING_PG_PORT:-55433} backend_port=${LOCAL_STAGING_BACKEND_PORT:-3011}
 frontend_port=${LOCAL_STAGING_FRONTEND_PORT:-5181} ocr_port=${LOCAL_STAGING_OCR_PORT:-3091}
 for port in "$pg_port" "$backend_port" "$frontend_port" "$ocr_port"; do
@@ -53,16 +56,34 @@ runtime_env() {
   set_env CORS_ORIGIN "http://127.0.0.1:$frontend_port"; set_env OCR_SERVICE_URL "http://127.0.0.1:$ocr_port/ocr"
   set_env LEARNING_ASSET_INGRESS_ROOT "$staging/private-assets/ingress"; set_env LEARNING_ASSET_STORAGE_ROOT "$staging/private-assets/storage"
   set_env DOCUMENT_VERSION_SOURCE_INCOMING_ROOT "$staging/private-assets/document-version-incoming"; set_env DOCUMENT_VERSION_SOURCE_STAGING_ROOT "$staging/private-assets/document-version-staging"; set_env DOCUMENT_VERSION_SOURCE_ROOT "$staging/private-assets/document-version-source"
+  set_env LEARNING_SOURCE_FILE_ROOT "$staging/private-assets/document-version-source"
 }
 stop() {
   launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
-  launchctl bootout "$domain/$label.gateway" >/dev/null 2>&1 || true
+  if [[ "$shared_gateway" != 1 ]]; then launchctl bootout "$domain/$label.gateway" >/dev/null 2>&1 || true; fi
 }
 # Only the already configured loopback forward is managed; never expose the gateway publicly.
-gateway_managed() {
+gateway_loopback_configured() {
   [[ -r "$env_file" ]] && node --env-file="$env_file" -e 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
 }
+gateway_managed() { [[ "$shared_gateway" != 1 ]] && gateway_loopback_configured; }
+# Reserve the fixed gateway port only for instances configured to manage it.
+lease_ports() {
+  local gateway_env="$root/backend/.env" gateway_exit
+  [[ -r "$gateway_env" ]] || gateway_env="$env_file"
+  printf '%s' "$pg_port,$backend_port,$frontend_port,$ocr_port"
+  [[ "$shared_gateway" != 1 ]] || return 0
+  if [[ -r "$gateway_env" ]]; then
+    if node --env-file="$gateway_env" -e 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 2)'; then
+      printf ',33107'
+    else
+      gateway_exit=$?
+      [[ "$gateway_exit" == 2 ]] || fail '无法读取 gateway 配置，未变更 staging 资源'
+    fi
+  fi
+}
 gateway_serve() {
+  [[ "$shared_gateway" != 1 ]] || fail '共享 gateway 是外部依赖，本实例不能启动转发'
   remote_config
   need expect; need security; need ssh
   expect -f - "$DOMESTIC_SSH_HOST" "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER" "$DOMESTIC_SSH_PASSWORD_KEYCHAIN_SERVICE" <<'GATEWAY'
@@ -81,6 +102,12 @@ expect {
 GATEWAY
 }
 gateway_start() {
+  if [[ "$shared_gateway" == 1 ]]; then
+    gateway_loopback_configured || fail '共享 gateway 模式要求 AI_GATEWAY_URL=http://127.0.0.1:33107'
+    info 'gateway: shared external dependency（本实例不持有、不启动、不停止转发）'
+    wait_url gateway "http://127.0.0.1:33107/health"
+    return 0
+  fi
   gateway_managed || return 0
   remote_config
   need expect; need security; need lsof
@@ -95,7 +122,10 @@ EOF
   wait_url gateway "http://127.0.0.1:33107/health"
 }
 gateway_status() {
-  if gateway_managed; then status_url gateway "http://127.0.0.1:33107/health"; else info 'gateway: independent (no managed loopback forward configured)'; fi
+  if [[ "$shared_gateway" == 1 ]]; then
+    info 'gateway: shared external dependency（本实例不持有、不启动、不停止转发）'
+    status_url gateway "http://127.0.0.1:33107/health"
+  elif gateway_managed; then status_url gateway "http://127.0.0.1:33107/health"; else info 'gateway: independent (no managed loopback forward configured)'; fi
 }
 remote_config() {
   [[ -r "$remote_env" ]] || fail "缺少本地远端配置：$remote_env"
@@ -173,6 +203,8 @@ EXPECT
   pg_restore --list "$partial" >/dev/null
   mv "$partial" "$snapshot"; chmod 600 "$snapshot"
   stop; postgres
+  # Invalidate the old restored source before any destructive database step.
+  node "$root/scripts/local-staging-provenance.mjs" invalidate-snapshot "$root" "$runtime"
   psql "$pg_url" -Atqc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$db_name' AND pid <> pg_backend_pid()" >/dev/null
   dropdb -h 127.0.0.1 -p "$pg_port" -U "$db_user" "$db_name"
   createdb -h 127.0.0.1 -p "$pg_port" -U "$db_user" "$db_name"
@@ -194,6 +226,7 @@ status_url() {
 }
 status() {
   local failed=0
+  node "$root/scripts/local-staging-lease.mjs" status "$root" "$staging" "$label" "$(lease_ports)" -- "$@" || failed=1
   node "$root/scripts/local-staging-provenance.mjs" status "$root" "$runtime" || failed=1
   if PGCONNECT_TIMEOUT=3 psql "$pg_url" -X -Atqc 'SELECT 1' >/dev/null 2>&1; then
     info 'PostgreSQL: ready'
@@ -208,6 +241,7 @@ status() {
   return "$failed"
 }
 prepare() {
+  node "$root/scripts/local-staging-provenance.mjs" assert-restored "$root" "$runtime"
   for directory in backend frontend ocr-service; do [[ -d "$root/$directory/node_modules" ]] || fail "$directory 依赖未安装"; done
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
   local node_bin; node_bin=$(command -v node); printf '%s\n' "$node_bin" > "$node_path"; chmod 600 "$node_path"
@@ -233,12 +267,21 @@ EOF
   chmod 600 "$plist"; launchctl bootstrap "$domain" "$plist"; launchctl kickstart -k "$domain/$label"
   wait_url backend "http://127.0.0.1:$backend_port/api/health"; wait_url frontend "http://127.0.0.1:$frontend_port/"; wait_url ocr "http://127.0.0.1:$ocr_port/health"
 }
+# The lease wrapper guards mutations before layout, PostgreSQL, service stop or snapshot work.
+lease_run() {
+  local ports; ports=$(lease_ports)
+  if [[ -z "${LOCAL_STAGING_LEASE_TOKEN:-}" ]]; then
+    node "$root/scripts/local-staging-lease.mjs" run "$root" "$staging" "$label" "$ports" -- "$@"
+    exit $?
+  fi
+  node "$root/scripts/local-staging-lease.mjs" assert "$root" "$staging" "$label" "$ports" -- "$@"
+}
 case "${1:-}" in
-  start) layout; postgres; start ;;
-  sync) sync ;;
-  stop) stop ;;
-  status) status ;;
+  start) lease_run "$@"; layout; postgres; start ;;
+  sync) lease_run "$@"; sync ;;
+  stop) lease_run "$@"; stop ;;
+  status) status "$@" ;;
   gateway-serve) gateway_serve ;;
   serve) serve ;;
-  *) echo '用法：bash scripts/local-staging.sh <sync|start|stop|status>'; exit 2 ;;
+  *) echo '用法：bash scripts/local-staging.sh <sync|start|stop|status> [--owner issue:编号]；status --claim-unowned 只登记旧环境，stop --release 明确释放，start --inherit 继承已记录数据'; exit 2 ;;
 esac

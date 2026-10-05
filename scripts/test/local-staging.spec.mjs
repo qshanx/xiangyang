@@ -12,6 +12,7 @@ const urls = {
 }
 const gatewayUrl = 'http://127.0.0.1:33107/health'
 const gatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
+const leaseGatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 2)'
 const fakeGatewayEnv = 'AI_GATEWAY_URL=http://127.0.0.1:33107\n'
 // Exported functions override the hook's Homebrew PATH as well as the system PATH.
 // A fixture can therefore never contact a real database, service or deployment tool.
@@ -25,7 +26,13 @@ psql() {
   [[ "$FAIL_DB" != 1 ]]
 }
 node() {
-  if [[ "$#" == 4 && "$1" == "$STUB_ROOT/scripts/local-staging-provenance.mjs" && "$2" == status && "$3" == "$STUB_ROOT" && "$4" == "$STUB_ROOT/.local-staging/runtime" ]]; then
+  if [[ "$1" == "$STUB_ROOT/scripts/local-staging-lease.mjs" && "$2" == status ]]; then
+    printf 'lease' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+    [[ "$FAIL_LEASE" != 1 ]]
+  elif [[ "$STUB_MANAGED_GATEWAY" == 1 && "$#" == 3 && "$1" == "--env-file=$STUB_ROOT/.local-staging/backend.env" && "$2" == -e && "$3" == '${leaseGatewayDetection}' ]]; then
+    printf 'lease-gateway' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
+    return 0
+  elif [[ "$#" == 4 && "$1" == "$STUB_ROOT/scripts/local-staging-provenance.mjs" && "$2" == status && "$3" == "$STUB_ROOT" && "$4" == "$STUB_ROOT/.local-staging/runtime" ]]; then
     printf 'node' >> "$STUB_LOG"; printf '\\t%s' "$@" >> "$STUB_LOG"; printf '\\n' >> "$STUB_LOG"
     [[ "$FAIL_PROVENANCE" != 1 ]]
   elif [[ "$STUB_MANAGED_GATEWAY" == 1 && "$#" == 3 && "$1" == "--env-file=$STUB_ROOT/.local-staging/backend.env" && "$2" == -e && "$3" == '${gatewayDetection}' ]]; then
@@ -49,15 +56,20 @@ function fixture() {
   return {
     root,
     run: (script = 'local-staging.sh', extra = {}) => spawnSync('bash', ['-c', stubs, 'fixture', join(root, 'scripts', script), 'status'], {
-      cwd: root, env: { ...env, STUB_LOG: log, STUB_ROOT: root, FAIL_URL: '', FAIL_DB: '', FAIL_PROVENANCE: '', STUB_MANAGED_GATEWAY: '', ...extra }, encoding: 'utf8', timeout: 5000,
+      cwd: root, env: { ...env, STUB_LOG: log, STUB_ROOT: root, FAIL_URL: '', FAIL_DB: '', FAIL_PROVENANCE: '', FAIL_LEASE: '', STUB_MANAGED_GATEWAY: '', ...extra }, encoding: 'utf8', timeout: 5000,
     }),
-    calls: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => line.split('\t')) : [],
+    calls: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => line.split('\t')).filter(call => !call[0].startsWith('lease')) : [],
+    leaseCalls: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => line.split('\t')).filter(call => call[0] === 'lease') : [],
     remove: () => rmSync(root, { recursive: true, force: true }),
   }
 }
 
 function assertReadOnlyChecks(f, managedGateway = false) {
   const calls = f.calls()
+  const leases = f.leaseCalls()
+  assert.equal(leases.length, 1, 'lease status checked exactly once')
+  assert.equal(leases[0][2], 'status')
+  assert.equal(leases[0][6], `55433,3011,5181,3091${managedGateway ? ',33107' : ''}`)
   assert.equal(calls.length, managedGateway ? 7 : 5, 'all checks run exactly once; deployment commands never run')
   assert.deepEqual(calls[0], ['node', join(f.root, 'scripts/local-staging-provenance.mjs'), 'status', f.root, join(f.root, '.local-staging/runtime')])
   assert.deepEqual(calls[1], ['psql', 'postgresql://xiangyang_staging@127.0.0.1:55433/xiangyang_staging', '-X', '-Atqc', 'SELECT 1', 'PGCONNECT_TIMEOUT=3'])
@@ -128,6 +140,16 @@ test('staging status preserves provenance failure and still reports every compon
     assert.match(result.stdout, /PostgreSQL: ready/)
     for (const service of Object.keys(urls)) assert.match(result.stdout, new RegExp(`${service}: ready`))
     assert.match(result.stdout, /gateway: independent/)
+    assertReadOnlyChecks(f)
+  } finally { f.remove() }
+})
+
+test('staging status preserves lease failure and still reports every component', () => {
+  const f = fixture()
+  try {
+    const result = f.run('local-staging.sh', { FAIL_LEASE: '1' })
+    assert.equal(result.status, 1, result.stderr)
+    for (const service of ['PostgreSQL', 'backend', 'frontend', 'ocr']) assert.match(result.stdout, new RegExp(`${service}: ready`))
     assertReadOnlyChecks(f)
   } finally { f.remove() }
 })

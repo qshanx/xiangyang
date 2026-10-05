@@ -11,18 +11,19 @@ function run(mode, overrides = {}) {
   try {
     mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'bin'))
     copyFileSync(new URL('../verified-pr.sh', import.meta.url), join(root, 'scripts/verified-pr.sh'))
+    writeFileSync(join(root, 'scripts/pr-agent-review.mjs'), `import {appendFileSync,existsSync,writeFileSync} from 'node:fs';const step=process.argv[2]==='run'?'review':'review-verify';appendFileSync(process.env.CALLS,step+'\\n');if(process.env.FAIL_STEP===step)process.exit(1);if(step==='review'&&['main-during-review','head-during-review','proof-during-review'].includes(process.env.FAIL_STEP))writeFileSync(process.env.CALLS+'.'+process.env.FAIL_STEP,'changed');if(step==='review-verify'&&existsSync(process.env.CALLS+'.local-main-changed'))process.exit(1)\n`)
     for (const [file, step] of [['local-ci.sh', 'verify'], ['publish-local-ci.sh', 'publish'], ['require-successful-ci.sh', 'trust']]) {
-      writeFileSync(join(root, 'scripts', file), `#!/bin/bash\necho '${step}' >> "$CALLS"\n[[ "$FAIL_STEP" != '${step}' ]]\n`)
+      writeFileSync(join(root, 'scripts', file), `#!/bin/bash\necho '${step}' >> "$CALLS"\n[[ "$FAIL_STEP" != '${step}' ]] || exit 1\n[[ '${step}' != verify || ! -f "$CALLS.proof-during-review" ]]\n`)
     }
     writeFileSync(join(root, 'body.md'), '关联 #675\nCI repair\n')
     writeFileSync(join(root, 'bin/git'), `#!/bin/bash
 echo "git $*" >> "$CALLS"
 case "$*" in
-  'rev-parse HEAD') echo '${sha}' ;;
+  'rev-parse HEAD') if [[ -f "$CALLS.head-during-review" ]]; then echo '${'b'.repeat(40)}'; else echo '${sha}'; fi ;;
   'branch --show-current') echo codex/fixture ;;
   'merge-base --is-ancestor origin/main '* ) [[ "$FAIL_STEP" != stale ]] ;;
   'push '* ) [[ "$FAIL_STEP" != push ]] ;;
-  'fetch origin main') exit 0 ;;
+  'fetch origin main') if [[ -f "$CALLS.main-during-review" ]]; then touch "$CALLS.local-main-changed"; fi; exit 0 ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 })
@@ -31,6 +32,9 @@ echo "gh $*" >> "$CALLS"
 case "$*" in
   'repo view '*) echo fixture/repo ;;
   'issue view '*) [[ "$FAIL_STEP" != issue ]] ;;
+  'pr view '*'--json body'*)
+    if [[ -f "$CALLS.body" && "$FAIL_STEP" == body-drift ]]; then echo '关联 #999'; else echo '关联 #675'; fi
+    touch "$CALLS.body" ;;
   'pr view '*) echo "$PR_META" ;;
   'pr create '*|'pr merge '*) exit 0 ;;
   *) exit 2 ;;
@@ -47,13 +51,25 @@ esac
 test('PR creation publishes and verifies CI before creating the PR', () => {
   const result = run('create')
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.calls, /publish\ntrust\nverify\n/)
+  assert.match(result.calls, /publish\ntrust\ngit fetch origin main\nverify\n/)
   assert.ok(result.calls.indexOf('git push') < result.calls.indexOf('publish'))
   assert.ok(result.calls.indexOf('trust') < result.calls.indexOf('gh pr create'))
+  assert.ok(result.calls.indexOf('review\n') < result.calls.indexOf('git push'))
+  assert.match(result.calls, /review\ngit fetch origin main\nverify\ngit rev-parse HEAD\nreview-verify\ngit push/)
+  assert.equal(result.calls.match(/review-verify\n/g)?.length, 2)
+  assert.ok(result.calls.indexOf('review-verify') < result.calls.indexOf('gh pr create'))
+})
+test('main, head or CI proof changes during review stop creation before push or publication', () => {
+  for (const step of ['main-during-review', 'head-during-review', 'proof-during-review']) {
+    const result = run('create', { FAIL_STEP: step })
+    assert.notEqual(result.status, 0, step)
+    assert.doesNotMatch(result.calls, /git push|publish\n|trust\n|gh pr create /, step)
+    assert.match(result.calls, /review\ngit fetch origin main\nverify\n/)
+  }
 })
 test('failed CI, push, signing or verification cannot create or merge a PR', () => {
   for (const mode of ['create', 'merge']) {
-    for (const step of ['verify', 'publish', 'trust', ...(mode === 'create' ? ['push', 'issue'] : ['stale'])]) {
+    for (const step of ['verify', 'review', 'review-verify', 'publish', 'trust', ...(mode === 'create' ? ['push', 'issue'] : ['stale', 'body-drift'])]) {
       const result = run(mode, { FAIL_STEP: step })
       assert.notEqual(result.status, 0, `${mode} ${step}`)
       assert.doesNotMatch(result.calls, /gh pr (create|merge) /)
