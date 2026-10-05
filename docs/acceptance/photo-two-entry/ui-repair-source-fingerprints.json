@@ -43,8 +43,8 @@
       "originalSHA256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
       "comparisonSHA256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
       "comparisonSameAsOriginal": true,
-      "postReviewSHA256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
-      "postReviewSameAsOriginal": true,
+      "postReviewSHA256": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
+      "postReviewSameAsOriginal": false,
       "defaultAnswerOnlySHA256": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd"
     },
     {
@@ -75,8 +75,8 @@
       "defaultAnswerOnlySHA256": "3a18c035189257f9a6f5f5253f731cdf721a9c672255986f381aa4c3a40f8a56"
     }
   ],
-  "scope": "Per-file source evidence only. Voice source files remain identical to the real ASR run. Historical collection/mobile evidence predates the display-only change. Not a new whole-path or backend-combination acceptance.",
-  "postReviewChange": "PhotoBatchReview default original-answer display, then one blank warning wording correction. Historical comparisons and run025 are retained. New run026 records exact execution commit/source hashes.",
+  "scope": "Per-file source evidence only. Voice source files remain identical to the real ASR run. Historical024/025/026 remain versioned. New027/028 bind exact a5 frontend source; frozen backend4d is a mixed local combination, not production acceptance.",
+  "postReviewChange": "PhotoBatchReview original-answer display and blank wording; PhotoStudy one create argument retains requested notebook. Historical comparisons and025/026 retained. New027/028 record exact execution commit and five source hashes.",
   "singleUiRun026BeforeNotebookRepair": {
     "runId": "oct05-5182-edit-learn-026",
     "frontendCommit": "b723b60b50337a2c0ebf8c61287e5fc23c8b60d6",
@@ -94,6 +94,36 @@
   "notebookInheritanceRepair": {
     "productFile": "frontend/src/views/student/PhotoStudy.vue",
     "sha256": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
-    "change": "One create argument retains requested notebook in explicit teacher; no layout/backend/model change. Old run026 source remains separately versioned; new027/028 pending."
+    "change": "One create argument retains requested notebook in explicit teacher; no layout/backend/model change. New027/028 completed at clean a5; historical026 retains its original source fingerprint."
+  },
+  "singleUiRun027": {
+    "runId": "oct05-5182-edit-learn-027",
+    "frontendCommit": "a5f3d54d9de29e6134932f40b8cb3a61ea75361b",
+    "sourceFrozenBeforeAfter": true,
+    "files": {
+      "frontend/src/views/student/PhotoStudy.vue": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
+      "frontend/src/components/photo-study/PhotoBatchReview.vue": "c1a66c015b9f21fe18de35ad80abc687edb3a812c85311e5a22563782216b186",
+      "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+      "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+      "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+    },
+    "evidence": "single-20261005-run027-summary.json",
+    "qualityEvidence": "single-20261005-run027-quality-review.json",
+    "scope": "Executed local UI path only; frozen backend4d, raw SSE and first original-answer quality separately recorded."
+  },
+  "collectionUiRun028": {
+    "runId": "oct05-5182-target-edit-collect-028",
+    "frontendCommit": "a5f3d54d9de29e6134932f40b8cb3a61ea75361b",
+    "sourceFrozenBeforeAfter": true,
+    "files": {
+      "frontend/src/views/student/PhotoStudy.vue": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
+      "frontend/src/components/photo-study/PhotoBatchReview.vue": "c1a66c015b9f21fe18de35ad80abc687edb3a812c85311e5a22563782216b186",
+      "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+      "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+      "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+    },
+    "evidence": "collection-20261005-run028-summary.json",
+    "qualityEvidence": "collection-20261005-run028-quality-review.json",
+    "scope": "Executed local UI path only; frozen backend4d, raw SSE and first original-answer quality separately recorded."
   }
 }

@@ -1,0 +1,145 @@
+{
+  "runId": "oct05-5182-edit-learn-027",
+  "status": "pass_for_executed_ui_scope",
+  "environment": "http://127.0.0.1:5182",
+  "startedAt": "2026-10-05T11:20:08.251Z",
+  "endedAt": "2026-10-05T11:20:39.891Z",
+  "frontendCommit": "a5f3d54d9de29e6134932f40b8cb3a61ea75361b",
+  "frontendSourceSha256": {
+    "frontend/src/views/student/PhotoStudy.vue": "836cac816207e0d457da56111cc71d783ba562b3456a7575a30ab09ededf690e",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "c1a66c015b9f21fe18de35ad80abc687edb3a812c85311e5a22563782216b186",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+    "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+  },
+  "sourceFrozenBeforeAfter": true,
+  "gitCleanAfter": true,
+  "backendBuild": {
+    "path": "/Users/daoer/.codex/worktrees/photo-review-two-flows/xiangyang",
+    "commit": "4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc",
+    "branch": "codex/photo-review-two-flows",
+    "dirty": false,
+    "backendFingerprint": "1fe95728dbcce17860c0a16b14b2ac57c11c52097d7e9f5cfa138866f2dc1aad",
+    "builtAt": "2026-10-05T06:58:16.141Z"
+  },
+  "backendEqualsFrontendCommit": false,
+  "testDriverSha256": "055a5bfc901d2d50777323a889baf38bfa179faaa31fd057e8e82414d19f1ddd",
+  "rawResultSha256": "f089f899da713141df260b3d8ac9e8e8edcc11601623bed029017b99beb3fe51",
+  "syntheticOnly": true,
+  "normalUiLogin": {
+    "status": 201,
+    "syntheticIdentityConfirmed": true
+  },
+  "requestCounts": {
+    "locate": 1,
+    "recognize": 2,
+    "verify": 1,
+    "teacher": 1,
+    "mapStream": 1,
+    "cardPatch": 1,
+    "collect": 0
+  },
+  "autoRetries": 0,
+  "browserClosed": true,
+  "firstFailure": null,
+  "qualityReview": {
+    "runId": "oct05-5182-edit-learn-027",
+    "reviewedAt": "2026-10-05T11:25:32.337698+00:00",
+    "reviewer": "Codex primary agent /root, full text plus rendered screenshot04 reviewed independently against predeclared algebra",
+    "isHumanTeacherAcceptance": false,
+    "method": "Independently expand (x-3)^2 and (x+3)^2, then read complete persisted explanation and rendered map. No model reference answer copied; no extra model calls.",
+    "truth": {
+      "title": "分解因式：x²−6x+9。",
+      "sourceOriginalAnswer": "(x+3)²",
+      "correctAnswer": "(x-3)²",
+      "reason": "x²−6x+9=x²−2×3x+3²；(x+3)²的中间项为+6x。"
+    },
+    "firstRecognition": {
+      "title": {
+        "passed": 1,
+        "total": 1
+      },
+      "originalAnswer": {
+        "passed": 1,
+        "total": 1,
+        "actual": "(x+3)^2",
+        "source": "(x+3)²"
+      }
+    },
+    "postEditMap": {
+      "answer": {
+        "passed": 1,
+        "total": 1
+      },
+      "keyReasoning": {
+        "passed": 1,
+        "total": 1,
+        "reason": "9=3² and -6x=-2×x×3 match a²-2ab+b²=(a-b)²."
+      },
+      "originalWrongAnswerExplanation": {
+        "passed": 1,
+        "total": 1,
+        "reason": "(x+3)² expands to x²+6x+9, whose +6x differs from -6x."
+      }
+    },
+    "fullPersistedMap": "把 $x^2-6x+9$ 与完全平方公式对照：$9=3^2$，而中间项 $-6x=-2\\cdot x\\cdot 3$，符合 $a^2-2ab+b^2=(a-b)^2$，其中 $a=x$、$b=3$。因此\n\n$$x^2-6x+9=(x-3)^2$$\n\n你的答案 $(x+3)^2$ 展开后是 $x^2+6x+9$，中间项为 $+6x$，与原式的 $-6x$ 不符；符号应由中间项决定，这里应取减号。",
+    "postEditAnswerStatus": {
+      "userAnswer": "(x+3)²",
+      "recognitionEvidence": "readable",
+      "verification": "readable"
+    },
+    "historicalComparison": "Run026 original answer omission and not_provided inconsistency did not reproduce on this run; one successful stochastic recognition does not prove those historical defects fixed.",
+    "limitations": [
+      "Raw SSE event body unavailable; exact HTTP200+ERR_ABORTED retained.",
+      "Human/teacher calibration and /accept pending.",
+      "No multi-turn dialogue, exercise answer, Feynman, reflection, voice, production or current-version full mobile layout acceptance."
+    ]
+  },
+  "preflightPath": "/private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-027/PRE-FLIGHT.json",
+  "preflightProvenanceLimit": "Official status: resources unowned; frontend launch origin/snapshot history unrecorded; frozen backend4d differs from current backend source. No lifecycle changes performed.",
+  "screenshots": [
+    {
+      "name": "01-first-recognition-default-review",
+      "path": "/private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-027/01-first-recognition-default-review.png"
+    },
+    {
+      "name": "02-edits-focused-before-final",
+      "path": "/private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-027/02-edits-focused-before-final.png"
+    },
+    {
+      "name": "03-independent-four-step-saved-map",
+      "path": "/private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-027/03-independent-four-step-saved-map.png"
+    },
+    {
+      "name": "04-refreshed-four-step-map",
+      "path": "/private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-027/04-refreshed-four-step-map.png"
+    }
+  ],
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "syntheticBatchId": "47a2438e-5f11-40bf-89c5-ae73048d0d3f",
+  "syntheticSessionId": "f6c630e0-4e50-420b-9409-eec5780fc47f",
+  "finalLearningClicks": 1,
+  "beforeFinal": {
+    "modifiedTitle": "分解因式：x²−6x+9。（合成复测027）",
+    "originalAnswer": "(x+3)²",
+    "inputFocused": true,
+    "titleDirty": true,
+    "verifyCount": 0,
+    "teacherCount": 0,
+    "recognizeCount": 1,
+    "cardPatchCount": 0
+  },
+  "mapSse": {
+    "attempts": 1,
+    "observed": false,
+    "observationUnavailable": true,
+    "networkObservationGap": true,
+    "rawStreamAccepted": false
+  },
+  "persistedMapRefreshSame": true,
+  "refreshAdditionalMapRequests": 0,
+  "humanFullReasoningReviewInOriginalResult": "pending"
+}

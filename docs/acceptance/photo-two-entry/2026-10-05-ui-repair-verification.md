@@ -6,14 +6,14 @@
 
 | 合同 | 可执行检查 / 可读原始断言 | 实际证据与边界 |
 |---|---|---|
-| AC-01 | `frontend/test/photo-study-state.spec.mjs`、`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `new WrongBook capture defaults...` | 2026-10-05 正式本地错题本实际按钮（未选本/已选数学本）和仅 notebook 新链接默认 teacher，手动 collect 有效；只读，没有上传或模型事实。Issue 后续记录与 PROJECT_LOG 同日默认入口段。 |
-| AC-02 | 同浏览器文件的 `two-entry acquisition...`、`single uploaded question...`、`simple photo review...`、`one final collection action...`；`photo-protected-merge-navigation`、`photo-inline-study` 等保持旧异常/修订断言 | 当前run026：b723b60b五产品SHA冻结，新单题普通修改＋唯一最终确认保存/核验/teacher，完成独立四步地图DOM、正式GET及刷新恢复；空识别提醒正确。首次原作答遗漏及rawSSE观察缺口仍不通过。run025保留8497与两阶段归属；2026-10-04历史单题不作当前路径替代。 |
-| AC-03 | 同文件 `compact collection keeps notebook and durable receipt...`、`multi-question review scroll...`、部分/未知回执及重试分支 | run024的a7前端＋冻结4d后端真实两题编辑，一次最终确认收录所选1题，目录3→4，刷新保存且另一题未选/旧题无重复。新增原作答展示行之后的相同命令链由最新受控浏览器复核；旧run020四题三收录及run023五尺寸只读恢复分别保留版本与限制，不拼接为当前新全路径。 |
+| AC-01 | `frontend/test/photo-study-state.spec.mjs`、`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的默认入口、指定本继承/无本回归 | 当前run028从正式数学本普通入口默认teacher上传，create、首upload、全部批次回读及切collect一直保留目标41；最终回执/刷新也同本，无救场targetPATCH。旧只读默认入口观察保持其边界。 |
+| AC-02 | 实际组件的自动上传、普通修改、唯一最终确认和既有异常/修订/缺材料保护 | 当前run027绑定干净a5及五产品SHA：新单题普通修改保持焦点，一次保存/核验/teacher进入独立四步地图，正式GET及刷新同一结果；首题干/原作答各1/1，rawSSE仍观察缺口。旧025/026按各自版本保留。 |
+| AC-03 | 实际组件的目标本/权威回执、mobile滚动可达、部分/未知结果及重试保护 | 当前run028绑定干净a5及五产品SHA：指定数学本teacher上传两题后切collect、取消一题、普通修改一题并保持焦点；一次最终确认仅收录1题，目录4→5，回执/正式GET/刷新保存，未选题无错题/会话，旧题核心字段未变。首原作答1/2，漏答单独保留；旧024/020/023不拼接当前路径。 |
 | AC-04 布局 | `frontend/test/photo-session-math.browser.integration.spec.mjs` 的独立页、原模板、地图恢复；`mobile-release.browser.integration.spec.mjs` 的语音与双主题尺寸/取消/手动发送保护 | 本地复用持久合成会话验证“本次上传→同批次→继续学习”，原左题右学习、顶部四步，无右侧新返回核对、用途/添加图片，无新模型调用。报告 `/private/tmp/photo-learning-original/`。455px及双主题六尺寸实际MediaRecorder/HTTP控制回归通过，固定ASR回包不算真实ASR。 |
 | AC-04 真实ASR | [脱敏原始指标](voice-20261005-real-asr-redacted.json) 与下列两张真实输入区截图；该运行无请求拦截 | 4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc，正常UI登录、正式服务原生MediaRecorder、两次实际ASR201（945/1206ms）；关键词、原样回填/保留原草稿、短按仅一空格、无自动业务发送通过。完整六图及原始指标在 Issue #995，指定测试聊天独立审查无新增桌面最小链路阻碍。不是人声/物理麦克风/其他浏览器或100%全文准确率。 |
 | AC-05 | `backend/test/photo-regions.spec.ts` 两条自绘图裁图/单位像素；`photo-two-entry.browser.integration.spec.mjs` 的5条 `synthetic geometry/chart...`；`photo-session-math.browser.integration.spec.mjs` 的2条保存/SSE几何地图恢复 | 总门禁包含2裁图＋7图形浏览器，合成图和确定性模型，不代表真实识图准确率。旧真实图表/跨页专项保持 [final-report.md](final-report.md) 和 [acceptance-matrix.md](acceptance-matrix.md) 的版本/失败限制，没有重新归属。 |
 
-默认正式检查入口为 `bash scripts/local-ci.sh`，按实际差异自动选择受影响的学生学习模块；上一次a7组合选择后端/前端，本次默认展示行只选前端模块及其构建/实际浏览器，不把部分检查写成全仓。单条诊断复用锁定的构建和隔离受控HTTP页面，以 `node --experimental-strip-types --test --test-reporter=tap --test-name-pattern='用例完整前缀' test/photo-two-entry.browser.integration.spec.mjs` 执行，不构成本地部署或发布证明。
+默认正式检查入口为 `bash scripts/local-ci.sh`，按实际差异自动选择受影响的学生学习模块；上一次a7组合选择后端/前端，本次指定本继承一行修复只选前端模块及其构建/实际浏览器，不把部分检查写成全仓。单条诊断复用锁定的构建和隔离受控HTTP页面，以 `node --experimental-strip-types --test --test-reporter=tap --test-name-pattern='用例完整前缀' test/photo-two-entry.browser.integration.spec.mjs` 执行，不构成本地部署或发布证明。
 
 ## 已执行门禁和最小失败闭环
 
@@ -25,7 +25,7 @@
 
 ## 当前源码与旧真实路径的关系
 
-同步新main bce5b137（#1018）后、截至5edaf0c7，八个归档产品文件与4d真实路径的指纹一致。正式审查随后发现默认核对未显示原作答，本次仅补该展示行；PhotoBatchReview 的新指纹单独记录，不能再称八个文件均与旧运行一致。其余文件及三个语音相关源文件的局部复用以 [源文件指纹](ui-repair-source-fingerprints.json) 为准，不支持新后端组合或合并提交全面验收。真实ASR运行时后端来自4d冻结构建，后续CI中的新后端与生产静态发布各自记录，不改写旧运行归属。
+同步新main bce5b137（#1018）后、截至5edaf0c7，八个归档产品文件与4d真实路径的指纹一致。正式审查随后补默认原作答展示及空识别提示，再修指定本继承；PhotoBatchReview 与 PhotoStudy 的新指纹单独记录，八项中其余六项仍与旧运行同字节。三个语音相关源文件的局部复用以 [源文件指纹](ui-repair-source-fingerprints.json) 为准，不支持新后端组合或合并提交全面验收。真实ASR运行时后端来自4d冻结构建，后续CI中的新后端与生产静态发布各自记录，不改写旧运行归属。
 
 新合同、记录和新main的最后干净提交必须重新通过默认门禁及独立Standards/Spec，精确版本结果继续追加Issue。未取得对应成功记录之前，旧20c门禁不能替代新提交证明；公网静态资源/健康页通过也不能替代生产完整学习路径。
 
@@ -258,15 +258,15 @@ d84e66259ae3f545ed39d268fcc0637903d08938 的默认部分CI .runtime/local-ci/202
 [空识别措辞DOM证据](blank-original-answer-20261005-dom.json)：旧锁定构建红1/1显示“未填写”；修复后同一私有固定构建5/5绿、0跳过，包含准确提示、390手机可见/无横向溢出、原独立学习路线、非空原作答B和三条最终收录路径。产品只改这一句、测试保留原超时/门禁断言，不涉及实际模型或正式发布证明。[手机提示截图](images/blank-original-answer-20261005-390.png)。
 
 
-## 当前单题完整 UI 路径 run026 与精确提交 CI
+## 指定本继承修复前单题 UI 路径 run026 与当轮 CI
 
-当前 [run026 白名单摘要](single-20261005-current-ui-summary.json) 及 [独立内容复核](single-20261005-current-quality-review.json) 绑定干净前端 b723b60b50337a2c0ebf8c61287e5fc23c8b60d6。五产品文件开始/结束 SHA 一致，包含当前 PhotoBatchReview c1a66c01；归档后没有产品修改。后端仍冻结4d官方构建元数据，不构成该二进制独立证明或新main后端/官网验收。
+历史 [run026 白名单摘要](single-20261005-current-ui-summary.json) 及 [独立内容复核](single-20261005-current-quality-review.json) 绑定干净前端 b723b60b50337a2c0ebf8c61287e5fc23c8b60d6。五产品文件开始/结束 SHA 一致，包含当轮 PhotoBatchReview c1a66c01；当轮归档没有产品修改，后来PhotoStudy指定本继承改变，不能继续视为当前五文件全同。后端仍冻结4d官方构建元数据，不构成该二进制独立证明或新main后端/官网验收。
 
-2026-10-05T10:25:29.894Z–10:25:49.913Z，正常UI登录合成身份，新上传math-02，自动框选/首识别各一次。默认原作答空提醒确为“未识别到原作答，请核对原图”，没有断言“未填写/未作答”。普通修改题干标记026、补录(x+3)²，保持字段焦点到唯一最终“核对无误，进入学习”；确认前PATCH/verify/teacher0。一次最终点击后真实PATCH200→presentation200→内部recognize200→verify200→teacher201→mapStream200。完成独立四步DOM、正式coaching/batch GET题面/作答/session一致，刷新恢复同一version1/全文地图/recordedAt，地图生成仍1次，无重试或额外确认。请求locate1、recognize2、verify1、teacher1、mapStream1、cardPatch1、collect0；不等于供应商计费trace，pageerror0、临时浏览器已关闭。当前桌面约定UI路径1/1通过。
+2026-10-05T10:25:29.894Z–10:25:49.913Z，正常UI登录合成身份，新上传math-02，自动框选/首识别各一次。默认原作答空提醒确为“未识别到原作答，请核对原图”，没有断言“未填写/未作答”。普通修改题干标记026、补录(x+3)²，保持字段焦点到唯一最终“核对无误，进入学习”；确认前PATCH/verify/teacher0。一次最终点击后真实PATCH200→presentation200→内部recognize200→verify200→teacher201→mapStream200。完成独立四步DOM、正式coaching/batch GET题面/作答/session一致，刷新恢复同一version1/全文地图/recordedAt，地图生成仍1次，无重试或额外确认。请求locate1、recognize2、verify1、teacher1、mapStream1、cardPatch1、collect0；不等于供应商计费trace，pageerror0、临时浏览器已关闭。该运行桌面约定UI路径1/1通过。
 
 质量与网络分别保留：首题干1/1、首原作答0/1，rect底边350漏原图作答行；模型complete=true/blank不代表原图未作答。补录后card/coaching有(x+3)²但recognitionEvidence/verification.answerStatus仍not_provided。独立AI阅读持久全文与截图、展开固定代数真值，修改后地图答案/推理/原作答错因各1/1，不替代教师人工确认。mapStream200后net::ERR_ABORTED仍原样记录，只分类为观测缺口、rawStreamAccepted=false；完成DOM/正式GET/刷新不是done/error事件通过，也没有重发模型补证。这些是既有定位/后端状态和观测限制，此次前端静态交付不修后端，继续在Issue列出具体失败和后续验收目标，不关闭功能总范围。
 
-截图：[当前默认核对](images/single-20261005-current-default-review.png)、[编辑保持焦点](images/single-20261005-current-edit-before-confirm.png)、[完成独立四步地图](images/single-20261005-current-four-step-map.png)、[刷新恢复](images/single-20261005-current-refreshed-map.png)。原报告/driver/raw结果及所有散列存于 /private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-026/。旧run025首次失败与两阶段记录均保留，不混算当前通过率。
+截图：[当前默认核对](images/single-20261005-current-default-review.png)、[编辑保持焦点](images/single-20261005-current-edit-before-confirm.png)、[完成独立四步地图](images/single-20261005-current-four-step-map.png)、[刷新恢复](images/single-20261005-current-refreshed-map.png)。原报告/driver/raw结果及所有散列存于 /private/tmp/xiangyang-acceptance/oct05-5182-edit-learn-026/。旧run025首次失败与两阶段记录均保留，不混算不同版本通过率。
 
 同一干净 b723b60b 的默认部分CI .runtime/local-ci/20261005-182558-89866 全部通过，exit0：实际frontend-student-learning（可信本地基线d84e6625），前端274/274、构建通过、实际组件浏览器212/212，0失败/跳过/取消，272872.024334ms。该部分证明不含全仓/backend重跑；此前a7组合的后端/数据库门禁各自保留版本。后续纯证据归档提交重新默认门禁，按完整树差异与可信b723证明自动选择范围，再进行独立Standards/Spec。合并及发布精确版本另记Issue。
 
@@ -277,4 +277,18 @@ d84e66259ae3f545ed39d268fcc0637903d08938 的默认部分CI .runtime/local-ci/202
 
 [指定本继承DOM红绿证据](notebook-inheritance-20261005-dom.json)绑定产品836cac81与测试2b653bc6。原锁定构建2例：选本红(create/首upload target=null，URL notebook7丢失)，无本全路径绿；一行修复后同一私有构建7/7绿、0跳过，包含选本/无本、默认单题、收录回执及三条dirtyedit。新选本实际WrongBook选择7→默认teacher上传，HTTP夹具只从真实create请求取target，create/upload及URL保留7；切collect同批/图/候选不变，无隐式verify/teacher/collect或救场targetPATCH；一次最终收录与刷新回执保留7。无本上传仍null，只有明确收录前人工选择本。Vite8.96秒、红4.69秒、绿9.93秒，私有组件诊断未跑正式CI/真实模型或整套本地服务，不构成新真实AC-03验收。
 
-PhotoStudy源已由04b53ba5变为836cac81；run026仍属于b723，不能继续称其五文件与这轮最终源码全同。相关语音三文件保持；新的027/028将在干净修复提交独立固定5产品指纹，串行执行单题普通编辑确认地图和指定本入口两题编辑一次收录。原025/026的原作答遗漏、状态不一致、rawSSE及冻结后端元数据限制继续保留；新真实版本及正式门禁结果另记，不在运行前宣称通过。
+PhotoStudy源已由04b53ba5变为836cac81；run026仍属于b723，不能继续称其五文件与这轮最终源码全同。相关语音三文件保持；新的027/028已在干净a5修复提交固定5产品指纹，串行完成以下真实局部路径。原025/026的原作答遗漏、状态不一致、rawSSE及冻结后端元数据限制继续保留；新真实版本及正式门禁结果另记，不在运行前宣称通过。
+
+## 当前源码真实复测 run027 / run028
+
+两项先后执行，单题浏览器关闭后才开始两题；干净执行提交均为 **a5f3d54d9de29e6134932f40b8cb3a61ea75361b**，五产品源开始/结束一致，PhotoStudy836cac81、PhotoBatchReviewc1a66c01。此次仅归档证据，不修改产品或重新归属运行提交。正式隔离服务已运行、合成身份正常UI登录，两项没有拦截/mock、源码/服务生命周期改动、业务重试或生产调用。后端仍冻结4d构建元数据；官方status的资源归属/启动历史未记录，不把HTTP正常等同当前二进制版本或新后端组合验收。
+
+[run027白名单原始摘要](single-20261005-run027-summary.json)和[完整内容独立AI复核](single-20261005-run027-quality-review.json)：11:20:08.251–11:20:39.891Z，新math02自动框选/识别，默认右侧原作答(x+3)^2可读。普通修改题干标记027并将原作答统一为(x+3)²，保持字段焦点到唯一最终确认；之前cardPATCH/verify/teacher0。一次确认串行cardPATCH、内部recognize、verify、teacher，独立四步地图完成DOM、正式GET、刷新恢复同一version1/recordedAt/全文/题面/作答；无新增地图。公开请求locate1/recognize2/verify1/teacher1/mapStream1/cardPATCH1/collect0，0自动重试、0pageerror、浏览器关闭。首题干/原作答各1/1；完整地图以固定代数真值独立展开，答案(x−3)²、−6x理由、(x+3)²错误解释各1/1。此次recognition/verification均readable，不能据一个随机成功样本抹除旧025/026漏答与元数据失败。rawSSE事件未取得、HTTP200+ERR_ABORTED仍观测缺口，rawStreamAccepted=false；不改变原始humanFullReasoningReview pending，AI全文复核不是教师人工验收。
+
+[run028白名单原始摘要](collection-20261005-run028-summary.json)和[首轮质量独立复核](collection-20261005-run028-quality-review.json)：11:21:43.426–11:22:09.201Z，从390px正常数学本41列表录入入口默认teacher，1440px新批次上传math01/math03各一次。actualcreate/首upload/每次权威批次及切collect都继承本41，未重选本、targetPATCH0。首识别后切收录用途，取消第二题，普通修改第一题标记028，保留实际首识别x=10，字段保持焦点；最终前cardPATCH/verify/collect0。唯一最终收录保存→内部recognize→verify→collect，回执1，实际目录4→5；正式batchGET/刷新保持修改正文、原作答、本41和回执，未选题无wrongQuestion/session，原4题核心字段散列未变。正常“查看错题本”回同本，目录刷新仅新278，详情只读原作答x=10。公开请求batchCreate1/pages2/locate2/recognize3/verify1/collect1/cardPATCH1/intention1/targetPATCH0/teacher0/mapStream0，0自动重试/0pageerror、浏览器关闭。旧核心散列仅覆盖返回字段，raw isResolved未提供，不能追加该字段独立证明。
+
+run028首次题干2/2、原作答1/2；math03框底342遗漏下方7厘米，模型blank，准确提醒核对原图，原失败保持。该题取消后未人工修正/收录，未用成功题替换失败样本。math03样本是文字题并无三角形绘图，不记真实图形质量；x=4与斜边5厘米仅固定参考真值，该收录运行没有AI讲解/练习，不把参考答案算模型答案准确率。390仅真实错题本入口，完整手机布局由受控回归及历史尺寸分别承担。
+
+图片：[027默认核对](images/single-20261005-run027-01-first-recognition-default-review.png)、[027编辑最终确认前](images/single-20261005-run027-02-edits-focused-before-final.png)、[027原四步地图](images/single-20261005-run027-03-independent-four-step-saved-map.png)、[027刷新地图](images/single-20261005-run027-04-refreshed-four-step-map.png)；028的11步原图均按run028前缀归档，其中[继承目标及两题](images/collection-20261005-run028-05-two-questions-inherited-collection-target.png)、[最终前编辑](images/collection-20261005-run028-06-edited-field-focused-before-single-final.png)、[实际回执](images/collection-20261005-run028-07-single-final-real-receipt.png)、[刷新目录](images/collection-20261005-run028-10-refreshed-notebook-saved-edited-row.png)。原driver/result/preflight/报告位于各自/private/tmp/xiangyang-acceptance运行目录，白名单摘要含SHA；历史024/025/026证据原样保留。
+
+同一干净a5默认部分CI **.runtime/local-ci/20261005-191516-3073** exit0：自动规划实际frontend-student-learning，可信基线4b763245；前端274/274、构建、实际组件浏览器214/214（0失败/跳过/取消，335877.035792ms）。本轮仅前端学生学习模块，未重新执行backend/数据库或全仓；旧a7组合门禁保留其版本。三语音源与4d真实ASR仍同字节，只复用其限定范围，不将027/028写成新录音通过。随后证据提交、合并提交及发布分别取得精确版本证明；公网版本/健康烟测不代替生产学生/ASR验收，Issue保持开放。
