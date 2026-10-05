@@ -343,6 +343,126 @@ function fixture(coach?:StudentWrongQuestionAiAnalysisService) {
  const command=(action:string,message='',version=row.coachingState.version,requestId=`request-${calls.length}-${version}`)=>service.learningAction(8,7,{action,message,version,requestId})
  return {row,service,calls,command,setResponse(value:any){response=value},fail(value:boolean){failure=value}}
 }
+test('本题作答完整性：绑定原题和本轮原话，缺步骤及检验使用 unclear 保留同题',async()=>{
+ const requests:any[]=[]
+ const feedback='结果正确，但还缺本题要求的求解步骤和代回检验。请补充。'
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict:'unclear',quote:'7',feedback}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ const prompt='解方程 $3(x-2)=15$。请写出求解步骤，并把结果代回原方程检验。'
+ f.row.coachingState.version=1
+ f.row.coachingState.messages.push({role:'assistant',content:'此前老师演示：两边除以3，再加2，最后代回检验。'})
+ f.row.coachingState.dialoguePractice={status:'active',target:'解方程并检验',rounds:[{id:'complete-current',question:{...ask.question,prompt,answer:'7'},hinted:false,responses:[],closed:false}]}
+ const result=await f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'complete-current',message:'7',version:1,requestId:'complete-partial-0001'})
+ const turn=JSON.parse(requests[0].messages.at(-1).content)
+ assert.equal(turn.currentQuestion.prompt,prompt);assert.equal(turn.studentAnswer,'7')
+ assert.match(requests[0].messages[0].content,/全部明确作答要求/)
+ assert.match(requests[0].messages[0].content,/数值正确.*unclear/)
+ assert.match(requests[0].messages[0].content,/只要求数值.*不.*步骤/)
+ assert.match(requests[0].messages[0].content,/历史.*老师.*不能.*补/)
+ assert.equal(requests.length,1)
+ assert.equal(result.dialoguePractice?.rounds.length,1)
+ assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+ assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:'7',verdict:'unclear',feedback}])
+ assert.deepEqual(result.dialoguePractice?.progress,{correctStreak:0,incorrectStreak:0,assessed:1,stop:null})
+ assert.equal(result.dialoguePractice?.canContinue,false)
+ assert.deepEqual((await f.service.coaching(8,7)).dialoguePractice,result.dialoguePractice)
+})
+for(const decision of ['ask','finish']) test(`本题作答完整性：unclear ${decision} 必须有界修复为 explain，不能换题或结束`,async()=>{
+ const requests:any[]=[]
+ const partial={verdict:'unclear',quote:'7',feedback:'请补充原题要求的步骤和检验。'}
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify({...ask,decision:requests.length===1?decision:'explain',question:requests.length===1&&decision==='ask'?{...ask.question,prompt:'不能替换的下一题'}:null,assessment:partial})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:ask.target,rounds:[{id:'unclear-current',question:ask.question,hinted:false,responses:[],closed:false}]}
+ const result=await f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'unclear-current',message:'7',version:1,requestId:`unclear-${decision}-0001`})
+ assert.equal(requests.length,2,'仅沿用一次 JSON repair')
+ assert.match(requests[1].messages.at(-1).content,/assessment\.unclear\.explain_required/)
+ assert.match(requests[1].messages.at(-1).content,/保留当前题/)
+ assert.equal(result.dialoguePractice?.rounds.length,1)
+ assert.equal(result.dialoguePractice?.rounds[0].id,'unclear-current')
+ assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+ assert.equal(result.dialoguePractice?.rounds[0].responses[0].verdict,'unclear')
+ assert.equal(result.dialoguePractice?.progress.correctStreak,0)
+})
+test('本题作答完整性：unclear 连续违规只修复一次并保留 pending 原话与原题',async()=>{
+ const requests:any[]=[]
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'},{id:2,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify({...ask,assessment:{verdict:'unclear',quote:'7',feedback:'缺少检验。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:ask.target,rounds:[{id:'unclear-current',question:ask.question,hinted:false,responses:[],closed:false}]}
+ const before=structuredClone(f.row.coachingState)
+ await assert.rejects(()=>f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'unclear-current',message:'7',version:1,requestId:'unclear-invalid-0001'}),(error:any)=>{
+  assert.deepEqual(error.getResponse().errors.validationDiagnostic,{initial:'assessment.unclear.explain_required',repair:'assessment.unclear.explain_required'})
+  return true
+ })
+ assert.equal(requests.length,2,'不增加模型 fallback 或额外修复')
+ assert.equal(f.row.coachingState.dialoguePending.message,'7')
+ assert.deepEqual(f.row.coachingState.dialoguePractice,before.dialoguePractice)
+ assert.deepEqual(f.row.coachingState.messages,before.messages)
+ assert.equal(f.row.coachingState.version,1)
+})
+for(const guided of [false,true]) test(`本题作答完整性：unclear 同键幂等，暂停追问后补齐不追溯首答独立正确（hint=${guided}）`,async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ const questionId=f.row.coachingState.dialoguePractice.rounds[0].id
+ f.setResponse({...ask,hintProvided:guided,decision:'explain',question:null,assessment:{verdict:'unclear',quote:'7',feedback:guided?'请补充步骤；可以先将等式两边同除，再检验。':'还缺你自己的步骤，请补充。'}})
+ const body={action:'dialogue_answer',questionId,message:'7',version:1,requestId:'unclear-idempotent-0001'}
+ let result=await f.service.learningAction(8,7,body)
+ const calls=f.calls.length
+ await f.service.learningAction(8,7,body)
+ assert.equal(f.calls.length,calls);assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,1)
+ assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+ assert.equal(result.dialoguePractice?.rounds[0].hinted,guided)
+ await f.command('dialogue_pause');result=await f.command('dialogue_resume')
+ assert.equal(result.dialoguePractice?.rounds[0].id,questionId)
+ assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+ f.setResponse({...ask,decision:'explain',question:null,assessment:null,reply:'请根据当前题补充你自己的步骤。'})
+ result=await f.command('dialogue_chat','检验要写什么？')
+ assert.equal(result.dialoguePractice?.progress.assessed,1);assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+ f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'展开后中间项不同',feedback:'步骤完整，判断正确。'}})
+ const complete={action:'dialogue_answer',questionId,message:'展开后中间项不同',version:f.row.coachingState.version,requestId:'unclear-complete-0001'}
+ result=await f.service.learningAction(8,7,complete)
+ assert.equal(result.dialoguePractice?.rounds[0].closed,true)
+ assert.equal(result.dialoguePractice?.rounds[0].responses.length,2)
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses[1].independent,!guided)
+ assert.deepEqual(result.dialoguePractice?.progress,{correctStreak:0,incorrectStreak:0,assessed:1,stop:null})
+ assert.equal(result.dialoguePractice?.status,'active');assert.equal(result.dialoguePractice?.canContinue,true)
+ const finalCalls=f.calls.length;await f.service.learningAction(8,7,complete)
+ assert.equal(f.calls.length,finalCalls);assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,2)
+})
+test('本题作答完整性：unclear 后显式调题保留原反馈且不增加已评估不同题数',async()=>{
+ const f=fixture();await f.command('dialogue_start')
+ f.setResponse({...ask,decision:'explain',question:null,assessment:{verdict:'unclear',quote:'7',feedback:'请补充理由。'}})
+ await f.command('chat','7')
+ f.setResponse({...ask,question:{...ask.question,prompt:'新的完整任务，说明中间项。'}})
+ const result=await f.command('dialogue_adjust','简单一点')
+ assert.equal(result.dialoguePractice?.rounds.length,2)
+ assert.equal(result.dialoguePractice?.rounds[0].closed,true)
+ assert.equal(result.dialoguePractice?.rounds[0].responses[0].verdict,'unclear')
+ assert.equal(result.dialoguePractice?.rounds[1].closed,false)
+ assert.equal(result.dialoguePractice?.progress.assessed,1)
+})
+for(const verdict of ['correct','incorrect']) test(`本题作答完整性：只要求数值的 ${verdict} 仍关闭原题并保持既有计数`,async()=>{
+ const requests:any[]=[]
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify({...ask,decision:'explain',question:null,assessment:{verdict,quote:verdict==='correct'?'7':'6',feedback:'本次数值核对。'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:ask.target,rounds:[{id:'value-only',question:{...ask.question,prompt:'解方程 $3(x-2)=15$，只填写 x 的值。'},hinted:false,responses:[],closed:false}]}
+ const result=await f.service.learningAction(8,7,{action:'dialogue_answer',questionId:'value-only',message:verdict==='correct'?'7':'6',version:1,requestId:`value-${verdict}-0001`})
+ assert.equal(requests.length,1);assert.equal(result.dialoguePractice?.rounds[0].closed,true)
+ assert.deepEqual(result.dialoguePractice?.progress,{correctStreak:verdict==='correct'?1:0,incorrectStreak:verdict==='incorrect'?1:0,assessed:1,stop:null})
+})
 test('暂停未提交的答案会保存草稿，恢复不调用模型也不增加评估',async()=>{
  const f=fixture();await f.command('dialogue_start')
  const text='AB=DF，我准备证明两个三角形全等。'

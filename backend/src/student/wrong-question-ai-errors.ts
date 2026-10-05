@@ -15,6 +15,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'assessment.current_missing': '没有当前练习题，不能凭空评估。',
   'assessment.current_closed': '当前题已关闭，不能重复评估。',
   'assessment.verdict.invalid': 'assessment.verdict 必须为 correct、incorrect 或 unclear。',
+  'assessment.unclear.explain_required': 'unclear 评估必须 decision=explain、question=null，保留当前题供补充作答，不能换题或结束。',
   'assessment.quote.invalid_text': 'assessment.quote 必须是非空文本且不超过4000字。',
   'assessment.quote.not_student_answer': 'assessment.quote 必须逐字摘自本次学生作答。',
   'assessment.feedback.invalid_text': 'assessment.feedback 必须是非空文本且不超过6000字。',

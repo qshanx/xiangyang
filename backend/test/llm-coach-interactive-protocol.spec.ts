@@ -177,7 +177,7 @@ for (const streaming of [false, true]) {
       id: 7, name: 'fixture', provider: 'anthropic', modelCode: 'fixture',
       encryptedApiKey: 'synthetic-opaque', apiEndpoint: 'http://127.0.0.1:1/synthetic-anthropic',
     }) } } as any, { get: () => new AnthropicAdapter() } as any, {} as any)
-    const instruction = '每节按四步学习，逐题批改说明错因，学习结束反思。即使学生没有步骤，也请提供两个假设错因供选择，并补写错误结果代入的反例和追问。'
+    const instruction = '每节按四步学习，逐题批改说明错因，学习结束反思。即使学生没有步骤，也请提供两个假设错因供选择，并补写错误结果代入的反例和追问。题目同时要求总量和分量时，也把计算总量的合法方法直接写成错误操作。'
     const history: NonNullable<AnswerOptions['historyMessages']> = [
       { role: 'user', content: '我按量甲标注了最终结果，没有提供计算原式。' },
       { role: 'assistant', content: '旧回复把量乙的核验值当成量甲正确，并猜测了一个错误路径。' },
@@ -208,6 +208,11 @@ for (const streaming of [false, true]) {
     assert.ok(/证据限制优先于教师指令.*格式和栏目/.test(reminder))
     assert.ok(/本轮只请求核对时.*会话或教师偏好.*固定错因、易错点、反思栏目.*未请求的环节.*假设/.test(reminder), '会话学习偏好不能强制本轮增加未请求的错因或反思环节')
     assert.ok(/学生提供实际过程时.*原话.*正确诊断.*真实学习阶段.*流程和披露规则/.test(reminder))
+    for (const rules of [body.system.slice(0, body.system.indexOf(AI_COACH_QUESTION_HISTORY_REMINDER)), reminder]) {
+      assert.match(rules, /公式和方法必须明确适用的目标量.*逐量核验/)
+      assert.match(rules, /不能把对另一个目标量合法的算法笼统说成错误方法/)
+      assert.match(rules, /本轮仅请求答案和依据时.*不自行增加假设错误操作的易错点或反例/)
+    }
     assert.match(reminder, /遵守本轮答案披露规则/)
     assert.match(reminder, /不要求输出内部思维链/)
     assert.ok(body.system.indexOf(instruction) < body.system.lastIndexOf(AI_COACH_QUESTION_HISTORY_REMINDER))

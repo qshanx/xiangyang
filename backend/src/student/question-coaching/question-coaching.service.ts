@@ -285,8 +285,9 @@ export class QuestionCoachingService {
       const independent = !current.hinted
       current.responses.push({ ...result.assessment, independent, answer: body.message.trim(), requestId: body.requestId })
       // A submitted question counts only once; further explanation cannot become a second success.
-      current.closed = true
-    } else if (current && !current.closed && result.hintProvided) current.hinted = true
+      current.closed = result.assessment.verdict !== 'unclear'
+    }
+    if (current && !current.closed && result.hintProvided) current.hinted = true
     practice.draftAnswer = undefined
     practice.target ||= result.target
     const progress = dialogueProgress(practice)
