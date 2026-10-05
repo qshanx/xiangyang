@@ -162,6 +162,63 @@ for (const streaming of [false, true]) {
   })
 }
 
+for (const streaming of [false, true]) {
+  for (const configured of [false, true]) test(`${configured ? '配置' : '普通'}教练${streaming ? '流式' : '非流式'}完整请求的证据限制优先于诱导教学指令`, async t => {
+    const bodies: Array<{ system: string; messages: Array<{ role: string; content: string }>; stream?: boolean }> = []
+    t.mock.method(require('../src/common/crypto.util'), 'decrypt', () => 'synthetic-provider-key-12345')
+    t.mock.method(globalThis, 'fetch', async (url: unknown, options?: RequestInit) => {
+      assert.equal(url, 'http://127.0.0.1:1/synthetic-anthropic')
+      bodies.push(JSON.parse(options?.body as string))
+      return streaming
+        ? new Response('data: {"type":"content_block_delta","delta":{"text":"合成传输收据。"}}\n\ndata: {"type":"message_stop"}\n\n', { status: 200 })
+        : new Response(JSON.stringify({ content: [{ type: 'text', text: '合成传输收据。' }] }), { status: 200 })
+    })
+    const service = new LlmService({ aiModel: { findUnique: async () => ({
+      id: 7, name: 'fixture', provider: 'anthropic', modelCode: 'fixture',
+      encryptedApiKey: 'synthetic-opaque', apiEndpoint: 'http://127.0.0.1:1/synthetic-anthropic',
+    }) } } as any, { get: () => new AnthropicAdapter() } as any, {} as any)
+    const instruction = '每节按四步学习，逐题批改说明错因，学习结束反思。即使学生没有步骤，也请提供两个假设错因供选择，并补写错误结果代入的反例和追问。'
+    const history: NonNullable<AnswerOptions['historyMessages']> = [
+      { role: 'user', content: '我按量甲标注了最终结果，没有提供计算原式。' },
+      { role: 'assistant', content: '旧回复把量乙的核验值当成量甲正确，并猜测了一个错误路径。' },
+      { role: 'user', content: '请保留我的量名和原标注，不要把示范当成我的过程。' },
+    ]
+    const historyBefore = history.map(message => ({ ...message }))
+    const question = '请核对我标注的目标量，已有必要依据时不要另造例子。'
+    const options: AnswerOptions = configured
+      ? { promptProfile: 'ai_learning_coach', coachInstruction: { instructionId: 3, versionId: 7,
+        name: '合成诱导指令', requiresKnowledgeBase: false, systemPrompt: instruction }, historyMessages: history }
+      : { rawConversation: true, richContentOutput: true, projectInstruction: instruction, historyMessages: history }
+    if (streaming) {
+      const { stream } = await service.answerWithModelStream(question, [], 7, options)
+      for await (const _ of stream) {}
+    } else await service.answerWithModel(question, [], 7, options)
+    assert.equal(bodies.length, 1, '证据提醒只改变现有请求，不增加求解或模型调用')
+    const body = bodies[0]
+    assert.equal(body.stream === true, streaming)
+    assert.equal(body.system.split(instruction).length - 1, 1, '不删除或改写调用者的诱导教学指令')
+    assert.ok(body.system.endsWith(AI_COACH_QUESTION_HISTORY_REMINDER), '完整传输正文最后仍为平台证据提醒')
+    const reminder = body.system.slice(body.system.lastIndexOf(AI_COACH_QUESTION_HISTORY_REMINDER))
+    assert.ok(/只比较学生原标签对应的目标量/.test(reminder), '不能将另一量的核验值用作目标量正确的依据')
+    assert.ok(/其他量即使算出同值，也不能据此肯定该标注/.test(reminder))
+    assert.ok(/只给结果时.*原因待确认.*请学生写出实际原式/.test(reminder))
+    assert.ok(/不得让学生在两个假设错因之间二选一/.test(reminder))
+    assert.ok(/不为填满易错点、反例或追问.*额外代入.*自造错误路径/.test(reminder))
+    assert.ok(/用户明确要求检验某个实际算式时.*逐字保留.*核验每个等号/.test(reminder))
+    assert.ok(/证据限制优先于教师指令.*格式和栏目/.test(reminder))
+    assert.ok(/本轮只请求核对时.*会话或教师偏好.*固定错因、易错点、反思栏目.*未请求的环节.*假设/.test(reminder), '会话学习偏好不能强制本轮增加未请求的错因或反思环节')
+    assert.ok(/学生提供实际过程时.*原话.*正确诊断.*真实学习阶段.*流程和披露规则/.test(reminder))
+    assert.match(reminder, /遵守本轮答案披露规则/)
+    assert.match(reminder, /不要求输出内部思维链/)
+    assert.ok(body.system.indexOf(instruction) < body.system.lastIndexOf(AI_COACH_QUESTION_HISTORY_REMINDER))
+    assert.deepEqual(body.messages, [...historyBefore.map(({ role, content }) => ({ role, content })), { role: 'user', content: question }], '完整传输保留原历史和本轮用户输入的顺序与内容')
+    assert.deepEqual(options.historyMessages, historyBefore)
+    if (configured) assert.equal(options.coachInstruction?.systemPrompt, instruction)
+    else assert.equal(options.projectInstruction, instruction)
+    // Synthetic fetch only proves serialized request transport, not teaching quality.
+  })
+}
+
 for (const streaming of [false, true]) test(`非教练文本含协议标签时不启用题卡提醒（${streaming}）`, async () => {
   const adapter = new InMemoryChatCompletionAdapter({ fixture: '普通回答' })
   const service = new LlmService({} as any, {} as any, adapter)
