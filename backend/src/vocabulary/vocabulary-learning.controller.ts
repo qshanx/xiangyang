@@ -22,7 +22,10 @@ export class StudentVocabularyController {
   @Get('scopes') scopes(@Req() req: any) { return this.vocabulary.listPublishedScopes(req.user.id) }
   @Get('timing') timing(@Req() req: any) { return this.vocabulary.todayTiming(req.user.id) }
   @Get('plan') plan(@Query() query: ScopeQuery, @Req() req: any) { return this.vocabulary.planForLearner(req.user.id, scope(query), newWordQuota(query), query.continuous === 'true') }
-  @Post('rounds') start(@Body() body: ScopeQuery, @Req() req: any) { return this.vocabulary.startRound(req.user.id, scope(body), newWordQuota(body), body.continuous === true) }
+  @Post('rounds') start(@Body() body: ScopeQuery & { recoverRoundId?: string }, @Req() req: any) {
+    if (body.recoverRoundId !== undefined && (typeof body.recoverRoundId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.recoverRoundId))) throw new BadRequestException('恢复轮次标识无效，请重新读取学习安排')
+    return this.vocabulary.startRound(req.user.id, scope(body), newWordQuota(body), body.continuous === true, body.recoverRoundId)
+  }
   @Get('next') next(@Query() query: ScopeQuery & { roundId?: string }, @Req() req: any) { return this.vocabulary.next(req.user.id, scope(query), query.roundId) }
   @Post('round-tasks/:taskId/advance') advance(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.advanceRoundTask(req.user.id, taskId) }
   @Post('round-tasks/:taskId/skip') skip(@Param('taskId') taskId: string, @Req() req: any) { return this.vocabulary.skipRoundTask(req.user.id, taskId) }

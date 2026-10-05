@@ -18,7 +18,7 @@
         <p>新词按原书词表顺序推进；学习进度与熟练程度分别记录。</p>
       </section>
       <p v-if="notice && plan?.status !== 'existing_round' && plan?.status !== 'content_pending'" class="inline-notice" role="alert">{{ notice }}</p>
-      <div v-if="plan?.status === 'content_pending'" class="content-pending" role="status"><strong>本单元教材词条待复核发布</strong><p>{{ plan.message }}</p></div>
+      <div v-if="plan?.status === 'content_pending'" class="content-pending" role="status"><strong>本单元教材词条待复核发布</strong><p>{{ plan.message }}</p><el-button v-if="plan.recoverRoundId" class="recover-round" type="primary" :disabled="submitting" @click="recoverRound">按已复核内容恢复学习</el-button></div>
       <VocabularyProgressMap v-if="scope" :scope="scope" :active-unit-code="plan?.activeRound?.unitCode" :selected-unit-code="scope.sourceOrder || route.query.unitCode ? lessonCode : undefined" :study-label="studyLabel" :learnable-unit-codes="learnableUnitCodes" @select="selectUnit" @study="startUnit" />
     </section>
 
@@ -149,6 +149,14 @@ async function continueExistingRound() {
   lessonCode.value = round.unitCode; learningMode.value = round.learningMode || 'mixed'; activeRoundId.value = round.id; notice.value = ''; submitting.value = true
   try { applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: round.id })) }
   catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法继续原轮次，请重试' }
+  finally { submitting.value = false }
+}
+async function recoverRound() {
+  const roundId = plan.value?.recoverRoundId
+  if (!roundId || !scope.value || submitting.value) return
+  submitting.value = true
+  try { applyCard(await vocabularyApi.startRound({ ...selectedScope()!, recoverRoundId: roundId })) }
+  catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法恢复学习，请重试'; if (plan.value) plan.value.message = notice.value }
   finally { submitting.value = false }
 }
 async function startUnit(unitCode: string) {

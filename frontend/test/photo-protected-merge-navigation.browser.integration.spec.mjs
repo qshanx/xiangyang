@@ -20,6 +20,7 @@ test('collection followed by protected merge retains successor review workspace'
    if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学' }])
    if (path.endsWith('/batches') && request.method() === 'POST') { creates++; return reply({ ...batch, id: 'unexpected-new-batch', status: 'draft', pages: [], candidates: [] }) }
    if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/locate')) { batch.candidates.push({ id: 'new-page-candidate', revision: 1, status: 'located', selected: true, wrongQuestionId: null, sessionId: null, regions: [{ pageId: 'p2', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: null }); batch.revision++; return reply(batch) }
    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; return reply(batch) }
    if (path.endsWith('/collect')) { batch.status = 'completed'; batch.revision++; batch.candidates.forEach((item, n) => { item.status = 'collected'; item.wrongQuestionId = 41 + n; item.revision++ }); return reply(batch.candidates.map(item => ({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null }))) }
    if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
@@ -45,8 +46,8 @@ test('collection followed by protected merge retains successor review workspace'
   assert.equal(structures, 1); assert.equal(new URL(page.url()).pathname, '/student/photo-study'); assert.equal(new URL(page.url()).searchParams.get('batch'), 'protected-batch')
   assert.equal(await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').disabled), false, 'protected revision restores draft collection controls')
   assert.match(await page.$eval('.candidate-detail', node => node.textContent), /识别题目/); assert.equal(batch.candidates[0].wrongQuestionId, null)
-  await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click()); await page.waitForSelector('.upload-target button:not(:disabled)')
-  await dispatchUpload('input'); await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页')
+  await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').click()); await page.waitForSelector('.capture-toolbar > button:not(:disabled)')
+  await dispatchUpload('input'); await page.waitForSelector('.capture-next button:not(:disabled)'); await page.waitForFunction(() => document.querySelector('.photo-header span')?.textContent === '2 页')
   assert.equal(creates, 0); assert.equal(uploads, 1); assert.equal(new URL(page.url()).searchParams.get('batch'), 'protected-batch')
  } finally { await browser.close() }
 })

@@ -1,16 +1,19 @@
 # 向阳学力 — 开发守则
 
-> 版本: V1.0 | 生效: 2026-06-26
+> 版本: V1.1 | 更新: 2026-10-03 | 环境入口见 [README-dev.md](README-dev.md)，CI 与授权以 [AGENTS.md](../AGENTS.md) 和 [local-ci.md](local-ci.md) 为准。
 
 ---
 
-## 第一条：开发前必须运行健康检查
+## 第一条：按任务范围准备开发环境
+
+源码修改、文档和单组件测试无需先启动整套服务。需要完整服务联调或本地验收时，使用隔离环境唯一入口：
 
 ```bash
-bash scripts/health-check.sh
+bash scripts/local-staging.sh start
+bash scripts/local-staging.sh status
 ```
 
-全部 PASS 后才能开始业务功能开发。如有 FAIL 项，先修复再继续。
+需要刷新测试数据时使用 `bash scripts/local-staging.sh sync`。`health-check.sh` 仅为 `local-staging.sh status` 的兼容入口；状态检查不能替代功能路径验收。
 
 ---
 
@@ -19,24 +22,17 @@ bash scripts/health-check.sh
 ### ❌ 禁止 1：`taskkill //F //IM node.exe`
 
 杀死所有 Node 进程会导致：
-- 前端 Vite 被误杀 → `localhost:5173 ERR_CONNECTION_REFUSED`
+- 前端 Vite 被误杀 → `127.0.0.1:5181 ERR_CONNECTION_REFUSED`
 - 后端 Nest 被误杀 → API 无法访问
 - IDE 的 TS Server 被误杀 → 代码补全异常
 
-**正确做法：** 按端口精确杀进程
-```bash
-# 查看占用端口的 PID
-netstat -ano | findstr :5173
-netstat -ano | findstr :3001
+**正确做法：** 通过隔离环境钩子停止整套服务，由入口管理其进程：
 
-# 仅杀指定进程
-taskkill /F /PID <进程ID>
+```bash
+bash scripts/local-staging.sh stop
 ```
 
-或使用项目脚本：
-```bash
-bash scripts/stop-dev.sh
-```
+`scripts/stop-dev.sh` 只作兼容转发。
 
 ### ❌ 禁止 2：删除 node_modules 重装
 
@@ -64,7 +60,7 @@ npm install 包名@版本
 
 ### ❌ 禁止 4：修改 vite.config.js 的 proxy
 
-前端代理配置 `/api → localhost:3001` 是基础设施，禁止随意修改。
+前端 `/api` 代理配置是基础设施，禁止随意修改；隔离联调的后端地址 `127.0.0.1:3011` 由本地部署钩子注入。
 
 如需要修改，先确认：
 1. 后端 API 前缀是否变更
@@ -73,23 +69,16 @@ npm install 包名@版本
 
 ### ❌ 禁止 5：修改 .env 配置文件
 
-环境变量配置由项目负责人统一管理。个人调试需求：
-1. 新建 `.env.local` 覆盖（Vite 支持）
-2. 或修改后告知团队同步
+环境变量配置由项目负责人统一管理。整套本地联调不直接以日常 `backend/.env` 启动，配置由 `local-staging.sh` 内部复制并隔离覆写；单组件调试使用脱敏示例或明确指定的专用测试配置。
 
 ### ❌ 禁止 6：未验证直接提交
 
-代码提交前必须：
+代码稳定后通过统一入口按实际影响范围验证：
 ```bash
-# 后端类型检查
-cd backend && npx tsc --noEmit
-
-# 前端类型检查+构建
-cd frontend && npx vue-tsc --noEmit && npx vite build
-
-# 全链路检查
-bash scripts/health-check.sh
+bash scripts/local-ci.sh
 ```
+
+默认自动规划受影响组件的部分 CI，类型检查、测试与构建由该入口执行；不要求每次无条件编译前后端。全量需阿磊对本次任务明确同意。实际范围、证明与 PR 衔接见 [local-ci.md](local-ci.md)。
 
 ---
 
@@ -97,14 +86,13 @@ bash scripts/health-check.sh
 
 | 服务 | 端口 | 说明 |
 |------|------|------|
-| 前端 Vite | 5173 | 开发服务器 |
-| 后端 Nest | 3001 | API 服务 |
-| PostgreSQL | 5432 | 数据库 |
-| Redis | 6379 | 缓存（可选） |
+| 前端 Vite | 5181 | 隔离开发服务器 |
+| 后端 Nest | 3011 | 隔离 API 服务 |
+| OCR | 3091 | 隔离 OCR 服务 |
+| PostgreSQL | 55433 | 独立 `xiangyang_staging` 数据库 |
 
 端口释放原则：
-- 使用 `bash scripts/stop-dev.sh`
-- 或 `taskkill /F /PID <PID>` 精确杀进程
+- 使用 `bash scripts/local-staging.sh stop`（`stop-dev.sh` 为兼容入口）
 - **禁止** `taskkill /IM node.exe /F`
 
 ---
@@ -122,11 +110,8 @@ bash scripts/health-check.sh
 
 提交前逐项确认：
 
-- [ ] `vue-tsc --noEmit` 通过
-- [ ] `tsc --noEmit`（后端）通过
-- [ ] `vite build` 通过
-- [ ] `nest build` 通过
-- [ ] `bash scripts/health-check.sh` 全部 PASS
+- [ ] `bash scripts/local-ci.sh` 默认规划的受影响组件全部通过，已记录实际范围与未检查范围
+- [ ] 涉及完整服务路径时，通过隔离环境完成对应功能验收并记录证据
 - [ ] 新增文件已纳入版本管理
 - [ ] 删除功能已做引用检查
 - [ ] 接口变更已更新文档
@@ -140,7 +125,7 @@ bash scripts/health-check.sh
 | `taskkill //IM node.exe` | 立即停止工作，恢复服务进程 |
 | 未验证直接提交 | 回退提交，补充验证 |
 | 修改 package-lock 未告知 | 恢复文件，重新安装 |
-| 跳过 health-check | 补跑检查，修复问题 |
+| 未完成受影响范围验证 | 通过 `local-ci.sh` 补齐检查，修复问题 |
 
 ---
 

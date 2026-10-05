@@ -68,6 +68,42 @@ test('指定教材和单元从原书顺序入口学习，复习独立且首次�
 })
 
 const orderedScope = { grade: '七年级', edition: '鲁教版', volume: '上册', sourceOrder: { sourceHash: 'source-seven', totalWordCount: 368 }, lessons: [{ code: 'Unit 1', title: '第一单元', order: 1, completed: false, locked: false, contentPending: true }, { code: 'Unit 2', title: '第二单元', order: 2, completed: false, locked: true, contentPending: true }] }
+
+test('失效轮次等待修订后从明确恢复按钮进入后继轮次，暂停刷新仍保留新轮范围', { skip, timeout: 60_000 }, async () => {
+  let repaired = false, started = false, paused = false
+  const recoveries = [], nextReads = []
+  const pending = { status: 'content_pending', learningMode: 'ordered', reason: 'content_invalidated', recoverRoundId: 'round:invalidated', activeRound: { id: 'round:invalidated', unitCode: 'Unit 1', learningMode: 'ordered' }, message: '旧词条已失效，内容复核完成后恢复。' }
+  const card = { status: 'ready', roundId: 'round:successor', roundUnitCode: 'Unit 1', taskId: 'task:successor', learningMode: 'ordered', mode: 'new', entryId: 'entry:revision', unitPosition: 2, unitTotal: 58, lesson: { code: 'Unit 1', title: '第一单元' }, prompt: 'ride', direction: 'english_to_chinese', options: ['骑车', '旅行', '操场', '画画'], hints: [], hintLevel: 0, maxHintLevel: 3, progress: { currentTaskNumber: 1, completedTaskCount: 0, totalTaskCount: 5, orderedCompletedWordCount: 1, orderedTotalWordCount: 58 } }
+  await withVocabularyPage((route, query, body) => {
+    if (route === '/api/student/vocabulary/plan') return started ? { status: 'ready', activeRound: { id: card.roundId, unitCode: 'Unit 1', learningMode: 'ordered' } } : pending
+    if (route === '/api/student/vocabulary/rounds') { recoveries.push(body); if (!repaired) return { ...pending, message: '修订尚未完成，旧进度已保留。' }; started = true; return { ...card, paused } }
+    if (route === '/api/student/vocabulary/next') { nextReads.push(query); return started ? { ...card, paused } : pending }
+    if (route === '/api/student/vocabulary/pause') { paused = true; return { pausedCount: 0 } }
+    if (route === '/api/student/vocabulary/resume') { paused = false; return { resumedCount: 0 } }
+    return {}
+  }, async page => {
+    const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', roundId: 'round:invalidated' })
+    await page.goto(`${baseUrl}/student/ai-teacher/vocabulary?${query}`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.recover-round')
+    await page.click('.recover-round')
+    await page.waitForFunction(() => document.querySelector('.content-pending')?.textContent.includes('修订尚未完成'))
+    assert.equal(await page.$('.study-card'), null)
+    repaired = true
+    await page.click('.recover-round')
+    await page.waitForSelector('.study-card')
+    assert.equal(recoveries.length, 2)
+    assert.ok(recoveries.every(body => body.recoverRoundId === 'round:invalidated' && body.learningMode === 'ordered' && body.unitCode === 'Unit 1'))
+    assert.match(await page.$eval('.mobile-study-progress', element => element.textContent), /第 2 词/)
+    await page.click('.pause')
+    await page.waitForSelector('.paused-state')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.paused-state')
+    assert.equal(nextReads.at(-1).roundId, 'round:successor')
+    await page.click('.paused-state button')
+    await page.waitForSelector('.study-card .word-area')
+    assert.match(await page.$eval('.word-area', element => element.textContent), /ride/)
+  })
+})
 async function withVocabularyPage(resolve, run) {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })

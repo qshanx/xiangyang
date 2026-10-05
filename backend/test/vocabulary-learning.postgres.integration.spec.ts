@@ -214,3 +214,77 @@ databaseTest('真实 PostgreSQL：历史 NULL 词序轮次保留 mixed 及冻结
     await prisma.$disconnect()
   }
 })
+
+databaseTest('真实 PostgreSQL：原序失效修订后显式恢复，保留历史且并发不重复建轮', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = randomUUID(), testScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  let learnerId: number | undefined
+  let invalidationId: string | undefined
+  const wordIds: string[] = []
+  try {
+    const learner = await prisma.user.create({ data: { username: `recovery-${suffix}`, password: 'test-only', name: '原序恢复隔离验收' } })
+    learnerId = learner.id
+    const entries: any[] = []
+    for (const source of grade7UpperOrderedVocabulary.units[0].entries) {
+      const identity = await prisma.vocabularyWord.create({ data: { identityKey: createHash('sha256').update(`${suffix}:${source.sourceEntryKey}`).digest('hex'), ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', word: source.word } })
+      wordIds.push(identity.id)
+      const entry = await prisma.vocabularyEntry.create({ data: { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', unitTitle: 'Unit 1 Here and Now', wordId: identity.id, word: source.word, partOfSpeech: 'test', meaning: '测试释义', example: `We use ${source.word}.`, phonetic: '/test/', wordAudioRef: '/uploads/test/recovery.mp3', sortOrder: source.position, status: 'published', isCurrent: true, publishedAt: new Date(), sourceNote: 'isolated recovery fixture', contentHash: createHash('sha256').update(`${suffix}:${source.word}`).digest('hex'), studyContent: { schemaVersion: 1, mnemonic: '测试拼写提示', example: `We use ${source.word}.`, translation: '测试释义', options: ['测试释义', '别的释义一', '别的释义二', '别的释义三'], correctIndex: 0, source: 'isolated fixture' } } })
+      await prisma.vocabularyWord.update({ where: { id: identity.id }, data: { currentEntryId: entry.id } })
+      entries.push(entry)
+    }
+    let service = new VocabularyLearningService(prisma as any, {} as any)
+    const first: any = await service.startRound(learner.id, testScope)
+    await service.revealRoundTask(learner.id, first.taskId)
+    const second: any = await service.advanceRoundTask(learner.id, first.taskId)
+    const invalidation = await service.invalidateContent(learner.id, { entryId: second.entryId, direction: 'english_to_chinese', reason: '隔离夹具词义修订', idempotencyKey: `invalidate:${suffix}` })
+    invalidationId = invalidation.invalidationId
+    await service.pause(learner.id, testScope, first.roundId)
+    const attemptCount = await prisma.vocabularyAttempt.count({ where: { learnerId: learner.id } })
+    const frozen = await prisma.vocabularyLearningRoundContent.findMany({ where: { roundId: first.roundId }, orderBy: { position: 'asc' } })
+    const blocked: any = await (service.startRound as any)(learner.id, testScope, 5, true, first.roundId)
+    assert.equal(blocked.status, 'content_pending')
+    assert.equal((await prisma.vocabularyLearningRound.findUniqueOrThrow({ where: { id: first.roundId } })).status, 'active')
+    const draft: any = await service.createRevision(learner.id, second.entryId)
+    await service.publish(learner.id, draft.id, '隔离夹具人工复核修订')
+    service = new VocabularyLearningService(prisma as any, {} as any)
+    const [recovered, duplicate]: any[] = await Promise.all([
+      (service.startRound as any)(learner.id, testScope, 5, true, first.roundId),
+      (service.startRound as any)(learner.id, testScope, 5, true, first.roundId),
+    ])
+    assert.equal(recovered.status, 'ready')
+    assert.equal(recovered.entryId, draft.id)
+    assert.equal(recovered.unitPosition, 2)
+    assert.equal(recovered.progress.orderedCompletedWordCount, 1)
+    assert.notEqual(recovered.roundId, first.roundId)
+    assert.equal(duplicate.roundId, recovered.roundId)
+    const old = await prisma.vocabularyLearningRound.findUniqueOrThrow({ where: { id: first.roundId } })
+    assert.equal(old.status, 'invalidated')
+    assert.equal(old.completedAt, null)
+    assert.deepEqual(await prisma.vocabularyLearningRoundContent.findMany({ where: { roundId: first.roundId }, orderBy: { position: 'asc' } }), frozen)
+    assert.equal(await prisma.vocabularyAttempt.count({ where: { learnerId: learner.id } }), attemptCount)
+    assert.equal(await prisma.vocabularyLearningRound.count({ where: { learnerId: learner.id, status: 'active' } }), 1)
+    const task = await prisma.vocabularyLearningRoundTask.findUniqueOrThrow({ where: { id: recovered.taskId } })
+    assert.equal((task.reviewData as any).recoveredFromRoundId, first.roundId)
+    assert.equal(await prisma.vocabularyLearningRoundTask.count({ where: { roundId: recovered.roundId, entryId: entries[0].id } }), 0)
+    await service.pause(learner.id, testScope, recovered.roundId)
+    assert.equal((await new VocabularyLearningService(prisma as any, {} as any).next(learner.id, testScope, recovered.roundId) as any).paused, true)
+    const pausedSessions = await prisma.vocabularyStudySession.findMany({ where: { learnerId: learner.id, roundId: recovered.roundId }, orderBy: { id: 'asc' } })
+    const lateRecovery: any = await service.startRound(learner.id, testScope, 5, true, first.roundId)
+    assert.equal(lateRecovery.roundId, recovered.roundId)
+    assert.equal(lateRecovery.paused, true)
+    assert.deepEqual(await prisma.vocabularyStudySession.findMany({ where: { learnerId: learner.id, roundId: recovered.roundId }, orderBy: { id: 'asc' } }), pausedSessions)
+    assert.equal(await prisma.vocabularyStudySession.count({ where: { learnerId: learner.id, roundId: recovered.roundId, status: 'active' } }), 0)
+    await service.resume(learner.id, testScope, recovered.roundId)
+    assert.equal((await service.next(learner.id, testScope, recovered.roundId) as any).entryId, draft.id)
+    assert.equal(await prisma.vocabularyContentInvalidation.count({ where: { entryId: second.entryId } }), 1)
+  } finally {
+    if (invalidationId) await prisma.vocabularyContentInvalidation.deleteMany({ where: { id: invalidationId } })
+    if (learnerId) await prisma.user.delete({ where: { id: learnerId } })
+    if (wordIds.length) {
+      await prisma.vocabularyWord.updateMany({ where: { id: { in: wordIds } }, data: { currentEntryId: null } })
+      await prisma.vocabularyEntry.deleteMany({ where: { wordId: { in: wordIds } } })
+      await prisma.vocabularyWord.deleteMany({ where: { id: { in: wordIds } } })
+    }
+    await prisma.$disconnect()
+  }
+})

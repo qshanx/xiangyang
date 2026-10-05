@@ -56,7 +56,22 @@ test('planner verifies the complete working tree diff against the real baseline'
 
 test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
+  assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
+  assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
+  for (const path of ['ARCHITECTURE.md', 'PROJECT_LOG.md']) {
+    assert.equal(classify([path]), 'docs', path)
+    assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
+    assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
+  }
+  for (const path of ['ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
+})
+test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
+  assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
+  assert.equal(classify(['scripts/local-staging.sh']), 'partial')
+  assert.equal(isCritical('scripts/local-staging.sh'), true)
+  assert.equal(classify(['scripts/health-check.sh', 'scripts/local-staging-new.sh']), 'full')
+  assert.equal(classify(['scripts/test/local-staging-new.spec.mjs']), 'full')
 })
 test('report storage runtime config is critical; named database runners execute backend checks', () => {
   assert.equal(classify(['.gitignore']), 'config')
