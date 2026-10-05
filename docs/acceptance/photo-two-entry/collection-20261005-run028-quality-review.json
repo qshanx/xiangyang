@@ -1,0 +1,100 @@
+{
+  "runId": "oct05-5182-target-edit-collect-028",
+  "reviewedAt": "2026-10-05T11:25:32.337787+00:00",
+  "reviewer": "Codex primary agent /root, predeclared math-01/math-03 source images, actual raw first-recognition cards and screenshots04/06/11 read",
+  "isHumanTeacherAcceptance": false,
+  "firstRecognition": {
+    "title": {
+      "passed": 2,
+      "total": 2
+    },
+    "originalAnswer": {
+      "passed": 1,
+      "total": 2
+    },
+    "details": [
+      {
+        "fixture": "math-01.png",
+        "candidateId": "40cf63a4-dc7d-4a81-90d4-5d082794f6f6",
+        "titleMatchesFixture": true,
+        "sourceOriginalAnswer": "x=10",
+        "actualOriginalAnswer": "x=10",
+        "originalAnswerMatchesFixture": true,
+        "recognitionEvidence": {
+          "source": "image",
+          "missing": [],
+          "complete": true,
+          "answerStatus": "readable"
+        }
+      },
+      {
+        "fixture": "math-03.png",
+        "candidateId": "2df034c3-d9a0-46cb-bfdf-678448285ef4",
+        "titleMatchesFixture": true,
+        "sourceOriginalAnswer": "7厘米",
+        "actualOriginalAnswer": "",
+        "originalAnswerMatchesFixture": false,
+        "recognitionEvidence": {
+          "source": "image",
+          "missing": [],
+          "complete": true,
+          "answerStatus": "blank"
+        }
+      }
+    ]
+  },
+  "failedOriginalAnswer": {
+    "fixture": "math-03.png",
+    "stage": "teacher-second-upload-inherited-target / locate then first recognize",
+    "candidateId": "2df034c3-d9a0-46cb-bfdf-678448285ef4",
+    "title": "请订正这道题：直角三角形两条直角边分别为3厘米和4厘米，求斜边长。",
+    "sourceOriginalAnswer": "7厘米",
+    "actualOriginalAnswer": "",
+    "rectangle": {
+      "x": 60,
+      "y": 144,
+      "width": 925,
+      "height": 198
+    },
+    "bottomY": 342,
+    "recognitionEvidence": {
+      "source": "image",
+      "missing": [],
+      "complete": true,
+      "answerStatus": "blank"
+    },
+    "explanation": "Box bottom y342 omits the visible original-answer line below it. Screenshot04 shows source answer7厘米 outside crop and reminder to verify source. This candidate was deselected, not manually repaired or collected."
+  },
+  "sourceTruthForReferenceOnly": [
+    {
+      "fixture": "math-01.png",
+      "title": "解方程：2(x+3)=14。",
+      "originalAnswer": "x=10",
+      "independentCorrectAnswer": "x=4",
+      "independentReason": "2(x+3)=14 => x+3=7 => x=4; x=10 gives26, not14."
+    },
+    {
+      "fixture": "math-03.png",
+      "title": "直角三角形两条直角边分别为3厘米和4厘米，求斜边长。",
+      "originalAnswer": "7厘米",
+      "independentCorrectAnswer": "5厘米",
+      "independentReason": "Hypotenuse squared = 3²+4²=25, positive length5; 7 is sum of legs."
+    }
+  ],
+  "preservedCollectedAnswer": {
+    "passed": 1,
+    "total": 1,
+    "wrongQuestionId": 278,
+    "expected": "x=10",
+    "actual": "x=10",
+    "manualRepairCount": 0
+  },
+  "aiAnswerReasoningTeaching": "not_executed: this run only collected a question and did not generate a map, dialogue or practice; do not score reference correctness as AI result.",
+  "graphQuality": "not_applicable: math-03 fixture is text-only and does not contain a triangle drawing.",
+  "limitations": [
+    "First raw original answer miss remains failure even though UI flow passed.",
+    "Existing-row hashes compare returned core fields; raw isResolved absent, so no independent per-row resolved-state proof from that field.",
+    "390px normal notebook entry was used but full mobile photo/review layout acceptance not executed.",
+    "No whole-exam, teacher portal, real photos/voice, production or human/accept."
+  ]
+}

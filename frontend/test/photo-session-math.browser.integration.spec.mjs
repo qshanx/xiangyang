@@ -56,10 +56,20 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
    })
    await page.goto(`${base}/student/photo-study/sessions/${sid}`)
    await page.waitForSelector('.learning-map')
+   if (viewport.width >= 900) {
+    const placement = await page.evaluate(() => { const learning = document.querySelector('.workspace > .learning-panel').getBoundingClientRect(), source = document.querySelector('.workspace > aside').getBoundingClientRect(), back = document.querySelector('.coach-back').getBoundingClientRect(), steps = document.querySelector('.phase-steps').getBoundingClientRect(); return { learningLeft: learning.left, learningRight: learning.right, learningTop: learning.top, learningWidth: learning.width, sourceLeft: source.left, sourceRight: source.right, sourceWidth: source.width, backLeft: back.left, backRight: back.right, stepsLeft: steps.left, stepsTop: steps.top } })
+    assert.ok(placement.learningLeft >= placement.sourceRight - 1, `${viewport.width}: 原模板左原题、右学习`)
+    assert.ok(placement.learningWidth > placement.sourceWidth && placement.sourceWidth > 0, `${viewport.width}: 学习区保留主要宽度`)
+    assert.ok(placement.learningRight <= viewport.width + 1, `${viewport.width}: 右侧学习区位于视窗内`)
+    assert.ok(placement.backLeft <= placement.sourceLeft + 1 && placement.stepsLeft >= placement.backRight - 1, `${viewport.width}: 原返回入口位于左上，四步目录位于旁边`)
+    assert.ok(placement.stepsTop < placement.learningTop, `${viewport.width}: 原四步目录位于学习区上方`)
+   }
    assert.equal(await page.$('.sidebar'), null, `${viewport.width}: 学习时不保留主侧栏`)
    assert.equal(await page.$('.topbar'), null, `${viewport.width}: 学习时不保留搜索顶栏`)
    assert.equal(await page.$('[aria-label="手机主导航"]'), null, `${viewport.width}: 学习时不保留底部主导航`)
-   assert.equal(await page.$('.coach-avatar, .speaker, .draft-note'), null, '不重复展示 AI 身份和键盘脚注')
+   assert.equal(await page.$eval('.learning-map .coach-avatar', node => node.textContent), 'AI', '保留原模板 AI 标识')
+   assert.equal(await page.$eval('.learning-map .speaker', node => node.textContent), 'AI 学习教练', '保留原模板学习教练名称')
+   assert.equal(await page.$('.draft-note'), null, '输入区不增加键盘脚注')
    const steps = await page.$$eval('.phase-steps > button', nodes => nodes.map(node => ({ height: node.getBoundingClientRect().height, font: Number.parseFloat(getComputedStyle(node).fontSize) })))
    assert.equal(steps.length, 4); assert.ok(steps.every(step => step.height >= 44 && step.font >= 15), `${viewport.width}: 四步正常字号、可点击`)
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${viewport.width}: 无横向溢出`)
@@ -68,8 +78,9 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
    if (viewport.width < 900) { assert.equal(await page.$eval('.workspace aside details', node => node.open), false, '手机原题默认折叠'); await page.click('.workspace aside summary') }
    assert.match(await page.$eval('.workspace aside', element => element.innerText), /分解因式/)
    await page.waitForSelector('.workspace aside .preview img')
-   assert.equal(await page.$eval('.workspace aside .heading span', node => getComputedStyle(node).fontSize), '16px', '隐私提示保留正常字号')
-   assert.equal(await page.$eval('.workspace aside .preview span', node => getComputedStyle(node).display), 'none', '不重复显示放大说明')
+   assert.equal(await page.$eval('.workspace aside .heading span', node => node.textContent), '仅自己可见', '保留原模板的原图隐私提示')
+   assert.equal(await page.$eval('.workspace aside .preview span', node => node.textContent), '点击放大查看', '保留原模板原图放大入口说明')
+   assert.ok(await page.$eval('.workspace aside .preview', node => { const rect = node.getBoundingClientRect(); return rect.width >= 44 && rect.height >= 44 && getComputedStyle(node).display !== 'none' }), '原图放大入口可见且有完整点击区域')
    assert.ok(await page.$eval('[aria-label="给教练的消息"]', node => node.getBoundingClientRect().bottom <= innerHeight + 1), '展开原题不挤掉输入区')
    if (process.env.PHOTO_LAYOUT_SCREENSHOTS) {
     await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true })
@@ -121,7 +132,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
  })
  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
  const port = server.address().port, page = await browser.newPage()
- page.setDefaultTimeout(8000); await page.setViewport({ width: 390, height: 844 })
+ page.setDefaultTimeout(8000); await page.setViewport(options.viewport || { width: 390, height: 844 })
  await page.evaluateOnNewDocument(({ sid, pending }) => {
   if (location.pathname !== '/login') { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') }
   if (pending) sessionStorage.setItem(`photo-coach-draft:${sid}:pending`, JSON.stringify({ path: '/action', stream: false, body: { action: 'chat', message: '未确认的想法', version: 1, requestId: 'unconfirmed' } }))
@@ -138,7 +149,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
    return reply(snapshot)
   }
   if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
-  if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond({ status: options.sourceImageStatus || 404, contentType: 'application/json', body: '{}' })
+  if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond(options.sourceImage ? { status: 200, contentType: 'image/png', body: options.sourceImage } : { status: options.sourceImageStatus || 404, contentType: 'application/json', body: '{}' })
   return reply([])
  })
  await page.goto(`${base}/student/photo-study/sessions/${sid}`)
@@ -173,6 +184,55 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
   await page.reload(); await page.waitForSelector('.learning-map .katex'); await fixture.settled()
   assert.deepEqual(fixture.requests, ['POST'], '缓存恢复不 POST')
  } finally { await fixture.close() }
+}))
+
+
+const savedPhotoDiagram = {
+ type:'geometry',
+ points:[{id:'A',label:'A',x:20,y:20,labelPosition:'nw'},{id:'B',label:'B',x:80,y:20,labelPosition:'ne'},{id:'C',label:'C',x:80,y:70,labelPosition:'se'},{id:'D',label:'D',x:20,y:70,labelPosition:'sw'},{id:'M',label:'M',x:50,y:20,labelPosition:'n'}],
+ segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'C',to:'D'},{from:'D',to:'A'},{from:'M',to:'C',style:'dashed'}],
+ parallelGroups:[[{from:'A',to:'B'},{from:'C',to:'D'}]],equalGroups:[[{from:'A',to:'M'},{from:'M',to:'B'}]],midpoints:[{point:'M',on:{from:'A',to:'B'}}],
+}
+async function assertSavedPhotoDiagram(page, questionTitle) {
+ await page.waitForSelector('.learning-map .geometry-diagram svg')
+ await page.waitForFunction(()=>{const image=document.querySelector('.workspace > aside .preview img');return image?.complete&&image.naturalWidth===1600&&image.naturalHeight===2200})
+ const rendered=await page.$eval('.learning-map .geometry-diagram',figure=>({labels:[...figure.querySelectorAll('svg text')].map(node=>node.textContent),points:[...figure.querySelectorAll('svg circle')].map(node=>[node.getAttribute('cx'),node.getAttribute('cy')]),segments:[...figure.querySelectorAll('svg line')].map(node=>({from:[node.getAttribute('x1'),node.getAttribute('y1')],to:[node.getAttribute('x2'),node.getAttribute('y2')],dashed:node.classList.contains('dashed')})),relations:[...figure.querySelectorAll('li')].map(node=>node.textContent),width:figure.getBoundingClientRect().width,svgWidth:figure.querySelector('svg').getBoundingClientRect().width,overflow:document.documentElement.scrollWidth>innerWidth+1}))
+ assert.deepEqual(rendered.labels,['A','B','C','D','M']); assert.deepEqual(rendered.points,[['20','20'],['80','20'],['80','70'],['20','70'],['50','20']])
+ assert.deepEqual(rendered.segments,[{from:['20','20'],to:['80','20'],dashed:false},{from:['80','20'],to:['80','70'],dashed:false},{from:['80','70'],to:['20','70'],dashed:false},{from:['20','70'],to:['20','20'],dashed:false},{from:['50','20'],to:['80','70'],dashed:true}])
+ assert.deepEqual(rendered.relations,['AB ∥ CD','AM = MB','M 是 AB 的中点']); assert.ok(rendered.svgWidth>0&&rendered.svgWidth<=rendered.width); assert.equal(rendered.overflow,false)
+ assert.equal(await page.$$eval('[aria-label="四步学习目录"] > button',buttons=>buttons.length),4)
+ if(!await page.$eval('.workspace > aside details',details=>details.open))await page.click('.workspace > aside summary')
+ await page.waitForSelector('.workspace > aside .rich-copy',{visible:true})
+ assert.equal(await page.$eval('.workspace > aside .rich-copy',node=>node.innerText.trim()),questionTitle,'restored and completed SSE maps preserve the rendered original question')
+ await page.waitForSelector('.learning-panel .voice-input-button[aria-label="按住说话"]',{visible:true})
+ await page.$eval('.learning-panel .voice-input-button',button=>button.scrollIntoView({block:'center',inline:'nearest'}))
+ await page.waitForFunction(()=>{const button=document.querySelector('.learning-panel .voice-input-button'),rect=button?.getBoundingClientRect();return rect&&rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))})
+ const voice=await page.$eval('.learning-panel .voice-input-button',button=>{const rect=button.getBoundingClientRect(),style=getComputedStyle(button);return{width:rect.width,height:rect.height,visible:button.getClientRects().length>0&&style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)>0}})
+ assert.ok(voice.visible&&voice.width>=44&&voice.height>=44,'the original voice entrance remains visible within the viewport and unobscured beside the saved diagram')
+}
+for (const [saved,width] of [[true,1440],[false,390]]) test(`拍题独立学习保存的几何图关系完整，${saved?'直接恢复':'SSE完成后重载'} ${width}`,{skip:!base||!chrome,timeout:25000},()=>mapBrowser(async browser=>{
+ const content='长方形长 $6$ 厘米、宽 $4$ 厘米，周长 $20$ 厘米。M 是 AB 的中点，连接辅助线 MC。'
+ const questionTitle='如图，长方形 ABCD 中，M 是 AB 的中点。'
+ const sourceImage=await readFile(new URL('../../docs/acceptance/photo-two-entry/images/B-02.png',import.meta.url))
+ const fixture=await openMapFixture(browser,{question:{title:questionTitle,hasSourceImage:true},...(saved?{learningMap:{content,diagram:savedPhotoDiagram}}:{})},{viewport:{width,height:width===390?844:900},sourceImage})
+ try{
+  const {page}=fixture
+  if(!saved){
+   const stream=await fixture.stream(); assert.deepEqual(fixture.requests,['POST'])
+   stream.send('delta',{content:'先根据长方形的已知边长分析，'})
+   await page.waitForFunction(()=>document.querySelector('.map-stream')?.textContent.includes('已知边长'))
+   assert.equal(await page.$('.learning-map .geometry-diagram'),null,'unfinished text does not invent a completed geometry diagram')
+   stream.done({...fixture.snapshot(),version:2,learningMap:{content,diagram:savedPhotoDiagram}})
+   await page.waitForSelector('.map-stream',{hidden:true})
+  }
+  await assertSavedPhotoDiagram(page,questionTitle); assert.ok(await page.$('.learning-map .katex'))
+  assert.equal(await page.$$eval('.conversation > article:not(.learning-map)',nodes=>nodes.length),0,'diagram stays in the learning map without a second duplicate reply')
+  assert.deepEqual(fixture.requests,saved?[]:['POST'])
+  await page.reload(); await assertSavedPhotoDiagram(page,questionTitle); await fixture.settled()
+  assert.deepEqual(fixture.requests,saved?[]:['POST'],'restoring a saved diagram does not ask for another map')
+  assert.match(await page.$eval('.learning-map .rich-copy',node=>node.textContent),/M 是 AB 的中点/)
+  if(process.env.PHOTO_LAYOUT_SCREENSHOTS){await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`session-geometry-${width}.png`)})}
+ }finally{await fixture.close()}
 }))
 
 test('已保存地图、本地未确认请求、待处理练习、历史和非 guide 不自动生成', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
@@ -243,7 +303,7 @@ test('只隐藏首条准确默认介绍，真实历史与朗读原消息编号�
  try {
   await fixture.page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('Divide both sides'))
   assert.equal(await fixture.page.$$eval('.conversation > .message:not(.learning-map)', nodes => nodes.length), 3)
-  assert.equal(await fixture.page.$$eval('.conversation > .message:not(.learning-map)', (nodes, intro) => nodes.filter(node => node.textContent.trim() === intro).length, intro), 1, '后续相同文字历史仍显示')
+  assert.equal(await fixture.page.$$eval('.conversation > .message:not(.learning-map)', (nodes, intro) => nodes.filter(node => node.querySelector('.rich-copy')?.textContent.trim() === intro).length, intro), 1, '后续相同文字历史仍显示')
   await fixture.settled(); assert.ok(fixture.readAloudRefs.includes(`photo:${fixture.sid}:message:2`), '朗读保留原 index 2，不能重编号为 1')
  } finally { await fixture.close() }
  for (const marker of [{ requestId: 'original' }, { imageId: 8 }, { roundId: 'original-round' }]) {

@@ -1,0 +1,173 @@
+{
+  "runId": "oct05-5182-edit-once-024",
+  "status": "pass_for_executed_scope",
+  "environment": "http://127.0.0.1:5182",
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "frontendCommit": "a7bd8bea272bd4f1f3cffb88f62d34731c2a674e",
+  "frontendSourceSha256": {
+    "frontend/src/views/student/PhotoStudy.vue": "04b53ba57b1f2b0fba2718e211707aabce4850ba24ccd44fce102a5b1375b1cd",
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63",
+    "frontend/src/components/photo-study/PhotoRegionPicker.vue": "aac5e91b245b0b76cdcf4bbdb7cc12c847dcc9049794ca1f9046541bc89953ed",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "7488f05d1d3b6bf9140711a768f7c51e22b38712c796d3e06b5b9b50c5ab0b93",
+    "frontend/src/modules/photo-study.ts": "9a6697aa535fa795fd411210e40b12cc16e083bc3debaf387378ebb7b5b027d4"
+  },
+  "backendBuild": {
+    "commit": "4d044c56f33ffd07c2c90b8e3e8efe32c86e60dc",
+    "branch": "codex/photo-review-two-flows",
+    "dirty": false,
+    "backendFingerprint": "1fe95728dbcce17860c0a16b14b2ac57c11c52097d7e9f5cfa138866f2dc1aad",
+    "builtAt": "2026-10-05T06:58:16.141Z"
+  },
+  "frontendBackendSameCommit": false,
+  "sourceFreezeChecksPassed": true,
+  "scope": "Two newly uploaded synthetic image questions; edit one title, deselect the other, choose mathematics notebook, click final collection once; refresh receipt and notebook.",
+  "phases": {
+    "initial": {
+      "status": "failed_or_blocked",
+      "startedAt": "2026-10-05T09:09:48.499Z",
+      "endedAt": "2026-10-05T09:12:44.259Z",
+      "failure": {
+        "stage": "waiting-independent-fixture-review",
+        "message": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'abort-before-mutation'\n- 'edit-and-collect'\n"
+      },
+      "finalCollectionClicks": 0,
+      "requestCounts": {
+        "locate": 2,
+        "recognize": 2,
+        "verify": 0,
+        "collect": 0
+      },
+      "driverSha256": "f963713b5d9d825795c1f03a6723949abc3d7295f0e7989f19e9f432480f1bac"
+    },
+    "resumed": {
+      "status": "pass_for_executed_scope",
+      "startedAt": "2026-10-05T09:13:52.183Z",
+      "endedAt": "2026-10-05T09:14:00.179Z",
+      "requestCounts": {
+        "locate": 0,
+        "recognize": 1,
+        "verify": 1,
+        "collect": 1
+      },
+      "driverSha256": "0296bb2a60b694a290c1656ea2deb6bd3df4b89f44efec87ada2ce9e29153af0"
+    }
+  },
+  "combinedPublicRequestCounts": {
+    "locate": 2,
+    "recognize": 3,
+    "verify": 1,
+    "collect": 1
+  },
+  "finalCollectionClicks": 1,
+  "autoRetries": 0,
+  "checks": {
+    "initialSyntheticTitlesAndOriginalAnswersMatchedSource": {
+      "matched": 2,
+      "reviewed": 2,
+      "meaning": "Only these two text fixtures; not grading/teaching or general OCR accuracy"
+    },
+    "pendingEditSavedByFinalAction": true,
+    "targetChosenBeforeFinalClick": true,
+    "cancelledCandidateNotCollected": true,
+    "receiptMatchesAuthoritativeBatchAndNotebook": true,
+    "editedTitleRetainedAfterRefresh": true,
+    "onlyOneNewWrongQuestion": true,
+    "oldThreeCollectedQuestionsUnchanged": true,
+    "pageErrorCount": 0
+  },
+  "syntheticState": {
+    "batchId": "4b8164c7-ec4c-48e1-983e-ebd698f4145f",
+    "notebookId": 41,
+    "beforeCount": 3,
+    "afterCount": 4,
+    "newWrongQuestionId": 277,
+    "savedTitle": "解方程：2(x+3)=14。（合成复测024）",
+    "originalAnswer": "x=10",
+    "excludedCandidateId": "1219b602-ed01-45ae-a92d-a9bc76fae2e2",
+    "existingWrongQuestionIds": [
+      274,
+      275,
+      276
+    ]
+  },
+  "observedMutationSequence": [
+    {
+      "seq": 11,
+      "stage": "deselect-other-before-edit",
+      "path": "/api/student/photo-study/batches/4b8164c7-ec4c-48e1-983e-ebd698f4145f/candidates/1219b602-ed01-45ae-a92d-a9bc76fae2e2",
+      "method": "PATCH",
+      "at": "2026-10-05T09:13:55.033Z",
+      "status": 200
+    },
+    {
+      "seq": 12,
+      "stage": "select-notebook-before-final",
+      "path": "/api/student/photo-study/batches/4b8164c7-ec4c-48e1-983e-ebd698f4145f",
+      "method": "PATCH",
+      "at": "2026-10-05T09:13:55.189Z",
+      "status": 200
+    },
+    {
+      "seq": 13,
+      "stage": "one-final-collection-click",
+      "path": "/api/student/photo-study/batches/4b8164c7-ec4c-48e1-983e-ebd698f4145f/candidates/d2254250-3926-45d3-b821-3a7e92265cbe",
+      "method": "PATCH",
+      "at": "2026-10-05T09:13:55.414Z",
+      "status": 200
+    },
+    {
+      "seq": 14,
+      "stage": "one-final-collection-click",
+      "path": "/api/student/photo-study/batches/4b8164c7-ec4c-48e1-983e-ebd698f4145f/presentation",
+      "method": "POST",
+      "at": "2026-10-05T09:13:55.432Z",
+      "status": 200
+    },
+    {
+      "seq": 15,
+      "stage": "one-final-collection-click",
+      "path": "/api/student/photo-study/candidates/d2254250-3926-45d3-b821-3a7e92265cbe/recognize",
+      "method": "POST",
+      "at": "2026-10-05T09:13:55.446Z",
+      "status": 200
+    },
+    {
+      "seq": 17,
+      "stage": "one-final-collection-click",
+      "path": "/api/student/photo-study/candidates/d2254250-3926-45d3-b821-3a7e92265cbe/verify",
+      "method": "POST",
+      "at": "2026-10-05T09:13:59.313Z",
+      "status": 200
+    },
+    {
+      "seq": 18,
+      "stage": "one-final-collection-click",
+      "path": "/api/student/photo-study/batches/4b8164c7-ec4c-48e1-983e-ebd698f4145f/collect",
+      "method": "POST",
+      "at": "2026-10-05T09:13:59.327Z",
+      "status": 200
+    }
+  ],
+  "fixtureSha256": {
+    "math-01.png": "538646c9988e1b62789676cbf03b66a8480eff435de5cd93a699f4a015b1763a",
+    "math-03.png": "eeb60aed6b15a630d70321230b2066ce1e8ee32a3962bb01afabad508009c9ca"
+  },
+  "limitations": [
+    "Two browser phases: initial driver stopped before edit/verify/collect because its notebook precondition used 414 instead of real 41; corrected harness resumed same new batch, without repeating upload or first recognition.",
+    "Desktop 1440 only for this edit test; earlier run023 independently covered mobile layout.",
+    "Current frontend with frozen backend 4d044c56; does not accept all current backend changes or production.",
+    "One edited question within a two-question batch; not multiple simultaneous edited questions or all Spec v3.2 criteria.",
+    "HTTP request counts are not provider billing traces; no grading, teaching, voice or general model accuracy acceptance.",
+    "Screenshot02 was overwritten by the resumed same-batch view. Exact initial recognition JSON and request log remain in first-driver-failure.json."
+  ],
+  "rawEvidence": [
+    "first-driver-failure.json",
+    "result.json",
+    "driver-initial.mjs",
+    "driver.mjs"
+  ],
+  "sharePolicy": "Allowlisted synthetic fixture/state summary. No credentials, tokens, cookies, username, signed links or real student material."
+}
