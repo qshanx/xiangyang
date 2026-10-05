@@ -7,6 +7,7 @@ import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
+import { coachLatencyTrace } from './ai-coach-client-latency'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
 import { SpeechSynthesisError } from '../learning-core/ports/speech-synthesis.port'
@@ -683,6 +684,12 @@ export class StudentController {
 
   @Post('chat-sessions/:id/messages/stream')
   async sendMessageStream(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any, @Res() res: Response) {
+    const started = performance.now()
+    const traceId = this.readLearningHeader(req, 'x-request-id')
+    let firstContentMs: number | null = null
+    let outcome: 'success' | 'failed' | 'cancelled' = 'failed'
+    let mode: 'ordinary' | 'learning' = 'ordinary'
+    const markContent = (text: string) => { if (text.trim() && firstContentMs === null) firstContentMs = Math.round(performance.now() - started) }
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
@@ -691,6 +698,7 @@ export class StudentController {
     const onClose = () => abort.abort()
     try {
       const coaching = this.readCoaching(dto, true)
+      if (coaching) mode = 'learning'
       if (coaching) {
         res.setHeader('Cache-Control', 'private, no-store')
         if (!this.readLearningHeader(req, 'idempotency-key')?.trim()) {
@@ -706,6 +714,7 @@ export class StudentController {
           ...(streamAfterEventId === undefined ? {} : { streamAfterEventId }),
         })) {
           if (event.type === 'text_delta') {
+            markContent(event.text)
             res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'data: ' + JSON.stringify({ t: event.text }) + '\n\n')
             continue
           }
@@ -714,11 +723,13 @@ export class StudentController {
             return
           }
           if (!event.outcome) {
+            outcome = 'success'
             res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({ replayed: true }) + '\n\n')
             res.end()
             return
           }
           const legacyResponse = readLegacyV1Response(event.outcome)
+          outcome = 'success'
           const sources = legacyResponse?.sources || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
           res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({
             sources,
@@ -746,6 +757,7 @@ export class StudentController {
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
         if (abort.signal.aborted) return
         if (event.type === 'text_delta') {
+          markContent(event.text)
           ensureStarted()
           res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
           continue
@@ -757,6 +769,7 @@ export class StudentController {
         if (!event.outcome) throw new Error('LearningUnit stream completed without outcome')
         ensureStarted()
         const legacyResponse = readLegacyV1Response(event.outcome)
+        outcome = 'success'
         const sources = legacyResponse?.sources
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
@@ -773,8 +786,16 @@ export class StudentController {
     } catch (error: unknown) {
       if (!abort.signal.aborted) this.writeStreamError(res, error)
     } finally {
+      if (coachLatencyTrace(traceId)) this.service.recordServerCoachLatency({ traceId, sessionId: id, mode,
+        outcome: outcome === 'success' ? 'success' : abort.signal.aborted ? 'cancelled' : outcome,
+        firstContentMs, elapsedMs: Math.round(performance.now() - started) })
       res.off?.('close', onClose)
     }
+  }
+
+  @Post('chat-sessions/:id/latency')
+  recordClientCoachLatency(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any) {
+    return this.service.recordClientCoachLatency(req.user.id, id, body)
   }
 
   /**

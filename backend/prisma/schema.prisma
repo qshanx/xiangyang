@@ -10,7 +10,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  schemas = ["public", "rag"]
+  schemas = ["public", "rag", "telemetry"]
   url      = env("DATABASE_URL")
 }
 
@@ -5259,6 +5259,31 @@ model AiCallMetric {
   @@index([operation, modelCode, createdAt])
   @@map("ai_call_metrics")
   @@schema("public")
+}
+
+/// AI 教练一次提问的客户端或服务端耗时；不含提问正文。
+model JourneyLatency {
+  id              Int      @id @default(autoincrement())
+  journey         String   @db.VarChar(40)
+  source          String   @db.VarChar(10)
+  traceId         String   @map("trace_id") @db.Uuid
+  sessionId       Int      @map("session_id")
+  mode            String   @db.VarChar(20)
+  outcome         String   @db.VarChar(20)
+  timedOut        Boolean  @default(false) @map("timed_out")
+  fallback        Boolean?
+  sessionReadyMs  Int?     @map("session_ready_ms")
+  headersMs       Int?     @map("headers_ms")
+  firstContentMs  Int?     @map("first_content_ms")
+  firstFrameMs    Int?     @map("first_frame_ms")
+  elapsedMs       Int      @map("elapsed_ms")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([journey, source, traceId])
+  @@index([createdAt])
+  @@index([traceId])
+  @@map("journey_latency")
+  @@schema("telemetry")
 }
 
 /// ChatGPT 私有运营数据 MCP 的 OAuth 客户端注册记录。
