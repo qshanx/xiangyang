@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Grade8MathCourseBootstrap } from '../src/courses-admin/grade8-math-course-bootstrap'
+import { Grade8MathCourseBootstrap, isSupplementaryTextbookOutline } from '../src/courses-admin/grade8-math-course-bootstrap'
 
 function harness() {
   let nextId = 1
@@ -11,7 +11,7 @@ function harness() {
   const versions = [
     {
       id: 101, versionRef: 'document-version:467:1', status: 'ready', document: { knowledgeBaseId: 80 },
-      outlines: [{ id: 201, outlineRef: 'document-outline-version:document-version:467:1:1', chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', sortOrder: 0,
+      outlines: [{ id: 201, outlineRef: 'document-outline-version:document-version:467:1:1', chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', sortOrder: 0, sourceText: '',
         sections: [
           { id: 301, sectionRef: 'document-section-version:document-outline-version:document-version:467:1:1:1', sectionNo: '1', sectionTitle: '因式分解', sortOrder: 0 },
           { id: 302, sectionRef: 'document-section-version:document-outline-version:document-version:467:1:1:2', sectionNo: '2', sectionTitle: '提公因式法', sortOrder: 1 },
@@ -19,7 +19,7 @@ function harness() {
     },
     {
       id: 102, versionRef: 'document-version:483:1', status: 'ready', document: { knowledgeBaseId: 80 },
-      outlines: [{ id: 202, outlineRef: 'document-outline-version:document-version:483:1:99', chapterNo: 99, chapterLabel: '总复习题', chapterTitle: '', sortOrder: 9, sections: [] }],
+      outlines: [{ id: 202, outlineRef: 'document-outline-version:document-version:483:1:99', chapterNo: 99, chapterLabel: '总复习题', chapterTitle: '', sortOrder: 9, sourceText: '', sections: [] }],
     },
   ]
   const tx: any = {
@@ -43,7 +43,7 @@ function harness() {
     })),
     create: async (command: any) => { bindings.push(command); return { bindingRef: `binding:${bindings.length}` } },
   }
-  return { service: new Grade8MathCourseBootstrap(prisma, binding), courses, chapters, bindings }
+  return { service: new Grade8MathCourseBootstrap(prisma, binding), courses, chapters, bindings, versions }
 }
 
 test('whole-book bootstrap creates one course, one unit per outline, and binds every lesson to a ready source scope', async () => {
@@ -92,4 +92,25 @@ test('re-running the same bootstrap from another authorized administrator reuses
   await f.service.run({ ...input, actorId: 8 })
   assert.equal(f.courses.length, 1)
   assert.equal(f.bindings.length, 2)
+})
+
+test('review-only candidate courses stay drafts and exclude explicitly marked supplementary outlines', async () => {
+  const f = harness()
+  const supplementaryOutline = f.versions[1].outlines[0]
+  assert.ok('sourceText' in supplementaryOutline)
+  supplementaryOutline.sourceText = '已审核金标准目录；非课程单元'
+  const result = await f.service.run({
+    knowledgeBaseId: 80,
+    documentVersionRefs: ['document-version:467:1', 'document-version:483:1'],
+    courseName: '八年级英语候选复核',
+    actorId: 7,
+    courseStatus: 0,
+  })
+
+  assert.equal(result.status, 'draft')
+  assert.equal(result.units, 1)
+  assert.equal(result.lessons, 2)
+  assert.equal(f.courses[0].status, 0)
+  assert.equal(isSupplementaryTextbookOutline({ sourceText: '已审核金标准目录；非课程单元' }), true)
+  assert.equal(isSupplementaryTextbookOutline({ sourceText: '已审核金标准目录' }), false)
 })

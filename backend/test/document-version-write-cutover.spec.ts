@@ -166,6 +166,65 @@ test('verified textbook cutover rejects a source whose computed hash differs fro
   assert.equal(cleaned, 1)
 })
 
+test('verified textbook replacement binds the source hash to the existing PDF root in the same knowledge base', async () => {
+  const receipts: any[] = []
+  const reservations: any[] = []
+  const root = { id: 392, knowledgeBaseId: 56, fileName: '八年级上册数学.pdf', fileType: 'pdf', fileSizeBytes: 100, fileHash: 'a'.repeat(64), chunkStatus: 2, totalChunks: 106 }
+  const tx: any = {
+    $executeRawUnsafe: async () => undefined,
+    documentVersionWriteReceipt: {
+      findUnique: async () => null,
+      create: async ({ data }: any) => { const receipt = { id: receipts.length + 1, ...data }; receipts.push(receipt); return receipt },
+    },
+    documentVersionSourceReservation: {
+      findUnique: async () => reservations[0] ?? null,
+      create: async ({ data }: any) => { const reservation = { id: 1, ...data }; reservations.push(reservation); return reservation },
+    },
+    knowledgeDocument: {
+      findFirst: async ({ where }: any) => where.id === root.id && where.knowledgeBaseId === root.knowledgeBaseId ? root : null,
+      findUnique: async ({ where }: any) => where.id === root.id ? root : null,
+      create: async () => assert.fail('原位替换不得新增文档根'),
+    },
+  }
+  const service = new DocumentVersionWriteCutover({ $transaction: async (callback: any) => callback(tx) } as any, {
+    acceptStaging: async () => ({ storageObjectRef: 'staging/grade8/source', sha256: 'a'.repeat(64), sizeBytes: 100 }),
+    authorizeStagingCleanup: async () => ({ storageObjectRef: 'staging/grade8/source', authorizationRef: 'test' }),
+    cleanupStaging: async () => undefined,
+  } as any)
+
+  const accepted = await service.acceptVerifiedTextbook({
+    knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392, incomingPath: '/private/book.pdf',
+    fileName: root.fileName, fileType: 'pdf', expectedSourceHash: 'a'.repeat(64), reviewFingerprint: 'b'.repeat(64),
+  })
+  assert.equal(accepted.documentId, 392)
+  assert.equal(reservations[0].documentId, 392)
+  assert.match(receipts[0].canonicalIdentity, /:392:/)
+})
+
+test('verified textbook replacement rejects an existing root whose PDF hash differs from the verified source', async () => {
+  let writes = 0
+  const tx: any = {
+    $executeRawUnsafe: async () => undefined,
+    documentVersionWriteReceipt: { findUnique: async () => null, create: async () => { writes++; return {} } },
+    documentVersionSourceReservation: { findUnique: async () => null, create: async () => { writes++; return {} } },
+    knowledgeDocument: {
+      findFirst: async () => ({ id: 392, knowledgeBaseId: 56, fileType: 'pdf', fileHash: 'b'.repeat(64) }),
+      create: async () => { writes++; return {} },
+    },
+  }
+  const service = new DocumentVersionWriteCutover({ $transaction: async (callback: any) => callback(tx) } as any, {
+    acceptStaging: async () => ({ storageObjectRef: 'staging/grade8/source', sha256: 'a'.repeat(64), sizeBytes: 100 }),
+    authorizeStagingCleanup: async () => ({ storageObjectRef: 'staging/grade8/source', authorizationRef: 'test' }),
+    cleanupStaging: async () => undefined,
+  } as any)
+
+  await assert.rejects(service.acceptVerifiedTextbook({
+    knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392, incomingPath: '/private/book.pdf',
+    fileName: '八年级上册数学.pdf', fileType: 'pdf', expectedSourceHash: 'a'.repeat(64), reviewFingerprint: 'b'.repeat(64),
+  }), /PDF SHA-256 与导入原文件不一致/)
+  assert.equal(writes, 0)
+})
+
 test('PostgreSQL reservation makes two online commands with one KB/hash share exactly one root', async (t) => {
   const url = process.env.ISSUE_B2B_DATABASE_URL
   if (!url) { t.skip('ISSUE_B2B_DATABASE_URL is required for the PostgreSQL contract'); return }

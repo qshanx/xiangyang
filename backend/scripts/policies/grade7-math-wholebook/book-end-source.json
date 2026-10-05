@@ -1,0 +1,1223 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "checkedBy": "owner-original-PDF-page-review",
+  "pages": [
+    {
+      "physicalPage": 201,
+      "printedPage": 194,
+      "sectionCode": "P1-1",
+      "items": [
+        {
+          "slug": "intro",
+          "role": "activity",
+          "column": "综合与实践 · 制作万花筒",
+          "text": "从万花筒中能看到千变万化的绚丽图案，让我们来制作一个万花筒。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "design",
+          "role": "activity",
+          "column": "设计方案",
+          "text": "万花筒看似简单，其实有很多需要思考的问题。\n1. 制作万花筒需要准备哪些材料？\n2. 在制作万花筒时，如果用不同的平面镜去组装，那么万花筒中看到的像有时就会不完整（如图1）。怎样才能保证万花筒中的像都是完整的“花”呢？为此，可以先将两面镜的背面用胶带粘贴形成一个可以自由开合的“镜子门”，通过实验探究“镜子门”张角的大小对成像完整的影响，进而寻找万花筒成像完整的方法。\n3. 组成合作小组，设计制作万花筒的方案。",
+          "figures": [
+            "practice-1"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "implementation-1",
+          "role": "activity",
+          "column": "实施方案",
+          "text": "1. 小组合作进行实验，探究“镜子门”张角的大小对成像完整的影响，并填写下面的实验报告。\n实验目的：探究“镜子门”张角的大小对成像完整的影响。\n实验器材：______。\n操作要点：实验操作要注意安全，观察点应处于“镜子门”的中间位置。\n实验过程：\n（1）如图2、图3、图4，把一个正方形图片放在“镜子门”中间，转动“镜子门”，改变其张角的大小，观察“镜子门”的成像情况。可以发现：当“镜子门”张角为90°时（如图3），正方形图片与它在镜中的像共同组成了如图5所示的图形，此时镜子中的像是完整的；而图2、图4镜子中的像是不完整的。请说明为什么会这样。\n（2）将“镜子门”垂直放在图6上，调整“镜子门”的位置和张角，使镜前的图形与镜中的像共同组成如图6所示的图形。你们有几种操作方法？\n（3）如何用类似（2）的方式，使镜前的图形与镜中的像共同组成如图7所示的图形？先在图中画一画，再动手试一试。\n（4）改变图形形状，继续进行类似（2）（3）那样的实验。“镜子门”的张角满足怎样的条件时镜子中的像是完整的？\n（5）运用数学方法研究“镜子门”成像完整的方法。",
+          "figures": [
+            "practice-2",
+            "practice-3",
+            "practice-4",
+            "practice-5",
+            "practice-6",
+            "practice-7"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ],
+          "sourcePages": [
+            201,
+            202
+          ],
+          "numberedItemsRole": "procedure_steps"
+        }
+      ],
+      "figures": [
+        {
+          "slug": "practice-1",
+          "caption": "图1 · 万花筒成像",
+          "normalizedLTRB": [
+            0.668,
+            0.411,
+            0.895,
+            0.603
+          ],
+          "labels": [],
+          "belongsTo": "design"
+        }
+      ]
+    },
+    {
+      "physicalPage": 202,
+      "printedPage": 195,
+      "sectionCode": "P1-1",
+      "items": [
+        {
+          "slug": "implementation-2",
+          "role": "activity",
+          "column": "实施方案",
+          "text": "2. 如果用三面镜制作“镜子门”，那么怎样制作才能使镜子中的像是完整的？先思考设计，再动手实验进行验证。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "implementation-3",
+          "role": "activity",
+          "column": "实施方案",
+          "text": "3. 小组合作制作一个万花筒。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "reflection",
+          "role": "review",
+          "column": "评估反思",
+          "text": "1. 在研究与动手操作的过程中，你经历了怎样的探究过程？\n2. 你认为实验过程还可以进行哪些改进？万花筒的制作和使用还可以怎样创新？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "presentation",
+          "role": "activity",
+          "column": "成果展示",
+          "text": "展示你们制作的万花筒，并配图辅助说明其中的成像原理。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "practice-2",
+          "caption": "图2",
+          "normalizedLTRB": [
+            0.163,
+            0.167,
+            0.307,
+            0.284
+          ],
+          "labels": [],
+          "belongsTo": "implementation-1"
+        },
+        {
+          "slug": "practice-3",
+          "caption": "图3",
+          "normalizedLTRB": [
+            0.33,
+            0.167,
+            0.481,
+            0.284
+          ],
+          "labels": [],
+          "belongsTo": "implementation-1"
+        },
+        {
+          "slug": "practice-4",
+          "caption": "图4",
+          "normalizedLTRB": [
+            0.506,
+            0.167,
+            0.669,
+            0.284
+          ],
+          "labels": [],
+          "belongsTo": "implementation-1"
+        },
+        {
+          "slug": "practice-5",
+          "caption": "图5",
+          "normalizedLTRB": [
+            0.699,
+            0.164,
+            0.831,
+            0.284
+          ],
+          "labels": [],
+          "belongsTo": "implementation-1"
+        },
+        {
+          "slug": "practice-6",
+          "caption": "图6",
+          "normalizedLTRB": [
+            0.273,
+            0.353,
+            0.43,
+            0.488
+          ],
+          "labels": [],
+          "belongsTo": "implementation-1"
+        },
+        {
+          "slug": "practice-7",
+          "caption": "图7",
+          "normalizedLTRB": [
+            0.535,
+            0.341,
+            0.716,
+            0.488
+          ],
+          "labels": [],
+          "belongsTo": "implementation-1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 203,
+      "printedPage": 196,
+      "sectionCode": "P1-2",
+      "items": [
+        {
+          "slug": "intro",
+          "role": "activity",
+          "column": "综合与实践 · 设计自己的运算程序（二）",
+          "text": "六年级我们借助科学计算器、画流程图等方式探索了一些有趣的数字运算，今天我们再利用科学计算器或计算机程序继续探索数学的奥秘。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "understanding-1",
+          "role": "activity",
+          "column": "感悟与理解",
+          "text": "1. 任意写下一个三位数（要求：百位数字比个位数字至少大2），将这个三位数的百位、十位、个位顺序完全颠倒，得到另一个三位数，用其中较大的三位数减去较小的三位数，再将所得差的各位数字的顺序完全颠倒，又得到一个新的三位数，将这个三位数再加上差本身。\n（1）你得到的结果是多少？再换几个三位数试试。你发现了什么？\n（2）任意写下一个四位数，仿照上面的程序进行运算，你发现了什么？如果任意写下一个五位数呢？……",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ],
+          "numberedItemsRole": "procedure_steps"
+        },
+        {
+          "slug": "understanding-2",
+          "role": "activity",
+          "column": "感悟与理解",
+          "text": "2. 任选择一个正数，执行下列操作：加1，再取倒数。将所得的结果不断执行上述操作：……你发现了什么？如果改变操作规则（如“加2，再取倒数”“平方加1，再开平方、取倒数”……）还会发现类似的规律吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ],
+          "numberedItemsRole": "procedure_steps"
+        },
+        {
+          "slug": "design",
+          "role": "activity",
+          "column": "设计与交流",
+          "text": "1. 在上面两个问题的探究过程中，你是按照怎样的顺序进行思考的？试着把你的思考过程用流程图的形式表达出来，与同伴进行交流。\n2. 除了科学计算器，你还有没有更好的方法或工具来帮助你探究上面两个问题？请你试一试。它的优势是什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        },
+        {
+          "slug": "reflection",
+          "role": "review",
+          "column": "反思与拓展",
+          "text": "1. 在上面探索数学奥秘的过程中，你有哪些心得体会？遇到了哪些困难？\n2. 请你设计一个自己的运算程序，用文字语言、流程图或计算机程序表示出来。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 204,
+      "printedPage": 197,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "semester-review",
+          "role": "review",
+          "column": "学期回顾",
+          "text": "整理本学期学过的数学内容，能用一张图把它们表示出来吗？与同伴进行交流。\n在自己经历过的解决问题活动中，选择一个最具有挑战性的问题，写出解决它的过程，包括遇到的困难、克服困难的方法与过程及所获得的体会，并解释选择这个问题的原因。\n通过本学期的数学学习，你有哪些收获？有哪些需要改进的地方？",
+          "figures": [],
+          "knowledgePointKeys": []
+        },
+        {
+          "slug": "total-q1",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "1. 如图，已知AB∥CD，直线EF分别交AB，CD于点E，F，∠BEF的平分线与∠DFE的平分线相交于点P，求∠P的度数。",
+          "figures": [
+            "total-q1"
+          ],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q2",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "2. 如图，∠A，∠D为直角，AC与BD相交于点E，BE=EC，在图中找出两对全等三角形。",
+          "figures": [
+            "total-q2"
+          ],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence",
+            "1-3:kp:aas"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q3",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "3. 如图，找出轴对称图形的对称轴，并指出两组对应点。",
+          "figures": [
+            "total-q3"
+          ],
+          "knowledgePointKeys": [
+            "2-1:kp:axisymmetric-figure",
+            "2-1:kp:reflection-properties"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q4",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "4. 如图，有一个长方形的公园。如果游客要从A景点走到C景点，至少要走多远？",
+          "figures": [
+            "total-q4"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "total-q1",
+          "caption": "总复习题第1题",
+          "normalizedLTRB": [
+            0.245,
+            0.493,
+            0.447,
+            0.654
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "P"
+          ],
+          "belongsTo": "total-q1"
+        },
+        {
+          "slug": "total-q2",
+          "caption": "总复习题第2题",
+          "normalizedLTRB": [
+            0.553,
+            0.554,
+            0.758,
+            0.654
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "total-q2"
+        },
+        {
+          "slug": "total-q3",
+          "caption": "总复习题第3题 · 三个轴对称图形",
+          "normalizedLTRB": [
+            0.183,
+            0.742,
+            0.563,
+            0.86
+          ],
+          "labels": [],
+          "belongsTo": "total-q3"
+        },
+        {
+          "slug": "total-q4",
+          "caption": "总复习题第4题 · 公园",
+          "normalizedLTRB": [
+            0.632,
+            0.739,
+            0.836,
+            0.86
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "600 m",
+            "800 m"
+          ],
+          "belongsTo": "total-q4"
+        }
+      ]
+    },
+    {
+      "physicalPage": 205,
+      "printedPage": 198,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "total-q5",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "5. 把下列各数分别填入所属的集合中：−3.141 59，$2.\\overline{5}$，√0.9，∛（−1），$-3.\\overline{75}$，11/5，2π，−3.747 747 774…（相邻两个4之间7的个数逐次加1）。\n（1）有理数：{______…}；\n（2）无理数：{______…}；\n（3）正实数：{______…}；\n（4）负实数：{______…}。",
+          "figures": [
+            "total-q5-numbers"
+          ],
+          "knowledgePointKeys": [
+            "4-1:kp:irrational-definition",
+            "4-4:kp:real-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "fill_blank",
+            "parts": [
+              "有理数集合。",
+              "无理数集合。",
+              "正实数集合。",
+              "负实数集合。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q6",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "6. 求下列各数的平方根和算术平方根：\n（1）0.04；（2）9/256；（3）7；（4）10⁻⁸。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:square-root",
+            "4-2:kp:arithmetic-square-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "calculation",
+            "parts": [
+              "0.04。",
+              "9/256。",
+              "7。",
+              "10⁻⁸。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q7",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "7. 求下列各数的立方根：\n（1）−2；（2）0.512；（3）−125/8；（4）10⁹。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "calculation",
+            "parts": [
+              "−2。",
+              "0.512。",
+              "−125/8。",
+              "10⁹。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q8",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "8. 估算下列各数的大小：\n（1）√20（精确到0.1）；\n（2）∛900（精确到1）；\n（3）√32.5（精确到0.1）；\n（4）∛155.2（精确到1）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:root-estimation"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "type": "calculation",
+            "parts": [
+              "√20，精确到0.1。",
+              "∛900，精确到1。",
+              "√32.5，精确到0.1。",
+              "∛155.2，精确到1。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q9",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "9. 利用计算器计算下列各式（结果精确到0.01）：\n（1）0.5−π+√5−8；\n（2）∛70×√2−√6.2÷4+3。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots",
+            "4-4:kp:real-arithmetic"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "type": "calculation",
+            "parts": [
+              "0.5−π+√5−8。",
+              "∛70×√2−√6.2÷4+3。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q10",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "10. 物体在地面附近绕地球做匀速圆周运动的速度，叫作第一宇宙速度，它的计算公式为v=√(gR)（单位：km/s），其中g=9.8 m/s²，R=6.37×10⁶ m。求第一宇宙速度（结果精确到100 m/s）。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-3:kp:calculator-roots"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "10",
+            "type": "calculation",
+            "parts": []
+          },
+          "sourceEditorialIssues": [
+            "原书公式旁单位标km/s，而g、R采用SI且精度为100 m/s；保留原文，未自动改写单位。"
+          ]
+        },
+        {
+          "slug": "total-q11",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "11. 如图是某个小岛的简图，试用数对表示出有关地点的位置。",
+          "figures": [
+            "total-q11"
+          ],
+          "knowledgePointKeys": [
+            "5-1:kp:ordered-location"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "type": "short_answer",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "total-q11",
+          "caption": "总复习题第11题 · 小岛",
+          "normalizedLTRB": [
+            0.344,
+            0.714,
+            0.625,
+            0.91
+          ],
+          "labels": [
+            "哨所1",
+            "哨所2",
+            "雷达",
+            "小广场",
+            "码头",
+            "营房"
+          ],
+          "belongsTo": "total-q11"
+        },
+        {
+          "slug": "total-q5-numbers",
+          "caption": "总复习题第5题 · 原数式",
+          "normalizedLTRB": [
+            0.168,
+            0.142,
+            0.739,
+            0.2
+          ],
+          "labels": [
+            "循环小数",
+            "√0.9",
+            "∛−1",
+            "11/5",
+            "π"
+          ],
+          "belongsTo": "total-q5"
+        }
+      ]
+    },
+    {
+      "physicalPage": 206,
+      "printedPage": 199,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "total-q12",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "12. 在平面直角坐标系中，写出图中从A点出发、按箭头所指方向先后经过的各点的坐标。",
+          "figures": [
+            "total-q12"
+          ],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "12",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q13",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "13. 如图，图案中有两个图形，其中一个是另一个经过某种简单的变换得到的。在每幅图案中各选择三对对应点，寻找每对对应点的坐标之间的关系。",
+          "figures": [
+            "total-q13"
+          ],
+          "knowledgePointKeys": [
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "13",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q14",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "14. 在平面直角坐标系中，描出点（9，1），（11，6），（16，8），（11，10），（9，15），（7，10），（2，8），（7，6），（9，1），并将各点用线段依次连接。\n（1）观察这些点组成的图形，你觉得它像什么？\n（2）上面各点的横坐标不变，纵坐标变为原来的相反数。按同样的方法将所得各点连接。与原图形相比，所得图形有什么变化？\n（3）将各点的横坐标分别变为原来的相反数，纵坐标不变呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "5-2:kp:point-coordinates",
+            "5-3:kp:x-reflection",
+            "5-3:kp:y-reflection"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "14",
+            "type": "construction",
+            "parts": [
+              "观察所得图形。",
+              "横坐标不变、纵坐标变为相反数的变化。",
+              "纵坐标不变、横坐标变为相反数的变化。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q15",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "15. 某商场搞促销活动，一次性购买x件T恤的售价为y元，y与x之间的关系如下表：x/件为1，2，3，4时，y/元分别为38，68，90，108。能将y看成x的一次函数吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "15",
+            "type": "short_answer",
+            "parts": []
+          },
+          "table": {
+            "headers": [
+              "x/件",
+              "1",
+              "2",
+              "3",
+              "4"
+            ],
+            "rows": [
+              [
+                "y/元",
+                "38",
+                "68",
+                "90",
+                "108"
+              ]
+            ]
+          }
+        },
+        {
+          "slug": "total-q16",
+          "role": "exercise",
+          "column": "总复习题 · 知识技能",
+          "text": "16. 实验测得，从150 m高处自由下落的物体的下落时间t（单位：s）与相应的高度h（单位：m）、速度v（单位：m/s）之间的关系如下表：t/s为1，2，3，4，5时，v/（m/s）分别为9.8，19.6，29.4，39.2，49；h/m分别为145.1，130.4，105.9，71.6，27.5。v能看成t的一次函数吗？h能看成t的一次函数吗？说说你的理由。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "16",
+            "type": "short_answer",
+            "parts": []
+          },
+          "table": {
+            "headers": [
+              "t/s",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "rows": [
+              [
+                "v/（m/s）",
+                "9.8",
+                "19.6",
+                "29.4",
+                "39.2",
+                "49"
+              ],
+              [
+                "h/m",
+                "145.1",
+                "130.4",
+                "105.9",
+                "71.6",
+                "27.5"
+              ]
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "total-q12",
+          "caption": "总复习题第12题 · 路径坐标",
+          "normalizedLTRB": [
+            0.211,
+            0.169,
+            0.513,
+            0.351
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "total-q12"
+        },
+        {
+          "slug": "total-q13",
+          "caption": "总复习题第13题 · 图形变化",
+          "normalizedLTRB": [
+            0.58,
+            0.192,
+            0.824,
+            0.351
+          ],
+          "labels": [
+            "O",
+            "x",
+            "y"
+          ],
+          "belongsTo": "total-q13"
+        }
+      ]
+    },
+    {
+      "physicalPage": 207,
+      "printedPage": 200,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "total-q17",
+          "role": "exercise",
+          "column": "总复习题 · 数学理解",
+          "text": "17. 小明有两根长度分别为4 cm，9 cm的木棒，他想钉一个三角形木框，桌上有几根木棒供他选择，他有几种选择呢？摆摆看。",
+          "figures": [
+            "total-q17"
+          ],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-side-inequalities"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "17",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q18",
+          "role": "exercise",
+          "column": "总复习题 · 数学理解",
+          "text": "18. 如图，小明站在堤岸的A点处，正对他的S点停有一艘游艇。他想知道这艘游艇距离他有多远，于是他沿堤岸走到电线杆B旁，接着再往前走相同的距离，到达C点。然后他向左直行，当看到电线杆与游艇在一条直线上时停下来，此时他位于D点。那么C，D两点间的距离就是在A点处小明与游艇的距离。请说说这是为什么。",
+          "figures": [
+            "total-q18"
+          ],
+          "knowledgePointKeys": [
+            "1-3:kp:asa",
+            "1-4:kp:distance-congruence"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "18",
+            "type": "proof",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q19",
+          "role": "exercise",
+          "column": "总复习题 · 数学理解",
+          "text": "19. 有最小的实数吗？有绝对值最小的实数吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-4:kp:real-number-line",
+            "4-4:kp:real-opposites"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "19",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q20",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "20. 在直角三角形中，一个锐角比另一个锐角的3倍还多10°，求这两个锐角的度数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-1:kp:right-triangle-complementary-acute-angles"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "20",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q21",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "21. 如图，AB∥CD，AD，BC相交于点O。如果∠B=40°，∠AOB=60°，那么∠C的度数是多少？∠D的度数呢？",
+          "figures": [
+            "total-q21"
+          ],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-interior-angle-sum"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "21",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q22",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "22. 用3根相同的小棒去搭三角形，能搭成几种不同的三角形？分别是什么三角形？分别用4根、5根、6根、7根呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-1:kp:triangle-side-inequalities",
+            "1-1:kp:isosceles-triangle-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "22",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q23",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "23. 你能将一个等边三角形分成8个全等的直角三角形吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "1-2:kp:congruent-correspondence",
+            "1-1:kp:triangle-median-definition"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "23",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "total-q17",
+          "caption": "总复习题第17题 · 木棒",
+          "normalizedLTRB": [
+            0.229,
+            0.222,
+            0.419,
+            0.362
+          ],
+          "labels": [
+            "5 cm",
+            "12 cm",
+            "17 cm",
+            "10 cm",
+            "3 cm"
+          ],
+          "belongsTo": "total-q17"
+        },
+        {
+          "slug": "total-q18",
+          "caption": "总复习题第18题 · 测距",
+          "normalizedLTRB": [
+            0.541,
+            0.225,
+            0.786,
+            0.363
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "S"
+          ],
+          "belongsTo": "total-q18"
+        },
+        {
+          "slug": "total-q21",
+          "caption": "总复习题第21题",
+          "normalizedLTRB": [
+            0.43,
+            0.72,
+            0.585,
+            0.833
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "total-q21"
+        }
+      ]
+    },
+    {
+      "physicalPage": 208,
+      "printedPage": 201,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "total-q24",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "24. 一个三角形能否只有一条对称轴？能否有三条对称轴？四边形呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-2:kp:isosceles-properties",
+            "2-2:kp:equilateral-symmetry"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "24",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q25",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "25. 有两棵树，一棵高6 m，另一棵高2 m，两树相距5 m。一只小鸟从一棵树的树梢飞到另一棵树的树梢，至少飞了多少米？",
+          "figures": [
+            "total-q25"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "25",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q26",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "26. 小明将升旗的绳子拉到旗杆底端，并在绳子上打了一个结，然后将绳子拉到离旗杆底端水平距离为5 m处，发现此时绳子底端距离打结处约1 m。请设法算出旗杆的高度。",
+          "figures": [
+            "total-q26"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "26",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q27",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "27. 一辆卡车装满货物后，高为4 m，宽为2.8 m。这辆卡车能通过横截面如图所示（上方是一个半圆）的隧道吗？",
+          "figures": [
+            "total-q27"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "27",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q28",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "28. 某地气象资料表明，当地雷雨持续的时间t（单位：h）可以用公式t²=d³/900来估计，其中d（单位：km）是雷雨区域的直径。\n（1）如果雷雨区域直径为6 km，那么这场雷雨大约能持续多长时间（结果精确到0.1 h）？\n（2）如果一场雷雨持续了1 h，那么这场雷雨区域的直径大约是多少（结果精确到0.01 km）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "4-2:kp:arithmetic-square-root",
+            "4-2:kp:cube-root"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "28",
+            "type": "calculation",
+            "parts": [
+              "由直径6 km求持续时间。",
+              "由持续1 h求直径。"
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "total-q25",
+          "caption": "总复习题第25题 · 两棵树",
+          "normalizedLTRB": [
+            0.326,
+            0.214,
+            0.665,
+            0.404
+          ],
+          "labels": [
+            "6 m",
+            "2 m",
+            "5 m"
+          ],
+          "belongsTo": "total-q25"
+        },
+        {
+          "slug": "total-q26",
+          "caption": "总复习题第26题 · 旗杆",
+          "normalizedLTRB": [
+            0.269,
+            0.523,
+            0.451,
+            0.663
+          ],
+          "labels": [
+            "5 m",
+            "1 m"
+          ],
+          "belongsTo": "total-q26"
+        },
+        {
+          "slug": "total-q27",
+          "caption": "总复习题第27题 · 隧道",
+          "normalizedLTRB": [
+            0.571,
+            0.525,
+            0.741,
+            0.663
+          ],
+          "labels": [
+            "2.6 m",
+            "4 m"
+          ],
+          "belongsTo": "total-q27"
+        }
+      ]
+    },
+    {
+      "physicalPage": 209,
+      "printedPage": 202,
+      "sectionCode": "TOTAL-1",
+      "items": [
+        {
+          "slug": "total-q29",
+          "role": "exercise",
+          "column": "总复习题 · 问题解决",
+          "text": "29. 如图，l₁表示某机床公司一天的销售收入与机床销售量之间的关系，l₂表示该公司一天的销售成本与机床销售量之间的关系。\n（1）当x=1时，销售收入=______万元，销售成本=______万元，利润（收入−成本）=______万元。\n（2）一天销售______台时，销售收入等于销售成本。\n（3）l₁对应的函数表达式是______。\n（4）请写出利润与销售量间的函数表达式。",
+          "figures": [
+            "total-q29"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:compare-linear-models"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "29",
+            "type": "fill_blank",
+            "parts": [
+              "x=1时的收入、成本与利润。",
+              "收入等于成本的销售量。",
+              "l₁对应的函数表达式。",
+              "利润与销售量的函数表达式。"
+            ]
+          }
+        },
+        {
+          "slug": "total-q30",
+          "role": "exercise",
+          "column": "总复习题 · 联系拓广",
+          "text": "30. 取一个三角板，在一张大纸上描出它的轮廓，然后沿三角板的各条边不断向外翻折，并随时描出它的轮廓，你会得到怎样的图案？先猜一猜，再实际做一做。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "2-1:kp:reflection-pair",
+            "2-3:kp:symmetric-design"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "30",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "total-q31",
+          "role": "exercise",
+          "column": "总复习题 · 联系拓广",
+          "text": "31. 某公交车每月的支出费用为4 000元，票价为2元/人，设每月有x人乘坐该公交车，每月收入与支出的差额为y元。\n（1）请写出y与x之间的表达式，并列表表示当x的值分别是500，1 000，1 500，2 000，2 500，3 000，3 500，4 000时y的值；\n（2）当每月乘客量达到多少人次以上时，该公交车才不会亏损？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-4:kp:linear-equation-link"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "31",
+            "type": "calculation",
+            "parts": [
+              "写出表达式并列表。",
+              "求不亏损的每月乘客量。"
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "total-q29",
+          "caption": "总复习题第29题 · 收入与成本",
+          "normalizedLTRB": [
+            0.714,
+            0.13,
+            0.897,
+            0.285
+          ],
+          "labels": [
+            "l₁",
+            "l₂",
+            "x/台",
+            "y/万元",
+            "O"
+          ],
+          "belongsTo": "total-q29"
+        }
+      ]
+    }
+  ]
+}

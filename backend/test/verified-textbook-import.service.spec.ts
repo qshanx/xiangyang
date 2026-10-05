@@ -24,6 +24,29 @@ test('verified textbook import rejects a failed physical page', () => {
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [2] })), BadRequestException)
 })
 
+test('verified math textbook requires an independent formula review for formula risk pages', () => {
+  const service = new VerifiedTextbookImportService()
+  const formulaPages = [{ pageNumber: 1, text: '求 √2 的值。' }, { pageNumber: 2, text: '第一节' }]
+  const manifest = { ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }), pages: formulaPages }
+
+  assert.throws(() => (service as any).normalizeManifest(manifest), BadRequestException)
+  assert.doesNotThrow(() => (service as any).normalizeManifest({
+    ...manifest,
+    review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [], formulaReview: { checkedPageNumbers: [1], failedPageNumbers: [] } },
+  }))
+})
+
+test('verified math textbook rejects a formula review with failures', () => {
+  const service = new VerifiedTextbookImportService()
+  const manifest = {
+    ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }),
+    pages: [{ pageNumber: 1, text: '求 √2 的值。' }, { pageNumber: 2, text: '第一节' }],
+    review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [], formulaReview: { checkedPageNumbers: [1], failedPageNumbers: [1] } },
+  }
+
+  assert.throws(() => (service as any).normalizeManifest(manifest), BadRequestException)
+})
+
 test('grade 3 math textbook requires a reviewed outline and preserves it for compilation', () => {
   const service = new VerifiedTextbookImportService()
   const grade3Source = { ...source, grade: 3 as const }
@@ -41,6 +64,59 @@ test('candidate textbook accepts a pending manifest only in candidate mode', () 
   const service = new VerifiedTextbookImportService()
   assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), true))
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] })), BadRequestException)
+})
+
+test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-candidate-outline-'))
+  const path = join(directory, 'manifest.json')
+  const outline = [{
+    chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+    sections: [{ sectionNo: '1', sectionCode: '1-1', sectionTitle: '认识三角形', pageNumber: 1 }],
+  }]
+  await writeFile(path, JSON.stringify({ ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), outline }))
+  try {
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, true)
+    assert.deepEqual(parsed.candidate.reviewedOutline, outline)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('page-reviewed manifest stays knowledge-point-pending and supports an explicit in-place root target', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-in-place-'))
+  const manifestPath = join(directory, 'manifest.json')
+  const sourcePath = join(directory, 'book.pdf')
+  const value = {
+    ...approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }),
+    knowledgePointReview: { status: 'pending' as const },
+    outline: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+      sections: [{ sectionNo: '1-1', sectionTitle: '提公因式法', pageNumber: 1 }] }],
+  }
+  const raw = JSON.stringify(value)
+  await writeFile(manifestPath, raw)
+  await writeFile(sourcePath, '%PDF-fixture')
+  let accepted: any
+  const service = new VerifiedTextbookImportService({
+    acceptVerifiedTextbook: async (input: any) => {
+      accepted = input
+      return { commandRef: 'receipt', documentId: 392, status: 'accepted', duplicate: false, sourceHash: source.sha256 }
+    },
+  } as any)
+
+  try {
+    const prepared = await service.prepare({
+      knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
+      source: { path: sourcePath, originalname: 'book.pdf' } as Express.Multer.File,
+      manifest: { path: manifestPath, originalname: 'manifest.json', size: Buffer.byteLength(raw) } as Express.Multer.File,
+    }, false)
+    assert.equal(accepted.targetDocumentId, 392)
+    assert.equal(prepared.receipt.documentId, 392)
+    assert.equal(prepared.candidate.parserVersion, 'codex-page-reviewed-textbook/v1')
+    assert.equal(prepared.candidate.contents[0].metadata?.knowledgePointReviewStatus, 'pending')
+    assert.equal(prepared.candidate.reviewedOutline?.length, 1)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 test('candidate textbook rejects an active knowledge base before reading files', async () => {
@@ -93,6 +169,40 @@ test('RAG-only import derives a reviewed outline from page section paths when on
       sourceText: '第一章 三角形', confidence: 'high',
       sections: [{ sectionNo: '1', sectionTitle: '1-1 认识三角形', pageNumber: 1 }, { sectionNo: '2', sectionTitle: '1-2 图形的全等', pageNumber: 2 }],
     }])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('reviewed manifest splits same-page sections before RAG compilation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-same-page-sections-'))
+  const path = join(directory, 'manifest.json')
+  const manifest = {
+    schemaVersion: 1,
+    source: { ...source, pageCount: 1 },
+    review: { status: 'approved', checkedPageNumbers: [1], failedPageNumbers: [] },
+    pages: [{ pageNumber: 1, text: '回顾与思考\n回顾内容。\n复习题\n复习内容。' }],
+    outline: [{
+      chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 1, confidence: 'high' as const,
+      sections: [
+        { sectionNo: '回顾', sectionCode: '1-6', sectionTitle: '回顾与思考', pageNumber: 1 },
+        { sectionNo: '复习题', sectionCode: '1-7', sectionTitle: '复习题', pageNumber: 1 },
+      ],
+    }],
+  }
+  await writeFile(path, JSON.stringify(manifest))
+  try {
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    assert.equal(parsed.candidate.contents.length, 2)
+    assert.deepEqual(parsed.candidate.contents.map((content: any) => ({
+      pageNumber: content.pageNumber,
+      sectionIndex: content.sectionIndex,
+      sectionCode: content.metadata.sectionCode,
+      sectionPath: content.metadata.sectionPath,
+    })), [
+      { pageNumber: 1, sectionIndex: 1, sectionCode: '1-6', sectionPath: '第一章 三角形 / 回顾 回顾与思考' },
+      { pageNumber: 1, sectionIndex: 2, sectionCode: '1-7', sectionPath: '第一章 三角形 / 复习题 复习题' },
+    ])
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

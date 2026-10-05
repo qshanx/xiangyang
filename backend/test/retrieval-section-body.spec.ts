@@ -158,3 +158,44 @@ test('正文 chunk 完全不可界定时回退确定性定位标记（单条，�
   assert.equal(results[0].retrievalKind, 'section_location')
   assert.equal(results[0].sectionCode, '3-1')
 })
+
+test('同页相邻小节的明确 sectionCode 不会因页码重叠串入正文', async () => {
+  const outline = {
+    ...chapterOutline,
+    sections: [chapterOutline.sections[0], { ...chapterOutline.sections[1], pageNumber: 100 }],
+  }
+  const chunks: MockChunk[] = [
+    pageChunk(41, 41, 100, 100, '3.1 平均数正文'),
+    { id: 42, documentId: 901, chunkIndex: 42, content: '3.2 中位数正文', metadata: { pageStart: 100, pageEnd: 100, sectionCode: '3-2' } },
+  ]
+  const service = createHarness([outline], chunks)
+  const results = await (service as any).buildSectionLocationResult('教材 3.1 在哪一页', [70], [901])
+  assert.deepEqual(results.map((result: any) => result.chunkId), [41])
+})
+
+test('小节定位的目录和正文都读取同一固定版本，不混用 legacy 块', async () => {
+  const chunkQueries: any[] = []
+  const prisma: any = {
+    knowledgeDocument: { findMany: async () => [{ id: 901, fileName: '当前根文件.pdf', knowledgeBaseId: 70 }] },
+    knowledgeChunk: { findMany: async () => { throw new Error('unexpected legacy read') } },
+    documentVersionChunk: {
+      findMany: async (args: any) => {
+        chunkQueries.push(args)
+        return [{ id: 41, documentVersionId: 71, documentVersion: { documentId: 901 }, chunkIndex: 41, content: '3.1 平均数固定版本正文', metadata: { pageStart: 100, pageEnd: 101, sectionCode: '3-1' } }]
+      },
+    },
+  }
+  const outlineService: any = {
+    getOutline: async (documentId: number, versionId: number) => {
+      assert.equal(documentId, 901)
+      assert.equal(versionId, 71)
+      return [chapterOutline]
+    },
+  }
+  const snapshot = new Map([[901, { versionId: 71, embeddingGenerationId: null, fileName: '固定版本教材.pdf', fileType: 'pdf', fileHash: 'fixed-hash', knowledgeBaseId: 70, chunkCount: 1 }]])
+  const service = new RetrievalService(prisma, {} as any, outlineService)
+  const results = await (service as any).buildSectionLocationResult('教材 3.1 在哪一页', [70], [901], snapshot)
+  assert.equal(results[0].documentVersionId, 71)
+  assert.equal(results[0].fileName, '固定版本教材.pdf')
+  assert.deepEqual(chunkQueries[0].where.documentVersionId, { in: [71] })
+})

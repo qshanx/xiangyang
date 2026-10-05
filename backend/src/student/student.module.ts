@@ -1,3 +1,8 @@
+import { StudentLessonAnimationController } from './student-lesson-animation.controller'
+import { StudentLessonAnimationService } from './student-lesson-animation.service'
+import { StudentReportTool } from './student-report-tool'
+import { StudentReportController } from './student-report.controller'
+import { LearningReportNestModule } from '../learning-core/learning-report/learning-report.nest-module'
 import { StudentCourseCoachController } from './student-course-coach.controller'
 import { StudentKnowledgeTagsController, StudentKnowledgeTagsService } from './student-knowledge-tags'
 import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBook } from './student-wrong-question-legacy-book'
@@ -63,6 +68,8 @@ import {
 
 @Module({
   controllers: [
+    StudentLessonAnimationController,
+    StudentReportController,
     StudentKnowledgeTagsController,
     StudentCourseCoachController,
     StudentLearningProjectsController,
@@ -94,6 +101,8 @@ import {
     StudentLessonFiveStepController,
   ],
   providers: [
+    StudentLessonAnimationService,
+    StudentReportTool,
     StudentKnowledgeTagsService,
     { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useFactory: createStudentWrongQuestionLegacyBook, inject: ['PRISMA'] },
     StudentService,
@@ -125,6 +134,6 @@ import {
     StudentLessonFiveStepGuidedService,
   ],
   exports: [StudentService],
-  imports: [RagModule, PromptAdminModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
+  imports: [LearningReportNestModule,RagModule, PromptAdminModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
 })
 export class StudentModule {}

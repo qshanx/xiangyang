@@ -24,7 +24,7 @@
       </nav>
     </template>
     <div v-if="route.query.from === 'today'" class="today-return" role="navigation" aria-label="今日学习接续"><span>一次专心做一件，随时可以暂停。</span><router-link to="/student/dashboard#today-learning">返回今日安排 →</router-link></div>
-    <template v-if="!isPhotoCaptureRoute" #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
+    <template v-if="!isPhotoCaptureRoute && !isPhotoSessionRoute" #mobile-navigation><MobileBottomNavigation v-if="!route.path.startsWith('/student/ai-teacher/wrong-question/')" :items="mobileNavigation" /></template>
     <router-view :key="studentPageKey" />
     <StudentProfileDrawer v-model="profileDrawerOpen" />
   </AppMainLayout>
@@ -51,7 +51,7 @@ const coachNavIcons: Record<string, Component> = {
 const route = useRoute()
 const router = useRouter()
 const mobileNavigation = [
-  { to: '/student/ai-teacher', label: 'AI 教练', icon: ChatDotRound },
+  { to: '/student/ai-teacher', label: '学习教练', icon: ChatDotRound },
   { to: '/student/wrong-book', label: '错题本', icon: Reading, activePaths: ['/student/wrong-book', '/student/ai-teacher/wrong-question'] },
   { to: '/student/mobile-tools', label: '工具', icon: Grid, activePaths: ['/student/mobile-tools', '/student/dashboard', '/student/test-center', '/student/learn', '/student/learning-courses', '/student/learning-lessons', '/student/ai-teacher/vocabulary'] },
   { to: '/student/profile', label: '我的', icon: User, activePaths: ['/student/profile', '/student/study-records', '/student/study-analysis', '/student/report', '/student/attention-center', '/student/collaboration-reminders'] },
@@ -63,12 +63,13 @@ const { studentStyleTheme } = useStudentStyleTheme()
 const profileDrawerOpen = ref(false)
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const isPhotoCaptureRoute = computed(() => route.path === '/student/photo-study')
+const isPhotoSessionRoute = computed(() => route.name === 'StudentPhotoSessionCoach')
 const photoViewport = window.matchMedia('(max-width: 768px)')
 const photoMobile = ref(photoViewport.matches)
 const updatePhotoViewport = () => { photoMobile.value = photoViewport.matches }
 photoViewport.addEventListener('change', updatePhotoViewport)
 onUnmounted(() => photoViewport.removeEventListener('change', updatePhotoViewport))
-const isPhotoFocusRoute = computed(() => isPhotoCaptureRoute.value && (photoMobile.value || route.query.collectionStyle !== 'manual_single'))
+const isPhotoFocusRoute = computed(() => isPhotoSessionRoute.value || (isPhotoCaptureRoute.value && (photoMobile.value || route.query.collectionStyle !== 'manual_single')))
 watch(() => route.path, path => {
   if (path === '/student/ai-teacher' || path === '/student/ai-teacher-v2') trackProductEvent('ai_coach', 'module_viewed')
   if (path === '/student/wrong-book') trackProductEvent('wrong_book', 'module_viewed')
@@ -84,10 +85,10 @@ const navigationGroups = [
   { title: '学习 · STUDY', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
     { path: '/student/learn', label: '我的课程', icon: '📚' },
-    { path: '/student/ai-teacher', label: 'AI 学习教练', icon: '🤖' },
+    { path: '/student/ai-teacher', label: '学习教练', icon: '🤖' },
     ...(!isStudentAiV1EntryMode ? [{ path: '/student/ai-teacher-v2', label: 'AI对话新版', icon: '✨' }] : []),
-    { path: '/student/test-center', label: '测试中心', icon: '📝' },
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },
+    { path: '/student/test-center', label: '测试中心', icon: '📝' },
   ] },
   { title: '成长 · GROWTH', items: [
     { path: '/student/report', label: '成长档案', icon: '📊' },

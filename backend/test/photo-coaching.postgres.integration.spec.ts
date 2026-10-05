@@ -12,7 +12,7 @@ import { PhotoCoachingController } from '../src/student/photo-study/photo-coachi
 import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
-import { createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
+import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 
@@ -21,7 +21,7 @@ test('photo four-step private state, concurrent start/edit, attachments and link
   assert.equal(new URL(url!).hostname, '127.0.0.1'); assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
   const ai: any = { discussLearning: async (_input: unknown, official: boolean) => { assert.equal(official, true); return { reply: '请解释你使用的关系。' } }, readCoachingImage: async (_image: unknown, _input: unknown, official: boolean) => { assert.equal(official, true); return { transcription: '学生演算', reply: '请核对识别文字。' } } }
-  const photos = new PhotoStudyService(prisma, {} as any)
+  const photos = new PhotoStudyService(prisma, {} as any, createPrismaPhotoCollectionOwner(prisma))
   const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
   const common = new QuestionCoachingService(store, ai)
   const legacy = new StudentUploadedWrongQuestionService(prisma, ai, common)
@@ -38,6 +38,8 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     await prisma.userRole.createMany({ data: [user.id, other.id].map(userId => ({ userId, roleId: role.id })) })
     const userId = user.id
     const batch = await photos.createBatch(userId, 'teacher', 'coach-batch-1')
+    // This existing fixture covers persisted legacy teacher semantics. New commands are tested through HTTP.
+    await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 1, acquisitionStatus: 'ended' } })
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const withPage = await photos.savePage(userId, batch.id, { mimetype: 'image/png', buffer: png } as any, 'coach-page-1')
     const card = { title: '平方展开', type: 'short_answer', subject: '数学', options: [], userAnswer: '错误式', correctAnswer: '内部原题答案', analysis: '原题解法', knowledgePoints: [], stepHints: [], pitfalls: [], variants: [] }
@@ -111,7 +113,7 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     assert.equal((await read(other.id, `coaching/images/${imageId}`)).status, 404)
     const post = (id: number, path: string, body: unknown) => fetch(`${base}/student/photo-study/${path}`, { method: 'POST', headers: { Authorization: `Bearer ${token(id)}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const replayStart = await post(userId, `candidates/${candidate.id}/teacher`, { requestId: 'http-teach-1' })
-    assert.equal(replayStart.status, 201); assert.deepEqual(await replayStart.json(), { sessionId: target.id })
+    assert.equal(replayStart.status, 201); assert.deepEqual(await replayStart.json(), { sessionId: target.id, wrongQuestionId: wrong.id })
     assert.equal((await post(other.id, `candidates/${candidate.id}/teacher`, { requestId: 'foreign-http-start' })).status, 404)
     const current = await common.coaching(userId, target)
     const action = await post(userId, `sessions/${target.id}/coaching/action`, { action: 'navigate', viewPhase: 'guide', message: '', version: current.version, requestId: 'http-navigate-1' })

@@ -43,7 +43,6 @@ import { OutlineService } from '../outline/outline.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { splitOcrPages } from '../ocr/ocr-pages.util'
-import { cleanOcrConfidenceLine } from './ocr-confidence-cleaner'
 
 const mammoth = require('mammoth')
 const pdfParse = require('pdf-parse')
@@ -705,9 +704,8 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     }
 
     for (const rawLine of lines) {
-      // OCR 置信度标记（如 "0.500 平均数"）混在正文里会污染标题识别与
-      // 关键词召回；在进入标题/段落分支前先按行清洗（纯函数，防误删小数）。
-      const line = cleanOcrConfidenceLine(rawLine.trimRight())
+      // Markdown 不携带数值的 OCR 元数据身份，不能从小数形态推断置信度。
+      const line = rawLine.trimRight()
 
       // ── 过滤行 ──
       // MinerU 图片URL: ![](https://cdn-mineru...)
@@ -718,8 +716,6 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       if (/^https?:\/\/\S+$/.test(line)) continue
       // 纯空白行（非空行保留用于段落区分）
       if (/^\s*$/.test(line)) { currentSection += '\n'; continue }
-      // MinerU 特定噪音（纯数字/纯符号/纯占位）
-      if (/^[\s\d\-_—=+*·.]+$/.test(line) && line.length > 3) continue
       // 只包含URL的行（行内容几乎全部是URL）
 
       // PDF-to-Markdown sources use an H2 marker for each physical page.

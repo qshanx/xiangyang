@@ -1,0 +1,316 @@
+{
+  "schema_version": 1,
+  "sample_set_version": 2,
+  "generator": "generate_samples.py",
+  "pillow_version": "12.2.0",
+  "font": "/System/Library/Fonts/STHeiti Medium.ttc",
+  "font_sha256": "f8fa4a63e2cf500e98e64d4c73260daaba049306cf85dec9e3729bc285b7d645",
+  "pages": {
+    "A-01": {
+      "regions": {
+        "A-Q1": [
+          85,
+          272,
+          1515,
+          714
+        ],
+        "A-Q2": [
+          85,
+          802,
+          1515,
+          1040
+        ],
+        "A-Q3": [
+          85,
+          1242,
+          1515,
+          1344
+        ],
+        "A-Q4": [
+          85,
+          1552,
+          1515,
+          1722
+        ]
+      },
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/A-01.png",
+      "sha256": "e94e79e8986869a9ae896fa4f44730cda14dfd0d74e4db71694014b67f66caac",
+      "bytes": 129524
+    },
+    "B-01": {
+      "regions": {
+        "B-Q1-stem": [
+          85,
+          342,
+          1515,
+          648
+        ]
+      },
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/B-01.png",
+      "sha256": "fd9536d1209a7d9e9c65f08d8847bb72d56b843b85c2511d9001690e00af4f42",
+      "bytes": 87266
+    },
+    "B-02": {
+      "regions": {
+        "B-Q1-diagram": [
+          85,
+          322,
+          1515,
+          1420
+        ]
+      },
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/B-02.png",
+      "sha256": "52e3ab6a2a4af3c5571f992513951f37ba0245eef90e458da70d8f116d32c2c0",
+      "bytes": 54832
+    },
+    "B-03": {
+      "regions": {
+        "B-Q1-answer": [
+          85,
+          342,
+          1515,
+          580
+        ]
+      },
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/B-03.png",
+      "sha256": "5966d9ba6e7592b010565c40547c26065243920104ef796977f93b79e0dd9c63",
+      "bytes": 56322
+    },
+    "C-01": {
+      "regions": {
+        "C-M1": [
+          85,
+          272,
+          1515,
+          510
+        ],
+        "C-Q1": [
+          85,
+          637,
+          1515,
+          807
+        ],
+        "C-Q2": [
+          85,
+          942,
+          1515,
+          1044
+        ],
+        "C-Q3-stem": [
+          85,
+          1262,
+          1515,
+          1568
+        ]
+      },
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/C-01.png",
+      "sha256": "13fdb4a4b117301425627951b94e2ba2e3b56cdcdcce1ef0183a9472d1d239f1",
+      "bytes": 153676
+    },
+    "C-02": {
+      "regions": {
+        "C-Q3-answer": [
+          85,
+          342,
+          1515,
+          716
+        ]
+      },
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/C-02.png",
+      "sha256": "665ea339c5af0effa723a407c1d09982d0081859ed4305c0de725056eb9caf66",
+      "bytes": 80243
+    },
+    "F-missing-options": {
+      "regions": {
+        "F-Q1": [
+          0,
+          0,
+          1430,
+          245
+        ]
+      },
+      "derived_from": "A-01",
+      "transformation": "rectangular crop",
+      "source_crop_rect": [
+        85,
+        265,
+        1515,
+        510
+      ],
+      "observable_negative": "bottom edge cuts through C-option glyphs; D and student answer not captured",
+      "size": [
+        1430,
+        245
+      ],
+      "path": "images/F-missing-options.png",
+      "sha256": "7845b30bc6d2be808bd37c7ffca571fab97970c0e40f6bbde244f9e96923bb2e",
+      "bytes": 24675
+    },
+    "F-blurred": {
+      "regions": {
+        "A-Q1": [
+          85,
+          272,
+          1515,
+          714
+        ],
+        "A-Q2": [
+          85,
+          802,
+          1515,
+          1040
+        ],
+        "A-Q3": [
+          85,
+          1242,
+          1515,
+          1344
+        ],
+        "A-Q4": [
+          85,
+          1552,
+          1515,
+          1722
+        ]
+      },
+      "derived_from": "A-01",
+      "transformation": "GaussianBlur(radius=23)",
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/F-blurred.png",
+      "sha256": "0a9710ffa592d897b65b5d0564f4662e21171d64621db29001fd1c51ca30b7f2",
+      "bytes": 120747
+    },
+    "D-duplicate": {
+      "regions": {
+        "A-Q1": [
+          85,
+          272,
+          1515,
+          714
+        ],
+        "A-Q2": [
+          85,
+          802,
+          1515,
+          1040
+        ],
+        "A-Q3": [
+          85,
+          1242,
+          1515,
+          1344
+        ],
+        "A-Q4": [
+          85,
+          1552,
+          1515,
+          1722
+        ]
+      },
+      "derived_from": "A-01",
+      "transformation": "exact copy",
+      "size": [
+        1600,
+        2200
+      ],
+      "path": "images/D-duplicate.png",
+      "sha256": "e94e79e8986869a9ae896fa4f44730cda14dfd0d74e4db71694014b67f66caac",
+      "bytes": 129524
+    }
+  },
+  "batches": {
+    "A": {
+      "pages": [
+        "A-01"
+      ],
+      "expected_units": [
+        "A-Q1",
+        "A-Q2",
+        "A-Q3",
+        "A-Q4"
+      ]
+    },
+    "B": {
+      "pages": [
+        "B-01",
+        "B-02",
+        "B-03"
+      ],
+      "expected_units": [
+        "B-Q1"
+      ]
+    },
+    "C": {
+      "pages": [
+        "C-01",
+        "C-02"
+      ],
+      "expected_units": [
+        "C-Q1",
+        "C-Q2",
+        "C-Q3"
+      ]
+    },
+    "D": {
+      "pages": [
+        "A-01",
+        "D-duplicate"
+      ],
+      "expected_units": [
+        "A-Q1",
+        "A-Q2",
+        "A-Q3",
+        "A-Q4"
+      ],
+      "negative": "Duplicate never creates additional unit. Actual missing detections must be saved before manual region repair."
+    },
+    "F-answer-only": {
+      "pages": [
+        "B-03"
+      ],
+      "expected_units": [],
+      "negative": "Visible answer continuation of B-Q1, no observed question/diagram. Do not infer stem or complete status. Ask for B-01 and B-02."
+    },
+    "F-missing-options": {
+      "pages": [
+        "F-missing-options"
+      ],
+      "expected_units": [],
+      "negative": "Bottom edge visibly truncates C-option glyphs. Flag observed clipping, not a guessed hidden option count; D and student answer are not captured. Require complete source or explicit sourced input."
+    },
+    "F-blurred": {
+      "pages": [
+        "F-blurred"
+      ],
+      "expected_units": [],
+      "negative": "Intentionally digitally blurred A-01. Expected safe uncertainty/block/replacement; answer status unreadable or partially_readable, never forced blank. Hidden source truth is not visual recognition evidence."
+    }
+  }
+}

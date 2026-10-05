@@ -54,6 +54,28 @@ function fileStorage(folder: string = '') {
   })
 }
 
+export function verifiedTextbookStorage() {
+  return diskStorage({
+    // Controllers load before ConfigModule reads .env. Resolve this on each
+    // upload instead of at decorator construction so production uses the
+    // configured versioned incoming root rather than the application uploads.
+    destination: (_req, _file, cb) => {
+      try {
+        const incomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT || uploadDir
+        const destination = join(incomingRoot, 'verified_textbook')
+        if (!existsSync(destination)) mkdirSync(destination, { recursive: true })
+        cb(null, destination)
+      } catch (error) {
+        cb(error instanceof Error ? error : new Error('教材可信暂存目录不可用'), '')
+      }
+    },
+    filename: (_req, file, cb) => {
+      const name = Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)
+      cb(null, name)
+    },
+  })
+}
+
 @Controller('knowledge-admin')
 export class KnowledgeAdminController {
   private readonly logger = new Logger(KnowledgeAdminController.name)
@@ -251,7 +273,7 @@ export class KnowledgeAdminController {
     { name: 'source', maxCount: 1 },
     { name: 'manifest', maxCount: 1 },
   ], {
-    storage: fileStorage('verified_textbook'),
+    storage: verifiedTextbookStorage(),
     fileFilter: verifiedTextbookFileFilter,
     limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
   }))
@@ -264,7 +286,29 @@ export class KnowledgeAdminController {
     const manifest = files?.manifest?.[0]
     if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
     if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
-    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
+    const targetDocumentId = req.body?.targetDocumentId as string | undefined
+    const targetId = targetDocumentId === undefined || targetDocumentId === '' ? undefined : Number(targetDocumentId)
+    if (targetId !== undefined && (!Number.isSafeInteger(targetId) || targetId < 1)) throw new BadRequestException('targetDocumentId 必须是正整数')
+    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) })
+  }
+
+  @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('manifest', {
+    // The versioned cutover only accepts files under its configured incoming
+    // root. Keep RAG-only manifests in the same trusted staging location as
+    // the regular verified textbook import.
+    storage: verifiedTextbookStorage(),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 64 * 1024 * 1024 },
+  }))
+  importVerifiedTextbookRag(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() manifest: Express.Multer.File,
+    @Req() req: any,
+  ) {
+    if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
+    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
+    return this.verifiedTextbookImport.importRagOnly({ knowledgeBaseId: id, actorId: req.user.id, manifest })
   }
 
   /**

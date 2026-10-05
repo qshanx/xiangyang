@@ -1,5 +1,6 @@
 /** Host transaction keeps explicit enrollment, notebook placement and candidate linkage atomic. */
 export interface PhotoCollectionOwner {
+  supersede(input: { userId: number; wrongQuestionIds: number[]; supersededAt: Date }, transaction: unknown): Promise<{ count: number }>
   create(input: {
     userId: number; notebookId: number; questionId: number; userAnswer: string; correctAnswer: string
     errorReason: string; remediation: string; analysis: string; difficulty: number

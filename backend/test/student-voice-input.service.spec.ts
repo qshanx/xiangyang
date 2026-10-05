@@ -124,7 +124,7 @@ test('an active database model remains unavailable until its gateway alias is he
     isModelAvailable: async () => false,
     transcribe: async () => ({ text: '不应调用' }),
   })
-  assert.deepEqual(await service.availability(7), { enabled: false, maxSeconds: 60 })
+  assert.deepEqual(await service.availability(7), { enabled: false, maxSeconds: 60, reason: 'temporarily_unavailable' })
   await assert.rejects(
     () => service.transcribe(7, { surface: 'ai_coach', contextId: 31, file: audioFile() }),
     error => error instanceof ForbiddenException,
@@ -314,4 +314,20 @@ test('cancellation while the gateway health check waits never reserves capacity 
   await flush(); controller.abort(); resolveHealth(true)
   await assert.rejects(pending, error => error instanceof Error)
   assert.equal(reserved, 0); assert.equal(upstream, 0)
+})
+
+test('photo voice uses the owned active session before collection and rejects unowned history', async () => {
+ enableVoiceTest()
+ const id='b1e1bcdb-5db1-4e0e-8fa0-40a8dfe21a67'
+ let owned=true, query:any, calls=0
+ const service=new StudentVoiceInputService({
+  photoStudySession:{findFirst:async (value:any)=>{query=value;return owned?{id}:null}},
+  aiModel:{findFirst:async()=>({modelCode:'student-zh-asr',timeoutMs:5000})},
+ },{transcribe:async()=>{calls++;return {text:'我的讲解'}}})
+ assert.deepEqual(await service.transcribe(7,{surface:'photo_session',contextId:id,file:audioFile()}),{text:'我的讲解'})
+ assert.deepEqual(query,{where:{id,userId:7,candidate:{batch:{userId:7},status:{not:'superseded'}}},select:{id:true}})
+ owned=false
+ await assert.rejects(()=>service.transcribe(7,{surface:'photo_session',contextId:id,file:audioFile()}),error=>error instanceof NotFoundException)
+ assert.equal(calls,1)
+ await assert.rejects(()=>service.transcribe(7,{surface:'photo_session',contextId:'31',file:audioFile()}),/上下文无效/)
 })

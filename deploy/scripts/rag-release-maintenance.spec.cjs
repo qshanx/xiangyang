@@ -25,6 +25,22 @@ test('completed release does not repeat namespace exchange', () => {
   assert.equal(activate(io), 'already-applied');
   assert.deepEqual(calls, []);
 });
+test('only the known frozen legacy projection failure is reset before continuing', () => {
+  const { io, calls } = fixture();
+  let recovered = false;
+  io.state = () => recovered
+    ? ({ applied: true, failed: false, frozen: 33, failedMigrations: [] })
+    : ({ applied: true, failed: true, frozen: 33, failedMigrations: ['20260930234500_reconcile_course_62_legacy_chunk_projection'] });
+  io.resolveFailedMigration = (name) => { calls.push(`resolveFailedMigration:${name}`); recovered = true; };
+  assert.equal(activate(io), 'already-applied');
+  assert.deepEqual(calls, ['resolveFailedMigration:20260930234500_reconcile_course_62_legacy_chunk_projection']);
+});
+test('an unrelated failed migration remains blocked', () => {
+  const { io, calls } = fixture();
+  io.state = () => ({ applied: true, failed: true, frozen: 33, failedMigrations: ['unexpected_failure'] });
+  assert.throws(() => activate(io), /inconsistent/);
+  assert.deepEqual(calls, []);
+});
 test('committed SQL without migration receipt fails closed rather than exchanging again', () => {
   const { io, calls } = fixture();
   io.state = () => ({ applied: false, failed: false, frozen: 33 });

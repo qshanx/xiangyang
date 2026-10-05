@@ -44,26 +44,38 @@ type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
 /** 连字符章节码形态：3-1 / 3-1-2 */
 const SECTION_CODE_DASH_PATTERN = /\b\d+(?:-\d+){1,3}\b/
-/** 点分隔章节码形态：3.1 / 3.1.2（与普通小数十进制同形，须经 outline 对照确认） */
-const SECTION_CODE_DOT_PATTERN = /\b\d+(?:\.\d+){1,3}\b/
+/** 点分隔章节码形态：3.1 / 3.1.2；须同时有章节语境与 outline 确认。 */
+const SECTION_CODE_DOT_PATTERN = /(?<![\d.])\d+(?:\.\d+){1,3}(?![\d.])/g
 
 type ExplicitSectionCode = {
   /** 问题原文中的形态（3-1 或 3.1） */
   raw: string
   /** 归一为连字符形态（3.1 → 3-1），与 chunk 元数据 sectionCode 对齐 */
   normalized: string
-  /** 是否点分隔形态；点形态必须先经 outline 的 sectionNo/sectionCode 对照确认 */
+  /** 是否点分隔形态；章节语境候选还须经 outline 的 sectionNo/sectionCode 对照确认 */
   dotted: boolean
 }
 
-/** 提取问题中的显式章节码候选；连字符优先，其次点分隔形态 */
+/** 提取显式章节码；普通数量不能仅因目录存在同号小节而成为章节引用。 */
 function extractExplicitSectionCode(question: string): ExplicitSectionCode | null {
   const text = String(question || '')
   const dashMatch = text.match(SECTION_CODE_DASH_PATTERN)
   if (dashMatch) return { raw: dashMatch[0], normalized: dashMatch[0], dotted: false }
-  const dotMatch = text.match(SECTION_CODE_DOT_PATTERN)
-  if (!dotMatch) return null
-  return { raw: dotMatch[0], normalized: dotMatch[0].replace(/\./g, '-'), dotted: true }
+  const latestQuestion = text.includes('\n追问：')
+    ? text.slice(text.lastIndexOf('\n追问：') + '\n追问：'.length)
+    : text
+  for (const match of latestQuestion.matchAll(SECTION_CODE_DOT_PATTERN)) {
+    const before = latestQuestion.slice(0, match.index).trimEnd()
+    const after = latestQuestion.slice(match.index! + match[0].length).trimStart()
+    // 紧随单位、运算符或数值操作的数字仍是数量，即使同句也提到教材。
+    if (/^(?:[+−\-×÷*/=<>≤≥%％]|毫米|厘米|千米|米|毫升|升|千克|公斤|克|秒|分钟|小时|倍|元|度|个|\b(?:mm|cm|km|m|ml|l|kg|g|s)\b|保留|四舍五入|取整|加上|减去|乘以|除以)/i.test(after)) continue
+    if (/(?:把|将|小数|数值|数字)\s*$/.test(before)) continue
+    const chapterReference = /(?:教材|课本|本书|本册|章节|小节|节|讲解|学习|讲|学)\s*$/.test(before)
+      || /^(?:小?节|章|(?:的)?(?:内容|正文|原文|知识点)|(?:在|位于)?(?:哪一?页|第几页)|讲(?:了)?什么)/.test(after)
+    if (!chapterReference) continue
+    return { raw: match[0], normalized: match[0].replace(/\./g, '-'), dotted: true }
+  }
+  return null
 }
 
 /** buildSectionLocationResult 唯一命中的节候选（含章 chunk 区间与下一节信息） */
@@ -82,6 +94,10 @@ type SectionLocationCandidate = {
   nextSectionPageStart?: number
   nextSectionTitle?: string
 }
+// Narrow production cutover: the page-reviewed Grade 8 upper Lu-Jiao math PDF.
+const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
+  'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7',
+])
 
 function parseChineseNumeral(value: string): number | null {
   if (/^\d+$/.test(value)) return Number(value)
@@ -115,8 +131,7 @@ function detectIntent(question: string): IntentType[] {
     : q
   const intentQuestion = latestQuestion
   const intents: IntentType[] = []
-  // 显式章节码同时认连字符（3-1）与点分隔（3.1）形态；点形态是否真是节号
-  // 由后续 outline 对照确认，这里只负责提取候选。
+  // 点分隔形态先核对章节语境，检索层再核对不可变版本中的目录。
   const explicitSectionCode = extractExplicitSectionCode(q)
   const requestsContentAnswer = /(?:讲了什么|表达了什么|说明了什么|如何说明|怎样说明|请概括|概括(?:原文|要点|内容|主旨)?|主要人物|主要经过|主题|主旨)/.test(latestQuestion)
   // “第四章有哪些直属目录项，按 4-1、4-2 列出”里的编号是输出格式，
@@ -237,7 +252,7 @@ export class RetrievalService {
             select: { chapterLabel: true, chapterTitle: true, chunkStartIndex: true, chunkEndIndex: true },
           })
           const chapterScope = this.resolveBackgroundChapterScope(outline, requestedChapter)
-          const chunks = await this.readBackgroundDocumentChunks(document.id, versionId, chapterScope)
+          const { chunks, chapterLocated } = await this.readBackgroundDocumentChunks(document.id, versionId, chapterScope)
           const content = chunks.map(chunk => chunk.content).join('\n')
           const headings = outline.map(row => `${row.chapterLabel} ${row.chapterTitle}`).join('；')
           const header = `文档：${snapshot?.get(document.id)?.fileName || document.fileName}\n已解析目录（最多40项）：${headings || '暂无'}\n`
@@ -248,8 +263,9 @@ export class RetrievalService {
             || (chapterScope.chunkStartIndex === 0 && (chapterScope.chunkEndIndex ?? -1) >= chunkCount - 1)
           const complete = chunks.length > 0 && coversWholeDocument
             && chunks.length === chunkCount && content.length <= available
-          const bodyHeader = chapterScope
+          const bodyHeader = chapterScope && chapterLocated
             ? `正文节选（${chapterScope.chapterLabel} ${chapterScope.chapterTitle} 章内区间，非全文）：\n`
+            : chapterScope ? '目标章正文未定位；以下仅为书头节选，不能作为目标章正文：\n'
             : complete ? '已解析正文全部片段：\n' : '正文节选（非全文）：\n'
           parts.push((header + bodyHeader + content.slice(0, available)).slice(0, perDocument))
         }
@@ -323,7 +339,7 @@ export class RetrievalService {
     documentId: number,
     versionId: number | null | undefined,
     chapterScope: { chapterLabel: string; chapterTitle: string; chunkStartIndex?: number; chunkEndIndex?: number } | undefined,
-  ): Promise<Array<{ chunkIndex: number; content: string }>> {
+  ): Promise<{ chunks: Array<{ chunkIndex: number; content: string }>; chapterLocated: boolean }> {
     const queryChunks = versionId
       ? (where: Record<string, unknown>, take: number) => this.prisma.documentVersionChunk.findMany({
           where: { documentVersionId: versionId, ...where }, orderBy: { chunkIndex: 'asc' }, take,
@@ -334,17 +350,21 @@ export class RetrievalService {
           select: { chunkIndex: true, content: true },
         })
     if (chapterScope && Number.isInteger(chapterScope.chunkStartIndex) && Number.isInteger(chapterScope.chunkEndIndex)) {
-      return queryChunks({
+      const chunks = await queryChunks({
         chunkIndex: { gte: chapterScope.chunkStartIndex!, lte: chapterScope.chunkEndIndex! },
       }, 8)
+      return { chunks, chapterLocated: true }
     }
     if (chapterScope) {
       // outline 未绑定 chunk 区间时，按章标题在正文首次出现的 chunk 序号向后取
       const candidates = await queryChunks({}, 500)
       const located = candidates.findIndex(chunk => this.backgroundChunkMatchesChapter(chunk.content, chapterScope))
-      return located >= 0 ? candidates.slice(located, located + 8) : candidates.slice(0, 8)
+      return {
+        chunks: located >= 0 ? candidates.slice(located, located + 8) : candidates.slice(0, 8),
+        chapterLocated: located >= 0,
+      }
     }
-    return queryChunks({}, 8)
+    return { chunks: await queryChunks({}, 8), chapterLocated: false }
   }
 
   /** 判定背景 chunk 是否属于目标章：目录页（点线引导符）先排除，再按标题连写/章标签匹配 */
@@ -409,8 +429,8 @@ export class RetrievalService {
       this.logger.log(`[RAG_INTENT_DETECT] intentCount=${userIntents.length}`)
     }
 
-    // 点分隔章节码（3.1）与普通小数（3.5 米）书写同形，必须先经 outline 的
-    // sectionNo/sectionCode 对照确认；确认失败视为普通数字，不参与结构路由。
+    // 已有章节语境的点分隔候选还必须经当前版本目录确认；
+    // 普通小数不会进入该候选，目录同号不能改变学生的数量问题。
     const explicitSection = extractExplicitSectionCode(structureQuestion)
     let sectionFocusCode: string | null = explicitSection && !explicitSection.dotted
       ? explicitSection.normalized
@@ -716,7 +736,13 @@ export class RetrievalService {
       const unitResults = ranked.filter(item => {
         const sectionCode = String(item.result.sectionCode || '').trim()
         const unitPrefix = requestedBridgingUnit ? `B${requestedUnit}` : requestedUnit
-        return sectionCode === unitPrefix || sectionCode.startsWith(`${unitPrefix}-`)
+        // 目录/附录中常有裸 "1"、"2" 之类的编号；它们不是 UNIT 编号。
+        // 只有带小节后缀的章节码，或目录路径明确写出对应 UNIT，才能作为正文。
+        const unitPath = `${item.result.chapterPath || ''} ${item.result.sectionPath || ''}`
+        const unitPathPattern = requestedBridgingUnit
+          ? new RegExp(`\\bbridging\\s+unit\\s*${requestedUnit}\\b`, 'i')
+          : new RegExp(`\\bunit\\s*${requestedUnit}\\b`, 'i')
+        return sectionCode.startsWith(`${unitPrefix}-`) || unitPathPattern.test(unitPath)
       })
       if (unitResults.length > 0) {
         ranked = unitResults
@@ -877,15 +903,21 @@ export class RetrievalService {
     }
   }
 
-  /** Default-off read cutover. A ready document version replaces only that
-   * document's legacy rows; untouched documents remain entirely legacy. */
-  private versionedReadEnabled(): boolean {
-    return String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+  private versionedReadDocumentIds(): Set<number> {
+    return new Set(String(process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS || '')
+      .split(',').map(value => Number(value.trim())).filter(value => Number.isSafeInteger(value) && value > 0))
   }
 
   private async captureSnapshot(kbIds: number[], documentIds?: number[]): Promise<RetrievalSnapshot | undefined> {
-    if (!this.versionedReadEnabled() || kbIds.length === 0) return undefined
-    const documents = await this.prisma.knowledgeDocument.findMany({
+    if (kbIds.length === 0) return undefined
+    const scopedDocumentIds = this.versionedReadDocumentIds()
+    const allDocumentsEnabled = String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+    const documentModel = (this.prisma as any).knowledgeDocument
+    if (typeof documentModel?.findMany !== 'function') {
+      if (allDocumentsEnabled || scopedDocumentIds.size > 0) throw new ServiceUnavailableException('教材版本读取暂不可用')
+      return undefined
+    }
+    const documents = await documentModel.findMany({
       where: {
         knowledgeBaseId: { in: kbIds }, qualityStatus: { not: 3 },
         ...(documentIds?.length ? { id: { in: documentIds } } : {}),
@@ -895,26 +927,32 @@ export class RetrievalService {
         _count: { select: { chunks: true } },
         currentReadyVersion: {
           select: {
-            id: true, status: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
+            id: true, status: true, parserVersion: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
             _count: { select: { chunks: true } },
             retrievalPointer: { select: { embeddingGenerationId: true } },
           },
         },
       },
     })
+    const hasSelectedVersion = documents.some(document => document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
+      && document.currentReadyVersion.sourceFileHash === document.fileHash
+      && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+    if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion) return undefined
     return new Map(documents.map(document => {
       const version = document.currentReadyVersion
-      if (document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
+      const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
+        || (version?.parserVersion === 'codex-page-reviewed-textbook/v1' && version.sourceFileHash === document.fileHash && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+      if (useVersionedRead && document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
         throw new ServiceUnavailableException('教材版本暂不可用')
       }
       return [document.id, {
-        versionId: version?.id ?? null,
-        embeddingGenerationId: version?.retrievalPointer?.embeddingGenerationId ?? null,
-        fileName: version?.sourceFileNameSnapshot || document.fileName,
-        fileType: version?.sourceFileType || document.fileType,
-        fileHash: version?.sourceFileHash || document.fileHash,
+        versionId: useVersionedRead ? version?.id ?? null : null,
+        embeddingGenerationId: useVersionedRead ? version?.retrievalPointer?.embeddingGenerationId ?? null : null,
+        fileName: useVersionedRead ? version?.sourceFileNameSnapshot || document.fileName : document.fileName,
+        fileType: useVersionedRead ? version?.sourceFileType || document.fileType : document.fileType,
+        fileHash: useVersionedRead ? version?.sourceFileHash || document.fileHash : document.fileHash,
         knowledgeBaseId: document.knowledgeBaseId,
-        chunkCount: version?._count.chunks ?? document._count.chunks,
+        chunkCount: useVersionedRead ? version?._count.chunks ?? document._count.chunks : document._count.chunks,
       }]
     }))
   }
@@ -1168,8 +1206,7 @@ export class RetrievalService {
   }
 
   /**
-   * 点分隔章节码候选必须与任一候选文档 outline 的 sectionNo/sectionCode
-   * 对上才承认，防止正文里的普通小数（“3.5 米”）被误当节号。
+   * 已由章节语境确认的点分隔候选还须与当前版本目录对照。
    */
   private async confirmSectionCodeAgainstOutlines(
     candidate: ExplicitSectionCode,
@@ -1380,8 +1417,13 @@ export class RetrievalService {
       ? chunks.filter(chunk => chunk.chunkIndex >= candidate.chapterChunkStart!
         && chunk.chunkIndex <= candidate.chapterChunkEnd!)
       : chunks
+    // 同一物理页可有相邻小节；已知属于其他小节的块不能仅凭页码纳入。
+    const sectionScoped = chapterScoped.filter(chunk => {
+      const sectionCode = this.readChunkStructureMetadata(chunk.metadata).sectionCode
+      return !candidate.sectionCode || !sectionCode || sectionCode === candidate.sectionCode
+    })
     const pageWindow = this.sectionPageWindow(candidate)
-    const byMetadata = chapterScoped.filter(chunk => {
+    const byMetadata = sectionScoped.filter(chunk => {
       const metadata = this.readChunkStructureMetadata(chunk.metadata)
       if (metadata.pageStart === undefined) return false
       const chunkEnd = metadata.pageEnd ?? metadata.pageStart
@@ -1389,14 +1431,14 @@ export class RetrievalService {
         && (pageWindow.end === undefined || metadata.pageStart <= pageWindow.end)
     })
     if (byMetadata.length > 0) return this.capSectionChunks(byMetadata)
-    const byMarkers = chapterScoped.filter(chunk => {
+    const byMarkers = sectionScoped.filter(chunk => {
       const pages = this.readContentPageMarkers(chunk.content)
       if (pages.length === 0) return false
       return Math.max(...pages) >= pageWindow.start
         && (pageWindow.end === undefined || Math.min(...pages) <= pageWindow.end)
     })
     if (byMarkers.length > 0) return this.capSectionChunks(byMarkers)
-    return this.capSectionChunks(this.sectionProximityChunks(chapterScoped, candidate, anchor))
+    return this.capSectionChunks(this.sectionProximityChunks(sectionScoped, candidate, anchor))
   }
 
   /** 节的物理页窗口：起点是节首页，终点优先节末页，其次下一节前一页 */

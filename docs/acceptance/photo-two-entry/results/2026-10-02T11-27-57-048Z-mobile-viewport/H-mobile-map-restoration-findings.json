@@ -1,0 +1,272 @@
+{
+  "classification": "model_reference_error_caused_expected_map_refresh",
+  "applicationCommit": "5ba1cb785a6331e8e8d2c44f4d902f005151c0e9",
+  "provenanceDirty": false,
+  "batchId": "acee2b47-7910-47e6-85bd-70c4b6c90b99",
+  "sessionPath": "/student/photo-study/sessions/98bce63d-59f7-42a5-a7cf-1dbbff564845",
+  "preCollectionMap": {
+    "at": "2026-10-02T11:28:25.917Z",
+    "method": "GET",
+    "path": "/api/student/photo-study/sessions/98bce63d-59f7-42a5-a7cf-1dbbff564845/coaching",
+    "status": 200,
+    "elapsedMs": 11,
+    "phase": "before_manual_edit",
+    "sourceKind": "persisted_business_state",
+    "response": {
+      "code": 200,
+      "message": "操作成功",
+      "data": {
+        "wrongQuestionId": null,
+        "sessionId": "98bce63d-59f7-42a5-a7cf-1dbbff564845",
+        "phase": "guide",
+        "version": 1,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "content": "18 的因数就是能整除 18 的数。逐个检验：$18\\div2=9$，$18\\div4=4.5$，$18\\div6=3$，$18\\div12=1.5$。其中 2、6 能整除，4、12 不能整除，所以 18 的因数是 2、6，对应 A、C。\n\n你的答案 A、C 正确，但题目是多选题，选项 B 的 4 不是 18 的因数，选项 D 的 12 也不是 18 的因数，因此本题应选 A、C。",
+          "recordedAt": "2026-10-02T11:07:34.809Z"
+        },
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "多选题：下列数中，是 18 的因数的是（　）。",
+          "type": "multiple_choice",
+          "subject": "数学",
+          "difficulty": 1,
+          "options": [
+            {
+              "label": "A",
+              "content": "2"
+            },
+            {
+              "label": "B",
+              "content": "4"
+            },
+            {
+              "label": "C",
+              "content": "6"
+            },
+            {
+              "label": "D",
+              "content": "12"
+            }
+          ],
+          "userAnswer": "A、C",
+          "knowledgePoints": [
+            "因数",
+            "找一个数的因数"
+          ]
+        },
+        "training": null,
+        "results": null
+      },
+      "timestamp": "2026-10-02T11:28:25.910Z"
+    }
+  },
+  "collectionReceipt": {
+    "at": "2026-10-02T11:28:27.560Z",
+    "method": "POST",
+    "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/collect",
+    "status": 200,
+    "elapsedMs": 1212,
+    "phase": "before_manual_edit",
+    "sourceKind": "persisted_business_state",
+    "request": {
+      "expectedBatchRevision": 28,
+      "targetNotebookId": 35,
+      "candidates": [
+        {
+          "id": "ff479300-db83-4c84-ad57-59b1c2132c24",
+          "expectedRevision": 7
+        }
+      ],
+      "requestId": "ab5ae392-1c1c-4e01-ad2c-71faa88fa787"
+    },
+    "response": {
+      "code": 200,
+      "message": "操作成功",
+      "data": [
+        {
+          "candidateId": "ff479300-db83-4c84-ad57-59b1c2132c24",
+          "wrongQuestionId": 269,
+          "error": null
+        }
+      ],
+      "timestamp": "2026-10-02T11:28:27.558Z"
+    }
+  },
+  "postCollectionCoaching": {
+    "at": "2026-10-02T11:28:27.670Z",
+    "method": "GET",
+    "path": "/api/student/photo-study/sessions/98bce63d-59f7-42a5-a7cf-1dbbff564845/coaching",
+    "status": 200,
+    "elapsedMs": 13,
+    "phase": "before_manual_edit",
+    "sourceKind": "persisted_business_state",
+    "response": {
+      "code": 200,
+      "message": "操作成功",
+      "data": {
+        "wrongQuestionId": 269,
+        "sessionId": "98bce63d-59f7-42a5-a7cf-1dbbff564845",
+        "phase": "guide",
+        "version": 1,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMapNeedsRefresh": true,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "多选题：下列数中，是 18 的因数的是（　）。",
+          "type": "multiple_choice",
+          "subject": "数学",
+          "difficulty": 1,
+          "options": [
+            {
+              "label": "A",
+              "content": "2"
+            },
+            {
+              "label": "B",
+              "content": "4"
+            },
+            {
+              "label": "C",
+              "content": "6"
+            },
+            {
+              "label": "D",
+              "content": "12"
+            }
+          ],
+          "userAnswer": "A、C",
+          "knowledgePoints": [
+            "因数",
+            "找一个数的因数"
+          ]
+        },
+        "training": null,
+        "results": null
+      },
+      "timestamp": "2026-10-02T11:28:27.668Z"
+    }
+  },
+  "mapStreamRequests": 0,
+  "failure": "Waiting failed: 20000ms exceeded",
+  "dependentHCollectFirst": "not run",
+  "modelQualitySeparate": "Mobile A-recognize raw standard-answer/blank misclassification from 11-26-37 retained separately",
+  "originalObservedFailureRetained": "real_product_map_restoration_failure",
+  "adjudication": "Initial persisted reference A、B、C is mathematically wrong (B=4 is not factor of18). Collection corrected reference to A,C; context changed, so old cached map must be invalidated. The failed unchanged-map assertion is not a cache-preservation product defect. Original result remains fail; this run does not prove valid-context H preservation.",
+  "publicReferenceTimeline": [
+    {
+      "at": "2026-10-02T11:28:25.813Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:25.879Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/presentation",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:26.040Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:26.097Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/candidates/d6e9033e-cc46-4d51-b157-a74a4cd1353a",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:26.127Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/candidates/ff479300-db83-4c84-ad57-59b1c2132c24",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:26.161Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/candidates/cd3c6903-dbac-41b1-843f-796c51cf289c",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:26.194Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/candidates/7e262def-2549-4aea-ab89-6071f94be36e",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:26.294Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99",
+      "referenceAnswer": {
+        "value": "A、B、C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:27.567Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99",
+      "referenceAnswer": {
+        "value": "A,C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    },
+    {
+      "at": "2026-10-02T11:28:27.644Z",
+      "path": "/api/student/photo-study/batches/acee2b47-7910-47e6-85bd-70c4b6c90b99/presentation",
+      "referenceAnswer": {
+        "value": "A,C",
+        "source": "model_reference"
+      },
+      "solution": null,
+      "userAnswer": "A、C"
+    }
+  ]
+}

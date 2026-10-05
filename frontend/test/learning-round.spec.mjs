@@ -537,7 +537,7 @@ test('AI 学习教练只以 canonical lessonRef 接收轮次上下文，入口�
   assert.equal(parseStudentAiEntryMode('invalid'), 'v1')
   assert.equal(parseStudentAiEntryMode('dual'), 'dual')
   assert.equal(parseStudentAiEntryMode('v1'), 'v1')
-  assert.match(layout, /AI 学习教练/)
+  assert.match(layout, /学习教练/)
   assert.match(layout, /isStudentAiV1EntryMode/)
   assert.match(layout, /AI对话新版/)
   assert.match(v2, /openCanonicalCoach/)

@@ -1,0 +1,163 @@
+{
+  "status": "pending_human_review",
+  "sectionCode": "1-1",
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "checkedPhysicalPages": [9, 10, 12, 13, 15, 16, 18, 20, 21],
+  "note": "知识点名称、学习目标和讲解由AI根据原书整理；sourceExcerpt来自已对照的原页。它不是原书目录或人工核准清单。具体正文块、区域、例题/练习关联由实现责任人按原书补齐，不根据本文件自动猜测。",
+  "points": [
+    {
+      "slug": "triangle-definition-elements",
+      "name": "三角形的定义与组成",
+      "sourcePages": [9],
+      "sourceExcerpt": "由不在同一直线上的三条线段首尾顺次相接所组成的图形叫作三角形（triangle）。三角形有三条边、三个内角和三个顶点。",
+      "explanation": "判断一个图形是不是三角形，要检查它是否由三条线段组成、是否首尾相接形成封闭图形，以及这些线段是否不在同一条直线上。三个连接点是顶点；相邻两条边在图形内部形成的角是内角。学习时先在图中指出边、角和顶点，再依据定义进行判断。图画得大、小或朝向不同，都不改变这些定义条件。",
+      "goal": "能解释什么是三角形，并在图中指出它的三条边、三个内角和三个顶点。",
+      "sourceFigures": [{"pageNumber":9,"caption":"图1-1","relation":"导入活动"},{"pageNumber":9,"caption":"图1-2","relation":"识别与表示示意图"}]
+    },
+    {
+      "slug": "triangle-notation-opposite-sides",
+      "name": "三角形的符号表示与顶点对边",
+      "sourcePages": [9],
+      "sourceExcerpt": "“三角形”可以用符号“△”表示，如图1-2中顶点是A，B，C的三角形，记作△ABC。△ABC的三边，有时也用a，b，c来表示。如图1-3中，顶点A所对的边BC用a表示，顶点B所对的边AC用b表示，顶点C所对的边AB用c表示。",
+      "explanation": "△ABC表示顶点为A、B、C的三角形。找一个顶点的对边时，看不经过这个顶点的那条边：A的对边是BC，B的对边是AC，C的对边是AB。图1-3用a、b、c分别表示这三条边；字母的具体含义必须跟着当前图中的约定读取。",
+      "goal": "能读写△ABC，并从指定顶点找到对边，正确理解当前图中的a、b、c。",
+      "sourceFigures": [{"pageNumber":9,"caption":"图1-2","relation":"三角形表示"},{"pageNumber":9,"caption":"图1-3","relation":"顶点与对边标注"}]
+    },
+    {
+      "slug": "triangle-interior-angle-sum",
+      "name": "三角形内角和",
+      "sourcePages": [9,10],
+      "sourceExcerpt": "三角形三个内角的和等于180°。",
+      "explanation": "同一个三角形的三个内角相加，总是180°。已经知道两个内角时，可以用180°减去它们的和求第三个角；如果角之间给出倍数关系，则把关系代入内角和等式。原书先通过撕纸、拼角活动引导理解，再在例1中用这一结论列式求角。",
+      "goal": "能说明内角和结论，并根据已知角或角之间的关系求未知内角。",
+      "sourceFigures": [{"pageNumber":10,"caption":"图1-4","relation":"探究活动"},{"pageNumber":10,"caption":"图1-5","relation":"探究活动"},{"pageNumber":10,"caption":"图1-6","relation":"例1"}]
+    },
+    {
+      "slug": "triangle-angle-classification",
+      "name": "三角形按内角大小分类",
+      "sourcePages": [12],
+      "sourceExcerpt": "锐角三角形：三个内角都是锐角；直角三角形：有一个内角是直角；钝角三角形：有一个内角是钝角。",
+      "explanation": "分类时检查三个内角：三个角都小于90°，是锐角三角形；有一个角等于90°，是直角三角形；有一个角大于90°，是钝角三角形。结合内角和，可以理解为什么一个三角形不可能有两个直角或两个钝角。观察题中被遮住的角时，要根据已知条件判断，不能只凭图形外观猜测。",
+      "goal": "能用内角条件区分三类三角形，并解释分类依据。",
+      "sourceFigures": [{"pageNumber":12,"caption":"图1-7","relation":"观察活动"},{"pageNumber":12,"caption":"图1-8","relation":"观察活动"}],
+      "additionalVisualEvidence": "物理12页按角分类的三列表格含三幅示意图，原书没有独立图号，也必须保存，不能只恢复有图号的图片。"
+    },
+    {
+      "slug": "right-triangle-legs-hypotenuse",
+      "name": "直角三角形的直角边与斜边",
+      "sourcePages": [12],
+      "sourceExcerpt": "直角所对的边称为直角三角形的斜边（hypotenuse），夹直角的两条边称直角三角形的直角边（leg）。",
+      "explanation": "先找出直角所在的顶点。组成这个直角的两条边是直角边，不经过直角顶点、位于直角对面的那条边是斜边。边的身份由直角的位置确定，不由图画的朝向确定。原书用Rt△ABC表示直角三角形ABC。",
+      "goal": "能在不同朝向的直角三角形中指出两条直角边和斜边。",
+      "sourceFigures": [{"pageNumber":12,"caption":"图1-9","relation":"定义示意图"}]
+    },
+    {
+      "slug": "right-triangle-complementary-acute-angles",
+      "name": "直角三角形的锐角互余与判定",
+      "sourcePages": [13],
+      "sourceExcerpt": "直角三角形的两个锐角互余。",
+      "explanation": "直角三角形已经有一个90°内角，另外两个内角的和就是180°−90°=90°，因此它们互余。反过来，如果一个三角形的两个内角互余，第三个内角就是90°，这个三角形是直角三角形。后一段是根据原书思考问题和内角和整理的说明，不是另造原书定理。",
+      "goal": "能利用互余关系求锐角，并根据两个内角互余判定直角三角形。",
+      "sourceFigures": [{"pageNumber":13,"caption":"图1-10","relation":"例2及其解答"}]
+    },
+    {
+      "slug": "isosceles-triangle-definition",
+      "name": "等腰三角形的定义与组成",
+      "sourcePages": [15],
+      "sourceExcerpt": "有两边相等的三角形叫作等腰三角形，相等的两边叫作腰，如图1-12。",
+      "explanation": "先根据题目条件或图中明确的等长标记找出相等的两条边，这两条边叫作腰。两条腰相交处的角是顶角，另一条边是底边，底边两端的内角是底角。这里整理的是概念及图中名称，不把未在这段教材中讲解的等腰三角形性质当作本段原文。",
+      "goal": "能识别等腰三角形，并指出腰、底边、顶角和底角。",
+      "sourceFigures": [{"pageNumber":15,"caption":"图1-11","relation":"边长关系观察"},{"pageNumber":15,"caption":"图1-12","relation":"名称标注图"}]
+    },
+    {
+      "slug": "equilateral-triangle-definition",
+      "name": "等边三角形的定义",
+      "sourcePages": [15],
+      "sourceExcerpt": "三边都相等的三角形是等边三角形，也叫作正三角形。",
+      "explanation": "识别等边三角形的依据是三条边都相等。等边三角形也叫正三角形。判断时使用题目给定的边长或等长标记，不能仅因为图画得对称就认定三边相等。",
+      "goal": "能依据三边关系识别等边三角形。",
+      "sourceFigures": [{"pageNumber":15,"caption":"图1-11","relation":"边长关系观察"}]
+    },
+    {
+      "slug": "isosceles-right-triangle-definition",
+      "name": "等腰直角三角形的定义",
+      "sourcePages": [15],
+      "sourceExcerpt": "两条直角边相等的直角三角形叫作等腰直角三角形。",
+      "explanation": "识别时要同时满足两个条件：它是直角三角形，并且两条直角边相等。只满足直角或只满足两边相等，都不能直接认定为等腰直角三角形。这个名称同时描述了角和边的关系。",
+      "goal": "能同时用直角条件和直角边相等条件识别等腰直角三角形。",
+      "sourceFigures": []
+    },
+    {
+      "slug": "triangle-side-inequalities",
+      "name": "三角形三边关系与第三边的范围",
+      "sourcePages": [15,16],
+      "sourceExcerpt": "三角形的任意两边之和大于第三边。三角形的任意两边之差小于第三边。",
+      "explanation": "三条边必须能够首尾闭合成三角形。任意两边之和要大于第三边，任意两边之差要小于第三边。已知两边长度为a、b时，第三边c应满足|a−b|<c<a+b，两个端点都不能取到。这个不等式是根据原书两条结论及例3旁的思考问题整理的表达。",
+      "goal": "能判断三条线段能否组成三角形，并确定已知两边时第三边的取值范围。",
+      "sourceFigures": [{"pageNumber":15,"caption":"图1-13","relation":"两边之和探究"},{"pageNumber":15,"caption":"图1-14","relation":"测量探究"},{"pageNumber":16,"caption":"图1-15","relation":"两边之差探究"}]
+    },
+    {
+      "slug": "triangle-median-definition",
+      "name": "三角形中线的定义",
+      "sourcePages": [18],
+      "sourceExcerpt": "在三角形中，连接一个顶点与它对边中点的线段，叫作三角形的中线（median）。",
+      "explanation": "从一个顶点出发，找到它对边的中点，再连接这两个点，得到这条边上的中线。识别中线时，关键条件是对边被分成相等的两段；没有中点条件时，连接顶点与对边上一点的线段不能直接称为中线。",
+      "goal": "能根据对边中点条件识别或画出中线。",
+      "sourceFigures": [{"pageNumber":17,"caption":"图1-17","relation":"定义引用的跨页图"}]
+    },
+    {
+      "slug": "triangle-altitude-definition",
+      "name": "三角形高的定义与画法",
+      "sourcePages": [18,20,21],
+      "sourceExcerpt": "从三角形的一个顶点向它的对边所在直线作垂线，顶点和垂足之间的线段叫作三角形的高线，简称三角形的高（height）。",
+      "explanation": "先指定一个顶点和它的对边，再向对边所在直线作垂线。顶点到垂足之间的线段就是这条边上的高。这里强调对边所在的直线，所以有的高落在三角形外部；画图时可能需要延长对边。高是线段，而判断多条高的位置关系时要区分高和高所在的直线。",
+      "goal": "能指出指定边上的高，并在锐角、直角、钝角三角形中正确作高。",
+      "sourceFigures": [{"pageNumber":18,"caption":"图1-18","relation":"定义示意图"},{"pageNumber":21,"caption":"图1-21","relation":"例4"},{"pageNumber":21,"caption":"（第1题）","relation":"随堂练习中不同位置的高"}]
+    },
+    {
+      "slug": "triangle-angle-bisector-definition",
+      "name": "三角形角平分线的定义",
+      "sourcePages": [18],
+      "sourceExcerpt": "在三角形中，一个内角的角平分线与它的对边相交，这个角的顶点与交点之间的线段叫作三角形的角平分线。",
+      "explanation": "从内角的顶点出发，把这个内角分成两个相等的角，与对边相交后，顶点到交点之间的线段就是三角形的角平分线。它的判断条件是两角相等，和中线的两段边长相等、高的垂直条件不同。",
+      "goal": "能根据两角相等识别角平分线，并区分中线、高和角平分线。",
+      "sourceFigures": [{"pageNumber":18,"caption":"图1-19","relation":"定义及等角标注"}]
+    },
+    {
+      "slug": "triangle-medians-centroid",
+      "name": "三角形的三条中线与重心",
+      "sourcePages": [18],
+      "sourceExcerpt": "三角形的三条中线交于一点，这点称为三角形的重心。",
+      "explanation": "三个顶点分别对应三条中线，这三条中线交于同一个点，叫作三角形的重心。原书通过画图、折纸和用铅笔支起均匀三角形卡片的活动，引导观察这一位置关系。此处不额外加入原书这段尚未给出的重心比例性质。",
+      "goal": "能根据三条中线的共同交点指出重心。",
+      "sourceFigures": [{"pageNumber":18,"caption":"图1-20","relation":"卡片探究活动"}]
+    },
+    {
+      "slug": "triangle-angle-bisectors-concurrency",
+      "name": "三角形三条角平分线的位置关系",
+      "sourcePages": [20],
+      "sourceExcerpt": "三角形的三条角平分线交于一点。",
+      "explanation": "分别作三个内角的角平分线，它们会交于同一个点。原书用画图和折纸活动探索这一结论。这个交点与三条中线的交点所依据的线段类型不同，不能因为都是三条线交于一点就把它们混作同一个知识点。",
+      "goal": "能表述并通过作图观察三条角平分线共点的关系。",
+      "sourceFigures": []
+    },
+    {
+      "slug": "triangle-altitude-lines-concurrency",
+      "name": "三角形三条高所在直线的位置关系",
+      "sourcePages": [20],
+      "sourceExcerpt": "三角形的三条高所在的直线交于一点。",
+      "explanation": "这一结论说的是三条高所在的直线，不是要求三条高线段都在三角形内部相交。特别是钝角三角形，要考虑对边或高所在直线的延长。学习时应分别画出锐角、直角和钝角三角形的高，比较交点位置。",
+      "goal": "能准确区分三条高与三条高所在直线，并解释原书结论中的限定。",
+      "sourceFigures": []
+    },
+    {
+      "slug": "triangle-median-equal-areas",
+      "name": "中线分成的两个三角形面积相等",
+      "sourcePages": [21],
+      "sourceExcerpt": "△ABD与△ACD的面积相等。理由如下：因为BD=DC，所以1/2 BD·AF=1/2 DC·AF。由三角形的面积公式可知，△ABD与△ACD的面积相等。",
+      "explanation": "图1-21中AD是中线，所以BD=DC。△ABD和△ACD的底分别为BD和DC，并且具有相同的高AF。利用三角形面积等于底乘高再除以2，可以说明两个三角形面积相等。这是根据原书例4整理的方法知识点，原书本段以例题解答呈现。",
+      "goal": "能结合中线的中点条件和同高面积公式解释两个三角形等面积。",
+      "sourceFigures": [{"pageNumber":21,"caption":"图1-21","relation":"例4及其解答"}]
+    }
+  ]
+}

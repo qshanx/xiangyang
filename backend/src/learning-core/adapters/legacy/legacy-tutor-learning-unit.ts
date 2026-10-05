@@ -65,7 +65,7 @@ type LegacyV1Tutor = {
         evidenceRefs?: string[]
         evidenceCorrelationId?: string
         userMessage?: LegacyV2Message
-        assistantMessage?: LegacyV2Message & { sources?: LegacySource[] }
+        assistantMessage?: LegacyV2Message & { sources?: LegacySource[]; attachments?: unknown }
       }
   >
 }
@@ -283,7 +283,7 @@ export class LegacyTutorLearningUnit {
             : {}),
         }
         attachLegacyV1Response(outcome, this.withLegacyAnswerRef(
-          { content: event.content, sources: event.sources },
+          { content: event.content, sources: event.sources, attachments: event.assistantMessage?.attachments },
           outcome.messages?.tutor.answerRef,
         ))
         yield { type: 'completed', outcome }

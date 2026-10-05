@@ -1,0 +1,2610 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "checkedBy": "owner-original-PDF-page-review",
+  "pages": [
+    {
+      "physicalPage": 81,
+      "printedPage": 74,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "intro-wire",
+          "role": "activity",
+          "column": "情境问题",
+          "text": "如图3-1，从电线杆离地面8 m处向地面拉一条钢索，如果这条钢索在地面的固定点距离电线杆底部6 m，那么需要多长的钢索？",
+          "figures": [
+            "3-1"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "intro-relations",
+          "role": "explanation",
+          "column": "三边数量关系",
+          "text": "在直角三角形中，任意两条边确定了，第三条边也就随之确定，三条边之间存在着一种特定的数量关系。事实上，古人发现，直角三角形的三条边长度的平方存在一种特殊的关系。让我们一起探索吧！",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "measure-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）在纸上画若干个直角三角形，分别测量它们的三条边，看看三边长的平方之间有怎样的关系。与同伴进行交流。\n（2）如图3-2，直角三角形三边长的平方分别是多少，它们满足上面所猜想的数量关系吗？你是如何计算的？与同伴进行交流。图3-3中的直角三角形是否也具有这样的关系？你又是如何计算的呢？\n（3）如果直角三角形的两直角边长分别为1.6个单位长度和2.4个单位长度，那么上面所猜想的数量关系还成立吗？说明你的理由。",
+          "figures": [
+            "3-2",
+            "3-3"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ]
+        },
+        {
+          "slug": "grid-footnote",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "如无特别说明，本书中方格纸上图形的顶点都在格点上。",
+          "figures": [],
+          "knowledgePointKeys": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-1",
+          "caption": "图3-1",
+          "normalizedLTRB": [
+            0.663,
+            0.235,
+            0.892,
+            0.459
+          ],
+          "labels": [
+            "8 m",
+            "6 m"
+          ],
+          "belongsTo": "intro-wire"
+        },
+        {
+          "slug": "3-2",
+          "caption": "图3-2",
+          "normalizedLTRB": [
+            0.115,
+            0.706,
+            0.483,
+            0.894
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "measure-explore"
+        },
+        {
+          "slug": "3-3",
+          "caption": "图3-3",
+          "normalizedLTRB": [
+            0.503,
+            0.69,
+            0.892,
+            0.894
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "measure-explore"
+        }
+      ]
+    },
+    {
+      "physicalPage": 82,
+      "printedPage": 75,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "theorem-history",
+          "role": "explanation",
+          "column": "勾股名称",
+          "text": "通过上面的活动，你一定已经发现：直角三角形两直角边的平方和等于斜边的平方。我国古代把直角三角形中较短的直角边称为勾，较长的直角边称为股，斜边称为弦。因此，人们把上面的结论称为勾股定理。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "theorem",
+          "role": "explanation",
+          "column": "勾股定理",
+          "text": "勾股定理　直角三角形两直角边的平方和等于斜边的平方。如果用a，b和c分别表示直角三角形的两直角边和斜边，那么a²+b²=c²。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "wire-revisit",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "在图3-1的问题中，需要多长的钢索？",
+          "figures": [
+            "3-1"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 求图中字母所代表的正方形的面积。",
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "（1）",
+                "text": "求图中正方形A的面积。"
+              },
+              {
+                "label": "（2）",
+                "text": "求图中正方形B的面积。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 小明家买了一台55 in的电视机。小明测量电视机的屏幕后，发现屏幕只有121.5 cm长和68.5 cm宽，他觉得一定是售货员搞错了。你同意他的想法吗？你能解释这又是为什么吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inch-footnote",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "in表示英寸，1 in=25.4 mm。",
+          "figures": [],
+          "knowledgePointKeys": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第一组第1题",
+          "normalizedLTRB": [
+            0.241,
+            0.506,
+            0.76,
+            0.685
+          ],
+          "labels": [
+            "A",
+            "B",
+            "225",
+            "400",
+            "81"
+          ],
+          "belongsTo": "inclass-1-q1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 83,
+      "printedPage": 76,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题3.1.1 · 知识技能",
+          "text": "1. 求出图中直角三角形未知边的长度。",
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题3.1.1 · 知识技能",
+          "text": "2. 求斜边长为17 cm、一条直角边长为15 cm的直角三角形的面积。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题3.1.1 · 问题解决",
+          "text": "※3. 如图，所有的四边形都是正方形，所有的三角形都是直角三角形。请在图中找出若干图形，使得它们的面积之和恰好等于最大正方形①的面积，尝试给出两种以上的方案。",
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题3.1.1 · 问题解决",
+          "text": "4. 如图，求等腰三角形ABC的面积。",
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "area-intro",
+          "role": "activity",
+          "column": "面积解释的引导",
+          "text": "上一节课，我们通过测量和数格子的方法发现了勾股定理。在图3-4中，分别以直角三角形的三条边为边长向外作正方形，你能利用这个图说明勾股定理的正确性吗？你是如何做的？与同伴进行交流。",
+          "figures": [
+            "3-4"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题3.1.1第1题",
+          "normalizedLTRB": [
+            0.505,
+            0.215,
+            0.893,
+            0.316
+          ],
+          "labels": [
+            "x",
+            "y",
+            "6",
+            "8",
+            "5",
+            "13"
+          ],
+          "belongsTo": "exercise-1-q1"
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题3.1.1第3题",
+          "normalizedLTRB": [
+            0.233,
+            0.451,
+            0.473,
+            0.628
+          ],
+          "labels": [
+            "①",
+            "②",
+            "③",
+            "④",
+            "⑤",
+            "⑥",
+            "⑦",
+            "⑧",
+            "⑨",
+            "⑩"
+          ],
+          "belongsTo": "exercise-1-q3"
+        },
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题3.1.1第4题",
+          "normalizedLTRB": [
+            0.575,
+            0.511,
+            0.758,
+            0.627
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "5 cm",
+            "6 cm"
+          ],
+          "belongsTo": "exercise-1-q4"
+        },
+        {
+          "slug": "3-4",
+          "caption": "图3-4",
+          "normalizedLTRB": [
+            0.667,
+            0.746,
+            0.894,
+            0.924
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "area-intro"
+        }
+      ]
+    },
+    {
+      "physicalPage": 84,
+      "printedPage": 77,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "area-cutting",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "为了计算图3-4中大正方形的面积，小明对这个大正方形适当割补后，分别得到图3-5、图3-6。\n（1）将所有三角形和正方形的面积用含a，b，c的式子表示出来。\n（2）图3-5、图3-6中正方形ABCD的面积分别是多少？你有哪些表示方式？\n（3）你能分别利用图3-5、图3-6验证勾股定理吗？",
+          "figures": [
+            "3-5",
+            "3-6"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ]
+        },
+        {
+          "slug": "history-area",
+          "role": "explanation",
+          "column": "勾股定理的历史与面积解释",
+          "text": "勾股定理在我国有着悠久的历史。汉末三国初数学家、天文学家赵爽在给《周髀算经》作注时，给出了相对完整的表述：“勾股各自乘，并之为弦实。开方除之，即弦。”他利用“勾股圆方图”直观地论证了勾股定理。后人通常把图3-7称为“赵爽弦图”，2002年国际数学家大会会标的主要图案（如图3-8）就取材于此图。",
+          "figures": [
+            "3-7",
+            "3-8"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-5",
+          "caption": "图3-5",
+          "normalizedLTRB": [
+            0.2,
+            0.226,
+            0.444,
+            0.398
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "area-cutting"
+        },
+        {
+          "slug": "3-6",
+          "caption": "图3-6",
+          "normalizedLTRB": [
+            0.555,
+            0.226,
+            0.786,
+            0.398
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "area-cutting"
+        },
+        {
+          "slug": "3-7",
+          "caption": "图3-7",
+          "normalizedLTRB": [
+            0.26,
+            0.704,
+            0.446,
+            0.907
+          ],
+          "labels": [],
+          "belongsTo": "history-area"
+        },
+        {
+          "slug": "3-8",
+          "caption": "图3-8",
+          "normalizedLTRB": [
+            0.566,
+            0.739,
+            0.727,
+            0.907
+          ],
+          "labels": [],
+          "belongsTo": "history-area"
+        }
+      ]
+    },
+    {
+      "physicalPage": 85,
+      "printedPage": 78,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "在一次军事演习中，红方侦察员王叔叔在距离一条东西向公路400 m处侦察，发现一辆蓝方汽车在这条公路上疾驶。他用红外测距仪测得汽车与他相距400 m；过了10 s，测得汽车与他相距500 m。你能帮王叔叔计算蓝方汽车这10 s的平均速度吗？",
+          "figures": [
+            "3-9"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example-1-analysis",
+          "role": "activity",
+          "column": "例1 · 原书分析",
+          "text": "分析：你能根据题意画出图形吗？在你画的图形中存在一个怎样的三角形？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "column": "例1 · 原书解答",
+          "text": "解：根据题意，可以画出图3-9，其中点A表示王叔叔所在位置，点C、点B表示两个时刻蓝方汽车的位置。由于王叔叔距离公路400 m，因此∠C是直角。\n由勾股定理，可得AB²=BC²+AC²，也就是500²=BC²+400²，所以BC=300。\n蓝方汽车10 s行驶了300 m，那么它1 s行驶的距离为300÷10=30（m），即蓝方汽车这10 s的平均速度为30 m/s。",
+          "figures": [
+            "3-9"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "nonright-explore",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "如果一个三角形是钝角三角形或锐角三角形，那么它的三边长仍然满足“较长边的平方等于另外两边的平方和”吗？以图3-10为例，说说你的判断和理由，并与同伴进行交流。\n也可以用数学软件验证你的判断。",
+          "figures": [
+            "3-10"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-9",
+          "caption": "图3-9",
+          "normalizedLTRB": [
+            0.699,
+            0.29,
+            0.895,
+            0.457
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "400 m",
+            "500 m",
+            "公路"
+          ],
+          "belongsTo": "example-1"
+        },
+        {
+          "slug": "3-10",
+          "caption": "图3-10",
+          "normalizedLTRB": [
+            0.172,
+            0.7,
+            0.653,
+            0.932
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "nonright-explore"
+        }
+      ]
+    },
+    {
+      "physicalPage": 86,
+      "printedPage": 79,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 如图是某沿江地区交通平面图，为了加快经济发展，该地区拟修建一条连接M，O，Q三城市的沿江高速公路，已知沿江高速公路的建设成本是5000万元/千米，该沿江高速公路的建设成本预计是多少？",
+          "figures": [
+            "inclass-2-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "gougu-china-history",
+          "role": "activity",
+          "column": "阅读·思考 · 漫话勾股世界",
+          "text": "我国是最早了解勾股定理的国家之一。早在3000多年前，周朝数学家商高就提出，将一根直尺折成一个直角，如果勾等于三、股等于四，那么弦就等于五，即“勾三、股四、弦五”。它被记载于我国古代著名的数学著作《周髀算经》中。在这本书的另一处，还记载了勾股定理的一般形式。我国古代验证勾股定理，多将图形先分割再进行拼接，拼接前后图形的面积不变，这实际上运用了中国古代数学中非常重要的“出入相补”原理。你能看懂图3-11所示的“青朱出入图”是如何验证勾股定理的吗？",
+          "figures": [
+            "3-11"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-2-q1",
+          "caption": "随堂练习第二组第1题",
+          "normalizedLTRB": [
+            0.277,
+            0.229,
+            0.704,
+            0.401
+          ],
+          "labels": [
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "30 km",
+            "40 km",
+            "50 km",
+            "120 km"
+          ],
+          "belongsTo": "inclass-2-q1"
+        },
+        {
+          "slug": "3-11",
+          "caption": "图3-11 · 中国的“青朱出入图”",
+          "normalizedLTRB": [
+            0.216,
+            0.706,
+            0.463,
+            0.923
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c",
+            "朱方",
+            "青方",
+            "朱出",
+            "朱入",
+            "青出",
+            "青入"
+          ],
+          "belongsTo": "gougu-china-history"
+        },
+        {
+          "slug": "3-12",
+          "caption": "图3-12 · 希腊发行的纪念邮票",
+          "normalizedLTRB": [
+            0.581,
+            0.709,
+            0.77,
+            0.924
+          ],
+          "labels": [],
+          "belongsTo": "pythagoras-history"
+        }
+      ]
+    },
+    {
+      "physicalPage": 87,
+      "printedPage": 80,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "pythagoras-history",
+          "role": "explanation",
+          "column": "阅读·思考 · 漫话勾股世界（续）",
+          "text": "相传2500多年前，古希腊的毕达哥拉斯学派首先证明了勾股定理，因此在很多国家，人们通常称勾股定理为毕达哥拉斯定理。毕达哥拉斯学派是以古希腊哲学家、数学家、天文学家毕达哥拉斯（Pythagoras，约前580—约前500）为代表人物的一个学派。为了纪念毕达哥拉斯学派，1955年希腊发行了一枚纪念邮票，如图3-12所示。",
+          "figures": [
+            "3-12"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ]
+        },
+        {
+          "slug": "unworded-area-proof",
+          "role": "activity",
+          "column": "阅读·思考 · 无字证明",
+          "text": "事实上，勾股定理的证明方法十分丰富，达数百种之多。其中有一类方法尤为独特，单靠移动部分图形就直观地证明了勾股定理，被誉为“无字的证明”，让我们欣赏两种（如图3-13）！",
+          "figures": [
+            "india-unworded-proof",
+            "3-13"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ]
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题3.1.2 · 知识技能",
+          "text": "1. 如图，强大的台风使得一根旗杆在离地面3 m处折断倒下，旗杆顶部落在离旗杆底部4 m处。旗杆折断之前有多高？",
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题3.1.2 · 知识技能",
+          "text": "2. 你能通过如图所示的图形验证勾股定理吗？说一说这一方法与课堂上的方法之间的联系。",
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "proof",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "india-unworded-proof",
+          "caption": "古印度的“无字证明”（原书无独立图号）",
+          "normalizedLTRB": [
+            0.118,
+            0.365,
+            0.319,
+            0.552
+          ],
+          "labels": [],
+          "belongsTo": "unworded-area-proof"
+        },
+        {
+          "slug": "3-13",
+          "caption": "图3-13 · 意大利画家达·芬奇的方法",
+          "normalizedLTRB": [
+            0.311,
+            0.346,
+            0.889,
+            0.568
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "A′",
+            "B′",
+            "C′",
+            "D′",
+            "E′",
+            "F′",
+            "a",
+            "b",
+            "I",
+            "II"
+          ],
+          "belongsTo": "unworded-area-proof"
+        },
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题3.1.2第1题",
+          "normalizedLTRB": [
+            0.264,
+            0.745,
+            0.426,
+            0.862
+          ],
+          "labels": [
+            "3",
+            "4"
+          ],
+          "belongsTo": "exercise-2-q1"
+        },
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题3.1.2第2题",
+          "normalizedLTRB": [
+            0.559,
+            0.753,
+            0.765,
+            0.862
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "exercise-2-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 88,
+      "printedPage": 81,
+      "sectionCode": "3-1",
+      "items": [
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题3.1.2 · 问题解决",
+          "text": "3. 如图，△ABC≌△DEB，∠C=90°。\n（1）AB与DE垂直吗？\n（2）你能利用它验证勾股定理吗？",
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "proof",
+            "parts": [
+              {
+                "label": "（1）",
+                "text": "AB与DE垂直吗？"
+              },
+              {
+                "label": "（2）",
+                "text": "你能利用它验证勾股定理吗？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题3.1.2 · 联系拓广",
+          "text": "4. 在一张纸上复制四个全等的直角三角形，通过拼图的方法验证勾股定理。你有哪些方法？说说你的方法与课堂上的方法之间有什么联系与区别。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题3.1.2第3题",
+          "normalizedLTRB": [
+            0.684,
+            0.159,
+            0.883,
+            0.308
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ],
+          "belongsTo": "exercise-2-q3"
+        }
+      ],
+      "scopeNormalizedRange": [
+        0,
+        0.52
+      ]
+    },
+    {
+      "physicalPage": 88,
+      "printedPage": 81,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "converse-intro",
+          "role": "activity",
+          "column": "逆向问题",
+          "text": "在一个直角三角形中，两直角边的平方和等于斜边的平方。反过来，如果一个三角形中有两边的平方和等于第三边的平方，那么这个三角形是直角三角形吗？\n可以画一些满足这个条件的三角形试一试！",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse"
+          ]
+        },
+        {
+          "slug": "triples-draw",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "下面的每组数分别是一个三角形的三边长a，b，c，而且都满足a²+b²=c²：\n3，4，5；　5，12，13；　8，15，17；　7，24，25；　9，40，41。\n分别以每组数为三边长画出三角形，它们都是直角三角形吗？你是怎么想的？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ]
+        }
+      ],
+      "figures": [],
+      "scopeNormalizedRange": [
+        0.52,
+        1
+      ]
+    },
+    {
+      "physicalPage": 89,
+      "printedPage": 82,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "converse",
+          "role": "explanation",
+          "column": "直角三角形的边长判定",
+          "text": "如果三角形的三边长a，b，c满足a²+b²=c²，那么这个三角形是直角三角形。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse"
+          ]
+        },
+        {
+          "slug": "triples-definition",
+          "role": "explanation",
+          "column": "勾股数",
+          "text": "满足a²+b²=c²的三个正整数，称为勾股数。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-triples"
+          ]
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "一个零件的形状如图3-14所示，按规定这个零件中∠A和∠DBC都应为直角。工人师傅量得这个零件各边尺寸如图3-15所示，这个零件符合要求吗？",
+          "figures": [
+            "3-14",
+            "3-15"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "proof",
+            "parts": []
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "column": "例1 · 原书解答",
+          "text": "解：在△ABD中，AB²+AD²=9+16=25=BD²，所以△ABD是直角三角形，∠A是直角。\n在△BCD中，BD²+BC²=25+144=169=CD²，所以△BCD是直角三角形，∠DBC是直角。\n因此，这个零件符合要求。",
+          "figures": [
+            "3-14",
+            "3-15"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "reflect",
+          "role": "review",
+          "column": "回顾·反思",
+          "text": "回顾勾股定理的学习过程，你积累了哪些研究问题的经验和方法？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "1. 下列几组数能否作为直角三角形的三边长？说说你的理由。\n（1）9，12，15；\n（2）12，18，22；\n（3）12，35，36；\n（4）15，36，39。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "（1）",
+                "text": "9，12，15"
+              },
+              {
+                "label": "（2）",
+                "text": "12，18，22"
+              },
+              {
+                "label": "（3）",
+                "text": "12，35，36"
+              },
+              {
+                "label": "（4）",
+                "text": "15，36，39"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习",
+          "text": "2. 如图，在正方形ABCD中，AB=4，AE=2，DF=1，图中有几个直角三角形？你是如何判断的？与同伴进行交流。",
+          "figures": [
+            "inclass-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "proof",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-14",
+          "caption": "图3-14",
+          "normalizedLTRB": [
+            0.251,
+            0.326,
+            0.473,
+            0.447
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "example-1"
+        },
+        {
+          "slug": "3-15",
+          "caption": "图3-15",
+          "normalizedLTRB": [
+            0.54,
+            0.326,
+            0.754,
+            0.447
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "3",
+            "4",
+            "5",
+            "12",
+            "13"
+          ],
+          "belongsTo": "example-1"
+        },
+        {
+          "slug": "inclass-1-q2",
+          "caption": "随堂练习第2题",
+          "normalizedLTRB": [
+            0.705,
+            0.764,
+            0.874,
+            0.909
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "inclass-1-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 90,
+      "printedPage": 83,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题3.2.1 · 知识技能",
+          "text": "1. 如果三条线段a，b，c满足a²=c²−b²，那么这三条线段组成的三角形是直角三角形吗？为什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "proof",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题3.2.1 · 知识技能",
+          "text": "2. （1）如果将直角三角形的三条边长同时扩大相同的倍数，那么得到的三角形还是直角三角形吗？你还能提出什么问题？\n（2）下表中第一列每组数都是勾股数，补全下表，这些勾股数的2倍、3倍、4倍、10倍还是勾股数吗？任意倍呢？说说你的理由。\n|勾股数|2倍|3倍|4倍|10倍|\n|---|---|---|---|---|\n|3，4，5|6，8，10|___，___，___|___，___，___|___，___，___|\n|5，12，13|___，___，___|15，36，39|___，___，___|___，___，___|\n|8，15，17|___，___，___|___，___，___|32，60，68|___，___，___|\n|7，24，25|___，___，___|___，___，___|___，___，___|70，240，250|",
+          "figures": [
+            "exercise-1-q2-table"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "（1）",
+                "text": "如果将直角三角形的三条边长同时扩大相同的倍数，那么得到的三角形还是直角三角形吗？你还能提出什么问题？"
+              },
+              {
+                "label": "（2）",
+                "text": "下表中第一列每组数都是勾股数，补全下表，这些勾股数的2倍、3倍、4倍、10倍还是勾股数吗？任意倍呢？说说你的理由。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题3.2.1 · 知识技能",
+          "text": "3. 如图，哪些三角形是直角三角形，哪些不是？说说你的理由。",
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "proof",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q2-table",
+          "caption": "习题3.2.1第2题表格（原书无独立图号）",
+          "normalizedLTRB": [
+            0.109,
+            0.372,
+            0.881,
+            0.546
+          ],
+          "labels": [
+            "勾股数",
+            "2倍",
+            "3倍",
+            "4倍",
+            "10倍"
+          ],
+          "belongsTo": "exercise-1-q2"
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题3.2.1第3题",
+          "normalizedLTRB": [
+            0.289,
+            0.592,
+            0.703,
+            0.918
+          ],
+          "labels": [
+            "①",
+            "②",
+            "③",
+            "④",
+            "⑤",
+            "⑥"
+          ],
+          "belongsTo": "exercise-1-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 91,
+      "printedPage": 84,
+      "sectionCode": "3-2",
+      "items": [
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题3.2.1 · 问题解决",
+          "text": "4. 美国哥伦比亚大学收藏有一块古巴比伦时代的泥版，其中有4列15行数字。经研究，这块泥版第二列、第三列的数字实际上相当于下表第二列、第三列的数字，而且每一行的第二列数字、第三列数字与下表中同行的第一列数字都存在着同一种关系。你知道这些数字间的关系吗？借助计算器进行探索。\n|第一列|第二列|第三列|\n|---|---|---|\n|120|119|169|\n|3456|3367|4825|\n|4800|4601|6649|\n|13500|12709|18541|\n|72|65|97|\n|360|319|481|\n|2700|2291|3541|\n|960|799|1249|\n|600|481|769|\n|6480|4961|8161|\n|60|45|75|\n|2400|1679|2929|\n|240|161|289|\n|2700|1771|3229|\n|90|56|106|",
+          "figures": [
+            "exercise-1-q4-table"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题3.2.1 · 问题解决",
+          "text": "※5. 如果只给你一根长绳子，那么你能利用它得到一个直角吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "construction",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q4-table",
+          "caption": "习题3.2.1第4题三列表格（原书无独立图号）",
+          "normalizedLTRB": [
+            0.183,
+            0.293,
+            0.828,
+            0.764
+          ],
+          "labels": [
+            "第一列",
+            "第二列",
+            "第三列"
+          ],
+          "belongsTo": "exercise-1-q4"
+        }
+      ]
+    },
+    {
+      "physicalPage": 92,
+      "printedPage": 85,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "cylinder-path",
+          "role": "activity",
+          "column": "圆柱表面最短路线探究",
+          "text": "如图3-16所示，一个圆柱的高为12 cm，底面圆的周长为18 cm。在圆柱下底面的点A处有一只蚂蚁，它想吃到上底面上与点A相对的点B处的食物，那么它沿圆柱侧面爬行的最短路程是多少？\n（1）自己做一个圆柱，尝试从点A到点B沿圆柱侧面画出几条路线，你觉得哪条路线最短呢？\n（2）如图3-17所示，将圆柱侧面剪开展成一个长方形，从点A到点B的最短路线是什么？你画对了吗？\n（3）蚂蚁从点A出发，想吃到点B处的食物，它沿圆柱侧面爬行的最短路程是多少？\n（4）若蚂蚁先从点A直接向上爬到点C，然后再从点C沿底面直径爬到B，这样爬的总路程与沿圆柱侧面爬行的最短路程比较，哪一条更短些？",
+          "figures": [
+            "3-16",
+            "3-17"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:surface-shortest-path",
+            "3-3:kp:pythagorean-modeling"
+          ]
+        },
+        {
+          "slug": "brick-angle",
+          "role": "activity",
+          "column": "尝试·交流",
+          "text": "装修工人李叔叔想检测某块装修用砖（如图3-18）的边AD和边BC是否分别垂直于底边AB。\n（1）如果李叔叔随身只带了卷尺，那么你能替他想办法完成任务吗？\n（2）李叔叔测得边AD长30 cm，边AB长40 cm，点B，D之间的距离为50 cm，边AD垂直于边AB吗？\n（3）如果李叔叔随身只带了一个长度为20 cm的刻度尺，那么他能检验边AD是否垂直于边AB吗？",
+          "figures": [
+            "3-18"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling",
+            "3-2:kp:pythagorean-converse"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-16",
+          "caption": "图3-16",
+          "normalizedLTRB": [
+            0.733,
+            0.253,
+            0.887,
+            0.383
+          ],
+          "labels": [
+            "A",
+            "B"
+          ],
+          "belongsTo": "cylinder-path"
+        },
+        {
+          "slug": "3-17",
+          "caption": "图3-17",
+          "normalizedLTRB": [
+            0.516,
+            0.408,
+            0.892,
+            0.546
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "cylinder-path"
+        },
+        {
+          "slug": "3-18",
+          "caption": "图3-18",
+          "normalizedLTRB": [
+            0.564,
+            0.733,
+            0.889,
+            0.85
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ],
+          "belongsTo": "brick-angle"
+        }
+      ]
+    },
+    {
+      "physicalPage": 93,
+      "printedPage": 86,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 如图，将一个边长为4的正方形截去一个角，求剩下的四边形的周长。",
+          "figures": [
+            "inclass-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 甲、乙两位探险者到沙漠进行探险。某日早晨8:00甲先出发，他以6 km/h的速度向正东方向行走。1 h后乙出发，他以5 km/h的速度向正北方向行走。上午10:00，甲、乙二人相距多远？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题3.3.1 · 知识技能",
+          "text": "1. 如图，阴影部分是一个长方形，它的面积是多少？",
+          "figures": [
+            "exercise-1-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题3.3.1 · 知识技能",
+          "text": "2. 五根小木棒的长度分别为7，15，20，24，25，现将它们摆成两个直角三角形，如图所示的三个图形中哪个是正确的？",
+          "figures": [
+            "exercise-1-q2"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题3.3.1 · 问题解决",
+          "text": "3. 如图，为了得到湖两岸A点和B点间的距离，一个观测者在C点设桩，使△ABC为直角三角形，并测得AC长100 m，BC长80 m。A，B两点间的距离是多少？",
+          "figures": [
+            "exercise-1-q3"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-1-q1",
+          "caption": "随堂练习第一组第1题",
+          "normalizedLTRB": [
+            0.67,
+            0.163,
+            0.873,
+            0.324
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "1",
+            "4"
+          ],
+          "belongsTo": "inclass-1-q1"
+        },
+        {
+          "slug": "exercise-1-q1",
+          "caption": "习题3.3.1第1题",
+          "normalizedLTRB": [
+            0.139,
+            0.548,
+            0.392,
+            0.679
+          ],
+          "labels": [
+            "15 cm",
+            "8 cm",
+            "3 cm"
+          ],
+          "belongsTo": "exercise-1-q1"
+        },
+        {
+          "slug": "exercise-1-q2",
+          "caption": "习题3.3.1第2题 · 三个图形",
+          "normalizedLTRB": [
+            0.409,
+            0.518,
+            0.882,
+            0.651
+          ],
+          "labels": [
+            "7",
+            "15",
+            "20",
+            "24",
+            "25",
+            "（1）",
+            "（2）",
+            "（3）"
+          ],
+          "belongsTo": "exercise-1-q2"
+        },
+        {
+          "slug": "exercise-1-q3",
+          "caption": "习题3.3.1第3题",
+          "normalizedLTRB": [
+            0.627,
+            0.796,
+            0.879,
+            0.924
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C"
+          ],
+          "belongsTo": "exercise-1-q3"
+        }
+      ]
+    },
+    {
+      "physicalPage": 94,
+      "printedPage": 87,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题3.3.1 · 问题解决",
+          "text": "4. 如图，一个无盖的长方体形盒子的长、宽、高分别为8 cm，8 cm，12 cm，一只蚂蚁想从盒底的点A沿盒的外表面爬到盒顶的点B。你能帮蚂蚁设计一条最短的线路吗？蚂蚁爬行的最短路程是多少？",
+          "figures": [
+            "exercise-1-q4"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:surface-shortest-path",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q5",
+          "role": "exercise",
+          "column": "习题3.3.1 · 问题解决",
+          "text": "5. 为了营造节日气氛，学校准备在大厅圆柱上缠绕彩带。已知大厅圆柱的高为6 m，底面周长为2 m。如果希望彩带绕圆柱4圈后正好到达顶部，那么至少需要彩带多少米？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-3:kp:surface-shortest-path",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-1-q6",
+          "role": "exercise",
+          "column": "习题3.3.1 · 问题解决",
+          "text": "※6. 借助勾股定理，请你利用升旗的绳子、卷尺设计一个方案，测算旗杆的高度。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "exploration",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example-1",
+          "role": "example",
+          "column": "例1",
+          "text": "今有池方一丈，葭生其中央，出水一尺。引葭赴岸，适与岸齐。问水深、葭长各几何。（选自《九章算术》）\n题目大意：如图3-19，有一个水池，水面是一个边长为1丈的正方形。在水池正中央有一根新生的芦苇，它高出水面1尺。如果把这根芦苇垂直拉向岸边，那么它的顶端恰好到达岸边的水面。这个水池的深度和这根芦苇的长度各是多少？",
+          "figures": [
+            "3-19"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "solution-1",
+          "role": "solution",
+          "column": "例1 · 原书解答",
+          "text": "解：设水池的深OA为x尺，则芦苇的长度OB为（x+1）尺。由于芦苇位于水池中央，所以AC为5尺。在Rt△OAC中，由勾股定理，可得AC²+OA²=OC²，即5²+x²=（x+1）²，解得x=12。\n12+1=13。\n因此，水池的深度是12尺，芦苇的长度是13尺。",
+          "figures": [
+            "3-19"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "solutionFor": "example-1"
+        },
+        {
+          "slug": "traditional-unit-footnote",
+          "role": "explanation",
+          "column": "原书注释",
+          "text": "“尺”“丈”是我国传统长度单位，1丈=10尺。",
+          "figures": [],
+          "knowledgePointKeys": []
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-1-q4",
+          "caption": "习题3.3.1第4题",
+          "normalizedLTRB": [
+            0.653,
+            0.101,
+            0.851,
+            0.264
+          ],
+          "labels": [
+            "A",
+            "B",
+            "8 cm",
+            "12 cm"
+          ],
+          "belongsTo": "exercise-1-q4"
+        },
+        {
+          "slug": "3-19",
+          "caption": "图3-19",
+          "normalizedLTRB": [
+            0.711,
+            0.529,
+            0.88,
+            0.679
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "O"
+          ],
+          "belongsTo": "example-1"
+        }
+      ]
+    },
+    {
+      "physicalPage": 95,
+      "printedPage": 88,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "example-2",
+          "role": "example",
+          "column": "例2",
+          "text": "如图3-20，某单向隧道的截面是一个半径为4.2 m的半圆形，一辆高3.6 m、宽3 m的卡车能通过这个隧道吗？",
+          "figures": [
+            "3-20"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "example-2-analysis",
+          "role": "activity",
+          "column": "例2 · 原书分析",
+          "text": "分析：图3-21是卡车从隧道的正中间通过时，截面的示意图。长方形ABCD表示卡车，车宽AB=3 m，车高BC=3.6 m，AB的中点恰好是隧道截面半圆的圆心。如果OC的长（或OC²）小于半圆的半径r（或r²），则卡车能通过这个隧道，否则不能通过。",
+          "figures": [
+            "3-21"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ]
+        },
+        {
+          "slug": "solution-2",
+          "role": "solution",
+          "column": "例2 · 原书解答",
+          "text": "解：图3-21中的长方形ABCD是卡车横截面的示意图，AB的中点O是隧道的截面半圆的圆心。\nOB=3/2=1.5（m），BC=3.6（m），∠B=90°。\n在Rt△OBC中，根据勾股定理，有OC²=OB²+BC²，即OC²=1.5²+3.6²=15.21。\n隧道的截面半径r=4.2 m，4.2²>16>15.21。\n所以卡车可以沿着隧道中间顺利通过。",
+          "figures": [
+            "3-21"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "solutionFor": "example-2"
+        },
+        {
+          "slug": "reflect",
+          "role": "review",
+          "column": "回顾·反思",
+          "text": "通过以上问题的解决，你得到了哪些解决问题的经验？形成了哪些解决问题的方法？对以后研究问题、解决问题有哪些帮助？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-3:kp:surface-shortest-path",
+            "3-3:kp:pythagorean-modeling"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 小英想用一条36 cm长的绳子围成一个直角三角形，其中一条边的长度为12 cm，求另外两条边的长度。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "3-20",
+          "caption": "图3-20",
+          "normalizedLTRB": [
+            0.656,
+            0.115,
+            0.894,
+            0.22
+          ],
+          "labels": [
+            "4.2 m"
+          ],
+          "belongsTo": "example-2"
+        },
+        {
+          "slug": "3-21",
+          "caption": "图3-21",
+          "normalizedLTRB": [
+            0.656,
+            0.398,
+            0.891,
+            0.525
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "O"
+          ],
+          "belongsTo": "solution-2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 96,
+      "printedPage": 89,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 如图，一架梯子若靠墙直立时比窗户的下沿高1 m。若斜靠在墙上，当梯子的下端离墙4 m时，梯子的上端恰好与窗户的下沿对齐。求梯子的长度。",
+          "figures": [
+            "inclass-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题3.3.2 · 知识技能",
+          "text": "1. 如图，在四边形ABCD中，∠A=90°，AB=4 cm，AD=2 cm，BC=CD，E是AB上的一点。若沿CE折叠，则B，D两点重合，求△AED的面积。",
+          "figures": [
+            "exercise-2-q1"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题3.3.2 · 问题解决",
+          "text": "2. 如图，一座城墙高11.7 m，墙外有一条护城河，在护城河外距墙根9 m处的一架长为15 m的云梯能否抵达墙的顶端？",
+          "figures": [
+            "exercise-2-q2"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "inclass-2-q2",
+          "caption": "随堂练习第二组第2题",
+          "normalizedLTRB": [
+            0.536,
+            0.123,
+            0.874,
+            0.355
+          ],
+          "labels": [
+            "1 m",
+            "4 m"
+          ],
+          "belongsTo": "inclass-2-q2"
+        },
+        {
+          "slug": "exercise-2-q1",
+          "caption": "习题3.3.2第1题 · 折叠前后",
+          "normalizedLTRB": [
+            0.306,
+            0.562,
+            0.686,
+            0.683
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "D（B）"
+          ],
+          "belongsTo": "exercise-2-q1"
+        },
+        {
+          "slug": "exercise-2-q2",
+          "caption": "习题3.3.2第2题",
+          "normalizedLTRB": [
+            0.706,
+            0.741,
+            0.887,
+            0.891
+          ],
+          "labels": [
+            "15 m",
+            "11.7 m",
+            "9 m"
+          ],
+          "belongsTo": "exercise-2-q2"
+        }
+      ]
+    },
+    {
+      "physicalPage": 97,
+      "printedPage": 90,
+      "sectionCode": "3-3",
+      "items": [
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题3.3.2 · 问题解决",
+          "text": "3. 今有竹高一丈，末折抵地，去本三尺。问折者高几何。（选自《九章算术》）\n题目大意：有一根竹子原来高1丈，竹梢部分折断，尖端落在地上，竹尖与竹根距离3尺。问折断处离地多高？你能解答此问题吗？（1丈=10尺）",
+          "figures": [
+            "exercise-2-q3"
+          ],
+          "knowledgePointKeys": [
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "exercise-2-q3",
+          "caption": "习题3.3.2第3题",
+          "normalizedLTRB": [
+            0.724,
+            0.116,
+            0.89,
+            0.32
+          ],
+          "labels": [
+            "1丈",
+            "3尺"
+          ],
+          "belongsTo": "exercise-2-q3"
+        }
+      ],
+      "scopeNormalizedRange": [
+        0,
+        0.35
+      ]
+    },
+    {
+      "physicalPage": 97,
+      "printedPage": 90,
+      "sectionCode": "3-4",
+      "items": [
+        {
+          "slug": "review-prompts",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "1. 直角三角形的边、角之间分别存在着怎样的关系？\n2. 举例说明如何判断一个三角形是否为直角三角形。\n3. 请你列举一个生活中的实际问题，并运用勾股定理解决它。\n4. 你了解勾股定理的历史吗？请查阅资料，并与同伴进行交流。\n5. 梳理探索勾股定理的方法，你积累了哪些经验？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof",
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples",
+            "3-3:kp:surface-shortest-path",
+            "3-3:kp:pythagorean-modeling"
+          ]
+        }
+      ],
+      "figures": [],
+      "scopeNormalizedRange": [
+        0.36,
+        0.62
+      ]
+    },
+    {
+      "physicalPage": 97,
+      "printedPage": 90,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "1. 判断下列几组数能否作为直角三角形的三边长。\n（1）8，15，17；（2）7，12，15；（3）12，15，20；（4）7，24，25。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "8，15，17。"
+              },
+              {
+                "label": "2",
+                "text": "7，12，15。"
+              },
+              {
+                "label": "3",
+                "text": "12，15，20。"
+              },
+              {
+                "label": "4",
+                "text": "7，24，25。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "2. 一艘轮船由于风向的原因先向正东方向航行了160 km，然后向正北方向航行了120 km，这时它离出发点有多远？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [],
+      "scopeNormalizedRange": [
+        0.65,
+        1
+      ]
+    },
+    {
+      "physicalPage": 98,
+      "printedPage": 91,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "3. 蚂蚁沿图中所示的折线由点A爬到了点D，蚂蚁一共爬行了多少厘米（图中小方格的边长代表1 cm）？",
+          "figures": [
+            "review-q3"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "4. 如图，BC长为3 cm，AB长为4 cm，AF长为12 cm。求正方形CDEF的面积。",
+          "figures": [
+            "review-q4"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "5. 小明从家出发向正北方向走了150 m，接着向正东方向走到离家250 m远的地方。小明向正东方向走了多远？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "6. 如图，直角三角形三边上的半圆面积之间有什么关系？",
+          "figures": [
+            "review-q6"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "proof",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "7. 据传当年毕达哥拉斯借助如图所示的两个图验证了勾股定理，请你说说其中的道理。",
+          "figures": [
+            "review-q7"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "proof",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q3",
+          "caption": "复习题第3题",
+          "normalizedLTRB": [
+            0.258,
+            0.172,
+            0.73,
+            0.457
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "0",
+            "5",
+            "10",
+            "15",
+            "20"
+          ],
+          "belongsTo": "review-q3"
+        },
+        {
+          "slug": "review-q4",
+          "caption": "复习题第4题",
+          "normalizedLTRB": [
+            0.688,
+            0.469,
+            0.859,
+            0.609
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F"
+          ],
+          "belongsTo": "review-q4"
+        },
+        {
+          "slug": "review-q6",
+          "caption": "复习题第6题",
+          "normalizedLTRB": [
+            0.188,
+            0.657,
+            0.348,
+            0.802
+          ],
+          "labels": [],
+          "belongsTo": "review-q6"
+        },
+        {
+          "slug": "review-q7",
+          "caption": "复习题第7题 · 两种面积拼图",
+          "normalizedLTRB": [
+            0.446,
+            0.649,
+            0.802,
+            0.8
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c"
+          ],
+          "belongsTo": "review-q7"
+        }
+      ]
+    },
+    {
+      "physicalPage": 99,
+      "printedPage": 92,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "8. 据说古埃及人曾用下面的方法得到直角：如图所示，他们用13个等距的结把一根绳子分成等长的12段，一个人同时握住绳子的第1个结和第13个结，另两个人分别握住第4个结和第8个结，拉紧绳子，就会得到一个直角三角形，其直角顶点在第4个结处。你能说说其中的道理吗？",
+          "figures": [
+            "review-q8"
+          ],
+          "knowledgePointKeys": [
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "type": "proof",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "9. 如图，方格纸上每个小正方形的面积为1个单位。\n（1）在方格纸上，以线段AB为边长画正方形，计算所画正方形的面积，并解释你的计算方法。\n（2）你能在图上分别画出面积为5个单位、10个单位、13个单位的正方形吗？试试看。",
+          "figures": [
+            "review-q9"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在方格纸上，以线段AB为边长画正方形，计算所画正方形的面积，并解释你的计算方法。"
+              },
+              {
+                "label": "2",
+                "text": "你能在图上分别画出面积为5个单位、10个单位、13个单位的正方形吗？试试看。"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "10. 如图①，直角三角形的两个锐角分别是40°和50°，它的三边上分别有一个正方形，执行下面的操作：分别以两个小正方形的边为斜边，向外作一个锐角为40°的直角三角形；再分别以所得到的直角三角形的直角边为边，向直角三角形外作正方形。图②是1次操作后得到的图形。\n（1）试画出2次操作后得到的图形。\n（2）已知最初的直角三角形斜边长为1 cm，写出2次操作后得到的图形中所有正方形的面积和。\n（3）如果一直画下去，你能想象出它的样子吗？请借助数学软件进行探索。\n（4）重复上述步骤若干次后得到的图形称为“毕达哥拉斯树”。如果最初的直角三角形是等腰直角三角形，你能想象出此时“毕达哥拉斯树”的形状吗？",
+          "figures": [
+            "review-q10"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "10",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "试画出2次操作后得到的图形。"
+              },
+              {
+                "label": "2",
+                "text": "已知最初的直角三角形斜边长为1 cm，写出2次操作后得到的图形中所有正方形的面积和。"
+              },
+              {
+                "label": "3",
+                "text": "如果一直画下去，你能想象出它的样子吗？请借助数学软件进行探索。"
+              },
+              {
+                "label": "4",
+                "text": "重复上述步骤若干次后得到的图形称为“毕达哥拉斯树”。如果最初的直角三角形是等腰直角三角形，你能想象出此时“毕达哥拉斯树”的形状吗？"
+              }
+            ]
+          },
+          "sourcePages": [
+            99,
+            100
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q8",
+          "caption": "复习题第8题 · 十二段结绳",
+          "normalizedLTRB": [
+            0.186,
+            0.242,
+            0.492,
+            0.445
+          ],
+          "labels": [],
+          "belongsTo": "review-q8"
+        },
+        {
+          "slug": "review-q9",
+          "caption": "复习题第9题",
+          "normalizedLTRB": [
+            0.608,
+            0.226,
+            0.855,
+            0.444
+          ],
+          "labels": [
+            "A",
+            "B"
+          ],
+          "belongsTo": "review-q9"
+        },
+        {
+          "slug": "review-q10",
+          "caption": "复习题第10题 · 毕达哥拉斯树①②",
+          "normalizedLTRB": [
+            0.533,
+            0.593,
+            0.885,
+            0.778
+          ],
+          "labels": [
+            "a",
+            "b",
+            "c",
+            "①",
+            "②"
+          ],
+          "belongsTo": "review-q10"
+        }
+      ]
+    },
+    {
+      "physicalPage": 100,
+      "printedPage": 93,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "11. 一架云梯长25 m，如图那样斜靠在一面墙上。当这架云梯的顶端位于A处时，它的底端位于B处，底端离墙7 m。\n（1）这架云梯的顶端到地面的距离是多少？\n（2）当这架云梯的顶端从A处下滑4 m到达A′处时，它的底端从B处滑动到B′处，云梯底端在水平方向滑动的距离也是4 m吗？",
+          "figures": [
+            "review-q11"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "这架云梯的顶端到地面的距离是多少？"
+              },
+              {
+                "label": "2",
+                "text": "当这架云梯的顶端从A处下滑4 m到达A′处时，它的底端从B处滑动到B′处，云梯底端在水平方向滑动的距离也是4 m吗？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "12. 如图，一个长方体盒子的长为15 cm，宽为10 cm，高为20 cm，点B到点C的距离是5 cm。一只蚂蚁沿盒子的外表面从点A处爬到点B处，那么它爬行的最短路程是多少？",
+          "figures": [
+            "review-q12"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:surface-shortest-path"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "12",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "※13. 今有立木，系索其末，委地三尺。引索却行，去本八尺而索尽。问索长几何。（选自《九章算术》）\n题目大意：如图，在直立于地面的木杆顶端，系一根绳索，绳索自然下垂后拖在地面上的长度为3尺。在距木杆底端8尺的地面拉紧绳索，整根绳索恰好被拉直。问这根绳索有多长。将这个问题一般化，即已知直角三角形的勾长a，弦与股的差为d，求弦长c。\n（1）你能用a，d表示c吗？\n（2）查阅资料，了解《九章算术》解决这类问题的思路与方法。",
+          "figures": [
+            "review-q13"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※13",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "你能用a，d表示c吗？"
+              },
+              {
+                "label": "2",
+                "text": "查阅资料，了解《九章算术》解决这类问题的思路与方法。"
+              }
+            ]
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q11",
+          "caption": "复习题第11题",
+          "normalizedLTRB": [
+            0.734,
+            0.276,
+            0.903,
+            0.432
+          ],
+          "labels": [
+            "A",
+            "A′",
+            "B",
+            "B′"
+          ],
+          "belongsTo": "review-q11"
+        },
+        {
+          "slug": "review-q12",
+          "caption": "复习题第12题",
+          "normalizedLTRB": [
+            0.24,
+            0.528,
+            0.415,
+            0.692
+          ],
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "5 cm",
+            "20 cm",
+            "15 cm",
+            "10 cm"
+          ],
+          "belongsTo": "review-q12"
+        },
+        {
+          "slug": "review-q13",
+          "caption": "复习题第13题 · 绳索自然下垂与拉直",
+          "normalizedLTRB": [
+            0.486,
+            0.535,
+            0.878,
+            0.692
+          ],
+          "labels": [
+            "3尺",
+            "8尺"
+          ],
+          "belongsTo": "review-q13"
+        }
+      ]
+    },
+    {
+      "physicalPage": 101,
+      "printedPage": 94,
+      "sectionCode": "3-5",
+      "items": [
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "※14. 今有木长二丈，围之三尺。葛生其下，缠木七周，上与木齐。问葛长几何。（选自《九章算术》）\n题目大意：如图，有一棵树（将树看作一个圆柱）高2丈，底面周长是3尺，一条生长在树底下的藤从树底部开始均匀缠绕树7圈，上端刚好与树顶端齐平。问这条藤长多少。",
+          "figures": [
+            "review-q14"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:surface-shortest-path"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※14",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※15. 装修工人携带了一根装饰用的木条，乘电梯到小明家安装。如图，已知电梯的长、宽、高分别是1.5 m，1.5 m，2.2 m，那么能放入电梯内的木条的最大长度大约是多少米？",
+          "figures": [
+            "review-q15"
+          ],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※15",
+            "type": "calculation",
+            "parts": []
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※16. （1）大家知道（3，4，5），（5，12，13），（8，15，17）都是勾股数组。有人说勾股数组中一定有一个偶数，你认为这种观点正确吗？请说明你的理由。\n（2）你还能发现勾股数组具有什么规律？与同伴进行交流。\n（3）小明发现：很多已经约去公因数的勾股数组中，都有一个数是偶数，如果将它写成2mn，那么另外两个数分别可以写成m²+n²，m²−n²，如4=2×2×1，5=2²+1²，3=2²−1²。再找几个勾股数组，看他发现的规律是否正确。满足这个规律的数组都是勾股数组吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-2:kp:pythagorean-triples"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※16",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "大家知道（3，4，5），（5，12，13），（8，15，17）都是勾股数组。有人说勾股数组中一定有一个偶数，你认为这种观点正确吗？请说明你的理由。"
+              },
+              {
+                "label": "2",
+                "text": "你还能发现勾股数组具有什么规律？与同伴进行交流。"
+              },
+              {
+                "label": "3",
+                "text": "小明发现：很多已经约去公因数的勾股数组中，都有一个数是偶数，如果将它写成2mn，那么另外两个数分别可以写成m²+n²，m²−n²，如4=2×2×1，5=2²+1²，3=2²−1²。再找几个勾股数组，看他发现的规律是否正确。满足这个规律的数组都是勾股数组吗？"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※17. 在学习了勾股定理的相关内容后，你有什么收获和体会？查阅资料，收集更多有关勾股定理的资料，并与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "3-1:kp:pythagorean-theorem",
+            "3-1:kp:pythagorean-area-proof",
+            "3-2:kp:pythagorean-converse",
+            "3-2:kp:pythagorean-triples",
+            "3-3:kp:surface-shortest-path",
+            "3-3:kp:pythagorean-modeling"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※17",
+            "type": "exploration",
+            "parts": []
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "review-q14",
+          "caption": "复习题第14题",
+          "normalizedLTRB": [
+            0.79,
+            0.117,
+            0.9,
+            0.327
+          ],
+          "labels": [],
+          "belongsTo": "review-q14"
+        },
+        {
+          "slug": "review-q15",
+          "caption": "复习题第15题",
+          "normalizedLTRB": [
+            0.674,
+            0.391,
+            0.885,
+            0.575
+          ],
+          "labels": [
+            "1.5 m",
+            "1.5 m",
+            "2.2 m"
+          ],
+          "belongsTo": "review-q15"
+        }
+      ]
+    }
+  ]
+}

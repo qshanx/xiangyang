@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { validateRegions } from '../src/student/photo-study/photo-regions'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { createPrismaPhotoCollectionOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
@@ -59,7 +60,7 @@ test('manual candidate creation checks owned pages and batch revision before per
     } },
   }
   const prisma: any = { ...tx, $transaction: async (action: (client: any) => Promise<unknown>) => action(tx) }
-  const service = new PhotoStudyService(prisma, {} as any)
+  const service = new PhotoStudyService(prisma, {} as any, createPrismaPhotoCollectionOwner(prisma))
   const own = [{ pageId, rect: { x: 0, y: 0, width: 1200, height: 1600 } }]
   await assert.rejects(service.createCandidate(8, batchId, own, 2, 'foreign-user'))
   await assert.rejects(service.createCandidate(7, batchId, [{ pageId: foreignPageId, rect: own[0].rect }], 2, 'foreign-page'))
@@ -136,4 +137,63 @@ test('photo edited-card review dispatches with the checked official model snapsh
   assert.equal(legacyLlmCalls, 0)
   assert.equal((await service.reviewUploadedQuestion(card)).analysis, 'legacy')
   assert.equal(legacyLlmCalls, 1)
+})
+
+
+test('photo recognition uses one complete card protocol with evidence in the dispatched example', async () => {
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let calls = 0
+  ;(service as any).requests.complete = async ({ messages, purpose }: any) => {
+    calls++
+    assert.equal(purpose, 'recognition')
+    assert.equal(messages[1].content[1].type, 'image_url')
+    const examples = messages[0].content.split('\n').flatMap((line: string) => {
+      try {
+        const value = JSON.parse(line.replace(/。$/, ''))
+        return value.title && value.type ? [value] : []
+      } catch { return [] }
+    })
+    assert.equal(examples.length, 1, 'the model must see one complete card object')
+    const card = examples[0]
+    assert.deepEqual(Object.keys(card.recognitionEvidence || {}).sort(), ['answerStatus', 'complete', 'missing', 'source'])
+    assert.equal(typeof card.recognitionEvidence.complete, 'boolean')
+    assert.ok(Array.isArray(card.recognitionEvidence.missing))
+    assert.ok(['readable', 'blank', 'not_provided', 'unreadable', 'partial'].includes(card.recognitionEvidence.answerStatus))
+    assert.equal(card.recognitionEvidence.source, 'image')
+    return JSON.stringify({ ...card, title: '求 $1+1$ 的值', type: 'short_answer', userAnswer: '2', correctAnswer: '2', options: [],
+      recognitionEvidence: { ...card.recognitionEvidence, complete: true, missing: [], answerStatus: 'readable' } })
+  }
+  const result = await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
+  assert.equal(result.title, '求 $1+1$ 的值')
+  assert.equal(result.correctAnswer, '2')
+  assert.deepEqual(result.recognitionEvidence, { complete: true, missing: [], answerStatus: 'readable', source: 'image' })
+  assert.deepEqual(result.variants, [])
+  assert.equal(calls, 1)
+})
+
+const completePhotoCard = { title: '求 $1+1$ 的值', type: 'short_answer', subject: '数学', difficulty: 1, options: [], userAnswer: '2', correctAnswer: '2', analysis: '', variants: [],
+  recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
+for (const [name, response, complete] of [
+  ['root JSON', JSON.stringify(completePhotoCard), true],
+  ['fenced JSON', '```json\n' + JSON.stringify(completePhotoCard) + '\n```', true],
+  ['missing evidence', JSON.stringify({ ...completePhotoCard, recognitionEvidence: undefined }), false],
+  ['malformed evidence', JSON.stringify({ ...completePhotoCard, recognitionEvidence: { complete: 'true', missing: 'none', answerStatus: null } }), false],
+  ['split card and evidence', JSON.stringify({ ...completePhotoCard, recognitionEvidence: undefined }) + '\n' + JSON.stringify({ recognitionEvidence: completePhotoCard.recognitionEvidence }), false],
+] as const) test(`photo recognition ${name} preserves the evidence gate without a model retry`, async () => {
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let calls = 0
+  ;(service as any).requests.complete = async () => { calls++; return response }
+  const result = await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
+  assert.equal(result.userAnswer, '2')
+  assert.equal(result.correctAnswer, '2')
+  assert.equal(result.recognitionEvidence?.complete, complete)
+  if (!complete) {
+    assert.deepEqual(result.recognitionEvidence?.missing, ['模型未提供完整性依据'])
+    assert.equal(result.recognitionEvidence?.answerStatus, 'unreadable')
+  }
+  assert.equal(calls, 1)
 })

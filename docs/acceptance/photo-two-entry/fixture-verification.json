@@ -1,0 +1,39 @@
+{
+  "scope": "fixture-only, not model acceptance",
+  "sample_set_version": 2,
+  "status": "passed",
+  "png_decode_count": 9,
+  "same_pillow_font_byte_identical_regeneration": true,
+  "pillow_version": "12.2.0",
+  "font_sha256": "f8fa4a63e2cf500e98e64d4c73260daaba049306cf85dec9e3729bc285b7d645",
+  "max_image_bytes": 153676,
+  "manifest_sha256": "20bd82fcec88d156df73a170e626610fba322bbb5324cbfd6d8c8946d17fe081",
+  "ground_truth_sha256": "cd8d44f9bc4f39a11dc12c750f18d89b8077c32c9a05905cb03de1f55ac299c8",
+  "visible_crop": {
+    "regions": {
+      "F-Q1": [
+        0,
+        0,
+        1430,
+        245
+      ]
+    },
+    "derived_from": "A-01",
+    "transformation": "rectangular crop",
+    "source_crop_rect": [
+      85,
+      265,
+      1515,
+      510
+    ],
+    "observable_negative": "bottom edge cuts through C-option glyphs; D and student answer not captured",
+    "size": [
+      1430,
+      245
+    ],
+    "path": "images/F-missing-options.png",
+    "sha256": "7845b30bc6d2be808bd37c7ffca571fab97970c0e40f6bbde244f9e96923bb2e",
+    "bytes": 24675
+  },
+  "provenance": "Ordinary math sheet headers only; no expected structure or missingness text in pixels. Original first-run v1 frozen under its result directory."
+}

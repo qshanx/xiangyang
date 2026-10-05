@@ -52,6 +52,52 @@ function fixture() {
 }
 const command = { actorId: 1, knowledgePointId: 31, expectedRevision: 0, decision: 'pass' as const, note: '', confirmedBindingId: 41 }
 
+test('historical RAG topic placeholder is missing body and cannot be approved', async () => {
+  const { service, point, state } = fixture()
+  point.description = ' 本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。\n'
+  const detail = await service.getPointDetail(31, 1)
+  assert.equal(detail.bodyState, 'missing')
+  assert.equal(detail.canPass, false)
+  assert.equal(detail.description, point.description)
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 400 })
+  assert.equal(state.events.length, 0)
+})
+
+test('legacy placeholder passes become needs_re_review in detail and list, while problem remains recordable', async () => {
+  const { service, point, state, tx } = fixture()
+  await service.reviewKnowledgePoint(command)
+  point.description = '本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。'
+  // Simulate a pass recorded by the old non-empty-only implementation.
+  state.row.contentHash = createHash('sha256').update(point.description).digest('hex')
+  tx.course = { count: async () => 1, findMany: async () => [{
+    ...point.chapter.course, name: '八年级上册数学', chapters: [{ id: 21, type: 'lesson', parentId: null,
+      title: '提公因式法', sortOrder: 0, knowledgePoints: [{ ...point, textbookReview: state.row }] }],
+  }] }
+  assert.equal((await service.getReviewStatus(31, 1)).status, 'needs_re_review')
+  assert.equal((await service.getPointDetail(31, 1)).review.status, 'needs_re_review')
+  const book = (await service.listBooks(1)).items[0]
+  assert.equal(book.counts.missingBody, 1)
+  assert.equal(book.counts.pass, 0)
+  assert.equal(book.counts.needsReReview, 1)
+  assert.equal(book.chapters[0].knowledgePoints[0].bodyState, 'missing')
+  await service.reviewKnowledgePoint({ ...command, expectedRevision: 1, decision: 'problem', note: '历史占位正文' })
+  assert.equal((await service.getReviewStatus(31, 1)).status, 'problem')
+})
+
+test('short real teaching text remains reviewable and a late placeholder replacement is rejected', async () => {
+  const { service, point } = fixture()
+  point.description = '公因式是各项共有的因式。'
+  assert.equal((await service.getPointDetail(31, 1)).bodyState, 'present')
+  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  const changed = fixture()
+  changed.storage.resolveImmutablePath = async () => {
+    changed.point.description = '本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。'
+    return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
+  }
+  await assert.rejects(changed.service.reviewKnowledgePoint(command), { status: 400 })
+  assert.equal(changed.state.events.length, 0)
+})
+
 test('pass records explicitly confirmed current source and an immutable transition', async () => {
   const { service, state } = fixture()
   const result = await service.reviewKnowledgePoint(command)
@@ -461,4 +507,34 @@ test('Nest routes textbook review list before the generic course id route', asyn
     assert.equal(await file.text(), '%PDF')
     assert.equal(opened, 1)
   } finally { await app.close() }
+})
+
+test('unbound teacher recaps require course permission, same course anchor and current source version',async()=>{
+ const f=fixture(),root=await mkdtemp(join(tmpdir(),'offline-recap-service-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root
+ try{
+  f.point.chapter.course.id=62
+  f.tx.chapter.findUnique=async()=>({id:21,courseId:62,type:'lesson'})
+  f.tx.course={findUnique:async()=>f.point.chapter.course}
+  f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:fixtureSourceHash})}
+  f.tx.knowledgeDocumentVersion={findUnique:async()=>({...f.binding.documentVersion,document:f.binding.documentVersion.document})}
+  const payload={schemaVersion:1,sectionCode:'1-6',title:'回顾与思考',batchId:'recap',status:'pending_human_review',source:{pdfHash:fixtureSourceHash,pdfDocumentId:92,manifestHash:fixtureSourceHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor'},blocks:[{key:'b',pageNumber:46,role:'review',column:'回顾与思考',text:'1. 什么是全等？',figureKeys:[],sourceText:'1. 什么是全等？',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
+  const directory=join(root,'teacher-structure-candidates','62');await mkdir(directory,{recursive:true});await writeFile(join(directory,'offline-1-6.json'),JSON.stringify({schemaVersion:1,courseId:62,lessonId:null,sectionCode:'1-6',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
+  assert.equal((await f.service.getOfflineSection(62,'1-6',1)).bindingState,'unbound_course_source_anchor')
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:404});f.binding.documentVersion.versionRef=payload.source.bindingDocumentVersionRef
+  f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:404});assert.equal(f.state.events.length,0)
+ }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
+})
+
+test('grade-eight independent original nodes retain PDF identity and reject stale anchors or missing permission',async()=>{
+ const f=fixture(),root=await mkdtemp(join(tmpdir(),'grade8-private-service-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root
+ try{
+  f.point.chapter.course.id=58;f.tx.course={findUnique:async()=>f.point.chapter.course};f.tx.chapter.findUnique=async()=>({id:21,courseId:58,type:'lesson'});(f.binding.documentVersion as any).sourceFileType='pdf'
+  f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:fixtureSourceHash})};f.tx.knowledgeDocumentVersion={findUnique:async()=>f.binding.documentVersion}
+  const payload={schemaVersion:1,sectionCode:'TOTAL-1',title:'总复习题',batchId:'grade8',status:'pending_human_review',source:{pdfHash:fixtureSourceHash,pdfDocumentId:92,manifestHash:'b'.repeat(64),contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor',sourceMode:'registered_pdf'},blocks:[{key:'b',pageNumber:188,role:'review',column:'总复习',text:'原题完整正文',figureKeys:[],sourceText:'原题完整正文',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
+  const dir=join(root,'teacher-structure-candidates','58');await mkdir(dir,{recursive:true});await writeFile(join(dir,'offline-TOTAL-1.json'),JSON.stringify({schemaVersion:1,courseId:58,lessonId:null,sectionCode:'TOTAL-1',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
+  const readback=await f.service.getOfflineSection(58,'TOTAL-1',1);assert.equal(readback.bindingState,'unbound_course_source_anchor');assert.equal(readback.structure.source.bindingScope,'course_source_anchor')
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.document.currentReadyVersionId=72;await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:404});assert.equal(f.state.events.length,0)
+ }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
 })

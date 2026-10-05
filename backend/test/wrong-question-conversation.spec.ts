@@ -43,7 +43,9 @@ test('photo collector forwards official-only policy to its existing validated mo
 })
 test('photo session authority and uncollected candidates reject natural commands without writes',async()=>{
  for(const photo of [{status:'collected',session:{id:'session'}},{status:'ready',session:null}]){
-  const f=fixture();f.prisma.photoStudyCandidate={findFirst:async()=>photo};const before=JSON.stringify(f.row)
+  const f=fixture();f.prisma.photoStudyCandidate={findFirst:async()=>photo}
+  f.prisma.photoStudySession={findFirst:async()=>photo.session ? {id:photo.session.id,userId:8,revision:0,coachingState:{},candidate:{...photo,card:{title:'原题',correctAnswer:''},regions:[]}} : null}
+  const before=JSON.stringify(f.row)
   await assert.rejects(f.command('conversation_stage',{targetStage:'explain'}),/拍题四步辅导/)
   assert.equal(JSON.stringify(f.row),before);assert.equal(f.calls.length,0)
  }

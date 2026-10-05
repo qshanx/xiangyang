@@ -1,5 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
+import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineStructureCodes } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
@@ -17,7 +20,7 @@ export type SourceReason = 'no_binding' | 'multiple_bindings' | 'stale_version' 
 export type PointDetail = {
   id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]
   description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason
-  source: ReviewSource | null; canPass: boolean; review: ReviewResult
+  source: ReviewSource | null; canPass: boolean; review: ReviewResult; structure: TextbookStructure | null
 }
 type ReviewInput = { actorId: number; knowledgePointId: number; expectedRevision: number; decision: ReviewDecision; note: string; confirmedBindingId?: number }
 
@@ -43,7 +46,7 @@ export class TextbookKnowledgeReviewService {
         const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } })
         if ((current?.revision ?? 0) !== input.expectedRevision) throw new ConflictException('复核记录已更新，请刷新后重试')
         const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
-        if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
+        if (!this.hasReviewableBody(point.description)) throw new BadRequestException('正文缺失或仅有占位说明，不能通过')
         if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
         return { source, contentHash: this.hash(point.description), identity: this.sourceIdentity(point, source) }
       }, { isolationLevel: 'RepeatableRead' })
@@ -62,7 +65,7 @@ export class TextbookKnowledgeReviewService {
 
         const source = this.validSource(point, bindings)
         if (input.decision === 'pass') {
-          if (!point.description?.trim()) throw new BadRequestException('正文缺失，不能通过')
+          if (!this.hasReviewableBody(point.description)) throw new BadRequestException('正文缺失或仅有占位说明，不能通过')
           if (!source || source.id !== input.confirmedBindingId) throw new BadRequestException('必须显式确认当前唯一有效的教材小节绑定')
           if (!verifiedSource || this.hash(point.description) !== verifiedSource.contentHash
             || this.sourceIdentity(point, source) !== verifiedSource.identity) throw new ConflictException('正文或原书来源已变化，请刷新后重试')
@@ -120,10 +123,13 @@ export class TextbookKnowledgeReviewService {
       await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const { source, reason } = this.sourceStatus(point, bindings)
+      const candidateBinding = this.sourceStatus(point, bindings, true).source
+      let structure = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
+      if (structure && !await this.structureIdentity(tx, structure, candidateBinding.documentVersion.document.knowledgeBaseId)) structure = null
       if (source) await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
-      return { point, source, reason, current, chapters }
+      return { point, source, reason, current, chapters, structure }
     }, { isolationLevel: 'RepeatableRead' })
     const { point, current, chapters } = snapshot
     let { source, reason } = snapshot
@@ -139,11 +145,55 @@ export class TextbookKnowledgeReviewService {
     }
     return {
       id: point.id, name: point.name, courseId: point.chapter.course.id, chapterId: point.chapterId, path,
-      description: point.description, bodyState: point.description?.trim() ? 'present' : 'missing',
+      description: point.description, bodyState: this.hasReviewableBody(point.description) ? 'present' : 'missing',
       sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
       source: source ? this.publicSource(source) : null,
-      canPass: Boolean(point.description?.trim() && source), review: this.effectiveReview(point, current, source),
+      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source), structure: snapshot.structure,
     }
+  }
+
+  async getOfflineSection(courseId: number, sectionCode: string, actorId: number) {
+    this.positive(courseId,'courseId');this.positive(actorId,'actorId')
+    if(!offlineStructureCodes(courseId).includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
+    return (this.prisma as any).$transaction(async(tx:any)=>{
+      const course=await tx.course.findUnique({where:{id:courseId}})
+      if(!course)throw new NotFoundException('教材不存在')
+      await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
+      const stored=await readPrivateOfflineStructureCandidate(courseId,sectionCode)
+      if(!stored)throw new NotFoundException('独立原书候选不存在或已损坏')
+      const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
+      if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
+      const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
+      const candidate=stored.candidate
+      if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
+      return {courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate}
+    },{isolationLevel:'RepeatableRead'})
+  }
+
+  async getStructuredSourceFile(knowledgePointId: number, actorId: number, expectedBatchId: unknown, offlineSectionCode?: string) {
+    this.positive(knowledgePointId, 'knowledgePointId'); this.positive(actorId, 'actorId')
+    const structure = offlineSectionCode ? (await this.getOfflineSection(knowledgePointId,offlineSectionCode,actorId)).structure : await (this.prisma as any).$transaction(async (tx: any) => {
+      const point = await this.point(tx, knowledgePointId)
+      await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
+      const binding = this.sourceStatus(point, await this.bindings(tx, point.sourceLessonId), true).source
+      const candidate = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
+      if (!candidate) throw new NotFoundException('当前没有有效结构候选原书')
+      if (!await this.structureIdentity(tx, candidate, binding.documentVersion.document.knowledgeBaseId)) throw new NotFoundException('候选原书与知识库登记不匹配')
+      if (candidate.batchId !== expectedBatchId) throw new ConflictException('结构候选已变化，请刷新')
+      if (!/^[a-f0-9]{64}$/.test(candidate.source.pdfHash)) throw new NotFoundException('候选原书哈希缺失')
+      return candidate
+    }, { isolationLevel: 'RepeatableRead' })
+    if(structure.batchId!==expectedBatchId)throw new ConflictException('结构候选已变化，请刷新')
+    const manifestHash = structure.source.manifestHash
+    const manifestFile = await this.sourceStorage.resolveImmutablePath(`sha256/${manifestHash.slice(0, 2)}/${manifestHash}`).catch(() => null)
+    if (!manifestFile) throw new NotFoundException('候选规范清单原件不可用')
+    const manifest = await readFile((manifestFile as any).trustedPath, 'utf8').then(JSON.parse).catch(() => null)
+    if (manifest?.source?.sha256 !== structure.source.pdfHash) throw new NotFoundException('规范清单与原PDF身份不匹配')
+    const digest = structure.source.pdfHash
+    const storageObjectRef = `sha256/${digest.slice(0, 2)}/${digest}`
+    const inspected = await this.sourceStorage.resolveImmutablePath(storageObjectRef).catch(() => null)
+    if (!inspected) throw new NotFoundException('候选原书文件不可用')
+    return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef, sizeBytes: inspected.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
   }
 
   async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string; sizeBytes: number }> {
@@ -218,7 +268,7 @@ export class TextbookKnowledgeReviewService {
           if (source && point.textbookReview && point.textbookReview.status !== 'pending'
             && !await this.sourceAvailable(source, inspectedSources)) source = null
           const status = this.effectiveReview(point, point.textbookReview, source).status
-          const bodyState = point.description?.trim() ? 'present' : 'missing'
+          const bodyState = this.hasReviewableBody(point.description) ? 'present' : 'missing'
           counts.total++
           if (bodyState === 'missing') counts.missingBody++
           if (status === 'needs_re_review') counts.needsReReview++
@@ -235,9 +285,15 @@ export class TextbookKnowledgeReviewService {
       }
       return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
         subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-        textbookName: course.textbook?.name ?? null, counts, chapters }
+        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineStructureCodes(course.id).map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
     }))
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
+  }
+
+  private async structureIdentity(tx: any, candidate: TextbookStructure, knowledgeBaseId: number): Promise<boolean> {
+    const original = await tx.knowledgeDocument.findUnique({ where: { id: candidate.source.pdfDocumentId } })
+    const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: candidate.source.contentDocumentVersionRef }, include: { document: true } })
+    return structuredSourceIdentityMatches(candidate, knowledgeBaseId, original, version)
   }
 
   private async point(tx: any, id: number): Promise<any> {
@@ -277,7 +333,7 @@ export class TextbookKnowledgeReviewService {
     return this.sourceStatus(point, bindings).source
   }
 
-  private sourceStatus(point: any, bindings: any[]): { source: any | null; reason: SourceReason } {
+  private sourceStatus(point: any, bindings: any[], allowManifest = false): { source: any | null; reason: SourceReason } {
     if (!bindings.length) return { source: null, reason: 'no_binding' }
     if (bindings.length !== 1) return { source: null, reason: 'multiple_bindings' }
     const binding = bindings[0]
@@ -290,7 +346,7 @@ export class TextbookKnowledgeReviewService {
     if (version?.status !== 'ready' || version.id !== binding.documentVersionId || version.id !== document?.currentReadyVersionId) return { source: null, reason: 'stale_version' }
     if (!course.textbookId || !course.defaultKnowledgeBaseId || document.knowledgeBaseId !== course.defaultKnowledgeBaseId
       || base?.gradeId !== course.gradeId || base?.subjectId !== course.subjectId || base?.textbookId !== course.textbookId) return { source: null, reason: 'wrong_knowledge_base' }
-    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !['pdf', 'application/pdf'].includes(version.source?.mediaType?.toLowerCase())
+    if (!version.source?.storageObjectRef || !version.source?.fileNameSnapshot || !(allowManifest ? ['pdf', 'application/pdf', 'json', 'application/json'] : ['pdf', 'application/pdf']).includes(version.source?.mediaType?.toLowerCase())
       || !Number.isSafeInteger(version.source?.sizeBytes) || version.source.sizeBytes < 1) return { source: null, reason: 'source_file_missing' }
     const digest = version.source.sha256
     if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) || version.sourceFileHash !== digest
@@ -357,7 +413,7 @@ export class TextbookKnowledgeReviewService {
       documentVersionRef: source?.documentVersion.versionRef ?? null, sectionVersionRef: source?.sectionVersion?.sectionRef ?? null }
     const effective = current.status !== 'pending' && (
       current.contentHash !== this.hash(point.description ?? '') ||
-      (current.status === 'pass' && (!source || source.id !== current.bindingId)) ||
+      (current.status === 'pass' && (!this.hasReviewableBody(point.description) || !source || source.id !== current.bindingId)) ||
       (source?.documentVersionId ?? null) !== current.documentVersionId || (source?.sectionVersionId ?? null) !== current.sectionVersionId
     ) ? 'needs_re_review' : current.status
     return { ...this.result(current, source), status: effective }
@@ -369,5 +425,10 @@ export class TextbookKnowledgeReviewService {
       sectionVersionRef: source && row.sectionVersionId === source.sectionVersionId ? source.sectionVersion.sectionRef : null }
   }
   private hash(value: string): string { return createHash('sha256').update(value).digest('hex') }
+  private hasReviewableBody(value: string | null | undefined): boolean {
+    // Reject the exact legacy bootstrap placeholder, not arbitrary short teaching text.
+    const text = (value ?? '').replace(/\s+/gu, '')
+    return Boolean(text && text !== '本课历史教材RAG的学习主题，用于定位学习轮次和可保存答题卡。')
+  }
   private positive(value: unknown, name: string): void { if (!Number.isSafeInteger(value) || (value as number) <= 0) throw new BadRequestException(`${name} 必须是正整数`) }
 }

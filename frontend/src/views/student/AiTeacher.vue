@@ -375,14 +375,14 @@
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
               <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
               <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
-                <CoachAnswerOptions :model-value="coachAnswerDraft(i, msg)" :options="coachChoiceOptions(msg).map(option => ({ label: option.label, content: option.text }))" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" />
-                <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
+                <CoachAnswerOptions :model-value="coachAnswerDraft(i, msg)" :options="coachChoiceOptions(msg).map(option => ({ label: option.label, content: option.text }))" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" />
+                <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(msg) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               </template>
               <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
-                <input aria-label="题卡答案" maxlength="2000" :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
-                <button type="submit" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading">提交答案</button>
+                <input aria-label="题卡答案" maxlength="2000" :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
+                <button type="submit" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(msg) || isLoading">提交答案</button>
               </form>
-              <small v-if="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id)">已作答，Seven 老师的批改见下方对话。</small>
+              <small v-if="isAiCoachQuestionAnswered(msg)">已作答，Seven 老师的批改见下方对话。</small>
             </section>
             <AssessmentAnswerCard
               v-if="msg.role === 'assistant' && msg.assessmentCard"
@@ -394,9 +394,10 @@
               @close="closeInlineAssessmentCard(msg)"
               @continue="continueAfterInlineAssessment(msg)"
             />
+            <LearningReportAttachment v-for="report in (msg.attachments || []).filter((att: any) => decodeReportAttachment(att))" :key="`${currentSessionId}-${report.jobId}`" :value="report" />
             <!-- Phase26-A: 消息附件渲染 -->
-            <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
-              <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
+            <div v-if="msg.attachments?.some((att: any) => att.type !== 'learning_report')" class="msg-attachments">
+              <div v-for="(att, j) in msg.attachments.filter((att: any) => att.type !== 'learning_report')" :key="j" class="msg-att-item" :class="'att-' + att.type">
                 <div v-if="att.type === 'image'" class="msg-att-img-wrap">
                   <img :src="att.url" class="msg-att-img" @click="openFilePreview(att)" />
                 </div>
@@ -680,6 +681,8 @@ import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { Fold, Expand } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import LearningReportAttachment from '@/components/learning-report/LearningReportAttachment.vue'
+import { decodeReportAttachment } from '@/modules/learning-report'
 import { coachConversationTitle, quotedFollowup } from '@/utils/coachConversationPresentation'
 import CoachConversationHelp from './components/CoachConversationHelp.vue'
 const props = defineProps<{ vocabularyDemoPreview?: boolean }>()
@@ -723,7 +726,7 @@ import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
 import { decodeLearningCourse, decodeLearningCourseBrowsePage, decodeLearningLesson, type LearningCourseBrowseItem, type LearningCourseDetail, type LearningLesson } from '@/modules/learner-course-journey'
-import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
+import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
@@ -1581,28 +1584,22 @@ function coachFillPlaceholder(message: any) {
 }
 
 function coachAnswerDraft(index: number, message: any) {
-  const id=coachQuestionForMessage(message)?.id
-  const saved=messages.value.slice(index+1).filter(m=>m.role==='user').map(m=>parseAiCoachAnswer(m.content||'')).find(a=>a?.questionId===id)
-  return saved?.answer || coachAnswerDrafts.get(message) || ''
+  return findAiCoachSubmission(messages.value, message)?.answer || coachAnswerDrafts.get(message) || ''
 }
 
 function setCoachAnswerDraft(_index: number, message: any, answer: string) {
   coachAnswerDrafts.set(message, answer)
 }
 
-function isAiCoachQuestionAnswered(index: number, questionId?: string) {
-  if (!questionId) return false
-  return messages.value.slice(index + 1).some(message => {
-    if (message.role !== 'user') return false
-    return parseAiCoachAnswer(message.content || '')?.questionId === questionId
-  })
+function isAiCoachQuestionAnswered(message: any) {
+  return !!findAiCoachSubmission(messages.value, message)
 }
 
 async function submitAiCoachAnswer(index: number, question?: AiCoachQuestion) {
-  if (!question || isAiCoachQuestionAnswered(index, question.id)) return
+  if (!question || isAiCoachQuestionAnswered(messages.value[index])) return
   const answer = coachAnswerDrafts.get(messages.value[index])?.trim()
   if (!answer) return
-  userInput.value = buildAiCoachAnswerMessage(question, answer)
+  userInput.value = buildAiCoachAnswerMessage(question, answer, messages.value[index]?.id === undefined ? undefined : String(messages.value[index].id))
   await sendMessage()
 }
 
@@ -2526,6 +2523,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     })
     if (!isCurrentOperation()) return
     assistantMessage.content = msg.content
+    if (Array.isArray(msg.attachments)) assistantMessage.attachments = msg.attachments.map(decodeReportAttachment).filter(Boolean)
     assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
     if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
     assistantMessage.debug = msg.debug || null

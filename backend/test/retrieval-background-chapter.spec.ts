@@ -127,3 +127,42 @@ test('无问句或章不匹配时维持旧行为：书头前 8 块、不做章�
     assert.equal(query.take, 8)
   }
 })
+
+test('区间缺失且章标题无法定位时保留书头回退，但明确未定位目标章', async () => {
+  const { service } = createHarness([{ ...chapterOutline, chunkStartIndex: null, chunkEndIndex: null }], [
+    { chunkIndex: 0, content: '目录\n第三章数据分析…………12' },
+    { chunkIndex: 1, content: '前言与使用说明' },
+  ])
+  const background = await service.readConversationBackground([70], undefined, '第三章 平均数讲的是什么')
+  assert.match(background, /前言与使用说明/)
+  assert.doesNotMatch(background, /章内区间/)
+  assert.match(background, /目标章正文未定位/)
+})
+
+test('章节背景的区间与正文都读取 snapshot 固定版本', async () => {
+  const chunkQueries: any[] = []
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '数学知识库' }) },
+    knowledgeDocument: { findMany: async () => [{ id: 901, fileName: '当前根文件.pdf', _count: { chunks: 40 } }] },
+    documentOutline: { findMany: async () => { throw new Error('unexpected legacy outline') } },
+    knowledgeChunk: { findMany: async () => { throw new Error('unexpected legacy chunks') } },
+    documentOutlineVersion: {
+      findMany: async (args: any) => {
+        assert.equal(args.where.documentVersionId, 71)
+        return [chapterOutline]
+      },
+    },
+    documentVersionChunk: {
+      findMany: async (args: any) => {
+        chunkQueries.push(args)
+        return [{ chunkIndex: 6, content: '第三章 数据分析固定版本正文' }]
+      },
+    },
+  }
+  const snapshot = new Map([[901, { versionId: 71, embeddingGenerationId: null, fileName: '固定版本教材.pdf', fileType: 'pdf', fileHash: 'fixed-hash', knowledgeBaseId: 70, chunkCount: 40 }]])
+  const service = new RetrievalService(prisma, {} as any, {} as any)
+  const background = await service.readConversationBackground([70], snapshot, '第三章讲什么')
+  assert.match(background, /固定版本教材.pdf/)
+  assert.match(background, /固定版本正文/)
+  assert.deepEqual(chunkQueries[0].where, { documentVersionId: 71, chunkIndex: { gte: 6, lte: 11 } })
+})

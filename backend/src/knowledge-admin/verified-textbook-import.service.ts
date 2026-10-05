@@ -8,10 +8,13 @@ import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './docume
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
+type FormulaReview = { checkedPageNumbers: number[]; failedPageNumbers: number[] }
 type VerifiedTextbookManifest = {
   schemaVersion: 1
   source: { sha256: string; pageCount: number; grade: 3 | 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
-  review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[] }
+  /** This review is physical-page/OCR validation, not knowledge-point completeness approval. */
+  review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[]; formulaReview?: FormulaReview }
+  knowledgePointReview?: { status: 'pending' }
   pages: VerifiedPage[]
   outline?: VerifiedOutline[]
 }
@@ -26,7 +29,7 @@ export class VerifiedTextbookImportService {
     @Optional() @Inject('PRISMA') private readonly prisma?: { knowledgeBase: { findUnique(input: unknown): Promise<{ isActive: number } | null> } },
   ) {}
 
-  async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
+  async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
     return this.compilePrepared(await this.prepare(input, false))
   }
 
@@ -38,18 +41,18 @@ export class VerifiedTextbookImportService {
     return this.importInternal(input, true)
   }
 
-  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean) {
+  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, candidate: boolean) {
     return this.compilePrepared(await this.prepare(input, candidate))
   }
 
-  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean): Promise<PreparedVerifiedTextbook> {
+  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, candidate: boolean): Promise<PreparedVerifiedTextbook> {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
     let accepted = false
     try {
       const parsed = await this.readCandidate(input.manifest.path, candidate)
-      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint })
+      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId })
       accepted = true
       return { receipt, candidate: parsed.candidate }
     } finally {
@@ -97,9 +100,12 @@ export class VerifiedTextbookImportService {
     let raw: Buffer
     try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
     const manifest = this.normalizeManifest(value, candidate)
-    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v2'
-    const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, sourceSha256: manifest.source.sha256, parser } }))
-    const reviewedOutline = candidate ? undefined : manifest.outline || this.outlineFromSectionPaths(manifest.pages)
+    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
+    const contents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
+      .map(page => ({ ...page, metadata: { ...page.metadata, knowledgePointReviewStatus: 'pending' } }))
+    // A candidate remains non-student-visible, but a reviewer-supplied directory
+    // is still the authoritative structural boundary for its RAG compilation.
+    const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
     const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(reviewedOutline ? { reviewedOutline } : {}) }
     return { sourceHash: manifest.source.sha256, manifestHash: createHash('sha256').update(raw).digest('hex'), source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
@@ -109,6 +115,7 @@ export class VerifiedTextbookImportService {
     const manifest = value as Partial<VerifiedTextbookManifest>; const source = manifest.source
     const expectedReviewStatus = candidate ? 'pending' : 'approved'
     if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== expectedReviewStatus) throw new BadRequestException(candidate ? '候选教材识别清单必须为待复核的 schemaVersion=1' : '教材识别清单必须为已审核的 schemaVersion=1')
+    if (manifest.knowledgePointReview && manifest.knowledgePointReview.status !== 'pending') throw new BadRequestException('页级识别验收不能替代知识点正文人工复核')
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
     const supported = (source.grade === 3 && source.subject === 'math')
       || ([7, 8].includes(source.grade as number) && ['math', 'english'].includes(source.subject || ''))
@@ -131,9 +138,102 @@ export class VerifiedTextbookImportService {
       return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
     })
     if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
-    const outline = candidate || manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
+    const formulaReview = this.normalizeFormulaReview(review.formulaReview, source, pages, candidate)
+    const outline = manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
     if (!candidate && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
-    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages, ...(outline ? { outline } : {}) }
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers, ...(formulaReview ? { formulaReview } : {}) }, pages, ...(outline ? { outline } : {}) }
+  }
+
+  /**
+   * A complete page count is not evidence that a mathematical expression
+   * survived OCR.  Formal math imports therefore need an independent check of
+   * every page which contains an expression or a known OCR formula surrogate.
+   * Pending candidate manifests remain inspectable without this evidence.
+   */
+  private normalizeFormulaReview(value: unknown, source: Partial<VerifiedTextbookManifest['source']>, pages: VerifiedPage[], candidate: boolean): FormulaReview | undefined {
+    if (source.subject !== 'math') return undefined
+    const riskPages = pages.filter(page => /[√∛∜π²³⁴⁵⁶⁷⁸⁹⁰]|(?:^|[\s（(；;，,])[-−]?[vVYJ]\s*(?:\(|\d)/u.test(page.text)).map(page => page.pageNumber)
+    if (candidate) return undefined
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      if (riskPages.length) throw new BadRequestException('数学教材公式风险页尚未完成独立复核')
+      return undefined
+    }
+    const review = value as Partial<FormulaReview>
+    const validPageNumbers = (input: unknown) => Array.isArray(input)
+      && input.every(page => Number.isSafeInteger(page) && page >= 1 && page <= source.pageCount!)
+      && new Set(input).size === input.length
+    if (!validPageNumbers(review.checkedPageNumbers) || !validPageNumbers(review.failedPageNumbers)) {
+      throw new BadRequestException('数学公式复核页码不合法')
+    }
+    const checkedPageNumbers = review.checkedPageNumbers as number[]
+    const failedPageNumbers = review.failedPageNumbers as number[]
+    const checked = new Set(checkedPageNumbers)
+    if (failedPageNumbers.length || riskPages.some(page => !checked.has(page))) {
+      throw new BadRequestException('数学教材公式风险页存在失败项或未完成独立复核')
+    }
+    return { checkedPageNumbers, failedPageNumbers }
+  }
+
+  /**
+   * A physical PDF page may contain multiple directory sections. Keep one
+   * provenance page number, but emit separate content candidates at the
+   * reviewed in-page headings so RAG never labels "回顾与思考" as "复习题".
+   */
+  private contentsFromPages(pages: VerifiedPage[], outline: VerifiedOutline[] | undefined, source: VerifiedTextbookManifest['source'], parser: string): ParsedDocumentCandidate['contents'] {
+    const baseMetadata = { grade: source.grade, subject: source.subject, volume: source.volume, edition: source.edition || null, sourceSha256: source.sha256, parser }
+    if (!outline) return pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], ...baseMetadata } }))
+
+    const bindings = new Map<number, Array<{ chapterPath: string; sectionPath: string; sectionCode: string; sectionTitle: string }>>()
+    const fallback = new Map<number, { chapterPath: string; sectionPath: string; sectionCode: string; sectionTitle: string }>()
+    for (const chapter of outline) {
+      const chapterPath = `${chapter.chapterLabel} ${chapter.chapterTitle}`.trim()
+      const sections = [...chapter.sections].sort((left, right) => (left.pageNumber || chapter.pageStart || 0) - (right.pageNumber || chapter.pageStart || 0))
+      let active: { chapterPath: string; sectionPath: string; sectionCode: string; sectionTitle: string } | undefined
+      for (let pageNumber = chapter.pageStart || 1; pageNumber <= (chapter.pageEnd || 0); pageNumber += 1) {
+        const starts = sections.filter(section => (section.pageNumber || chapter.pageStart) === pageNumber).map(section => ({
+          chapterPath,
+          sectionPath: `${chapterPath} / ${section.sectionNo} ${section.sectionTitle}`.trim(),
+          sectionCode: section.sectionCode || section.sectionNo,
+          sectionTitle: section.sectionTitle,
+        }))
+        if (starts.length) {
+          bindings.set(pageNumber, starts)
+          active = starts.at(-1)
+        }
+        if (active) fallback.set(pageNumber, active)
+      }
+    }
+
+    const result: ParsedDocumentCandidate['contents'] = []
+    for (const page of pages) {
+      const starts = bindings.get(page.pageNumber) || []
+      const metadata = (binding?: { chapterPath: string; sectionPath: string; sectionCode: string }) => ({
+        pageType: page.pageType || 'body',
+        ...(binding ? { chapterPath: binding.chapterPath, sectionPath: binding.sectionPath, sectionCode: binding.sectionCode } : { sectionPath: page.sectionPath || [] }),
+        ...baseMetadata,
+      })
+      if (starts.length <= 1) {
+        const binding = starts[0] || fallback.get(page.pageNumber)
+        result.push({ type: 'PAGE', pageNumber: page.pageNumber, sectionIndex: 0, title: binding?.sectionTitle || page.title, content: page.text, metadata: metadata(binding) })
+        continue
+      }
+
+      const offsets: Array<{ start: number; binding: (typeof starts)[number] }> = []
+      let cursor = 0
+      for (const binding of starts) {
+        const start = page.text.indexOf(binding.sectionTitle, cursor)
+        if (start < 0) throw new BadRequestException(`第 ${page.pageNumber} 页无法按已审核标题拆分小节：${binding.sectionTitle}`)
+        offsets.push({ start, binding })
+        cursor = start + binding.sectionTitle.length
+      }
+      const previous = fallback.get(page.pageNumber - 1)
+      if (offsets[0].start > 0) result.push({ type: 'PAGE', pageNumber: page.pageNumber, sectionIndex: 0, title: previous?.sectionTitle || page.title, content: page.text.slice(0, offsets[0].start), metadata: metadata(previous) })
+      offsets.forEach(({ start, binding }, index) => {
+        const end = offsets[index + 1]?.start ?? page.text.length
+        result.push({ type: 'PAGE', pageNumber: page.pageNumber, sectionIndex: index + 1, title: binding.sectionTitle, content: page.text.slice(start, end), metadata: metadata(binding) })
+      })
+    }
+    return result
   }
 
   private normalizeOutline(value: unknown, pageCount: number): VerifiedOutline[] {

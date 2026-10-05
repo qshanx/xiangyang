@@ -1,0 +1,2628 @@
+{
+  "schemaVersion": 1,
+  "pdfHash": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+  "humanApproval": false,
+  "checkedBy": "parent-original-PDF-page-review",
+  "pages": [
+    {
+      "physicalPage": 182,
+      "printedPage": 175,
+      "sectionCode": "6-3",
+      "items": [
+        {
+          "slug": "graph-translation-discuss",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "（1）一次函数y=−2x+1的图象与正比例函数y=−2x的图象有什么关系？函数y=2x+5的图象与函数y=2x的图象呢？\n（2）一般地，一次函数y=kx+b的图象与正比例函数y=kx的图象有什么关系？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ]
+        },
+        {
+          "slug": "linear-graph-line",
+          "role": "explanation",
+          "column": "一次函数的图象",
+          "text": "一次函数y=kx+b的图象是一条直线，它与正比例函数y=kx的图象相互平行。因此，画一次函数图象时，只要确定两个点，再过这两个点画直线就可以了。\n一次函数y=kx+b的图象也称为直线y=kx+b。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ]
+        },
+        {
+          "slug": "graph-properties-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "在一次函数y=3x+1，y=−x+1，y=3x−2，y=4x−3中，\n（1）哪个函数y的值随着x值的增大而增大？哪个函数y的值随着x值的增大而减小？\n（2）随着x值的增大，y的值增大速度最快的函数是哪个？\n（3）哪两个函数的图象相互平行？\n（4）图象与y轴相交于同一点的函数有哪些？\n（5）画出这四个函数的图象，验证你的结论。\n（6）对于一次函数y=kx+b的图象，你有哪些结论？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ]
+        },
+        {
+          "slug": "linear-graph-properties",
+          "role": "explanation",
+          "column": "一次函数的图象和性质",
+          "text": "一次函数y=kx+b的图象经过点（0，b），与正比例函数y=kx的图象平行。\n在一次函数y=kx+b中，当k>0时，y的值随着x值的增大而增大；当k<0时，y的值随着x值的增大而减小。\n旁注：k值相同的两个一次函数图象平行。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ]
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 183,
+      "printedPage": 176,
+      "sectionCode": "6-3",
+      "items": [
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 在同一平面直角坐标系中画出下列一次函数的图象：\n（1）y=(1/3)x−1；（2）y=(1/3)x+1；（3）y=(1/3)x。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "y=(1/3)x−1。"
+              },
+              {
+                "label": "2",
+                "text": "y=(1/3)x+1。"
+              },
+              {
+                "label": "3",
+                "text": "y=(1/3)x。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 函数y=4x−3，y的值随着x值的增大而______，它的图象与y轴的交点坐标是______。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "fill_blank",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "inclass-2-q3",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "3. x从0开始逐渐增大时，函数y=2x+6和y=5x−2哪一个的值先到达10？哪一个的值先到达20？这说明了什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题6.3.2 · 知识技能",
+          "text": "1. 画出下列一次函数的图象：\n（1）y=4x−1；（2）y=4x+1；（3）y=−4x−1。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "y=4x−1。"
+              },
+              {
+                "label": "2",
+                "text": "y=4x+1。"
+              },
+              {
+                "label": "3",
+                "text": "y=−4x−1。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题6.3.2 · 知识技能",
+          "text": "2. 下列三条直线中，与y轴的交点坐标相同的两条直线是______与______，y的值随着x值的增大而减小的是______。\n（1）y=6x−2；（2）y=−6x−2；（3）y=−6x+2。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "fill_blank",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题6.3.2 · 知识技能",
+          "text": "3. 如图，将直线OA向上平移1个单位长度，得到一个一次函数的图象，求这个一次函数的表达式。",
+          "figures": [
+            "p183-q3"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p183-q3",
+          "caption": "习题6.3.2第3题",
+          "normalizedLTRB": [
+            0.431,
+            0.725,
+            0.578,
+            0.87
+          ],
+          "belongsTo": "exercise-2-q3",
+          "labels": [
+            "O",
+            "A",
+            "x",
+            "y",
+            "2",
+            "4"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 184,
+      "printedPage": 177,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题6.3.2 · 知识技能",
+          "text": "4. （1）写出m的两个值，使相应的一次函数y=mx−2的值都是随着x值的增大而减小；\n（2）写出m的两个值，使相应的一次函数y=(2m−1)x+2的值都是随着x值的增大而减小。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "写出m的两个值，使相应的一次函数y=mx−2的值都是随着x值的增大而减小。"
+              },
+              {
+                "label": "2",
+                "text": "写出m的两个值，使相应的一次函数y=(2m−1)x+2的值都是随着x值的增大而减小。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "sectionCode": "6-3"
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "column": "习题6.3.2 · 问题解决",
+          "text": "5. 写出几个图象与y轴的交点在x轴上方的一次函数表达式；不画图，分别说出它们的图象与y轴的交点坐标。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "sectionCode": "6-3"
+        },
+        {
+          "slug": "exercise-2-q6",
+          "role": "exercise",
+          "column": "习题6.3.2 · 问题解决",
+          "text": "6. 小明画某一次函数图象，在列表时他将其中一个函数值算错了。试在下表中找出这个算错的函数值，并写出这个函数的表达式。\n|x|−1|0|1|2|\n|---|---|---|---|---|\n|y|3|2|−2|−6|",
+          "figures": [
+            "p184-table"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "sectionCode": "6-3",
+          "table": {
+            "columns": [
+              "x",
+              "−1",
+              "0",
+              "1",
+              "2"
+            ],
+            "rows": [
+              [
+                "y",
+                "3",
+                "2",
+                "−2",
+                "−6"
+              ]
+            ],
+            "answerCellsState": "original_data"
+          }
+        },
+        {
+          "slug": "slide-model",
+          "role": "activity",
+          "column": "一次函数的应用 · 情境问题",
+          "text": "某物体沿一个斜坡下滑，它的速度v（单位：m/s）与其下滑时间t（单位：s）的关系如图6-7所示。\n（1）写出v与t之间的表达式；\n（2）物体下滑3 s时速度是多少？",
+          "figures": [
+            "6-7"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ]
+        },
+        {
+          "slug": "conditions-discuss",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "确定正比例函数的表达式需要几个条件？确定一次函数的表达式呢？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p184-table",
+          "caption": "习题6.3.2第6题数据表",
+          "normalizedLTRB": [
+            0.104,
+            0.382,
+            0.886,
+            0.446
+          ],
+          "belongsTo": "exercise-2-q6",
+          "labels": [
+            "x",
+            "y"
+          ],
+          "belongsToSectionCode": "6-3"
+        },
+        {
+          "slug": "6-7",
+          "caption": "图6-7",
+          "normalizedLTRB": [
+            0.709,
+            0.667,
+            0.884,
+            0.848
+          ],
+          "belongsTo": "slide-model",
+          "labels": [
+            "O",
+            "v/(m/s)",
+            "t/s",
+            "2",
+            "5"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 185,
+      "printedPage": 178,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "example1",
+          "role": "example",
+          "column": "例1",
+          "text": "例1　在弹性限度内，弹簧的长度y（单位：cm）是所挂物体质量x（单位：kg）的一次函数。某弹簧不挂物体时长14.5 cm；当所挂物体的质量为3 kg时，弹簧长16 cm。写出y与x之间的表达式，并求当所挂物体的质量为4 kg时弹簧的长度。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_solution",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example1-solution",
+          "role": "solution",
+          "column": "例1 · 原书解",
+          "text": "解：设y=kx+b，根据题意，得\n14.5=b，①\n16=3k+b。②\n将①代入②，得k=0.5。\n所以在弹性限度内，y=0.5x+14.5。\n当x=4时，y=0.5×4+14.5=16.5。\n因此，当所挂物体的质量为4 kg时，弹簧长度为16.5 cm。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "solutionFor": "example1"
+        },
+        {
+          "slug": "candle-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "某根蜡烛燃烧前长30 cm；燃烧时，剩下的长度y（单位：cm）是燃烧时间x（单位：h）的一次函数。当这根蜡烛燃烧2 h时，其长度为12 cm。\n（1）写出y与x之间的表达式；\n（2）这根蜡烛最多能燃烧多长时间？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ]
+        },
+        {
+          "slug": "inclass-1-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "1. 如图，直线l是某正比例函数的图象，点A（−4，12），B（3，−9）是否在该函数的图象上？",
+          "figures": [
+            "p185-q1"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "inclass-1-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "2. 若一次函数y=2x+b的图象经过点A（−1，1），则点B（1，5），C（−10，−17），D（10，17）是否在该函数的图象上？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "inclass-1-q3",
+          "role": "exercise",
+          "column": "随堂练习 · 第一组",
+          "text": "3. 如图，直线l是一次函数y=kx+b的图象。\n（1）当x=30时，y=______；\n（2）当y=30时，x=______。",
+          "figures": [
+            "p185-q3"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "当x=30时，y=______。"
+              },
+              {
+                "label": "2",
+                "text": "当y=30时，x=______。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p185-q1",
+          "caption": "随堂练习第一组第1题",
+          "normalizedLTRB": [
+            0.712,
+            0.635,
+            0.886,
+            0.773
+          ],
+          "belongsTo": "inclass-1-q1",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "l",
+            "−1",
+            "3"
+          ]
+        },
+        {
+          "slug": "p185-q3",
+          "caption": "随堂练习第一组第3题",
+          "normalizedLTRB": [
+            0.693,
+            0.779,
+            0.874,
+            0.91
+          ],
+          "belongsTo": "inclass-1-q3",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "l",
+            "2",
+            "3"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 186,
+      "printedPage": 179,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "exercise-1-q1",
+          "role": "exercise",
+          "column": "习题6.4.1 · 知识技能",
+          "text": "1. 一个正比例函数的图象经过点A（−2，3），B（a，−3），求a的值。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-1-q2",
+          "role": "exercise",
+          "column": "习题6.4.1 · 知识技能",
+          "text": "2. 如图，直线l是一次函数y=kx+b的图象，求l与两坐标轴所围成的三角形的面积。",
+          "figures": [
+            "p186-q2"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-1-q3",
+          "role": "exercise",
+          "column": "习题6.4.1 · 知识技能",
+          "text": "※3. 小明说：“在式子y=kx+b中，x每增加1，kx增加k；b没变，因此y也增加k。在如图所示的一次函数图象中，当x由1变成2时，函数值由3变为5，增加了2，因此该一次函数中k的值是2。”小明这种确定k的方法有道理吗？说说你的认识。",
+          "figures": [
+            "p186-q3"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※3",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-1-q4",
+          "role": "exercise",
+          "column": "习题6.4.1 · 问题解决",
+          "text": "4. 从地面竖直向上抛射一个物体，在落地之前，物体向上的速度v（单位：m/s）是运动时间t（单位：s）的一次函数。经测量，该物体的初始速度（t=0时物体的速度）为25 m/s，2 s时物体的速度为5 m/s。\n（1）写出v与t之间的表达式；\n（2）经过多长时间，物体将到达最高点（此时物体的速度为0）？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "写出v与t之间的表达式。"
+              },
+              {
+                "label": "2",
+                "text": "经过多长时间，物体将到达最高点（此时物体的速度为0）？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p186-q2",
+          "caption": "习题6.4.1第2题",
+          "normalizedLTRB": [
+            0.22,
+            0.294,
+            0.458,
+            0.465
+          ],
+          "belongsTo": "exercise-1-q2",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "l",
+            "（3，−3）"
+          ]
+        },
+        {
+          "slug": "p186-q3",
+          "caption": "习题6.4.1第3题",
+          "normalizedLTRB": [
+            0.556,
+            0.291,
+            0.787,
+            0.469
+          ],
+          "belongsTo": "exercise-1-q3",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "1",
+            "2",
+            "3",
+            "5"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 187,
+      "printedPage": 180,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "motorcycle-explore",
+          "role": "activity",
+          "column": "情境问题 · 摩托车油量",
+          "text": "某种摩托车的油箱加满油后，油箱中的剩余油量y（单位：L）与摩托车行驶路程x（单位：km）之间的关系如图6-8所示。根据图象回答下列问题：\n（1）油箱最多可储油多少升？\n（2）一箱油可供摩托车行驶多少千米？\n（3）摩托车每行驶100 km消耗多少升油？\n（4）油箱中的剩余油量小于1 L时，摩托车将自动报警。加满油行驶多少千米后，摩托车将自动报警？",
+          "figures": [
+            "6-8"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ]
+        },
+        {
+          "slug": "example2",
+          "role": "example",
+          "column": "例2",
+          "text": "例2　由于持续高温和连日无雨，某水库的蓄水量随着时间的增加而减少，蓄水量V（单位：万立方米）与干旱持续时间t（单位：天）之间的关系如图6-9所示。根据图象回答下列问题：\n（1）干旱开始时水库的蓄水量是多少？\n（2）干旱持续10天，水库的蓄水量是多少？干旱持续20天呢？\n（3）蓄水量小于400万立方米时，将发出严重干旱警报。干旱持续约多少天后将发出严重干旱警报？",
+          "figures": [
+            "6-9"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "干旱开始时水库的蓄水量是多少？"
+              },
+              {
+                "label": "2",
+                "text": "干旱持续10天，水库的蓄水量是多少？干旱持续20天呢？"
+              },
+              {
+                "label": "3",
+                "text": "蓄水量小于400万立方米时，将发出严重干旱警报。干旱持续约多少天后将发出严重干旱警报？"
+              }
+            ],
+            "answerState": "original_solution",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "example2-solution",
+          "role": "solution",
+          "column": "例2 · 原书解",
+          "text": "解：观察图象，得\n（1）当t=0时，V=1200。因此，干旱开始时水库的蓄水量为1200万立方米。\n（2）当t=10时，V=1000。因此，干旱持续10天，水库的蓄水量为1000万立方米。当t=20时，V=800。因此，干旱持续20天，水库的蓄水量为800万立方米。\n（3）当V=400时，t≈40。因此，干旱持续约40天后将发出严重干旱警报。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ],
+          "solutionFor": "example2",
+          "sourcePages": [
+            187,
+            188
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "6-8",
+          "caption": "图6-8",
+          "normalizedLTRB": [
+            0.644,
+            0.096,
+            0.903,
+            0.335
+          ],
+          "belongsTo": "motorcycle-explore",
+          "labels": [
+            "O",
+            "y/L",
+            "x/km",
+            "10",
+            "100",
+            "300",
+            "500"
+          ]
+        },
+        {
+          "slug": "6-9",
+          "caption": "图6-9",
+          "normalizedLTRB": [
+            0.29,
+            0.443,
+            0.722,
+            0.674
+          ],
+          "belongsTo": "example2",
+          "labels": [
+            "O",
+            "V/万立方米",
+            "t/天",
+            "1200",
+            "10",
+            "20",
+            "40"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 188,
+      "printedPage": 181,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "reservoir-dry-explore",
+          "role": "activity",
+          "column": "尝试·思考",
+          "text": "按照例2呈现的规律，预计干旱持续多少天水库将干涸？你是怎么判断的？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:linear-equation-link"
+          ],
+          "sourcePages": [
+            187,
+            188
+          ]
+        },
+        {
+          "slug": "equation-function-discuss",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "结合例2想一想，一元一次方程−20x+1200=0与一次函数y=−20x+1200有什么联系？一般地，一元一次方程kx+b=0与一次函数y=kx+b有什么联系？与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:linear-equation-link"
+          ]
+        },
+        {
+          "slug": "equation-function-link",
+          "role": "explanation",
+          "column": "一次函数与一元一次方程",
+          "text": "一般地，当一次函数y=kx+b的函数值为0时，相应的自变量的值就是方程kx+b=0的解。从图象上看，一次函数y=kx+b的图象与x轴交点的横坐标就是方程kx+b=0的解。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:linear-equation-link"
+          ]
+        },
+        {
+          "slug": "inclass-2-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "1. 如图。\n（1）当y=0时，x=______；\n（2）直线对应的函数表达式是______；\n（3）一元一次方程0.5x+1=0与一次函数y=0.5x+1有什么关系？",
+          "figures": [
+            "p188-q1"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "当y=0时，x=______。"
+              },
+              {
+                "label": "2",
+                "text": "直线对应的函数表达式是______。"
+              },
+              {
+                "label": "3",
+                "text": "一元一次方程0.5x+1=0与一次函数y=0.5x+1有什么关系？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "inclass-2-q2",
+          "role": "exercise",
+          "column": "随堂练习 · 第二组",
+          "text": "2. 为了提高某种农作物的产量，农场通常采用喷施药物的方法控制其高度。已知该农作物的平均高度y（单位：m）与每公顷所喷施药物的质量x（单位：kg）之间的关系如图所示。经验表明，该种农作物高度在1.25 m左右时，它的产量最高，那么每公顷应喷施该种药物多少千克？",
+          "figures": [
+            "p188-q2"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p188-q1",
+          "caption": "随堂练习第二组第1题",
+          "normalizedLTRB": [
+            0.564,
+            0.552,
+            0.859,
+            0.712
+          ],
+          "belongsTo": "inclass-2-q1",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "−2",
+            "1",
+            "2"
+          ]
+        },
+        {
+          "slug": "p188-q2",
+          "caption": "随堂练习第二组第2题",
+          "normalizedLTRB": [
+            0.562,
+            0.724,
+            0.859,
+            0.867
+          ],
+          "belongsTo": "inclass-2-q2",
+          "labels": [
+            "O",
+            "y/m",
+            "x/kg",
+            "1.5",
+            "0.5",
+            "10"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 189,
+      "printedPage": 182,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "exercise-2-q1",
+          "role": "exercise",
+          "column": "习题6.4.2 · 知识技能",
+          "text": "1. 如图，某植物栽种后经过t天的高度为y cm，l表示y与t之间的关系。根据图象回答下列问题：\n（1）该植物刚栽种时有多高？\n（2）该植物栽种后经过10天的高度为多少？经过4天呢？\n（3）写出l对应的函数表达式y=kt+b，其中k和b的实际意义分别是什么？\n（4）该植物何时长到8 cm？\n（5）按照图中呈现的规律，预计该植物栽种后经过几天长到17 cm。",
+          "figures": [
+            "p189-q1"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "该植物刚栽种时有多高？"
+              },
+              {
+                "label": "2",
+                "text": "该植物栽种后经过10天的高度为多少？经过4天呢？"
+              },
+              {
+                "label": "3",
+                "text": "写出l对应的函数表达式y=kt+b，其中k和b的实际意义分别是什么？"
+              },
+              {
+                "label": "4",
+                "text": "该植物何时长到8 cm？"
+              },
+              {
+                "label": "5",
+                "text": "按照图中呈现的规律，预计该植物栽种后经过几天长到17 cm。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-2-q2",
+          "role": "exercise",
+          "column": "习题6.4.2 · 知识技能",
+          "text": "2. 3个羽毛球按如图所示放置的高度是14 cm，6个羽毛球的高度是21.5 cm。\n（1）写出羽毛球的高度与个数之间的表达式。\n（2）高39 cm的盒子最多可以放多少个羽毛球？",
+          "figures": [
+            "p189-q2"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "写出羽毛球的高度与个数之间的表达式。"
+              },
+              {
+                "label": "2",
+                "text": "高39 cm的盒子最多可以放多少个羽毛球？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-2-q3",
+          "role": "exercise",
+          "column": "习题6.4.2 · 知识技能",
+          "text": "3. 对于含黄金的合金，一般用“××开”表示合金中纯金的占比，它们的关系如图所示。14开的黄金合金中纯金占比是多少？20开呢？",
+          "figures": [
+            "p189-q3"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p189-q1",
+          "caption": "习题6.4.2第1题",
+          "normalizedLTRB": [
+            0.518,
+            0.207,
+            0.89,
+            0.44
+          ],
+          "belongsTo": "exercise-2-q1",
+          "labels": [
+            "O",
+            "y/cm",
+            "t/天",
+            "l",
+            "3",
+            "4",
+            "6",
+            "10"
+          ]
+        },
+        {
+          "slug": "p189-q2",
+          "caption": "习题6.4.2第2题",
+          "normalizedLTRB": [
+            0.8,
+            0.512,
+            0.889,
+            0.633
+          ],
+          "belongsTo": "exercise-2-q2",
+          "labels": []
+        },
+        {
+          "slug": "p189-q3",
+          "caption": "习题6.4.2第3题",
+          "normalizedLTRB": [
+            0.364,
+            0.684,
+            0.643,
+            0.897
+          ],
+          "belongsTo": "exercise-2-q3",
+          "labels": [
+            "O",
+            "纯金占比/%",
+            "纯金含量/开",
+            "24",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 190,
+      "printedPage": 183,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "exercise-2-q4",
+          "role": "exercise",
+          "column": "习题6.4.2 · 问题解决",
+          "text": "4. 某汽车离开某地的距离y（单位：km）与行驶时间t（单位：h）之间的关系为y=kt+30，其图象如图所示。\n（1）在1 h至3 h之间，汽车行驶的路程是多少？\n（2）你能确定k的值吗？它的实际意义是什么？",
+          "figures": [
+            "p190-q4"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在1 h至3 h之间，汽车行驶的路程是多少？"
+              },
+              {
+                "label": "2",
+                "text": "你能确定k的值吗？它的实际意义是什么？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-2-q5",
+          "role": "exercise",
+          "column": "习题6.4.2 · 问题解决",
+          "text": "5. 电热水器工作时，水温可以近似地看成加热时间的一次函数。小明回家后准备洗澡，打开电热水器，看到热水器显示的内部水温是28 ℃；过了5 min热水器显示的内部水温是38 ℃。根据他以往的经验，热水器内部水温达到50 ℃，洗澡热水较为充足，他再等多长时间洗澡比较合适？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "sales-explore",
+          "role": "activity",
+          "column": "情境问题 · 收入与成本",
+          "text": "如图6-10，l₁表示某公司产品的销售收入与销售量之间的关系，l₂表示该公司产品的销售成本与销售量之间的关系。根据图象填空：\n（1）当销售量为2 t时，销售收入=______元，销售成本=______元。\n（2）当销售量为6 t时，销售收入=______元，销售成本=______元。\n（3）当销售量等于______时，销售收入等于销售成本。\n（4）当销售量______时，该公司赢利（收入大于成本）；当销售量______时，该公司亏损（收入小于成本）。\n（5）当销售量等于______时，该公司赢利（收入减成本）1000元。\n（6）l₁对应的函数表达式是______，l₂对应的函数表达式是______。\n（7）你能借助（6）的结论求解（5）吗？",
+          "figures": [
+            "6-10"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p190-q4",
+          "caption": "习题6.4.2第4题",
+          "normalizedLTRB": [
+            0.635,
+            0.178,
+            0.883,
+            0.37
+          ],
+          "belongsTo": "exercise-2-q4",
+          "labels": [
+            "O",
+            "y/km",
+            "t/h",
+            "1",
+            "90",
+            "3"
+          ]
+        },
+        {
+          "slug": "6-10",
+          "caption": "图6-10",
+          "normalizedLTRB": [
+            0.532,
+            0.504,
+            0.881,
+            0.731
+          ],
+          "belongsTo": "sales-explore",
+          "labels": [
+            "O",
+            "y/元",
+            "x/t",
+            "l₁",
+            "l₂",
+            "2000",
+            "4000",
+            "4"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 191,
+      "printedPage": 184,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "sales-coefficients-discuss",
+          "role": "activity",
+          "column": "思考·交流",
+          "text": "图6-10中，设l₁对应的一次函数为y=k₁x+b₁，k₁和b₁的实际意义各是什么？设l₂对应的一次函数为y=k₂x+b₂，k₂和b₂的实际意义各是什么？与同伴进行交流。",
+          "figures": [
+            "6-10"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "sourcePages": [
+            190,
+            191
+          ]
+        },
+        {
+          "slug": "example3",
+          "role": "example",
+          "column": "例3",
+          "text": "例3　图6-11是某景区游览路线示意图。甲在观景台1联系乙，发现乙在观景台2，于是沿着游览路线追赶乙。图6-12中l₁，l₂分别表示甲、丙到观景台1的路程s（单位：m）与追赶时间t（单位：min）之间的关系。\n假设甲、乙两人保持现有的速度，根据图象回答下列问题：\n（1）哪条线表示甲到观景台1的路程与追赶时间之间的关系？\n（2）甲和乙哪个人的速度快？\n（3）30 min内甲能否追上乙？\n（4）到达观景台3后道路分岔，甲能否在到达观景台3前追上乙？\n（5）设l₁与l₂对应的两个一次函数分别为s=k₁t+b₁与s=k₂t+b₂，k₁、k₂的实际意义各是什么？甲、乙两人的速度各是多少？",
+          "figures": [
+            "6-11",
+            "6-12"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "example",
+            "originalNumber": "3",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "哪条线表示甲到观景台1的路程与追赶时间之间的关系？"
+              },
+              {
+                "label": "2",
+                "text": "甲和乙哪个人的速度快？"
+              },
+              {
+                "label": "3",
+                "text": "30 min内甲能否追上乙？"
+              },
+              {
+                "label": "4",
+                "text": "到达观景台3后道路分岔，甲能否在到达观景台3前追上乙？"
+              },
+              {
+                "label": "5",
+                "text": "设l₁与l₂对应的两个一次函数分别为s=k₁t+b₁与s=k₂t+b₂，k₁、k₂的实际意义各是什么？甲、乙两人的速度各是多少？"
+              }
+            ],
+            "answerState": "original_solution",
+            "scoreable": false
+          },
+          "sourceEditorialIssues": [
+            "原书题干写“甲、丙”，后续题问及解答均写“甲、乙”；保留原书字样，待人工复核。"
+          ]
+        },
+        {
+          "slug": "example3-solution",
+          "role": "solution",
+          "column": "例3 · 原书解",
+          "text": "解：（1）当t=0时，甲到观景台1的路程为0 m，即s=0，故l₁表示甲到观景台1的路程与追赶时间之间的关系。\n（2）t从0增加到20时，l₁上点的纵坐标增加了1000，l₂上点的纵坐标增加了600，即20 min内，甲行走了1000 m，乙行走了600 m，所以甲的速度快。\n（3）如图6-13，延长l₁，l₂，可以看出，当t=30时，l₁上的对应点在l₂上对应点的下方，这表明，30 min时甲尚未追上乙。\n（4）在图6-13中，l₁与l₂交点P的纵坐标小于（800+1300=）2100，这说明，甲能在到达观景台3前追上乙。\n（5）k₁表示甲的速度，k₂表示乙的速度。甲的速度是50 m/min，乙的速度是30 m/min。",
+          "figures": [
+            "6-13"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "solutionFor": "example3",
+          "sourcePages": [
+            191,
+            192
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "6-11",
+          "caption": "图6-11",
+          "normalizedLTRB": [
+            0.118,
+            0.395,
+            0.517,
+            0.592
+          ],
+          "belongsTo": "example3",
+          "labels": [
+            "观景台1",
+            "观景台2",
+            "观景台3",
+            "观景台4",
+            "观景台5",
+            "800 m",
+            "1300 m",
+            "1000 m",
+            "400 m",
+            "索道",
+            "步行道"
+          ]
+        },
+        {
+          "slug": "6-12",
+          "caption": "图6-12",
+          "normalizedLTRB": [
+            0.555,
+            0.379,
+            0.86,
+            0.592
+          ],
+          "belongsTo": "example3",
+          "labels": [
+            "O",
+            "s/m",
+            "t/min",
+            "l₁",
+            "l₂",
+            "20",
+            "1000",
+            "1400"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 192,
+      "printedPage": 185,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "example3-other-method",
+          "role": "activity",
+          "column": "旁问",
+          "text": "你能用其他方法解决（1）～（4）吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "sourcePages": [
+            191,
+            192
+          ]
+        },
+        {
+          "slug": "application-reflect",
+          "role": "activity",
+          "column": "回顾·反思",
+          "text": "回顾应用一次函数解决问题的过程，你对不同解决方法有什么体会？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link"
+          ]
+        },
+        {
+          "slug": "inclass-3-q1",
+          "role": "exercise",
+          "column": "随堂练习 · 第三组",
+          "text": "1. 观察图6-10，回答下列问题：\n当x=3时，销售收入=______，销售成本=______；赢利（收入−成本）=______。",
+          "figures": [
+            "6-10"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "sourcePages": [
+            190,
+            192
+          ]
+        }
+      ],
+      "figures": [
+        {
+          "slug": "6-13",
+          "caption": "图6-13",
+          "normalizedLTRB": [
+            0.165,
+            0.183,
+            0.554,
+            0.458
+          ],
+          "belongsTo": "example3-solution",
+          "labels": [
+            "O",
+            "s/m",
+            "t/min",
+            "l₁",
+            "l₂",
+            "P",
+            "40",
+            "2000"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 193,
+      "printedPage": 186,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "exercise-3-q1",
+          "role": "exercise",
+          "column": "习题6.4.3 · 知识技能",
+          "text": "1. A，B两地相距80 km，甲、乙两人沿同一条路从A地到B地。l₁，l₂分别表示甲、乙两人离开A地的距离s（单位：km）与时间t（单位：h）之间的关系。根据图象填空：\n（1）乙比甲先出发______h。\n（2）乙出发______h时，两人相遇，这时他们离开A地______km。\n（3）甲的速度是______km/h；乙的速度是______km/h。",
+          "figures": [
+            "p193-q1"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "fill_blank",
+            "parts": [
+              {
+                "label": "1",
+                "text": "乙比甲先出发______h。"
+              },
+              {
+                "label": "2",
+                "text": "乙出发______h时，两人相遇，这时他们离开A地______km。"
+              },
+              {
+                "label": "3",
+                "text": "甲的速度是______km/h；乙的速度是______km/h。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "exercise-3-q2",
+          "role": "exercise",
+          "column": "习题6.4.3 · 知识技能",
+          "text": "2. 请给下图赋予一个实际背景，提出一个具体问题，并加以解决。",
+          "figures": [
+            "p193-q2"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "exploration",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p193-q1",
+          "caption": "习题6.4.3第1题",
+          "normalizedLTRB": [
+            0.36,
+            0.31,
+            0.65,
+            0.51
+          ],
+          "belongsTo": "exercise-3-q1",
+          "labels": [
+            "O",
+            "s/km",
+            "t/h",
+            "l₁",
+            "l₂",
+            "1",
+            "1.5",
+            "3",
+            "20",
+            "40",
+            "80"
+          ]
+        },
+        {
+          "slug": "p193-q2",
+          "caption": "习题6.4.3第2题",
+          "normalizedLTRB": [
+            0.313,
+            0.666,
+            0.699,
+            0.882
+          ],
+          "belongsTo": "exercise-3-q2",
+          "labels": [
+            "O",
+            "s/n mile",
+            "t/min",
+            "l₁",
+            "l₂",
+            "5",
+            "7",
+            "10"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 194,
+      "printedPage": 187,
+      "sectionCode": "6-4",
+      "items": [
+        {
+          "slug": "exercise-3-q3",
+          "role": "exercise",
+          "column": "习题6.4.3 · 问题解决",
+          "text": "3. 某公司要印制产品宣传材料。甲印刷厂提出：每份材料收1元印制费，另收1500元制版费；乙印刷厂提出：每份材料收2.5元印制费，不收制版费。\n（1）分别写出两印刷厂的收费y（单位：元）与印制数量x（单位：份）之间的表达式。\n（2）在同一平面直角坐标系中画出它们的图象。\n（3）根据图象回答问题：①印制800份宣传材料时，选择哪家印刷厂比较合算？②该公司拟拿出3000元用于印制宣传材料，找哪家印刷厂能多印一些？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "分别写出两印刷厂的收费y（单位：元）与印制数量x（单位：份）之间的表达式。"
+              },
+              {
+                "label": "2",
+                "text": "在同一平面直角坐标系中画出它们的图象。"
+              },
+              {
+                "label": "3",
+                "text": "根据图象回答问题：①印制800份宣传材料时，选择哪家印刷厂比较合算？②该公司拟拿出3000元用于印制宣传材料，找哪家印刷厂能多印一些？",
+                "parts": [
+                  {
+                    "label": "①",
+                    "text": "印制800份宣传材料时，选择哪家印刷厂比较合算？"
+                  },
+                  {
+                    "label": "②",
+                    "text": "该公司拟拿出3000元用于印制宣传材料，找哪家印刷厂能多印一些？"
+                  }
+                ]
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "recap-1",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "1. 请举出现实生活中有关一次函数的几个例子。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        },
+        {
+          "slug": "recap-2",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "2. 举例说明一次函数的几种表示方式。你能通过它的一种表示方式获得其他表示方式吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        },
+        {
+          "slug": "recap-3",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "3. 正比例函数y=kx的图象、一次函数y=kx+b的图象有什么特征？两者之间有什么联系？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        },
+        {
+          "slug": "recap-4",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "4. k和b对一次函数的图象有什么影响？你能根据图象设法确定k和b吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        },
+        {
+          "slug": "recap-5",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "5. 一元一次方程与一次函数有什么联系？请举例说明。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        },
+        {
+          "slug": "recap-6",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "6. 你能应用一次函数解决哪些问题？请举例说明。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        },
+        {
+          "slug": "recap-7",
+          "role": "review",
+          "column": "回顾与思考",
+          "text": "7. 本章是第一次系统地研究一个具体的函数，梳理本章内容，用适当的方式呈现全章知识结构，并与同伴进行交流。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:linear-equation-link",
+            "6-4:kp:compare-linear-models",
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "sectionCode": "6-5"
+        }
+      ],
+      "figures": []
+    },
+    {
+      "physicalPage": 195,
+      "printedPage": 188,
+      "sectionCode": "6-6",
+      "items": [
+        {
+          "slug": "review-q1",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "1. 下面有3个表格，3幅图，3个表达式，将表示同一函数的三种方式的相应字母填到同一条横线上：______，______，______。\nA表：x为…，−2，−1，0，1，2，…；y为…，5，3，1，−1，−3，…。\nB表：x为…，−2，−1，0，1，2，…；y为…，−5，−3，−1，1，3，…。\nC表：x为…，−2，−1，0，1，2，…；y为…，−3，−2，−1，0，1，…。\nD、E、F图见原图。G：y=−2x+1；H：y=x−1；I：y=2x−1。",
+          "figures": [
+            "p195-q1"
+          ],
+          "knowledgePointKeys": [
+            "6-1:kp:function-representations",
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "1",
+            "type": "matching",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q2",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "2. 下图中，表示一次函数的有哪些？",
+          "figures": [
+            "p195-q2"
+          ],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "2",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q3",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "3. 在弹性限度内，弹簧伸长的长度与所挂物体的质量成正比。某弹簧不挂物体时长15 cm；当所挂物体质量为3 kg时，弹簧长16.8 cm。\n（1）写出弹簧长度y（单位：cm）与所挂物体质量x（单位：kg）之间的表达式。\n（2）在（1）的表达式中，一次项系数和常数项的实际意义分别是什么？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "3",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "写出弹簧长度y（单位：cm）与所挂物体质量x（单位：kg）之间的表达式。"
+              },
+              {
+                "label": "2",
+                "text": "在（1）的表达式中，一次项系数和常数项的实际意义分别是什么？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p195-q1",
+          "caption": "复习题第1题三表三图三式",
+          "normalizedLTRB": [
+            0.119,
+            0.253,
+            0.896,
+            0.511
+          ],
+          "belongsTo": "review-q1",
+          "labels": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "O",
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "p195-q2",
+          "caption": "复习题第2题",
+          "normalizedLTRB": [
+            0.229,
+            0.557,
+            0.785,
+            0.711
+          ],
+          "belongsTo": "review-q2",
+          "labels": [
+            "（1）",
+            "（2）",
+            "（3）",
+            "O",
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 196,
+      "printedPage": 189,
+      "sectionCode": "6-6",
+      "items": [
+        {
+          "slug": "review-q4",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "4. 下表中，y是x的一次函数，写出该函数表达式，并完成下表。\n|x|−3|−2|−1|0|1|\n|---|---|---|---|---|---|\n|y|6|4| | | |",
+          "figures": [
+            "p196-q4"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "4",
+            "type": "calculation",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "table": {
+            "columns": [
+              "x",
+              "−3",
+              "−2",
+              "−1",
+              "0",
+              "1"
+            ],
+            "rows": [
+              [
+                "y",
+                "6",
+                "4",
+                "",
+                "",
+                ""
+              ]
+            ],
+            "answerCellsState": "original_blank"
+          }
+        },
+        {
+          "slug": "review-q5",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "5. 画出函数y=3−2x的图象，根据图象回答下列问题：\n（1）y的值随着x值的增大而______。\n（2）图象与x轴的交点坐标是______，与y轴的交点坐标是______。\n（3）当x______时，y>0。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "5",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "y的值随着x值的增大而______。"
+              },
+              {
+                "label": "2",
+                "text": "图象与x轴的交点坐标是______，与y轴的交点坐标是______。"
+              },
+              {
+                "label": "3",
+                "text": "当x______时，y>0。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q6",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "6. 下面分别给出了三个一次函数的一种表示方式，试写出它们的另外两种表示方式。\n第一行给定表：x为…，−2，0，1，2，3，…；y为…，10，4，1，−2，−5，…；图、式为空。\n第二行给定图：直线经过（0，−2）、（1，2）；表中y值和式为空。\n第三行给定式：y=(1/2)x−3；表中y值和图为空。",
+          "figures": [
+            "p196-q6"
+          ],
+          "knowledgePointKeys": [
+            "6-1:kp:function-representations",
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "6",
+            "type": "construction",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "answerCellsState": "original_blank"
+        },
+        {
+          "slug": "review-q7",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "7. 一水池的容积是90 m³，现蓄水10 m³，用水管以5 m³/h的速度向水池中注水，直到注满为止。\n（1）写出水池蓄水量V（单位：m³）与进水时间t（单位：h）之间的表达式，并指出自变量t的取值范围。\n（2）当t=10时，V的值是多少？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-1:kp:function-value-range"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "7",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "写出水池蓄水量V（单位：m³）与进水时间t（单位：h）之间的表达式，并指出自变量t的取值范围。"
+              },
+              {
+                "label": "2",
+                "text": "当t=10时，V的值是多少？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p196-q4",
+          "caption": "复习题第4题待填表",
+          "normalizedLTRB": [
+            0.155,
+            0.148,
+            0.835,
+            0.213
+          ],
+          "belongsTo": "review-q4",
+          "labels": [
+            "x",
+            "y"
+          ]
+        },
+        {
+          "slug": "p196-q6",
+          "caption": "复习题第6题表图式待填格",
+          "normalizedLTRB": [
+            0.106,
+            0.389,
+            0.883,
+            0.708
+          ],
+          "belongsTo": "review-q6",
+          "labels": [
+            "表",
+            "图",
+            "式",
+            "x",
+            "y",
+            "（1，2）"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 197,
+      "printedPage": 190,
+      "sectionCode": "6-6",
+      "items": [
+        {
+          "slug": "review-q8",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "8. 已知一次函数y=kx+b的图象如图所示，则k，b的取值范围是（　）。\n（A）k>0，b>0；（B）k>0，b<0；（C）k<0，b>0；（D）k<0，b<0。",
+          "figures": [
+            "p197-q8"
+          ],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "8",
+            "type": "single_choice",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false,
+            "options": [
+              {
+                "label": "A",
+                "text": "k>0，b>0"
+              },
+              {
+                "label": "B",
+                "text": "k>0，b<0"
+              },
+              {
+                "label": "C",
+                "text": "k<0，b>0"
+              },
+              {
+                "label": "D",
+                "text": "k<0，b<0"
+              }
+            ]
+          }
+        },
+        {
+          "slug": "review-q9",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "9. 小明用的练习本可在甲、乙两个商店买到。已知两个商店的标价都是每本1元。但甲商店的优惠条件是：购买10本以上，从第11本开始按标价的七折卖；乙商店的优惠条件是：从第1本开始就按标价的八五折卖。\n（1）小明要买20本练习本，到哪个商店购买比较省钱？\n（2）小明现有24元，最多可买多少本练习本？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "9",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "小明要买20本练习本，到哪个商店购买比较省钱？"
+              },
+              {
+                "label": "2",
+                "text": "小明现有24元，最多可买多少本练习本？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q10",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "10. （1）右图可以用来反映这样一个实际情境：一艘船从甲地航行到乙地，到达乙地后立即返回。这里横坐标表示航行的时间，纵坐标表示船只与甲地的距离。你认为，船只从甲地到乙地航行的速度与返航的速度是否相同？说说你的理由。\n（2）请再给该图赋予一个实际背景，提出一个具体的问题。指出实际背景中横坐标、纵坐标所表示的意义，写出A，B两点的坐标，并解决你所提出的实际问题。",
+          "figures": [
+            "p197-q10"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-1:kp:function-representations"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "10",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "右图可以用来反映这样一个实际情境：一艘船从甲地航行到乙地，到达乙地后立即返回。这里横坐标表示航行的时间，纵坐标表示船只与甲地的距离。你认为，船只从甲地到乙地航行的速度与返航的速度是否相同？说说你的理由。"
+              },
+              {
+                "label": "2",
+                "text": "请再给该图赋予一个实际背景，提出一个具体的问题。指出实际背景中横坐标、纵坐标所表示的意义，写出A，B两点的坐标，并解决你所提出的实际问题。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q11",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "11. （1）如果把人的头顶和脚底分别看作一个点，把地球赤道看作一个圆，那么身高1.5 m的小明沿地球赤道环行一周，他的头顶比脚底多“走”了多少米？先猜一猜，再算一算，看看你的猜想如何。\n（2）假设小明在某个半径为1 km的星球上沿着其赤道环行一周，他的头顶比脚底又多“走”了多少米？在半径为10 km的星球上情况又如何呢？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "11",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "如果把人的头顶和脚底分别看作一个点，把地球赤道看作一个圆，那么身高1.5 m的小明沿地球赤道环行一周，他的头顶比脚底多“走”了多少米？先猜一猜，再算一算，看看你的猜想如何。"
+              },
+              {
+                "label": "2",
+                "text": "假设小明在某个半径为1 km的星球上沿着其赤道环行一周，他的头顶比脚底又多“走”了多少米？在半径为10 km的星球上情况又如何呢？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q12",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "※12. 物体通常有热胀冷缩现象，研究表明，具有热胀冷缩现象的物体的体积V是温度t的一次函数。观察水银温度计或酒精温度计，它们的刻度均匀吗？你能解释其中的道理吗？说说你的理由。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:uniform-change",
+            "6-3:kp:linear-monotonicity"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※12",
+            "type": "short_answer",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p197-q8",
+          "caption": "复习题第8题",
+          "normalizedLTRB": [
+            0.726,
+            0.126,
+            0.894,
+            0.243
+          ],
+          "belongsTo": "review-q8",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "y=kx+b"
+          ]
+        },
+        {
+          "slug": "p197-q10",
+          "caption": "复习题第10题",
+          "normalizedLTRB": [
+            0.721,
+            0.399,
+            0.894,
+            0.52
+          ],
+          "belongsTo": "review-q10",
+          "labels": [
+            "O",
+            "x",
+            "y",
+            "A",
+            "B"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 198,
+      "printedPage": 191,
+      "sectionCode": "6-6",
+      "items": [
+        {
+          "slug": "review-q13",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "※13. （1）全世界大部分国家都采用摄氏温标表示温度，但也有部分国家采用华氏温标。因此，一般温度计上都同时标注了摄氏温度和华氏温度（如图）。观察温度计上对应的摄氏温度和华氏温度数值，尝试写出华氏温度y（单位：℉）与摄氏温度x（单位：℃）之间的表达式，并说明你的研究过程。\n（2）现实生活中有一些量有不同的计量单位，如对于长度，既有法定计量单位m，cm等，又有传统的尺、寸等。找出几种测量工具，观察并设法求出同一个量不同计量单位之间的关系。",
+          "figures": [
+            "p198-q13"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※13",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "全世界大部分国家都采用摄氏温标表示温度，但也有部分国家采用华氏温标。因此，一般温度计上都同时标注了摄氏温度和华氏温度（如图）。观察温度计上对应的摄氏温度和华氏温度数值，尝试写出华氏温度y（单位：℉）与摄氏温度x（单位：℃）之间的表达式，并说明你的研究过程。"
+              },
+              {
+                "label": "2",
+                "text": "现实生活中有一些量有不同的计量单位，如对于长度，既有法定计量单位m，cm等，又有传统的尺、寸等。找出几种测量工具，观察并设法求出同一个量不同计量单位之间的关系。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q14",
+          "role": "exercise",
+          "column": "复习题 · 知识技能",
+          "text": "14. 下面是某品牌汽车的刹车实验数据，根据实验数据回答下列问题：\n|速度v/(km/h)|20|30|40|50|60|70|80|90|100|110|120|130|140|\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n|反应距离s₁/m|4.17|6.25|8.33|10.42|12.50|14.58|16.67|18.75|20.83|22.92|25.00|27.08|29.17|\n|制动距离s₂/m|1.60|3.60|6.40|9.99|14.39|19.59|25.59|32.38|39.98|48.38|57.57|67.57|78.36|\n|停车距离s/m|5.57|9.85|14.73|20.41|26.89|34.17|42.25|51.13|60.81|71.29|82.57|94.65|107.53|\n|停车时间t/s|1.33|1.61|1.90|2.19|2.48|2.76|3.05|3.34|3.63|3.92|4.20|4.49|4.78|\n（1）反应距离s₁、制动距离s₂、停车距离s、停车时间t这4个变量中，哪些变量可近似地看成速度v的一次函数？你是如何判断的？\n（2）※试写出（1）中相应的一次函数的近似表达式。",
+          "figures": [
+            "p198-q14"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "14",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "反应距离s₁、制动距离s₂、停车距离s、停车时间t这4个变量中，哪些变量可近似地看成速度v的一次函数？你是如何判断的？"
+              },
+              {
+                "label": "2",
+                "text": "※试写出（1）中相应的一次函数的近似表达式。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "table": {
+            "columns": [
+              "速度v/(km/h)",
+              "20",
+              "30",
+              "40",
+              "50",
+              "60",
+              "70",
+              "80",
+              "90",
+              "100",
+              "110",
+              "120",
+              "130",
+              "140"
+            ],
+            "rows": [
+              [
+                "反应距离s₁/m",
+                "4.17",
+                "6.25",
+                "8.33",
+                "10.42",
+                "12.50",
+                "14.58",
+                "16.67",
+                "18.75",
+                "20.83",
+                "22.92",
+                "25.00",
+                "27.08",
+                "29.17"
+              ],
+              [
+                "制动距离s₂/m",
+                "1.60",
+                "3.60",
+                "6.40",
+                "9.99",
+                "14.39",
+                "19.59",
+                "25.59",
+                "32.38",
+                "39.98",
+                "48.38",
+                "57.57",
+                "67.57",
+                "78.36"
+              ],
+              [
+                "停车距离s/m",
+                "5.57",
+                "9.85",
+                "14.73",
+                "20.41",
+                "26.89",
+                "34.17",
+                "42.25",
+                "51.13",
+                "60.81",
+                "71.29",
+                "82.57",
+                "94.65",
+                "107.53"
+              ],
+              [
+                "停车时间t/s",
+                "1.33",
+                "1.61",
+                "1.90",
+                "2.19",
+                "2.48",
+                "2.76",
+                "3.05",
+                "3.34",
+                "3.63",
+                "3.92",
+                "4.20",
+                "4.49",
+                "4.78"
+              ]
+            ],
+            "answerCellsState": "original_data"
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p198-q13",
+          "caption": "复习题第13题",
+          "normalizedLTRB": [
+            0.553,
+            0.115,
+            0.886,
+            0.415
+          ],
+          "belongsTo": "review-q13",
+          "labels": [
+            "℃",
+            "℉"
+          ]
+        },
+        {
+          "slug": "p198-q14",
+          "caption": "复习题第14题刹车实验数据",
+          "normalizedLTRB": [
+            0.105,
+            0.537,
+            0.886,
+            0.826
+          ],
+          "belongsTo": "review-q14",
+          "labels": [
+            "v",
+            "s₁",
+            "s₂",
+            "s",
+            "t"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 199,
+      "printedPage": 192,
+      "sectionCode": "6-6",
+      "items": [
+        {
+          "slug": "review-q15",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "※15. 某空储蓄罐的质量为50 g。假设储蓄罐中只许投入1角的硬币，不倒出硬币，你能估算出储蓄罐中的硬币数吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※15",
+            "type": "exploration",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q16",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "※16. 一个盛有水的敞口水杯的杯底有一个细小孔眼，在水漏完之前，随着时间t的增加，漏水量V也会增加。\n（1）V是t的一次函数吗？说说你的理由。\n（2）具体做做实验，验证你的猜想。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-2:kp:uniform-change"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※16",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "V是t的一次函数吗？说说你的理由。"
+              },
+              {
+                "label": "2",
+                "text": "具体做做实验，验证你的猜想。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q17",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "17. 小明和小亮进行百米赛跑，小明比小亮跑得快。如果两人同时起跑，小明肯定赢。现在小明让小亮先跑若干米。图中l₁，l₂分别表示两人的路程与小明追赶时间之间的关系。\n（1）哪条线表示小明的路程与时间之间的关系？\n（2）小明让小亮先跑了多少米？\n（3）谁将赢得这场比赛？\n（4）l₁对应的一次函数表达式中，一次项系数是多少？它的实际意义是什么？",
+          "figures": [
+            "p199-q17"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:compare-linear-models",
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "17",
+            "type": "short_answer",
+            "parts": [
+              {
+                "label": "1",
+                "text": "哪条线表示小明的路程与时间之间的关系？"
+              },
+              {
+                "label": "2",
+                "text": "小明让小亮先跑了多少米？"
+              },
+              {
+                "label": "3",
+                "text": "谁将赢得这场比赛？"
+              },
+              {
+                "label": "4",
+                "text": "l₁对应的一次函数表达式中，一次项系数是多少？它的实际意义是什么？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q18",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "18. 为了研究某地的海拔h（单位：km）与气温t（单位：℃）之间的关系，某日研究人员在该地的不同海拔处同时进行了若干次测量，测得的数据如下表：\n|h/km|0|0.5|1|1.5|2|2.5|3|\n|---|---|---|---|---|---|---|---|\n|t/℃|25|21.8|18.6|15.3|12|8.7|5.5|\n（1）在平面直角坐标系中，描出各组有序数对（h，t）所对应的点。\n（2）这些点是否近似地在一条直线上？\n（3）写出h与t之间的一个近似表达式。\n（4）估计此地海拔3.5 km处的气温。",
+          "figures": [
+            "p199-q18"
+          ],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "18",
+            "type": "calculation",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在平面直角坐标系中，描出各组有序数对（h，t）所对应的点。"
+              },
+              {
+                "label": "2",
+                "text": "这些点是否近似地在一条直线上？"
+              },
+              {
+                "label": "3",
+                "text": "写出h与t之间的一个近似表达式。"
+              },
+              {
+                "label": "4",
+                "text": "估计此地海拔3.5 km处的气温。"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          },
+          "table": {
+            "columns": [
+              "h/km",
+              "0",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "2.5",
+              "3"
+            ],
+            "rows": [
+              [
+                "t/℃",
+                "25",
+                "21.8",
+                "18.6",
+                "15.3",
+                "12",
+                "8.7",
+                "5.5"
+              ]
+            ],
+            "answerCellsState": "original_data"
+          }
+        },
+        {
+          "slug": "review-q19",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "※19. 每双鞋都有一个对应的鞋码。查阅资料，了解我国鞋码与脚长之间的关系，以及不同国家鞋码之间的关系。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※19",
+            "type": "exploration",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": [
+        {
+          "slug": "p199-q17",
+          "caption": "复习题第17题",
+          "normalizedLTRB": [
+            0.696,
+            0.332,
+            0.894,
+            0.53
+          ],
+          "belongsTo": "review-q17",
+          "labels": [
+            "O",
+            "s/m",
+            "t/s",
+            "l₁",
+            "l₂",
+            "5",
+            "35",
+            "40",
+            "10",
+            "60"
+          ]
+        },
+        {
+          "slug": "p199-q18",
+          "caption": "复习题第18题海拔气温表",
+          "normalizedLTRB": [
+            0.117,
+            0.661,
+            0.892,
+            0.726
+          ],
+          "belongsTo": "review-q18",
+          "labels": [
+            "h/km",
+            "t/℃"
+          ]
+        }
+      ]
+    },
+    {
+      "physicalPage": 200,
+      "printedPage": 193,
+      "sectionCode": "6-6",
+      "items": [
+        {
+          "slug": "review-q20",
+          "role": "exercise",
+          "column": "复习题 · 问题解决",
+          "text": "※20. 了解你所在地区的出租车收费标准。\n（1）你所在地区的出租车收费与哪些因素有关？\n（2）如果忽略其他因素，仅考虑距离，那么你能写出费用与距离之间的表达式吗？\n（3）如果考虑多个因素，给定一个具体用车情况，那么你能确定相应的收费标准吗？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-4:kp:determine-linear-expression",
+            "6-4:kp:compare-linear-models"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※20",
+            "type": "exploration",
+            "parts": [
+              {
+                "label": "1",
+                "text": "你所在地区的出租车收费与哪些因素有关？"
+              },
+              {
+                "label": "2",
+                "text": "如果忽略其他因素，仅考虑距离，那么你能写出费用与距离之间的表达式吗？"
+              },
+              {
+                "label": "3",
+                "text": "如果考虑多个因素，给定一个具体用车情况，那么你能确定相应的收费标准吗？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q21",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "※21. （1）在同一平面直角坐标系中画出一次函数y=−x+2，y=x+2的图象，这两个图象有什么位置关系？\n（2）一次函数y=−3x+2，y=3x+2的图象又有什么位置关系？一般地，你有怎样的猜想？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-3:kp:linear-graph"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "※21",
+            "type": "construction",
+            "parts": [
+              {
+                "label": "1",
+                "text": "在同一平面直角坐标系中画出一次函数y=−x+2，y=x+2的图象，这两个图象有什么位置关系？"
+              },
+              {
+                "label": "2",
+                "text": "一次函数y=−3x+2，y=3x+2的图象又有什么位置关系？一般地，你有怎样的猜想？"
+              }
+            ],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q22",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "22. 通过本章的学习，你对一次函数及其应用有哪些感悟？请以此为主题写一篇小短文。",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-4:kp:compare-linear-models"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "22",
+            "type": "exploration",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        },
+        {
+          "slug": "review-q23",
+          "role": "exercise",
+          "column": "复习题 · 联系拓广",
+          "text": "23. 一次函数的一般形式是y=kx+b（k，b为常数，k≠0）。结合本章的学习经验畅想一下：后续学习中还可能研究哪些形式的函数？对于具体形式的函数，后续学习中可能研究哪些内容？",
+          "figures": [],
+          "knowledgePointKeys": [
+            "6-2:kp:linear-function",
+            "6-1:kp:function-representations"
+          ],
+          "question": {
+            "kind": "exercise",
+            "originalNumber": "23",
+            "type": "exploration",
+            "parts": [],
+            "answerState": "original_missing",
+            "scoreable": false
+          }
+        }
+      ],
+      "figures": []
+    }
+  ]
+}

@@ -1,3 +1,9 @@
+import MarkdownIt from 'markdown-it'
+
+const questionMarkdown = new MarkdownIt({ html: false }) as unknown as {
+  parse(source: string, env: object): Array<{ type: string; map: [number, number] | null }>
+}
+
 export type AiCoachChoice = {
   label: 'A' | 'B' | 'C' | 'D'
   text: string
@@ -59,6 +65,74 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
   return undefined
 }
 
+function normalizeQuestionText(value: string): string {
+  const superscripts: Record<string, string> = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', '⁺': '+' }
+  return value.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, power => '^' + [...power].map(char => superscripts[char]).join(''))
+    .normalize('NFKC').replace(/\*\*|\$|\\(?:left|right)|\\[()[\]]/g, '')
+    .replace(/\\(?:dfrac|tfrac|frac)\{([A-Za-z0-9]+)\}\{([A-Za-z0-9]+)\}/g, '$1/$2')
+    .replace(/\^\{([-+A-Za-z0-9]+)\}/g, '^$1')
+    .replace(/\\neq?\b/g, '≠').replace(/−/g, '-').replace(/\s/g, '')
+}
+
+// Normalize question framing only. Negation, quantities and mathematical conditions stay intact.
+function normalizeChoiceStem(value: string): string {
+  return normalizeQuestionText(value).replace(/^#{1,6}/, '').replace(/^(?:题目|选择题|练习题)[:：]/, '')
+    .replace(/[?？。]+$/, '').replace(/\(\)$/, '')
+    .replace(/([一-龥])[，,](?=[一-龥])/g, '$1').replace(/^(?:以下|下面)/, '下列')
+    .replace(/^下列哪(?:一)?[个项](.*?)是(.+)$/, '下列$1中$2')
+    .replace(/中(?:哪(?:一)?[个项])?(?:是|属于)/g, '中').replace(/的是$/, '')
+}
+
+// A complete matching A-D set anchors the legacy copy. Never guess semantic similarity.
+function withoutDuplicateChoice(markdown: string, question: AiCoachQuestion): string {
+  if (question.type !== 'single_choice') return markdown
+  const lines = markdown.split('\n')
+  const protectedLines = lines.map(() => false)
+  for (const token of questionMarkdown.parse(markdown, {})) {
+    if ((token.type === 'fence' || token.type === 'code_block') && token.map) {
+      for (let line = token.map[0]; line < token.map[1]; line += 1) protectedLines[line] = true
+    }
+  }
+  const removals: Array<{ start: number; end: number }> = []
+  const stem = normalizeChoiceStem(question.stem)
+  for (let index = 0; index < lines.length; index += 1) {
+    if (protectedLines[index] || !lines[index].trim()) continue
+    for (let optionLine = index; optionLine < Math.min(lines.length, index + 32); optionLine += 1) {
+      if (protectedLines[optionLine]) break
+      const firstChoice = lines[optionLine].match(/(^|[ \t]+)(?:[-*]\s+)?(?:\*\*)?A(?:\*\*)?[.．、)）:：]/)
+      if (!firstChoice) continue
+      const prefix = [...lines.slice(index, optionLine), lines[optionLine].slice(0, firstChoice.index)].join('\n')
+      if (normalizeChoiceStem(prefix) !== stem) break
+      const optionText = [lines[optionLine].slice(firstChoice.index), ...lines.slice(optionLine + 1)].join('\n')
+      const markers = [...optionText.matchAll(/(^|\n|[ \t]+)(?:[-*]\s+)?(?:\*\*)?([A-D])(?:\*\*)?[.．、)）:：](?:\*\*)?\s*/g)].slice(0, 4)
+      if (markers.length !== 4 || markers.some((marker, order) => marker[2] !== question.options[order].label)) break
+      const contentStart = (order: number) => markers[order].index! + markers[order][0].length
+      if (markers.slice(0, 3).some((_, order) => normalizeQuestionText(optionText.slice(contentStart(order), markers[order + 1].index)) !== normalizeQuestionText(question.options[order].text))) break
+      // Stop at the first complete D option, leaving the following hints/diagrams alone.
+      let end = contentStart(3)
+      while (end <= optionText.length) {
+        const newline = optionText.indexOf('\n', end)
+        end = newline < 0 ? optionText.length : newline
+        if (normalizeQuestionText(optionText.slice(contentStart(3), end)) === normalizeQuestionText(question.options[3].text)) break
+        if (newline < 0 || end - contentStart(3) > 2000) { end = -1; break }
+        end += 1
+      }
+      if (end < 0) break
+      const endLine = optionLine + optionText.slice(0, end).split('\n').length
+      if (protectedLines.slice(index, endLine).some(Boolean)) break
+      let start = index
+      let heading = index - 1
+      while (heading >= 0 && !lines[heading].trim()) heading -= 1
+      if (heading >= 0 && !protectedLines[heading] && /^(?:题目|选择题|练习题)[:：]?$/.test(lines[heading].replace(/\*\*|^#+\s*/g, '').trim())) start = heading
+      removals.push({ start, end: endLine })
+      index = endLine - 1
+      break
+    }
+  }
+  for (const { start, end } of removals.reverse()) lines.splice(start, end - start)
+  return removals.length ? lines.join('\n').trim() : markdown
+}
+
 export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion; openQuestion?: true } {
   const start = content.indexOf(QUESTION_START)
   if (start < 0) {
@@ -90,7 +164,7 @@ export function splitAiCoachMessage(content: string): { markdown: string; questi
   } catch {
     question = undefined
   }
-  return { markdown, ...(question ? { question } : {}) }
+  return { markdown: question ? withoutDuplicateChoice(markdown, question) : markdown, ...(question ? { question } : {}) }
 }
 
 export function parseAiCoachAnswer(content: string): AiCoachAnswer | undefined {
@@ -115,4 +189,28 @@ export function buildAiCoachAnswerMessage(question: AiCoachQuestion, answer: str
   const visible = question.type === 'single_choice' ? `我的选择：${normalized}` : `我的答案：${normalized}`
   const payload: AiCoachAnswer = { questionId: question.id, questionType: question.type, answer: normalized, ...(questionMessageId ? { questionMessageId } : {}) }
   return `${visible}\n\n[AI_COACH_ANSWER]${JSON.stringify(payload)}[/AI_COACH_ANSWER]`
+}
+
+/** Bind answers to the saved question message; isolate legacy answers at reused IDs. */
+export function findAiCoachSubmission(
+  messages: ReadonlyArray<{ id?: string | number; role: string; content: string }>,
+  message: { id?: string | number; role: string; content: string },
+): AiCoachAnswer | undefined {
+  const question = splitAiCoachMessage(message.content).question
+  if (!question) return undefined
+  const messageId = message.id === undefined ? undefined : String(message.id)
+  const index = messages.findIndex(item => item === message || (messageId !== undefined && String(item.id) === messageId))
+  if (index < 0) return undefined
+  const following = messages.slice(index + 1)
+  if (messageId !== undefined) {
+    const exact = following.filter(item => item.role === 'user').map(item => parseAiCoachAnswer(item.content))
+      .find(answer => answer?.questionMessageId === messageId && answer.questionId === question.id && answer.questionType === question.type)
+    if (exact) return exact
+  }
+  for (const item of following) {
+    if (item.role === 'assistant' && splitAiCoachMessage(item.content).question?.id === question.id) break
+    const answer = item.role === 'user' ? parseAiCoachAnswer(item.content) : undefined
+    if (answer && !answer.questionMessageId && answer.questionId === question.id && answer.questionType === question.type) return answer
+  }
+  return undefined
 }

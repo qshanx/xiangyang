@@ -81,9 +81,42 @@ test('连字符章节码 3-1 的定位意图不受点分隔改造影响', () => 
   assert.equal(service.isDeterministicSectionLocationRequest('教材 3-1 平均数在哪一页'), true)
 })
 
-test('正文小数会进入章节码候选提取，防误伤由检索层 outline 对照把关', () => {
+test('普通小数不触发章节定位意图', () => {
   const { service } = createHarness([mathDocument])
-  assert.equal(service.isDeterministicSectionLocationRequest('0.5 是什么意思'), true)
+  assert.equal(service.isDeterministicSectionLocationRequest('0.5 是什么意思'), false)
+  assert.equal(service.isDeterministicSectionLocationRequest('3.1 米是多少厘米'), false)
+})
+
+test('目录确有同号小节时，数量和算术问题仍走普通检索', async () => {
+  const chunk = {
+    id: 555,
+    documentId: 901,
+    content: '长度单位换算：3.1米是310厘米；把3.1保留一位小数仍是3.1。',
+    metadata: { sectionCode: '2-1' },
+    document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 },
+  }
+  const unrelatedSection = {
+    ...chunk, id: 556, content: '3.1 平均数一节介绍数字 3.1。', metadata: { sectionCode: '3-1' },
+  }
+  for (const question of ['3.1 米是多少厘米', '3.1米是多少厘米', '3.1米是什么意思', '把 3.1 保留一位小数', '教材里的3.1米是多少厘米', '讲解3.1米的换算', '讲解第3.1节\n追问：3.1米是什么意思']) {
+    const { service } = createHarness([mathDocument], [chunk, unrelatedSection])
+    const results = await service.retrieve(question, [70], 1, [901])
+    assert.ok(results.length > 0, question)
+    assert.equal(results[0].chunkId, 555, question)
+    assert.notEqual(results[0].retrievalKind, 'section_location', question)
+    assert.equal(results[0].sectionCode, '2-1', question)
+  }
+})
+
+test('明确第3.1节的讲解请求经目录确认后聚焦节正文', async () => {
+  const chunks = [
+    { id: 555, documentId: 901, chunkIndex: 41, content: '3.1 平均数正文', metadata: { sectionCode: '3-1', pageStart: 100, pageEnd: 101 }, document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 } },
+    { id: 556, documentId: 901, chunkIndex: 45, content: '3.2 中位数正文', metadata: { sectionCode: '3-2', pageStart: 108, pageEnd: 109 }, document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 } },
+  ]
+  const { service } = createHarness([mathDocument], chunks)
+  const results = await service.retrieve('讲解第3.1节', [70], 5, [901])
+  assert.deepEqual(results.map(result => result.chunkId), [555])
+  assert.equal(results[0].sectionCode, '3-1')
 })
 
 test('小数问题经 outline 对照未确认后回退语义检索，不再拒答', async () => {
