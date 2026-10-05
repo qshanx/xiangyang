@@ -522,3 +522,10 @@ Knowledge Admin 新增受 `knowledge_base:edit` 保护的 `POST /knowledge-admin
 - 455px真实当前页面文字已可见，按钮74×44、输入框181px、无横向溢出；现有账号语音未开启，仍准确禁用。截图 /private/tmp/photo-hold-to-talk-local-455.jpg 及 /private/tmp/photo-voice-button-*.png。对应Issue comment5987613971；正式提交及合并版本门禁、PR和前端静态生产发布结果待实际追加。
 
 - 发布准备整合最新main a85c16bbb77a14a068325e9e235c8c21dd33d5ef：仅日志追加冲突，双方记录完整保留；17份原在制源码/测试/架构文件逐字节匹配本任务快照。上游教材与CI资产保留，不进入本PR相对main差异。正式干净提交门禁和发布结果仍待实际执行。
+
+
+## 2026-10-05 · #995 空格语音提示与短按回归
+
+- 阿磊明确要求提示和实际空格录音恢复原样。现有useVoiceInput键盘逻辑与原提示未删除；真实本地服务返回enabled=false，隔离库转写模型存在、启用、默认启用三个布尔检查均true，仍不能排除总开关、账号范围或额度禁用。未读改真实env或密钥；仅三项非密钥本地配置例外待用户明确答复，不把控制回归当真实ASR恢复。
+- 只在既有拍题四步语音测试增加完整空草稿placeholder、短按空格正常插入、400ms后无录音/上传且可编辑；继续验证连续长按松开回填和仅手动发送。指定用例1/1通过，0失败/跳过，真实MediaRecorder/HTTP接收器但固定ASR响应。页面结构、共享语音行为不变。
+- 整合最新main f8e8d76f7db08274c02d5c08d841f5795d38b733，保留上游教材检索改动；新增专项测试与原产品修复的最终提交门禁待执行。此前ed3fe668正式partial通过：backend-student-learning、frontend-student-learning，数据库25/25、后端522通过/15既存条件跳过、前端271/271、浏览器210/210与双构建。该证明不能代替新提交发布记录。

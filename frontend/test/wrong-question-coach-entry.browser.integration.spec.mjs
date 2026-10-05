@@ -536,7 +536,17 @@ async function assertPhotoVoiceLabel(page, selector, context) {
 test('拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送',{skip,timeout:25000},async()=>{
   await withVoiceReceiver(async({setupVoice,received})=>{
     await withPhotoVoice(setupVoice,async(page,actions)=>{
-      await verifyHoldSpace(page,'textarea[aria-label="给教练的消息"]',received,'photo_session','11111111-1111-4111-8111-111111111111')
+      const input='textarea[aria-label="给教练的消息"]'
+      assert.equal(await page.$eval(input,e=>e.value),'')
+      assert.equal(await page.$eval(input,e=>e.placeholder),'输入想法，按住空格说话')
+      await page.focus(input);await page.keyboard.press('Space')
+      assert.equal(await page.$eval(input,e=>e.value),' ','短按空格正常输入空格')
+      await new Promise(resolve=>setTimeout(resolve,400))
+      assert.equal(await page.$('.voice-recording-feedback'),null,'短按释放后超过录音阈值仍不录音')
+      assert.equal(received.length,0,'短按空格不上传音频')
+      assert.equal(await page.$eval(input,e=>e.readOnly),false)
+      await page.$eval(input,e=>{e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));e.setSelectionRange(0,0)})
+      await verifyHoldSpace(page,input,received,'photo_session','11111111-1111-4111-8111-111111111111')
       assert.equal(actions.length,0,'转写不能自动提交学习请求')
       const draft=await page.$eval('textarea',e=>e.value)
       await page.click('.input-row .primary')
