@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 
 const learningTest = /(?:wrong[-]?question|wrong[-]?book|photo[-]|ai-coach|coach[-]|five-step|guardian-progress|learning-core-import-boundary|learning-(?:cycle-correction|evidence-correction|coach-action|completion-feedback)|chat-completion|conversation-(?:context|stream-lifecycle)|student-(?:plain-chat|chat-session|ai-entry|ai-stream))/i
 export const learningTestFile = file => learningTest.test(file.split('/').at(-1))
-const textbookTest = /(?:grade8-math-course-bootstrap|textbook|reviewed-lesson-knowledge-point-catalog|curriculum-source-bundle|document-version|knowledge-document|knowledge-admin-vector|rag-version-consistency|retrieval-textbook)/i
+const textbookTest = /(?:grade8-math-course-bootstrap|grade[0-9].*-review-|textbook|reviewed-lesson-knowledge-point-catalog|curriculum-source-bundle|document-version|knowledge-document|knowledge-admin-vector|rag-version-consistency|retrieval-textbook)/i
 const textbookSource = /^backend\/src\/(?:courses-admin\/(?:verified-textbook-course-bootstrap\.service|grade8-math-course-bootstrap|staged-textbook-course-bootstrap|textbook-knowledge-point-candidate-supply|staged-textbook-knowledge-base-isolation|chat-textbook-knowledge-point-candidate-generator|reviewed-lesson-knowledge-point-catalog|textbook-knowledge-review\.service|textbook-knowledge-review\.controller|textbook-structured-content|textbook-structure-candidate-storage)\.ts$|knowledge-admin\/(?:verified-textbook-import\.service|staged-textbook-markdown-catalog)\.ts$)/
 const textbookScripts = new Set([
   'backend/scripts/compile-grade8-math-wholebook.js',
@@ -49,6 +49,7 @@ const textbookScripts = new Set([
   'backend/scripts/import-staged-grade7-textbooks.ts',
   'backend/scripts/import-staged-textbook-markdown-corpus.ts',
   'backend/scripts/import-grade8-upper-english-review-candidate.ts',
+  'backend/scripts/import-grade7-upper-english-review-candidate.ts',
   'backend/scripts/import-textbook-resources.ts',
   'backend/scripts/import-verified-textbook.ts',
   'backend/scripts/isolate-staged-grade7-textbook-sources.ts',
