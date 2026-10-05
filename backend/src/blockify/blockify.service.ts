@@ -389,13 +389,7 @@ export class BlockifyService {
     t = t.replace(new RegExp("[" + String.fromCodePoint(0x0750) + "-" + String.fromCodePoint(0x077F) + "]", "g"), "")
     t = t.replace(new RegExp("[" + String.fromCodePoint(0x2980) + "-" + String.fromCodePoint(0x29FF) + "]", "g"), "")
     t = t.replace(new RegExp("[" + String.fromCodePoint(0x2100) + "-" + String.fromCodePoint(0x214F) + "]", "g"), "")
-    // 清除图表数据噪声（坐标轴数字/百分比序列/年份序列）
-    // 3+ 连续 3-4 位数字 → 坐标轴
-    t = t.replace(/(?:^|[\s])[0-9]{1,4}(?:[\s]+[0-9]{1,4}){3,}(?=[\s]|$)/g, "")
-    // 3+ 连续百分比 → 饼图标签
-    t = t.replace(/(?:^|[\s])[0-9]+%(?:[\s]+[0-9]+%){2,}(?:[\s]+[0-9]+)?(?=[\s]|$)/g, "")
-    // 3+ 连续年份 → 折线图横轴
-    t = t.replace(/(?:^|[\s])(?:19|20)[0-9]{2}(?:[\s]+(?:19|20)[0-9]{2}){2,}(?:[\s]+[0-9]{1,3})?(?=[\s]|$)/g, "")
+    // 没有图表来源身份时，数列、百分比和年份仍可能是题面事实。
     t = t.replace(/[\s]{2,}/g, " ")
     // 合并空白
     t = t.replace(/(\S)\s{3,}(\S)/g, '$1 $2')
@@ -718,11 +712,17 @@ export class BlockifyService {
     }
     if (metaType === 'table') return BlockType.TABLE_TEXT
 
+    const numericInTextContext = /\d/.test(text)
+      && Number.isInteger(segment.source.pageNumber)
+      && !this.matchCopyright(text) && !this.matchHeaderFooter(text)
+      && _allSegments.some(other => other.source.pageNumber === segment.source.pageNumber
+        && /[一-鿿]/.test(other.content)
+        && !this.matchCopyright(other.content) && !this.matchHeaderFooter(other.content))
     // 1. NOISE
-    if (len < 10) return BlockType.NOISE
+    if (len < 10 && !numericInTextContext) return BlockType.NOISE
     if (stats.rareCharRatio > 0.3) return BlockType.NOISE
-    if (stats.chineseRatio < 0.02 && stats.digitRatio > 0.6) return BlockType.NOISE
-    if (this.matchChartNoise(text, stats)) return BlockType.NOISE
+    if (stats.chineseRatio < 0.02 && stats.digitRatio > 0.6 && !numericInTextContext) return BlockType.NOISE
+    if (this.matchChartNoise(text, stats) && !numericInTextContext) return BlockType.NOISE
 
     // 2. COPYRIGHT
     if (this.matchCopyright(text)) return BlockType.COPYRIGHT
@@ -780,10 +780,8 @@ export class BlockifyService {
   }
 
   private matchHeaderFooter(text: string): boolean {
-    return /^—+\s*\d+\s*—+$/m.test(text) ||
-      /^第?\s*\d+\s*页?\s*[/|]\s*\d+\s*页?$/m.test(text) ||
-      /^页码[：:]\s*\d+[/|]\d+$/m.test(text) ||
-      /^[-—]\s*\d+\s*[-—]$/m.test(text)
+    return /^第?\s*\d+\s*页\s*[/|]\s*(?:共\s*)?\d+\s*页?$/m.test(text) ||
+      /^页码[：:]\s*\d+[/|]\d+$/m.test(text)
   }
 
   private matchToc(text: string): boolean {
