@@ -117,7 +117,11 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    await page.evaluate((png, count, mobile) => { const transfer = new DataTransfer(); for (let i = 0; i < count; i++) transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], `q${i}.png`, { type: 'image/png' })); const input = document.querySelector(mobile ? '.photo-camera input[type=file]' : 'input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png, count, mobile)
   }
   await upload(2)
-  await page.waitForFunction(() => document.querySelector('.region-picker img')?.complete && !document.querySelector('.region-box.active')?.disabled)
+  await page.waitForFunction(manual => {
+   const image = document.querySelector('.region-picker img')
+   const target = document.querySelector(manual ? '.simple-empty button' : '.region-box.active')
+   return image?.complete && image.naturalWidth > 0 && document.querySelector('.capture-toolbar > button')?.disabled === false && target?.disabled === false
+  }, {}, manual)
   if (!manual && !teacherIntent && !single) { assert.equal(calls.includes('recognize'),false,'default multi-question capture first shows every frame');assert.equal(calls.includes('verify'),false);await page.click('.capture-intent button:last-child') }
   if (!manual && !teacherIntent) await page.waitForFunction(({count,single})=>document.querySelectorAll(single?'.manual-title-preview':'.candidate-summary').length===count&&document.querySelector('.region-box.active')?.disabled===false,{},{count:single?1:2,single})
   assert.equal(batch.pages.length, 2)
