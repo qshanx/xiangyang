@@ -25,7 +25,7 @@
 
 ## 当前源码与旧真实路径的关系
 
-同步新main bce5b137（#1018）仅带来上游协作门禁/后端改动；本PR前端产品文件在4d真实路径后没有再次改变，见 [源文件指纹](ui-repair-source-fingerprints.json)。这些指纹只支持对应前端/语音的局部证据复用，不支持新后端组合或合并提交全面验收。真实ASR运行时后端来自4d冻结构建，后续CI中的新后端与生产静态发布各自记录，不改写旧运行归属。
+同步新main bce5b137（#1018）后、截至5edaf0c7，八个归档产品文件与4d真实路径的指纹一致。正式审查随后发现默认核对未显示原作答，本次仅补该展示行；PhotoBatchReview 的新指纹单独记录，不能再称八个文件均与旧运行一致。其余文件及三个语音相关源文件的局部复用以 [源文件指纹](ui-repair-source-fingerprints.json) 为准，不支持新后端组合或合并提交全面验收。真实ASR运行时后端来自4d冻结构建，后续CI中的新后端与生产静态发布各自记录，不改写旧运行归属。
 
 新合同、记录和新main的最后干净提交必须重新通过默认门禁及独立Standards/Spec，精确版本结果继续追加Issue。未取得对应成功记录之前，旧20c门禁不能替代新提交证明；公网静态资源/健康页通过也不能替代生产完整学习路径。
 
@@ -138,13 +138,13 @@ These records retain their original execution versions and limitations. They do 
 
 ## 2026-10-05 当前两题真实编辑收录补测
 
-指定测试聊天补做 run024，前端 a7bd8bea272bd4f1f3cffb88f62d34731c2a674e，后端正式隔离服务冻结构建仍为4d044c56，构建时间2026-10-05T06:58:16.141Z。五个拍题前端文件测试前后SHA一致并与本文指纹一致；不能据此称新main后端组合已实测。
+指定测试聊天补做 run024，前端 a7bd8bea272bd4f1f3cffb88f62d34731c2a674e，后端正式隔离服务冻结构建仍为4d044c56，构建时间2026-10-05T06:58:16.141Z。五个拍题前端文件测试前后SHA一致，与原归档 comparisonCommit a0b58238 的指纹一致。随后补默认原作答展示行使 PhotoBatchReview 指纹改变，run024 不改写为该新源文件版本实测；不能据此称新main后端组合已实测。
 
 正常UI合成身份登录201，实际上传两张自绘合成math-01/math-03，各首次定位/识别后有两道完整题，题干/原作答与图一致。旧四题批次先只读确认，不用于代替新路径。首驱动在选择数学本前用了错误的编号前置条件，收录前停止；first-driver-failure.json保留。校正为页面权威数学本41后，在同一新批次继续，没有重新上传或重跑首次定位/识别。因此这是同一新批次分两段操作，不能说成一段无中断浏览器运行。
 
 取消另一题，所选题干改为“解方程：2(x+3)=14。（合成复测024）”，原作答仍x=10，先选数学本，最终确认前verify/collect均为0。仅点一次最终收录按钮：题面PATCH200→内部recognize200→verify200→collect200（presentation写入另外记录）；回执成功1题，未选题仍未收录。内部recognize是修改后现有重新核验链路的一部分，不能说成全路径仅两次模型调用。目录从3增加到4，只有一条新题，刷新后同一修改文字、原作答和数量仍保持。旧批次已收录3题和剩余题状态未变化，没有重复旧题。
 
-原始result.json、初次失败指标和七张截图位于 /private/tmp/xiangyang-acceptance/oct05-5182-edit-once-024/；此处保留可读取摘要和下方白名单指标。该补测无拦截、固定模型回复或自动重试，不涉及学习四阶段、语音或生产验收；测试浏览器已关闭。本段证明当前前端/冻结正式后端组合的多题编辑保存和一次最终收录，历史run020/run023仍分别保留。
+原始result.json、初次失败指标和七张截图位于 /private/tmp/xiangyang-acceptance/oct05-5182-edit-once-024/；此处保留可读取摘要和下方白名单指标。该补测无拦截、固定模型回复或自动重试，不涉及学习四阶段、语音或生产验收；测试浏览器已关闭。本段证明 a7bd8bea 前端/冻结正式后端组合的多题编辑保存和一次最终收录；新展示行不改变该命令链，仍须在新版本浏览器回归。历史run020/run023仍分别保留。
 
 ## 最终任务模块门禁
 
@@ -220,3 +220,10 @@ a7bd8bea272bd4f1f3cffb88f62d34731c2a674e 的默认部分 CI .runtime/local-ci/20
 
 
 Independent tester final allowlisted record: [run024](collection-20261005-real-edited-summary.json). The initial harness parsed notebook 41 and count 4 as 414; it stopped before editing/verify/collect. Final source/report hashes and both phases are retained there. Screenshot02 was overwritten by the resumed same-batch view; initial response/request JSON is preserved. Total public API counts: locate2, recognize3, verify1, collect1; not provider billing counts.
+
+
+## 正式审查后补默认原作答核对
+
+5edaf0c7 的独立 Standards/Spec 审查没有通过：默认简化核对卡未展示原作答；当前源码单题修改至独立地图路径缺少可绑定版本的真实证据。旧单题报告没有运行时文件指纹，不能补作新版本成功记录。按 Issue #995 评论5991889594，仅在已有题干/选项下补原作答展示，复用安全富文本渲染；空白明确“未填写”，未识别明确提示补录，不回填参考答案。普通修改入口、最终确认、两栏与原四步学习页保持原样。新定向实际DOM、run025和正式门禁结果分别追加，完成前不称当前单题全路径验收通过。
+
+受控实际Chrome DOM红测2/2复现默认原作答节点缺失；补展示行后同用例2/2通过，追加未识别、390手机与collect桌面3/3通过，0跳过。原编辑关闭、参考答案不泄露、44px/无横向溢出和原确认顺序断言保留。私有Vite构建通过，未跑类型检查/正式CI或真实业务，该结果不能替代run025。[原始白名单报告](default-original-answer-20261005-dom.json)保留命令、源文件/产物/日志hash以及一次准备cwd错误，排除该旧源码临时构建为绿证据。

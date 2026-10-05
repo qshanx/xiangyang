@@ -1,0 +1,109 @@
+{
+  "scope": "AC-02 default original-answer display only; controlled Chrome DOM diagnostics",
+  "baseHead": "5edaf0c7921c51214318f0e396189141d4cfce44",
+  "sourceBefore": {
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "087c13930d658d16e44fcdca40f8e26c81ae1610f3eaac93212f7a97edea2d63"
+  },
+  "sourceAfter": {
+    "frontend/src/components/photo-study/PhotoBatchReview.vue": "33d0ac5c78ff9e7b2081068855c4cec8351946bef7b48c189ff8095407cf1b5b",
+    "frontend/test/photo-two-entry.browser.integration.spec.mjs": "22d01eac14c29d02891d53a8926855b622cc2dcdbcd646f6a4b37363c6ad0ead"
+  },
+  "productDiff": {
+    "files": 1,
+    "insertions": 2,
+    "deletions": 0
+  },
+  "testDiff": {
+    "files": 1,
+    "insertions": 9,
+    "deletions": 0
+  },
+  "red": {
+    "command": "node /private/tmp/issue995-default-answer-browser.mjs /private/tmp/issue995-default-answer-red-dist /private/tmp/issue995-default-answer-red.log",
+    "status": 1,
+    "tests": 2,
+    "passed": 0,
+    "failed": 2,
+    "skipped": 0,
+    "failure": "actual default DOM has no .manual-answer-preview while corrections remain closed",
+    "testSHA256": "572d6ed2b5d832b27d1378fbee1fb35bd8a6bab1c90e25cfb9c32692fc6b5282",
+    "indexSHA256": "cd598daa7a8a824a40c3aae74680f6c379b7dcc3b6c3a0ea72507e7523e5a729",
+    "logSHA256": "f0fc42ca6dd59dad4826aa01d033b860aca966e79c4e2f8a0cf3b85d0a135b98"
+  },
+  "green": {
+    "command": "PHOTO_REVIEW_SCREENSHOTS=/private/tmp/issue995-default-answer-screenshots node /private/tmp/issue995-default-answer-browser.mjs /private/tmp/issue995-default-answer-green-dist /private/tmp/issue995-default-answer-green.log",
+    "status": 0,
+    "tests": 2,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "logSHA256": "3417a3796561bb20d2a8a97e6809ca49085e83ae23e42f05ccc6f510ed29eaee"
+  },
+  "followup": {
+    "command": "PHOTO_REVIEW_SCREENSHOTS=/private/tmp/issue995-default-answer-screenshots node /private/tmp/issue995-default-answer-followup.mjs /private/tmp/issue995-default-answer-green-dist /private/tmp/issue995-default-answer-followup.log",
+    "status": 0,
+    "tests": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "cases": [
+      "single-desktop missing original recognition",
+      "teacher 390x844 default original answer",
+      "collect 1440x900 default original answer"
+    ],
+    "logSHA256": "9ab37018c94fbe3a77a1d06561b95350f2170b26d02d7b846854bab18f927710"
+  },
+  "build": {
+    "command": "node node_modules/vite/bin/vite.js build --outDir /private/tmp/issue995-default-answer-green-dist",
+    "status": 0,
+    "log": "/private/tmp/issue995-default-answer-build-fixed.log",
+    "logSHA256": "254e025df9aa55ea38d6a025035ddc91d22fbe906011a3245a18bf2baa3e1493",
+    "indexSHA256": "7997948fb720eea48ae336bf7606eee421d214ddb24a3cc3a179cb9e30335400",
+    "typecheckExecuted": false
+  },
+  "runner": {
+    "primary": "/private/tmp/issue995-default-answer-browser.mjs",
+    "primarySHA256": "61ea1e2c83d0b4c4fd29f3cfb7e616068322ae26d0ad27cce87fe51145f7f98c",
+    "followup": "/private/tmp/issue995-default-answer-followup.mjs",
+    "followupSHA256": "580ea016ea7ec69e3008bd9fc0abff4fcb12f3cbb73866584f66eca20788441d"
+  },
+  "screenshots": [
+    {
+      "path": "/private/tmp/issue995-default-answer-screenshots/photo-review-collect-1440.png",
+      "sha256": "95283766ab7531d60d95b3ee6384ba5e071c98496776487bd9bc91614b1ccb74"
+    },
+    {
+      "path": "/private/tmp/issue995-default-answer-screenshots/photo-review-teacher-1440.png",
+      "sha256": "48eb01e314c9a549886afb823ff723a800df11a7590d5c8e44592553265fb3e2"
+    },
+    {
+      "path": "/private/tmp/issue995-default-answer-screenshots/photo-review-teacher-390.png",
+      "sha256": "4981de734a567371f3bc6d04a6b5bb4ed47699e477e81f0637a0fe2992bee885"
+    }
+  ],
+  "assertions": [
+    "default corrections aria-expanded=false and no card-fields/advanced-toggle",
+    "stem and A/B choices retained",
+    "recognized original B visible before editor",
+    "blank original shows 未填写 without reference answer",
+    "missing original explicitly shows 未识别到原作答，可修改补录",
+    "existing final confirmation/order/recheck/learning/collection assertions retained",
+    "mobile no horizontal overflow and all action targets>=44px"
+  ],
+  "safety": {
+    "allApiIntercepted": true,
+    "uninterceptedApiServerFails503": true,
+    "paidModelsCalled": false,
+    "realBackendBusinessCalled": false,
+    "stagingRestartedOrSynced": false,
+    "formalCiExecuted": false,
+    "gitCommitsMade": false,
+    "frontendDistModified": false
+  },
+  "preparationError": "The first patch command used frontend cwd with root-relative paths, so the patch failed with FileNotFoundError and did not modify source. Its subsequent old-source temporary build is excluded from green evidence; corrected source patch and private build were completed sequentially before green runs.",
+  "limits": [
+    "controlled HTTP fixtures only, not model OCR quality or real persistence",
+    "root must run final official CI and fresh independent review",
+    "root controls external real local acceptance after product-source freeze"
+  ]
+}

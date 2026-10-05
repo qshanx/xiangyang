@@ -149,6 +149,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    assert.deepEqual(calls.slice(-2), ['verify', 'teacher']); assert.equal(batch.candidates.length, 2); assert.equal(batch.candidates.find(item => item.id === 'c2').sessionId, '11111111-1111-4111-8111-111111111111'); assert.equal(batch.targetNotebookId, null); return
   }
   if (single) {
+   assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未识别到原作答，可修改补录/, 'missing original-answer recognition is explicit and does not guess an answer')
    assert.equal(batch.mode, 'teacher'); assert.equal(batch.candidates.length, 1); assert.equal(calls.includes('verify'), false); assert.equal(calls.includes('teacher'), false)
    assert.equal(await page.$eval('.verification button.primary', button => button.disabled), incomplete)
    if (incomplete) {
@@ -224,6 +225,9 @@ test('single uploaded question recognizes automatically and enters the independe
   await page.evaluate(png => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), char => char.charCodeAt(0))], 'one-question.png', { type: 'image/png' })); const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) }, png)
   await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
   assert.deepEqual(calls, ['upload', 'locate', 'end', 'recognize'], 'one question is recognized without a box click or implicit review')
+  assert.match(await page.$eval('.manual-answer-preview', node => node.textContent), /原作答.*未填写/, 'a confirmed blank original answer is not replaced by a model reference')
+  assert.equal(await page.$eval('.correction-toggle', button => button.getAttribute('aria-expanded')), 'false')
+  assert.equal(await page.$('.card-fields'), null)
   assert.equal(await page.$('.learning-map,.photo-session-coach'),null);assert.doesNotMatch(await page.$eval('.batch-review',node=>node.textContent),/尚未核对的参考答案/,'the review does not expose an answer before confirmation')
   await page.click('.verification button.primary')
   await assertIndependentLearning(page, sid, batch.id, candidate.id)
@@ -542,6 +546,11 @@ for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of revi
   assert.deepEqual(calls, [], 'opening a recognized source cannot check, collect, or teach automatically')
   assert.equal(await page.$('.simple-review .review-heading, .manual-question-label, .manual-hint, .photo-header span, .page-switch'), null, 'single review has no repeated title, counter, status row, or helper label')
   assert.equal(await page.$eval('.correction-toggle', button => button.textContent), '修改题目')
+  assert.equal(await page.$eval('.correction-toggle', button => button.getAttribute('aria-expanded')), 'false', 'recognized content is reviewable before opening corrections')
+  assert.equal(await page.$('.card-fields, .advanced-toggle'), null, 'the default review keeps both ordinary and advanced editors closed')
+  assert.match(await page.$eval('.manual-title-preview', node => node.textContent), /分解因式/)
+  assert.deepEqual(await page.$$eval('.manual-option-preview > b', nodes => nodes.map(node => node.textContent)), ['A', 'B'])
+  assert.deepEqual(await page.$eval('.manual-answer-preview', node => ({ label: node.firstElementChild.textContent, answer: node.lastElementChild.textContent, visible: node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0 && getComputedStyle(node).visibility === 'visible' })), { label: '原作答', answer: 'B', visible: true }, 'the original answer is visible alongside the stem and options without entering the editor')
   assert.equal(await page.$eval('.correction-toggle', button => Number.parseFloat(getComputedStyle(button).fontSize)), 16)
   assert.equal(await page.$eval('.manual-question', node => getComputedStyle(node).borderTopWidth), '0px', 'question content has no nested card')
   assert.equal(await page.$$eval('.manual-option-preview', buttons => buttons.length), 2)
