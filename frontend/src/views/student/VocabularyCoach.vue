@@ -11,7 +11,7 @@
 
     <section v-else-if="view === 'prepare'" class="map-entry">
       <label class="scope-label">教材范围<select v-model="scopeKey" :disabled="submitting" @change="selectScope"><option v-for="item in scopes" :key="scopeId(item)" :value="scopeId(item)">{{ item.grade }} · {{ item.edition }} · {{ item.volume }}</option></select></label>
-      <div v-if="plan?.status === 'existing_round'" class="existing-round" role="status"><p>{{ plan.message }}</p><el-button type="primary" :disabled="submitting" @click="continueExistingRound">继续原轮次</el-button></div>
+      <div v-if="plan?.status === 'existing_round' || (plan?.status === 'ready' && plan.activeRound)" class="existing-round" role="status"><p>{{ plan.message || '已有未完成的学习轮次，可以查看原轮次进度。' }}</p><p v-if="plan.activeRound?.paused">原轮次已暂停，先查看当前进度，再点“继续学习”恢复。</p><el-button type="primary" :disabled="submitting" @click="continueExistingRound">继续原轮次</el-button></div>
       <section v-if="scope?.sourceOrder" class="learning-mode-entry" aria-label="选择词汇学习方式">
         <button type="button" :aria-pressed="learningMode === 'ordered'" :disabled="submitting" @click="selectMode('ordered')"><strong>按教材顺序学新词</strong><small>从原书下一词继续，逐词学习</small></button>
         <button type="button" :aria-pressed="learningMode === 'review'" :disabled="submitting" @click="selectMode('review')"><strong>复习到期单词</strong><small>单独巩固已学词，不插入新词</small></button>

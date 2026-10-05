@@ -117,7 +117,7 @@ async function withVocabularyPage(resolve, run) {
       : route === '/api/student/vocabulary/scopes' ? [orderedScope]
       : route === '/api/student/vocabulary/progress' ? { units: [{ unitCode: 'Unit 1', unitTitle: '第一单元', score: null, practicedWords: 0, wordCount: 58 }], practicedWords: 0, wordCount: 58 }
       : route.includes('/api/student/vocabulary/progress/units/') ? { unit: { unitCode: 'Unit 1', unitTitle: '第一单元', practicedWords: 0, wordCount: 58, directions: [] }, items: [], total: 58 }
-      : resolve(route, Object.fromEntries(url.searchParams), JSON.parse(request.postData() || '{}'))
+      : resolve(route, Object.fromEntries(url.searchParams), JSON.parse(request.postData() || '{}'), request.method())
     void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
   })
   try { await run(page) } finally { await browser.close() }
@@ -152,6 +152,44 @@ test('旧混合轮次只能明确继续原轮次，不能因切换到原序另�
     assert.equal(next[0].roundId, 'round:legacy')
     assert.equal(next[0].unitCode, 'Unit 1')
     assert.equal(next[0].learningMode, undefined, '续旧mixed省略学习方式，不改成ordered')
+  })
+})
+
+test('正式入口可查看同模式暂停原轮次，显式继续前不恢复或另开轮次', { skip, timeout: 60_000 }, async () => {
+  const next = [], writes = []
+  const card = { status: 'ready', paused: true, learningMode: 'ordered', roundId: 'round:paused', taskId: 'task:paused', entryId: 'entry:paused', sourceEntryKey: 'seven-unit-one-six', sourceHash: 'source-seven', contentVersion: 1, unitPosition: 6, unitTotal: 58, mode: 'new', lesson: { code: 'Unit 1', title: '第一单元' }, prompt: 'hold', direction: 'english_to_chinese', options: ['拿着；抓住', '题目'], maxHintLevel: 3, hints: ['想想手里的东西'], hintLevel: 1, draft: '1', progress: { currentTaskNumber: 6, completedTaskCount: 5, orderedCompletedWordCount: 5, orderedTotalWordCount: 58 } }
+  await withVocabularyPage((route, query, body, method) => {
+    if (route === '/api/student/vocabulary/plan') return { status: 'ready', learningMode: 'ordered', activeRound: { id: card.roundId, unitCode: 'Unit 1', learningMode: 'ordered', paused: true } }
+    if (route === '/api/student/vocabulary/next') { next.push({ method, query }); return card }
+    if (method === 'POST') writes.push({ route, body })
+    if (route === '/api/student/vocabulary/resume') return { resumedCount: 1 }
+    return {}
+  }, async page => {
+    const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', from: 'coach' })
+    await page.goto(`${baseUrl}/student/ai-teacher/vocabulary?${query}`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.existing-round button')
+    assert.match(await page.$eval('.existing-round', element => element.textContent), /先查看当前进度.*继续学习/s)
+    assert.equal(next.length, 0, '正式入口先展示原轮次入口，不自动恢复')
+    assert.equal(writes.length, 0)
+    await page.click('.existing-round button')
+    await page.waitForSelector('.paused-state')
+    assert.equal(next.length, 1)
+    assert.equal(next[0].method, 'GET')
+    assert.deepEqual(next[0].query, { grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', continuous: 'true', roundId: card.roundId })
+    await page.waitForFunction(roundId => new URL(location.href).searchParams.get('roundId') === roundId, {}, card.roundId)
+    assert.equal(new URL(page.url()).searchParams.get('roundId'), card.roundId)
+    assert.match(await page.$eval('.mobile-study-progress', element => element.textContent), /第 6 词/)
+    assert.equal(await page.$('.answer-form'), null, '暂停读取后仍不能作答')
+    assert.equal(writes.length, 0, '读取原卡不调用 rounds、resume 或 answer')
+    await page.click('.paused-state .primary')
+    await page.waitForSelector('.context-options button[aria-pressed="true"]')
+    assert.match(await page.$eval('.word-area', element => element.textContent), /hold/)
+    assert.equal(await page.$eval('.context-options button[aria-pressed="true"]', element => element.textContent), '题目', '显式继续后保留原卡保存选择')
+    assert.match(await page.$eval('.study-hints', element => element.textContent), /想想手里的东西/)
+    assert.deepEqual(writes.map(item => item.route), ['/api/student/vocabulary/resume'])
+    assert.equal(writes[0].body.roundId, card.roundId)
+    assert.equal(writes[0].body.learningMode, 'ordered')
+    assert.equal(next.length, 1, '显式继续沿用已读回卡片')
   })
 })
 
