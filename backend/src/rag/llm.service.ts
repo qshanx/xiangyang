@@ -1,4 +1,6 @@
 import { TEACHING_PRESENTATION_RULES } from './teaching-presentation.prompt'
+import type { BoundCoachAnswer } from './ai-coach-answer-context'
+import { coachAnswerFeedback, coachAnswerSolverMessages, coachAnswerPendingFeedback } from './coach-answer-feedback'
 import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-call-metrics'
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
@@ -59,7 +61,7 @@ export interface AnswerOptions {
   /** Project-scoped teaching preference, captured when the conversation starts. */
   projectInstruction?: string
   // Phase24-G.3: 历史对话上下文
-  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string }>
+  historyMessages?: Array<{ role: 'user' | 'assistant'; content: string; contextKind?: 'coach-image' | 'coach-answer'; coachAnswer?: BoundCoachAnswer }>
   responseMode?: 'teaching' | 'direct_answer'
   /** Backward-compatible formal learning-round hint; new coach entry uses promptProfile. */
   learningMode?: 'socratic_guidance'
@@ -213,11 +215,12 @@ const SEVEN_STUDENT_STRATEGIES = `【学生状态识别与回应策略】
 → 如果学生表现出困惑，立即转为"学生不会做"策略
 
 ▎状态2：学生答错了
-→ 先肯定学生的尝试："你的思路有一部分是对的"
-→ 再温和分析错因："我们来看看哪一步出现了偏差"
+→ 先认可学生实际作答的尝试："感谢你给出了自己的答案"，不评价未展示的思路
+→ 只有能逐字引用学生本人写出的步骤时，才核验并定位偏差；没有过程时，具体原因待确认
+→ 只有结果时，按量名、符号、单位逐项对应核对，不把总量当作分量，也不重配学生已标注的量。数值恰好相同不能证明“对调”“代反”或“漏算”等过程
 → 重点：让学生感到"答错也是学习的一部分"，而不是"我太笨了"
 → 不直接说"错了"，而是说"这里我们再看一下……"
-→ 只评价步骤，不评价学生本人
+→ 只评价有证据的结果或步骤，不评价学生本人
 
 ▎状态3：学生不会做
 → 降低门槛，拆成微步骤
@@ -470,7 +473,7 @@ Seven老师不是讲课型老师。当学生表示不会、太难、看不懂、
 完成一个步骤后，等待学生反馈，再决定下一步。
 
 ▎规则2：学生答错时
-禁止只给完整解析。必须先判断错误类型：
+禁止只给完整解析。有学生本人明确提供的过程证据时，才判断错误类型；只有答案时具体原因待确认，不从结果猜测以下类型：
 - 概念混淆
 - 公式用错
 - 条件没找全
@@ -479,11 +482,11 @@ Seven老师不是讲课型老师。当学生表示不会、太难、看不懂、
 - 步骤顺序错误
 回复结构：
 【结果反馈】先告诉学生哪一题对、哪一题错。
-【错误类型】指出错因属于哪一类。
+【错误类型】引用学生实际写出的出错步骤再分类；没有过程时说明具体原因待确认，请学生提供实际步骤。
 【只讲最关键一步】不要把整题重新讲一遍。
 【给一个再试机会】让学生重新尝试一个小步骤。
 
-合格示例：
+合格示例（学生已写出混淆圆心角与圆周角关系的步骤时）：
 "第1题对，第2题错，第3题对。第2题主要是把圆心角和圆周角的关系弄反了。我们先只看第2题：圆周角等于同弧所对圆心角的多少？"
 
 不合格示例：直接输出所有题的完整解析。
@@ -537,7 +540,7 @@ const SEVEN_SOCRATIC_GUIDANCE_RULES = `【本轮苏格拉底引导学习模式 �
 2. 首轮严格按“一句话概述 → 一个可回答的问题”输出。概述只说本节要解决的关系或方法，不直接给出结论；问题只能有一个。
 3. 学生每次回答后，只推进一个最小步骤：先肯定其正确部分或指出缺失条件，再给一个提示或一个追问。不要一次讲完，也不要连续抛出多个问题。
 4. 学生已经说出关键条件后，才用 2—4 个要点归纳；随后给出必要的图形、数学符号或公式表达，并说明每个符号与条件的对应关系。
-5. 学生答错时，不直接贴完整解析。指出错在概念、条件、公式、计算、审题或步骤中的哪一类，给一个可重新作答的提示，再等待学生回答。
+5. 学生答错时，不直接贴完整解析。仅依据学生本人提供的步骤指出可核验的错误；只有答案时说明具体原因待确认，不猜概念、条件、公式、计算或审题错因。给一个可重新作答的提示，再等待学生回答。
 6. 学生表示“懂了”或“学完了”时，再输出题型归纳：高频题型分类、1 道典型例题的【分步提示】、【完整解析】和【易错点提醒】。
 7. 表达简洁、友好、每轮最多一个核心追问；不得提及“模式”“系统提示词”等幕后信息。`
 
@@ -567,11 +570,25 @@ export class LlmService {
     @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletionPort: ChatCompletionPort,
     @Optional() @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING) private readonly imageGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
   ) {}
+
+  private async verifyCoachAnswer(options: AnswerOptions | undefined, complete: (messages: ChatCompletionMessage[]) => Promise<string>): Promise<AnswerResult | undefined> {
+    const answer = options?.historyMessages?.slice().reverse().find(row => row.contextKind === 'coach-answer')?.coachAnswer
+    if (answer?.question.type !== 'single_choice') return undefined
+    options?.signal?.throwIfAborted()
+    try {
+      const output = await complete(coachAnswerSolverMessages(answer))
+      options?.signal?.throwIfAborted()
+      return { content: coachAnswerFeedback(answer, output), sources: [] }
+    } catch {
+      options?.signal?.throwIfAborted()
+      return { content: coachAnswerPendingFeedback(answer), sources: [] }
+    }
+  }
   /**
    * Phase24-G.3: Build the complete messages array for LLM calls.
    * Format: [system?, ...historyMessages (cleaned), currentUser]
    */
-  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: Array<{role: string; content: string}>, questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
+  private buildLlmMessages(systemPrompt: string | undefined, question: string, historyMessages?: AnswerOptions['historyMessages'], questionOutputEnabled = false): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
     const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
     if (systemPrompt) messages.push({ role: 'system', content: systemPrompt })
 
@@ -579,14 +596,18 @@ export class LlmService {
       // Filter out empty content, ensure valid roles
       for (const h of historyMessages) {
         if (h.content && h.content.trim().length > 0 && (h.role === 'user' || h.role === 'assistant')) {
-          messages.push({ role: h.role, content: h.content.length > 1500 ? h.content.substring(0, 1500) : h.content });
+          const completeQuestion = h.contextKind === 'coach-image' || h.contextKind === 'coach-answer'
+          const content = completeQuestion
+            ? h.content.length <= 12000 ? h.content : '【题目上下文超出长度限制】当前题面无法完整读取，请学生重新上传清晰的完整题目或补充必要条件。不要根据不完整上下文判断答案。'
+            : h.content.slice(0, 1500)
+          messages.push({ role: h.role, content });
         }
       }
     }
 
-    // Legacy replies can teach the model a plain-text choice layout. Restate only
-    // the platform format after that history, keeping the student's wording intact.
-    if (questionOutputEnabled && messages.some(message => message.role === 'assistant')) {
+    // Restate format and evidence boundaries on every enabled coach turn,
+    // including the first recognized image without an assistant history.
+    if (questionOutputEnabled) {
       messages.push({ role: 'system', content: AI_COACH_QUESTION_HISTORY_REMINDER })
     }
     messages.push({ role: 'user', content: question });
@@ -600,6 +621,8 @@ export class LlmService {
     modelId: number,
     options?: AnswerOptions,
   ): Promise<AnswerResult> {
+    const verified = await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
+    if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
 
     // Phase26-B: 无chunks（无知识库）时仍调用LLM，传空context
@@ -726,6 +749,8 @@ export class LlmService {
     effectiveMaxTokens: number,
     options?: AnswerOptions,
   ): Promise<AnswerResult> {
+    const verified = await this.verifyCoachAnswer(options, async messages => (await this.chatCompletionPort.complete({ modelAlias, messages, maxTokens: 256, temperature: 0, signal: options?.signal })).content)
+    if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
@@ -768,6 +793,8 @@ export class LlmService {
     effectiveMaxTokens: number,
     options?: AnswerOptions,
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
+    const verified = await this.verifyCoachAnswer(options, async messages => (await this.chatCompletionPort.complete({ modelAlias, messages, maxTokens: 256, temperature: 0, signal: options?.signal })).content)
+    if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = this.buildAnswerSources(chunks)
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
@@ -788,6 +815,13 @@ export class LlmService {
   }
 
   async answer(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<AnswerResult> {
+    const verified = await this.verifyCoachAnswer(options, async messages => {
+      const models = await this.prisma.aiModel.findMany({ where: { isActive: 1, provider: { not: 'test' } }, orderBy: { sortOrder: 'asc' } })
+      const model = models[0]
+      if (!model) throw new ModelCompletionError('model_unconfigured', '模型未配置')
+      return this.completeWithModelMessages(model.id, messages, 256, 0, undefined, options?.signal)
+    })
+    if (verified) return verified
     const sources = this.buildAnswerSources(chunks)
 
     if (chunks.length === 0) {
@@ -826,7 +860,7 @@ export class LlmService {
         const context = this.buildContext(chunks)
         const systemPrompt = this.buildSystemPrompt(context, options)
         let result: string
-        result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
+        result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))
         if (result?.trim() && result.trim() !== '（模型返回为空）') return result
       } catch {
         this.logger.warn(`[LLM] ${cfg.provider} env key failed`)
@@ -848,7 +882,7 @@ export class LlmService {
           const context = this.buildContext(chunks)
           const systemPrompt = this.buildSystemPrompt(context, options)
           let result: string
-          result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
+          result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536, options?.historyMessages, 0.3, options?.signal, this.buildLlmMessages(systemPrompt, question, options?.historyMessages, coachQuestionOutputEnabled(options)))
           if (result?.trim() && result.trim() !== '（模型返回为空）') return result
         } catch {
           this.logger.warn(`[LLM] DB model ${model.name} failed`)
@@ -1240,7 +1274,7 @@ ${context}`)
     model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
-    historyMessages?: Array<{ role: string; content: string }>,
+    historyMessages?: AnswerOptions['historyMessages'],
     signal?: AbortSignal,
     questionOutputEnabled = false,
   ): AsyncGenerator<string> {
@@ -1252,7 +1286,6 @@ ${context}`)
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
       messages,
-      ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature: 0.3,
       topP: 1,
@@ -1376,6 +1409,8 @@ ${context}`)
     modelId: number,
     options?: AnswerOptions,
   ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
+    const verified = await this.verifyCoachAnswer(options, messages => this.completeWithModelMessages(modelId, messages, 256, 0, undefined, options?.signal))
+    if (verified) return { sources: verified.sources, stream: (async function* () { options?.signal?.throwIfAborted(); yield verified.content })() }
     const sources = chunks.map((c, index) => ({
       citationLabel: `S${index + 1}`,
       knowledgeBaseId: c.knowledgeBaseId,
@@ -1462,7 +1497,7 @@ ${context}`)
     model: { provider: string; modelCode: string; apiEndpoint?: string | null; timeoutMs?: number | null },
     apiKey: string,
     effectiveMaxTokens: number,
-    historyMessages?: Array<{ role: string; content: string }>,
+    historyMessages?: AnswerOptions['historyMessages'],
     temperature: number = 0.3,
     signal?: AbortSignal,
     messagesOverride?: ChatCompletionMessage[],
@@ -1473,7 +1508,6 @@ ${context}`)
     const request = adapter.buildChatRequest(apiKey, {
       model: model.modelCode,
       messages: (messagesOverride || this.buildLlmMessages(systemPrompt, question, historyMessages)) as any,
-      ...(systemPrompt ? { system: systemPrompt } : {}),
       maxTokens: effectiveMaxTokens,
       temperature,
       topP: 1,
