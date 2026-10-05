@@ -140,7 +140,7 @@ These records retain their original execution versions and limitations. They do 
 
 指定测试聊天补做 run024，前端 a7bd8bea272bd4f1f3cffb88f62d34731c2a674e，后端正式隔离服务冻结构建仍为4d044c56，构建时间2026-10-05T06:58:16.141Z。五个拍题前端文件测试前后SHA一致并与本文指纹一致；不能据此称新main后端组合已实测。
 
-正常UI合成身份登录201，实际上传两张自绘合成math-01/math-03，各首次定位/识别后有两道完整题，题干/原作答与图一致。旧四题批次先只读确认，不用于代替新路径。首驱动在选择数学本前用了错误的旧编号，收录前停止；first-driver-failure.json保留。校正为页面权威数学本41后，在同一新批次继续，没有重新上传或重跑首次定位/识别。因此这是同一新批次分两段操作，不能说成一段无中断浏览器运行。
+正常UI合成身份登录201，实际上传两张自绘合成math-01/math-03，各首次定位/识别后有两道完整题，题干/原作答与图一致。旧四题批次先只读确认，不用于代替新路径。首驱动在选择数学本前用了错误的编号前置条件，收录前停止；first-driver-failure.json保留。校正为页面权威数学本41后，在同一新批次继续，没有重新上传或重跑首次定位/识别。因此这是同一新批次分两段操作，不能说成一段无中断浏览器运行。
 
 取消另一题，所选题干改为“解方程：2(x+3)=14。（合成复测024）”，原作答仍x=10，先选数学本，最终确认前verify/collect均为0。仅点一次最终收录按钮：题面PATCH200→内部recognize200→verify200→collect200（presentation写入另外记录）；回执成功1题，未选题仍未收录。内部recognize是修改后现有重新核验链路的一部分，不能说成全路径仅两次模型调用。目录从3增加到4，只有一条新题，刷新后同一修改文字、原作答和数量仍保持。旧批次已收录3题和剩余题状态未变化，没有重复旧题。
 
@@ -217,3 +217,6 @@ a7bd8bea272bd4f1f3cffb88f62d34731c2a674e 的默认部分 CI .runtime/local-ci/20
   }
 }
 ```
+
+
+Independent tester final allowlisted record: [run024](collection-20261005-real-edited-summary.json). The initial harness parsed notebook 41 and count 4 as 414; it stopped before editing/verify/collect. Final source/report hashes and both phases are retained there. Screenshot02 was overwritten by the resumed same-batch view; initial response/request JSON is preserved. Total public API counts: locate2, recognize3, verify1, collect1; not provider billing counts.
