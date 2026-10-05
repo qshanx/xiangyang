@@ -28,6 +28,10 @@ export interface OutlineEntry {
   }>
   pageStart?: number
   pageEnd?: number
+  /** 该章正文起始 chunk 索引（按物理页推算，早期数据可能为空） */
+  chunkStartIndex?: number
+  /** 该章正文结束 chunk 索引（按物理页推算，早期数据可能为空） */
+  chunkEndIndex?: number
   sourceText?: string
   confidence: 'high' | 'medium' | 'low'
 }
@@ -1244,6 +1248,8 @@ export class OutlineService {
       }),
       pageStart: o.pageStart || undefined,
       pageEnd: o.pageEnd || undefined,
+      chunkStartIndex: o.chunkStartIndex ?? undefined,
+      chunkEndIndex: o.chunkEndIndex ?? undefined,
       sourceText: o.sourceText || undefined,
       confidence: o.confidence as 'high' | 'medium' | 'low',
     }))
