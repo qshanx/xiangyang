@@ -704,6 +704,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     }
 
     for (const rawLine of lines) {
+      // Markdown 不携带数值的 OCR 元数据身份，不能从小数形态推断置信度。
       const line = rawLine.trimRight()
 
       // ── 过滤行 ──
@@ -715,8 +716,6 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       if (/^https?:\/\/\S+$/.test(line)) continue
       // 纯空白行（非空行保留用于段落区分）
       if (/^\s*$/.test(line)) { currentSection += '\n'; continue }
-      // MinerU 特定噪音（纯数字/纯符号/纯占位）
-      if (/^[\s\d\-_—=+*·.]+$/.test(line) && line.length > 3) continue
       // 只包含URL的行（行内容几乎全部是URL）
 
       // PDF-to-Markdown sources use an H2 marker for each physical page.
@@ -1304,7 +1303,7 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
    * 按优先级清理：乱码字符 → 噪音标记 → 页眉页脚 → 冗余空白
    */
   private cleanLine(text: string): string {
-    if (!text || text.length < 2) return ''
+    if (!text) return ''
 
     let t = text
 
@@ -1383,20 +1382,13 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
       /^定价[：:]\s*[\d.]+元/,
       /^价格批准[编序]*[号:：].*/,
       /举报电话[：:]\s*\d+/,
-      /^\d+[\s-]*\d+[\s-]*\d+[\s-]*\d+[\s-]*\d+$/,  // 纯电话号码行
       /^绿\s*色\s*印\s*刷\s*产\s*品/,
-      /^\d{2}\s*元$/,
       /^[：:]\s*$/,
       /^[·•※★☆◆◇◎●]+$/,
-      /^[\s\d]+[÷×=+\-*/()]+[\s\d]+$/, // 纯数学符号行（仅行内无中文非数字）
-      /^[\s\d\-.%°C°F℃℉①②③④⑤⑥⑦⑧⑨⑩]+$/,  // 纯数字/符号行
-      /^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]+$/,
       /^\.\s*精选文档\s*\.$/m,  // 内容水印
       /^精选文档\s*$/m,
-      /^[\s\d\-X×/\\]+$/,              // 纯数字/符号行
       /^[-]+$/,                     // 私有区字符行
       /^扫描\s*[\d]*\s*完$/m,          // 扫描标记
-      /^[\s\-—]*\d+\s*[\-—]*[\s\-—]*\d+[\s\-—]*$/, // 双页码 "12-34"
     ]
     for (const pattern of noisePatterns) {
       t = t.replace(pattern, '')
@@ -1405,12 +1397,8 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     // ─── 5. 移除页眉/页脚/页码 ───
     // 常见模式: "— 1 —" / "第1页 / 共100页" / "页码:1/100"
     const headerFooterPatterns = [
-      /^—+\s*\d+\s*—+$/m,           // — 123 —
-      /^第?\s*\d+\s*页?\s*[/|]\s*\d+\s*页?$/m,  // 第1页/共100页
-      /^\d+\s*[/|]\s*\d+$/m,         // 1/100
+      /^第?\s*\d+\s*页\s*[/|]\s*(?:共\s*)?\d+\s*页?$/m,  // 第1页/共100页，必须有“页”标签
       /^页码[：:]\s*\d+[/|]\d+$/m,
-      /^[-—]\s*\d+\s*[-—]$/m,       // - 1 - / — 1 —
-      /^\d+\s*[-—]\s*\d+$/m,
     ]
     for (const pattern of headerFooterPatterns) {
       t = t.replace(pattern, '')
@@ -1441,7 +1429,8 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
         if (!line) return false
         // ★ 保护含填空标记、音标、缩写、数字+内容组合的行
         if (/__BLANK_\d+__/.test(line)) return true
-        if (/^[\d.]+[。]?$/.test(line) && line.length > 2) return true
+        // 数字/公式没有元数据身份时保留，不按长度或可读字符密度删除。
+        if (/[\d①-⑳]/.test(line)) return true
         // ★ 降低质量过滤阈值，保留更多习题/填空内容
         if (this.scoreLineQuality(line) < 0.08) return false
         // 行中可读字符比例 > 20% 才保留（降低保护填空和音标）

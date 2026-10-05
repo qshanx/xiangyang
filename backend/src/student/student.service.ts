@@ -15,6 +15,8 @@ import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LocalDocumentVersionSourceStorage } from '../knowledge-admin/local-document-version-source-storage'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 import { StudentChatSessionService } from './student-chat-session.service'
+import { clientCoachLatency } from './ai-coach-client-latency'
+import { recordJourneyLatency } from '../ai-models/journey-latency'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
 import {
   ChatGatewayRouting,
@@ -115,6 +117,18 @@ class StudentMessageStreamError extends Error {
 export class StudentService {
   private readonly logger = new Logger(StudentService.name)
   private readonly conversation: ConversationContext
+  recordServerCoachLatency(data: { traceId: string; sessionId: number; mode: 'ordinary' | 'learning'; outcome: 'success' | 'failed' | 'cancelled'; firstContentMs: number | null; elapsedMs: number }) {
+    void recordJourneyLatency(this.prisma, { source: 'server', ...data })
+  }
+  async recordClientCoachLatency(userId: number, sessionId: number, body: unknown) {
+    const data = clientCoachLatency(body)
+    if (!await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId }, select: { id: true } })) {
+      throw new NotFoundException('对话不存在')
+    }
+    void recordJourneyLatency(this.prisma, { source: 'client', ...data, sessionId,
+      outcome: data.outcome === 'timeout' ? 'failed' : data.outcome, timedOut: data.outcome === 'timeout' })
+    return { accepted: true }
+  }
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly retrieval: RetrievalService,

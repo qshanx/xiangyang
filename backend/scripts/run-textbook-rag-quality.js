@@ -127,7 +127,8 @@ function createQualityApiClient({ baseUrl, accessToken, fetchImpl = globalThis.f
       const etag = response.headers.get('etag') || ''
       const statusOk = response.status === 200 || response.status === 206
       const contentTypeOk = !/\.pdf$/i.test(source.documentName || '') || /application\/pdf/i.test(contentType)
-      const etagOk = etag.includes(`sha256-${source.fileHash}`)
+      const sourceSha256 = etag.match(/^"sha256-([a-f0-9]{64})"$/)?.[1] || null
+      const etagOk = etag === `"sha256-${source.fileHash}"`
       return {
         passed: statusOk && contentTypeOk && etagOk,
         sanitizedUrl: `${sourceUrl.pathname}?ticket=REDACTED#page=${source.pageStart || 1}`,
@@ -136,6 +137,11 @@ function createQualityApiClient({ baseUrl, accessToken, fetchImpl = globalThis.f
         statusOk,
         contentTypeOk,
         etagOk,
+        documentId: Number(sourceUrl.pathname.split('/').at(-1)),
+        // access-url must provide an actual version reference. Do not substitute
+        // the requested citation or infer a generation from documentVersionId.
+        documentVersionRef: access.documentVersionRef || null,
+        sourceSha256,
       }
     },
   }
