@@ -14,6 +14,7 @@ import {
 } from '../scripts/grade7-math-triangle-review-candidate-contract'
 import {
   applyTriangleCandidate,
+  canCleanupTriangleCandidateAssetsAfterFailure,
   prepareTriangleCandidate,
   readFixedIngress,
   releaseTriangleImportResources,
@@ -314,6 +315,129 @@ test('receipt write failure leaves no visible sidecar or recovery record', async
   }
 })
 
+test('outer immutable compensation gate retains assets for a receipt-bound recovery', () => {
+  assert.equal(canCleanupTriangleCandidateAssetsAfterFailure(false, new Error('GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED')), false)
+  assert.equal(canCleanupTriangleCandidateAssetsAfterFailure(false, new Error('UNRELATED_FAILURE')), true)
+  assert.equal(canCleanupTriangleCandidateAssetsAfterFailure(true, new Error('UNRELATED_FAILURE')), false)
+})
+
+test('CJS reclaims receipt-created assets when arming the triangle recovery record fails', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'triangle-recovery-arm-failure-'))
+  const reports = join(root, 'reports')
+  const course = join(root, 'teacher-structure-candidates', '62')
+  const recovery = join(course, `.${CONTRACT.packageRef}.rollback-state`)
+  const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
+  const manifestRef = `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`
+  const originalLink = (fs as any).link
+  try {
+    const [pdf, manifest] = await Promise.all([
+      fs.readFile(join(triangleIngressRoot, CONTRACT.files.pdf)),
+      fs.readFile(join(triangleIngressRoot, CONTRACT.files.manifest)),
+    ])
+    await Promise.all([
+      fs.mkdir(reports), fs.mkdir(course, { recursive: true }),
+      fs.mkdir(dirname(join(root, pdfRef)), { recursive: true }), fs.mkdir(dirname(join(root, manifestRef)), { recursive: true }),
+    ])
+    await Promise.all([fs.writeFile(join(root, pdfRef), pdf), fs.writeFile(join(root, manifestRef), manifest)])
+    ;(fs as any).link = async (...args: any[]) => {
+      if (String(args[1]).endsWith('.rollback-state')) throw new Error('RECOVERY_CREATE_FAILURE')
+      return originalLink(...args)
+    }
+    await assert.rejects(
+      applyTriangleCandidate({
+        sourceRoot: root, target: target(), candidate: prepareTriangleCandidate(candidate(), target()),
+        immutable: { pdf: { ...immutable().pdf, sizeBytes: pdf.length, createdByThisRun: true }, manifest: { ...immutable().manifest, sizeBytes: manifest.length, createdByThisRun: true } },
+        backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'),
+      }),
+      /GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED/,
+    )
+    ;(fs as any).link = originalLink
+    await Promise.all([fs.stat(join(reports, 'backup.json')), fs.stat(join(reports, 'receipt.json')), fs.stat(join(root, pdfRef)), fs.stat(join(root, manifestRef))])
+    await Promise.all([assert.rejects(fs.stat(join(course, '690.json'))), assert.rejects(fs.stat(recovery))])
+
+    await fs.unlink(join(root, manifestRef))
+    assert.throws(
+      () => rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') }),
+      /GRADE7_MATH_TRIANGLE_RECOVERY_ASSET_CONFLICT/,
+    )
+    await Promise.all([fs.stat(join(root, pdfRef)), assert.rejects(fs.stat(recovery))])
+    await fs.writeFile(join(root, manifestRef), manifest)
+
+    const recovered = rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(recovered.resumed, false)
+    assert.equal(recovered.restored, false)
+    assert.equal(recovered.unchanged, true)
+    assert.equal(recovered.fileWrites, 2)
+    await Promise.all([assert.rejects(fs.stat(join(root, pdfRef))), assert.rejects(fs.stat(join(root, manifestRef))), assert.rejects(fs.stat(recovery))])
+
+    const retry = rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(retry.resumed, false)
+    assert.equal(retry.unchanged, true)
+    assert.equal(retry.fileWrites, 0)
+  } finally {
+    ;(fs as any).link = originalLink
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test('receipt deletion failure retains both immutable assets for same-receipt recovery', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'triangle-receipt-delete-failure-'))
+  const reports = join(root, 'reports')
+  const course = join(root, 'teacher-structure-candidates', '62')
+  const recovery = join(course, `.${CONTRACT.packageRef}.rollback-state`)
+  const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
+  const manifestRef = `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`
+  const originalLink = (fs as any).link
+  const originalUnlink = (fs as any).unlink
+  try {
+    const [pdf, manifest] = await Promise.all([
+      fs.readFile(join(triangleIngressRoot, CONTRACT.files.pdf)),
+      fs.readFile(join(triangleIngressRoot, CONTRACT.files.manifest)),
+    ])
+    await Promise.all([
+      fs.mkdir(reports), fs.mkdir(course, { recursive: true }),
+      fs.mkdir(dirname(join(root, pdfRef)), { recursive: true }), fs.mkdir(dirname(join(root, manifestRef)), { recursive: true }),
+    ])
+    await Promise.all([fs.writeFile(join(root, pdfRef), pdf), fs.writeFile(join(root, manifestRef), manifest)])
+    ;(fs as any).link = async (...args: any[]) => {
+      if (String(args[1]).endsWith('/690.json')) throw new Error('CANDIDATE_LINK_FAILURE')
+      return originalLink(...args)
+    }
+    ;(fs as any).unlink = async (path: string, ...args: any[]) => {
+      if (String(path).endsWith('/receipt.json')) throw new Error('RECEIPT_DELETE_FAILURE')
+      return originalUnlink(path, ...args)
+    }
+    await assert.rejects(
+      applyTriangleCandidate({
+        sourceRoot: root, target: target(), candidate: prepareTriangleCandidate(candidate(), target()),
+        immutable: { pdf: { ...immutable().pdf, sizeBytes: pdf.length, createdByThisRun: true }, manifest: { ...immutable().manifest, sizeBytes: manifest.length, createdByThisRun: true } },
+        backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'),
+      }),
+      /GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED/,
+    )
+    ;(fs as any).link = originalLink
+    ;(fs as any).unlink = originalUnlink
+    await Promise.all([fs.stat(join(reports, 'backup.json')), fs.stat(join(reports, 'receipt.json')), fs.stat(join(root, pdfRef)), fs.stat(join(root, manifestRef))])
+    await Promise.all([assert.rejects(fs.stat(join(course, '690.json'))), assert.rejects(fs.stat(recovery))])
+
+    const recovered = rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(recovered.resumed, false)
+    assert.equal(recovered.restored, false)
+    assert.equal(recovered.unchanged, true)
+    assert.equal(recovered.fileWrites, 2)
+    await Promise.all([assert.rejects(fs.stat(join(root, pdfRef))), assert.rejects(fs.stat(join(root, manifestRef))), assert.rejects(fs.stat(recovery))])
+
+    const retry = rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(retry.resumed, false)
+    assert.equal(retry.unchanged, true)
+    assert.equal(retry.fileWrites, 0)
+  } finally {
+    ;(fs as any).link = originalLink
+    ;(fs as any).unlink = originalUnlink
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
 test('CJS creates receipt-bound recovery when a receipt is linked before its recovery record', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-receipt-before-recovery-'))
   const reports = join(root, 'reports')
@@ -348,7 +472,7 @@ test('CJS creates receipt-bound recovery when a receipt is linked before its rec
         immutable: { pdf: { ...immutable().pdf, sizeBytes: pdf.length, createdByThisRun: true }, manifest: { ...immutable().manifest, sizeBytes: manifest.length, createdByThisRun: true } },
         backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'),
       }),
-      /RECEIPT_LINK_UNKNOWN_OUTCOME/,
+      /GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED/,
     )
     ;(fs as any).link = originalLink
     ;(fs as any).unlink = originalUnlink

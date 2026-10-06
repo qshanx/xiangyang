@@ -500,6 +500,7 @@ export async function applyTriangleCandidate(input: {
   let receiptBytes: Buffer | null = null
   let receiptPersisted = false
   let recoveryFile: string | null = null
+  let recoveryEstablished = false
   try {
     const path = trianglePath(directory.course, input.target.lessonId)
     candidatePath = path
@@ -531,6 +532,7 @@ export async function applyTriangleCandidate(input: {
     await atomicCreate(receiptPath, receiptBytes)
     receiptPersisted = true
     recoveryFile = await armCandidateAbsentRollbackRecovery(directory.course, backupPath, receiptBytes, backup)
+    recoveryEstablished = true
     try { await atomicCreate(path, bytes) }
     catch (error: any) {
       const current = await readPrivateFile(path)
@@ -553,6 +555,12 @@ export async function applyTriangleCandidate(input: {
       const current = await readPrivateFile(receiptPath)
       receiptPersisted = Boolean(current?.equals(receiptBytes))
     }
+    // The receipt is durable before its candidate-absent recovery record. If
+    // arming that record did not complete, it is the only exact authority for
+    // CJS to reclaim this run's immutable assets. Do not delete it here: the
+    // outer importer must also leave those assets intact for same-receipt
+    // recovery.
+    if (receiptPersisted && !recoveryEstablished) fail('GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED')
     if (backup && wroteCandidate && candidatePath) {
       try {
         const current = await readPrivateFile(candidatePath)
@@ -565,10 +573,25 @@ export async function applyTriangleCandidate(input: {
     let recoveryCleared = !recoveryFile
     if (recoveryFile) {
       try { await fs.unlink(recoveryFile); recoveryCleared = true }
-      catch { /* retain receipt-bound recovery for the CJS rollback */ }
+      catch {
+        // An unlink may report after it has taken effect. Only retain the
+        // receipt-bound recovery when the record is still actually present.
+        try { recoveryCleared = (await readPrivateFile(recoveryFile)) === null }
+        catch { fail('GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED') }
+      }
     }
-    if (!recoveryCleared) fail('GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED')
-    if (receiptPersisted) await fs.unlink(receiptPath).catch(() => undefined)
+    let receiptCleared = !receiptPersisted
+    if (receiptPersisted && recoveryCleared) {
+      try { await fs.unlink(receiptPath); receiptCleared = true }
+      catch {
+        // If the durable receipt remains, the caller must leave its created
+        // immutable assets for the CJS same-receipt recovery path. Cleaning
+        // only one asset here would strand an unrecoverable partial receipt.
+        try { receiptCleared = (await readPrivateFile(receiptPath)) === null }
+        catch { fail('GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED') }
+      }
+    }
+    if (!recoveryCleared || !receiptCleared) fail('GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED')
     throw error
   } finally { await releasePrivateTextbookCandidateLock(lock) }
 }
@@ -585,6 +608,11 @@ export async function releaseTriangleImportResources(input: {
     await input.disconnect()
   } catch (error) { releaseFailure ??= error }
   if (releaseFailure) throw releaseFailure
+}
+
+export function canCleanupTriangleCandidateAssetsAfterFailure(applied: boolean, error: unknown) {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return !applied && !/GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED/.test(message)
 }
 
 async function main() {
@@ -620,7 +648,7 @@ async function main() {
     applied = true
     writeImportReceipt(receipt)
   } catch (error: any) {
-    if (!applied && storage && immutable && !/GRADE7_MATH_TRIANGLE_APPLY_ROLLBACK_FAILED/.test(String(error?.message || ''))) {
+    if (canCleanupTriangleCandidateAssetsAfterFailure(applied, error) && storage && immutable) {
       try { await cleanupTriangleCandidateAssets(storage, immutable, assetLocks?.sourceRoot) }
       catch { throw new Error('GRADE7_MATH_TRIANGLE_IMMUTABLE_CLEANUP_FAILED') }
     }
