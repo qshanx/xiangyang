@@ -75,6 +75,14 @@ test('documentation and CI configuration avoid business regression', () => {
   for (const path of ['ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
 })
+test('fixed English visual evidence is documentation without exempting unknown files or runtime edits', () => {
+  const prefix = 'docs/acceptance/english-ordered-vocabulary-visuals-20261006/'
+  const evidence = [prefix + 'manifest.json', prefix + 'student-baseline-320-garden.png', prefix + 'student-invalid-1440-smart-blue.png', prefix + 'student-continued-390-garden.png', prefix + 'admin-search-1024.png']
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/VocabularyCoach.vue']), 'frontend')
+  for (const path of [prefix + 'run.mjs', prefix + 'other.json', prefix + 'student-baseline-999-garden.png', prefix + 'unregistered.png', 'docs/acceptance/unregistered-visuals/image.png']) assert.equal(classify([path]), 'full', path)
+})
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')
