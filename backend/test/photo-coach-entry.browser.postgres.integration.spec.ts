@@ -7,6 +7,8 @@ import { PassportModule } from '@nestjs/passport'
 import { JwtService } from '@nestjs/jwt'
 import { PrismaClient } from '@prisma/client'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,6 +47,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.ok(url.startsWith('https://open.bigmodel.cn/'))
     const body = JSON.parse(String(options?.body)); requests.push(body)
     if(body.stream && holdStream)return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({choices:[{delta:{content:'正在核对停止测试'}}]})}\n\n`));finishStream=()=>{try{controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));controller.close()}catch{}}}}),{headers:{'Content-Type':'text/event-stream'}})
+    if(body.stream && body.messages[0].content.includes('一次讲完整道原题')) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '## 最终答案\n5\n\n## 完整解题\n2+3=5，逐项相加得到结果。\n\n## 易错点\n把 2+3 写成 4 时漏加了 1。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     if (body.stream) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '保留你的推理，请解释第二步。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     if(body.messages[0].content.includes('【错题对话中的自适应练习】')){
       if(failPractice)return new Response('',{status:503})
@@ -77,6 +80,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     const token = new JwtService({ secret: process.env.JWT_SECRET }).sign({ sub: user.id, type: 'access', activeRole: 'student', tver: user.tokenVersion })
     app.setGlobalPrefix('api'); await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
+    assert.equal((await fetch(`${base}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } })).status, 200)
     const read = async (path: string) => { const response = await fetch(`${base}/api/student/${path}`, { headers: { Authorization: `Bearer ${token}` } }); assert.equal(response.status, 200); return response.json() as Promise<any> }
     const book = (await read('wrong-question-notebooks'))[0]
     const bank = await prisma.questionBank.create({ data: { name: 'synthetic-private', createdById: user.id } })
@@ -90,13 +94,15 @@ test('collected photo session opens from the actual notebook and keeps its exist
     const session = await prisma.photoStudySession.create({ data: { userId: user.id, candidateId: candidate.id, coachingState: { version: 0, phase: 'guide', viewPhase: 'explain', messages: [{ role: 'user', content: '原拍题会话历史' }, { role: 'assistant', content: '请继续你的解释。' }] } } })
     const initial = await read(`wrong-questions/${wrong.id}/coaching`)
     assert.equal(initial.sessionId, session.id); assert.equal(initial.conversation, null); assert.equal(requests.length, 0, 'reading must not generate paid content')
-    vite = spawn('./node_modules/.bin/vite', ['--host', '127.0.0.1', '--port', '5195', '--strictPort'], { cwd: '../frontend', env: { ...process.env, VITE_API_PROXY_TARGET: base }, stdio: 'ignore' })
-    for (let attempt = 0; attempt < 100; attempt++) { try { if ((await fetch('http://127.0.0.1:5195/')).ok) break } catch {}; await new Promise(resolve => setTimeout(resolve, 200)) }
+    const vitePort = await new Promise<number>(resolve => { const server = createServer(); server.listen(0, '127.0.0.1', () => { const address = server.address(); server.close(() => resolve(typeof address === 'object' && address ? address.port : 0)) }) })
+    const frontendBase = `http://127.0.0.1:${vitePort}`
+    vite = spawn('./node_modules/.bin/vite', ['--host', '127.0.0.1', '--port', String(vitePort), '--strictPort'], { cwd: '../frontend', env: { ...process.env, VITE_API_PROXY_TARGET: base }, stdio: 'ignore' })
+    for (let attempt = 0; attempt < 100; attempt++) { try { if ((await fetch(`${frontendBase}/`)).ok) break } catch {}; await new Promise(resolve => setTimeout(resolve, 200)) }
     const puppeteer = require('../../frontend/node_modules/puppeteer-core')
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); await page.setViewport({ width: 1440, height: 900 }); page.setDefaultTimeout(8000)
     await page.evaluateOnNewDocument((value: string) => { localStorage.setItem('xy-token', value); localStorage.setItem('xy-role', 'student') }, token)
-    await page.goto(`http://127.0.0.1:5195/student/wrong-book?notebook=${book.id}`)
+    await page.goto(`${frontendBase}/student/wrong-book?notebook=${book.id}`)
     await page.waitForSelector('.question-row'); await page.click('.question-row')
     await page.waitForSelector('[data-testid="learn-question"]'); await page.click('[data-testid="learn-question"]')
     await page.waitForFunction(() => location.pathname.includes('/ai-teacher/wrong-question/'))
@@ -108,6 +114,32 @@ test('collected photo session opens from the actual notebook and keeps its exist
     const after = await read(`wrong-questions/${wrong.id}/coaching`)
     assert.equal(after.sessionId, session.id); assert.equal(after.conversation, null)
     assert.equal(after.messages.filter((item: any) => item.content === '我先计算两数之和').length, 1)
+    let photoMetrics: Array<{ operation: string; traceId: string }> = []
+    for (let attempt = 0; attempt < 30; attempt++) {
+      photoMetrics = await prisma.$queryRaw<Array<{ operation: string; traceId: string }>>`SELECT operation, details->>'traceId' AS "traceId" FROM ai_call_metrics WHERE (operation IN ('photo_client_chat', 'photo_server_chat') AND details->>'sessionId' = ${session.id}) OR (operation = 'teachback' AND details->>'traceId' IN (SELECT details->>'traceId' FROM ai_call_metrics WHERE operation = 'photo_client_chat' AND details->>'sessionId' = ${session.id}))`
+      if (['photo_client_chat', 'photo_server_chat', 'teachback'].every(operation => photoMetrics.some(row => row.operation === operation))) break
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    assert.deepEqual(new Set(photoMetrics.map(row => row.operation)), new Set(['photo_client_chat', 'photo_server_chat', 'teachback']))
+    assert.equal(new Set(photoMetrics.map(row => row.traceId)).size, 1, 'browser, server and model share one trace')
+    const privateDetails = await prisma.$queryRaw<Array<{ details: unknown }>>`SELECT details FROM ai_call_metrics WHERE details->>'traceId' = ${photoMetrics[0].traceId}`
+    assert.doesNotMatch(JSON.stringify(privateDetails), /我先计算两数之和|合成原题|保留你的推理/)
+    const duplicate = await fetch(`${base}/api/student/photo-study/sessions/${session.id}/coaching/action/latency`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ traceId: photoMetrics[0].traceId, stage: 'explain', messageKind: 'long_message', outcome: 'success', prepareMs: 0, headersMs: 0, acceptedMs: null, firstContentMs: 0, elapsedMs: 1 }) })
+    assert.equal(duplicate.status, 201)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal((await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint AS count FROM ai_call_metrics WHERE operation = 'photo_client_chat' AND details->>'traceId' = ${photoMetrics[0].traceId}`)[0].count, 1n)
+    let failedReports = 0
+    const failLatencyReport = (request: any) => {
+      if (request.url().endsWith('/coaching/action/latency')) { failedReports++; void request.respond({ status: 503, body: 'synthetic metric outage' }) }
+      else void request.continue()
+    }
+    await page.setRequestInterception(true); page.on('request', failLatencyReport)
+    await page.type('textarea[aria-label="给教练的消息"]', '埋点失败仍完成回复'); await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.conversation')?.textContent?.includes('埋点失败仍完成回复') && !Array.from(document.querySelectorAll('.composer button')).some(button => button.textContent?.trim() === '停止'))
+    for (let attempt = 0; attempt < 20 && !failedReports; attempt++) await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(failedReports, 1)
+    assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).messages.filter((item: any) => item.content === '埋点失败仍完成回复').length, 1)
+    page.off('request', failLatencyReport); await page.setRequestInterception(false)
     await page.reload(); await page.waitForSelector('textarea[aria-label="给教练的消息"]')
     assert.ok(await page.evaluate(() => document.body.textContent?.includes('我先计算两数之和')))
     // Other actual notebook sources must retain their own protocol as well.
@@ -123,7 +155,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
         targetId=row.id
         if(source==='collected-without-session')await prisma.photoStudyCandidate.create({data:{batchId:batch.id,wrongQuestionId:targetId,status:'collected',card,regions:[{pageId:savedPage.id,rect:{x:0,y:0,width:80,height:60}}]}})
       }
-      await page.goto(`http://127.0.0.1:5195/student/wrong-book?detail=${targetId}`)
+      await page.goto(`${frontendBase}/student/wrong-book?detail=${targetId}`)
       await page.waitForSelector('[data-testid="learn-question"]');await page.click('[data-testid="learn-question"]')
       await page.waitForSelector('textarea[aria-label="给教练的消息"]')
       await page.waitForFunction(()=>!Array.from(document.querySelectorAll('.composer button')).some(button=>button.textContent?.trim()==='停止'))
@@ -138,7 +170,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     // A committed image whose response is lost must survive refresh with the
     // exact original receipt, not become a second upload/conversation.
     await page.setViewport({width:390,height:844})
-    const coachUrl=`http://127.0.0.1:5195/student/ai-teacher/wrong-question/${wrong.id}?returnTo=${encodeURIComponent(`/student/wrong-book?notebook=${book.id}&detail=${wrong.id}`)}`
+    const coachUrl=`${frontendBase}/student/ai-teacher/wrong-question/${wrong.id}?returnTo=${encodeURIComponent(`/student/wrong-book?notebook=${book.id}&detail=${wrong.id}`)}`
     await page.goto(coachUrl);await page.waitForSelector('textarea[aria-label="给教练的消息"]')
     await page.evaluate((bytes:number[])=>{
       const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(bytes)],'steps.png',{type:'image/png'}))
@@ -159,7 +191,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.equal(imageSaved.sessionId,session.id)
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     await cdp.detach()
-    const clickText=async(text:string)=>{await page.evaluate((label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button=>button.textContent?.trim()===label)!.click(),text)}
+    const clickText=async(text:string)=>{await page.evaluate((label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button=>button.textContent?.trim()===label || button.closest('.phase-steps') && button.textContent?.trim().endsWith(label))!.click(),text)}
     const idle=()=>page.waitForFunction(()=>!Array.from(document.querySelectorAll('.composer button')).some(button=>button.textContent?.trim()==='停止'))
     await clickText('变式练习');await page.waitForSelector('[aria-label="练习题卡"]');await idle()
     assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).viewPhase,'practice')
@@ -207,6 +239,8 @@ test('collected photo session opens from the actual notebook and keeps its exist
     for(const path of [`wrong-questions/${wrong.id}/coaching`,`wrong-questions/${wrong.id}/source-image`,`wrong-questions/${wrong.id}/coaching/images/${imageId}`,`photo-study/sessions/${session.id}/coaching`,`photo-study/sessions/${session.id}/coaching/history`,`photo-study/sessions/${session.id}/source-image`,`photo-study/sessions/${session.id}/coaching/images/${imageId}`]){
       const response=await fetch(`${base}/api/student/${path}`,{headers:{Authorization:`Bearer ${otherToken}`}});assert.equal(response.status,404,path)
     }
+    const foreignLatency = await fetch(`${base}/api/student/photo-study/sessions/${session.id}/coaching/action/latency`, { method: 'POST', headers: { Authorization: `Bearer ${otherToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ traceId: randomUUID(), stage: 'guide', messageKind: 'other', outcome: 'success', prepareMs: 0, headersMs: 0, acceptedMs: null, firstContentMs: null, elapsedMs: 1 }) })
+    assert.equal(foreignLatency.status, 404)
     const foreignCandidate=await fetch(`${base}/api/student/photo-study/candidates/${candidate.id}/teacher`,{method:'POST',headers:{Authorization:`Bearer ${otherToken}`,'Content-Type':'application/json'},body:JSON.stringify({requestId:'foreign-candidate'})});assert.equal(foreignCandidate.status,404)
     const bookAfter=await read('wrong-questions')
     assert.equal(bookAfter.find((item:any)=>item.id===wrong.id).resolved,false,'browsing steps and saving reflection must not manufacture a passed correction')
@@ -233,6 +267,17 @@ test('collected photo session opens from the actual notebook and keeps its exist
     await clickText('学习地图');await idle()
     assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).viewPhase,'guide')
     failPractice=false
+    const startMap = await page.$('.learning-map button:not(:disabled)')
+    if (startMap) await startMap.click()
+    await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent?.includes('2+3=5'))
+    let mapMetrics: Array<{ operation: string; traceId: string }> = []
+    for (let attempt = 0; attempt < 30; attempt++) {
+      mapMetrics = await prisma.$queryRaw<Array<{ operation: string; traceId: string }>>`SELECT operation, details->>'traceId' AS "traceId" FROM ai_call_metrics WHERE operation IN ('photo_client_map', 'photo_server_map', 'learning_map') AND details->>'traceId' = (SELECT details->>'traceId' FROM ai_call_metrics WHERE operation = 'photo_client_map' AND details->>'sessionId' = ${session.id} ORDER BY id DESC LIMIT 1)`
+      if (['photo_client_map', 'photo_server_map', 'learning_map'].every(operation => mapMetrics.some(row => row.operation === operation))) break
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    assert.deepEqual(new Set(mapMetrics.map(row => row.operation)), new Set(['photo_client_map', 'photo_server_map', 'learning_map']))
+    assert.equal(new Set(mapMetrics.map(row => row.traceId)).size, 1)
     await page.type('textarea[aria-label="给教练的消息"]','退出时的私有草稿')
     await page.evaluate("(async()=>{const auth=await import('/src/modules/auth-session.ts');localStorage.removeItem('xy-token');auth.invalidateSessionEpoch()})()")
     assert.equal(await page.evaluate((id:string)=>sessionStorage.getItem(`photo-coach-draft:${id}`),session.id),null)

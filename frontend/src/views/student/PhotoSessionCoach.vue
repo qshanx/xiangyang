@@ -56,7 +56,13 @@ const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-w
 const returnToUpload = computed(() => typeof route.query.returnTo === 'string' && /^\/student\/photo-study\?batch=[a-zA-Z0-9-]+(?:&candidate=[a-zA-Z0-9-]+)?$/.test(route.query.returnTo))
 const base = `/student/photo-study/sessions/${props.sessionId}/coaching`
 const api = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/,'')
-const chatStream = createWrongQuestionStream(api + base + '/action/stream'), mapStream = createWrongQuestionStream(api + base + '/map/stream')
+function reportLatency(kind: 'map' | 'action') {
+  return (metric: import('@/modules/wrong-question-stream').StreamLatency) => {
+    const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
+    void fetch(`${api}${base}/${kind}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
+  }
+}
+const chatStream = createWrongQuestionStream(api + base + '/action/stream',globalThis.fetch,reportLatency('action')), mapStream = createWrongQuestionStream(api + base + '/map/stream',globalThis.fetch,reportLatency('map'))
 const steps=questionLearningSteps.map(step=>({id:step.phase,label:step.label}))
 const session=createQuestionLearningSession({kind:'photo-session',id:props.sessionId,wrongQuestionId:props.wrongQuestionId})
 const snapshot = ref<Snapshot|null>(null), input = ref(''), error = ref(''), busy = ref(false), streamed = ref(''), conflicted = ref(false)
@@ -152,7 +158,7 @@ async function run(intent:Intent) {
   busy.value=true; error.value=''; streamed.value=''; remember()
   const previousPhase=phase.value
   await session.perform((signal,publish) => intent.stream
-    ? (async()=>{const cancel=()=>chatStream.cancel();signal.addEventListener('abort',cancel,{once:true});try{return await chatStream.run(async()=>intent.body,publish)}finally{signal.removeEventListener('abort',cancel)}})()
+    ? (async()=>{const cancel=()=>chatStream.cancel();signal.addEventListener('abort',cancel,{once:true});try{return await chatStream.run(async()=>({...intent.body,stage:phase.value}),publish)}finally{signal.removeEventListener('abort',cancel)}})()
     : request.post(base+intent.path,intent.body,{signal,timeout:100000,...(intent.body instanceof FormData?{headers:{'Content-Type':'multipart/form-data'}}:{})}), {
     replace:true,
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
@@ -211,7 +217,7 @@ async function prepareMap(){
   voiceInput.cancel();busy.value=true;mapGenerating.value=true;mapAttempted.value=true;error.value='';streamed.value=''
   const ticket=session.begin()
   try{
-    const value=await mapStream.run(async()=>({}),event=>{if(current(ticket)&&event.event==='delta')streamed.value+=event.value.content})
+    const value=await mapStream.run(async()=>({stage:'guide'}),event=>{if(current(ticket)&&event.event==='delta')streamed.value+=event.value.content})
     if(current(ticket))apply(value)
   }catch(e:any){if(current(ticket))error.value=e?.message||'讲解未完成，可以重试'}
   finally{if(current(ticket)){busy.value=false;mapGenerating.value=false;streamed.value=''}}

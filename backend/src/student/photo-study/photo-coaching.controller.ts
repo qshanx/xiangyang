@@ -1,9 +1,11 @@
 import { BadRequestException, Body, Controller, Get, Header, HttpException, Param, ParseIntPipe, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import type { Response } from 'express'
+import { randomUUID } from 'node:crypto'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { QuestionCoachingService } from '../question-coaching/question-coaching.service'
 import { PhotoStudyService } from './photo-study.service'
+import { latencyTrace, messageKind, WrongQuestionLatency } from '../wrong-question-latency'
 
 const target = (id: string) => ({ kind: 'photo-session' as const, id })
 const upload = FileInterceptor('file', { limits: { files: 1, fileSize: 2 * 1024 * 1024 }, fileFilter: (_req, file, done) => done(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) })
@@ -59,27 +61,38 @@ export class PhotoCoachingController {
   async sourceImage(@Param('id') id: string, @Req() req: any, @Res() res: Response) { sendImage(res, await this.common.sourceImage(req.user.id, target(id))) }
 
   @Post('sessions/:id/coaching/map/stream')
-  async mapStream(@Param('id') id: string, @Req() req: any, @Res() res: Response) {
+  async mapStream(@Param('id') id: string, @Req() req: any, @Body() body: any, @Res() res: Response) {
+    const observation = new WrongQuestionLatency(latencyTrace(body?.traceId) ? body.traceId : randomUUID(), 'guide', 'other')
     const cancellation = startStream(res)
+    let outcome: 'success' | 'failed' | 'cancelled' = 'failed'
     try {
       writeEvent(res, 'start', {})
-      for await (const event of this.common.prepareLearningMapStream(req.user.id, target(id), cancellation.signal)) {
+      for await (const event of this.common.prepareLearningMapStream(req.user.id, target(id), cancellation.signal, observation)) {
         if (cancellation.signal.aborted) break
         writeEvent(res, event.type === 'completed' ? 'done' : event.type, event.type === 'completed' ? event.result : 'content' in event ? { content: event.content } : {})
+        if (event.type === 'completed') outcome = 'success'
       }
     } catch (error) { streamError(res, error, cancellation.signal) }
-    finally { cancellation.abort(); res.end() }
+    finally { if (cancellation.signal.aborted) outcome = 'cancelled'; observation.mark('elapsedMs'); this.photos.recordConversationLatency({ operation: 'photo_server_map', modelCode: 'other', provider: 'internal', route: 'provider_default', streaming: true, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } }); cancellation.abort(); res.end() }
   }
+
+  @Post('sessions/:id/coaching/map/latency')
+  mapLatency(@Param('id') id: string, @Req() req: any, @Body() body: any) { return this.photos.recordClientLatency(req.user.id, id, 'map', body) }
+
+  @Post('sessions/:id/coaching/action/latency')
+  actionLatency(@Param('id') id: string, @Req() req: any, @Body() body: any) { return this.photos.recordClientLatency(req.user.id, id, 'chat', body) }
 
   @Post('sessions/:id/coaching/action/stream')
   async actionStream(@Param('id') id: string, @Req() req: any, @Body() body: any, @Res() res: Response) {
     if (body?.action !== 'chat') throw new BadRequestException('流式入口只接收对话消息')
+    const observation = new WrongQuestionLatency(latencyTrace(body?.traceId) ? body.traceId : randomUUID(), ['guide', 'explain', 'practice', 'review'].includes(body?.stage) ? body.stage : 'guide', messageKind(body?.message))
     const cancellation = startStream(res)
+    let outcome: 'success' | 'failed' | 'cancelled' = 'failed'
     try {
-      const result = await this.common.learningAction(req.user.id, target(id), body, { signal: cancellation.signal, onDelta: content => writeEvent(res, 'delta', { content }) })
-      if (!cancellation.signal.aborted) writeEvent(res, 'done', result)
+      const result = await this.common.learningAction(req.user.id, target(id), body, { signal: cancellation.signal, observation, onDelta: content => { observation.mark('firstDeltaMs'); writeEvent(res, 'delta', { content }) } })
+      if (!cancellation.signal.aborted) { writeEvent(res, 'done', result); outcome = 'success' }
     } catch (error) { streamError(res, error, cancellation.signal) }
-    finally { cancellation.abort(); res.end() }
+    finally { if (cancellation.signal.aborted) outcome = 'cancelled'; observation.mark('elapsedMs'); this.photos.recordConversationLatency({ operation: 'photo_server_chat', modelCode: String(observation.context.messageKind), provider: 'internal', route: 'provider_default', streaming: true, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } }); cancellation.abort(); res.end() }
   }
 }
 

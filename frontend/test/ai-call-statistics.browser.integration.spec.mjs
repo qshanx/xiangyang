@@ -27,7 +27,7 @@ test('管理员调用统计在手机宽度展示样本、筛选空态和错误�
    else if(url.pathname==='/api/ai-models/call-statistics'){
     queries.push(url.searchParams)
     if(fail)return void request.respond({status:503,contentType:'application/json',body:'{}'})
-    data={asOf:new Date().toISOString(),options:[{operation:'recognition',modelCode:'glm-5.3-flash'}],recent:[],groups:url.searchParams.get('days')==='1'?[]:[{operation:'recognition',modelCode:'glm-5.3-flash',route:'configured_endpoint',streaming:true,count:3,succeeded:2,failed:1,cancelled:0,averageMs:4000,p95Ms:8000,firstContentMs:300,firstContentSamples:2}]}
+    data={asOf:new Date().toISOString(),options:[{operation:'recognition',modelCode:'glm-5.3-flash'},{operation:'photo_question_locate',modelCode:'glm-5.3-flash'},{operation:'photo_question_recognize',modelCode:'glm-5.3-flash'}],recent:[],groups:url.searchParams.get('days')==='1'?[]:[{operation:'recognition',modelCode:'glm-5.3-flash',route:'configured_endpoint',streaming:true,count:3,succeeded:2,failed:1,cancelled:0,averageMs:4000,p95Ms:8000,firstContentMs:300,firstContentSamples:2},{operation:'photo_question_locate',modelCode:'glm-5.3-flash',route:'configured_endpoint',streaming:false,count:1,succeeded:1,failed:0,cancelled:0,averageMs:1500,p95Ms:1500,firstContentMs:null,firstContentSamples:0},{operation:'photo_question_recognize',modelCode:'glm-5.3-flash',route:'configured_endpoint',streaming:false,count:1,succeeded:1,failed:0,cancelled:0,averageMs:2200,p95Ms:2200,firstContentMs:null,firstContentSamples:0}]}
     if(data.groups.length){
      data.groups[0].firstContentP95Ms=600
      data.recent=[{id:1,operation:'wrongbook_client_guide',modelCode:'acknowledgement',outcome:'success',elapsedMs:3000,firstContentMs:500,createdAt:new Date().toISOString(),details:{traceId,prepareMs:10,firstContentMs:500}}]
@@ -39,6 +39,10 @@ test('管理员调用统计在手机宽度展示样本、筛选空态和错误�
   await page.waitForFunction(()=>document.body.innerText.includes('66.7%'))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   await page.waitForFunction(()=>document.body.innerText.includes('0.30 秒 / 0.60 秒')&&document.body.innerText.includes('短确认')&&document.body.innerText.includes('浏览器首次正文：0.50 秒'))
+  assert.ok(await page.evaluate(()=>document.body.innerText.includes('拍题自动定位')&&document.body.innerText.includes('拍题题目识别')))
+  await page.select('.filters label:nth-child(2) select','photo_question_locate')
+  await page.waitForFunction(()=>document.body.innerText.includes('拍题自动定位'))
+  assert.equal(queries.at(-1).get('operation'),'photo_question_locate')
   await clickButton(page,traceId)
   await page.waitForFunction(()=>document.body.innerText.includes('66.7%'))
   assert.equal(queries.at(-1).get('traceId'),traceId)
