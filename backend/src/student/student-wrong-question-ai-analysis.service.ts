@@ -549,7 +549,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return
       } catch (error) {
         lastError = error
-        outcome = error instanceof WrongQuestionAnalysisUnavailableError
+        outcome = signal?.aborted ? 'cancelled' : error instanceof WrongQuestionAnalysisUnavailableError
           ? error.failure
           : error instanceof ChatCompletionError
             ? error.code

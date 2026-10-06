@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import { WrongQuestionLatency } from '../src/student/wrong-question-latency'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 
 test('photo latency accepts only an owned session and a valid bounded report', async () => {
   const writes: unknown[] = []
@@ -45,4 +46,21 @@ test('photo map and chat forward one trace into model attempts', async () => {
   const chat = new WrongQuestionLatency(traceId, 'guide', 'short_message')
   await common.learningAction(8, { kind: 'photo-session', id: 'session' }, { action: 'chat', message: '为什么', version: state.version, requestId: randomUUID() }, { signal: new AbortController().signal, onDelta() {}, observation: chat })
   assert.deepEqual(seen, [map.context, chat.context])
+})
+
+test('cancelled photo map records a cancelled model attempt with the same trace', async () => {
+  const traceId = randomUUID(), controller = new AbortController()
+  const writes: Array<{ operation: string; outcome: string; details: string }> = []
+  const ai: any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+  Object.assign(ai, {
+    prisma: { $executeRaw: async (_sql: unknown, ...values: any[]) => { writes.push({ operation: values[0], outcome: values[5], details: values[9] }); return 1 } },
+    gatewayRouting: { resolve: () => null }, logger: { log() {} },
+    uploadedCoachModels: async () => [{ modelCode: 'synthetic', provider: 'zhipu' }],
+    streamLearningMapContent: async function* () { controller.abort(); throw new Error('cancelled upstream') },
+  })
+  await assert.rejects(async () => { for await (const event of ai.learningMapStream({ title: 'synthetic' }, false, controller.signal, { traceId })) void event })
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].operation, 'learning_map')
+  assert.equal(writes[0].outcome, 'cancelled')
+  assert.equal(JSON.parse(writes[0].details).traceId, traceId)
 })
