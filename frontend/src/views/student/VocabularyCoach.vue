@@ -541,7 +541,7 @@ function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; au
 .learning-mode-entry p{grid-column:1/-1;margin:0;font-size:13px}
 .content-pending,.existing-round{padding:12px 16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card);line-height:1.6}
 .content-pending p,.existing-round p{margin:4px 0;font-size:14px}
-.existing-round .el-button{min-height:44px;margin-top:8px}
+.existing-round .el-button,.content-pending .recover-round{min-height:44px;margin-top:8px}
 @media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}.learning-mode-entry{grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0}.learning-mode-entry button{min-height:64px;padding:10px 12px}.learning-mode-entry p{font-size:12px}}
 </style>
 

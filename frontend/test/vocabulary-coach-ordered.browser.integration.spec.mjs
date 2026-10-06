@@ -69,7 +69,8 @@ test('指定教材和单元从原书顺序入口学习，复习独立且首次�
 
 const orderedScope = { grade: '七年级', edition: '鲁教版', volume: '上册', sourceOrder: { sourceHash: 'source-seven', totalWordCount: 368 }, lessons: [{ code: 'Unit 1', title: '第一单元', order: 1, completed: false, locked: false, contentPending: true }, { code: 'Unit 2', title: '第二单元', order: 2, completed: false, locked: true, contentPending: true }] }
 
-test('失效轮次等待修订后从明确恢复按钮进入后继轮次，暂停刷新仍保留新轮范围', { skip, timeout: 60_000 }, async () => {
+for (const theme of ['garden', 'smart-blue']) {
+test(`失效轮次等待修订后从明确恢复按钮进入后继轮次，暂停刷新仍保留新轮范围 · ${theme}`, { skip, timeout: 60_000 }, async () => {
   let repaired = false, started = false, paused = false
   const recoveries = [], nextReads = []
   const pending = { status: 'content_pending', learningMode: 'ordered', reason: 'content_invalidated', recoverRoundId: 'round:invalidated', activeRound: { id: 'round:invalidated', unitCode: 'Unit 1', learningMode: 'ordered' }, message: '旧词条已失效，内容复核完成后恢复。' }
@@ -85,6 +86,17 @@ test('失效轮次等待修订后从明确恢复按钮进入后继轮次，暂�
     const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', roundId: 'round:invalidated' })
     await page.goto(`${baseUrl}/student/ai-teacher/vocabulary?${query}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.recover-round')
+    for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+      await page.setViewport({ width, height })
+      await page.$eval('.recover-round', element => element.scrollIntoView({ block: 'center' }))
+      const button = await page.$eval('.recover-round', element => {
+        const rect = element.getBoundingClientRect()
+        return { height: rect.height, width: rect.width, visible: rect.top >= 0 && rect.bottom <= innerHeight }
+      })
+      assert.ok(button.height >= 44 && button.width >= 44, `${theme} ${width}px 恢复主按钮点击区域至少 44×44px，实际 ${button.width}×${button.height}`)
+      assert.ok(button.visible, `${theme} ${width}px 恢复主按钮可滚动到可见区域`)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme} ${width}px 恢复入口不横向溢出`)
+    }
     await page.click('.recover-round')
     await page.waitForFunction(() => document.querySelector('.content-pending')?.textContent.includes('修订尚未完成'))
     assert.equal(await page.$('.study-card'), null)
@@ -102,13 +114,14 @@ test('失效轮次等待修订后从明确恢复按钮进入后继轮次，暂�
     await page.click('.paused-state button')
     await page.waitForSelector('.study-card .word-area')
     assert.match(await page.$eval('.word-area', element => element.textContent), /ride/)
-  })
+  }, theme)
 })
-async function withVocabularyPage(resolve, run) {
+}
+async function withVocabularyPage(resolve, run, theme = process.env.VOCABULARY_ORDER_THEME || 'garden') {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
-  await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'vocabulary-recovery-fixture'); localStorage.setItem('xy-student-style-theme', theme) }, process.env.VOCABULARY_ORDER_THEME || 'garden')
+  await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'vocabulary-recovery-fixture'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
   await page.setRequestInterception(true)
   page.on('request', request => {
     const url = new URL(request.url()), route = url.pathname
