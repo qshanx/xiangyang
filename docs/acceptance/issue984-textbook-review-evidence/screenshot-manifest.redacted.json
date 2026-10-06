@@ -1,81 +1,98 @@
 {
-  "schemaVersion": "issue984-textbook-review-evidence-v4",
-  "finalEvidenceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
   "evidenceBoundary": {
+    "nonReversibleTextbookContentRemoval": true,
     "privateRawReportsIncluded": false,
     "rawBrowserCapturesIncluded": false,
     "rawTextbookPagesIncluded": false,
-    "redactedDerivativesOnly": true,
-    "nonReversibleTextbookContentRemoval": true
+    "redactedDerivativesOnly": true
   },
+  "evidenceWorkspaceCommit": "6f6ff8bd00dada693f0437a36e0a2aac4b0b488a",
   "finalReadbackArtifacts": {
+    "actualPixelVisualCapture": {
+      "captureCount": 11,
+      "covers": [
+        "VC-01",
+        "VC-04"
+      ],
+      "directory": "visuals/final-3dfec66e-pixel-mask",
+      "evidenceWorkspaceCommit": "6f6ff8bd00dada693f0437a36e0a2aac4b0b488a",
+      "file": "visual-capture-manifest.redacted.json",
+      "files": [
+        "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-1440-switch.png",
+        "visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png",
+        "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-expanded.png"
+      ],
+      "method": "opaque_pixel_mask_only",
+      "noLayoutReconstruction": true,
+      "privateRawReportSha256": "b189c6d7793701d2de9f9acfbea033aea15bf697043961b5e0339c43464e9de3",
+      "redactedFileSha256": "04dbddc26581b37b96ed95f9396c1dcde91b1118fc68dd27f3a632eb30aa2fdb",
+      "runtimeImplementationCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
+    },
     "coverage": {
-      "file": "readback-coverage.redacted.json",
-      "redactedFileSha256": "8a361fd19e00d31699a20cd5047bd94a5e989618713c9ef6d550d23f7b3207a6",
-      "privateReportSha256": "5bcc1443c521c5f1309c3fe96b5abfffee28fd4aca4500dc1026cc85265a1529",
-      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
-      "captureCount": 10,
-      "capturesAreCurrentRedactedDerivatives": true,
       "covers": [
         "VC-01",
         "VC-02",
         "VC-04"
-      ]
+      ],
+      "evidenceWorkspaceCommit": "6f6ff8bd00dada693f0437a36e0a2aac4b0b488a",
+      "file": "readback-coverage.redacted.json",
+      "formalAndRagRelationCount": 19,
+      "privateReportSha256": "b189c6d7793701d2de9f9acfbea033aea15bf697043961b5e0339c43464e9de3",
+      "privateSidecarReadbackCount": 1,
+      "protectedWriteRelationCount": 83,
+      "redactedFileSha256": "5e6636d737e866809d72c285de7e5a3dabe7acc337c4268584699181a53e7709",
+      "runtimeImplementationCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
     },
     "recapRecovery": {
-      "file": "recovery-steps.redacted.json",
-      "redactedFileSha256": "a1dd3c328e9a1c3b71099a184fe21ac543cf0d3141ae4487c96c8ac53789f405",
-      "privateExecutionReportSha256": "35a3875ad09747a827e4839fb21a623f27dcca5e6203e3f32722f8d779053974",
-      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
-      "perStepReceiptSidecarAssetLedger": true,
       "covers": [
         "VC-03"
-      ]
+      ],
+      "file": "recovery-steps.redacted.json",
+      "perStepReceiptSidecarAssetLedger": true,
+      "privateExecutionReportSha256": "35a3875ad09747a827e4839fb21a623f27dcca5e6203e3f32722f8d779053974",
+      "redactedFileSha256": "a1dd3c328e9a1c3b71099a184fe21ac543cf0d3141ae4487c96c8ac53789f405",
+      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
     },
     "triangleRecovery": {
-      "file": "triangle-recovery-steps.redacted.json",
-      "redactedFileSha256": "b27ab48d3c43b5acec471efba08e4edab96a4939aae28d9440c99b1de596b7e1",
-      "privateExecutionReportSha256": "ce1530703e9c863f56ee3bc0e5212b59f89d889b935c5f5f43da52b147ca78b8",
-      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
-      "receiptBeforeRecoveryAndReceiptDeleteWindows": true,
       "covers": [
         "VC-03"
-      ]
-    },
-    "visualCaptureManifest": {
-      "file": "visual-capture-manifest.redacted.json",
-      "redactedFileSha256": "53ed90173966e7cb3ad422fef008fc88b7ef38fe8e7c4b07d23c36145b822f78",
-      "privateRawReportSha256": "5bcc1443c521c5f1309c3fe96b5abfffee28fd4aca4500dc1026cc85265a1529",
-      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
-      "directory": "visuals/final-3dfec66e",
-      "captureCount": 10,
-      "files": [
-        "candidate-1-6-initial.png",
-        "candidate-1-6-ocr-expanded.png",
-        "candidate-1-6-refreshed.png",
-        "candidate-2-5-next-node.png",
-        "candidate-3-4-refreshed.png",
-        "candidate-5-4-reloaded.png",
-        "triangle-p9-focused.png",
-        "triangle-p9-whole.png",
-        "triangle-p10-selected.png",
-        "triangle-p10-pdf-open.png"
       ],
-      "covers": [
-        "VC-01",
-        "VC-04"
-      ]
+      "file": "triangle-recovery-steps.redacted.json",
+      "privateExecutionReportSha256": "ce1530703e9c863f56ee3bc0e5212b59f89d889b935c5f5f43da52b147ca78b8",
+      "receiptBeforeRecoveryAndReceiptDeleteWindows": true,
+      "redactedFileSha256": "b27ab48d3c43b5acec471efba08e4edab96a4939aae28d9440c99b1de596b7e1",
+      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
     }
   },
-  "historicalLayoutArtifacts": {
-    "status": "historical only; excluded from all current VC-01 through VC-04 conclusions",
+  "historicalArtifacts": {
     "files": [
       "readback.redacted.json",
       "recovery-readback.redacted.json",
       "visuals/review-candidate-320.png",
       "visuals/review-candidate-430.png",
       "visuals/review-candidate-1024.png",
-      "visuals/review-structure-1440.png"
-    ]
-  }
+      "visuals/review-structure-1440.png",
+      "visuals/final-3dfec66e/candidate-1-6-initial.png",
+      "visuals/final-3dfec66e/candidate-1-6-ocr-expanded.png",
+      "visuals/final-3dfec66e/candidate-1-6-refreshed.png",
+      "visuals/final-3dfec66e/candidate-2-5-next-node.png",
+      "visuals/final-3dfec66e/candidate-3-4-refreshed.png",
+      "visuals/final-3dfec66e/candidate-5-4-reloaded.png",
+      "visuals/final-3dfec66e/triangle-p9-focused.png",
+      "visuals/final-3dfec66e/triangle-p9-whole.png",
+      "visuals/final-3dfec66e/triangle-p10-selected.png",
+      "visuals/final-3dfec66e/triangle-p10-pdf-open.png"
+    ],
+    "status": "historical only; excluded from all current VC-01 through VC-04 conclusions"
+  },
+  "runtimeImplementationCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
+  "schemaVersion": "issue984-textbook-review-evidence-v5"
 }

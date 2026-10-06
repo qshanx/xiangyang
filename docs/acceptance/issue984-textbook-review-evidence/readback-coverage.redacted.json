@@ -1,1189 +1,1488 @@
 {
-  "schemaVersion": "issue984-textbook-review-coverage-redacted-v2",
-  "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
   "derivation": {
-    "privateReportSha256": "5bcc1443c521c5f1309c3fe96b5abfffee28fd4aca4500dc1026cc85265a1529",
-    "privateReportIncluded": false,
-    "rawBrowserCapturesIncluded": false,
-    "nonReversibleTextbookContentRemoval": true,
-    "redactedVisualManifest": "visual-capture-manifest.redacted.json",
     "fieldsRemoved": [
       "textbook_text",
       "OCR_text",
       "PDF_images",
+      "record_identifiers",
       "private_paths",
       "ports",
       "account_identities",
+      "raw_screenshots",
       "tokens"
     ],
     "fieldsRetained": [
+      "aggregate_commitments",
       "counts",
       "booleans",
       "physical_page_numbers",
-      "one_way_digests",
-      "anonymous_role_paths",
-      "redacted_capture_hashes"
-    ]
+      "one_way_row_set_digests"
+    ],
+    "nonReversibleTextbookContentRemoval": true,
+    "privateReportIncluded": false,
+    "privateReportSha256": "b189c6d7793701d2de9f9acfbea033aea15bf697043961b5e0339c43464e9de3",
+    "rawBrowserCapturesIncluded": false
   },
+  "finalChecks": {
+    "candidateCount": 4,
+    "formalAndProtectedSnapshotsIdentical": true,
+    "formalAndRagRelationCount": 19,
+    "privateSidecarReadbackCount": 1,
+    "protectedWriteGroupCount": 4,
+    "protectedWriteRelationCount": 83
+  },
+  "runtimeImplementationCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
+  "schemaVersion": "issue984-textbook-review-coverage-redacted-v3",
+  "sourceCommit": "6f6ff8bd00dada693f0437a36e0a2aac4b0b488a",
   "vc01": {
     "candidateApiReadback": [
       {
-        "node": "1-6",
+        "allScoreableFalse": true,
         "apiStatus": 200,
-        "reviewState": "pending_human_review",
-        "physicalPage": 46,
         "blockCount": 7,
+        "node": "1-6",
+        "orderAndRelationDigest": "c4b4336b26481cc6402707edeff4cbb6a4da96e2cf252c54cc6dddece3acc6b4",
+        "orderedSourceAndQuestionRecordsValidated": true,
+        "physicalPage": 46,
         "questionCount": 7,
-        "allScoreableFalse": true,
+        "reviewState": "pending_human_review",
         "sourcePdfIdentityPresent": true,
-        "orderedPagePreviews": [
-          {
-            "ordinal": 1,
-            "physicalPage": 46,
-            "imagePresent": true
-          }
-        ],
-        "orderedBlocks": [
-          {
-            "ordinal": 1,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 6,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 7,
-            "sourcePages": [
-              46
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 1,
-            "figureCount": 0
-          }
-        ],
-        "orderedQuestions": [
-          {
-            "ordinal": 1,
-            "sourceBlockOrdinals": [
-              1
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourceBlockOrdinals": [
-              2
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourceBlockOrdinals": [
-              3
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourceBlockOrdinals": [
-              4
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourceBlockOrdinals": [
-              5
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 6,
-            "sourceBlockOrdinals": [
-              6
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 7,
-            "sourceBlockOrdinals": [
-              7
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          }
-        ],
         "sourcePdfReadback": {
-          "status": 200,
           "contentType": "application/pdf",
-          "pdfHeaderValid": true
+          "pdfHeaderValid": true,
+          "status": 200
         }
       },
       {
+        "allScoreableFalse": true,
+        "apiStatus": 200,
+        "blockCount": 5,
         "node": "2-5",
-        "apiStatus": 200,
-        "reviewState": "pending_human_review",
+        "orderAndRelationDigest": "379d9cc485b80f6335a6af7f2c2d4088e28857477d084b17d3c59e5741acdcf1",
+        "orderedSourceAndQuestionRecordsValidated": true,
         "physicalPage": 75,
-        "blockCount": 5,
         "questionCount": 5,
-        "allScoreableFalse": true,
+        "reviewState": "pending_human_review",
         "sourcePdfIdentityPresent": true,
-        "orderedPagePreviews": [
-          {
-            "ordinal": 1,
-            "physicalPage": 75,
-            "imagePresent": true
-          }
-        ],
-        "orderedBlocks": [
-          {
-            "ordinal": 1,
-            "sourcePages": [
-              75
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourcePages": [
-              75
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourcePages": [
-              75
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourcePages": [
-              75
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourcePages": [
-              75
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          }
-        ],
-        "orderedQuestions": [
-          {
-            "ordinal": 1,
-            "sourceBlockOrdinals": [
-              1
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourceBlockOrdinals": [
-              2
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourceBlockOrdinals": [
-              3
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourceBlockOrdinals": [
-              4
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourceBlockOrdinals": [
-              5
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          }
-        ],
         "sourcePdfReadback": {
-          "status": 200,
           "contentType": "application/pdf",
-          "pdfHeaderValid": true
+          "pdfHeaderValid": true,
+          "status": 200
         }
       },
       {
+        "allScoreableFalse": true,
+        "apiStatus": 200,
+        "blockCount": 5,
         "node": "3-4",
-        "apiStatus": 200,
-        "reviewState": "pending_human_review",
+        "orderAndRelationDigest": "fe9368be9a918213314d0173b3f339f8926eee1ebe69c6c272862a47f0869a0b",
+        "orderedSourceAndQuestionRecordsValidated": true,
         "physicalPage": 97,
-        "blockCount": 5,
         "questionCount": 5,
-        "allScoreableFalse": true,
+        "reviewState": "pending_human_review",
         "sourcePdfIdentityPresent": true,
-        "orderedPagePreviews": [
-          {
-            "ordinal": 1,
-            "physicalPage": 97,
-            "imagePresent": true
-          }
-        ],
-        "orderedBlocks": [
-          {
-            "ordinal": 1,
-            "sourcePages": [
-              97
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourcePages": [
-              97
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourcePages": [
-              97
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourcePages": [
-              97
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourcePages": [
-              97
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          }
-        ],
-        "orderedQuestions": [
-          {
-            "ordinal": 1,
-            "sourceBlockOrdinals": [
-              1
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourceBlockOrdinals": [
-              2
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourceBlockOrdinals": [
-              3
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourceBlockOrdinals": [
-              4
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourceBlockOrdinals": [
-              5
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          }
-        ],
         "sourcePdfReadback": {
-          "status": 200,
           "contentType": "application/pdf",
-          "pdfHeaderValid": true
+          "pdfHeaderValid": true,
+          "status": 200
         }
       },
       {
-        "node": "5-4",
-        "apiStatus": 200,
-        "reviewState": "pending_human_review",
-        "physicalPage": 158,
-        "blockCount": 5,
-        "questionCount": 5,
         "allScoreableFalse": true,
+        "apiStatus": 200,
+        "blockCount": 5,
+        "node": "5-4",
+        "orderAndRelationDigest": "a9aaf2f56fd284f5fe2d2305ce599bdb3bec193a19ee1ec417c46148f42a2a36",
+        "orderedSourceAndQuestionRecordsValidated": true,
+        "physicalPage": 158,
+        "questionCount": 5,
+        "reviewState": "pending_human_review",
         "sourcePdfIdentityPresent": true,
-        "orderedPagePreviews": [
-          {
-            "ordinal": 1,
-            "physicalPage": 158,
-            "imagePresent": true
-          }
-        ],
-        "orderedBlocks": [
-          {
-            "ordinal": 1,
-            "sourcePages": [
-              158
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourcePages": [
-              158
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourcePages": [
-              158
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourcePages": [
-              158
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourcePages": [
-              158
-            ],
-            "ocrSourcePresent": true,
-            "editorialIssueCount": 0,
-            "figureCount": 0
-          }
-        ],
-        "orderedQuestions": [
-          {
-            "ordinal": 1,
-            "sourceBlockOrdinals": [
-              1
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 2,
-            "sourceBlockOrdinals": [
-              2
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 3,
-            "sourceBlockOrdinals": [
-              3
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 4,
-            "sourceBlockOrdinals": [
-              4
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          },
-          {
-            "ordinal": 5,
-            "sourceBlockOrdinals": [
-              5
-            ],
-            "knowledgePointReferenceCount": 0,
-            "scoreable": false,
-            "hasStem": false,
-            "partCount": 0
-          }
-        ],
         "sourcePdfReadback": {
-          "status": 200,
           "contentType": "application/pdf",
-          "pdfHeaderValid": true
+          "pdfHeaderValid": true,
+          "status": 200
         }
       }
     ],
-    "browserViewportCaptureMapping": [
-      {
-        "captureAlias": "candidate-1-6-initial",
-        "flow": "offline_candidate",
-        "action": "initial_read",
-        "node": "1-6",
-        "physicalPage": 46,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 844,
-          "width": 320
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": false,
-        "reloadSucceeded": false,
-        "sourcePageList": null,
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/candidate-1-6-initial.png",
-        "redactedCaptureSha256": "77f83ba251f14695770a088ec58f28cb1c9d3349faa126cc189b609f53494be4",
-        "rawCaptureSha256": "e7d77f9e9a1410e833cd85f06dc22d54ee4edfadecb0265d983896845ed9877a",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "candidate-2-5-next-node",
-        "flow": "offline_candidate",
-        "action": "next_node_source_page_changed",
-        "node": "2-5",
-        "physicalPage": 75,
-        "previousPhysicalPage": 46,
-        "viewport": {
-          "height": 932,
-          "width": 430
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": false,
-        "reloadSucceeded": false,
-        "sourcePageList": null,
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/candidate-2-5-next-node.png",
-        "redactedCaptureSha256": "de8eaf7410ccb6e353b4bcdac2137132b351cabda894dd84802162a331f32d73",
-        "rawCaptureSha256": "dc1bb5ad0369fdec1fccbde2afbef02b26f2ab9b9831ac5cfbd3a241c783fe93",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "candidate-3-4-refreshed",
-        "flow": "offline_candidate",
-        "action": "refresh_detail",
-        "node": "3-4",
-        "physicalPage": 97,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 900,
-          "width": 1024
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": true,
-        "reloadSucceeded": false,
-        "sourcePageList": null,
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/candidate-3-4-refreshed.png",
-        "redactedCaptureSha256": "8869135d53ce96d673e0ed9fed3271794942f39b699c9b0dc1ca79ad85efa944",
-        "rawCaptureSha256": "cfe0195af361a93f9fc4d391ae73f2c065ad51fd9d26b43aacb02a590f531934",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "candidate-5-4-reloaded",
-        "flow": "offline_candidate",
-        "action": "reload_detail",
-        "node": "5-4",
-        "physicalPage": 158,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 1000,
-          "width": 1440
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": false,
-        "reloadSucceeded": true,
-        "sourcePageList": null,
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/candidate-5-4-reloaded.png",
-        "redactedCaptureSha256": "60d2193e9db36691841356ac3ed350e095719329210ca3d05ec8eaaf333f9723",
-        "rawCaptureSha256": "4621a7df0933464c93655b9d4d75609d81c9dbbb9c4fc654b71b1f2a0a7667a8",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "candidate-1-6-ocr-expanded",
-        "flow": "offline_candidate",
-        "action": "ocr_expanded",
-        "node": "1-6",
-        "physicalPage": 46,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 900,
-          "width": 1024
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": true,
-        "refreshSucceeded": false,
-        "reloadSucceeded": false,
-        "sourcePageList": null,
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/candidate-1-6-ocr-expanded.png",
-        "redactedCaptureSha256": "be8bb92ef8c1ef79c1bb887436f08bab5b5cf4f662245c93ba968840e88f8241",
-        "rawCaptureSha256": "ba4fca6b6d3c6577970b19f75423f08ddd898a62d4603bf918bc50a37a64ff72",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "candidate-1-6-refreshed",
-        "flow": "offline_candidate",
-        "action": "refresh_detail",
-        "node": "1-6",
-        "physicalPage": 46,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 1000,
-          "width": 1440
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": true,
-        "reloadSucceeded": false,
-        "sourcePageList": null,
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/candidate-1-6-refreshed.png",
-        "redactedCaptureSha256": "bac2637d6058096460dd3c7bddc68ed7d370d0e976bb8c1e6b72d566f503a9a9",
-        "rawCaptureSha256": "9fb3696d6c58c510a4c20cb8d1f76929ead63813ad4d8e6b6f36763175052f6e",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "triangle-p9-focused",
-        "flow": "triangle_structure",
-        "action": "focused_knowledge_point",
-        "node": "triangle_structure",
-        "physicalPage": 9,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 1000,
-          "width": 1440
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": false,
-        "reloadSucceeded": false,
-        "sourcePageList": [
-          9
-        ],
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/triangle-p9-focused.png",
-        "redactedCaptureSha256": "f73424678c224f3abe8923e53d8aa0c20320349f550183a8dbd6c52f95e5afbb",
-        "rawCaptureSha256": "147624cdea92739c4b775fe60b7a59ee67be81cad92e5b86c5bcd0defc5c4c63",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "triangle-p9-whole",
-        "flow": "triangle_structure",
-        "action": "whole_section_after_refresh",
-        "node": "triangle_structure",
-        "physicalPage": 9,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 1000,
-          "width": 1440
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": true,
-        "reloadSucceeded": false,
-        "sourcePageList": [
-          9,
-          10,
-          11,
-          12,
-          13,
-          14,
-          15,
-          16,
-          17,
-          18,
-          19,
-          20,
-          21,
-          22
-        ],
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/triangle-p9-whole.png",
-        "redactedCaptureSha256": "905d01d192473d13c7b5d87aa2fa2749b1f0cac3d5a0cfb2a643db59c4e3dbdc",
-        "rawCaptureSha256": "cdc49324db5b464db372f54779bf94a4230da972f969272098c756375570b30c",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "triangle-p10-selected",
-        "flow": "triangle_structure",
-        "action": "source_page_selected",
-        "node": "triangle_structure",
-        "physicalPage": 10,
-        "previousPhysicalPage": 9,
-        "viewport": {
-          "height": 1000,
-          "width": 1440
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": false,
-        "reloadSucceeded": false,
-        "sourcePageList": [
-          9,
-          10,
-          11,
-          12,
-          13,
-          14,
-          15,
-          16,
-          17,
-          18,
-          19,
-          20,
-          21,
-          22
-        ],
-        "pdfFragmentPage": null,
-        "redactedImage": "visuals/final-3dfec66e/triangle-p10-selected.png",
-        "redactedCaptureSha256": "2df77052db62618d9a14a8f313377171e6e453a25104b1c996b3162d399b324e",
-        "rawCaptureSha256": "bbae8085c03651c374936b6569d234b3890993c2970dbb9a747abeb14e42ca74",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      },
-      {
-        "captureAlias": "triangle-p10-pdf-open",
-        "flow": "triangle_structure",
-        "action": "clear_pdf_open",
-        "node": "triangle_structure",
-        "physicalPage": 10,
-        "previousPhysicalPage": null,
-        "viewport": {
-          "height": 1000,
-          "width": 1440
-        },
-        "noHorizontalOverflow": true,
-        "manualReviewOnly": true,
-        "ocrExpanded": false,
-        "refreshSucceeded": false,
-        "reloadSucceeded": false,
-        "sourcePageList": [
-          9,
-          10,
-          11,
-          12,
-          13,
-          14,
-          15,
-          16,
-          17,
-          18,
-          19,
-          20,
-          21,
-          22
-        ],
-        "pdfFragmentPage": 10,
-        "redactedImage": "visuals/final-3dfec66e/triangle-p10-pdf-open.png",
-        "redactedCaptureSha256": "f08b76e5ed0946461b71686920757ccea800dec4396b11a1fdfebb2cc081ae67",
-        "rawCaptureSha256": "04cd9d988d089ba7b39d565edffb16b2d6a8016c761d67b8f8294f9fda46ede3",
-        "rawCaptureIncluded": false,
-        "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state"
-      }
-    ]
+    "immutableIngressContract": {
+      "manifestSha256": "f6292a9131afe9c84ea77a278048607157c9768a6c67e8ca2066a7084494b29f",
+      "packageRef": "grade7-upper-math-recaps-review-candidate-v1",
+      "recapsPackageSha256": "79118e5929a489e4ac6d888e8cb0044a9594aeb7c892dbe650cd4456d80ca5f6",
+      "runtimeOrderAndRelationCommitmentValidated": true,
+      "sectionOrder": [
+        "1-6",
+        "2-5",
+        "3-4",
+        "5-4"
+      ],
+      "sourcePdfSha256": "6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea",
+      "wholePackageHashValidatedBeforeOrderedSectionParse": true
+    }
   },
   "vc02": {
     "authorization": {
-      "authorizedReviewer": {
-        "listStatus": 200,
-        "readableCandidateCodes": [
-          "1-6",
-          "2-5",
-          "3-4",
-          "5-4"
-        ],
-        "candidateDetailStatuses": [
-          {
-            "code": "1-6",
-            "status": 200
-          },
-          {
-            "code": "2-5",
-            "status": 200
-          },
-          {
-            "code": "3-4",
-            "status": 200
-          },
-          {
-            "code": "5-4",
-            "status": 200
-          }
-        ]
-      },
-      "deniedGlobalPermissionStatus": 403,
-      "deniedScopeKnowledgeBaseStatus": 403,
-      "deniedScopeSourceFileStatus": 403,
-      "deniedRolePaths": [
+      "allCandidateDetailStatuses200": true,
+      "authorizedListStatus": 200,
+      "globalPermissionGuardStatus": 403,
+      "knowledgeBaseScopeGuardStatus": 403,
+      "sourceFileScopeGuardStatus": 403
+    },
+    "formalAndPrivateSourceSnapshot": {
+      "formalAndRagRelations": [
         {
-          "listStatus": 403,
-          "candidateStatus": null,
-          "sourceFileStatus": null,
-          "outcome": "denied"
+          "after": {
+            "rowCount": 1,
+            "rowSetDigest": "dea4fca7a160ed3eda13a4ba673bfd77111fd30255458dc4507065794dd53a1f"
+          },
+          "before": {
+            "rowCount": 1,
+            "rowSetDigest": "dea4fca7a160ed3eda13a4ba673bfd77111fd30255458dc4507065794dd53a1f"
+          },
+          "identical": true,
+          "relation": "course"
         },
         {
-          "listStatus": 200,
-          "candidateStatus": 403,
-          "sourceFileStatus": 403,
-          "outcome": "hidden_and_denied"
+          "after": {
+            "rowCount": 44,
+            "rowSetDigest": "6ec2c4cb3448d4312ac9a660fbc096fe8cad787bc816d4867d1eb9aafecd1f3b"
+          },
+          "before": {
+            "rowCount": 44,
+            "rowSetDigest": "6ec2c4cb3448d4312ac9a660fbc096fe8cad787bc816d4867d1eb9aafecd1f3b"
+          },
+          "identical": true,
+          "relation": "chapters"
+        },
+        {
+          "after": {
+            "rowCount": 35,
+            "rowSetDigest": "4cb2640f0fdb888a6f115859f6338c1607dd07cc191c81415559d0b70d1326c6"
+          },
+          "before": {
+            "rowCount": 35,
+            "rowSetDigest": "4cb2640f0fdb888a6f115859f6338c1607dd07cc191c81415559d0b70d1326c6"
+          },
+          "identical": true,
+          "relation": "knowledge_points"
+        },
+        {
+          "after": {
+            "rowCount": 35,
+            "rowSetDigest": "d53b31dab773bfe39dbb7d9242b87f84dcf6cc3bd1cb3d9b1eb73a6bdc67a956"
+          },
+          "before": {
+            "rowCount": 35,
+            "rowSetDigest": "d53b31dab773bfe39dbb7d9242b87f84dcf6cc3bd1cb3d9b1eb73a6bdc67a956"
+          },
+          "identical": true,
+          "relation": "scope_bindings"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "textbook_reviews"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "textbook_review_events"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "question_banks"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "questions"
+        },
+        {
+          "after": {
+            "rowCount": 3,
+            "rowSetDigest": "c235ba6bc6aeb6e4589929cb7bcc97ebf126f4277277a58533476dd892a8ff1a"
+          },
+          "before": {
+            "rowCount": 3,
+            "rowSetDigest": "c235ba6bc6aeb6e4589929cb7bcc97ebf126f4277277a58533476dd892a8ff1a"
+          },
+          "identical": true,
+          "relation": "rag_documents"
+        },
+        {
+          "after": {
+            "rowCount": 2,
+            "rowSetDigest": "1d82056d2849dbcd0da4d501490d6b7bdec7d954b2d62bdcd2aac34e1a3ef852"
+          },
+          "before": {
+            "rowCount": 2,
+            "rowSetDigest": "1d82056d2849dbcd0da4d501490d6b7bdec7d954b2d62bdcd2aac34e1a3ef852"
+          },
+          "identical": true,
+          "relation": "rag_versions"
+        },
+        {
+          "after": {
+            "rowCount": 2,
+            "rowSetDigest": "2e1cd68b5abd328e98a952a187f70e905e2b67f56e39bc2dbbbb5fb366e56227"
+          },
+          "before": {
+            "rowCount": 2,
+            "rowSetDigest": "2e1cd68b5abd328e98a952a187f70e905e2b67f56e39bc2dbbbb5fb366e56227"
+          },
+          "identical": true,
+          "relation": "rag_sources"
+        },
+        {
+          "after": {
+            "rowCount": 428,
+            "rowSetDigest": "720251cd8dacf1266d624c35e761b064d67dd60667da546f9e77bfbb7e030c84"
+          },
+          "before": {
+            "rowCount": 428,
+            "rowSetDigest": "720251cd8dacf1266d624c35e761b064d67dd60667da546f9e77bfbb7e030c84"
+          },
+          "identical": true,
+          "relation": "rag_contents"
+        },
+        {
+          "after": {
+            "rowCount": 428,
+            "rowSetDigest": "04142f3fe8cdef6f364a6a28cceb33ab64fea29a55ac21dc92a3271e7d5cf36d"
+          },
+          "before": {
+            "rowCount": 428,
+            "rowSetDigest": "04142f3fe8cdef6f364a6a28cceb33ab64fea29a55ac21dc92a3271e7d5cf36d"
+          },
+          "identical": true,
+          "relation": "rag_blocks"
+        },
+        {
+          "after": {
+            "rowCount": 241,
+            "rowSetDigest": "881eb700a507d8aad5697fa3014a9b938f4d74966a7611d895e608995f107101"
+          },
+          "before": {
+            "rowCount": 241,
+            "rowSetDigest": "881eb700a507d8aad5697fa3014a9b938f4d74966a7611d895e608995f107101"
+          },
+          "identical": true,
+          "relation": "rag_chunks"
+        },
+        {
+          "after": {
+            "rowCount": 18,
+            "rowSetDigest": "ee2915247e22cbde3c476924053152d0219032ffeea9fedc1c2493a19393ce28"
+          },
+          "before": {
+            "rowCount": 18,
+            "rowSetDigest": "ee2915247e22cbde3c476924053152d0219032ffeea9fedc1c2493a19393ce28"
+          },
+          "identical": true,
+          "relation": "rag_outlines"
+        },
+        {
+          "after": {
+            "rowCount": 74,
+            "rowSetDigest": "e1c43e88e88f34bbb1aeac4ad1cf5e00f5d9f13691172d5842a96d05ed85a1bd"
+          },
+          "before": {
+            "rowCount": 74,
+            "rowSetDigest": "e1c43e88e88f34bbb1aeac4ad1cf5e00f5d9f13691172d5842a96d05ed85a1bd"
+          },
+          "identical": true,
+          "relation": "rag_sections"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "legacy_rag_chunks"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "lesson_five_step"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "lesson_five_step_events"
+        }
+      ],
+      "privateSidecar": {
+        "after": {
+          "rowCount": 8,
+          "rowSetDigest": "8b2c945a1b17e6c6cca45bbca71c0cd982e2d69b5ce1260e1ccb168fcfa61cc9"
+        },
+        "before": {
+          "rowCount": 8,
+          "rowSetDigest": "8b2c945a1b17e6c6cca45bbca71c0cd982e2d69b5ce1260e1ccb168fcfa61cc9"
+        },
+        "identical": true,
+        "relation": "private_sidecar"
+      }
+    },
+    "protectedLearningAndCoachWriteSide": {
+      "aiCoach": [
+        {
+          "after": {
+            "rowCount": 540,
+            "rowSetDigest": "7e6ff4fedd2e484d9347c00c8d0940fa7c9cc2a3312b41caec081de8556329f8"
+          },
+          "before": {
+            "rowCount": 540,
+            "rowSetDigest": "7e6ff4fedd2e484d9347c00c8d0940fa7c9cc2a3312b41caec081de8556329f8"
+          },
+          "identical": true,
+          "relation": "chat_sessions"
+        },
+        {
+          "after": {
+            "rowCount": 4378,
+            "rowSetDigest": "1be33cea723b7cabf64b169509afd84aef4d34aeb04a2583edec0f37b956c077"
+          },
+          "before": {
+            "rowCount": 4378,
+            "rowSetDigest": "1be33cea723b7cabf64b169509afd84aef4d34aeb04a2583edec0f37b956c077"
+          },
+          "identical": true,
+          "relation": "chat_messages"
+        },
+        {
+          "after": {
+            "rowCount": 33,
+            "rowSetDigest": "4cc0cf9de7310ab2223f855cdee67b7f6e500c1d4c3fd193a38eec105c86a341"
+          },
+          "before": {
+            "rowCount": 33,
+            "rowSetDigest": "4cc0cf9de7310ab2223f855cdee67b7f6e500c1d4c3fd193a38eec105c86a341"
+          },
+          "identical": true,
+          "relation": "chat_sessions_v2"
+        },
+        {
+          "after": {
+            "rowCount": 50,
+            "rowSetDigest": "c20d857a6308997c140338f6fb396e8e6a5b0150805530fff2c95cbdfbd83982"
+          },
+          "before": {
+            "rowCount": 50,
+            "rowSetDigest": "c20d857a6308997c140338f6fb396e8e6a5b0150805530fff2c95cbdfbd83982"
+          },
+          "identical": true,
+          "relation": "chat_messages_v2"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "chat_message_feedback_v2"
+        },
+        {
+          "after": {
+            "rowCount": 1134,
+            "rowSetDigest": "94178ff04eaec3fce46cafe2b377526a33b836ceac6d98cd422ada6d63fc874c"
+          },
+          "before": {
+            "rowCount": 1134,
+            "rowSetDigest": "94178ff04eaec3fce46cafe2b377526a33b836ceac6d98cd422ada6d63fc874c"
+          },
+          "identical": true,
+          "relation": "tutor_answer_identities"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "home_coach_budget"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "home_coach_trial"
+        }
+      ],
+      "learningCore": [
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_assessment_command_receipts"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_assessments"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_asset_cleanup_intents"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_asset_stage_receipts"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_asset_usages"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_assets"
+        },
+        {
+          "after": {
+            "rowCount": 1,
+            "rowSetDigest": "f0977fdad806274fc4c2ab7adcf2150aa0eb5b70a1c5f65dfeaade9889eb5e19"
+          },
+          "before": {
+            "rowCount": 1,
+            "rowSetDigest": "f0977fdad806274fc4c2ab7adcf2150aa0eb5b70a1c5f65dfeaade9889eb5e19"
+          },
+          "identical": true,
+          "relation": "learning_calendar_backfill_audits"
+        },
+        {
+          "after": {
+            "rowCount": 41,
+            "rowSetDigest": "b23ec0b536a5f6eca599b9752a6d354b4bf1d1f7727158320e0e36339b33e19b"
+          },
+          "before": {
+            "rowCount": 41,
+            "rowSetDigest": "b23ec0b536a5f6eca599b9752a6d354b4bf1d1f7727158320e0e36339b33e19b"
+          },
+          "identical": true,
+          "relation": "learning_calendar_revisions"
+        },
+        {
+          "after": {
+            "rowCount": 1841,
+            "rowSetDigest": "c6520f3862197ccd9ebb483f2a93080e613be86d0e7fad5db21c3240aa9a262a"
+          },
+          "before": {
+            "rowCount": 1841,
+            "rowSetDigest": "c6520f3862197ccd9ebb483f2a93080e613be86d0e7fad5db21c3240aa9a262a"
+          },
+          "identical": true,
+          "relation": "learning_event_outbox"
+        },
+        {
+          "after": {
+            "rowCount": 1156,
+            "rowSetDigest": "b45db5622e0307aecdb7a0bfa1824abe809214af668efef2d7b147fa93822f09"
+          },
+          "before": {
+            "rowCount": 1156,
+            "rowSetDigest": "b45db5622e0307aecdb7a0bfa1824abe809214af668efef2d7b147fa93822f09"
+          },
+          "identical": true,
+          "relation": "learning_evidence_records"
+        },
+        {
+          "after": {
+            "rowCount": 24,
+            "rowSetDigest": "62de0bcbfe149b02e276d81b1dec92e2ee07df1a06d03eda8a97b9bff6f834ad"
+          },
+          "before": {
+            "rowCount": 24,
+            "rowSetDigest": "62de0bcbfe149b02e276d81b1dec92e2ee07df1a06d03eda8a97b9bff6f834ad"
+          },
+          "identical": true,
+          "relation": "learning_evidence_streams"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_goals"
+        },
+        {
+          "after": {
+            "rowCount": 110,
+            "rowSetDigest": "f2d9b7dc1868af2610770b508bc336a3ecb9cbb8b84f7fbc97d862361d34448d"
+          },
+          "before": {
+            "rowCount": 110,
+            "rowSetDigest": "f2d9b7dc1868af2610770b508bc336a3ecb9cbb8b84f7fbc97d862361d34448d"
+          },
+          "identical": true,
+          "relation": "learning_plan_items"
+        },
+        {
+          "after": {
+            "rowCount": 102,
+            "rowSetDigest": "473eb9f9b8c161d73fe0475624cb57c02f7f1c4b50e12a86dd9aa2dc823ed53a"
+          },
+          "before": {
+            "rowCount": 102,
+            "rowSetDigest": "473eb9f9b8c161d73fe0475624cb57c02f7f1c4b50e12a86dd9aa2dc823ed53a"
+          },
+          "identical": true,
+          "relation": "learning_plan_versions"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_reminders"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_report_jobs"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_report_reads"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_report_versions"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_reports"
+        },
+        {
+          "after": {
+            "rowCount": 7,
+            "rowSetDigest": "b877ad56c312d24716868f2fc3f5b879f1be415ea892367fafb52c47b55c6a10"
+          },
+          "before": {
+            "rowCount": 7,
+            "rowSetDigest": "b877ad56c312d24716868f2fc3f5b879f1be415ea892367fafb52c47b55c6a10"
+          },
+          "identical": true,
+          "relation": "learning_round_command_receipts"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_round_stream_attempts"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "learning_round_stream_journal"
+        },
+        {
+          "after": {
+            "rowCount": 1,
+            "rowSetDigest": "9e2cf7641ead695779a7edf1f6a01fdf067d31738530c9754f94316843948cc6"
+          },
+          "before": {
+            "rowCount": 1,
+            "rowSetDigest": "9e2cf7641ead695779a7edf1f6a01fdf067d31738530c9754f94316843948cc6"
+          },
+          "identical": true,
+          "relation": "learning_rounds"
+        },
+        {
+          "after": {
+            "rowCount": 120,
+            "rowSetDigest": "268c3a87ecd6d7cf6a511fa7b322e8c8ea6d488faa6b8b84236282c89f4c0b28"
+          },
+          "before": {
+            "rowCount": 120,
+            "rowSetDigest": "268c3a87ecd6d7cf6a511fa7b322e8c8ea6d488faa6b8b84236282c89f4c0b28"
+          },
+          "identical": true,
+          "relation": "lesson_animation_command_receipts"
+        },
+        {
+          "after": {
+            "rowCount": 5,
+            "rowSetDigest": "020ab19676d1db76beb3c1412ca0746a3b011378ff8046fa5ae9269e1af31c99"
+          },
+          "before": {
+            "rowCount": 5,
+            "rowSetDigest": "020ab19676d1db76beb3c1412ca0746a3b011378ff8046fa5ae9269e1af31c99"
+          },
+          "identical": true,
+          "relation": "lesson_animation_progress"
+        },
+        {
+          "after": {
+            "rowCount": 65,
+            "rowSetDigest": "77eaecc19a64dc58061ac41b003fd651be28658bd8b05e5f111c93378f548724"
+          },
+          "before": {
+            "rowCount": 65,
+            "rowSetDigest": "77eaecc19a64dc58061ac41b003fd651be28658bd8b05e5f111c93378f548724"
+          },
+          "identical": true,
+          "relation": "lesson_five_step_learning_events"
+        },
+        {
+          "after": {
+            "rowCount": 20,
+            "rowSetDigest": "f2c3297d10ab165085f94f629eae1d045549a26a445740caba5af182a6f063c4"
+          },
+          "before": {
+            "rowCount": 20,
+            "rowSetDigest": "f2c3297d10ab165085f94f629eae1d045549a26a445740caba5af182a6f063c4"
+          },
+          "identical": true,
+          "relation": "lesson_five_step_learnings"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "periodic_learning_role_snapshots"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "periodic_learning_summaries"
+        },
+        {
+          "after": {
+            "rowCount": 124,
+            "rowSetDigest": "481267c9abd274f81a2f68ac1076badb6aa07168c1f4db2d4f792e8a66fd3558"
+          },
+          "before": {
+            "rowCount": 124,
+            "rowSetDigest": "481267c9abd274f81a2f68ac1076badb6aa07168c1f4db2d4f792e8a66fd3558"
+          },
+          "identical": true,
+          "relation": "periodic_learning_summary_jobs"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "periodic_learning_summary_ranges"
+        },
+        {
+          "after": {
+            "rowCount": 17,
+            "rowSetDigest": "09a453227888f039d47f83a37ffcf076767d40284f7718dfc636a5b06907906d"
+          },
+          "before": {
+            "rowCount": 17,
+            "rowSetDigest": "09a453227888f039d47f83a37ffcf076767d40284f7718dfc636a5b06907906d"
+          },
+          "identical": true,
+          "relation": "student_learning_projects"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "study_plans"
+        },
+        {
+          "after": {
+            "rowCount": 38,
+            "rowSetDigest": "91f3dec1e6cb332a6d6f131d086e97d42463ff9ac87fdb13c181f7828aed967b"
+          },
+          "before": {
+            "rowCount": 38,
+            "rowSetDigest": "91f3dec1e6cb332a6d6f131d086e97d42463ff9ac87fdb13c181f7828aed967b"
+          },
+          "identical": true,
+          "relation": "study_records"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "study_reports"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "study_tasks"
+        },
+        {
+          "after": {
+            "rowCount": 10,
+            "rowSetDigest": "2433feab62998f980980d4ebc227edb09439091bf59e7671e77815c9e1a06a89"
+          },
+          "before": {
+            "rowCount": 10,
+            "rowSetDigest": "2433feab62998f980980d4ebc227edb09439091bf59e7671e77815c9e1a06a89"
+          },
+          "identical": true,
+          "relation": "study_tasks_daily"
+        }
+      ],
+      "studentPractice": [
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "paper_assessment_attempts"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "paper_assessment_batch_items"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "paper_assessment_batches"
+        },
+        {
+          "after": {
+            "rowCount": 57,
+            "rowSetDigest": "dd4ccffbae26595e5857f9a05d764f7ec67a8d0277b14a080951e41f5af0981c"
+          },
+          "before": {
+            "rowCount": 57,
+            "rowSetDigest": "dd4ccffbae26595e5857f9a05d764f7ec67a8d0277b14a080951e41f5af0981c"
+          },
+          "identical": true,
+          "relation": "photo_study_batches"
+        },
+        {
+          "after": {
+            "rowCount": 58,
+            "rowSetDigest": "80b8ba8ce8f17dcfe6a0f1663a86226e4d51cd9e22a70127a26dc041115dd0b5"
+          },
+          "before": {
+            "rowCount": 58,
+            "rowSetDigest": "80b8ba8ce8f17dcfe6a0f1663a86226e4d51cd9e22a70127a26dc041115dd0b5"
+          },
+          "identical": true,
+          "relation": "photo_study_candidates"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "photo_study_coaching_images"
+        },
+        {
+          "after": {
+            "rowCount": 58,
+            "rowSetDigest": "2a0efd7f507d3d19b2b54ad9e8bbd6578f0a44748913ea7b2b74f3468b01fa75"
+          },
+          "before": {
+            "rowCount": 58,
+            "rowSetDigest": "2a0efd7f507d3d19b2b54ad9e8bbd6578f0a44748913ea7b2b74f3468b01fa75"
+          },
+          "identical": true,
+          "relation": "photo_study_pages"
+        },
+        {
+          "after": {
+            "rowCount": 379,
+            "rowSetDigest": "5c132cd56f14126b38ffe3f2c7d227e89e7d0742e5c1ac4e388ecd0ee9b8f02c"
+          },
+          "before": {
+            "rowCount": 379,
+            "rowSetDigest": "5c132cd56f14126b38ffe3f2c7d227e89e7d0742e5c1ac4e388ecd0ee9b8f02c"
+          },
+          "identical": true,
+          "relation": "photo_study_receipts"
+        },
+        {
+          "after": {
+            "rowCount": 25,
+            "rowSetDigest": "84058113fe229006e48afe72ff44acba0ef707504df20700477b88980ed0ded3"
+          },
+          "before": {
+            "rowCount": 25,
+            "rowSetDigest": "84058113fe229006e48afe72ff44acba0ef707504df20700477b88980ed0ded3"
+          },
+          "identical": true,
+          "relation": "photo_study_sessions"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "student_growths"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "student_plan_choices"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "student_portraits"
+        },
+        {
+          "after": {
+            "rowCount": 41,
+            "rowSetDigest": "0e08d4ad047a753ee287e326d95444bc168117bb91cb21dd4b0c031f0f9842ff"
+          },
+          "before": {
+            "rowCount": 41,
+            "rowSetDigest": "0e08d4ad047a753ee287e326d95444bc168117bb91cb21dd4b0c031f0f9842ff"
+          },
+          "identical": true,
+          "relation": "student_profiles"
+        },
+        {
+          "after": {
+            "rowCount": 69,
+            "rowSetDigest": "04b61e3bd8464989ef4794fe61d919255e666b2a2270ec01d58ce3aeb6cd726a"
+          },
+          "before": {
+            "rowCount": 69,
+            "rowSetDigest": "04b61e3bd8464989ef4794fe61d919255e666b2a2270ec01d58ce3aeb6cd726a"
+          },
+          "identical": true,
+          "relation": "student_uploaded_wrong_question_drafts"
+        },
+        {
+          "after": {
+            "rowCount": 20,
+            "rowSetDigest": "16b672ec5a5dbb24950ae2fee2ee47bc2dbae3b4fa1c2821169fc0b9cd816213"
+          },
+          "before": {
+            "rowCount": 20,
+            "rowSetDigest": "16b672ec5a5dbb24950ae2fee2ee47bc2dbae3b4fa1c2821169fc0b9cd816213"
+          },
+          "identical": true,
+          "relation": "student_uploaded_wrong_question_training_sets"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "student_voice_input_active_tasks"
+        },
+        {
+          "after": {
+            "rowCount": 3,
+            "rowSetDigest": "c1a82ea5537f24d521b1a5e270d649435d9c3cfd1d7d07320eecb7aa4f39ab5e"
+          },
+          "before": {
+            "rowCount": 3,
+            "rowSetDigest": "c1a82ea5537f24d521b1a5e270d649435d9c3cfd1d7d07320eecb7aa4f39ab5e"
+          },
+          "identical": true,
+          "relation": "student_voice_input_daily_usages"
+        },
+        {
+          "after": {
+            "rowCount": 8,
+            "rowSetDigest": "2b9d89454ce86df2ba714afddbc88b37709fc695a4ac8966d8ac558fc7998dae"
+          },
+          "before": {
+            "rowCount": 8,
+            "rowSetDigest": "2b9d89454ce86df2ba714afddbc88b37709fc695a4ac8966d8ac558fc7998dae"
+          },
+          "identical": true,
+          "relation": "student_wrong_question_notebook_bootstraps"
+        },
+        {
+          "after": {
+            "rowCount": 26,
+            "rowSetDigest": "184e285c4fdc873c9cbc35cf38b2c781a3b10403c1fb4367e848f7842dbc1e93"
+          },
+          "before": {
+            "rowCount": 26,
+            "rowSetDigest": "184e285c4fdc873c9cbc35cf38b2c781a3b10403c1fb4367e848f7842dbc1e93"
+          },
+          "identical": true,
+          "relation": "student_wrong_question_notebooks"
+        },
+        {
+          "after": {
+            "rowCount": 113,
+            "rowSetDigest": "5c9ec4bb6001c6c6406075f6b63329ae6395e7dc1a8f45769d452ef904ce3563"
+          },
+          "before": {
+            "rowCount": 113,
+            "rowSetDigest": "5c9ec4bb6001c6c6406075f6b63329ae6395e7dc1a8f45769d452ef904ce3563"
+          },
+          "identical": true,
+          "relation": "student_wrong_question_source_images"
+        },
+        {
+          "after": {
+            "rowCount": 2,
+            "rowSetDigest": "67c2b2000213be91deac77bd2825f0a1dbaf24ab47069e3583ad4bb06c47f8c4"
+          },
+          "before": {
+            "rowCount": 2,
+            "rowSetDigest": "67c2b2000213be91deac77bd2825f0a1dbaf24ab47069e3583ad4bb06c47f8c4"
+          },
+          "identical": true,
+          "relation": "wrong_question_book_revisions"
+        },
+        {
+          "after": {
+            "rowCount": 5,
+            "rowSetDigest": "6438068ca1d3d4ce20c82befe6255ff935248127dfda295f7ab8aad6bb58f7cd"
+          },
+          "before": {
+            "rowCount": 5,
+            "rowSetDigest": "6438068ca1d3d4ce20c82befe6255ff935248127dfda295f7ab8aad6bb58f7cd"
+          },
+          "identical": true,
+          "relation": "wrong_question_coaching_images"
+        },
+        {
+          "after": {
+            "rowCount": 13,
+            "rowSetDigest": "c3453b48570c4c15a88e139f382bd527264607e4fb44fcd7ea47d0af89ec6a2a"
+          },
+          "before": {
+            "rowCount": 13,
+            "rowSetDigest": "c3453b48570c4c15a88e139f382bd527264607e4fb44fcd7ea47d0af89ec6a2a"
+          },
+          "identical": true,
+          "relation": "wrong_question_lifecycle_receipts"
+        },
+        {
+          "after": {
+            "rowCount": 19,
+            "rowSetDigest": "5f00e1c183f6de12709a1d2dfaa3dc3c7dc564f445324a598d0594bd7ba9056b"
+          },
+          "before": {
+            "rowCount": 19,
+            "rowSetDigest": "5f00e1c183f6de12709a1d2dfaa3dc3c7dc564f445324a598d0594bd7ba9056b"
+          },
+          "identical": true,
+          "relation": "wrong_question_reviews"
+        },
+        {
+          "after": {
+            "rowCount": 183,
+            "rowSetDigest": "534bcf241c4366655850711e577c5c52de0d9cca23a9fa54638575ba3fc56793"
+          },
+          "before": {
+            "rowCount": 183,
+            "rowSetDigest": "534bcf241c4366655850711e577c5c52de0d9cca23a9fa54638575ba3fc56793"
+          },
+          "identical": true,
+          "relation": "wrong_questions"
+        }
+      ],
+      "vocabulary": [
+        {
+          "after": {
+            "rowCount": 116,
+            "rowSetDigest": "0cbf33499cd4410d5842ab63a22ad5350c48773ce9004daddf27ea8ed88dcd88"
+          },
+          "before": {
+            "rowCount": 116,
+            "rowSetDigest": "0cbf33499cd4410d5842ab63a22ad5350c48773ce9004daddf27ea8ed88dcd88"
+          },
+          "identical": true,
+          "relation": "vocabulary_attempts"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "vocabulary_audio_feedbacks"
+        },
+        {
+          "after": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "before": {
+            "rowCount": 0,
+            "rowSetDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "identical": true,
+          "relation": "vocabulary_content_invalidations"
+        },
+        {
+          "after": {
+            "rowCount": 603,
+            "rowSetDigest": "d2c597528a04844b42cd78e28469ca652cf2c30fab66f01c2f2b0b38af1b8eb3"
+          },
+          "before": {
+            "rowCount": 603,
+            "rowSetDigest": "d2c597528a04844b42cd78e28469ca652cf2c30fab66f01c2f2b0b38af1b8eb3"
+          },
+          "identical": true,
+          "relation": "vocabulary_demo_attempts"
+        },
+        {
+          "after": {
+            "rowCount": 1,
+            "rowSetDigest": "9bdd25a7f8467a6cd20e743e9d1628a86383df9c424b5a7eabf39fc7c93a66ad"
+          },
+          "before": {
+            "rowCount": 1,
+            "rowSetDigest": "9bdd25a7f8467a6cd20e743e9d1628a86383df9c424b5a7eabf39fc7c93a66ad"
+          },
+          "identical": true,
+          "relation": "vocabulary_demo_datasets"
+        },
+        {
+          "after": {
+            "rowCount": 102,
+            "rowSetDigest": "808770702c7db0e3aafa67a7a3ac9965f59d4eb0c7a3c024ee865bff224cd6de"
+          },
+          "before": {
+            "rowCount": 102,
+            "rowSetDigest": "808770702c7db0e3aafa67a7a3ac9965f59d4eb0c7a3c024ee865bff224cd6de"
+          },
+          "identical": true,
+          "relation": "vocabulary_direction_states"
+        },
+        {
+          "after": {
+            "rowCount": 1232,
+            "rowSetDigest": "84d76b0e99be7edbfc9c1cc31addeeddf5a6972ae850b9625f6ad298d51284fd"
+          },
+          "before": {
+            "rowCount": 1232,
+            "rowSetDigest": "84d76b0e99be7edbfc9c1cc31addeeddf5a6972ae850b9625f6ad298d51284fd"
+          },
+          "identical": true,
+          "relation": "vocabulary_entries"
+        },
+        {
+          "after": {
+            "rowCount": 1122,
+            "rowSetDigest": "e627cf2b6ba47e1952eec5642165f39192c1966a2cc2725f01012a44fadb1fb4"
+          },
+          "before": {
+            "rowCount": 1122,
+            "rowSetDigest": "e627cf2b6ba47e1952eec5642165f39192c1966a2cc2725f01012a44fadb1fb4"
+          },
+          "identical": true,
+          "relation": "vocabulary_learning_round_contents"
+        },
+        {
+          "after": {
+            "rowCount": 256,
+            "rowSetDigest": "0ef6c2d0b9653942a1ef07f3223b98e57f5444c82e137e232d32dd1a0623e853"
+          },
+          "before": {
+            "rowCount": 256,
+            "rowSetDigest": "0ef6c2d0b9653942a1ef07f3223b98e57f5444c82e137e232d32dd1a0623e853"
+          },
+          "identical": true,
+          "relation": "vocabulary_learning_round_tasks"
+        },
+        {
+          "after": {
+            "rowCount": 9,
+            "rowSetDigest": "6a963b6399f2dedd611564896c6ff8d98719617bd3c6f802dbd61a5240a5e06f"
+          },
+          "before": {
+            "rowCount": 9,
+            "rowSetDigest": "6a963b6399f2dedd611564896c6ff8d98719617bd3c6f802dbd61a5240a5e06f"
+          },
+          "identical": true,
+          "relation": "vocabulary_learning_rounds"
+        },
+        {
+          "after": {
+            "rowCount": 149,
+            "rowSetDigest": "5953dfb9c9d1c3f5cf59b633d783a20d45225b3a5f03ee3869a2d3be0c25d2e2"
+          },
+          "before": {
+            "rowCount": 149,
+            "rowSetDigest": "5953dfb9c9d1c3f5cf59b633d783a20d45225b3a5f03ee3869a2d3be0c25d2e2"
+          },
+          "identical": true,
+          "relation": "vocabulary_learning_states"
+        },
+        {
+          "after": {
+            "rowCount": 31,
+            "rowSetDigest": "ecc7bd440039a68b9254f0e859ffec6c8e1140f5405304ea232f6b751f6a3227"
+          },
+          "before": {
+            "rowCount": 31,
+            "rowSetDigest": "ecc7bd440039a68b9254f0e859ffec6c8e1140f5405304ea232f6b751f6a3227"
+          },
+          "identical": true,
+          "relation": "vocabulary_study_sessions"
+        },
+        {
+          "after": {
+            "rowCount": 888,
+            "rowSetDigest": "d242a4a3658943e7046335f6dbd67f366a3e7e48c23660c1140e5a942f284df5"
+          },
+          "before": {
+            "rowCount": 888,
+            "rowSetDigest": "d242a4a3658943e7046335f6dbd67f366a3e7e48c23660c1140e5a942f284df5"
+          },
+          "identical": true,
+          "relation": "vocabulary_words"
         }
       ]
     },
-    "protectedWriteSide": {
-      "protectedDatasetWrites": 0,
-      "formalSnapshotIdentical": true,
-      "protectedWriteSideSnapshotIdentical": true,
-      "unexpectedNonReadRequests": 0,
-      "blockedBrowserWriteRequests": 0,
-      "temporaryFixtureCleaned": true
-    },
     "readOnlyReceipt": {
-      "directReadRequests": 14,
-      "browserReadRequests": 37,
       "authLoginPosts": 4,
-      "requestDigest": "d4ed3d8bd4a0efaadb5959f4b0e235fc2d33db9c4fad1e9278cc01cf41bbfc55"
+      "blockedBrowserWriteRequests": 0,
+      "browserReadRequests": 52,
+      "directReadRequests": 14,
+      "formalSnapshotIdentical": true,
+      "protectedDatasetWrites": 0,
+      "protectedWriteSideSnapshotIdentical": true,
+      "requestDigest": "11999b97d43aeb8dd724dc2e9d02db13727304fa3d456ba33cc3c6911d0cc7df",
+      "unexpectedNonReadRequests": 0
     }
   },
   "vc04": {
     "candidateBrowserReadback": [
       {
+        "clearPdfOpenVerified": true,
+        "initialStateValidated": true,
+        "legacyApprovalActionsAbsent": true,
+        "manualOnly": true,
         "node": "1-6",
+        "ocrContentExpansionChecked": true,
+        "ocrDisclosureReadback": true,
         "physicalPage": 46,
-        "initial": {
-          "structuredContentPresent": true,
-          "normalizedBodyCount": 7,
-          "ocrDisclosureCount": 7,
-          "sourceEditorialIssueCount": 1,
-          "singleSourcePreview": true,
-          "sourcePreviewPage": 46,
-          "manualOnly": true,
-          "clearPdfControlPresent": true,
-          "sourceCompareControlPresent": true,
-          "legacyApprovalAbsent": true,
-          "approvalActionsAbsent": true
-        },
-        "refresh": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 7,
-            "ocrDisclosureCount": 7,
-            "sourceEditorialIssueCount": 1,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 46,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "reload": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 7,
-            "ocrDisclosureCount": 7,
-            "sourceEditorialIssueCount": 1,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 46,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "ocrExpansion": {
-          "found": true,
-          "toggled": true,
-          "finalOpen": true,
-          "ocrTextPresent": true,
-          "revisionExplanationPresent": true
-        },
-        "sourcePageUpdatedFromPriorNode": null,
-        "clearPdfOpenVerified": true
+        "refreshStateValidated": true,
+        "reloadStateValidated": true,
+        "revisionExplanationReadback": true,
+        "singleSourcePreview": true
       },
       {
+        "clearPdfOpenVerified": true,
+        "initialStateValidated": true,
+        "legacyApprovalActionsAbsent": true,
+        "manualOnly": true,
         "node": "2-5",
+        "ocrContentExpansionChecked": false,
+        "ocrDisclosureReadback": true,
         "physicalPage": 75,
-        "initial": {
-          "structuredContentPresent": true,
-          "normalizedBodyCount": 5,
-          "ocrDisclosureCount": 5,
-          "sourceEditorialIssueCount": 0,
-          "singleSourcePreview": true,
-          "sourcePreviewPage": 75,
-          "manualOnly": true,
-          "clearPdfControlPresent": true,
-          "sourceCompareControlPresent": true,
-          "legacyApprovalAbsent": true,
-          "approvalActionsAbsent": true
-        },
-        "refresh": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 5,
-            "ocrDisclosureCount": 5,
-            "sourceEditorialIssueCount": 0,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 75,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "reload": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 5,
-            "ocrDisclosureCount": 5,
-            "sourceEditorialIssueCount": 0,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 75,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "ocrExpansion": null,
-        "sourcePageUpdatedFromPriorNode": true,
-        "clearPdfOpenVerified": true
+        "refreshStateValidated": true,
+        "reloadStateValidated": true,
+        "revisionExplanationReadback": false,
+        "singleSourcePreview": true
       },
       {
+        "clearPdfOpenVerified": true,
+        "initialStateValidated": true,
+        "legacyApprovalActionsAbsent": true,
+        "manualOnly": true,
         "node": "3-4",
+        "ocrContentExpansionChecked": false,
+        "ocrDisclosureReadback": true,
         "physicalPage": 97,
-        "initial": {
-          "structuredContentPresent": true,
-          "normalizedBodyCount": 5,
-          "ocrDisclosureCount": 5,
-          "sourceEditorialIssueCount": 0,
-          "singleSourcePreview": true,
-          "sourcePreviewPage": 97,
-          "manualOnly": true,
-          "clearPdfControlPresent": true,
-          "sourceCompareControlPresent": true,
-          "legacyApprovalAbsent": true,
-          "approvalActionsAbsent": true
-        },
-        "refresh": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 5,
-            "ocrDisclosureCount": 5,
-            "sourceEditorialIssueCount": 0,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 97,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "reload": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 5,
-            "ocrDisclosureCount": 5,
-            "sourceEditorialIssueCount": 0,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 97,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "ocrExpansion": null,
-        "sourcePageUpdatedFromPriorNode": true,
-        "clearPdfOpenVerified": true
+        "refreshStateValidated": true,
+        "reloadStateValidated": true,
+        "revisionExplanationReadback": false,
+        "singleSourcePreview": true
       },
       {
+        "clearPdfOpenVerified": true,
+        "initialStateValidated": true,
+        "legacyApprovalActionsAbsent": true,
+        "manualOnly": true,
         "node": "5-4",
+        "ocrContentExpansionChecked": false,
+        "ocrDisclosureReadback": true,
         "physicalPage": 158,
-        "initial": {
-          "structuredContentPresent": true,
-          "normalizedBodyCount": 5,
-          "ocrDisclosureCount": 5,
-          "sourceEditorialIssueCount": 0,
-          "singleSourcePreview": true,
-          "sourcePreviewPage": 158,
-          "manualOnly": true,
-          "clearPdfControlPresent": true,
-          "sourceCompareControlPresent": true,
-          "legacyApprovalAbsent": true,
-          "approvalActionsAbsent": true
-        },
-        "refresh": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 5,
-            "ocrDisclosureCount": 5,
-            "sourceEditorialIssueCount": 0,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 158,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "reload": {
-          "activated": true,
-          "state": {
-            "structuredContentPresent": true,
-            "normalizedBodyCount": 5,
-            "ocrDisclosureCount": 5,
-            "sourceEditorialIssueCount": 0,
-            "singleSourcePreview": true,
-            "sourcePreviewPage": 158,
-            "manualOnly": true,
-            "clearPdfControlPresent": true,
-            "sourceCompareControlPresent": true,
-            "legacyApprovalAbsent": true,
-            "approvalActionsAbsent": true
-          }
-        },
-        "ocrExpansion": null,
-        "sourcePageUpdatedFromPriorNode": true,
-        "clearPdfOpenVerified": true
+        "refreshStateValidated": true,
+        "reloadStateValidated": true,
+        "revisionExplanationReadback": false,
+        "singleSourcePreview": true
       }
     ],
     "interruptedReadRecovery": {
-      "pdfFailure": "visible",
-      "pdfRecovered": true,
-      "detailFailure": "visible",
-      "detailRecovered": true
+      "candidateDetailFailureObserved": true,
+      "candidateDetailRecovered": true,
+      "sourcePdfFailureObserved": true,
+      "sourcePdfRecovered": true
     },
-    "triangle": {
-      "apiStatus": 200,
-      "reviewState": "pending_human_review",
-      "knowledgePointCount": 18,
-      "blockCount": 76,
-      "questionCount": 34,
-      "figureCount": 39,
-      "sourcePages": [
-        9,
-        10,
-        11,
-        12,
-        13,
-        14,
-        15,
-        16,
-        17,
-        18,
-        19,
-        20,
-        21,
-        22
-      ],
-      "focusedState": {
-        "availablePages": [
-          9
-        ],
-        "physicalPage": 9
+    "triangleSourcePageReadback": {
+      "clearPdfOpenVerifiedAtPhysicalPage": 10,
+      "focusedKnowledgePoint": {
+        "manualOnly": true,
+        "physicalPage": 9,
+        "singleSourcePreview": true,
+        "valid": true
       },
-      "wholeSectionState": {
-        "availablePages": [
-          9,
-          10,
-          11,
-          12,
-          13,
-          14,
-          15,
-          16,
-          17,
-          18,
-          19,
-          20,
-          21,
-          22
-        ],
-        "physicalPage": 9
+      "refreshFocusedKnowledgePoint": {
+        "activated": true,
+        "manualOnly": true,
+        "physicalPage": 9,
+        "singleSourcePreview": true,
+        "valid": true
       },
-      "selectedSourcePage": 10,
-      "clearPdfFragmentPage": 10
+      "sourcePageSwitch": {
+        "fromPhysicalPage": 9,
+        "toPhysicalPage": 10,
+        "wholeSectionValid": true
+      },
+      "wholeSectionAfterRefresh": {
+        "activated": true,
+        "availablePhysicalPageCount": 14,
+        "manualOnly": true,
+        "physicalPage": 9,
+        "singleSourcePreview": true,
+        "valid": true
+      }
     }
-  },
-  "finalChecks": {
-    "errors": [],
-    "allVisualCapturesNoHorizontalOverflow": true,
-    "ocrExpanded": true,
-    "refreshAndReload": true,
-    "snapshotsIdentical": true,
-    "protectedWriteSideIdentical": true,
-    "temporaryFixtureCleaned": true
   }
 }
