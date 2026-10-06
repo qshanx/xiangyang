@@ -73,3 +73,34 @@ request.interceptors.response.use(
 )
 
 export default request
+
+// Fetch exposes the response as soon as headers arrive; Axios resolves only after the JSON body.
+export async function postJsonWithHeaderTime(url: string, body: unknown, signal: AbortSignal, onHeaders: () => void): Promise<any> {
+  if (!isSessionRequestAllowed(url)) throw new Error('身份切换中，请稍候')
+  const token = currentToken(), epoch = captureSessionEpoch()
+  const controller = new AbortController()
+  const abort = () => controller.abort(signal.reason)
+  if (signal.aborted) abort()
+  else signal.addEventListener('abort', abort, { once: true })
+  const timeout = window.setTimeout(() => controller.abort(new Error('请求超时')), 100000)
+  try {
+    const response = await fetch(`${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}${url}`, {
+      method: 'POST', signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    })
+    onHeaders()
+    const data = await response.json()
+    if (response.ok) return data
+    if (response.status === 401 && epoch === captureSessionEpoch() && token === currentToken()) {
+      invalidateSessionEpoch()
+      clearLocalSession()
+      sessionInvalidationHandler?.()
+      redirectToLogin()
+    }
+    throw Object.assign(new Error(data?.message || '请求失败'), { response: { status: response.status, data } })
+  } finally {
+    window.clearTimeout(timeout)
+    signal.removeEventListener('abort', abort)
+  }
+}

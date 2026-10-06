@@ -25,7 +25,9 @@ export function clientLatency(body: any) {
   if (!body || !latencyTrace(body.traceId) || !['guide', 'explain', 'practice', 'review'].includes(body.stage) ||
       !['success', 'failed', 'cancelled', 'timeout'].includes(body.outcome) ||
       !['acknowledgement', 'card_answer', 'short_message', 'long_message', 'other'].includes(body.messageKind) ||
+      (body.streaming !== undefined && typeof body.streaming !== 'boolean') ||
       !Number.isInteger(body.elapsedMs) || body.elapsedMs < 0 || body.elapsedMs > 600_000 ||
       keys.some(key => body[key] !== null && body[key] !== undefined && (!Number.isInteger(body[key]) || body[key] < 0 || body[key] > body.elapsedMs))) throw new BadRequestException('耗时记录格式不正确')
-  return Object.fromEntries(['traceId', 'stage', 'messageKind', 'outcome', ...keys].map(key => [key, body[key] ?? null]))
+  return { traceId: body.traceId as string, stage: body.stage as string, messageKind: body.messageKind as string, outcome: body.outcome as string,
+    prepareMs: body.prepareMs ?? null, headersMs: body.headersMs ?? null, acceptedMs: body.acceptedMs ?? null, firstContentMs: body.firstContentMs ?? null, elapsedMs: body.elapsedMs as number, streaming: body.streaming ?? true }
 }

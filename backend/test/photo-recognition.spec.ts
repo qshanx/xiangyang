@@ -80,15 +80,16 @@ test('photo location sends synthetic image only to approved official endpoints',
     ['zhipu', 'glm-5.3-flash', 'https://open.bigmodel.cn/api/paas/v4/chat/completions'],
   ]) {
     const model = { id: 1, provider, modelCode, apiEndpoint: destination, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
-    const urls: string[] = [], prompts: string[] = []
+    const urls: string[] = [], prompts: string[] = [], operations: string[] = []
     let response = { coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 650, questions: [{ rect: { x: 49, y: 277, width: 282, height: 45 }, materialRects: [] }] }
-    const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => (model as any)[key] === value) ? [model] : [] }, $executeRaw: async () => 1 } as any,
+    const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => (model as any)[key] === value) ? [model] : [] }, $executeRaw: async (_sql: unknown, operation: string) => { operations.push(operation); return 1 } } as any,
       { get: (name: string) => name === 'deepseek' ? new DeepSeekAdapter() : new GenericOpenAiCompatibleAdapter('zhipu', 'GLM', destination) } as any,
       {} as any, ChatGatewayRouting.disabled(), async (url, options) => {
         urls.push(url); prompts.push(JSON.stringify(JSON.parse(options!.body as string).messages))
         return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(response) } }] }), { status: 200 })
       })
     const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic })
+    assert.deepEqual(operations, ['photo_question_locate'])
     assert.equal(result.length, 1)
     assert.deepEqual(result[0].rect, { x: 49, y: 180, width: 282, height: 30 })
     assert.match(prompts[0], /normalized_1000/)
@@ -183,7 +184,8 @@ for (const [name, response, complete] of [
   ['split card and evidence', JSON.stringify({ ...completePhotoCard, recognitionEvidence: undefined }) + '\n' + JSON.stringify({ recognitionEvidence: completePhotoCard.recognitionEvidence }), false],
 ] as const) test(`photo recognition ${name} preserves the evidence gate without a model retry`, async () => {
   const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
-  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+  const operations: string[] = []
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async (_sql: unknown, operation: string) => { operations.push(operation); return 1 } } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let calls = 0
   ;(service as any).requests.complete = async () => { calls++; return response }
@@ -196,4 +198,5 @@ for (const [name, response, complete] of [
     assert.equal(result.recognitionEvidence?.answerStatus, 'unreadable')
   }
   assert.equal(calls, 1)
+  assert.deepEqual(operations, ['photo_question_recognize'])
 })
