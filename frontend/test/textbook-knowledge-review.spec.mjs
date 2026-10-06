@@ -9,6 +9,8 @@ const root = new URL('../src/', import.meta.url)
 const read = path => readFileSync(new URL(path, root), 'utf8')
 // Valid one-page PDF fixture, so focus can include Chrome's native PDF controls.
 const sourcePdf = Buffer.from('JVBERi0xLjcKJYGBgYEKCjYgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCAxMTUKPj4Kc3RyZWFtCnicHYpBCgJBDATv/YqcBTGTnSQzIB4WXDx4EfIBkVUUPSji+41SUNBFPzEGmH68Lljt5vtnfl9Px6Vzb7Wxt05FKM6QSrFH+V8LCZMoUzyw1mrqzauJTcko7JLFrKc912CTa7bBdENxQyywDRzwBd+PGyMKZW5kc3RyZWFtCmVuZG9iagoKNyAwIG9iago8PAovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvT2JqU3RtCi9OIDUKL0ZpcnN0IDI2Ci9MZW5ndGggMzU4Cj4+CnN0cmVhbQp4nNVS30vDMBB+z19xj/ogSdOuP2QMtrVVkKFsgqL4kLVhVEYibSrzv/cu7Rx7EJ+lfCR3913ypfcFIEBCFEEISQoRTEIJE0iCAKZTxh+/PjTwB7XTHeN3Td3BK3IErOGN8aXtjYOAzWbsxF0qp/Z2x4YmCIh8ZDy0tu4r3cK0LMpSiEQIEUeIWAiZ47pEZAiJMdZkintEEo3AXBIKEc6xVg6Ik6GH6p47GfsLXJEbEycfuFE6xD/30l3FcIb8S082Y3xl61w5DRf5tRQyDkgmCRIvl/g7Wq2c/b+P8/oba3594dmcabw05FaTB/yU+Vp3tm8rHDvxSosV2tzq/ad2TaWuEpGlqDNJM/TYaAz+fL9915WnUlgc3M3GkYYhQbmVrhu1sAd0n8AP9XigB+fGWEeu9H40DtVQFI8ePZNMghjf9FvnQ0oGjC9Up73Uk04UYSpbN2YH/Kkxc9M1xwSd+A3ossW5CmVuZHN0cmVhbQplbmRvYmoKCjggMCBvYmoKPDwKL1NpemUgOQovUm9vdCAyIDAgUgovSW5mbyAzIDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvWFJlZgovTGVuZ3RoIDQwCi9XIFsgMSAyIDIgXQovSW5kZXggWyAwIDkgXQo+PgpzdHJlYW0KeJwVxLERACAMA7G3wx0t4zMUOyVYhYBusyEpOVVa4oB4P18YYcoDrwplbmRzdHJlYW0KZW5kb2JqCgpzdGFydHhyZWYKNjY0CiUlRU9G', 'base64')
+const pointCropImage = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIxMiI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjEyIiBmaWxsPSIjMGM2YjVjIi8+PC9zdmc+'
+const sourcePageImage = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIxMiI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjEyIiBmaWxsPSIjMzQ2N2E5Ii8+PC9zdmc+'
 
 test('management route and menu are restricted to authorized administrators', () => {
   const routes = read('router/index.ts')
@@ -60,9 +62,9 @@ test('structured lessons use pending teaching themes before knowledge points and
   assert.match(page, /structure\?\.knowledgePoints\[0\]\?\.key/)
   assert.match(page, /function pointFigures/)
   assert.match(page, /point\.figureKeys/)
-  assert.match(page, /function pointPagePreviews/)
-  assert.match(page, /未标为本知识点独立插图/)
-  assert.match(page, /class="page-preview-fallback"/)
+  assert.match(page, /没有独立裁图；原书第 \{\{ pointSourcePages\(point\)\.join\('、'\) \|\| '对应' \}\} 页已在“PDF 原书页对照”中显示/)
+  assert.doesNotMatch(page, /function pointPagePreviews/)
+  assert.doesNotMatch(page, /page-preview-fallback/)
   assert.match(page, /class="point-figures"/)
   assert.match(page, /打开原书第 \{\{ figure\.pageNumber \}\} 页/)
   assert.match(page, /本节尚未形成可复核的知识点关系/)
@@ -199,8 +201,8 @@ test('browser reads every book page and full body, then confirms the current sou
               { key: 'definition-block', pageNumber: 9, role: 'explanation', column: '教材正文', text: '由不在同一直线上的三条线段首尾顺次相接所组成的图形叫作三角形。', sourceText: '由不在同一直线上的三条线段首尾顺次相接所组威的图形叫作三角形。', sourceEditorialIssues: ['OCR 识别“组威”已按原书更正为“组成”，待人工复核。'], figureKeys: ['triangle-figure'], state: 'candidate', sourcePages: [9] },
               { key: 'angle-sum-block', pageNumber: 10, role: 'explanation', column: '教材正文', text: '三角形三个内角的和为 180°。', figureKeys: [], state: 'candidate', sourcePages: [10] },
             ],
-            figures: [{ key: 'triangle-figure', caption: '图 1-1 三角形', pageNumber: 9, labels: ['A', 'B', 'C'], imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }],
-            questions: [], pagePreviews: [{ pageNumber: 9, imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }, { pageNumber: 10, imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }],
+            figures: [{ key: 'triangle-figure', caption: '图 1-1 三角形', pageNumber: 9, labels: ['A', 'B', 'C'], imageData: pointCropImage }],
+            questions: [], pagePreviews: [{ pageNumber: 9, imageData: sourcePageImage }, { pageNumber: 10, imageData: sourcePageImage }],
           },
         }
       } else if (recapCandidates.some(candidate => url.pathname === `/api/courses-admin/textbook-reviews/courses/1/offline-sections/${candidate.sectionCode}`)) {
@@ -308,19 +310,23 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.match(await page.$eval('.candidate-state', el => el.textContent), /待人工复核\s*·\s*未入库\s*·\s*不可评分/)
     assert.match(await page.$eval('.ocr-source', el => el.textContent), /OCR 原文[\s\S]*所组威/)
     assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /OCR 识别“组威”已按原书更正为“组成”/)
-    assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')?.startsWith('data:image/png;base64,')), true, '桌面端应以单一 PDF 原书页预览与 OCR/正文同屏对照')
+    assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '桌面端应以单一 PDF 原书页预览与 OCR/正文同屏对照')
     assert.equal((await page.$$('.structure-source-panel')).length, 1, '结构内容只能有一个 PDF 原书页对照侧栏')
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /教学主题\s*\(2\)/)
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /原书第 9 页/)
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /待人工复核/)
     assert.match(await page.$eval('.knowledge-outline', el => el.textContent), /本节知识点\s*\(1\)/)
     assert.equal((await page.$$('.knowledge-outline-item')).length, 1, '选中教学主题后只展示其知识点')
-    assert.equal(await page.$eval('.point-figures img', el => el.getAttribute('src')?.startsWith('data:image/png;base64,')), true, '知识点侧栏必须显示关联教材原图')
+    assert.equal(await page.$eval('.point-figures img', el => el.getAttribute('src')), pointCropImage, '知识点栏只显示关联的独立裁图')
+    assert.equal((await page.$$('.point-figures .page-preview-fallback')).length, 0, '知识点栏不能重复渲染公共原书整页')
     await page.evaluate(() => [...document.querySelectorAll('.teaching-theme-item')].find(el => el.textContent.includes('三角形的角')).click())
     await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的角'))
     await page.waitForFunction(() => document.querySelector('.knowledge-outline-item.active')?.textContent.includes('三角形内角和'))
     assert.match(await page.$eval('.knowledge-outline', el => el.textContent), /当前主题：三角形的角 · 原书第 10 页/)
-    assert.equal(await page.$eval('.page-preview-fallback img', el => el.getAttribute('src')?.startsWith('data:image/png;base64,')), true, '没有可靠裁图时必须显示对应原书整页，并标记为待人工核对')
+    assert.match(await page.$eval('.point-figures', el => el.textContent), /没有独立裁图；原书第 10 页已在“PDF 原书页对照”中显示，请据此核对图文关系。/, '缺裁图时应明确复用公共原书页对照')
+    assert.equal((await page.$$('.point-figures img')).length, 0, '缺裁图时知识点栏不能再渲染整页')
+    assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '缺裁图时公共原书对照保留唯一整页')
+    assert.equal((await page.$$('.page-preview-fallback')).length, 0, '页面不能保留知识点整页 fallback')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, '桌面知识点目录和原图栏不能产生横向滚动')
     for (const { width, label } of [{ width: 320, label: '320px 手机' }, { width: 430, label: '430px 手机' }, { width: 1024, label: '1024px 平板' }]) {
       await page.setViewport({ width, height: 844 })

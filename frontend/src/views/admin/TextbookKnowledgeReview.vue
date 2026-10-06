@@ -97,13 +97,11 @@
                     <template v-if="point.aiExplanation"><p><strong>学习目标：</strong>{{ point.aiExplanation.goal }}</p><div class="rich-body" v-html="renderRichMarkdown(point.aiExplanation.text)"></div></template>
                     <details v-if="point.definition"><summary>{{ point.sourceReview === 'source_checked' ? '教材依据 · 已对照原页，待人工确认' : '教材依据 · OCR待校对' }}</summary><div class="rich-body" v-html="renderRichMarkdown(point.definition)"></div><p>精确原页与完整上下文见下方引用正文。</p></details>
                   </div>
-                  <aside v-if="selectedStructurePoint" class="point-figures" :class="{ empty: !pointFigures(point).length && !pointPagePreviews(point).length }" aria-label="知识点教材原图">
+                  <aside v-if="selectedStructurePoint" class="point-figures" :class="{ empty: !pointFigures(point).length }" aria-label="知识点教材原图">
                     <h5>教材原图</h5>
-                    <p v-if="!pointFigures(point).length && pointPagePreviews(point).length">该知识点没有独立裁图，以下保留关联原书整页，请人工核对图文关系。</p>
-                    <p v-else-if="!pointFigures(point).length">该知识点没有独立裁图，请直接核对原书第 {{ pointSourcePages(point).join('、') || '对应' }} 页。</p>
+                    <p v-if="!pointFigures(point).length">该知识点没有独立裁图；原书第 {{ pointSourcePages(point).join('、') || '对应' }} 页已在“PDF 原书页对照”中显示，请据此核对图文关系。</p>
                     <figure v-for="figure in pointFigures(point)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption><el-button type="primary" link size="small" @click="openSource(figure.pageNumber, true)">打开原书第 {{ figure.pageNumber }} 页</el-button></figure>
-                    <figure v-for="page in pointPagePreviews(point)" :key="`page-${page.pageNumber}`" class="page-preview-fallback"><img :src="page.imageData" :alt="`原书第 ${page.pageNumber} 页预览`" loading="lazy" /><figcaption>原书第 {{ page.pageNumber }} 页 · 未标为本知识点独立插图</figcaption><el-button type="primary" link size="small" @click="openSource(page.pageNumber, true)">打开原书第 {{ page.pageNumber }} 页</el-button></figure>
-                    <el-button v-if="!pointFigures(point).length && !pointPagePreviews(point).length" type="primary" link size="small" @click="openSource(pointSourcePages(point)[0], true)">打开教材原书</el-button>
+                    <el-button v-if="!pointFigures(point).length" type="primary" link size="small" @click="openSource(pointSourcePages(point)[0], true)">打开教材原书</el-button>
                   </aside>
                 </div>
               </section>
@@ -335,10 +333,6 @@ function pointSourcePages(point: StructurePoint) {
     ...pointFigures(point).map(figure => figure.pageNumber),
   ])
   return [...pages].sort((left, right) => left - right)
-}
-function pointPagePreviews(point: StructurePoint) {
-  const pages = new Set(pointSourcePages(point))
-  return detail.value?.structure?.pagePreviews?.filter(page => pages.has(page.pageNumber)) || []
 }
 function normalizedCandidateText(value?: string) { return (value || '').replace(/\s/g, '') }
 function blockHasSourceDifference(block: Structure['blocks'][number]) {
@@ -748,7 +742,6 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .point-figures img { display:block; width:100%; max-height:300px; object-fit:contain; border:1px solid var(--color-border-light); border-radius:4px; background:var(--color-bg-card); }
 .point-figures figcaption { margin:5px 0; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
 .point-figures :deep(.el-button) { margin:0; }
-.point-figures .page-preview-fallback { border-top:1px solid var(--color-border-light); padding-top:12px; }
 .point-figures.empty { background:var(--color-bg-secondary); border-radius:5px; padding:11px 12px; border-left:0; }
 .structure-block { border-top: 1px solid var(--color-border-light); padding: 20px 0; }
 .structure-block header { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }

@@ -2,7 +2,15 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { createHash } from 'node:crypto'
 import { open, readFile } from 'node:fs/promises'
 import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
-import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineStructureCodes } from './textbook-structure-candidate-storage'
+import {
+  offlineRecapCodes,
+  offlineStructureCodes,
+  readPrivateGrade7RecapStructureCandidates,
+  readPrivateOfflineStructureCandidate,
+  readPrivateOtherOfflineStructureCandidates,
+  readPrivateStructureCandidate,
+  type PrivateOfflineStructureCandidate,
+} from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
@@ -157,20 +165,44 @@ export class TextbookKnowledgeReviewService {
   async getOfflineSection(courseId: number, sectionCode: string, actorId: number) {
     this.positive(courseId,'courseId');this.positive(actorId,'actorId')
     if(!offlineStructureCodes().includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
+    await this.authorizeOfflineCourse(courseId,actorId)
+    const stored = await readPrivateOfflineStructureCandidate(courseId,sectionCode)
+    if (!stored) throw new NotFoundException('独立原书候选不存在或已损坏')
+    return (await this.validateOfflineSections(courseId,actorId,[[sectionCode,stored]]))[0]
+  }
+
+  private async authorizeOfflineCourse(courseId: number, actorId: number) {
+    await (this.prisma as any).$transaction(async (tx: any) => {
+      const course = await tx.course.findUnique({ where: { id: courseId } })
+      if (!course) throw new NotFoundException('教材不存在')
+      await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
+    }, { isolationLevel: 'RepeatableRead' })
+  }
+
+  /**
+   * Validate candidates that were read from the same private sidecar snapshot.
+   * Callers decide whether a set is an all-or-hidden package; this method keeps
+   * the database identity check and immutable source check on that same set.
+   */
+  private async validateOfflineSections(courseId: number, actorId: number, entries: readonly (readonly [string, PrivateOfflineStructureCandidate])[]) {
     const snapshot = await (this.prisma as any).$transaction(async(tx:any)=>{
       const course=await tx.course.findUnique({where:{id:courseId}})
       if(!course)throw new NotFoundException('教材不存在')
       await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
-      const stored=await readPrivateOfflineStructureCandidate(courseId,sectionCode)
-      if(!stored)throw new NotFoundException('独立原书候选不存在或已损坏')
-      const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
-      if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
-      const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
-      const candidate=stored.candidate
-      if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
-      return {courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate}
+      const sections: any[] = []
+      for (const [sectionCode, stored] of entries) {
+        const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
+        if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
+        const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
+        const candidate=stored.candidate
+        if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
+        sections.push({courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate})
+      }
+      return sections
     },{isolationLevel:'RepeatableRead'})
-    if (!await this.structuredCandidateSourceAvailable(snapshot.structure)) throw new NotFoundException('独立原书候选来源文件不可用或已损坏')
+    if (!(await Promise.all(snapshot.map((section: any) => this.structuredCandidateSourceAvailable(section.structure)))).every(Boolean)) {
+      throw new NotFoundException('独立原书候选来源文件不可用或已损坏')
+    }
     return snapshot
   }
 
@@ -282,9 +314,30 @@ export class TextbookKnowledgeReviewService {
       }
       return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
         subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineStructureCodes().map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
+        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: await this.listOfflineSections(course.id,actorId) }
     }))
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
+  }
+
+  private async listOfflineSections(courseId: number, actorId: number) {
+    try { await this.authorizeOfflineCourse(courseId,actorId) }
+    catch { return [] }
+    const recaps = await readPrivateGrade7RecapStructureCandidates(courseId)
+    const otherCandidates = await readPrivateOtherOfflineStructureCandidates(courseId,!recaps)
+    const visible = new Map<string, { sectionCode: string; title: string }>()
+    // The four recaps must be validated as one package. A storage race, one bad
+    // sidecar, one stale source, or one failed source object suppresses all four.
+    if (recaps && offlineRecapCodes.every(code => recaps.has(code))) {
+      try {
+        const sections = await this.validateOfflineSections(courseId,actorId,offlineRecapCodes.map(code => [code,recaps.get(code)!] as const))
+        for (const section of sections) visible.set(section.sectionCode,{sectionCode:section.sectionCode,title:section.title})
+      } catch { /* the group remains hidden until it can be read and validated together */ }
+    }
+    const others = await Promise.all([...otherCandidates].map(async ([sectionCode, stored]) => {
+      try { return (await this.validateOfflineSections(courseId,actorId,[[sectionCode,stored]]))[0] } catch { return null }
+    }))
+    for (const section of others) if (section) visible.set(section.sectionCode,{sectionCode:section.sectionCode,title:section.title})
+    return offlineStructureCodes().flatMap(sectionCode => visible.has(sectionCode) ? [visible.get(sectionCode)!] : [])
   }
 
   private async structureIdentity(tx: any, candidate: TextbookStructure, knowledgeBaseId: number): Promise<boolean> {

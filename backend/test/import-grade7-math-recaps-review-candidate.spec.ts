@@ -554,6 +554,47 @@ test('four sidecars become visible only with one exact commit marker and never p
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
+test('a visible recap marker with a missing sidecar fails closed before it can create a mixed replay receipt', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'recaps-incomplete-visible-package-'))
+  const reports = join(root, 'reports')
+  try {
+    await fs.mkdir(reports)
+    const prepared = prepareRecapCandidates(await recaps(), target())
+    await applyRecapCandidates({
+      sourceRoot: root, target: target(), candidates: prepared, immutable: immutable(),
+      backupPath: join(reports, 'backup-1.json'), receiptPath: join(reports, 'receipt-1.json'),
+    })
+    const course = join(root, 'teacher-structure-candidates', '62')
+    const marker = join(course, GRADE7_MATH_RECAPS_COMMIT_MARKER_FILENAME)
+    const recovery = join(course, `.${CONTRACT.packageRef}.rollback-state`)
+    const markerBefore = await fs.readFile(marker)
+    const retained = await Promise.all(CONTRACT.sections.filter(section => section.code !== '3-4').map(async section => [
+      section.code,
+      await fs.readFile(join(course, `offline-${section.code}.json`)),
+    ] as const))
+    await fs.unlink(join(course, 'offline-3-4.json'))
+
+    await assert.rejects(
+      applyRecapCandidates({
+        sourceRoot: root, target: target(), candidates: prepared, immutable: immutable(),
+        backupPath: join(reports, 'backup-2.json'), receiptPath: join(reports, 'receipt-2.json'),
+      }),
+      /GRADE7_MATH_RECAPS_EXISTING_COMMIT_INCOMPLETE/,
+    )
+
+    assert.deepEqual(await fs.readFile(marker), markerBefore)
+    await assert.rejects(fs.stat(join(course, 'offline-3-4.json')))
+    for (const [sectionCode, bytes] of retained) {
+      assert.deepEqual(await fs.readFile(join(course, `offline-${sectionCode}.json`)), bytes)
+    }
+    await Promise.all([
+      assert.rejects(fs.stat(join(reports, 'backup-2.json'))),
+      assert.rejects(fs.stat(join(reports, 'receipt-2.json'))),
+      assert.rejects(fs.stat(recovery)),
+    ])
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
 test('already-applied replay clears only its exact interrupted recovery before the next replay', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-already-applied-recovery-'))
   const reports = join(root, 'reports')

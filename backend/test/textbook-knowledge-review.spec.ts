@@ -625,10 +625,17 @@ test('unbound teacher recaps require course permission, same course anchor and c
   await privateSource.writeManifest('0'.repeat(64));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writeManifest()
   f.tx.course={findUnique:async()=>f.point.chapter.course,count:async()=>1,findMany:async()=>[{...f.point.chapter.course,name:'七年级上册数学',grade:{name:'七年级'},subject:{name:'数学'},textbook:{name:'鲁教版（五·四学制）'},chapters:[{id:21,parentId:null,title:'认识三角形',type:'lesson',sortOrder:1,knowledgePoints:[]}]}]}
   assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)
+  await writeFile(join(directory,'offline-5-4.json'),'{')
+  assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections,[],'one invalid recap sidecar hides the whole directory group')
+  await writeFile(join(directory,'offline-5-4.json'),committed.find(item=>item.sectionCode==='5-4')!.bytes)
+  const originalGetOfflineSection=f.service.getOfflineSection.bind(f.service)
+  ;(f.service as any).getOfflineSection=async()=>{throw new Error('目录不应逐段读取独立候选')}
+  try{assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)}finally{;(f.service as any).getOfflineSection=originalGetOfflineSection}
   f.state.roles=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
   f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});f.binding.documentVersion.versionRef=accepted.source.bindingDocumentVersionRef
   f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});assert.equal(f.state.events.length,0)
- }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
+
+}finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
 })
 
 test('grade-eight independent original nodes retain PDF identity and reject stale anchors or missing permission',async()=>{

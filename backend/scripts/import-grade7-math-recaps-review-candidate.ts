@@ -554,7 +554,15 @@ export async function applyRecapCandidates(input: { sourceRoot: string; target: 
     markerBytes = commitBytes(commit)
     const existingMarker = await readPrivateFile(markerPath)
     const commitMarkerWrite: 'applied' | 'already_applied' = existingMarker ? 'already_applied' : 'applied'
-    if (existingMarker) validateExistingCommit(existingMarker, commit)
+    if (existingMarker) {
+      validateExistingCommit(existingMarker, commit)
+      // A marker makes this package visible as one group. Never repair a
+      // missing member under that marker: doing so would produce a mixed
+      // replay receipt that compensation cannot safely own.
+      if (candidatesWithPrevious.some(item => !item.previous)) {
+        fail('GRADE7_MATH_RECAPS_EXISTING_COMMIT_INCOMPLETE')
+      }
+    }
     backup = { schemaVersion: 1, packageRef: CONTRACT.packageRef, courseId: input.target.courseId, anchorLessonId: input.target.anchorLessonId, entries: candidatesWithPrevious.map(item => backupEntry(input.target.courseId, item.sectionCode, item.previous, item.bytes)) }
     await atomicCreate(backupPath, JSON.stringify(backup))
     const candidateWrites: CandidateWrite[] = candidatesWithPrevious.map(item => {

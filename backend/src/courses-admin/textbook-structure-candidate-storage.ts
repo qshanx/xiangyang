@@ -30,6 +30,11 @@ const grade7RecapPdfHash = '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f
 const grade7RecapManifestHash = 'f6292a9131afe9c84ea77a278048607157c9768a6c67e8ca2066a7084494b29f'
 const grade7RecapPackageRef = 'grade7-upper-math-recaps-review-candidate-v1'
 export const grade7RecapCommitFilename = 'offline-1-6-2-5-3-4-5-4.commit.json'
+const grade7RecapCandidateLockFiles = [
+  `.${grade7RecapPackageRef}.lock`,
+  `.${grade7RecapPackageRef}.lock.owner.json`,
+  `.${grade7RecapPackageRef}.lock.recovery.json`,
+] as const
 const recapCodes = new Set<string>(offlineRecapCodes)
 const offlineStructurePackages = [
   { pdfHash: grade7RecapPdfHash, codes: offlineRecapCodes },
@@ -41,7 +46,8 @@ const record = (value: unknown): Record<string, any> | null => value && typeof v
 const sameKeys = (value: Record<string, any> | null, expected: readonly string[]) => Boolean(value && Object.keys(value).length === expected.length && expected.every(key => Object.prototype.hasOwnProperty.call(value, key)))
 const validHash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const validRef = (value: unknown) => typeof value === 'string' && value.trim().length > 0 && value.length <= 1000
-type OfflineCandidate = { candidate: TextbookStructure; anchorLessonId: number; envelopeHash: string }
+export type PrivateOfflineStructureCandidate = { candidate: TextbookStructure; anchorLessonId: number }
+type OfflineCandidate = PrivateOfflineStructureCandidate & { envelopeHash: string }
 type Grade7RecapCommit = { anchorLessonId: number; source: { pdfSha256: string; manifestSha256: string; contentDocumentVersionRef: string; bindingDocumentVersionRef: string; bindingSectionVersionRef: string; sourceMode: 'manifest' | 'registered_pdf' }; entries: { sectionCode: string; candidateFilename: string; envelopeSha256: string }[] }
 
 /**
@@ -103,16 +109,101 @@ function matchesGrade7RecapCommit(candidate: OfflineCandidate, sectionCode: stri
     && source.bindingScope === 'course_source_anchor' && recapCodes.has(sectionCode)
 }
 
+/**
+ * The importer holds this package lock before it can replace a sidecar or its
+ * commit marker. Readers do not need to understand its owner protocol: any
+ * present or unreadable lock artifact means the package is unavailable.
+ */
+async function grade7RecapWriteInProgress(root: string) {
+  const states = await Promise.all(grade7RecapCandidateLockFiles.map(async filename => {
+    try {
+      await lstat(resolve(root, filename))
+      return true
+    } catch (error: any) {
+      return error?.code !== 'ENOENT'
+    }
+  }))
+  return states.some(Boolean)
+}
+
 async function readCommittedGrade7Recaps(root: string, courseId: number) {
+  if (await grade7RecapWriteInProgress(root)) return null
   const markerFile = await readPrivateJsonFile(root, courseId, grade7RecapCommitFilename, 64 * 1024)
-  const commit = markerFile ? parseGrade7RecapCommit(markerFile.value, courseId) : null
+  if (!markerFile) return null
+  const commit = parseGrade7RecapCommit(markerFile.value, courseId)
   if (!commit) return null
   const candidates = await Promise.all(offlineRecapCodes.map(async (sectionCode, index) => {
     const file = await readPrivateJsonFile(root, courseId, `offline-${sectionCode}.json`, 10 * 1024 * 1024)
-    const candidate = file ? parseOfflineEnvelope(file.value, hash(file.bytes), courseId, sectionCode) : null
-    return candidate && matchesGrade7RecapCommit(candidate, sectionCode, commit, commit.entries[index]) ? [sectionCode, candidate] as const : null
+    if (!file) return null
+    const candidate = parseOfflineEnvelope(file.value, hash(file.bytes), courseId, sectionCode)
+    return candidate && matchesGrade7RecapCommit(candidate, sectionCode, commit, commit.entries[index])
+      ? [sectionCode, candidate, file.bytes] as const : null
   }))
-  return candidates.some(candidate => !candidate) ? null : new Map(candidates as readonly (readonly [string, OfflineCandidate])[])
+  if (candidates.some(candidate => !candidate)) return null
+
+  // A marker makes the four sidecars one private package. Re-read it and every
+  // member before exposing any of them so a deployment/rollback that changes a
+  // file while this request is reading cannot leave a partial package visible.
+  const markerAfter = await readPrivateJsonFile(root, courseId, grade7RecapCommitFilename, 64 * 1024)
+  if (!markerAfter || !markerFile.bytes.equals(markerAfter.bytes)) return null
+  const confirmed = await Promise.all(offlineRecapCodes.map((sectionCode) =>
+    readPrivateJsonFile(root, courseId, `offline-${sectionCode}.json`, 10 * 1024 * 1024)))
+  if (confirmed.some((file, index) => !file || !file.bytes.equals(candidates[index]![2]))) return null
+  if (await grade7RecapWriteInProgress(root)) return null
+  const markerFinal = await readPrivateJsonFile(root, courseId, grade7RecapCommitFilename, 64 * 1024)
+  if (!markerFinal || !markerFile.bytes.equals(markerFinal.bytes)) return null
+  const terminal = await Promise.all(offlineRecapCodes.map((sectionCode) =>
+    readPrivateJsonFile(root, courseId, `offline-${sectionCode}.json`, 10 * 1024 * 1024)))
+  if (terminal.some((file, index) => !file || !file.bytes.equals(candidates[index]![2]))) return null
+  const markerTerminal = await readPrivateJsonFile(root, courseId, grade7RecapCommitFilename, 64 * 1024)
+  if (!markerTerminal || !markerFile.bytes.equals(markerTerminal.bytes)) return null
+  if (await grade7RecapWriteInProgress(root)) return null
+  const entries: [string, PrivateOfflineStructureCandidate][] = []
+  for (const candidate of candidates) if (candidate) entries.push([candidate[0], candidate[1]])
+  return new Map(entries)
+}
+
+/**
+ * Read the four Grade 7 recap sidecars as one stable package. A caller never
+ * receives a subset: a missing, malformed, or concurrently changed marker or
+ * sidecar hides the whole group until a later read obtains a stable snapshot.
+ */
+export async function readPrivateGrade7RecapStructureCandidates(courseId: number): Promise<ReadonlyMap<string, PrivateOfflineStructureCandidate> | null> {
+  const configured = process.env.DOCUMENT_VERSION_SOURCE_ROOT
+  if (!configured || !Number.isSafeInteger(courseId) || courseId < 1) return null
+  try {
+    const root = await realpath(resolve(configured, 'teacher-structure-candidates'))
+    return await readCommittedGrade7Recaps(root, courseId)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The book directory also contains independent nodes from other textbook
+ * packages. Grade 7 recap sidecars are deliberately excluded here: they must
+ * be obtained through `readPrivateGrade7RecapStructureCandidates` as a group.
+ */
+export async function readPrivateOtherOfflineStructureCandidates(courseId: number, includeRecapCodeCollisions = true): Promise<ReadonlyMap<string, PrivateOfflineStructureCandidate>> {
+  const configured = process.env.DOCUMENT_VERSION_SOURCE_ROOT
+  if (!configured || !Number.isSafeInteger(courseId) || courseId < 1) return new Map()
+  try {
+    const root = await realpath(resolve(configured, 'teacher-structure-candidates'))
+    const codes = includeRecapCodeCollisions ? allOfflineStructureCodes : allOfflineStructureCodes.filter(sectionCode => !recapCodes.has(sectionCode))
+    const candidates = await Promise.all(codes.map(async (sectionCode) => {
+      const file = await readPrivateJsonFile(root, courseId, `offline-${sectionCode}.json`, 10 * 1024 * 1024)
+      const candidate = file ? parseOfflineEnvelope(file.value, hash(file.bytes), courseId, sectionCode) : null
+      // When the Grade 7 marker is absent or changing, these files must not
+      // become a fallback route for individual recap nodes.
+      if (candidate?.candidate.source.pdfHash === grade7RecapPdfHash && recapCodes.has(sectionCode)) return null
+      return candidate ? [sectionCode, { candidate: candidate.candidate, anchorLessonId: candidate.anchorLessonId }] as const : null
+    }))
+    const entries: [string, PrivateOfflineStructureCandidate][] = []
+    for (const candidate of candidates) if (candidate) entries.push([candidate[0], candidate[1]])
+    return new Map(entries)
+  } catch {
+    return new Map()
+  }
 }
 
 /** No database lesson is fabricated. A course binding only anchors the original-book identity. */
@@ -123,7 +214,7 @@ export async function readPrivateOfflineStructureCandidate(courseId: number, sec
     const file=await readPrivateJsonFile(root,courseId,`offline-${sectionCode}.json`,10*1024*1024)
     const candidate=file?parseOfflineEnvelope(file.value,hash(file.bytes),courseId,sectionCode):null
     if(!candidate)return null
-    if(candidate.candidate.source.pdfHash===grade7RecapPdfHash&&recapCodes.has(sectionCode))return (await readCommittedGrade7Recaps(root,courseId))?.get(sectionCode) ?? null
+    if(candidate.candidate.source.pdfHash===grade7RecapPdfHash&&recapCodes.has(sectionCode))return (await readPrivateGrade7RecapStructureCandidates(courseId))?.get(sectionCode) ?? null
     return {candidate:candidate.candidate,anchorLessonId:candidate.anchorLessonId}
   }catch{return null}
 }
