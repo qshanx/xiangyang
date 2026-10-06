@@ -140,6 +140,8 @@ const coachPromptFiles = new Set([
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
 const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/readback.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/readback-coverage.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/recovery-readback.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/screenshot-manifest.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-320.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-430.png',

@@ -89,6 +89,8 @@ test('#984 textbook review evidence allows only the committed redacted readback 
   const prefix = 'docs/acceptance/issue984-textbook-review-evidence/'
   const evidence = [
     prefix + 'readback.redacted.json',
+    prefix + 'readback-coverage.redacted.json',
+    prefix + 'recovery-readback.redacted.json',
     prefix + 'screenshot-manifest.redacted.json',
     prefix + 'visuals/review-candidate-320.png',
     prefix + 'visuals/review-candidate-430.png',
@@ -101,6 +103,8 @@ test('#984 textbook review evidence allows only the committed redacted readback 
   for (const path of [
     prefix + 'readback.json',
     prefix + 'other.redacted.json',
+    prefix + 'readback-coverage-copy.redacted.json',
+    prefix + 'recovery-readback-copy.redacted.json',
     prefix + 'visuals/review-candidate-1440.png',
     prefix + 'visuals/unregistered.png',
     prefix + 'collect-evidence.mjs',
