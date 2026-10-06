@@ -389,7 +389,19 @@ function rollbackPrivateRecapCandidates({ sourceRoot, backupPath, receiptPath })
     const candidateRoot = childDirectory(root, 'teacher-structure-candidates', 'GRADE7_MATH_RECAPS_CANDIDATE_ROOT_INVALID');
     const courseRoot = childDirectory(candidateRoot, String(backup.courseId), 'GRADE7_MATH_RECAPS_COURSE_DIRECTORY_INVALID');
     lock = acquireLock(candidateRoot);
+    const recoveryFile = recoveryPath(courseRoot);
+    const markerPath = path.join(courseRoot, MARKER);
+    if (!inside(courseRoot, markerPath) || path.dirname(markerPath) !== courseRoot) fail('GRADE7_MATH_RECAPS_COMMIT_PATH_INVALID');
     if (receipt.commit.commitMarkerWrite === 'already_applied') {
+      // A replay owns neither the visible marker nor any candidate or source
+      // asset. Its write-ahead recovery record can remain after an interrupted
+      // best-effort cleanup. Consume only that exact, untouched marker-absent
+      // record; a different receipt or a record which suggests a destructive
+      // step remains fail-closed.
+      if (receipt.candidateWrites.some(write => write.candidateWrite !== 'already_applied')
+        || backup.entries.some(entry => entry.previousEnvelopeHash !== entry.appliedEnvelopeHash)) {
+        fail('GRADE7_MATH_RECAPS_ROLLBACK_RECEIPT_INVALID');
+      }
       const unchanged = backup.entries.map((entry, index) => {
         const candidatePath = path.join(courseRoot, `offline-${entry.sectionCode}.json`);
         if (!inside(courseRoot, candidatePath) || path.dirname(candidatePath) !== courseRoot) fail('GRADE7_MATH_RECAPS_CANDIDATE_PATH_INVALID');
@@ -397,11 +409,18 @@ function rollbackPrivateRecapCandidates({ sourceRoot, backupPath, receiptPath })
         if (state === 'conflict') fail('GRADE7_MATH_RECAPS_ROLLBACK_CONFLICT');
         return entry.sectionCode;
       });
-      return { action: 'grade7_math_recaps_review_candidate_rollback', removedCommit: false, restored: [], unchanged, removedAssets: [], retainedSharedAssets: [], resumed: false, databaseWrites: 0, fileWrites: 0 };
+      const marker = readCandidate(markerPath);
+      if (!marker) fail('GRADE7_MATH_RECAPS_ROLLBACK_COMMIT_MISSING');
+      validateCommit(marker, backup, receipt);
+      const recovery = readRecovery(recoveryFile, backup, receipt, hash(backupBytes), hash(receiptBytes));
+      if (recovery) {
+        if (recovery.phase !== 'marker_absent' || recovery.removingAssetRefs.length || recovery.removedAssetRefs.length || recovery.retainedSharedAssetRefs.length) {
+          fail('GRADE7_MATH_RECAPS_RECOVERY_INVALID');
+        }
+        fs.unlinkSync(recoveryFile);
+      }
+      return { action: 'grade7_math_recaps_review_candidate_rollback', removedCommit: false, restored: [], unchanged, removedAssets: [], retainedSharedAssets: [], resumed: Boolean(recovery), databaseWrites: 0, fileWrites: 0 };
     }
-    const recoveryFile = recoveryPath(courseRoot);
-    const markerPath = path.join(courseRoot, MARKER);
-    if (!inside(courseRoot, markerPath) || path.dirname(markerPath) !== courseRoot) fail('GRADE7_MATH_RECAPS_COMMIT_PATH_INVALID');
     const candidateStates = backup.entries.map((entry, index) => {
       const candidatePath = path.join(courseRoot, `offline-${entry.sectionCode}.json`);
       if (!inside(courseRoot, candidatePath) || path.dirname(candidatePath) !== courseRoot) fail('GRADE7_MATH_RECAPS_CANDIDATE_PATH_INVALID');

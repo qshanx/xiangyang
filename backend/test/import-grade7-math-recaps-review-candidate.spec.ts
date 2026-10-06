@@ -554,6 +554,66 @@ test('four sidecars become visible only with one exact commit marker and never p
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
+test('already-applied replay clears only its exact interrupted recovery before the next replay', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'recaps-already-applied-recovery-'))
+  const reports = join(root, 'reports')
+  const originalUnlink = (fs as any).unlink
+  try {
+    await fs.mkdir(reports)
+    const prepared = prepareRecapCandidates(await recaps(), target())
+    await applyRecapCandidates({
+      sourceRoot: root, target: target(), candidates: prepared, immutable: immutable(),
+      backupPath: join(reports, 'backup-1.json'), receiptPath: join(reports, 'receipt-1.json'),
+    })
+    const course = join(root, 'teacher-structure-candidates', '62')
+    const marker = join(course, GRADE7_MATH_RECAPS_COMMIT_MARKER_FILENAME)
+    const recovery = join(course, `.${CONTRACT.packageRef}.rollback-state`)
+    const markerBefore = await fs.readFile(marker)
+
+    ;(fs as any).unlink = async (path: string, ...args: any[]) => {
+      if (String(path).endsWith(`.${CONTRACT.packageRef}.rollback-state`)) throw new Error('INJECTED_REPLAY_RECOVERY_CLEANUP_FAILURE')
+      return originalUnlink(path, ...args)
+    }
+    const replay = await applyRecapCandidates({
+      sourceRoot: root, target: target(), candidates: prepared, immutable: immutable(),
+      backupPath: join(reports, 'backup-2.json'), receiptPath: join(reports, 'receipt-2.json'),
+    })
+    assert.equal(replay.commit.commitMarkerWrite, 'already_applied')
+    const stranded = JSON.parse(await fs.readFile(recovery, 'utf8'))
+    assert.equal(stranded.phase, 'marker_absent')
+    assert.deepEqual(stranded.removingAssetRefs, [])
+    assert.deepEqual(stranded.removedAssetRefs, [])
+    assert.deepEqual(stranded.retainedSharedAssetRefs, [])
+    ;(fs as any).unlink = originalUnlink
+
+    // A receipt-bound recovery that claims a destructive phase cannot be
+    // cleared by an already-applied replay. It must stay fail-closed.
+    await fs.writeFile(recovery, JSON.stringify({ ...stranded, phase: 'marker_removed' }))
+    assert.throws(
+      () => rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup-2.json'), receiptPath: join(reports, 'receipt-2.json') }),
+      /GRADE7_MATH_RECAPS_RECOVERY_INVALID/,
+    )
+    await fs.writeFile(recovery, JSON.stringify(stranded))
+
+    const resumed = rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup-2.json'), receiptPath: join(reports, 'receipt-2.json') }) as any
+    assert.equal(resumed.resumed, true)
+    assert.deepEqual(resumed.unchanged, CONTRACT.sections.map(section => section.code))
+    await assert.rejects(fs.stat(recovery))
+    assert.deepEqual(await fs.readFile(marker), markerBefore)
+    for (const section of CONTRACT.sections) await fs.stat(join(course, `offline-${section.code}.json`))
+
+    const nextReplay = await applyRecapCandidates({
+      sourceRoot: root, target: target(), candidates: prepared, immutable: immutable(),
+      backupPath: join(reports, 'backup-3.json'), receiptPath: join(reports, 'receipt-3.json'),
+    })
+    assert.equal(nextReplay.commit.commitMarkerWrite, 'already_applied')
+    await assert.rejects(fs.stat(recovery))
+  } finally {
+    ;(fs as any).unlink = originalUnlink
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
 test('receipt or commit failure restores all new sidecars and leaves no visibility marker', async () => {
   const originalLink = (fs as any).link
   for (const failureAt of [2, 8]) {
