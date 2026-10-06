@@ -254,8 +254,12 @@ test('projects remain visible above long history and composer stays compact', { 
       return date.width > 0 && date.left >= title.right && Math.abs(date.top + date.height / 2 - title.top - title.height / 2) < 2
     }), 'conversation date stays visible to the right of its title on the same row')
     const chooseMenu = async label => {
-      await page.waitForFunction(value => [...document.querySelectorAll('.el-dropdown-menu__item')].some(el => el.textContent.trim() === value && el.getBoundingClientRect().height > 0), {}, label)
-      await page.evaluate(value => [...document.querySelectorAll('.el-dropdown-menu__item')].find(el => el.textContent.trim() === value && el.getBoundingClientRect().height > 0).click(), label)
+      const menuItem = await page.waitForFunction(value => [...document.querySelectorAll('.el-dropdown-menu__item')].find(el => el.textContent.trim() === value && el.getBoundingClientRect().height > 0), {}, label)
+      try {
+        await menuItem.asElement().click()
+      } finally {
+        await menuItem.dispose()
+      }
     }
     await page.hover('.ordinary-history .conversation-item')
     await page.click('[aria-label="历史对话1的对话菜单"]')
