@@ -328,3 +328,181 @@ test('原序学习完成单元后进入下一待发布单元，不重新打开�
     await saveStateScreenshots(page, 'content-pending')
   } finally { await browser.close() }
 })
+
+
+// Intercepted fixtures exercise production controls, not real authorization, HTTP or PostgreSQL.
+// Both palettes use an allowed management fixture; the teacher palette is a controlled theme.
+for (const theme of ['teacher', 'admin']) {
+  test(`教材词条查找控件受控 fixture：${theme} 主题双端保留键盘、精确参数、清空和禁用`, { skip, timeout: 60_000 }, async () => {
+    const { default: puppeteer } = await import('puppeteer-core')
+    const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+    const page = await browser.newPage(), reads = [], writes = []
+    let holdNextRead = false, heldRead = null
+    const respond = request => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [] }) })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-search-controls-fixture'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const url = new URL(request.url())
+      if (!url.pathname.startsWith('/api/')) return void request.continue()
+      if (url.pathname === '/api/vocabulary-admin/entries' && request.method() === 'GET') {
+        reads.push(Object.fromEntries(url.searchParams))
+        if (holdNextRead) { holdNextRead = false; heldRead = request; return }
+        return void respond(request)
+      }
+      if (url.pathname.startsWith('/api/vocabulary-admin/') && request.method() !== 'GET') writes.push({ method: request.method(), path: url.pathname })
+      const data = url.pathname === '/api/auth/me' ? { activeRole: 'admin_regular', availableRoles: ['admin_regular'], permissions: ['course:edit'] } : {}
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    const form = '.entry-search', submit = `${form} button[type="submit"]`, clear = `${form} button[type="button"]`
+    const fields = [
+      ['grade', '查找年级', '七年级'], ['edition', '查找教材版本', '鲁教版（五四学制）'],
+      ['volume', '查找册别', '上册'], ['unitCode', '查找单元', 'UNIT 1'], ['word', '查找单词', 'hold'],
+    ]
+    const input = label => `${form} input[aria-label="${label}"]`
+    const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const fill = async (selector, value) => { await page.$eval(selector, element => { element.focus(); element.select() }); await page.keyboard.press('Backspace'); await page.type(selector, value) }
+    const nextRead = () => page.waitForRequest(request => new URL(request.url()).pathname === '/api/vocabulary-admin/entries' && request.method() === 'GET')
+    try {
+      await page.goto(`${baseUrl}/teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector(`${submit}:not([disabled])`)
+      assert.deepEqual(reads, [{}], '首次读取没有筛选参数；fixture 不验证服务端 recent200')
+      await page.evaluate(value => { document.documentElement.dataset.workspaceTheme = value }, theme)
+      for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+        await page.setViewport({ width, height })
+        await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))))
+        await page.$eval(form, element => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); element.closest('.vocabulary-manage').scrollLeft = 0 })
+        await settle()
+        const layout = await page.$eval(form, element => {
+          const bounds = element.getBoundingClientRect(), controls = [...element.querySelectorAll('input, button')]
+          const within = control => { const target = control instanceof HTMLInputElement ? control.closest('.el-input__wrapper') : control, rect = target.getBoundingClientRect(); return rect.width >= 44 && rect.height >= 44 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1 }
+          const labels = [...element.querySelectorAll('input')].every(control => control.id && [...element.querySelectorAll('label')].some(label => label.control === control))
+          const rootStyle = getComputedStyle(document.documentElement), expected = document.createElement('span').style
+          expected.backgroundImage = rootStyle.getPropertyValue('--gradient-sun'); expected.color = rootStyle.getPropertyValue('--color-text-on-bright')
+          const actionStyle = getComputedStyle(element.querySelector('button[type="submit"]'))
+          return { nativeForm: element instanceof HTMLFormElement && element.classList.contains('el-form'), nativeInputs: controls.filter(control => control instanceof HTMLInputElement).every(control => control.closest('.el-input__wrapper')), elementButtons: controls.filter(control => control instanceof HTMLButtonElement).every(control => control.classList.contains('el-button')), labels, within: controls.every(within), overflow: element.scrollWidth > element.clientWidth + 1, viewport: bounds.left >= -1 && bounds.right <= innerWidth + 1, palette: actionStyle.backgroundImage === expected.backgroundImage && actionStyle.color === expected.color }
+        })
+        assert.ok(layout.nativeForm && layout.nativeInputs && layout.elementButtons && layout.labels, `${theme} ${width}px 正式 Element Plus 与标签关系保持`)
+        assert.ok(layout.within && layout.viewport && !layout.overflow, `${theme} ${width}px 查找控件可达且局部无横向溢出；不覆盖遗留 table/main`)
+        assert.ok(layout.palette, `${theme} ${width}px 主操作跟随角色主题`)
+        await page.focus(input(fields[0][1]))
+        for (const selector of [...fields.map(([, label]) => input(label)), submit, clear]) {
+          const focus = await page.$eval(selector, element => {
+            const style = getComputedStyle(element.closest('.el-input__wrapper') || element)
+            return { active: document.activeElement === element, visible: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 }
+          })
+          assert.ok(focus.active && focus.visible, `${theme} ${width}px Tab 顺序及焦点轮廓：${selector}`)
+          await page.keyboard.press('Tab')
+        }
+        for (const [, label, value] of fields) await fill(input(label), ` ${value} `)
+        const readCount = reads.length, search = nextRead()
+        holdNextRead = true
+        await page.focus(input(fields.at(-1)[1])); await page.keyboard.press('Enter'); await search
+        await page.waitForSelector(`${submit}[disabled]`)
+        assert.deepEqual(reads.at(-1), Object.fromEntries(fields.map(([key, , value]) => [key, value])), `${theme} ${width}px Enter 发送五项 trim 后精确参数`)
+        assert.equal(await page.$eval(clear, element => element.disabled), true, '读取等待时清空也禁用')
+        await page.keyboard.press('Enter'); await page.click(clear); await settle()
+        assert.equal(reads.length, readCount + 1, '禁用期间 Enter/清空不发送重复读取')
+        assert.ok(heldRead, '夹具保留实际发出的读取，未用延时模拟 loading')
+        const pending = heldRead; heldRead = null; await respond(pending)
+        await page.waitForSelector(`${submit}:not([disabled])`)
+        assert.equal(await page.$eval(clear, element => element.disabled), false, '返回后恢复清空')
+        await fill(input(fields.at(-1)[1]), '   ')
+        const blankRead = nextRead(); await page.keyboard.press('Enter'); await blankRead
+        await page.waitForSelector(`${submit}:not([disabled])`)
+        assert.deepEqual(reads.at(-1), Object.fromEntries(fields.slice(0, -1).map(([key, , value]) => [key, value])), '空白字段不进入请求')
+        const clearRead = nextRead(); await page.click(clear); await clearRead
+        await page.waitForSelector(`${submit}:not([disabled])`)
+        assert.deepEqual(reads.at(-1), {}, '清空移除全部五项查询参数')
+        assert.ok(await page.$$eval(`${form} input`, controls => controls.every(control => control.value === '')), '清空输入可见值')
+        assert.equal(new URL(page.url()).pathname, '/teacher/vocabulary', '原生表单提交保持页面')
+        if (process.env.VOCABULARY_ORDER_SCREENSHOT_DIR) {
+          await mkdir(process.env.VOCABULARY_ORDER_SCREENSHOT_DIR, { recursive: true })
+          await page.$eval(form, element => element.scrollIntoView({ block: 'center', inline: 'nearest' }))
+          await page.screenshot({ path: path.join(process.env.VOCABULARY_ORDER_SCREENSHOT_DIR, `teacher-search-${theme}-${width}.png`), fullPage: true })
+        }
+      }
+      assert.deepEqual(writes, [], '查找/清空不触发词汇写接口')
+    } finally {
+      if (heldRead) await respond(heldRead).catch(() => {})
+      await browser.close()
+    }
+  })
+}
+
+
+const rejectedRoundActions = [
+  { name: '保存草稿', kind: 'draft', selector: '.context-options button:nth-child(2)' },
+  { name: '新词提示', kind: 'studyHint', selector: '.study-hint-control' },
+  { name: '语境提示', kind: 'contextHint', selector: '.context-hint' },
+  { name: '辨义', kind: 'diagnose', selector: '.answer-form button:first-of-type' },
+  { name: '暂停', kind: 'pause', selector: '.pause' },
+  { name: '继续', kind: 'resume', selector: '.paused-state .primary' },
+]
+for (const failure of ['内容400', '网络异常']) for (const action of rejectedRoundActions) {
+  test(`整轮内容拒绝衔接受控 fixture：${failure} · ${action.name}`, { skip, timeout: 30_000 }, async () => {
+    const { default: puppeteer } = await import('puppeteer-core')
+    const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+    const page = await browser.newPage(), nextReads = [], writes = []
+    let rejected = false
+    const card = { status: 'ready', learningMode: 'ordered', roundId: 'round:guard', roundUnitCode: 'Unit 1', taskId: 'task:guard', entryId: 'entry:guard', mode: 'new', lesson: { code: 'Unit 1', title: '第一单元' }, prompt: 'hold', direction: 'english_to_chinese', options: ['拿着', '抓住', '骑车', '旅行'], draft: '0', hints: ['原有助记'], hintLevel: 1, maxHintLevel: 3, unitPosition: 6, unitTotal: 58, progress: { currentTaskNumber: 6, completedTaskCount: 5, totalTaskCount: 10, orderedCompletedWordCount: 5, orderedTotalWordCount: 58 }, paused: action.kind === 'resume' }
+    if (action.kind === 'contextHint') Object.assign(card, { direction: 'context', sentence: 'Hold the door.', prompt: '选择词义', hasContextHint: true, maxHintLevel: 0 })
+    if (action.kind === 'diagnose') card.result = { verdict: 'incorrect', diagnostic: { question: '请选择原有义项', options: ['拿着物品', '举行活动'] } }
+    const pending = { status: 'content_pending', learningMode: 'ordered', reason: 'content_invalidated', recoverRoundId: card.roundId, activeRound: { id: card.roundId, unitCode: 'Unit 1', learningMode: 'ordered' }, message: '本轮词条内容有误，请等待复核发布。' }
+    const actionRoute = ['pause', 'resume'].includes(action.kind) ? `/api/student/vocabulary/${action.kind}` : `/api/student/vocabulary/round-tasks/${card.taskId}/input`
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'vocabulary-round-rejection-fixture'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const url = new URL(request.url()), route = url.pathname
+      if (!route.startsWith('/api/')) return void request.continue()
+      if (route.startsWith('/api/student/vocabulary/') && request.method() === 'POST') {
+        writes.push({ route, body: JSON.parse(request.postData() || '{}') })
+        if (route === actionRoute) {
+          rejected = true
+          if (failure === '网络异常') return void request.abort('failed')
+          return void request.respond({ status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: 400, message: pending.message }) })
+        }
+      }
+      const data = route === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+        : route === '/api/student/vocabulary/scopes' ? [orderedScope]
+        : route === '/api/student/vocabulary/plan' ? { status: 'ready', learningMode: 'ordered', activeRound: { id: card.roundId, unitCode: 'Unit 1', learningMode: 'ordered' } }
+        : route === '/api/student/vocabulary/next' ? (nextReads.push(Object.fromEntries(url.searchParams)), rejected ? pending : card)
+        : route === '/api/student/vocabulary/progress' ? { units: [], practicedWords: 5, wordCount: 113 }
+        : {}
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    try {
+      await page.setViewport({ width: 1024, height: 768 })
+      const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', roundId: card.roundId, from: 'coach' })
+      await page.goto(`${baseUrl}/student/ai-teacher/vocabulary?${query}`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector(action.selector)
+      assert.equal(nextReads.length, 1)
+      const mutation = page.waitForRequest(request => new URL(request.url()).pathname === actionRoute && request.method() === 'POST')
+      await page.click(action.selector); await mutation
+      if (failure === '内容400') {
+        await page.waitForSelector('.content-pending .recover-round:not([disabled])', { timeout: 3_000 })
+        assert.equal(nextReads.length, 2, '内容拒绝后重新读取权威状态')
+        assert.equal(nextReads.at(-1).roundId, card.roundId, '重新读取绑定被拒绝的原轮次')
+        assert.equal(nextReads.at(-1).learningMode, 'ordered')
+        assert.equal(nextReads.at(-1).unitCode, 'Unit 1')
+        assert.match(await page.$eval('.content-pending', element => element.textContent), /内容有误/)
+        for (const selector of ['.study-card', '.result', '.context-options', '.context-hint-text', '.paused-state']) assert.equal(await page.$(selector), null, '待复核时旧卡、答案和输入操作隐藏')
+      } else {
+        await page.waitForFunction(() => document.querySelector('.study-card')?.textContent.includes('请重试'), { timeout: 3_000 })
+        assert.equal(nextReads.length, 1, '网络故障保留当前卡，不伪读成内容失效')
+        assert.equal(await page.$('.content-pending'), null)
+        if (action.kind === 'draft') assert.equal(await page.$eval('.context-options button[aria-pressed="true"]', element => element.textContent), '抓住', '失败草稿仍可见以便重试')
+        if (action.kind === 'studyHint') assert.match(await page.$eval('.study-hints', element => element.textContent), /原有助记/)
+        if (action.kind === 'contextHint') { assert.ok(await page.$('.context-hint')); assert.equal(await page.$('.context-hint-text'), null, '失败不伪造新提示') }
+        if (action.kind === 'diagnose') assert.match(await page.$eval('.answer-form', element => element.textContent), /请选择原有义项/)
+        if (['pause', 'resume'].includes(action.kind)) assert.equal(Boolean(await page.$('.paused-state')), action.kind === 'resume', '网络失败不伪写暂停或恢复')
+      }
+      assert.equal(writes.length, 1, '读取 pending 不自动恢复、答题或新开轮次')
+      assert.equal(writes[0].route, actionRoute)
+      const body = writes[0].body
+      if (action.kind === 'draft') assert.deepEqual(body, { draft: '1' })
+      else if (['studyHint', 'contextHint'].includes(action.kind)) assert.deepEqual(body, { hint: true })
+      else if (action.kind === 'diagnose') assert.deepEqual(body, { diagnostic: '0' })
+      else assert.equal(body.roundId, card.roundId)
+    } finally { await browser.close() }
+  })
+}

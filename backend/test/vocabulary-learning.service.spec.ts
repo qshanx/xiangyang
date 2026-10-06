@@ -572,6 +572,62 @@ test('原序进行中冻结单元的后续词失效，整轮暂停待复核而�
   assert.equal(restarted.status, 'content_pending')
 })
 
+test('原序旧题写入在后续冻结词失效或来源变化后拒绝，全部事实及会话保持原值', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  for (const reason of ['first_direction', 'all_directions', 'source_changed'] as const) {
+    for (const action of ['draft', 'hint', 'diagnostic', 'answer', 'retry', 'reveal', 'expired_session'] as const) {
+      const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`write-guard:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+      const prisma: any = roundPrisma(entries)
+      const service = new VocabularyLearningService(prisma, {} as any)
+      const first: any = await service.startRound(7, orderedScope)
+      const correct = String(first.options.indexOf('现在；立刻'))
+      if (action === 'retry' || action === 'diagnostic') {
+        await service.answer(7, first.taskId, first.direction, String((Number(correct) + 1) % 4), false, 'first-before-block')
+        if (action === 'diagnostic') {
+          // Persisted diagnostic metadata is a synthetic prerequisite for this write branch.
+          const task = prisma.__round.tasks.find((item: any) => item.id === first.taskId)
+          task.reviewData.context = { diagnostic: { question: '选择目标词义', options: ['现在；立刻', '昨天'], correctIndex: 0 } }
+          task.reviewData.diagnosticPending = true
+        }
+      } else await service.saveTaskInput(7, first.taskId, { draft: correct })
+      const invalidation = { id: 'invalid:future', entryId: entries[30].id, direction: reason === 'all_directions' ? null : 'english_to_chinese', reason: '后续冻结词待复核', createdAt: new Date() }
+      prisma.vocabularyContentInvalidation.findFirst = async ({ where }: any) => reason !== 'source_changed' && (where.entryId?.in?.includes(invalidation.entryId) || where.entryId === invalidation.entryId) && where.OR.some((item: any) => item.direction === invalidation.direction) ? invalidation : null
+      if (reason === 'source_changed') prisma.__round.sourceHash = '0'.repeat(64)
+      if (action === 'expired_session') prisma.__sessions[0].lastActivityAt = new Date(0)
+      const facts = () => structuredClone({ round: prisma.__round, attempts: prisma.__attempts, states: prisma.__states, directions: prisma.__directionStates, sessions: prisma.__sessions, entries: prisma.__entries })
+      const before = facts()
+      const write = action === 'draft' || action === 'expired_session' ? () => service.saveTaskInput(7, first.taskId, { draft: 'changed-after-block' })
+        : action === 'hint' ? () => service.saveTaskInput(7, first.taskId, { hint: true })
+        : action === 'diagnostic' ? () => service.saveTaskInput(7, first.taskId, { diagnostic: '0' })
+        : action === 'reveal' ? () => service.revealRoundTask(7, first.taskId)
+        : () => service.answer(7, first.taskId, first.direction, correct, action === 'retry', 'after-block')
+      await assert.rejects(write, /内容有误|词序.*变更/, `${reason}/${action} must reject the stale card`)
+      assert.deepEqual(facts(), before, `${reason}/${action} must not save input, attempts, scheduling or even expire a session`)
+    }
+  }
+})
+
+test('原序写入不把反向失效当首学失效，也不阻断 mixed 或 review 的其他词', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  for (const learningMode of ['ordered', 'mixed', 'review'] as const) {
+    const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`write-compatible:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+    const prisma: any = roundPrisma(entries)
+    const service = new VocabularyLearningService(prisma, {} as any)
+    const first: any = await service.startRound(7, orderedScope)
+    // Only the persistence fixture changes mode; production guards and judgement stay real.
+    prisma.__round.learningMode = learningMode
+    const invalidation = { id: 'invalid:compatible', entryId: entries[30].id, direction: learningMode === 'ordered' ? 'chinese_to_english' : null, reason: '其他方向或其他词', createdAt: new Date() }
+    prisma.vocabularyContentInvalidation.findFirst = async ({ where }: any) => (where.entryId?.in?.includes(invalidation.entryId) || where.entryId === invalidation.entryId) && where.OR.some((item: any) => item.direction === invalidation.direction) ? invalidation : null
+    await service.saveTaskInput(7, first.taskId, { draft: String(first.options.indexOf('现在；立刻')) })
+    await service.saveTaskInput(7, first.taskId, { hint: true })
+    const result: any = await service.answer(7, first.taskId, first.direction, String(first.options.indexOf('现在；立刻')))
+    assert.equal(result.verdict, 'correct')
+    assert.equal(prisma.__attempts.length, 1)
+    assert.equal(prisma.__round.learningMode, learningMode)
+    assert.equal(prisma.__round.contents.length, 58)
+  }
+})
+
 test('修订发布后显式恢复不再被失效 active 原序轮次阻挡', async () => {
   const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
   const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))

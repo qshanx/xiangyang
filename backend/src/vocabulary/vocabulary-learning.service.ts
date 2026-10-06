@@ -384,13 +384,13 @@ export class VocabularyLearningService {
   private async advanceRoundTaskLocked(learnerId: number, taskId: string) {
     const task = await this.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, round: { learnerId, status: 'active' } }, include: { round: true } })
     if (!task) throw new BadRequestException('当前题已失效，请重新加载')
-    await this.requireActiveStudySession(learnerId, task.roundId)
     if (task.round.learningMode === 'ordered') {
       const round = await this.activeRound(learnerId, this.roundScope(task.round), task.roundId)
       if (!round) throw new BadRequestException('学习轮次已改变，请重新加载')
       const blocked = await this.orderedRoundInvalidation(round)
       if (blocked) return blocked
     }
+    await this.requireActiveStudySession(learnerId, task.roundId)
     if (task.status === 'stopped') return this.nextForLearner(learnerId, this.roundScope(task.round), task.roundId)
     if (task.status === 'pending') throw new BadRequestException('请先作答或查看答案')
     if (task.reviewData?.diagnosticPending) throw new BadRequestException('请先完成一次辨义或选择不确定')
@@ -537,12 +537,15 @@ export class VocabularyLearningService {
     return { pausedCount: result.count }
   }
   async resume(learnerId: number, scope: Scope, expectedRoundId?: string) {
-    const round = await this.activeRound(learnerId, { ...scope, unitCode: undefined }, expectedRoundId)
-    if (expectedRoundId && !round) throw new BadRequestException('学习轮次已改变，请重新加载后再继续')
-    if (round && this.roundConflicts(round, scope)) return this.existingRound(round, scope)
-    const result = this.learningMode(scope) === 'ordered' ? { count: 0 } : await this.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: this.studentFacingContent(scope), pausedAt: { not: null } }, data: { pausedAt: null } })
-    if (round) await this.beginStudySession(learnerId, round, round.dailyNewWordQuota)
-    return { resumedCount: result.count }
+    return this.locked(learnerId, async service => {
+      const round = await service.activeRound(learnerId, { ...scope, unitCode: undefined }, expectedRoundId)
+      if (expectedRoundId && !round) throw new BadRequestException('学习轮次已改变，请重新加载后再继续')
+      if (round && service.roundConflicts(round, scope)) return service.existingRound(round, scope)
+      if (round && await service.orderedRoundInvalidation(round)) throw new BadRequestException('本单元内容有误或原书词序已变更，请重新加载并等待复核后恢复学习')
+      const result = service.learningMode(scope) === 'ordered' ? { count: 0 } : await service.prisma.vocabularyDirectionState.updateMany({ where: { learnerId, entry: service.studentFacingContent(scope), pausedAt: { not: null } }, data: { pausedAt: null } })
+      if (round) await service.beginStudySession(learnerId, round, round.dailyNewWordQuota)
+      return { resumedCount: result.count }
+    })
   }
   async saveAudioFeedback(learnerId: number, entryId: string, rating: 'satisfied' | 'unsatisfied', reason?: string, detail?: string) { if (rating === 'unsatisfied' && !['pronunciation_incorrect', 'audio_unclear', 'other'].includes(reason || '')) throw new BadRequestException('不满意请说明读音问题'); return this.prisma.vocabularyAudioFeedback.upsert({ where: { learnerId_entryId: { learnerId, entryId } }, create: { learnerId, entryId, rating, reason, detail }, update: { rating, reason, detail, createdAt: new Date() } }) }
   async parentSummary(learnerId: number) {
@@ -871,6 +874,11 @@ export class VocabularyLearningService {
   private async currentRoundTask(learnerId: number, taskId: string): Promise<RoundTask> {
     const task = await this.prisma.vocabularyLearningRoundTask.findFirst({ where: { id: taskId, status: { in: ['pending', 'answered'] }, round: { learnerId, status: 'active' } }, include: { entry: true, round: true } })
     if (!task) throw new BadRequestException('当前题已失效，请重新加载')
+    if (task.round.learningMode === 'ordered') {
+      const round = await this.activeRound(learnerId, this.roundScope(task.round), task.roundId)
+      if (!round) throw new BadRequestException('学习轮次已改变，请重新加载')
+      if (await this.orderedRoundInvalidation(round)) throw new BadRequestException('本单元内容有误或原书词序已变更，请重新加载并等待复核后恢复学习')
+    }
     return task
   }
 

@@ -7,14 +7,17 @@
     <details><summary>独立语境理解题（可选）</summary><p>contexts 数组随词条版本发布。每题包含 id、sense、sentence、question、options、correctIndex（从 0 开始）、explanation、source；hint 和 diagnostic 可选。sense 必须匹配已审核词义。没有题目时保留原双向学习。</p><pre>{{ contextFormat }}</pre></details>
     <div class="actions"><button type="button" @click="importEntries">导入为草稿</button><span v-if="notice">{{ notice }}</span></div>
     <section><h2>最近词条</h2><p class="version-note">已发布版本只读。普通修订会在下一轮学习时生效；标记内容错误会停止对应题目且不计入学生成绩。</p>
-      <form class="entry-search" @submit.prevent="refresh">
-        <label>年级<input v-model.trim="filters.grade" aria-label="查找年级" /></label>
-        <label>教材版本<input v-model.trim="filters.edition" aria-label="查找教材版本" /></label>
-        <label>册别<input v-model.trim="filters.volume" aria-label="查找册别" /></label>
-        <label>单元<input v-model.trim="filters.unitCode" aria-label="查找单元" /></label>
-        <label>单词<input v-model.trim="filters.word" aria-label="查找单词" /></label>
-        <button type="submit" :disabled="loading">查找词条</button><button type="button" :disabled="loading" @click="clearFilters">清空查找</button>
-      </form>
+      <el-form class="entry-search" :model="filters" label-position="top" size="large" @submit.prevent="refresh">
+        <el-form-item label="年级"><el-input v-model.trim="filters.grade" aria-label="查找年级" /></el-form-item>
+        <el-form-item label="教材版本"><el-input v-model.trim="filters.edition" aria-label="查找教材版本" /></el-form-item>
+        <el-form-item label="册别"><el-input v-model.trim="filters.volume" aria-label="查找册别" /></el-form-item>
+        <el-form-item label="单元"><el-input v-model.trim="filters.unitCode" aria-label="查找单元" /></el-form-item>
+        <el-form-item label="单词"><el-input v-model.trim="filters.word" aria-label="查找单词" /></el-form-item>
+        <div class="entry-search-actions">
+          <el-button native-type="submit" type="primary" :disabled="loading" :loading="loading">查找词条</el-button>
+          <el-button native-type="button" :disabled="loading" @click="clearFilters">清空查找</el-button>
+        </div>
+      </el-form>
       <p v-if="loading">加载中…</p><table v-else><thead><tr><th>单词</th><th>课时</th><th>版本</th><th>英音</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="entry in entries" :key="entry.id"><td>{{ entry.word }}<small>{{ entry.meaning }}</small></td><td>{{ entry.lesson }}</td><td>v{{ entry.version }}{{ entry.isCurrent ? '（当前）' : '' }}</td><td>{{ entry.ipa || '待生成' }}</td><td>{{ entry.status }} / {{ entry.audioState }}</td><td><button v-if="entry.status === 'draft'" :disabled="generating === entry.id" @click="generateContent(entry)">{{ generating === entry.id ? '生成中…' : '生成提示草稿' }}</button><button v-if="entry.status === 'draft'" @click="editContent(entry)">编辑提示与选项</button><button v-if="entry.audioState !== 'ready' && entry.status === 'draft'" @click="generate(entry.id)">生成英音</button><button v-else-if="entry.status === 'draft'" @click="publish(entry.id)">发布</button><template v-else><button @click="revise(entry.id)">创建修订</button><button class="danger" @click="invalidate(entry)">内容有误</button></template></td></tr></tbody></table></section>
     <section v-if="editing"><h2>提示与四选一 · {{ editing.word }}</h2><label>审核内容 JSON<textarea v-model="contentSource" aria-label="提示与选项内容" /></label><button @click="saveContent">保存为草稿</button><button @click="editing = null">取消</button><p>第一个提示为助记，第二个为英文例句，第三个为中文释义。确认内容后再发布词条版本。</p></section>
   </main>
@@ -47,5 +50,13 @@ onMounted(refresh)
 </script>
 <style scoped>
 .vocabulary-manage{max-width:1120px;margin:0 auto;padding:28px;color:#1e293b}.vocabulary-manage h1{margin:0 0 8px}.vocabulary-manage>p,.version-note{color:#64748b}.vocabulary-manage textarea{width:100%;min-height:220px;margin-top:16px;padding:14px;border:1px solid #cbd5e1;border-radius:12px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}.actions{display:flex;align-items:center;gap:14px;margin:12px 0 28px}.actions button,td button{border:0;border-radius:8px;padding:9px 12px;background:#0f766e;color:#fff;margin-right:6px}.danger{background:#b45309} .actions span{color:#64748b}table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8f0}th,td{padding:12px;text-align:left;border-bottom:1px solid #e2e8f0;font-size:14px}small{display:block;margin-top:4px;color:#64748b}@media(max-width:700px){.vocabulary-manage{padding:16px;overflow:auto}table{min-width:720px}}
-.entry-search{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:16px 0}.entry-search label{display:grid;gap:6px;flex:1 1 140px}.entry-search input{min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}.entry-search button{min-height:44px;padding:9px 12px;border:0;border-radius:8px;background:#0f766e;color:#fff}
+.entry-search{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0;min-width:0}
+.entry-search :deep(.el-form-item){min-width:0;margin-bottom:0}
+.entry-search :deep(.el-form-item__content){min-width:0}
+.entry-search :deep(.el-input__wrapper){min-height:44px}
+.entry-search :deep(.el-input__wrapper:focus-within),.entry-search :deep(.el-button:focus-visible){outline:2px solid var(--color-focus-ring);outline-offset:2px}
+.entry-search-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:12px}
+.entry-search-actions :deep(.el-button){min-height:44px;margin:0}
+@media(min-width:1200px){.entry-search{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:700px){.entry-search{grid-template-columns:minmax(0,1fr)}.entry-search-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
