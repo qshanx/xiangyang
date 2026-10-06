@@ -203,7 +203,7 @@ function validAssetRefs(values, receipt) {
   const created = new Set([receipt.source.manifest, receipt.source.pdf].filter(asset => asset.createdByThisRun).map(asset => asset.storageObjectRef));
   return values.every(value => typeof value === 'string' && expected.has(value) && created.has(value));
 }
-function recoveryRecord(backup, receipt, backupHash, receiptHash) {
+function recoveryRecord(backup, receipt, backupHash, receiptHash, phase = 'prepared') {
   return {
     schemaVersion: 1,
     action: 'grade7_math_recaps_review_candidate_rollback_recovery',
@@ -213,7 +213,7 @@ function recoveryRecord(backup, receipt, backupHash, receiptHash) {
     backupSha256: backupHash,
     receiptSha256: receiptHash,
     commitHash: receipt.commit.commitHash,
-    phase: 'prepared',
+    phase,
     removingAssetRefs: [],
     removedAssetRefs: [],
     retainedSharedAssetRefs: [],
@@ -241,10 +241,10 @@ function readRecovery(file, backup, receipt, backupHash, receiptHash) {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size < 1 || stat.size > MAX_RECOVERY_BYTES) fail('GRADE7_MATH_RECAPS_RECOVERY_INVALID');
   return parseRecovery(readJsonBytes(fs.readFileSync(file), 'GRADE7_MATH_RECAPS_RECOVERY_INVALID'), backup, receipt, backupHash, receiptHash);
 }
-function ensureRecovery(file, backup, receipt, backupHash, receiptHash) {
+function ensureRecovery(file, backup, receipt, backupHash, receiptHash, phase = 'prepared') {
   const existing = readRecovery(file, backup, receipt, backupHash, receiptHash);
   if (existing) return { recovery: existing, resumed: true };
-  const recovery = recoveryRecord(backup, receipt, backupHash, receiptHash);
+  const recovery = recoveryRecord(backup, receipt, backupHash, receiptHash, phase);
   try { atomicCreate(file, Buffer.from(JSON.stringify(recovery))); }
   catch (error) {
     if (!error || error.code !== 'EEXIST') throw error;
@@ -290,6 +290,15 @@ function immutableFileOrMissing(root, asset) {
     if (error && error.code === 'ENOENT') return null;
     throw error;
   }
+}
+
+function receiptHasRecoverableCreatedAssets(root, receipt) {
+  const created = [receipt.source.manifest, receipt.source.pdf].filter(asset => asset.createdByThisRun);
+  if (created.length === 0) return false;
+  const present = created.map(asset => immutableFileOrMissing(root, asset));
+  if (present.every(asset => !asset)) return false;
+  if (present.some(asset => !asset)) fail('GRADE7_MATH_RECAPS_RECOVERY_ASSET_CONFLICT');
+  return true;
 }
 
 function cleanupReceiptCreatedAssets(root, receipt, recoveryFile, recovery) {
@@ -431,10 +440,22 @@ function rollbackPrivateRecapCandidates({ sourceRoot, backupPath, receiptPath })
     });
     const marker = readCandidate(markerPath);
     let recovery = readRecovery(recoveryFile, backup, receipt, hash(backupBytes), hash(receiptBytes));
-    if (!recovery && !marker && candidateStates.every(item => item.state === 'unchanged')) {
-      return { action: 'grade7_math_recaps_review_candidate_rollback', removedCommit: false, restored: [], unchanged: candidateStates.map(item => item.entry.sectionCode), removedAssets: [], retainedSharedAssets: [], resumed: false, databaseWrites: 0, fileWrites: 0 };
-    }
     let resumed = Boolean(recovery);
+    // A fresh receipt can become durable immediately before its write-ahead
+    // recovery record. Recover that exact window only when none of the four
+    // sidecars or the group marker became visible and every receipt-created
+    // immutable object is still present. A partial asset set stays fail-closed.
+    if (!recovery && !marker && candidateStates.every(item => item.state === 'unchanged')) {
+      if (receipt.commit.commitMarkerWrite !== 'applied'
+        || receipt.candidateWrites.some(write => write.candidateWrite !== 'applied')
+        || backup.entries.some(entry => entry.previousEnvelopeHash !== null)
+        || !receiptHasRecoverableCreatedAssets(root, receipt)) {
+        return { action: 'grade7_math_recaps_review_candidate_rollback', removedCommit: false, restored: [], unchanged: candidateStates.map(item => item.entry.sectionCode), removedAssets: [], retainedSharedAssets: [], resumed: false, databaseWrites: 0, fileWrites: 0 };
+      }
+      const created = ensureRecovery(recoveryFile, backup, receipt, hash(backupBytes), hash(receiptBytes), 'marker_absent');
+      recovery = created.recovery;
+      resumed = created.resumed;
+    }
     if (!recovery) {
       const created = ensureRecovery(recoveryFile, backup, receipt, hash(backupBytes), hash(receiptBytes));
       recovery = created.recovery;

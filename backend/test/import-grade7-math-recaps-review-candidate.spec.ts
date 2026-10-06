@@ -681,7 +681,7 @@ test('receipt or commit failure restores all new sidecars and leaves no visibili
   }
 })
 
-test('receipt link outcomes are resolved before any candidate sidecar write', async () => {
+test('receipt write outcomes fail closed before any candidate sidecar write', async () => {
   const originalLink = (fs as any).link
   for (const afterLink of [false, true]) {
     const root = await fs.mkdtemp(join(tmpdir(), `recaps-receipt-${afterLink ? 'unknown' : 'failed'}-before-sidecars-`))
@@ -701,16 +701,86 @@ test('receipt link outcomes are resolved before any candidate sidecar write', as
       }
       await assert.rejects(
         applyRecapCandidates({ sourceRoot: root, target: target(), candidates: prepareRecapCandidates(await recaps(), target()), immutable: immutable(), backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') }),
-        /RECEIPT_WRITE_(?:FAILURE|UNKNOWN_OUTCOME)/,
+        afterLink ? /GRADE7_MATH_RECAPS_APPLY_ROLLBACK_FAILED/ : /RECEIPT_WRITE_FAILURE/,
       )
       const course = join(root, 'teacher-structure-candidates', '62')
       for (const section of CONTRACT.sections) await assert.rejects(fs.stat(join(course, `offline-${section.code}.json`)))
-      await assert.rejects(fs.stat(join(reports, 'receipt.json')))
+      if (afterLink) await fs.stat(join(reports, 'receipt.json'))
+      else await assert.rejects(fs.stat(join(reports, 'receipt.json')))
       await assert.rejects(fs.stat(join(course, `.${CONTRACT.packageRef}.rollback-state`)))
     } finally {
       ;(fs as any).link = originalLink
       await fs.rm(root, { recursive: true, force: true })
     }
+  }
+})
+
+test('CJS reclaims receipt-created assets when arming the first recap recovery record fails', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'recaps-receipt-before-recovery-'))
+  const reports = join(root, 'reports')
+  const course = join(root, 'teacher-structure-candidates', '62')
+  const recovery = join(course, `.${CONTRACT.packageRef}.rollback-state`)
+  const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
+  const manifestRef = `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`
+  const originalLink = (fs as any).link
+  try {
+    const [pdf, manifest] = await Promise.all([
+      fs.readFile(join(ingressRoot, CONTRACT.files.pdf)),
+      fs.readFile(join(ingressRoot, CONTRACT.files.manifest)),
+    ])
+    await Promise.all([
+      fs.mkdir(reports), fs.mkdir(course, { recursive: true }),
+      fs.mkdir(dirname(join(root, pdfRef)), { recursive: true }), fs.mkdir(dirname(join(root, manifestRef)), { recursive: true }),
+    ])
+    await Promise.all([fs.writeFile(join(root, pdfRef), pdf), fs.writeFile(join(root, manifestRef), manifest)])
+    ;(fs as any).link = async (...args: any[]) => {
+      if (String(args[1]).endsWith('.rollback-state')) throw new Error('RECOVERY_CREATE_FAILURE')
+      return originalLink(...args)
+    }
+    await assert.rejects(
+      applyRecapCandidates({
+        sourceRoot: root, target: target(), candidates: prepareRecapCandidates(await recaps(), target()),
+        immutable: { pdf: { ...immutable().pdf, sizeBytes: pdf.length, createdByThisRun: true }, manifest: { ...immutable().manifest, sizeBytes: manifest.length, createdByThisRun: true } },
+        backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'),
+      }),
+      /GRADE7_MATH_RECAPS_APPLY_ROLLBACK_FAILED/,
+    )
+    ;(fs as any).link = originalLink
+    await Promise.all([fs.stat(join(reports, 'backup.json')), fs.stat(join(reports, 'receipt.json')), fs.stat(join(root, pdfRef)), fs.stat(join(root, manifestRef))])
+    await Promise.all([
+      assert.rejects(fs.stat(join(course, GRADE7_MATH_RECAPS_COMMIT_MARKER_FILENAME))),
+      assert.rejects(fs.stat(recovery)),
+      ...CONTRACT.sections.map(section => assert.rejects(fs.stat(join(course, `offline-${section.code}.json`)))),
+    ])
+
+    await fs.unlink(join(root, manifestRef))
+    assert.throws(
+      () => rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') }),
+      /GRADE7_MATH_RECAPS_RECOVERY_ASSET_CONFLICT/,
+    )
+    await Promise.all([fs.stat(join(root, pdfRef)), assert.rejects(fs.stat(recovery))])
+    await fs.writeFile(join(root, manifestRef), manifest)
+
+    const recovered = rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(recovered.removedCommit, false)
+    assert.equal(recovered.resumed, false)
+    assert.deepEqual(recovered.restored, [])
+    assert.deepEqual(recovered.removedAssets.sort(), [manifestRef, pdfRef].sort())
+    assert.deepEqual(recovered.retainedSharedAssets, [])
+    await Promise.all([
+      fs.stat(join(reports, 'receipt.json')), assert.rejects(fs.stat(join(root, pdfRef))), assert.rejects(fs.stat(join(root, manifestRef))), assert.rejects(fs.stat(recovery)),
+      ...CONTRACT.sections.map(section => assert.rejects(fs.stat(join(course, `offline-${section.code}.json`)))),
+    ])
+
+    const retry = rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(retry.removedCommit, false)
+    assert.equal(retry.resumed, false)
+    assert.deepEqual(retry.restored, [])
+    assert.deepEqual(retry.removedAssets, [])
+    await assert.rejects(fs.stat(recovery))
+  } finally {
+    ;(fs as any).link = originalLink
+    await fs.rm(root, { recursive: true, force: true })
   }
 })
 

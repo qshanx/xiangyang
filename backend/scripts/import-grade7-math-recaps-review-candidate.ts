@@ -541,6 +541,7 @@ export async function applyRecapCandidates(input: { sourceRoot: string; target: 
   let receiptBytes: Buffer | null = null
   let receiptPersisted = false
   let recoveryFile: string | null = null
+  let recoveryEstablished = false
   let markerWriteAttempted = false
   try {
     const candidatesWithPrevious = await Promise.all(envelopes.map(async envelope => {
@@ -583,6 +584,7 @@ export async function applyRecapCandidates(input: { sourceRoot: string; target: 
     await atomicCreate(receiptPath, receiptBytes)
     receiptPersisted = true
     recoveryFile = await armMarkerAbsentRollbackRecovery(directory.course, backupPath, receiptPath, backup, receipt)
+    recoveryEstablished = true
     for (const item of candidatesWithPrevious) {
       if (item.previous) continue
       try { await atomicCreate(item.path, item.bytes) }
@@ -613,6 +615,12 @@ export async function applyRecapCandidates(input: { sourceRoot: string; target: 
       const current = await readPrivateFile(receiptPath)
       receiptPersisted = Boolean(current?.equals(receiptBytes))
     }
+    // The receipt is durable before its marker-absent recovery record. If
+    // arming that record did not complete, it is the only exact authority for
+    // CJS to reclaim this run's immutable assets. Do not delete it here: the
+    // outer importer must also leave those assets intact for same-receipt
+    // recovery.
+    if (receiptPersisted && !recoveryEstablished) fail('GRADE7_MATH_RECAPS_APPLY_ROLLBACK_FAILED')
     if (!createdCommit && markerWriteAttempted && markerPath && markerBytes) {
       const current = await readPrivateFile(markerPath)
       if (current?.equals(markerBytes)) createdCommit = true
@@ -635,9 +643,25 @@ export async function applyRecapCandidates(input: { sourceRoot: string; target: 
     let recoveryCleared = !recoveryFile
     if (recoveryFile) {
       try { await fs.unlink(recoveryFile); recoveryCleared = true }
-      catch { /* keep the receipt with its recovery record for a later retry */ }
+      catch {
+        // An unlink may report after it has taken effect. Only retain the
+        // receipt-bound recovery when the record is still actually present.
+        try { recoveryCleared = (await readPrivateFile(recoveryFile)) === null }
+        catch { fail('GRADE7_MATH_RECAPS_APPLY_ROLLBACK_FAILED') }
+      }
     }
-    if (receiptPersisted && recoveryCleared) await fs.unlink(receiptPath).catch(() => undefined)
+    let receiptCleared = !receiptPersisted
+    if (receiptPersisted && recoveryCleared) {
+      try { await fs.unlink(receiptPath); receiptCleared = true }
+      catch {
+        // If the durable receipt remains, the caller must leave its created
+        // immutable assets for the CJS same-receipt recovery path. Cleaning
+        // only one asset here would strand an unrecoverable partial receipt.
+        try { receiptCleared = (await readPrivateFile(receiptPath)) === null }
+        catch { fail('GRADE7_MATH_RECAPS_APPLY_ROLLBACK_FAILED') }
+      }
+    }
+    if (!recoveryCleared || !receiptCleared) fail('GRADE7_MATH_RECAPS_APPLY_ROLLBACK_FAILED')
     throw error
   } finally { if (lock) await releasePrivateTextbookCandidateLock(lock) }
 }
