@@ -61,6 +61,16 @@ export ISSUE693_DATABASE_URL="$regression_url"
 export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 export AI_METRICS_TEST_DATABASE_URL="$regression_url"
+export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
+# Version protection and review tests require a dedicated vocabulary database.
+# Do not enable unrelated suites when a module supplied its selected test files.
+selected_vocabulary=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.some(file => ["test/vocabulary-version-protection.postgres.spec.ts", "test/vocabulary-context-review.postgres.spec.ts"].includes(file)) ? "1" : "0")')
+if [[ "$selected_vocabulary" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression vocabulary_regression
+  vocabulary_url="postgresql://codex@127.0.0.1:$regression_port/vocabulary_regression"
+  export VOCABULARY_VERSION_PROTECTION_TEST_DATABASE_URL="$vocabulary_url"
+  export VOCABULARY_ADAPTATION_DATABASE_URL="$vocabulary_url"
+fi
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.

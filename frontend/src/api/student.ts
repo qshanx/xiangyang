@@ -46,16 +46,17 @@ export function completeDailyTask(taskId: number) {
   return request.patch(`/student/daily-tasks/${taskId}/complete`)
 }
 
-export type VocabularyLesson = { code: string; title: string; order: number; completed: boolean; locked: boolean }
-export type VocabularyScope = { grade: string; edition: string; volume: string; recommended?: boolean; lessons: VocabularyLesson[] }
-export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number; continuous?: boolean }
+export type VocabularyLearningMode = 'mixed' | 'ordered' | 'review'
+export type VocabularyLesson = { code: string; title: string; order: number; completed: boolean; locked: boolean; expectedWordCount?: number; publishedWordCount?: number; readyWordCount?: number; pendingTeachingWordCount?: number; contentPending?: boolean }
+export type VocabularyScope = { grade: string; edition: string; volume: string; recommended?: boolean; sourceOrder?: { sourceHash: string; totalWordCount: number }; learningModes?: VocabularyLearningMode[]; lessons: VocabularyLesson[] }
+export type VocabularyScopeQuery = Pick<VocabularyScope, 'grade' | 'edition' | 'volume'> & { unitCode?: string; roundId?: string; newWordQuota?: number; continuous?: boolean; learningMode?: VocabularyLearningMode }
 export const vocabularyApi = {
   targeted: (scope: VocabularyScopeQuery & { direction?: string }) => request.post('/student/vocabulary/targeted-rounds', scope),
   taskInput: (taskId: string, input: { draft?: string; hint?: boolean; diagnostic?: string }) => request.post(`/student/vocabulary/round-tasks/${taskId}/input`, input),
   scopes: () => request.get<VocabularyScope[]>('/student/vocabulary/scopes'),
   timing: () => request.get('/student/vocabulary/timing'),
   plan: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/plan', { params: scope }),
-  startRound: (scope: VocabularyScopeQuery) => request.post('/student/vocabulary/rounds', scope),
+  startRound: (scope: VocabularyScopeQuery & { recoverRoundId?: string }) => request.post('/student/vocabulary/rounds', scope),
   next: (scope: VocabularyScopeQuery) => request.get('/student/vocabulary/next', { params: scope }),
   advance: (taskId: string) => request.post(`/student/vocabulary/round-tasks/${taskId}/advance`),
   skip: (taskId: string) => request.post(`/student/vocabulary/round-tasks/${taskId}/skip`),

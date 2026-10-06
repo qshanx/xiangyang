@@ -1,0 +1,690 @@
+{
+  "head": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+  "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+  "sourcePort": 5184,
+  "actor": 472,
+  "state": "passed-normal-readonly-visual-check",
+  "learningCommands": 0,
+  "methodPathEvents": [
+    {
+      "method": "GET",
+      "pathname": "/src/api/request.ts"
+    },
+    {
+      "method": "POST",
+      "pathname": "/api/auth/login"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/student.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-insight.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-plan.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-coach-action.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/learning-insight"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/dashboard"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/today-learning"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/request.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/student.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/account"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/request.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/student.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-projects.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-materials.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-coach-action.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-assessment.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learner-course-journey.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-report.ts"
+    },
+    {
+      "method": "POST",
+      "pathname": "/api/product-analytics/events"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/voice-input/availability"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/account"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/available-ai-models"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/learning-projects"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/learning-materials"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/scopes"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/plan"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/progress"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/progress/units/UNIT-1"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/request.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/student.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/account"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/request.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/student.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-projects.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-materials.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-coach-action.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-assessment.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learner-course-journey.ts"
+    },
+    {
+      "method": "GET",
+      "pathname": "/src/api/learning-report.ts"
+    },
+    {
+      "method": "POST",
+      "pathname": "/api/product-analytics/events"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/voice-input/availability"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/account"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/available-ai-models"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/learning-projects"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/learning-materials"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/scopes"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/plan"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/progress"
+    },
+    {
+      "method": "GET",
+      "pathname": "/api/student/vocabulary/progress/units/UNIT-1"
+    }
+  ],
+  "planReads": [
+    {
+      "status": 200,
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "unitCode": "UNIT-1",
+        "learningMode": "ordered",
+        "continuous": "true"
+      },
+      "data": {
+        "status": "content_pending",
+        "reason": "content_invalidated",
+        "learningMode": "ordered",
+        "recoverRoundId": "46782f1f-b8a9-485a-8e55-95e6e50e3b78",
+        "sourceOrder": {
+          "sourceHash": "19af6fe9189e859eca13be1c57ffa427f1dbc5ac51995e366a492524c45c6513",
+          "totalWordCount": 368
+        },
+        "unitTotal": 58,
+        "sourceEntryKey": "grade7-english-upper-main:u1:e001",
+        "sourcePosition": 1,
+        "unitPosition": 1,
+        "activeRound": {
+          "id": "46782f1f-b8a9-485a-8e55-95e6e50e3b78",
+          "unitCode": "UNIT-1",
+          "learningMode": "ordered"
+        },
+        "lesson": {
+          "code": "UNIT-1",
+          "title": "Unit 1",
+          "contentPending": true
+        },
+        "message": "该单元的内容或原书词序已变更，首次学习暂停。复核发布后可恢复学习；旧轮次和已保存的学习事实保留。"
+      }
+    },
+    {
+      "status": 200,
+      "query": {
+        "grade": "七年级",
+        "edition": "鲁教版（五四学制）",
+        "volume": "上册",
+        "unitCode": "UNIT-1",
+        "learningMode": "ordered",
+        "continuous": "true"
+      },
+      "data": {
+        "status": "content_pending",
+        "reason": "content_invalidated",
+        "learningMode": "ordered",
+        "recoverRoundId": "46782f1f-b8a9-485a-8e55-95e6e50e3b78",
+        "sourceOrder": {
+          "sourceHash": "19af6fe9189e859eca13be1c57ffa427f1dbc5ac51995e366a492524c45c6513",
+          "totalWordCount": 368
+        },
+        "unitTotal": 58,
+        "sourceEntryKey": "grade7-english-upper-main:u1:e001",
+        "sourcePosition": 1,
+        "unitPosition": 1,
+        "activeRound": {
+          "id": "46782f1f-b8a9-485a-8e55-95e6e50e3b78",
+          "unitCode": "UNIT-1",
+          "learningMode": "ordered"
+        },
+        "lesson": {
+          "code": "UNIT-1",
+          "title": "Unit 1",
+          "contentPending": true
+        },
+        "message": "该单元的内容或原书词序已变更，首次学习暂停。复核发布后可恢复学习；旧轮次和已保存的学习事实保留。"
+      }
+    }
+  ],
+  "layouts": [
+    {
+      "width": 320,
+      "height": 900,
+      "theme": "garden",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 533.125,
+        "bottom": 577.125,
+        "left": 29,
+        "right": 201,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(37, 42, 39)",
+        "background": "rgba(0, 0, 0, 0)",
+        "theme": "garden"
+      }
+    },
+    {
+      "width": 390,
+      "height": 900,
+      "theme": "garden",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 515.125,
+        "bottom": 559.125,
+        "left": 29,
+        "right": 201,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(37, 42, 39)",
+        "background": "rgba(0, 0, 0, 0)",
+        "theme": "garden"
+      }
+    },
+    {
+      "width": 430,
+      "height": 900,
+      "theme": "garden",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 492.734375,
+        "bottom": 536.734375,
+        "left": 29,
+        "right": 201,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(37, 42, 39)",
+        "background": "rgba(0, 0, 0, 0)",
+        "theme": "garden"
+      }
+    },
+    {
+      "width": 1024,
+      "height": 900,
+      "theme": "garden",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 441.046875,
+        "bottom": 485.046875,
+        "left": 37,
+        "right": 209,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(37, 42, 39)",
+        "background": "rgba(0, 0, 0, 0)",
+        "theme": "garden"
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "garden",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 441.046875,
+        "bottom": 485.046875,
+        "left": 97,
+        "right": 269,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(37, 42, 39)",
+        "background": "rgba(0, 0, 0, 0)",
+        "theme": "garden"
+      }
+    },
+    {
+      "width": 320,
+      "height": 900,
+      "theme": "smart-blue",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 533.125,
+        "bottom": 577.125,
+        "left": 29,
+        "right": 201,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(21, 101, 192)",
+        "theme": "smart-blue"
+      }
+    },
+    {
+      "width": 390,
+      "height": 900,
+      "theme": "smart-blue",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 515.125,
+        "bottom": 559.125,
+        "left": 29,
+        "right": 201,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(21, 101, 192)",
+        "theme": "smart-blue"
+      }
+    },
+    {
+      "width": 430,
+      "height": 900,
+      "theme": "smart-blue",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 492.734375,
+        "bottom": 536.734375,
+        "left": 29,
+        "right": 201,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(21, 101, 192)",
+        "theme": "smart-blue"
+      }
+    },
+    {
+      "width": 1024,
+      "height": 900,
+      "theme": "smart-blue",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 441.046875,
+        "bottom": 485.046875,
+        "left": 37,
+        "right": 209,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(21, 101, 192)",
+        "theme": "smart-blue"
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "theme": "smart-blue",
+      "geometry": {
+        "height": 44,
+        "width": 172,
+        "top": 441.046875,
+        "bottom": 485.046875,
+        "left": 97,
+        "right": 269,
+        "visible": true,
+        "overflow": false,
+        "color": "rgb(255, 255, 255)",
+        "background": "rgb(21, 101, 192)",
+        "theme": "smart-blue"
+      }
+    }
+  ],
+  "images": [
+    {
+      "file": "student-recovery-fixed-320-garden.png",
+      "bytes": 70075,
+      "sha256": "54d4f25b321dc18771e68b4aeac69ba73f3de32cde8ae4e32d7a4e89c9b9cb60",
+      "viewportWidth": 320,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-390-garden.png",
+      "bytes": 70780,
+      "sha256": "ae59b936fe8649d301176c832c5930a41895b2650ebf72cf094b2ff351e81d59",
+      "viewportWidth": 390,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-430-garden.png",
+      "bytes": 73034,
+      "sha256": "095f4cd5a6c2f630653cb229549a328d8f99958a615b2059bf6bd9dc900830a3",
+      "viewportWidth": 430,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-1024-garden.png",
+      "bytes": 89084,
+      "sha256": "931583863d3f4d9782c55edcd8cd166c2f25f9ffd43bd6226f45906d726182d5",
+      "viewportWidth": 1024,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-1440-garden.png",
+      "bytes": 107635,
+      "sha256": "522d095c997a3ec8b1d87a740c3ef147bec610a1def3cff9f1e2d4093487d218",
+      "viewportWidth": 1440,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-320-smart-blue.png",
+      "bytes": 65298,
+      "sha256": "93b88e87f6c5ab39e27a088ce8795d39af67cfd3bfa4d1388314d3326cf85db8",
+      "viewportWidth": 320,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-390-smart-blue.png",
+      "bytes": 65984,
+      "sha256": "2ced18924c2826f1e07d08095e8c4b5ffc305145f98995fe26377ab32b62414b",
+      "viewportWidth": 390,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-430-smart-blue.png",
+      "bytes": 68207,
+      "sha256": "38346a4cc8fbb952a9c8492f9bfd5adf6a02c651eb28a9b5eec8014243853758",
+      "viewportWidth": 430,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-1024-smart-blue.png",
+      "bytes": 83808,
+      "sha256": "5f21d9fafdd91c431c970b111868cc02cc657b3c721cc2294001da19ea67da99",
+      "viewportWidth": 1024,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    },
+    {
+      "file": "student-recovery-fixed-1440-smart-blue.png",
+      "bytes": 102481,
+      "sha256": "31fa7e598c1fec9559062134be0c74ee4c7383efc24b5c5f59f640e05eba132a",
+      "viewportWidth": 1440,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible"
+    }
+  ],
+  "notCovered": [
+    "No new recovery/answer/teacher mutation/full-round execution",
+    "Not AC08/09 or human acceptance",
+    "Snapshots cover declared learning facts; normal login and automatic product telemetry writes are allowed"
+  ],
+  "startIdentity": {
+    "checkout": {
+      "path": "/private/tmp/xiangyang-pr1024-repair-20261004",
+      "commit": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+      "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+      "branch": "codex/pr1024-repair-20261004",
+      "dirty": false
+    },
+    "build": {
+      "path": "/private/tmp/xiangyang-pr1024-repair-20261004",
+      "commit": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+      "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+      "branch": "codex/pr1024-repair-20261004",
+      "dirty": false,
+      "backendFingerprint": "a3dbe901c8ccc5e2fb2923797cc4af00e740b1c3a1ea164d899f0213c85e259f",
+      "frontendFingerprint": "238269fe6d2626349cd1dda8f76fb66a60c16abf3f7d5cde3deefc0b67b414d1",
+      "builtAt": "2026-10-06T13:09:31.187Z",
+      "sourceMatches": true
+    },
+    "frontend": {
+      "path": "/private/tmp/xiangyang-pr1024-repair-20261004",
+      "commit": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+      "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+      "dirty": false,
+      "startedAt": "2026-10-06T13:09:31.187Z",
+      "startupSourceMatches": true
+    },
+    "snapshot": {
+      "snapshot": "/private/tmp/xiangyang-pr1024-repair-20261004/.local-staging/snapshots/production-20261005T161937Z.dump",
+      "sha256": "31846f146aaf491d741c15dac7eb49732d37d0830bfc8a200e7cf389ebc8a0d9",
+      "restoredAt": "2026-10-05T16:26:42.523Z"
+    },
+    "snapshotRecoveryRequired": false
+  },
+  "databaseIdentity": {
+    "name": "xiangyang_staging",
+    "host": "127.0.0.1",
+    "port": 55444
+  },
+  "previousCaptureContinuation": {
+    "priorNativeExit": 0,
+    "fullDeclaredLearningProjectionEqual": true,
+    "noReset": true
+  },
+  "normalLogin": {
+    "status": 200,
+    "id": 472,
+    "activeRole": "student"
+  },
+  "learningFacts": {
+    "fullDeclaredProjectionEqual": true,
+    "beforeSha256": "ad332a1fe609b399d08e43d2df269d384eabb0fc7ace1b2ba5d8a986e544842b",
+    "afterSha256": "ad332a1fe609b399d08e43d2df269d384eabb0fc7ace1b2ba5d8a986e544842b",
+    "keys": [
+      "words",
+      "entries",
+      "rounds",
+      "contents",
+      "tasks",
+      "sessions",
+      "attempts",
+      "states",
+      "directions",
+      "invalidations",
+      "learnerCounts"
+    ]
+  },
+  "finalIdentity": {
+    "checkout": {
+      "path": "/private/tmp/xiangyang-pr1024-repair-20261004",
+      "commit": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+      "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+      "branch": "codex/pr1024-repair-20261004",
+      "dirty": false
+    },
+    "build": {
+      "path": "/private/tmp/xiangyang-pr1024-repair-20261004",
+      "commit": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+      "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+      "branch": "codex/pr1024-repair-20261004",
+      "dirty": false,
+      "backendFingerprint": "a3dbe901c8ccc5e2fb2923797cc4af00e740b1c3a1ea164d899f0213c85e259f",
+      "frontendFingerprint": "238269fe6d2626349cd1dda8f76fb66a60c16abf3f7d5cde3deefc0b67b414d1",
+      "builtAt": "2026-10-06T13:09:31.187Z",
+      "sourceMatches": true
+    },
+    "frontend": {
+      "path": "/private/tmp/xiangyang-pr1024-repair-20261004",
+      "commit": "3c19244a3e53938e703759b301ef0c15ae567ca2",
+      "tree": "eb52d1b034eb82537c665278f53099009fe6567b",
+      "dirty": false,
+      "startedAt": "2026-10-06T13:09:31.187Z",
+      "startupSourceMatches": true
+    },
+    "snapshot": {
+      "snapshot": "/private/tmp/xiangyang-pr1024-repair-20261004/.local-staging/snapshots/production-20261005T161937Z.dump",
+      "sha256": "31846f146aaf491d741c15dac7eb49732d37d0830bfc8a200e7cf389ebc8a0d9",
+      "restoredAt": "2026-10-05T16:26:42.523Z"
+    },
+    "snapshotRecoveryRequired": false
+  },
+  "backendUnchanged": true,
+  "frontendSourceDiff": "diff --git a/frontend/src/views/student/VocabularyCoach.vue b/frontend/src/views/student/VocabularyCoach.vue\nindex 216fdaf6..9d121d67 100644\n--- a/frontend/src/views/student/VocabularyCoach.vue\n+++ b/frontend/src/views/student/VocabularyCoach.vue\n@@ -541,7 +541,7 @@ function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; au\n .learning-mode-entry p{grid-column:1/-1;margin:0;font-size:13px}\n .content-pending,.existing-round{padding:12px 16px;border:1px solid var(--color-border);border-radius:12px;background:var(--color-bg-card);line-height:1.6}\n .content-pending p,.existing-round p{margin:4px 0;font-size:14px}\n-.existing-round .el-button{min-height:44px;margin-top:8px}\n+.existing-round .el-button,.content-pending .recover-round{min-height:44px;margin-top:8px}\n @media(max-width:700px){.vocabulary-coach.map-mode{padding:12px 12px 24px}.map-entry .scope-label{max-width:none}.learning-mode-entry{grid-template-columns:minmax(0,1fr);gap:8px;margin:8px 0}.learning-mode-entry button{min-height:64px;padding:10px 12px}.learning-mode-entry p{font-size:12px}}\n </style>"
+}

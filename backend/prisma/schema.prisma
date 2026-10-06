@@ -306,6 +306,8 @@ model VocabularyLearningRound {
   volume     String   @db.VarChar(50)
   unitCode   String   @map("unit_code") @db.VarChar(100)
   dailyNewWordQuota Int @default(5) @map("daily_new_word_quota")
+  learningMode String @default("mixed") @map("learning_mode") @db.VarChar(20)
+  sourceHash String? @map("source_hash") @db.Char(64)
   status     String   @default("active") @db.VarChar(20)
   createdAt  DateTime @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
@@ -325,6 +327,8 @@ model VocabularyLearningRoundContent {
   roundId   String @map("round_id") @db.Uuid
   wordId    String @map("word_id") @db.Uuid
   entryId   String @map("entry_id") @db.Uuid
+  position  Int?
+  sourceEntryKey String? @map("source_entry_key") @db.VarChar(150)
   createdAt DateTime @default(now()) @map("created_at")
   round     VocabularyLearningRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
   word      VocabularyWord @relation(fields: [wordId], references: [id], onDelete: Restrict)

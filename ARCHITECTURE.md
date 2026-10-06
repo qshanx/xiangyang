@@ -16,7 +16,11 @@ StudentService 在普通 V1 SSE 生成前锁定本人 ChatSession，先写入用
 
 ## 词库内容结构（2026-09-13，迁移文件已准备）
 
-按阿磊确认的单表方案，Prisma 新增 VocabularyEntry（vocabulary_entries），每行保存单词目标义项及年级、教材版本、册别、单元、顺序与内容版本。迁移仅新增这一张内容表、索引和约束，未执行业务数据库迁移、未导入正式词表。当前尚无词库运行时 owner、上传/发布 API 或学生读取接线；已有背词页仍是 DEV 预览。上传和版本生命周期的待实现约定见 `docs/specs/词库上传与存储.md`。词库不持有学生复习状态，也不替代 LearningEvidence 或 LearningPlan。
+2026-09-13 的初始结构为 VocabularyEntry（vocabulary_entries），每行保存单词目标义项及年级、教材版本、册别、单元、顺序与内容版本；当时仅准备内容表迁移。当前运行入口以 `backend/src/vocabulary/vocabulary-learning.service.ts` 与词汇 Controller 为准，`VocabularyLearningService` 已持有内容发布/失效及词汇学习轮次、任务与方向状态，不替代 LearningEvidence 或 LearningPlan。
+
+2026-10-04 原序恢复（#1013，独立工作区实现）：既有开始轮次命令可携带本人失效轮次的 `recoverRoundId`。owner 在现有 learner advisory lock 事务内复核当前整单元的已审核版本与原序后，将旧轮次终结为 `invalidated`、中断会话并保留冻结内容/作答；后继任务持有 `recoveredFromRoundId`。缺词或未核准内容不终结旧轮次、不绕过单元。曾有原序任务的词仅以有效推进事实计首次完成，旧“已答未推进”状态不能因恢复而跳词。无新增 Schema/migration，API、回滚及验收限制见 `docs/acceptance/2026-10-03-english-ordered-vocabulary.md`；未发布或验收两册真实教材。
+
+2026-10-06 教师词条定位（#1013）：原词汇管理读取接口可按年级、版别、册别、单元和精确单词过滤，仍使用既有 `course:edit` 权限与 200 条上限；无过滤保持最近词条行为。页面在同一列表查找旧词条，再调用原修订、发布与失效命令，不新增内容或学习状态所有者。
 
 ## 私人学习项目（2026-09-10，本地实现）
 
