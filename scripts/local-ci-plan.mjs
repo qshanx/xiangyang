@@ -170,7 +170,8 @@ const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1440-switch.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png',
-  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-expanded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png',
 ])
 // These exact entrypoints execute the backend regression suite, including the
 // disposable report DB. Do not infer a scope for arbitrary backend scripts.

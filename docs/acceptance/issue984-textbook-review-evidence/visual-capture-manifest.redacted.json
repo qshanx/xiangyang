@@ -21,8 +21,8 @@
       "previousCandidateCode": "5-4",
       "previousPhysicalPage": 158,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "2102e150d4f2f4cda08349153906ee23e4d26a2ce69142a97e1b9b463bd5eebd",
-      "redactedCaptureSha256": "5e332e52b8fc530e099821c34bd9e5d61fb2b71044147353aa2ce02767cba2f9",
+      "rawCaptureSha256": "e7d77f9e9a1410e833cd85f06dc22d54ee4edfadecb0265d983896845ed9877a",
+      "redactedCaptureSha256": "40b9c2ac4397bfec855a33d06c0236c4cf40786eb6ed0542274b8eaf64de4d1a",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
       "redactionCoverage": {
         "totalRectCount": 37,
@@ -246,7 +246,7 @@
       "previousCandidateCode": "3-4",
       "previousPhysicalPage": 97,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "86bad4d24b9355be77fb9cc2002b041fc2b4a42ee9f54f908f96a891a4edc17e",
+      "rawCaptureSha256": "3e640a34b11fce639428615483153d53e79de7cbf51493c2a596b046e7cef380",
       "redactedCaptureSha256": "df483c611601ffa19940b65fae3640212e64ccfcfc5595e699db06a3739b4015",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png",
       "redactionCoverage": {
@@ -376,18 +376,20 @@
       }
     },
     {
-      "action": "ocr_expanded",
+      "action": "ocr_expanded_source_visible",
       "candidateCode": "1-6",
-      "captureAlias": "candidate-1-6-ocr-expanded",
+      "captureAlias": "candidate-1-6-ocr-source-visible-1024",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
+      "normalizedBodyVisible": true,
+      "ocrDisclosureVisible": true,
       "ocrExpanded": true,
-      "opaqueMaskRegionCount": 102,
+      "opaqueMaskRegionCount": 110,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 3,
         "input": 0,
-        "media": 1,
-        "text": 98
+        "media": 2,
+        "text": 105
       },
       "physicalPage": 46,
       "pixelSize": {
@@ -395,28 +397,72 @@
         "width": 1024
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "4e688ae13d845581169ef68351c8bac328502f3d9d3f4f5ed3d09c05121ee0ca",
-      "redactedCaptureSha256": "7b3fafe5a49f486842e302f01a8bee717c80167e20d14b4852a5e01e647d5e6d",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-expanded.png",
+      "rawCaptureSha256": "8cf30bfa1fdda547c27b208b41726156c48da2ac75732ab76f764d7bfb28d5fe",
+      "redactedCaptureSha256": "4e4355565bb92102b328a2e9880f8d4eee1c436bddb5247eef31c5b6b26cf2db",
+      "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png",
       "redactionCoverage": {
-        "totalRectCount": 102,
+        "totalRectCount": 110,
         "visibleGeneratedOrBackgroundRectCount": 3,
         "visibleInputRectCount": 0,
-        "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 98
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 105
       },
       "sourcePageCount": 1,
+      "sourcePreviewVisible": true,
       "unmaskedPixelsPreservedBeforeEncoding": true,
       "viewport": {
         "height": 900,
         "width": 1024
+      }
+    },
+    {
+      "action": "ocr_expanded_source_visible",
+      "candidateCode": "1-6",
+      "captureAlias": "candidate-1-6-ocr-source-visible-1440",
+      "flow": "offline_candidate",
+      "manualReviewOnly": true,
+      "normalizedBodyVisible": true,
+      "ocrDisclosureVisible": true,
+      "ocrExpanded": true,
+      "opaqueMaskRegionCount": 123,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 118
+      },
+      "physicalPage": 46,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "fa14a2f1021e35b105cf450a38cb53d29b1138203ebaf58442aa1761549b5c6e",
+      "redactedCaptureSha256": "9fc4f58647e354ccfc01df57a331c956421d4760bc4c030cc5a23eba84069408",
+      "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png",
+      "redactionCoverage": {
+        "totalRectCount": 123,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 118
+      },
+      "sourcePageCount": 1,
+      "sourcePreviewVisible": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
       }
     }
   ],
   "coverage": {
     "allCapturesManualReviewOnly": true,
     "allCapturesNoHorizontalOverflow": true,
-    "ocrExpandedRepresentativeViewport": 1024,
+    "ocrExpandedSourceVisibleViewports": [
+      1024,
+      1440
+    ],
     "perViewportActions": [
       "node_switch",
       "refresh_detail"
@@ -446,8 +492,8 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "privateSourceReportSha256": "b189c6d7793701d2de9f9acfbea033aea15bf697043961b5e0339c43464e9de3",
-  "runtimeImplementationCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
+  "privateSourceReportSha256": "892bf3a0afa73a8db0531f192c962e30db1ca8f330f6cf5edc558d2f41ee3fce",
+  "runtimeImplementationCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda",
   "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v1",
-  "workspaceEvidenceCommit": "6f6ff8bd00dada693f0437a36e0a2aac4b0b488a"
+  "workspaceEvidenceCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda"
 }
