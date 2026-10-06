@@ -1,0 +1,326 @@
+{
+  "captures": [
+    {
+      "captureAlias": "candidate-1-6-initial",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "offline_candidate",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "e7d77f9e9a1410e833cd85f06dc22d54ee4edfadecb0265d983896845ed9877a",
+      "redactedCaptureSha256": "77f83ba251f14695770a088ec58f28cb1c9d3349faa126cc189b609f53494be4",
+      "redactedImage": "visuals/final-3dfec66e/candidate-1-6-initial.png",
+      "state": {
+        "action": "initial_read",
+        "candidateCode": "1-6",
+        "manualReviewOnly": true,
+        "physicalPage": 46
+      },
+      "viewport": {
+        "height": 844,
+        "width": 320
+      }
+    },
+    {
+      "captureAlias": "candidate-2-5-next-node",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "offline_candidate",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "dc1bb5ad0369fdec1fccbde2afbef02b26f2ab9b9831ac5cfbd3a241c783fe93",
+      "redactedCaptureSha256": "de8eaf7410ccb6e353b4bcdac2137132b351cabda894dd84802162a331f32d73",
+      "redactedImage": "visuals/final-3dfec66e/candidate-2-5-next-node.png",
+      "state": {
+        "action": "next_node_source_page_changed",
+        "candidateCode": "2-5",
+        "manualReviewOnly": true,
+        "physicalPage": 75,
+        "previousPhysicalPage": 46
+      },
+      "viewport": {
+        "height": 932,
+        "width": 430
+      }
+    },
+    {
+      "captureAlias": "candidate-3-4-refreshed",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "offline_candidate",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "cfe0195af361a93f9fc4d391ae73f2c065ad51fd9d26b43aacb02a590f531934",
+      "redactedCaptureSha256": "8869135d53ce96d673e0ed9fed3271794942f39b699c9b0dc1ca79ad85efa944",
+      "redactedImage": "visuals/final-3dfec66e/candidate-3-4-refreshed.png",
+      "state": {
+        "action": "refresh_detail",
+        "candidateCode": "3-4",
+        "manualReviewOnly": true,
+        "physicalPage": 97,
+        "refreshSucceeded": true
+      },
+      "viewport": {
+        "height": 900,
+        "width": 1024
+      }
+    },
+    {
+      "captureAlias": "candidate-5-4-reloaded",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "offline_candidate",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "4621a7df0933464c93655b9d4d75609d81c9dbbb9c4fc654b71b1f2a0a7667a8",
+      "redactedCaptureSha256": "60d2193e9db36691841356ac3ed350e095719329210ca3d05ec8eaaf333f9723",
+      "redactedImage": "visuals/final-3dfec66e/candidate-5-4-reloaded.png",
+      "state": {
+        "action": "reload_detail",
+        "candidateCode": "5-4",
+        "manualReviewOnly": true,
+        "physicalPage": 158,
+        "reloadSucceeded": true
+      },
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "captureAlias": "candidate-1-6-ocr-expanded",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "offline_candidate",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "ba4fca6b6d3c6577970b19f75423f08ddd898a62d4603bf918bc50a37a64ff72",
+      "redactedCaptureSha256": "be8bb92ef8c1ef79c1bb887436f08bab5b5cf4f662245c93ba968840e88f8241",
+      "redactedImage": "visuals/final-3dfec66e/candidate-1-6-ocr-expanded.png",
+      "state": {
+        "action": "ocr_expanded",
+        "candidateCode": "1-6",
+        "manualReviewOnly": true,
+        "ocrExpanded": true,
+        "physicalPage": 46
+      },
+      "viewport": {
+        "height": 900,
+        "width": 1024
+      }
+    },
+    {
+      "captureAlias": "candidate-1-6-refreshed",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "offline_candidate",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "9fb3696d6c58c510a4c20cb8d1f76929ead63813ad4d8e6b6f36763175052f6e",
+      "redactedCaptureSha256": "bac2637d6058096460dd3c7bddc68ed7d370d0e976bb8c1e6b72d566f503a9a9",
+      "redactedImage": "visuals/final-3dfec66e/candidate-1-6-refreshed.png",
+      "state": {
+        "action": "refresh_detail",
+        "candidateCode": "1-6",
+        "manualReviewOnly": true,
+        "physicalPage": 46,
+        "refreshSucceeded": true
+      },
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "captureAlias": "triangle-p9-focused",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "triangle_structure",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "147624cdea92739c4b775fe60b7a59ee67be81cad92e5b86c5bcd0defc5c4c63",
+      "redactedCaptureSha256": "f73424678c224f3abe8923e53d8aa0c20320349f550183a8dbd6c52f95e5afbb",
+      "redactedImage": "visuals/final-3dfec66e/triangle-p9-focused.png",
+      "state": {
+        "action": "focused_knowledge_point",
+        "manualReviewOnly": true,
+        "physicalPage": 9,
+        "sourcePageList": [
+          9
+        ]
+      },
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "captureAlias": "triangle-p9-whole",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "triangle_structure",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "cdc49324db5b464db372f54779bf94a4230da972f969272098c756375570b30c",
+      "redactedCaptureSha256": "905d01d192473d13c7b5d87aa2fa2749b1f0cac3d5a0cfb2a643db59c4e3dbdc",
+      "redactedImage": "visuals/final-3dfec66e/triangle-p9-whole.png",
+      "state": {
+        "action": "whole_section_after_refresh",
+        "manualReviewOnly": true,
+        "physicalPage": 9,
+        "refreshSucceeded": true,
+        "sourcePageList": [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22
+        ]
+      },
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "captureAlias": "triangle-p10-selected",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "triangle_structure",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "bbae8085c03651c374936b6569d234b3890993c2970dbb9a747abeb14e42ca74",
+      "redactedCaptureSha256": "2df77052db62618d9a14a8f313377171e6e453a25104b1c996b3162d399b324e",
+      "redactedImage": "visuals/final-3dfec66e/triangle-p10-selected.png",
+      "state": {
+        "action": "source_page_selected",
+        "manualReviewOnly": true,
+        "physicalPage": 10,
+        "previousPhysicalPage": 9,
+        "sourcePageList": [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22
+        ]
+      },
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "captureAlias": "triangle-p10-pdf-open",
+      "derivation": "layout_only_reconstruction_from_raw_canvas_geometry_and_allowlisted_state",
+      "flow": "triangle_structure",
+      "noHorizontalOverflow": true,
+      "rawCaptureSha256": "04cd9d988d089ba7b39d565edffb16b2d6a8016c761d67b8f8294f9fda46ede3",
+      "redactedCaptureSha256": "f08b76e5ed0946461b71686920757ccea800dec4396b11a1fdfebb2cc081ae67",
+      "redactedImage": "visuals/final-3dfec66e/triangle-p10-pdf-open.png",
+      "state": {
+        "action": "clear_pdf_open",
+        "manualReviewOnly": true,
+        "pdfFragmentPage": 10,
+        "physicalPage": 10,
+        "sourcePageList": [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22
+        ]
+      },
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    }
+  ],
+  "coverage": {
+    "fourOfflineCandidateNodes": [
+      "1-6",
+      "2-5",
+      "3-4",
+      "5-4"
+    ],
+    "nextNodeSourcePageTransition": {
+      "fromPhysicalPage": 46,
+      "toPhysicalPage": 75
+    },
+    "noHorizontalOverflowInEveryCapture": true,
+    "ocrExpanded": true,
+    "refreshAndReload": true,
+    "representativeViewports": [
+      320,
+      430,
+      1024,
+      1440
+    ],
+    "triangle": {
+      "clearPdfFragmentPage": 10,
+      "focusedKnowledgePoint": {
+        "availablePages": [
+          9
+        ],
+        "physicalPage": 9
+      },
+      "selectedSourcePage": 10,
+      "wholeSection": {
+        "availablePages": [
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22
+        ],
+        "physicalPage": 9
+      }
+    }
+  },
+  "evidenceBoundary": {
+    "nonReversibleRedaction": true,
+    "privateRawReportSha256": "5bcc1443c521c5f1309c3fe96b5abfffee28fd4aca4500dc1026cc85265a1529",
+    "rawBrowserCapturesIncluded": false,
+    "rawReportIncluded": false,
+    "rawScreenshotPixelsCopied": false,
+    "removed": [
+      "教材正文",
+      "OCR 原文",
+      "PDF 页面",
+      "教材图形",
+      "教材选择值",
+      "账号信息",
+      "网络与运行路径",
+      "鉴权材料"
+    ],
+    "retained": [
+      "canvas dimensions",
+      "viewport geometry",
+      "candidate/page aliases",
+      "manual-review state",
+      "interaction outcomes",
+      "one-way capture hashes"
+    ]
+  },
+  "schemaVersion": "issue984-textbook-review-visual-redacted-v1",
+  "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
+}
