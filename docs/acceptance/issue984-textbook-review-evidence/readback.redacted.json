@@ -2,7 +2,7 @@
   "schemaVersion": "issue984-textbook-review-evidence-v1",
   "evidenceBoundary": {
     "collection": "isolated local staging; teacher-review read-only acceptance",
-    "privateRawReportSha256": "503013d041ffa427bad4531da5efda662e0b002901ddfd2a86160698f843d8ca",
+    "privateRawReportSha256": "2a34b34844d6bb9de38a606d1e34583f1e0ec8101e449bf7a04d91540a7ab79e",
     "rawReportIncluded": false,
     "redactions": [
       "environment addresses, ports, filesystem locations and runtime identifiers",
@@ -285,9 +285,9 @@
       "physicalPageStructure": [
         46
       ],
-      "rawCaptureSha256": "c676c37be13367f1d9ed572c1457bcd48a2cbe0b691c8c8bc31a28811fd7d982",
+      "rawCaptureSha256": "b4744203dc8e37a8c757d96fec48dee6eb4cda487ee831ccf1f6874f90703294",
       "redactedFile": "visuals/review-candidate-1024.png",
-      "redactedCaptureSha256": "ede5a86a5aa7d8c2cf030c4d36a2c9ad8c9cb008c117c6920551f9a849242236",
+      "redactedCaptureSha256": "c7cdd464cb472539df97f0cfee43cc2fe478bfaa7ced0f3074905a5ba9c21124",
       "derivedFromRealBrowserCapture": true,
       "rawCaptureIncluded": false,
       "redactionCoverage": [
