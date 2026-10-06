@@ -198,7 +198,8 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.match(await page.$eval('.reading', el => el.textContent), /正文缺失/)
     assert.equal(await page.$eval('.primary', el => el.disabled), true)
 
-    const deniedPage = await browser.newPage()
+    const deniedContext = await browser.createBrowserContext()
+    const deniedPage = await deniedContext.newPage()
     await deniedPage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
     await deniedPage.setRequestInterception(true)
     deniedPage.on('request', request => {
@@ -212,7 +213,8 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.match(await deniedPage.$eval('.notice.error', el => el.textContent), /缺少教材读取权限（HTTP 403）/)
     assert.equal(await deniedPage.$('.workspace'), null, '列表失败时不应展示空白的章节与正文面板')
 
-    const regularPage = await browser.newPage()
+    const regularContext = await browser.createBrowserContext()
+    const regularPage = await regularContext.newPage()
     await regularPage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
     await regularPage.setRequestInterception(true)
     regularPage.on('request', request => {
@@ -227,7 +229,8 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(await regularPage.$('a[href="/teacher/textbook-knowledge-review"]'), null)
 
     async function visitAs(role, path, expectedPath) {
-      const rolePage = await browser.newPage()
+      const roleContext = await browser.createBrowserContext()
+      const rolePage = await roleContext.newPage()
       await rolePage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
       await rolePage.setRequestInterception(true)
       rolePage.on('request', request => {
@@ -240,7 +243,7 @@ test('browser reads every book page and full body, then confirms the current sou
       await rolePage.waitForFunction(expected => location.pathname === expected, {}, expectedPath)
       await new Promise(resolve => setTimeout(resolve, 150))
       assert.equal(new URL(rolePage.url()).pathname, expectedPath)
-      await rolePage.close()
+      await roleContext.close()
     }
     await visitAs('admin_regular', '/teacher/dashboard', '/teacher/dashboard') // 仅父路由限制：合法
     await visitAs('student', '/teacher/dashboard', '/student/dashboard') // 仅父路由限制：拒绝
