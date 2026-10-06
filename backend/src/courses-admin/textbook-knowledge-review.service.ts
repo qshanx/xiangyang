@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { open, readFile } from 'node:fs/promises'
 import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
 import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineStructureCodes } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
@@ -133,7 +133,9 @@ export class TextbookKnowledgeReviewService {
     }, { isolationLevel: 'RepeatableRead' })
     const { point, current, chapters } = snapshot
     let { source, reason } = snapshot
+    let { structure } = snapshot
     if (source && !await this.sourceAvailable(source)) { source = null; reason = 'source_file_missing' }
+    if (structure && !await this.structuredCandidateSourceAvailable(structure)) structure = null
     const byId = new Map<number, any>(chapters.map((chapter: any) => [chapter.id, chapter]))
     const path: PointDetail['path'] = []
     const seen = new Set<number>()
@@ -148,14 +150,14 @@ export class TextbookKnowledgeReviewService {
       description: point.description, bodyState: this.hasReviewableBody(point.description) ? 'present' : 'missing',
       sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
       source: source ? this.publicSource(source) : null,
-      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source), structure: snapshot.structure,
+      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source), structure,
     }
   }
 
   async getOfflineSection(courseId: number, sectionCode: string, actorId: number) {
     this.positive(courseId,'courseId');this.positive(actorId,'actorId')
-    if(!offlineStructureCodes(courseId).includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
-    return (this.prisma as any).$transaction(async(tx:any)=>{
+    if(!offlineStructureCodes().includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
+    const snapshot = await (this.prisma as any).$transaction(async(tx:any)=>{
       const course=await tx.course.findUnique({where:{id:courseId}})
       if(!course)throw new NotFoundException('教材不存在')
       await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
@@ -168,6 +170,8 @@ export class TextbookKnowledgeReviewService {
       if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
       return {courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate}
     },{isolationLevel:'RepeatableRead'})
+    if (!await this.structuredCandidateSourceAvailable(snapshot.structure)) throw new NotFoundException('独立原书候选来源文件不可用或已损坏')
+    return snapshot
   }
 
   async getStructuredSourceFile(knowledgePointId: number, actorId: number, expectedBatchId: unknown, offlineSectionCode?: string) {
@@ -184,16 +188,9 @@ export class TextbookKnowledgeReviewService {
       return candidate
     }, { isolationLevel: 'RepeatableRead' })
     if(structure.batchId!==expectedBatchId)throw new ConflictException('结构候选已变化，请刷新')
-    const manifestHash = structure.source.manifestHash
-    const manifestFile = await this.sourceStorage.resolveImmutablePath(`sha256/${manifestHash.slice(0, 2)}/${manifestHash}`).catch(() => null)
-    if (!manifestFile) throw new NotFoundException('候选规范清单原件不可用')
-    const manifest = await readFile((manifestFile as any).trustedPath, 'utf8').then(JSON.parse).catch(() => null)
-    if (manifest?.source?.sha256 !== structure.source.pdfHash) throw new NotFoundException('规范清单与原PDF身份不匹配')
-    const digest = structure.source.pdfHash
-    const storageObjectRef = `sha256/${digest.slice(0, 2)}/${digest}`
-    const inspected = await this.sourceStorage.resolveImmutablePath(storageObjectRef).catch(() => null)
-    if (!inspected) throw new NotFoundException('候选原书文件不可用')
-    return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef, sizeBytes: inspected.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
+    const source = await this.structuredCandidateSourceAvailable(structure)
+    if (!source) throw new NotFoundException('候选原书文件不可用或已损坏')
+    return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef: source.storageObjectRef, sizeBytes: source.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
   }
 
   async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string; sizeBytes: number }> {
@@ -285,7 +282,7 @@ export class TextbookKnowledgeReviewService {
       }
       return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
         subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineStructureCodes(course.id).map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
+        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineStructureCodes().map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
     }))
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
   }
@@ -362,6 +359,49 @@ export class TextbookKnowledgeReviewService {
       cache?.set(source.storageObjectRef, inspected)
     }
     return (await inspected) === source.sizeBytes
+  }
+
+  /**
+   * The candidate sidecar is never enough to expose textbook content. Both
+   * immutable ingress objects are re-checked before any candidate leaves this
+   * service. `resolveImmutablePath` is the private storage boundary: the local
+   * adapter rejects a missing, escaped, symlinked, size-invalid, or SHA-mismatched
+   * object before returning its trusted path.
+   */
+  private async structuredCandidateSourceAvailable(structure: TextbookStructure): Promise<{ storageObjectRef: string; sizeBytes: number } | null> {
+    const pdfHash = structure.source?.pdfHash
+    const manifestHash = structure.source?.manifestHash
+    if (!/^[a-f0-9]{64}$/.test(pdfHash) || !/^[a-f0-9]{64}$/.test(manifestHash)) return null
+    const storageObjectRef = `sha256/${pdfHash.slice(0, 2)}/${pdfHash}`
+    const manifestObjectRef = `sha256/${manifestHash.slice(0, 2)}/${manifestHash}`
+    try {
+      const [pdf, manifest] = await Promise.all([
+        this.sourceStorage.resolveImmutablePath(storageObjectRef),
+        this.sourceStorage.resolveImmutablePath(manifestObjectRef),
+      ])
+      const [isPdf, manifestValue] = await Promise.all([
+        this.isPdfFile(pdf.trustedPath),
+        readFile(manifest.trustedPath, 'utf8').then(JSON.parse).catch(() => null),
+      ])
+      if (!isPdf || manifestValue?.source?.sha256 !== pdfHash) return null
+      return { storageObjectRef, sizeBytes: pdf.sizeBytes }
+    } catch {
+      return null
+    }
+  }
+
+  private async isPdfFile(trustedPath: string): Promise<boolean> {
+    let handle: Awaited<ReturnType<typeof open>> | null = null
+    try {
+      handle = await open(trustedPath, 'r')
+      const header = Buffer.alloc(1024)
+      const { bytesRead } = await handle.read(header, 0, header.length, 0)
+      return header.subarray(0, bytesRead).includes(Buffer.from('%PDF-'))
+    } catch {
+      return false
+    } finally {
+      await handle?.close().catch(() => undefined)
+    }
   }
 
   private sourceIdentity(point: any, source: any): string {

@@ -8,8 +8,8 @@ const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex
 const args=process.argv.slice(2); const flag=(name:string)=>{const i=args.indexOf(`--${name}`);return i<0?undefined:args[i+1]}
 const projectRoot=flag('project-root')!
 const grade8=flag('book')==='grade8-math';if(flag('book')&&!grade8)throw Error('UNKNOWN_BOOK')
-const book=grade8?{courseId:58,knowledgeBaseId:56,pdfDocumentId:391,contentVersionRef:'document-version:392:1',name:'八年级上册数学鲁教版（五·四学制）'}:{courseId:62,knowledgeBaseId:51,pdfDocumentId:397,contentVersionRef:'document-version:515:1',name:'七年级上册数学·鲁教版（五·四学制）'}
-const offlineCodes=offlineStructureCodes(book.courseId)
+const book=grade8?{courseId:58,knowledgeBaseId:56,pdfDocumentId:391,contentVersionRef:'document-version:392:1',pdfHash:'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7',name:'八年级上册数学鲁教版（五·四学制）'}:{courseId:62,knowledgeBaseId:51,pdfDocumentId:397,contentVersionRef:'document-version:515:1',pdfHash:'6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea',name:'七年级上册数学·鲁教版（五·四学制）'}
+const offlineCodes=offlineStructureCodes(book)
 const prisma=new PrismaClient({datasources:{db:{url:'postgresql://xiangyang_staging@127.0.0.1:55433/xiangyang_staging?schema=public'}}})
 function atomic(file:string,bytes:Buffer|string){const temp=`${file}.${randomUUID()}.tmp`;writeFileSync(temp,bytes,{flag:'wx',mode:0o600});renameSync(temp,file)}
 async function main(){

@@ -167,6 +167,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (file === 'backend/.env.example') return ['backend']
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
+  if (/^deploy\/scripts\/(?:fixed-ingress-immutable-asset-lock|private-textbook-candidate-lock|grade7-math-(?:triangle|recaps)-review-rollback)\.cjs$/.test(file)) return ['backend-textbook', 'config']
   if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend']
   if (/^backend\/prisma\//.test(file)) return ['backend']
   if (/^backend\/src\/(auth|identity-self-account|roles|users|permissions)\//.test(file)

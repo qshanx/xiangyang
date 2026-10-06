@@ -203,6 +203,15 @@ test('reviewed release probe scripts select configuration without widening unkno
   assert.equal(classify(['deploy/scripts/new-release-command.sh']), 'full')
 })
 
+test('fixed Grade 7 math review rollback scripts retain textbook and release-config coverage', () => {
+  for (const path of [
+    'deploy/scripts/fixed-ingress-immutable-asset-lock.cjs',
+    'deploy/scripts/private-textbook-candidate-lock.cjs',
+    'deploy/scripts/grade7-math-triangle-review-rollback.cjs',
+    'deploy/scripts/grade7-math-recaps-review-rollback.cjs',
+  ]) assert.equal(classify([path]), 'partial', path)
+})
+
 const llmPath = 'backend/src/rag/llm.service.ts'
 test('diagram exception checks literal contents, never trusts the service path', () => {
   const before = 'const MATH_DIAGRAM_OUTPUT_RULES = `old\\` diagram`\nfunction request() { return true }\n'

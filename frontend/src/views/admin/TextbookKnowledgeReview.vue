@@ -47,33 +47,99 @@
           <template v-else-if="detail">
             <div class="paper-head">
               <div><h2>{{ detail.name }}</h2></div>
-              <div class="head-actions"><button type="button" :disabled="loadingDetail" @click="refreshDetail">刷新详情</button><button ref="sourceTriggerButton" class="source-trigger" type="button" :disabled="!detail.source && !detail.structure" @click="openSource(undefined, !!detail.structure)">对照教材原书 ↗</button></div>
+              <div class="head-actions"><el-button :loading="loadingDetail" @click="refreshDetail">刷新详情</el-button><el-button ref="sourceTriggerButton" class="source-trigger" plain :disabled="!detail.source && !detail.structure" @click="openCurrentSource">对照教材原书 ↗</el-button></div>
             </div>
             <section v-if="detail.structure" class="structured-content" aria-label="教材结构候选">
-              <h3>教材内容结构 · 待人工复核</h3>
-              <p class="notice">这份结构候选独立于旧知识点复核结论，尚未核准。AI整理的讲解和关联待确认；练习缺原书答案，不能评分。例题原书解答单独保留。</p>
-              <section v-if="detail.structure.reviewReferences?.length" class="semantic-point"><h4>复用已学知识点 · 关联待核</h4><p>本节点是复习或实践，以下引用对应教学小节的知识点候选，不另造定义。逐题引用保留在题目下方，知识点整理及关系尚待人工确认。完整讲解请从左侧打开所列小节。</p><ul><li v-for="reference in detail.structure.reviewReferences" :key="reference.knowledgePointKey">{{ reference.sectionCode }} · {{ reference.name }}</li></ul></section>
-              <label>查看内容 <select v-model="selectedStructurePoint"><option value="">本节全部栏目（原书顺序）</option><option v-for="point in detail.structure.knowledgePoints" :key="point.key" :value="point.key">{{ point.name }}</option></select></label>
-              <p v-if="selectedStructurePoint" class="muted">展示该知识点候选引用的完整原文及关联题目；知识点粒度和题目关联仍待确认。</p>
+              <div class="structured-layout">
+              <aside class="structure-source-panel" aria-label="PDF 原书页对照">
+                <div class="source-panel-copy">
+                  <h4>PDF 原书页对照</h4>
+                  <p>已保存的整页预览用于和当前正文、OCR 原文同屏复核；预览不替代清晰原 PDF。</p>
+                  <p v-if="!currentStructurePagePreview">当前正文对应页尚无已保存的整页预览，请打开清晰 PDF 原书进行人工核对。</p>
+                  <el-button type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource">打开清晰 PDF 原书</el-button>
+                </div>
+                <figure v-if="currentStructurePagePreview">
+                  <img :src="currentStructurePagePreview.imageData" :alt="`原书第 ${currentStructurePagePreview.pageNumber} 页预览`" loading="lazy" />
+                  <figcaption>原书第 {{ currentStructurePagePreview.pageNumber }} 页</figcaption>
+                </figure>
+                <details v-if="visiblePagePreviews.length" class="source-page-list">
+                  <summary>已保存原书页 · {{ visiblePagePreviews.length }} 页</summary>
+                  <div><el-button v-for="page in visiblePagePreviews" :key="page.pageNumber" type="primary" text size="small" :class="{ active: currentStructurePage === page.pageNumber }" @click="selectStructurePage(page.pageNumber)">第 {{ page.pageNumber }} 页</el-button></div>
+                </details>
+              </aside>
+              <div class="structured-body">
+              <div class="structured-head">
+                <div><h3>教材内容结构</h3><p class="candidate-state"><strong>候选状态：</strong>待人工复核 · 未入库 · 不可评分</p><p>按“教学主题 → 知识点 → 原书正文 → 教材图 → 例题/练习”复核。全部内容仍待人工确认。</p></div>
+                <el-button v-if="selectedStructurePoint || selectedTeachingThemeKey" type="primary" link @click="showWholeStructure">查看本节全部内容</el-button>
+              </div>
+              <section v-if="teachingThemes.length" class="teaching-theme-selector" aria-label="教学主题目录">
+                <div class="teaching-theme-head"><h4>教学主题 <span>({{ teachingThemes.length }})</span></h4><p>先选择教学主题，再核对其知识点、原书正文、教材图和题目。全部仍待人工复核。</p></div>
+                <div class="teaching-theme-list">
+                  <button v-for="theme in teachingThemes" :key="theme.key" type="button" class="teaching-theme-item" :class="{ active: selectedTeachingThemeKey === theme.key }" :aria-pressed="selectedTeachingThemeKey === theme.key" @click="selectTeachingTheme(theme)">
+                    <span class="teaching-theme-order">{{ theme.order }}</span><span class="teaching-theme-name"><strong>{{ theme.name }}</strong><small>原书第 {{ sourcePageSpan(teachingThemeSourcePages(theme)) }} 页 · {{ teachingThemePoints(theme).length }} 个知识点</small></span><span class="teaching-theme-state">待人工复核</span>
+                  </button>
+                </div>
+              </section>
+              <section v-if="detail.structure.knowledgePoints.length" class="knowledge-outline" aria-label="本节知识点目录">
+                <div class="knowledge-outline-head"><h4>本节知识点 <span>({{ visibleStructurePoints.length }})</span></h4><p v-if="selectedTeachingTheme">当前主题：{{ selectedTeachingTheme.name }} · 原书第 {{ sourcePageSpan(teachingThemeSourcePages(selectedTeachingTheme)) }} 页。点击一个知识点，只查看它关联的原书内容、插图和题目。</p><p v-else>点击一个知识点，只查看它关联的原书内容、插图和题目。</p></div>
+                <div class="knowledge-outline-list">
+                  <button v-for="(point, index) in visibleStructurePoints" :key="point.key" type="button" class="knowledge-outline-item" :class="{ active: selectedStructurePoint === point.key }" :aria-pressed="selectedStructurePoint === point.key" @click="selectStructurePoint(point)">
+                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>原书第 {{ pointSourcePages(point).join('、') || '待定位' }} 页 · {{ pointFigures(point).length }} 张关联图</small></span><span class="knowledge-state">待复核</span>
+                  </button>
+                </div>
+              </section>
+              <p v-else-if="!detail.structure.reviewReferences?.length" class="notice structure-warning">本节尚未形成可复核的知识点关系；当前只显示原书栏目，不能据此视为结构化完成。</p>
+              <section v-if="detail.structure.reviewReferences?.length" class="semantic-point review-reference-point"><h4>复用已学知识点 · 关联待核</h4><p>本节点是复习或实践，以下引用对应教学小节的知识点候选，不另造定义。每道题都保留“复用知识点，逐题关联待核”的状态，不把这种引用当作已入库关系；完整讲解请从左侧打开所列小节。</p><ul><li v-for="reference in detail.structure.reviewReferences" :key="reference.knowledgePointKey">{{ reference.sectionCode }} · {{ reference.name }} · 待人工复核</li></ul></section>
               <section v-for="point in visibleSemanticPoints" :key="point.key" class="semantic-point" aria-label="知识点AI整理">
-                <h4>{{ point.name }} <small>AI整理 · 待人工确认</small></h4>
-                <p><strong>学习目标：</strong>{{ point.aiExplanation!.goal }}</p>
-                <div class="rich-body" v-html="renderRichMarkdown(point.aiExplanation!.text)"></div>
-                <details><summary>{{ point.sourceReview === 'source_checked' ? '教材依据 · 已对照原页，待人工确认' : '教材依据 · OCR待校对' }}</summary><div class="rich-body" v-html="renderRichMarkdown(point.definition!)"></div><p>精确原页与完整上下文见下方引用正文。</p></details>
+                <h4>{{ point.name }} <small>{{ point.aiExplanation ? 'AI整理 · 待人工确认' : '原书归纳 · 待人工确认' }}</small></h4>
+                <div class="semantic-point-grid">
+                  <div class="semantic-copy">
+                    <template v-if="point.aiExplanation"><p><strong>学习目标：</strong>{{ point.aiExplanation.goal }}</p><div class="rich-body" v-html="renderRichMarkdown(point.aiExplanation.text)"></div></template>
+                    <details v-if="point.definition"><summary>{{ point.sourceReview === 'source_checked' ? '教材依据 · 已对照原页，待人工确认' : '教材依据 · OCR待校对' }}</summary><div class="rich-body" v-html="renderRichMarkdown(point.definition)"></div><p>精确原页与完整上下文见下方引用正文。</p></details>
+                  </div>
+                  <aside v-if="selectedStructurePoint" class="point-figures" :class="{ empty: !pointFigures(point).length && !pointPagePreviews(point).length }" aria-label="知识点教材原图">
+                    <h5>教材原图</h5>
+                    <p v-if="!pointFigures(point).length && pointPagePreviews(point).length">该知识点没有独立裁图，以下保留关联原书整页，请人工核对图文关系。</p>
+                    <p v-else-if="!pointFigures(point).length">该知识点没有独立裁图，请直接核对原书第 {{ pointSourcePages(point).join('、') || '对应' }} 页。</p>
+                    <figure v-for="figure in pointFigures(point)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption><el-button type="primary" link size="small" @click="openSource(figure.pageNumber, true)">打开原书第 {{ figure.pageNumber }} 页</el-button></figure>
+                    <figure v-for="page in pointPagePreviews(point)" :key="`page-${page.pageNumber}`" class="page-preview-fallback"><img :src="page.imageData" :alt="`原书第 ${page.pageNumber} 页预览`" loading="lazy" /><figcaption>原书第 {{ page.pageNumber }} 页 · 未标为本知识点独立插图</figcaption><el-button type="primary" link size="small" @click="openSource(page.pageNumber, true)">打开原书第 {{ page.pageNumber }} 页</el-button></figure>
+                    <el-button v-if="!pointFigures(point).length && !pointPagePreviews(point).length" type="primary" link size="small" @click="openSource(pointSourcePages(point)[0], true)">打开教材原书</el-button>
+                  </aside>
+                </div>
               </section>
               <article v-for="block in visibleStructureBlocks" :key="block.key" class="structure-block">
-                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · 物理第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><button type="button" @click="openSource(block.pageNumber, true)">查看原页</button></header>
-                <div class="rich-body" v-html="renderRichMarkdown(block.text)"></div>
+                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · 物理第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><el-button link type="primary" size="small" @click="selectStructurePage(block.pageNumber)">右侧对照本页</el-button><el-button link type="primary" size="small" @click="openSource(block.pageNumber, true)">打开清晰 PDF 原书</el-button></header>
+                <div class="structure-block-copy">
+                    <details class="normalized-body" open>
+                      <summary>规范整理正文 · 待人工确认</summary>
+                      <div class="rich-body" v-html="renderRichMarkdown(block.text)"></div>
+                    </details>
+                    <details class="ocr-source" :class="{ changed: blockHasSourceDifference(block) }" :open="blockHasEditorialIssues(block)">
+                      <summary>OCR 原文 <span v-if="blockHasSourceDifference(block)">· 与规范正文有差异</span></summary>
+                      <div v-if="block.sourceText" class="rich-body" v-html="renderRichMarkdown(block.sourceText)"></div>
+                      <p v-else class="muted">本候选未保存独立 OCR 原文；请打开原书页核对规范整理正文。</p>
+                    </details>
+                    <aside v-if="blockHasEditorialIssues(block)" class="source-editorial-issues" aria-label="OCR 原文与规范整理差异">
+                      <strong>OCR 原文与规范整理差异 · 待人工复核</strong>
+                      <ul><li v-for="issue in block.sourceEditorialIssues || []" :key="issue">{{ issue }}</li></ul>
+                    </aside>
+                </div>
                 <figure v-for="figure in blockFigures(block.figureKeys)" :key="figure.key">
                   <img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" />
                   <figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption>
-                  <button v-if="!figure.imageData" type="button" @click="openSource(figure.pageNumber, true)">配图区域待核，查看原页</button>
+                  <el-button v-if="!figure.imageData" link type="primary" size="small" @click="openSource(figure.pageNumber, true)">配图区域待核，查看原页</el-button>
                 </figure>
-                <section v-for="question in blockQuestions(block.key)" :key="question.key" class="question-relation" aria-label="题目结构候选"><p>{{ question.kind === 'example' ? '原例题' : question.kind === 'worked_activity' ? '原书活动与推理' : '练习' }} · 类型：{{ questionTypeLabel(question.type) }} · 对应知识点：{{ question.knowledgePointKeys.map(pointName).join('；') || '尚未归属' }} · 关系待人工确认<span v-if="question.optional"> · {{ question.sourceMarker }}原书选做</span></p><p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p><details v-if="question.parts?.length"><summary>子问结构 · {{ question.parts.length }} 项</summary><div v-for="part in question.parts" :key="part.key" :style="{ marginLeft: part.parentKey ? '20px' : '0' }"><strong>{{ part.label }}<span v-if="part.optional">{{ part.sourceMarker }}选做</span>：</strong><span v-html="renderRichMarkdown(part.text)"></span></div></details><ul v-if="question.options?.length"><li v-for="option in question.options" :key="option.key">{{ option.key }}. {{ option.text }}</li></ul><details v-if="question.originalSolutionText"><summary>原书部分解答</summary><div v-html="renderRichMarkdown(question.originalSolutionText)"></div></details><details v-if="question.procedureSteps?.length"><summary>原书操作步骤（属于同一道题）</summary><ol><li v-for="step in question.procedureSteps" :key="step">{{ step }}</li></ol></details></section>
+                <section v-for="question in blockQuestions(block.key)" :key="question.key" class="question-relation" aria-label="题目结构候选">
+                  <p>{{ question.kind === 'example' ? '原例题' : question.kind === 'worked_activity' ? '原书活动与推理' : '练习' }} · 类型：{{ questionTypeLabel(question.type) }} · 对应知识点：<template v-if="question.knowledgePointKeys.length">{{ question.knowledgePointKeys.map(pointName).join('；') }}</template><template v-else-if="detail.structure.reviewReferences?.length">复用既有知识点，逐题关联待核</template><template v-else>尚未归属</template> · 关系待人工确认<span v-if="question.optional"> · {{ question.sourceMarker }}原书选做</span></p>
+                  <div v-if="question.stem && !questionStemMatchesBlock(question, block)" class="question-stem rich-body"><strong>题干：</strong><span v-html="renderRichMarkdown(question.stem)"></span></div>
+                  <p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p>
+                  <details v-if="question.parts?.length"><summary>子问结构 · {{ question.parts.length }} 项</summary><div v-for="part in question.parts" :key="part.key" :style="{ marginLeft: part.parentKey ? '20px' : '0' }"><strong>{{ part.label }}<span v-if="part.optional">{{ part.sourceMarker }}选做</span>：</strong><span v-html="renderRichMarkdown(part.text)"></span></div></details><ul v-if="question.options?.length"><li v-for="option in question.options" :key="option.key">{{ option.key }}. {{ option.text }}</li></ul><details v-if="question.originalSolutionText"><summary>原书部分解答</summary><div v-html="renderRichMarkdown(question.originalSolutionText)"></div></details><details v-if="question.procedureSteps?.length"><summary>原书操作步骤（属于同一道题）</summary><ol><li v-for="step in question.procedureSteps" :key="step">{{ step }}</li></ol></details>
+                </section>
                 <p v-if="exampleSolution(block.key)" class="question-relation">{{ block.role !== 'solution' ? '本例/活动的原书解答已保存，见对应解答段落' : '对应原书例题已保存；此段为原书解答，不是AI补写答案' }}</p>
               </article>
-              <details v-if="visiblePagePreviews.length" class="page-previews"><summary>原书整页对照 · {{ visiblePagePreviews.length }} 页</summary><p>下列为原PDF整页图；精确配图引用见上方正文。请对照完整原页进行人工复核。</p><figure v-for="page in visiblePagePreviews" :key="page.pageNumber"><button type="button" @click="openSource(page.pageNumber, true)">物理第 {{ page.pageNumber }} 页 · 打开清晰原PDF</button><img :src="page.imageData" :alt="'原书整页预览，物理第'+page.pageNumber+'页'" loading="lazy" /></figure></details>
               <details><summary>本节未核项与来源版本</summary><ul><li v-for="issue in detail.structure.issues" :key="issue">{{ issue }}</li></ul><p>{{ detail.structure.source.bindingScope === 'course_source_anchor' ? '原书身份锚（本节点无课时绑定）' : '课程绑定' }}：{{ detail.structure.source.bindingDocumentVersionRef }}；候选OCR版本：{{ detail.structure.source.contentDocumentVersionRef }}；候选规范清单：{{ detail.structure.source.manifestHash }}；原PDF：{{ detail.structure.source.pdfHash }}</p></details>
+              </div>
+              </div>
             </section>
             <details v-if="detail.structure && !selectedOfflineCode" class="legacy-body"><summary>查看原先保存的知识点正文与复核记录（不代表结构候选已通过）</summary><div class="rich-body" v-html="renderedDescription"></div></details>
             <div v-if="!detail.structure" class="reading" aria-label="知识点完整正文">
@@ -126,6 +192,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 
@@ -136,11 +203,17 @@ type Counts = { total: number; pass: number; problem: number; pending: number; n
 type Book = { courseId: number; courseName: string; gradeId: number; gradeName: string; subjectId: number; subjectName: string; textbookId: number; textbookName: string; counts: Counts; chapters: Chapter[]; offlineSections?: { sectionCode: string; title: string }[] }
 type BookPage = { page: number; pageSize: number; total: number; hasMore: boolean; items: Book[] }
 type SourceReason = null | 'no_binding' | 'multiple_bindings' | 'stale_version' | 'wrong_knowledge_base' | 'no_section' | 'source_file_missing'
-type Structure = { source: { bindingDocumentVersionRef: string; bindingScope?: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; answerState?: string; analysisBlockKeys?:string[]; optional?:boolean;sourceMarker?:string; parts?: {key:string;label:string;text:string;parentKey?:string;optional?:boolean;sourceMarker?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[] }
+type TeachingTheme = { key: string; order: number; name: string; knowledgePointKeys: string[]; state: 'pending_human_review' }
+type Structure = { source: { bindingDocumentVersionRef: string; bindingScope?: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; figureKeys?: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; sourceText?: string; sourceEditorialIssues?: string[]; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; stem?: string; answerState?: string; analysisBlockKeys?:string[]; optional?:boolean;sourceMarker?:string; parts?: {key:string;label:string;text:string;parentKey?:string;optional?:boolean;sourceMarker?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[]; teachingThemes?: TeachingTheme[] }
+type StructurePoint = Structure['knowledgePoints'][number]
 type Detail = { structure?: Structure | null; id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]; description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason; source: null | { bindingId: number; documentId: number; documentVersionId: number; documentVersionRef: string; sectionVersionRef: string; pageNumber: number | null }; canPass: boolean; review: { status: ReviewStatus; revision: number; reviewedAt: string | null } }
 type TreeRow = { key: string; depth: number; chapter?: Chapter; point?: Point }
 
 const selectedStructurePoint = ref('')
+const selectedTeachingThemeKey = ref('')
+const selectedStructurePage = ref<number | null>(null)
+const route = useRoute()
+const router = useRouter()
 const selectedOfflineCode = ref('')
 const books = ref<Book[]>([])
 const selectedGradeId = ref<number | null>(null)
@@ -162,18 +235,28 @@ const listError = ref('')
 const detailError = ref('')
 const saveError = ref('')
 const saveSuccess = ref(false)
-const sourceTriggerButton = ref<HTMLButtonElement | null>(null)
+const sourceTriggerButton = ref<{ $el?: HTMLElement } | null>(null)
 const sourceCloseButton = ref<HTMLButtonElement | null>(null)
 const sourceFrame = ref<HTMLIFrameElement | null>(null)
 let listRequestId = 0
 let detailRequestId = 0
 let sourceRequestId = 0
 let selectionEpoch = 0
+let routeSelectionRestored = false
 
 const gradeOptions = computed(() => [...new Map(books.value.map(book => [book.gradeId, { id: book.gradeId, name: book.gradeName }])).values()])
 const subjectOptions = computed(() => [...new Map(books.value.filter(book => selectedGradeId.value === null || book.gradeId === selectedGradeId.value).map(book => [book.subjectId, { id: book.subjectId, name: book.subjectName }])).values()])
 const filteredBooks = computed(() => books.value.filter(book => (selectedGradeId.value === null || book.gradeId === selectedGradeId.value) && (selectedSubjectId.value === null || book.subjectId === selectedSubjectId.value)))
 const selectedBook = computed(() => filteredBooks.value.find(book => book.courseId === selectedCourseId.value) ?? null)
+const teachingThemes = computed(() => {
+  const structure = detail.value?.structure
+  return structure ? availableTeachingThemes(structure) : []
+})
+const selectedTeachingTheme = computed(() => teachingThemes.value.find(theme => theme.key === selectedTeachingThemeKey.value))
+const visibleStructurePoints = computed(() => {
+  const structure = detail.value?.structure
+  return structure && selectedTeachingTheme.value ? teachingThemePoints(selectedTeachingTheme.value) : structure?.knowledgePoints || []
+})
 const visibleStructureBlocks = computed(() => {
   const structure=detail.value?.structure
   if (!structure) return []
@@ -185,9 +268,97 @@ const visibleStructureBlocks = computed(() => {
   return structure.blocks.filter(block=>keys.has(block.key))
 })
 const visiblePagePreviews = computed(() => { const pages=new Set(visibleStructureBlocks.value.flatMap(block=>block.sourcePages || [block.pageNumber])); return detail.value?.structure?.pagePreviews?.filter(page=>!selectedStructurePoint.value || pages.has(page.pageNumber)) || [] })
-const visibleSemanticPoints = computed(() => detail.value?.structure?.knowledgePoints.filter(point=>point.aiExplanation && (!selectedStructurePoint.value || point.key === selectedStructurePoint.value)) || [])
+const currentStructurePage = computed(() => selectedStructurePage.value ?? visiblePagePreviews.value[0]?.pageNumber ?? visibleStructureBlocks.value[0]?.pageNumber ?? null)
+const currentStructurePagePreview = computed(() => currentStructurePage.value === null ? null : visiblePagePreviews.value.find(page => page.pageNumber === currentStructurePage.value) ?? null)
+const visibleSemanticPoints = computed(() => detail.value?.structure?.knowledgePoints.filter(point=>!selectedStructurePoint.value || point.key === selectedStructurePoint.value) || [])
+const selectedStructureFigureKeys = computed(() => {
+  const point = detail.value?.structure?.knowledgePoints.find(item => item.key === selectedStructurePoint.value)
+  return new Set(point?.figureKeys || [])
+})
+function availableTeachingThemes(structure: Structure) {
+  const availablePointKeys = new Set(structure.knowledgePoints.map(point => point.key))
+  return [...(structure.teachingThemes || [])]
+    .filter(theme => theme.knowledgePointKeys.some(key => availablePointKeys.has(key)))
+    .sort((left, right) => left.order - right.order)
+}
+function teachingThemePoints(theme: TeachingTheme) {
+  const pointByKey = new Map((detail.value?.structure?.knowledgePoints || []).map(point => [point.key, point]))
+  return theme.knowledgePointKeys.flatMap(key => {
+    const point = pointByKey.get(key)
+    return point ? [point] : []
+  })
+}
+function teachingThemeSourcePages(theme: TeachingTheme) {
+  const structure = detail.value?.structure
+  if (!structure) return []
+  const points = teachingThemePoints(theme)
+  const pointKeys = new Set(points.map(point => point.key))
+  const blockKeys = new Set(points.flatMap(point => point.blockKeys))
+  for (const question of structure.questions) {
+    if (question.knowledgePointKeys.some(key => pointKeys.has(key))) {
+      for (const key of [...question.blockKeys, ...(question.analysisBlockKeys || [])]) blockKeys.add(key)
+    }
+  }
+  const figureKeys = new Set(points.flatMap(point => point.figureKeys || []))
+  const pages = new Set<number>()
+  for (const block of structure.blocks) {
+    if (!blockKeys.has(block.key)) continue
+    for (const page of block.sourcePages || [block.pageNumber]) pages.add(page)
+    for (const key of block.figureKeys) figureKeys.add(key)
+  }
+  for (const figure of structure.figures) if (figureKeys.has(figure.key)) pages.add(figure.pageNumber)
+  return [...pages].sort((left, right) => left - right)
+}
+function sourcePageSpan(pages: number[]) {
+  if (!pages.length) return '待定位'
+  const lastPage = pages[pages.length - 1]
+  return pages[0] === lastPage ? `${pages[0]}` : `${pages[0]}–${lastPage}`
+}
+function selectTeachingTheme(theme: TeachingTheme) {
+  selectedTeachingThemeKey.value = theme.key
+  const point = teachingThemePoints(theme)[0]
+  selectedStructurePoint.value = point?.key ?? ''
+  selectStructurePage(point ? pointSourcePages(point)[0] ?? null : null)
+}
+function showWholeStructure() {
+  selectedTeachingThemeKey.value = ''
+  selectedStructurePoint.value = ''
+  resetStructurePage(detail.value?.structure)
+}
 function exampleSolution(key: string) { return detail.value?.structure?.exampleSolutions?.find(link=>link.exampleBlockKey === key || link.solutionBlockKey === key) }
-function blockFigures(keys: string[]) { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key)) || [] }
+function pointFigures(point: StructurePoint) { return detail.value?.structure?.figures.filter(figure => (point.figureKeys || []).includes(figure.key)) || [] }
+function pointSourcePages(point: StructurePoint) {
+  const structure = detail.value?.structure
+  if (!structure) return []
+  const pages = new Set<number>([
+    ...structure.blocks.filter(block => point.blockKeys.includes(block.key)).flatMap(block => block.sourcePages || [block.pageNumber]),
+    ...pointFigures(point).map(figure => figure.pageNumber),
+  ])
+  return [...pages].sort((left, right) => left - right)
+}
+function pointPagePreviews(point: StructurePoint) {
+  const pages = new Set(pointSourcePages(point))
+  return detail.value?.structure?.pagePreviews?.filter(page => pages.has(page.pageNumber)) || []
+}
+function normalizedCandidateText(value?: string) { return (value || '').replace(/\s/g, '') }
+function blockHasSourceDifference(block: Structure['blocks'][number]) {
+  return Boolean(block.sourceText && normalizedCandidateText(block.sourceText) !== normalizedCandidateText(block.text))
+}
+function blockHasEditorialIssues(block: Structure['blocks'][number]) { return Boolean(block.sourceEditorialIssues?.length) }
+function questionStemMatchesBlock(question: Structure['questions'][number], block: Structure['blocks'][number]) {
+  return Boolean(question.stem && normalizedCandidateText(question.stem) === normalizedCandidateText(block.text))
+}
+function selectStructurePoint(point: StructurePoint) {
+  selectedStructurePoint.value = point.key
+  selectStructurePage(pointSourcePages(point)[0] ?? null)
+}
+function selectStructurePage(pageNumber: number | null) {
+  selectedStructurePage.value = pageNumber
+}
+function resetStructurePage(structure?: Structure | null) {
+  selectedStructurePage.value = structure?.pagePreviews?.[0]?.pageNumber ?? structure?.blocks?.[0]?.pageNumber ?? null
+}
+function blockFigures(keys: string[]) { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key) && !selectedStructureFigureKeys.value.has(figure.key)) || [] }
 function blockQuestions(key: string) { return detail.value?.structure?.questions.filter(question=>question.blockKeys.includes(key)) || [] }
 function roleLabel(role: string) { return ({ explanation:'知识讲解', activity:'探究活动', example:'例题', solution:'解答', exercise:'练习', review:'回顾/复习', unclassified:'内容角色待核' } as Record<string,string>)[role] || '待核' }
 const renderedDescription = computed(() => detail.value?.description ? renderRichMarkdown(detail.value.description) : '')
@@ -218,6 +389,76 @@ function sourceLabel(item: Detail): string {
   return item.source ? '课时级候选小节' : sourceReasonLabel(item.sourceReason)
 }
 
+const reviewQueryKeys = ['reviewGrade', 'reviewSubject', 'reviewCourse', 'reviewPoint', 'reviewOffline'] as const
+
+function routeQueryValue(key: typeof reviewQueryKeys[number]) {
+  const value = route.query[key]
+  return Array.isArray(value) ? value[0] : value
+}
+
+function routePositiveId(key: typeof reviewQueryKeys[number]) {
+  const value = routeQueryValue(key)
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : null
+}
+
+function routeOfflineCode() {
+  const value = routeQueryValue('reviewOffline')
+  return typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(value) ? value : ''
+}
+
+function syncReviewSelection() {
+  const pointId = selectedOfflineCode.value ? null : selectedPointId.value
+  if (
+    routePositiveId('reviewGrade') === selectedGradeId.value
+    && routePositiveId('reviewSubject') === selectedSubjectId.value
+    && routePositiveId('reviewCourse') === selectedCourseId.value
+    && routePositiveId('reviewPoint') === pointId
+    && routeOfflineCode() === selectedOfflineCode.value
+  ) return
+  const query = { ...route.query }
+  for (const key of reviewQueryKeys) delete query[key]
+  if (selectedGradeId.value !== null) query.reviewGrade = String(selectedGradeId.value)
+  if (selectedSubjectId.value !== null) query.reviewSubject = String(selectedSubjectId.value)
+  if (selectedCourseId.value !== null) query.reviewCourse = String(selectedCourseId.value)
+  if (pointId !== null) query.reviewPoint = String(pointId)
+  if (selectedOfflineCode.value) query.reviewOffline = selectedOfflineCode.value
+  void router.replace({ name: 'TextbookKnowledgeReview', query })
+}
+
+function restoreReviewSelection() {
+  const gradeId = routePositiveId('reviewGrade')
+  selectedGradeId.value = gradeId !== null && books.value.some(book => book.gradeId === gradeId) ? gradeId : null
+  const subjectId = routePositiveId('reviewSubject')
+  selectedSubjectId.value = subjectId !== null && subjectOptions.value.some(subject => subject.id === subjectId) ? subjectId : null
+  const courseId = routePositiveId('reviewCourse')
+  selectedCourseId.value = courseId !== null && filteredBooks.value.some(book => book.courseId === courseId)
+    ? courseId
+    : filteredBooks.value[0]?.courseId ?? null
+  const offlineCode = routeOfflineCode()
+  if (offlineCode && selectedBook.value?.offlineSections?.some(section => section.sectionCode === offlineCode)) {
+    void selectOffline(offlineCode, false)
+  } else {
+    const pointId = routePositiveId('reviewPoint')
+    selectPoint(pointId !== null && pointOrder.value.includes(pointId) ? pointId : pointOrder.value[0] ?? null, false)
+  }
+  syncReviewSelection()
+}
+
+function retainReviewSelection() {
+  if (selectedGradeId.value !== null && !books.value.some(book => book.gradeId === selectedGradeId.value)) selectedGradeId.value = null
+  if (selectedSubjectId.value !== null && !subjectOptions.value.some(subject => subject.id === selectedSubjectId.value)) selectedSubjectId.value = null
+  if (!filteredBooks.value.some(book => book.courseId === selectedCourseId.value)) {
+    selectedCourseId.value = filteredBooks.value[0]?.courseId ?? null
+    selectPoint(pointOrder.value[0] ?? null)
+    return
+  }
+  if (selectedOfflineCode.value && !selectedBook.value?.offlineSections?.some(section => section.sectionCode === selectedOfflineCode.value)) {
+    selectPoint(pointOrder.value[0] ?? null)
+    return
+  }
+  if (!selectedOfflineCode.value && !pointOrder.value.includes(selectedPointId.value ?? -1)) selectPoint(pointOrder.value[0] ?? null)
+}
+
 async function loadBooks() {
   const requestId = ++listRequestId
   loadingBooks.value = true
@@ -235,10 +476,10 @@ async function loadBooks() {
       page += 1
     }
     books.value = all
-    if (selectedGradeId.value !== null && !all.some(book => book.gradeId === selectedGradeId.value)) selectedGradeId.value = null
-    if (selectedSubjectId.value !== null && !subjectOptions.value.some(subject => subject.id === selectedSubjectId.value)) selectedSubjectId.value = null
-    if (!filteredBooks.value.some(book => book.courseId === selectedCourseId.value)) selectedCourseId.value = filteredBooks.value[0]?.courseId ?? null
-    if (!pointOrder.value.includes(selectedPointId.value ?? -1)) selectPoint(pointOrder.value[0] ?? null)
+    if (!routeSelectionRestored) {
+      restoreReviewSelection()
+      routeSelectionRestored = true
+    } else retainReviewSelection()
   } catch (error: unknown) {
     if (requestId === listRequestId) {
       const status = (error as { response?: { status?: number } })?.response?.status
@@ -266,8 +507,11 @@ function chooseBook() {
   selectPoint(pointOrder.value[0] ?? null)
 }
 
-function selectPoint(pointId: number | null) {
+function selectPoint(pointId: number | null, sync = true) {
   selectedOfflineCode.value = ''
+  selectedTeachingThemeKey.value = ''
+  selectedStructurePoint.value = ''
+  selectedStructurePage.value = null
   ++selectionEpoch
   ++detailRequestId
   closeSource(false)
@@ -279,24 +523,38 @@ function selectPoint(pointId: number | null) {
   detailError.value = ''
   saveError.value = ''
   saveSuccess.value = false
+  if (sync) syncReviewSelection()
   if (pointId !== null) void loadDetail(pointId)
+}
+
+function selectInitialStructurePoint(item: Detail) {
+  const structure = item.structure
+  const firstTheme = structure ? availableTeachingThemes(structure)[0] : undefined
+  selectedTeachingThemeKey.value = firstTheme?.key ?? ''
+  selectedStructurePoint.value = firstTheme ? teachingThemePoints(firstTheme)[0]?.key ?? '' : structure?.knowledgePoints[0]?.key ?? ''
+  const point = structure?.knowledgePoints.find(candidate => candidate.key === selectedStructurePoint.value)
+  selectedStructurePage.value = point ? pointSourcePages(point)[0] ?? null : structure?.pagePreviews?.[0]?.pageNumber ?? structure?.blocks[0]?.pageNumber ?? null
 }
 
 function pointName(key: string) { return detail.value?.structure?.knowledgePoints.find(p=>p.key===key)?.name || detail.value?.structure?.reviewReferences?.find(p=>p.knowledgePointKey===key)?.name || key }
 function questionTypeLabel(type?: string) { return ({calculation:'计算',proof:'证明',construction:'作图',choice:'选择',single_choice:'单项选择',fill:'填空',fill_blank:'填空',true_false:'判断',matching:'匹配',application:'应用',exploration:'探究',classification:'分类',modeling:'建模',short_answer:'解答',unclassified:'原题，类型待人工确认'} as Record<string,string>)[type || 'unclassified'] || type }
 function refreshDetail() { if(selectedOfflineCode.value)void selectOffline(selectedOfflineCode.value);else if(selectedPointId.value)void loadDetail(selectedPointId.value) }
-async function selectOffline(code: string) {
-  selectPoint(null);selectedOfflineCode.value=code;selectedPointId.value=-1;selectedStructurePoint.value='';loadingDetail.value=true
+async function selectOffline(code: string, sync = true) {
+  selectPoint(null, false);selectedOfflineCode.value=code;selectedPointId.value=-1;selectedTeachingThemeKey.value='';selectedStructurePoint.value='';selectedStructurePage.value=null;loadingDetail.value=true
+  if (sync) syncReviewSelection()
   const requestId=++detailRequestId
   try{const response=await request.get(`/courses-admin/textbook-reviews/courses/${selectedCourseId.value}/offline-sections/${code}`) as {data:{structure:Structure;courseId:number;title:string}}
     if(requestId!==detailRequestId)return
     detail.value={id:-1,name:`${code} ${response.data.title} · 未建课时绑定`,courseId:response.data.courseId,chapterId:0,path:[],structure:response.data.structure,description:null,bodyState:'present',sourcePrecision:'missing',sourceReason:'no_binding',source:null,canPass:false,review:{status:'pending',revision:0,reviewedAt:null}}
+    selectInitialStructurePoint(detail.value)
   }catch{if(requestId===detailRequestId)detailError.value='独立原书内容读取失败，请重试。'}finally{if(requestId===detailRequestId)loadingDetail.value=false}
 }
 
 async function loadDetail(pointId: number) {
   const requestId = ++detailRequestId
+  selectedTeachingThemeKey.value = ''
   selectedStructurePoint.value = ''
+  selectedStructurePage.value = null
   closeSource(false)
   sourceConfirmed.value = false
   sourceViewed.value = false
@@ -306,6 +564,7 @@ async function loadDetail(pointId: number) {
     const response = await request.get(`/courses-admin/textbook-reviews/points/${pointId}`) as { data: Detail }
     if (requestId !== detailRequestId || selectedPointId.value !== pointId) return
     detail.value = response.data
+    selectInitialStructurePoint(detail.value)
   } catch {
     if (requestId === detailRequestId) detailError.value = '知识点详情读取失败，请重试。'
   } finally {
@@ -325,7 +584,7 @@ function closeSource(restoreFocus = true) {
   sourceLoading.value = false
   sourceError.value = ''
   releaseSourceUrl()
-  if (wasOpen && restoreFocus) void nextTick(() => sourceTriggerButton.value?.focus())
+  if (wasOpen && restoreFocus) void nextTick(() => sourceTriggerButton.value?.$el?.focus())
 }
 
 function trapSourceFocus(event: KeyboardEvent) {
@@ -347,6 +606,11 @@ function markSourceViewed() {
   if (sourceOpen.value && sourceUrl.value && !sourceError.value) sourceViewed.value = true
 }
 
+function openCurrentSource() {
+  const structured = Boolean(detail.value?.structure)
+  void openSource(structured ? currentStructurePage.value ?? undefined : undefined, structured)
+}
+
 async function openSource(pageNumber?: number, structured = false) {
   const current = detail.value
   if (!current || (structured ? !current.structure : !current.source)) return
@@ -363,7 +627,7 @@ async function openSource(pageNumber?: number, structured = false) {
     const blob = await request.get(sourcePath, { responseType: 'blob', params }) as Blob
     if (requestId !== sourceRequestId || selectedPointId.value !== current.id) return
     if (blob.type && !blob.type.includes('pdf')) throw new Error('非 PDF 文件')
-    sourceUrl.value = `${URL.createObjectURL(blob)}#page=${pageNumber || current.source?.pageNumber || 1}`
+    sourceUrl.value = `${URL.createObjectURL(blob)}#page=${pageNumber ?? current.source?.pageNumber ?? 1}`
   } catch {
     if (requestId === sourceRequestId) sourceError.value = '原书读取失败，暂不能确认来源。'
   } finally {
@@ -379,6 +643,7 @@ async function saveReview(decision: 'pass' | 'problem' | 'pending') {
   }
   if (decision === 'pass' && !canSubmitPass.value) return
   const current = detail.value
+  selectedTeachingThemeKey.value = ''
   selectedStructurePoint.value = ''
   const pointId = current.id
   const savedSelectionEpoch = selectionEpoch
@@ -418,16 +683,111 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 
 <style scoped>
 .structured-content { padding: 24px; }
+.structured-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(250px,31%); grid-template-areas:"body source"; gap:20px; align-items:start; }
+.structured-body { grid-area:body; min-width:0; }
+.structured-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:16px; }
+.structured-head h3 { margin:0; font-size:19px; }
+.structured-head p { margin:5px 0 0; color:var(--color-text-secondary); font-size:13px; line-height:1.65; }
+.structured-head .candidate-state { margin-top:8px; color:var(--color-warning); font-weight:650; }
+.structured-head :deep(.el-button) { flex:none; white-space:nowrap; }
+.structure-source-panel { grid-area:source; position:sticky; top:12px; padding:13px; border:1px solid var(--color-border-light); border-radius:8px; background:var(--color-bg-secondary); min-width:0; }
+.source-panel-copy h4 { margin:0 0 6px; color:var(--color-brand-ink); font-size:15px; }
+.source-panel-copy > p { margin:0 0 10px; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
+.structure-source-panel figure { margin:0 0 10px; }
+.structure-source-panel img { display:block; width:100%; max-height:56vh; object-fit:contain; border:1px solid var(--color-border-light); border-radius:4px; background:var(--color-bg-card); }
+.structure-source-panel figcaption { margin-top:5px; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
+.source-panel-copy :deep(.el-button) { width:100%; margin:0; }
+.source-page-list { margin-top:10px; border-top:1px solid var(--color-border-light); padding-top:9px; }
+.source-page-list summary { color:var(--color-text-regular); font-size:12px; cursor:pointer; }
+.source-page-list > div { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.source-page-list :deep(.el-button) { margin:0; }
+.source-page-list :deep(.el-button.active) { background:var(--color-primary-bg); color:var(--color-primary-dark); font-weight:650; }
+.teaching-theme-selector { margin:0 0 12px; padding:12px; border:1px solid var(--color-border-light); border-radius:8px; background:var(--color-bg-secondary); }
+.teaching-theme-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin:0 0 9px; }
+.teaching-theme-head h4 { margin:0; font-size:15px; }
+.teaching-theme-head h4 span { color:var(--color-text-secondary); font-weight:500; }
+.teaching-theme-head p { margin:0; color:var(--color-text-secondary); font-size:12px; line-height:1.55; }
+.teaching-theme-list { display:flex; flex-wrap:wrap; gap:6px; }
+.teaching-theme-item { display:flex; flex:1 1 180px; min-width:0; align-items:center; gap:8px; padding:8px 9px; border-color:var(--color-border); background:var(--color-bg-card); text-align:left; }
+.teaching-theme-item:hover { background:var(--color-bg-secondary); }
+.teaching-theme-item.active { border-color:var(--color-primary); background:var(--color-primary-bg); color:var(--color-primary-dark); }
+.teaching-theme-order { display:grid; place-items:center; flex:0 0 21px; width:21px; height:21px; border-radius:50%; background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:11px; font-weight:700; }
+.teaching-theme-item.active .teaching-theme-order { background:var(--color-primary); color:var(--color-text-inverse); }
+.teaching-theme-name { display:grid; min-width:0; gap:2px; flex:1; }
+.teaching-theme-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.teaching-theme-name small { color:var(--color-text-secondary); font-size:11px; line-height:1.35; }
+.teaching-theme-state { flex:none; color:var(--color-warning); font-size:11px; white-space:nowrap; }
+.knowledge-outline { border:1px solid var(--color-border-light); border-radius:8px; background:var(--color-bg-card); margin:0 0 16px; overflow:hidden; }
+.knowledge-outline-head { padding:13px 15px 10px; border-bottom:1px solid var(--color-border-light); }
+.knowledge-outline-head h4 { margin:0; font-size:15px; }
+.knowledge-outline-head h4 span { color:var(--color-text-secondary); font-weight:500; }
+.knowledge-outline-head p { margin:4px 0 0; color:var(--color-text-secondary); font-size:12px; line-height:1.55; }
+.knowledge-outline-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:1px; background:var(--color-border-light); }
+.knowledge-outline-item { display:flex; min-width:0; align-items:center; gap:9px; border:0; border-radius:0; padding:10px 12px; background:var(--color-bg-card); text-align:left; }
+.knowledge-outline-item:hover { background:var(--color-bg-secondary); }
+.knowledge-outline-item.active { background:var(--color-primary-bg); color:var(--color-primary-dark); }
+.knowledge-index { display:grid; place-items:center; flex:0 0 22px; width:22px; height:22px; border-radius:50%; background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:12px; font-weight:700; }
+.knowledge-outline-item.active .knowledge-index { background:var(--color-primary); color:var(--color-text-inverse); }
+.knowledge-name { display:grid; min-width:0; gap:2px; flex:1; }
+.knowledge-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.knowledge-name small { color:var(--color-text-secondary); font-size:11px; line-height:1.4; }
+.knowledge-state { flex:none; color:var(--color-warning); font-size:11px; white-space:nowrap; }
+.structure-warning { margin:0 0 16px; border-left:3px solid var(--color-warning); }
 .page-previews figure { display:inline-block; width:min(100%,340px); margin:12px; vertical-align:top; }
 .page-previews img { width:100%; height:auto; display:block; margin-top:8px; }
-.semantic-point { border:1px solid #dfe7e2; border-radius:6px; padding:14px; margin:14px 0; line-height:1.8; }
+.semantic-point { border:1px solid var(--color-border-light); border-radius:6px; padding:14px; margin:14px 0; line-height:1.8; }
 .semantic-point h4 { margin:0 0 8px; }
-.semantic-point small { color:#61716a; font-weight:normal; }
-.structure-block { border-top: 1px solid #dfe7e2; padding: 20px 0; }
+.semantic-point small { color:var(--color-text-secondary); font-weight:normal; }
+.semantic-point-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,34%); gap:16px; align-items:start; }
+.semantic-copy { min-width:0; }
+.semantic-copy > :first-child { margin-top:0; }
+.point-figures { border-left:1px solid var(--color-border-light); padding-left:16px; min-width:0; }
+.point-figures h5 { margin:0 0 7px; color:var(--color-brand-ink); font-size:13px; }
+.point-figures > p { margin:0 0 9px; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
+.point-figures figure { margin:0 0 14px; }
+.point-figures img { display:block; width:100%; max-height:300px; object-fit:contain; border:1px solid var(--color-border-light); border-radius:4px; background:var(--color-bg-card); }
+.point-figures figcaption { margin:5px 0; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
+.point-figures :deep(.el-button) { margin:0; }
+.point-figures .page-preview-fallback { border-top:1px solid var(--color-border-light); padding-top:12px; }
+.point-figures.empty { background:var(--color-bg-secondary); border-radius:5px; padding:11px 12px; border-left:0; }
+.structure-block { border-top: 1px solid var(--color-border-light); padding: 20px 0; }
 .structure-block header { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
-.structure-block header span,.question-relation { color:#61716a; font-size:14px; }
+.structure-block header span,.question-relation { color:var(--color-text-secondary); font-size:14px; }
+.structure-block header :deep(.el-button) { margin:0; }
+.structure-block-copy details { border:1px solid var(--color-border-light); border-radius:6px; background:var(--color-bg-card); padding:9px 11px; }
+.structure-block-copy details + details { margin-top:8px; }
+.structure-block-copy summary { color:var(--color-brand-ink); cursor:pointer; font-size:13px; font-weight:650; }
+.structure-block-copy details .rich-body { margin-top:8px; line-height:1.75; }
+.ocr-source.changed { border-color:var(--color-warning); background:color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-card)); }
+.ocr-source.changed summary { color:var(--color-warning); }
+.source-editorial-issues { margin-top:8px; border-left:3px solid var(--color-warning); border-radius:4px; background:color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-card)); padding:9px 11px; color:var(--color-text-regular); font-size:13px; line-height:1.6; }
+.source-editorial-issues ul { margin:5px 0 0; padding-left:18px; }
 .structure-block figure { display:inline-block; margin:12px 18px 12px 0; max-width:100%; }
 .structure-block img { max-width:100%; max-height:330px; object-fit:contain; }
+.question-stem { margin:8px 0; border-left:3px solid var(--color-primary); padding:7px 10px; background:var(--color-primary-bg); color:var(--color-text-regular); }
 .structured-content details p { overflow-wrap:anywhere; }
-.legacy-body { padding:20px; border-top:1px solid #dfe7e2; }
+.legacy-body { padding:20px; border-top:1px solid var(--color-border-light); }
+@media(max-width:850px) {
+  .paper { overflow:clip; }
+  .structured-content { padding:16px; }
+  .structured-layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"source" "body"; gap:12px; }
+  .structure-source-panel { position:sticky; top:8px; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 92px; grid-template-areas:"copy preview" "pages pages"; gap:8px 10px; padding:10px; }
+  .source-panel-copy { grid-area:copy; min-width:0; }
+  .source-panel-copy h4 { margin:0 0 5px; }
+  .source-panel-copy > p { display:none; }
+  .source-panel-copy :deep(.el-button) { width:100%; }
+  .structure-source-panel figure { grid-area:preview; margin:0; }
+  .structure-source-panel img { height:100px; max-height:100px; object-fit:contain; }
+  .structure-source-panel figcaption { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .source-page-list { grid-area:pages; margin:0; padding-top:7px; }
+  .structured-head { align-items:stretch; flex-direction:column; }
+  .structured-head :deep(.el-button) { align-self:flex-start; }
+  .teaching-theme-selector { padding:11px; }
+  .teaching-theme-head { display:block; }
+  .teaching-theme-head p { margin-top:4px; }
+  .teaching-theme-item { flex-basis:100%; }
+  .knowledge-outline-list { grid-template-columns:minmax(0,1fr); }
+  .semantic-point-grid { grid-template-columns:minmax(0,1fr); }
+  .point-figures { border-left:0; border-top:1px solid var(--color-border-light); padding:13px 0 0; }
+}
 </style>

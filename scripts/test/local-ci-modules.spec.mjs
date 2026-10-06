@@ -39,6 +39,12 @@ test('textbook changes select a nonempty textbook suite while shared services re
     'backend/scripts/reconcile-grade7-upper-english-textbook-review.ts',
     'backend/scripts/import-grade8-upper-english-review-candidate.ts',
     'backend/scripts/import-grade7-upper-english-review-candidate.ts',
+    'backend/scripts/fixed-ingress-immutable-asset-lock.ts',
+    'backend/scripts/private-textbook-candidate-lock.ts',
+    'backend/scripts/grade7-math-recaps-review-candidate-contract.ts',
+    'backend/scripts/grade7-math-triangle-review-candidate-contract.ts',
+    'backend/scripts/import-grade7-math-recaps-review-candidate.ts',
+    'backend/scripts/import-grade7-math-triangle-review-candidate.ts',
     'backend/test/textbook-rag-quality.spec.ts',
     'backend/test/grade7-upper-english-review-reconciliation.spec.ts',
   ]) assert.equal(classify([file]), 'backend-textbook', file)

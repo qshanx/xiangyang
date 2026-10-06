@@ -9,7 +9,7 @@ import { CoursesAdminModule } from '../src/courses-admin/courses-admin.module'
 import { DOCUMENT_VERSION_SOURCE_STORAGE } from '../src/knowledge-admin/document-versioning.ports'
 import { PassThrough, Readable } from 'node:stream'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-document-version-source-storage'
@@ -17,6 +17,27 @@ import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-
 const scope = { gradeId: 7, subjectId: 2, textbookId: 4 }
 const fixtureSourceHash = createHash('sha256').update('%PDF').digest('hex')
 const fixtureSourceRef = `sha256/${fixtureSourceHash.slice(0, 2)}/${fixtureSourceHash}`
+
+async function privateCandidateSourceFixture(root: string, pdfHash: string, manifestHash: string) {
+  const assets = join(root, 'candidate-source-fixtures')
+  await mkdir(assets, { recursive: true })
+  const pdfPath = join(assets, 'source.pdf')
+  const manifestPath = join(assets, 'manifest.json')
+  const writePdf = async (bytes = Buffer.from('%PDF-1.7\nprivate textbook source\n')) => writeFile(pdfPath, bytes)
+  const writeManifest = async (sourceHash = pdfHash) => writeFile(manifestPath, JSON.stringify({ source: { sha256: sourceHash } }))
+  await writePdf(); await writeManifest()
+  const pdfRef = `sha256/${pdfHash.slice(0, 2)}/${pdfHash}`
+  const manifestRef = `sha256/${manifestHash.slice(0, 2)}/${manifestHash}`
+  return {
+    storage: { resolveImmutablePath: async (ref: string) => {
+      if (ref === pdfRef) return { trustedPath: pdfPath, sizeBytes: (await stat(pdfPath)).size }
+      if (ref === manifestRef) return { trustedPath: manifestPath, sizeBytes: (await stat(manifestPath)).size }
+      throw new Error('immutable object missing')
+    } },
+    writePdf, writeManifest,
+  }
+}
+
 function fixture() {
   const point = { id: 31, name: '知识点', chapterId: 21, description: '教材知识点正文', chapter: { id: 21, parentId: 20, type: 'lesson', course: { id: 12, ...scope, defaultKnowledgeBaseId: 55 } } }
   const binding = { id: 41, lessonId: 21, status: 'active', sectionVersionId: 81, documentVersionId: 71,
@@ -47,7 +68,7 @@ function fixture() {
     knowledgePointTextbookReviewEvent: { create: async ({ data }: any) => { state.events.push(data) } },
   }
   const db: any = { $transaction: async (work: any) => work(tx) }
-  const storage = { resolveImmutablePath: async () => ({ trustedPath: '/private/source.pdf', sizeBytes: 4 }) }
+  const storage = { resolveImmutablePath: async (_storageObjectRef: string) => ({ trustedPath: '/private/source.pdf', sizeBytes: 4 }) }
   return { point, binding, state, tx, db, storage, service: new TextbookKnowledgeReviewService(db, storage as any) }
 }
 const command = { actorId: 1, knowledgePointId: 31, expectedRevision: 0, decision: 'pass' as const, note: '', confirmedBindingId: 41 }
@@ -437,6 +458,76 @@ test('real immutable storage accepts complete PDF bytes and rejects deleted or c
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
+test('private structured candidates fail closed before detail returns them when either immutable original is missing, corrupt, or not a PDF', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'textbook-review-candidate-source-'))
+  const before = process.env.DOCUMENT_VERSION_SOURCE_ROOT
+  process.env.DOCUMENT_VERSION_SOURCE_ROOT = root
+  try {
+    const f = fixture()
+    const storage = new LocalDocumentVersionSourceStorage({ sourceRoot: root })
+    const service = new TextbookKnowledgeReviewService(f.db, storage)
+    const writeImmutable = async (bytes: Buffer) => {
+      const hash = createHash('sha256').update(bytes).digest('hex')
+      const path = join(root, 'sha256', hash.slice(0, 2), hash)
+      await mkdir(join(root, 'sha256', hash.slice(0, 2)), { recursive: true })
+      await writeFile(path, bytes)
+      return { hash, path }
+    }
+    let pdf = await writeImmutable(Buffer.from('%PDF-1.7\nstructured candidate\n'))
+    let manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
+    const candidateDirectory = join(root, 'teacher-structure-candidates', '12')
+    await mkdir(candidateDirectory, { recursive: true })
+    const candidatePath = join(candidateDirectory, '21.json')
+    const writeCandidate = async () => {
+      f.binding.documentVersion.sourceFileHash = pdf.hash
+      f.binding.documentVersion.source = { storageObjectRef: `sha256/${pdf.hash.slice(0, 2)}/${pdf.hash}`, fileNameSnapshot: '原书.pdf', mediaType: 'application/pdf', sizeBytes: (await stat(pdf.path)).size, sha256: pdf.hash } as any
+      ;(f.binding.documentVersion as any).sourceFileType = 'pdf'
+      const payload = {
+        schemaVersion: 1, batchId: 'candidate-source-check', sectionCode: '1.1', title: '认识三角形', status: 'pending_human_review',
+        source: { pdfHash: pdf.hash, pdfDocumentId: 91, manifestHash: manifest.hash, contentDocumentVersionRef: f.binding.documentVersion.versionRef, bindingDocumentVersionRef: f.binding.documentVersion.versionRef, bindingSectionVersionRef: f.binding.sectionVersion.sectionRef, sourceMode: 'registered_pdf' },
+        blocks: [{ key: 'overview', pageNumber: 1, role: 'explanation', column: '教材正文', text: '三角形由三条线段首尾顺次相接组成。', sourceText: '三角形由三条线段首尾顺次相接组成。', figureKeys: [], state: 'source_checked' }],
+        figures: [], knowledgePoints: [], questions: [], issues: [],
+      }
+      await writeFile(candidatePath, JSON.stringify({ schemaVersion: 1, courseId: 12, lessonId: 21, payloadHash: createHash('sha256').update(JSON.stringify(payload)).digest('hex'), payload }))
+    }
+    f.tx.knowledgeDocument = { findUnique: async () => ({ id: 91, knowledgeBaseId: 55, fileType: 'pdf', fileHash: pdf.hash }) }
+    f.tx.knowledgeDocumentVersion = { findUnique: async () => f.binding.documentVersion }
+    await writeCandidate()
+    const healthy = await service.getPointDetail(31, 1)
+    assert.equal(healthy.structure?.status, 'pending_human_review')
+    assert.equal((await service.getStructuredSourceFile(31, 1, 'candidate-source-check')).storageObjectRef, `sha256/${pdf.hash.slice(0, 2)}/${pdf.hash}`)
+
+    await rm(pdf.path)
+    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'missing PDF hides the candidate before response')
+    pdf = await writeImmutable(Buffer.from('%PDF-1.7\nrestored candidate\n'))
+    manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
+    await writeCandidate()
+
+    await rm(manifest.path)
+    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'missing manifest hides the candidate before response')
+    await assert.rejects(service.getStructuredSourceFile(31, 1, 'candidate-source-check'), { status: 404 })
+
+    manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
+    await writeCandidate()
+    await writeFile(pdf.path, Buffer.from('%PDF-1.7\ntampered candidate\n'))
+    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'SHA-mismatched PDF hides the candidate before response')
+
+    pdf = await writeImmutable(Buffer.from('%PDF-1.7\nrestored candidate\n'))
+    manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: '0'.repeat(64) } })))
+    await writeCandidate()
+    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'a hash-valid manifest with the wrong PDF identity cannot expose the candidate')
+
+    pdf = await writeImmutable(Buffer.from('plain text, not a PDF'))
+    manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
+    await writeCandidate()
+    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'a hash-valid non-PDF cannot be exposed as a textbook source')
+  } finally {
+    if (before === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_ROOT
+    else process.env.DOCUMENT_VERSION_SOURCE_ROOT = before
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('existing textbook course appears with zero knowledge points', async () => {
   const { service, tx } = fixture()
   let where: any
@@ -512,26 +603,42 @@ test('Nest routes textbook review list before the generic course id route', asyn
 test('unbound teacher recaps require course permission, same course anchor and current source version',async()=>{
  const f=fixture(),root=await mkdtemp(join(tmpdir(),'offline-recap-service-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root
  try{
-  f.point.chapter.course.id=62
-  f.tx.chapter.findUnique=async()=>({id:21,courseId:62,type:'lesson'})
+  const courseId=701,grade7PdfHash='6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea',grade7ManifestHash='f6292a9131afe9c84ea77a278048607157c9768a6c67e8ca2066a7084494b29f'
+  const privateSource=await privateCandidateSourceFixture(root,grade7PdfHash,grade7ManifestHash);f.storage.resolveImmutablePath=privateSource.storage.resolveImmutablePath
+  f.point.chapter.course.id=courseId
+  f.tx.chapter.findUnique=async()=>({id:21,courseId,type:'lesson'})
   f.tx.course={findUnique:async()=>f.point.chapter.course}
   f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:fixtureSourceHash})}
   f.tx.knowledgeDocumentVersion={findUnique:async()=>({...f.binding.documentVersion,document:f.binding.documentVersion.document})}
-  const payload={schemaVersion:1,sectionCode:'1-6',title:'回顾与思考',batchId:'recap',status:'pending_human_review',source:{pdfHash:fixtureSourceHash,pdfDocumentId:92,manifestHash:fixtureSourceHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor'},blocks:[{key:'b',pageNumber:46,role:'review',column:'回顾与思考',text:'1. 什么是全等？',figureKeys:[],sourceText:'1. 什么是全等？',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
-  const directory=join(root,'teacher-structure-candidates','62');await mkdir(directory,{recursive:true});await writeFile(join(directory,'offline-1-6.json'),JSON.stringify({schemaVersion:1,courseId:62,lessonId:null,sectionCode:'1-6',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
-  assert.equal((await f.service.getOfflineSection(62,'1-6',1)).bindingState,'unbound_course_source_anchor')
-  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
-  f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:404});f.binding.documentVersion.versionRef=payload.source.bindingDocumentVersionRef
-  f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(62,'1-6',1),{status:404});assert.equal(f.state.events.length,0)
+  const recapCodes=['1-6','2-5','3-4','5-4'] as const
+  const payload=(pdfHash:string,sectionCode='1-6',manifestHash=fixtureSourceHash)=>({schemaVersion:1,sectionCode,title:'回顾与思考',batchId:`recap:${sectionCode}`,status:'pending_human_review',source:{pdfHash,pdfDocumentId:92,manifestHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor'},blocks:[{key:'b',pageNumber:46,role:'review',column:'回顾与思考',text:'1. 什么是全等？',figureKeys:[],sourceText:'1. 什么是全等？',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]})
+  const envelope=(candidate:any)=>({schemaVersion:1,courseId,lessonId:null,sectionCode:candidate.sectionCode,anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(candidate)).digest('hex'),payload:candidate})
+  const directory=join(root,'teacher-structure-candidates',String(courseId));await mkdir(directory,{recursive:true});const candidateFile=join(directory,'offline-1-6.json')
+  await writeFile(candidateFile,JSON.stringify(envelope(payload(fixtureSourceHash))));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404})
+  const accepted=payload(grade7PdfHash,'1-6',grade7ManifestHash);f.binding.documentVersion.sourceFileHash=grade7ManifestHash;f.binding.documentVersion.source.sha256=grade7ManifestHash;f.binding.documentVersion.source.storageObjectRef=`sha256/${grade7ManifestHash.slice(0,2)}/${grade7ManifestHash}`;f.binding.documentVersion.source.mediaType='application/json';f.binding.documentVersion.source.fileNameSnapshot='manifest.json';f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:grade7PdfHash})};const committed=recapCodes.map(sectionCode=>{
+   const bytes=Buffer.from(JSON.stringify(envelope(payload(grade7PdfHash,sectionCode,grade7ManifestHash))))
+   return {sectionCode,bytes}
+  });for(const item of committed)await writeFile(join(directory,`offline-${item.sectionCode}.json`),item.bytes)
+  const {grade7RecapCommitFilename}=await import('../src/courses-admin/textbook-structure-candidate-storage');await writeFile(join(directory,grade7RecapCommitFilename),JSON.stringify({schemaVersion:1,action:'grade7_math_recaps_review_candidate_commit',packageRef:'grade7-upper-math-recaps-review-candidate-v1',courseId,anchorLessonId:21,source:{pdfSha256:grade7PdfHash,manifestSha256:grade7ManifestHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,sourceMode:'manifest'},entries:committed.map(item=>({sectionCode:item.sectionCode,candidateFilename:`offline-${item.sectionCode}.json`,envelopeSha256:createHash('sha256').update(item.bytes).digest('hex')}))}))
+  assert.equal((await f.service.getOfflineSection(courseId,'1-6',1)).bindingState,'unbound_course_source_anchor')
+  await privateSource.writePdf(Buffer.from('not a PDF'));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writePdf()
+  await privateSource.writeManifest('0'.repeat(64));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writeManifest()
+  f.tx.course={findUnique:async()=>f.point.chapter.course,count:async()=>1,findMany:async()=>[{...f.point.chapter.course,name:'七年级上册数学',grade:{name:'七年级'},subject:{name:'数学'},textbook:{name:'鲁教版（五·四学制）'},chapters:[{id:21,parentId:null,title:'认识三角形',type:'lesson',sortOrder:1,knowledgePoints:[]}]}]}
+  assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});f.binding.documentVersion.versionRef=accepted.source.bindingDocumentVersionRef
+  f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});assert.equal(f.state.events.length,0)
  }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
 })
 
 test('grade-eight independent original nodes retain PDF identity and reject stale anchors or missing permission',async()=>{
  const f=fixture(),root=await mkdtemp(join(tmpdir(),'grade8-private-service-')),before=process.env.DOCUMENT_VERSION_SOURCE_ROOT;process.env.DOCUMENT_VERSION_SOURCE_ROOT=root
  try{
-  f.point.chapter.course.id=58;f.tx.course={findUnique:async()=>f.point.chapter.course};f.tx.chapter.findUnique=async()=>({id:21,courseId:58,type:'lesson'});(f.binding.documentVersion as any).sourceFileType='pdf'
-  f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:fixtureSourceHash})};f.tx.knowledgeDocumentVersion={findUnique:async()=>f.binding.documentVersion}
-  const payload={schemaVersion:1,sectionCode:'TOTAL-1',title:'总复习题',batchId:'grade8',status:'pending_human_review',source:{pdfHash:fixtureSourceHash,pdfDocumentId:92,manifestHash:'b'.repeat(64),contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor',sourceMode:'registered_pdf'},blocks:[{key:'b',pageNumber:188,role:'review',column:'总复习',text:'原题完整正文',figureKeys:[],sourceText:'原题完整正文',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
+  const grade8PdfHash='aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7'
+  const privateSource=await privateCandidateSourceFixture(root,grade8PdfHash,'b'.repeat(64));f.storage.resolveImmutablePath=privateSource.storage.resolveImmutablePath
+  f.point.chapter.course.id=58;f.tx.course={findUnique:async()=>f.point.chapter.course};f.tx.chapter.findUnique=async()=>({id:21,courseId:58,type:'lesson'});(f.binding.documentVersion as any).sourceFileType='pdf';f.binding.documentVersion.sourceFileHash=grade8PdfHash;f.binding.documentVersion.source.sha256=grade8PdfHash;f.binding.documentVersion.source.storageObjectRef=`sha256/${grade8PdfHash.slice(0,2)}/${grade8PdfHash}`
+  f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:grade8PdfHash})};f.tx.knowledgeDocumentVersion={findUnique:async()=>f.binding.documentVersion}
+  const payload={schemaVersion:1,sectionCode:'TOTAL-1',title:'总复习题',batchId:'grade8',status:'pending_human_review',source:{pdfHash:grade8PdfHash,pdfDocumentId:92,manifestHash:'b'.repeat(64),contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor',sourceMode:'registered_pdf'},blocks:[{key:'b',pageNumber:188,role:'review',column:'总复习',text:'原题完整正文',figureKeys:[],sourceText:'原题完整正文',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
   const dir=join(root,'teacher-structure-candidates','58');await mkdir(dir,{recursive:true});await writeFile(join(dir,'offline-TOTAL-1.json'),JSON.stringify({schemaVersion:1,courseId:58,lessonId:null,sectionCode:'TOTAL-1',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
   const readback=await f.service.getOfflineSection(58,'TOTAL-1',1);assert.equal(readback.bindingState,'unbound_course_source_anchor');assert.equal(readback.structure.source.bindingScope,'course_source_anchor')
   f.state.roles=[];await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
