@@ -102,6 +102,12 @@ test('narrow structure review keeps the source preview beside the active OCR rev
   assert.doesNotMatch(candidateStyle, /@media\(max-width:850px\)[\s\S]*?\.structure-source-panel\s*\{\s*position:static/)
 })
 
+test('paper clips rounded content without becoming the source sidebar scroll container', () => {
+  const page = read('views/admin/TextbookKnowledgeReview.vue')
+  assert.match(page, /\.main\{min-width:0\}\.paper\{overflow:clip\}/)
+  assert.doesNotMatch(page, /\.main\{min-width:0\}\.paper\{overflow:hidden\}/)
+})
+
 test('structure candidate panels inherit the teacher and administrator semantic color tokens', () => {
   const page = read('views/admin/TextbookKnowledgeReview.vue')
   const candidateStyle = page.split('<style scoped>').at(-1)
@@ -312,6 +318,61 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /OCR 识别“组威”已按原书更正为“组成”/)
     assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '桌面端应以单一 PDF 原书页预览与 OCR/正文同屏对照')
     assert.equal((await page.$$('.structure-source-panel')).length, 1, '结构内容只能有一个 PDF 原书页对照侧栏')
+
+    async function assertSourceSticksDuringExpandedOcr(width, label) {
+      await page.setViewport({ width, height: 844 })
+      await page.evaluate(async () => {
+        const ocr = document.querySelector('.ocr-source')
+        if (ocr instanceof HTMLDetailsElement) ocr.open = true
+        ;(document.querySelector('.source-editorial-issues') || ocr)?.scrollIntoView({ block: 'start' })
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        if (innerWidth <= 850) {
+          const source = document.querySelector('.structure-source-panel')
+          const normalized = document.querySelector('.normalized-body')
+          const scrollRoot = document.querySelector('.content-body')
+          const gap = (normalized?.getBoundingClientRect().top || 0) - (source?.getBoundingClientRect().bottom || 0)
+          if (gap < 12) (scrollRoot || window).scrollBy(0, gap - 12)
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        }
+      })
+      const layout = await page.evaluate(() => {
+        const bounds = selector => {
+          const element = document.querySelector(selector)
+          if (!element) return null
+          const { top, bottom } = element.getBoundingClientRect()
+          return { top, bottom }
+        }
+        return {
+          viewportHeight: innerHeight,
+          paperOverflow: getComputedStyle(document.querySelector('.paper')).overflow,
+          sourcePosition: getComputedStyle(document.querySelector('.structure-source-panel')).position,
+          source: bounds('.structure-source-panel'),
+          normalized: bounds('.normalized-body'),
+          ocr: bounds('.ocr-source'),
+          editorial: bounds('.source-editorial-issues'),
+        }
+      })
+      assert.equal(layout.paperOverflow, 'clip', `${label} 不能让纸面容器截断 sticky 原书对照：${JSON.stringify(layout)}`)
+      assert.equal(layout.sourcePosition, 'sticky', `${label} 原书对照应继续跟随展开的 OCR 复核：${JSON.stringify(layout)}`)
+      assert.ok(layout.source.top >= -1 && layout.source.bottom <= layout.viewportHeight + 1, `${label} OCR 展开滚动后原书对照必须仍在视口：${JSON.stringify(layout)}`)
+      assert.ok(layout.ocr.bottom > 0 && layout.ocr.top < layout.viewportHeight, `${label} OCR 入口必须仍在当前视口：${JSON.stringify(layout)}`)
+      assert.ok(layout.editorial.bottom > 0 && layout.editorial.top < layout.viewportHeight, `${label} OCR 修订说明必须仍可与原书对照：${JSON.stringify(layout)}`)
+      if (width <= 850) {
+        assert.ok(layout.normalized.top >= layout.source.bottom - 1 && layout.normalized.top < layout.viewportHeight, `${label} 规范正文必须与单页原书对照同屏：${JSON.stringify(layout)}`)
+        assert.ok(layout.ocr.top >= layout.normalized.bottom - 1 && layout.ocr.top < layout.viewportHeight, `${label} OCR 入口必须紧跟规范正文并留在同屏：${JSON.stringify(layout)}`)
+      }
+    }
+    await assertSourceSticksDuringExpandedOcr(1024, '1024px 桌面')
+    await assertSourceSticksDuringExpandedOcr(1440, '1440px 桌面')
+    await assertSourceSticksDuringExpandedOcr(390, '390px 手机')
+    await page.setViewport({ width: 1440, height: 900 })
+    await page.evaluate(() => {
+      const scrollRoot = document.querySelector('.content-body')
+      if (scrollRoot) scrollRoot.scrollTop = 0
+      else window.scrollTo(0, 0)
+    })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /教学主题\s*\(2\)/)
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /原书第 9 页/)
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /待人工复核/)
