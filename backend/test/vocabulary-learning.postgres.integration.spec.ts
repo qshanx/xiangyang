@@ -13,6 +13,15 @@ const databaseTest = databaseUrl ? test : test.skip
 const scope = { grade: '七年级', edition: '词汇真实库验收', volume: '上册', unitCode: 'UNIT-1' }
 
 const boundaryEvidence: any[] = []
+
+const invalidationRaceEvidence: any[] = []
+function recordInvalidationRaceEvidence(record: any) {
+  if (!invalidationRaceEvidence.includes(record)) invalidationRaceEvidence.push(record)
+  const path = process.env.VOCABULARY_INVALIDATION_RACE_TEST_EVIDENCE_PATH
+  if (!path) return
+  for (const item of invalidationRaceEvidence) assert.deepEqual(boundarySourceFiles(), item.executionInputs.candidateSourceFiles, 'Public race execution inputs must remain unchanged across supplemental cases')
+  writeFileSync(path, JSON.stringify({ schemaVersion: 1, layer: 'production-service-real-postgresql-synthetic-active-ordered-invalidation-race', snapshotContract: 'Each before/after contains ten fact collections from one read-only RepeatableRead transaction with actual settings readback; no user or credential collection is exported.', records: invalidationRaceEvidence, acceptanceVerdict: null }, null, 2) + '\n')
+}
 function boundarySourceFiles() {
   return ['src/vocabulary/vocabulary-learning.service.ts', 'test/vocabulary-learning.service.spec.ts', 'test/vocabulary-learning.postgres.integration.spec.ts', 'src/vocabulary/source-data/grade7-upper.ordered.ts'].map(path => {
     const bytes = readFileSync(resolve(__dirname, '..', path))
@@ -721,3 +730,238 @@ databaseTest('真实 PostgreSQL：管理员精确查找可读取最近两百条�
     await prisma.$disconnect()
   }
 })
+
+
+for (const raceCase of [
+  { invalidatedWordIndex: 0, name: '真实 PostgreSQL：活动原序作答与管理员同当前词失效共享真实词锁' },
+  { invalidatedWordIndex: 30, name: '真实 PostgreSQL：活动原序作答与管理员后续冻结词失效共享真实词锁' },
+]) {
+  // Both scope variants delegate every read/write to the real service and PostgreSQL.
+  // The only execution barrier is immediately before the first real vocabularyAttempt.create.
+  databaseTest(raceCase.name, { timeout: 60000 }, async () => {
+    const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+    const attemptReached = boundarySignal(), releaseAttempt = boundarySignal(), adminWordLockRequested = boundarySignal<number>()
+    let fixture: Awaited<ReturnType<typeof orderedBoundaryFixture>> | undefined
+    let answerPromise: Promise<void> | undefined, invalidationPromise: Promise<void> | undefined
+    let answerDone = false, invalidationDone = false, heldAttempt = false, released = false
+    let answerPid: number | undefined, invalidationPid: number | undefined
+    let answerResponse: any, invalidationResponse: any, answerError: any, invalidationError: any
+    const sourceFilesBefore = boundarySourceFiles()
+    const diagnosticBytes = readFileSync(__filename)
+    const evidence: any = {
+      schemaVersion: 1,
+      layer: 'production-service-real-postgresql-synthetic-active-ordered-invalidation-race',
+      case: raceCase.name,
+      invalidatedWordIndex: raceCase.invalidatedWordIndex,
+      result: { status: 'running' },
+      startedAt: new Date().toISOString(),
+      executionInputs: {
+        candidateSourceFiles: sourceFilesBefore,
+        diagnostic: { path: __filename, bytes: diagnosticBytes.length, sha256: createHash('sha256').update(diagnosticBytes).digest('hex') },
+        suppliedGitIdentity: null,
+        independentlyVerifiedGitIdentity: false,
+      },
+      snapshotContract: 'Each fact snapshot contains ten collections read in one read-only RepeatableRead transaction, with isolation/read-only settings read back from that transaction. No user or credential collection is exported.',
+      barrierContract: 'Hold the first real attempt create before delegation; release only after real invalidation completion or a database-observed ungranted same-word advisory lock blocked by the held answer transaction. No sleep or mocked query result determines release.',
+      observations: [],
+      acceptanceVerdict: null,
+    }
+    const writeEvidence = () => {
+      assert.deepEqual(boundarySourceFiles(), sourceFilesBefore, 'Candidate public execution inputs must remain unchanged during this diagnostic')
+      recordInvalidationRaceEvidence(evidence)
+    }
+    const errorResponse = (cause: any) => ({ name: cause?.name, message: cause?.message, status: cause?.getStatus?.(), response: cause?.getResponse?.() })
+    const release = (description: string) => {
+      if (!released) {
+        evidence.releaseAttemptCalledAt = new Date().toISOString()
+        evidence.releaseDescription = description
+        evidence.invalidationDoneBeforeRelease = invalidationDone
+        evidence.answerDoneBeforeRelease = answerDone
+        released = true
+      }
+      releaseAttempt.resolve()
+    }
+    try {
+      fixture = await orderedBoundaryFixture(prisma, 'invalidate-race')
+      const { learner, service, testScope, entries, facts } = fixture
+      const first: any = await service.startRound(learner.id, testScope)
+      assert.equal(first.status, 'ready')
+      assert.equal(first.direction, 'english_to_chinese')
+      assert.equal(first.entryId, entries[0].id)
+      const firstEntry = entries.find(entry => entry.id === first.entryId)!
+      const invalidatedEntry = entries[raceCase.invalidatedWordIndex]
+      assert.ok(invalidatedEntry, 'The requested invalidation target must exist in the real ordered fixture')
+      const submittedAnswer = String(first.options.indexOf('测试释义'))
+      assert.notEqual(submittedAnswer, '-1', 'Use the actual current card correct option')
+      evidence.learnerId = learner.id
+      evidence.scope = testScope
+      evidence.first = first
+      evidence.answerWordId = firstEntry.wordId
+      evidence.invalidatedWordId = invalidatedEntry.wordId
+      evidence.invalidatedEntryId = invalidatedEntry.id
+      evidence.before = await facts()
+
+      const observePrisma = (target: any, role: 'answer' | 'admin'): any => new Proxy(target, { get(currentTarget, key) {
+        if (key === '$transaction') return (work: any, options: any) => typeof work === 'function'
+          ? currentTarget.$transaction((tx: any) => work(observePrisma(tx, role)), options)
+          : currentTarget.$transaction(work, options)
+        if (key === '$queryRawUnsafe' && role === 'admin') return async (query: string, ...parameters: any[]) => {
+          if (query.includes('pg_advisory_xact_lock(hashtext($1))') && parameters[0] === invalidatedEntry.wordId && invalidationPid === undefined) {
+            evidence.adminPidQueryStartedAt = new Date().toISOString()
+            const pidRows = await currentTarget.$queryRawUnsafe('SELECT pg_backend_pid() AS pid')
+            evidence.adminPidQueryCompletedAt = new Date().toISOString()
+            evidence.adminPidReadback = pidRows
+            invalidationPid = pidRows[0].pid
+            evidence.adminWordLockQueryRequestedAt = new Date().toISOString()
+            evidence.adminWordLockRequest = { query, wordId: parameters[0] }
+            adminWordLockRequested.resolve(invalidationPid!)
+          }
+          return currentTarget.$queryRawUnsafe(query, ...parameters)
+        }
+        if (key === 'vocabularyAttempt' && role === 'answer') return new Proxy(currentTarget[key], { get(delegate, method) {
+          if (method === 'create') return async (input: any) => {
+            if (!heldAttempt && input.data.learnerId === learner.id && input.data.entryId === first.entryId) {
+              heldAttempt = true
+              evidence.answerPidQueryStartedAt = new Date().toISOString()
+              const pidRows = await currentTarget.$queryRawUnsafe('SELECT pg_backend_pid() AS pid')
+              evidence.answerPidQueryCompletedAt = new Date().toISOString()
+              evidence.answerPidReadback = pidRows
+              answerPid = pidRows[0].pid
+              evidence.attemptCreateReachedAt = new Date().toISOString()
+              evidence.attemptCreateInput = input
+              attemptReached.resolve()
+              await releaseAttempt.promise
+              evidence.attemptCreateReleasedAt = new Date().toISOString()
+            }
+            return delegate.create(input)
+          }
+          const value = delegate[method]
+          return typeof value === 'function' ? value.bind(delegate) : value
+        } })
+        const value = currentTarget[key]
+        return typeof value === 'function' ? value.bind(currentTarget) : value
+      } })
+      const answerService = new VocabularyLearningService(observePrisma(prisma, 'answer'), {} as any)
+      const invalidationService = new VocabularyLearningService(observePrisma(prisma, 'admin'), {} as any)
+      evidence.answerStartedAt = new Date().toISOString()
+      answerPromise = answerService.answer(learner.id, first.taskId, first.direction, submittedAnswer, false, 'invalidation-race-answer:' + randomUUID()).then(
+        response => { answerResponse = response; answerDone = true; evidence.answerSettledAt = new Date().toISOString() },
+        cause => { answerError = cause; answerDone = true; evidence.answerSettledAt = new Date().toISOString() },
+      )
+      await Promise.race([attemptReached.promise, answerPromise.then(() => { if (!heldAttempt) throw new Error('Answer settled before the real first attempt-create barrier') })])
+      assert.ok(Number.isInteger(answerPid), 'The held answer must expose its real PostgreSQL backend PID')
+      evidence.invalidationStartedAt = new Date().toISOString()
+      evidence.invalidationInput = { entryId: invalidatedEntry.id, direction: first.direction, reason: '隔离活动轮同词失效并发边界', idempotencyKey: 'invalidation-race-admin:' + randomUUID() }
+      invalidationPromise = invalidationService.invalidateContent(learner.id, evidence.invalidationInput).then(
+        response => { invalidationResponse = response; invalidationDone = true; evidence.invalidationSettledAt = new Date().toISOString() },
+        cause => { invalidationError = cause; invalidationDone = true; evidence.invalidationSettledAt = new Date().toISOString() },
+      )
+      await Promise.race([adminWordLockRequested.promise, invalidationPromise.then(() => { if (invalidationPid === undefined) throw new Error('Invalidation settled without requesting the actual same-word advisory lock') })])
+      assert.ok(Number.isInteger(invalidationPid), 'Invalidation must expose its real PostgreSQL backend PID')
+
+      let wordLockWaitObserved = false
+      const observationDeadline = Date.now() + 10000
+      const lockObservationSql = String.raw`
+        SELECT clock_timestamp() AS "observedAt", a.pid, a.state,
+               a.xact_start AS "transactionStartedAt", a.query_start AS "queryStartedAt",
+               a.wait_event_type AS "waitEventType", a.wait_event AS "waitEvent",
+               pg_blocking_pids(a.pid) AS "blockingPids",
+               l.locktype, l.mode, l.granted,
+               l.classid::text AS "classId", l.objid::text AS "objectId", l.objsubid AS "objectSubId",
+               CASE WHEN hashtext($3)::bigint < 0 THEN '4294967295' ELSE '0' END AS "expectedWordClassId",
+               (hashtext($3)::bigint & 4294967295::bigint)::text AS "expectedWordObjectId"
+        FROM pg_stat_activity a
+        LEFT JOIN pg_locks l ON l.pid = a.pid AND l.locktype = 'advisory'
+        WHERE a.pid IN ($1::int, $2::int)
+        ORDER BY a.pid, l.granted, l.classid, l.objid, l.objsubid
+      `
+      // Query the live lock catalog until completion or a precisely matched word wait is observed.
+      // At least one observation is retained even when the unsafe baseline invalidation finishes first.
+      do {
+        const queryStartedAt = new Date().toISOString(), invalidationDoneBeforeQuery = invalidationDone
+        const rows: any[] = await prisma.$queryRawUnsafe(lockObservationSql, invalidationPid, answerPid, invalidatedEntry.wordId)
+        const observation = { queryStartedAt, queryCompletedAt: new Date().toISOString(), invalidationDoneBeforeQuery, invalidationDoneAfterQuery: invalidationDone, rows }
+        evidence.observations.push(observation)
+        wordLockWaitObserved = rows.some(row => row.pid === invalidationPid && row.locktype === 'advisory' && row.mode === 'ExclusiveLock' && row.granted === false && row.objectSubId === 1 && row.classId === row.expectedWordClassId && row.objectId === row.expectedWordObjectId && row.waitEventType === 'Lock' && row.waitEvent === 'advisory' && row.blockingPids.includes(answerPid))
+        if (!invalidationDone && !wordLockWaitObserved && Date.now() > observationDeadline) throw new Error('Neither real invalidation completion nor a same-word advisory-lock wait was observed before the deadline')
+      } while (!invalidationDone && !wordLockWaitObserved)
+      evidence.wordLockWaitObserved = wordLockWaitObserved
+      evidence.releaseCondition = wordLockWaitObserved ? 'database-observed-same-word-advisory-wait' : 'actual-invalidation-completion'
+      release('First release after the real lock-catalog wait or invalidation completion; finally may repeat resolve only for cleanup.')
+      await Promise.all([answerPromise, invalidationPromise])
+      evidence.answerResponse = answerError ? { rejected: errorResponse(answerError) } : { returned: answerResponse }
+      evidence.invalidationResponse = invalidationError ? { rejected: errorResponse(invalidationError) } : { returned: invalidationResponse }
+      evidence.after = await facts()
+      evidence.lateOldAnswerBefore = await facts()
+      evidence.lateOldAnswerStartedAt = new Date().toISOString()
+      let lateOldAnswer: any
+      try { lateOldAnswer = { returned: await service.answer(learner.id, first.taskId, first.direction, submittedAnswer, false, 'invalidation-race-late:' + randomUUID()) } }
+      catch (cause: any) { lateOldAnswer = { rejected: errorResponse(cause) } }
+      evidence.lateOldAnswerSettledAt = new Date().toISOString()
+      evidence.lateOldAnswerResponse = lateOldAnswer
+      evidence.lateOldAnswerAfter = await facts()
+      evidence.completedObservationsAt = new Date().toISOString()
+      writeEvidence()
+
+      assert.equal(answerError, undefined, 'The paused valid answer should complete before invalidation takes effect')
+      assert.equal(invalidationError, undefined, 'The real administrator invalidation should complete after release')
+      assert.equal(answerResponse.verdict, 'correct')
+      assert.equal(evidence.invalidationDoneBeforeRelease, false, 'Invalidation must not complete while the active answer is paused before its first attempt create')
+      assert.equal(wordLockWaitObserved, true, 'The actual invalidation word advisory lock must wait for the actual answer transaction')
+      const task = evidence.after.tasks.find((row: any) => row.id === first.taskId)
+      const invalidation = evidence.after.invalidations.find((row: any) => row.id === invalidationResponse.invalidationId)
+      assert.equal(invalidation?.entryId, invalidatedEntry.id, 'The actual administrator invalidation must target the requested frozen entry')
+      assert.equal(invalidation?.direction, first.direction)
+      assert.ok(evidence.after.contents.some((row: any) => row.roundId === first.roundId && row.entryId === invalidatedEntry.id), 'The invalidated target must belong to this actual frozen ordered round')
+      assert.deepEqual(evidence.after.contents, evidence.before.contents, 'Both commands must preserve the complete frozen word/version sequence')
+      const state = evidence.after.states.find((row: any) => row.entryId === first.entryId)
+      assert.ok(state, 'The original first-word learning state must exist')
+      if (raceCase.invalidatedWordIndex === 0) {
+        assert.equal(task?.status, 'stopped', 'Same-word invalidation must leave the original active task stopped')
+        assert.equal(task?.reviewData?.contentInvalidation?.id, invalidationResponse.invalidationId)
+        assert.equal(state.firstDirectionDone, false, 'Invalidated evidence must not leave the effective first direction complete')
+        const direction = evidence.after.directions.find((row: any) => row.entryId === state.entryId && row.direction === first.direction)
+        assert.ok(direction, 'The effective first direction must be rebuilt')
+        assert.deepEqual({ state: direction.state, correctStreak: direction.correctStreak, intervalDays: direction.intervalDays, lastAnsweredAt: direction.lastAnsweredAt }, { state: 'new', correctStreak: 0, intervalDays: 0, lastAnsweredAt: null })
+      } else {
+        assert.equal(task?.status, 'answered', 'The valid earlier current-word answer may remain after a later frozen word is invalidated')
+        assert.equal(task?.verdict, 'correct')
+        assert.equal(task?.reviewData?.contentInvalidation, undefined, 'A later-word invalidation must not mark this earlier valid task as invalidated')
+        assert.equal(state.firstDirectionDone, true, 'The earlier valid answer remains effective for its own word')
+        assert.match(lateOldAnswer.rejected?.message || '', /本单元内容有误或原书词序已变更/, 'The later frozen invalidation must trigger whole-round protection, not merely duplicate-answer rejection')
+      }
+      assert.equal(lateOldAnswer.rejected?.status, 400, 'A subsequent answer against the old invalidated task must be rejected')
+      assert.deepEqual(evidence.lateOldAnswerAfter, evidence.lateOldAnswerBefore, 'A rejected late old answer must change none of the ten fact collections')
+      evidence.assertionsCompletedAt = new Date().toISOString()
+      evidence.result = { status: 'passed', completedAt: evidence.assertionsCompletedAt }
+      writeEvidence()
+    } catch (cause: any) {
+      evidence.failure = errorResponse(cause)
+      evidence.result = { status: 'failed', completedAt: new Date().toISOString(), failure: evidence.failure }
+      writeEvidence()
+      throw cause
+    } finally {
+      release('Finally release for cleanup after an earlier execution error.')
+      const settled = await Promise.allSettled([answerPromise, invalidationPromise].filter((promise): promise is Promise<void> => Boolean(promise)))
+      evidence.pendingCommandsSettledAt = new Date().toISOString()
+      evidence.commandSettlement = settled.map(result => result.status === 'fulfilled' ? { status: result.status } : { status: result.status, reason: errorResponse(result.reason) })
+      evidence.answerResponse ||= answerError ? { rejected: errorResponse(answerError) } : answerDone ? { returned: answerResponse } : null
+      evidence.invalidationResponse ||= invalidationError ? { rejected: errorResponse(invalidationError) } : invalidationDone ? { returned: invalidationResponse } : null
+      if (fixture && !evidence.after) {
+        try { evidence.after = await fixture.facts() }
+        catch (cause: any) { evidence.finalSnapshotFailure = errorResponse(cause) }
+      }
+      try {
+        if (fixture) { await fixture.cleanup(); evidence.fixtureCleanupCompletedAt = new Date().toISOString() }
+      } catch (cause: any) {
+        evidence.fixtureCleanupFailure = errorResponse(cause)
+        evidence.result = { status: 'failed', completedAt: new Date().toISOString(), failure: evidence.fixtureCleanupFailure }
+        throw cause
+      } finally {
+        await prisma.$disconnect()
+        evidence.disconnectedAt = new Date().toISOString()
+        writeEvidence()
+      }
+    }
+  })
+}

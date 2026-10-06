@@ -118,7 +118,9 @@ async function withVocabularyPage(resolve, run) {
       : route === '/api/student/vocabulary/progress' ? { units: [{ unitCode: 'Unit 1', unitTitle: '第一单元', score: null, practicedWords: 0, wordCount: 58 }], practicedWords: 0, wordCount: 58 }
       : route.includes('/api/student/vocabulary/progress/units/') ? { unit: { unitCode: 'Unit 1', unitTitle: '第一单元', practicedWords: 0, wordCount: 58, directions: [] }, items: [], total: 58 }
       : resolve(route, Object.fromEntries(url.searchParams), JSON.parse(request.postData() || '{}'), request.method())
-    void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
+    const respond = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, message: '操作成功', data }) })
+    if (data instanceof Promise) void data.then(respond)
+    else void respond(data)
   })
   try { await run(page) } finally { await browser.close() }
 }
@@ -699,5 +701,131 @@ test('整轮拒绝并发保护 fixture：确认离开后的旧草稿不能影响
     assert.deepEqual(dialogs, ['输入尚未保存，确定放弃并离开？取消可继续编辑。'])
     assert.deepEqual(pageErrors, [])
     assert.deepEqual(await page.evaluate(() => window.__roundRaceUnhandled), [])
+  })
+})
+
+// Controlled component/browser fixtures reuse the existing auth setup; these are not staging HTTP or PostgreSQL evidence.
+async function withPageReadBoundary(boundary, run) {
+  const completion = boundary === 'completion', learningMode = completion ? 'review' : 'ordered'
+  const newCard = { status: 'ready', learningMode, roundId: 'round:page-new', roundUnitCode: 'Unit 1', taskId: 'task:page-new', entryId: 'entry:page-new', mode: completion ? 'review' : 'new', lesson: { code: 'Unit 1', title: '第一单元' }, prompt: 'new-page-word', direction: 'english_to_chinese', options: ['新页答案', '其他释义'], maxHintLevel: 3, hintLevel: 0, hints: [], progress: { currentTaskNumber: 1, completedTaskCount: 0, totalTaskCount: 5 } }
+  const oldCard = { ...newCard, roundId: 'round:page-old', taskId: 'task:page-old', entryId: 'entry:page-old', prompt: 'old-page-word', ...(completion ? { result: { verdict: 'correct', correctAnswer: '旧页答案' } } : {}) }
+  const lateCard = { ...newCard, roundId: 'round:page-late', taskId: 'task:page-late', entryId: 'entry:page-late', prompt: 'late-old-page-word' }
+  const requests = [], pageErrors = []
+  let scopeLoads = 0, planReads = 0, heldRequest, releaseResponse, released = false
+  const responseGate = new Promise(resolve => { releaseResponse = resolve })
+  await withVocabularyPage(async (route, query) => {
+    if (['/api/student/available-ai-models', '/api/student/learning-projects', '/api/student/chat-sessions'].includes(route)) return []
+    if (route === '/api/student/vocabulary/plan') {
+      planReads++
+      if (scopeLoads >= (completion ? 3 : 2)) return { status: 'existing_round', learningMode, activeRound: { id: newCard.roundId, unitCode: 'Unit 1', learningMode } }
+      if (!completion && planReads === 2) await responseGate
+      return { status: 'ready', learningMode, activeRound: completion && planReads > 1 ? null : { id: oldCard.roundId, unitCode: 'Unit 1', learningMode } }
+    }
+    if (route === '/api/student/vocabulary/next') return query.roundId === newCard.roundId ? newCard : oldCard
+    if (route.endsWith('/advance')) return { status: 'round_complete', learningMode, firstStudyComplete: false, round: { completedWordCount: 10, needsReviewWordCount: 0 } }
+    if (route === '/api/student/vocabulary/rounds') { await responseGate; return lateCard }
+    return {}
+  }, async page => {
+    page.on('pageerror', error => pageErrors.push(error.message))
+    page.on('request', request => {
+      const url = new URL(request.url()), route = url.pathname
+      if (route === '/api/student/vocabulary/scopes') scopeLoads++
+      if (!route.startsWith('/api/student/vocabulary/')) return
+      requests.push({ route, method: request.method(), query: Object.fromEntries(url.searchParams), body: JSON.parse(request.postData() || '{}') })
+      if ((!completion && route === '/api/student/vocabulary/plan' && planReads === 2) || (completion && route === '/api/student/vocabulary/rounds')) heldRequest = request
+    })
+    const step = async (stage, action) => {
+      try { return await action() }
+      catch (cause) {
+        const state = { url: page.url(), scopeLoads, planReads, held: heldRequest?.url(), requests: requests.map(item => ({ route: item.route, method: item.method, query: item.query })), pageErrors }
+        throw new Error(`${boundary} fixture [${stage}]: ${cause.message}; ${JSON.stringify(state)}`, { cause })
+      }
+    }
+    const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const releaseHeld = async () => {
+      assert.ok(heldRequest, '旧页面请求必须由正式控件真实发出')
+      const response = page.waitForResponse(response => response.request() === heldRequest, { timeout: 3_000 })
+      released = true; releaseResponse()
+      await step('释放已发出旧请求并读取响应完成', async () => { await (await response).text(); await settle() })
+    }
+    const reenter = async () => {
+      await step('一次普通返回完成离开路由', () => Promise.all([
+        page.waitForFunction(() => location.pathname === '/student/ai-teacher', { timeout: 3_000 }),
+        page.click('.vocabulary-header .back'),
+      ]))
+      await step('正常历史返回显示新页正式继续入口', () => Promise.all([
+        page.waitForSelector('.existing-round button:not([disabled])', { timeout: 3_000 }),
+        page.goBack({ waitUntil: 'domcontentloaded', timeout: 3_000 }),
+      ]))
+      await step('正式继续入口读取并显示 N 卡片', async () => {
+        await page.click('.existing-round button')
+        await page.waitForFunction(() => document.querySelector('.word-area')?.textContent.includes('new-page-word'), { timeout: 3_000 })
+      })
+    }
+    const snapshot = () => page.evaluate(() => ({ url: location.href, card: document.querySelector('.study-card')?.textContent, result: document.querySelector('.result')?.textContent, notice: [...document.querySelectorAll('.inline-notice')].map(element => element.textContent) }))
+    let primaryError
+    try {
+      await page.setViewport({ width: 1024, height: 768 })
+      const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode, from: 'coach', ...(completion ? { roundId: oldCard.roundId } : {}) })
+      await step('初始正式学习页面导航', () => page.goto(baseUrl + '/student/ai-teacher/vocabulary?' + query, { waitUntil: 'domcontentloaded' }))
+      await run({ page, requests, pageErrors, releaseHeld, reenter, snapshot, step, oldCard, newCard, lateCard })
+    } catch (cause) { primaryError = cause; throw cause }
+    finally {
+      if (heldRequest && !released) {
+        try { await releaseHeld() }
+        catch (cause) { if (primaryError) primaryError.message += `; cleanup: ${cause.message}`; else throw cause }
+      } else releaseResponse()
+    }
+  })
+}
+
+test('页面读取并发保护 fixture：旧单元选择响应不能改写重入新轮次的 URL', { skip, timeout: 40_000 }, async () => {
+  await withPageReadBoundary('plan', async ({ page, requests, pageErrors, releaseHeld, reenter, snapshot, step, newCard }) => {
+    const dialogs = []
+    page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
+    await step('地图正式单元按钮就绪', () => page.waitForSelector('.unit-shortcuts button', { timeout: 3_000 }))
+    await step('一次正常单元选择实际发出 held GET plan', () => Promise.all([
+      page.waitForRequest(request => new URL(request.url()).pathname === '/api/student/vocabulary/plan', { timeout: 3_000 }),
+      page.click('.unit-shortcuts button'),
+    ]))
+    await reenter()
+    const before = await snapshot(), requestCount = requests.length
+    assert.equal(new URL(before.url).searchParams.get('roundId'), newCard.roundId)
+    assert.deepEqual(requests.filter(item => item.route.endsWith('/next')).map(item => item.query.roundId), [newCard.roundId], '重入由正式继续入口绑定新轮次读取')
+    assert.equal(requests.filter(item => item.method === 'POST').length, 0, '单元选择和正式继续不制造学习写入')
+    await releaseHeld()
+    assert.deepEqual(await snapshot(), before, '已卸载页面的单元响应不得删改新页面 URL 或卡片')
+    assert.equal(requests.length, requestCount, '旧单元响应不得触发额外读取或写入')
+    assert.deepEqual(dialogs, [])
+    assert.deepEqual(pageErrors, [])
+  })
+})
+
+test('页面读取并发保护 fixture：完成页的旧开轮响应不能覆盖重入的新页面', { skip, timeout: 40_000 }, async () => {
+  await withPageReadBoundary('completion', async ({ page, requests, pageErrors, releaseHeld, reenter, snapshot, step, oldCard, newCard }) => {
+    const dialogs = []
+    page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
+    await step('已保存结果的正式下一词操作就绪', () => page.waitForSelector('.result .primary', { timeout: 3_000 }))
+    await step('正常推进进入正式完成页', async () => {
+      await page.click('.result .primary')
+      await page.waitForSelector('.completion .primary', { timeout: 3_000 })
+    })
+    await step('一次正常完成按钮实际发出 held POST rounds', () => Promise.all([
+      page.waitForRequest(request => new URL(request.url()).pathname === '/api/student/vocabulary/rounds' && request.method() === 'POST', { timeout: 3_000 }),
+      page.click('.completion .primary'),
+    ]))
+    const rounds = requests.filter(item => item.route.endsWith('/rounds'))
+    assert.equal(rounds.length, 1, '开轮只由正常完成按钮发出一次')
+    assert.deepEqual(rounds[0].body, { grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'review', continuous: true }, '未完成的开轮绑定完成页原教材和学习方式')
+    await reenter()
+    const before = await snapshot(), requestCount = requests.length
+    assert.equal(new URL(before.url).searchParams.get('roundId'), newCard.roundId)
+    assert.deepEqual(requests.filter(item => item.route.endsWith('/next')).map(item => item.query.roundId), [oldCard.roundId, newCard.roundId])
+    assert.equal(requests.filter(item => item.method === 'POST').length, 2, '仅正常完成推进与已发出的旧开轮，重入不另开轮')
+    await releaseHeld()
+    assert.deepEqual(await snapshot(), before, '已卸载完成页的开轮响应不得改写新页面 URL、卡片或 notice')
+    assert.equal(requests.length, requestCount, '迟到开轮不得再发读取或学习写入')
+    assert.deepEqual(dialogs, [])
+    assert.deepEqual(pageErrors, [])
   })
 })

@@ -109,7 +109,7 @@ function hasUnsaved() { return saving.value || draftFailed.value || (retrying.va
 function beforeUnload(event: BeforeUnloadEvent) { if (hasUnsaved() || submitting.value) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(() => !submitting.value && (!hasUnsaved() || window.confirm('输入尚未保存，确定放弃并离开？取消可继续编辑。')))
 onMounted(() => { window.addEventListener('beforeunload', beforeUnload); window.addEventListener('resize', updateViewport) })
-onUnmounted(() => { resetCardRequests(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
+onUnmounted(() => { disposed = true; resetCardRequests(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
 const scopes = ref<VocabularyScope[]>([]); const scopeKey = ref(''); const lessonCode = ref(''); const newWordQuota = ref(5); const plan = ref<any>(); const card = ref<any>(); const completedRound = ref<any>(); const result = ref<any>(); const answer = ref(''); const loading = ref(true); const error = ref(''); const notice = ref(''); const submitting = ref(false); const retrying = ref(false); const paused = ref(false); const view = ref<'prepare' | 'study' | 'complete'>('prepare'); const audio = ref<HTMLAudioElement>(); const audioStatus = ref<'idle' | 'loading' | 'playing' | 'failed'>('idle'); const feedbackOpen = ref(false); const feedbackReason = ref('audio_unclear'); const feedbackDetail = ref(''); const feedbackMessage = ref(''); const feedbackDialog = ref<HTMLDialogElement>(); const touchStartX = ref<number>(); const answerRequestId = ref(''); const contextHintVisible = ref(false); const hintUsed = ref(false)
 const learningMode = ref<VocabularyLearningMode>('mixed'), activeRoundId = ref('')
 const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), ...(learningMode.value !== 'mixed' ? { learningMode: learningMode.value } : {}), continuous: true }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value)));
@@ -118,30 +118,33 @@ const firstStudyComplete = computed(() => Boolean(completedRound.value?.firstStu
 const studyLabel = computed(() => scope.value?.sourceOrder ? (learningMode.value === 'review' ? '复习本单元到期单词' : '按教材顺序学习本单元') : undefined)
 const learnableUnitCodes = computed(() => !plan.value || plan.value?.status === 'existing_round' ? [] : plan.value?.activeRound ? [plan.value.activeRound.unitCode] : scope.value?.lessons.filter(lesson => learningMode.value === 'review' || (!lesson.locked && !lesson.contentPending && !(plan.value?.status === 'content_pending' && lesson.code === lessonCode.value))).map(lesson => lesson.code) || [])
 function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || (learningMode.value === 'ordered' ? '' : scope.value?.lessons.find(lesson => !lesson.locked)?.code) || '' } function unwrap(response: any) { return response?.data ?? response }
-let cardEpoch = 0, cardRead = 0
+let cardEpoch = 0, cardRead = 0, disposed = false
+function isCurrentRead(read: number) { return !disposed && read === cardRead }
+function isCurrentPlan(seq: number | undefined, read: number) { return seq !== undefined && seq === planRequest && isCurrentRead(read) }
 type CardRequest = { epoch: number; card: any; query: NonNullable<ReturnType<typeof selectedScope>>; roundId: string; taskId: string }
 function captureCardRequest(): CardRequest | undefined {
   const query = selectedScope()
   if (!query || loading.value || error.value || view.value !== 'study' || card.value?.status !== 'ready') return
   return { epoch: cardEpoch, card: card.value, query: { ...query }, roundId: card.value.roundId, taskId: card.value.taskId }
 }
-function isCurrentCard(request: CardRequest) { return request.epoch === cardEpoch && request.card === card.value && request.roundId === activeRoundId.value && view.value === 'study' && !loading.value && !error.value }
+function isCurrentCard(request: CardRequest) { return !disposed && request.epoch === cardEpoch && request.card === card.value && request.roundId === activeRoundId.value && view.value === 'study' && !loading.value && !error.value }
 function resetCardRequests() {
   cardEpoch++; cardRead++; draftQueue = Promise.resolve(); draftCount = 0
   saving.value = false; draftFailed.value = false; submitting.value = false
 }
 let targetedQueryHandled = false
 let planRequest = 0, loadRequest = 0
-async function syncRoute() {
-  if (!scope.value) return
+async function syncRoute(read = cardRead) {
+  if (!scope.value || !isCurrentRead(read)) return
   await router.replace({ query: { ...route.query, grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, unitCode: lessonCode.value || undefined, learningMode: learningMode.value !== 'mixed' ? learningMode.value : undefined, roundId: activeRoundId.value || undefined } })
 }
 async function load() {
+  if (disposed) return
   const seq = ++loadRequest, read = ++cardRead
   loading.value = true; error.value = ''
   try {
     const available = unwrap(await vocabularyApi.scopes())
-    if (read !== cardRead) return
+    if (!isCurrentRead(read)) return
     scopes.value = available
     if (!scopeKey.value) {
       const hasTarget = route.query.from === 'today' || route.query.from === 'coach' || ['grade', 'edition', 'volume', 'unitCode'].some(key => route.query[key] !== undefined)
@@ -164,25 +167,45 @@ async function load() {
     if (!scope.value) throw new Error('指定教材当前不可学习，请重新选择教材。')
     if (!lessonCode.value) lessonCode.value = currentLessonCode()
     if (lessonCode.value && !scope.value.lessons.some(lesson => lesson.code === lessonCode.value)) throw new Error('指定单元当前不可学习，请重新选择单元。')
-    await loadPlan()
-    if (read !== cardRead) return
+    const planSeq = await loadPlan()
+    if (!isCurrentPlan(planSeq, read)) return
     if (activeRoundId.value && plan.value?.status !== 'existing_round') applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: activeRoundId.value }), read)
     else if (route.query.targeted === '1' && !targetedQueryHandled && plan.value?.status !== 'existing_round') { targetedQueryHandled = true; await startTargeted({ unitCode: typeof route.query.unitCode === 'string' ? lessonCode.value : undefined }) }
-  } catch (cause: any) { if (read === cardRead) error.value = cause?.response?.data?.message || cause?.message || '词汇学习暂时不可用' }
-  finally { if (seq === loadRequest) loading.value = false }
+  } catch (cause: any) { if (isCurrentRead(read)) error.value = cause?.response?.data?.message || cause?.message || '词汇学习暂时不可用' }
+  finally { if (!disposed && seq === loadRequest) loading.value = false }
 }
 async function loadPlan() {
-  if (!scope.value) return
+  if (!scope.value || disposed) return
   const seq = ++planRequest, read = cardRead
   plan.value = undefined
   const value = unwrap(await vocabularyApi.plan(selectedScope()!))
-  if (seq !== planRequest || read !== cardRead) return
+  if (!isCurrentPlan(seq, read)) return
   plan.value = value
   if (plan.value?.status !== 'ready') notice.value = plan.value?.message || ''
+  return seq
 }
-async function selectScope() { learningMode.value = scope.value?.sourceOrder ? 'ordered' : 'mixed'; lessonCode.value = currentLessonCode(); activeRoundId.value = ''; card.value = undefined; notice.value = ''; try { await loadPlan(); await syncRoute() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法读取教材学习安排，请重试' } }
-async function selectMode(mode: VocabularyLearningMode) { if (submitting.value) return; learningMode.value = mode; activeRoundId.value = ''; notice.value = ''; submitting.value = true; try { await loadPlan(); await syncRoute() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法切换学习方式，请重试' } finally { submitting.value = false } }
-async function selectUnit(code: string) { if (submitting.value) return; lessonCode.value = code; activeRoundId.value = ''; notice.value = ''; try { await loadPlan(); await syncRoute() } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法读取本单元学习安排，请重试' } }
+async function selectScope() {
+  if (disposed) return
+  const read = ++cardRead
+  learningMode.value = scope.value?.sourceOrder ? 'ordered' : 'mixed'; lessonCode.value = currentLessonCode(); activeRoundId.value = ''; card.value = undefined; notice.value = ''
+  try { const seq = await loadPlan(); if (isCurrentPlan(seq, read)) await syncRoute(read) }
+  catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法读取教材学习安排，请重试' }
+}
+async function selectMode(mode: VocabularyLearningMode) {
+  if (disposed || submitting.value) return
+  const read = ++cardRead
+  learningMode.value = mode; activeRoundId.value = ''; notice.value = ''; submitting.value = true
+  try { const seq = await loadPlan(); if (isCurrentPlan(seq, read)) await syncRoute(read) }
+  catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法切换学习方式，请重试' }
+  finally { if (isCurrentRead(read)) submitting.value = false }
+}
+async function selectUnit(code: string) {
+  if (disposed || submitting.value) return
+  const read = ++cardRead
+  lessonCode.value = code; activeRoundId.value = ''; notice.value = ''
+  try { const seq = await loadPlan(); if (isCurrentPlan(seq, read)) await syncRoute(read) }
+  catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法读取本单元学习安排，请重试' }
+}
 async function continueExistingRound() {
   const round = plan.value?.activeRound
   if (!round || submitting.value) return
@@ -202,17 +225,18 @@ async function recoverRound() {
   finally { if (read === cardRead) submitting.value = false }
 }
 async function startUnit(unitCode: string) {
-  if (!scope.value || submitting.value || !learnableUnitCodes.value.includes(unitCode)) return
+  if (disposed || !scope.value || submitting.value || !learnableUnitCodes.value.includes(unitCode)) return
+  const read = ++cardRead
   lessonCode.value = unitCode
   notice.value = ''
   submitting.value = true
-  try { await loadPlan(); if (plan.value?.status === 'ready') await startRound() }
-  catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法开始本单元，请重试' }
-  finally { submitting.value = false }
+  try { const seq = await loadPlan(); if (isCurrentPlan(seq, read) && plan.value?.status === 'ready') await startRound(read) }
+  catch (cause: any) { if (isCurrentRead(read)) notice.value = cause?.response?.data?.message || '暂时无法开始本单元，请重试' }
+  finally { if (isCurrentRead(read)) submitting.value = false }
 }
 function newRequestId() { return globalThis.crypto?.randomUUID?.() || `vocabulary-${Date.now()}-${Math.random().toString(16).slice(2)}` }
 function applyCard(response: any, read?: number) {
-  if (read !== undefined && read !== cardRead) return
+  if (disposed || (read !== undefined && !isCurrentRead(read))) return
   const data = unwrap(response)
   resetCardRequests(); error.value = ''
   if (data.learningMode && data.status !== 'existing_round') learningMode.value = data.learningMode
@@ -227,7 +251,14 @@ function applyCard(response: any, read?: number) {
     plan.value = data; notice.value = data.message || ''; activeRoundId.value = ''; view.value = 'prepare'; void syncRoute()
   } else error.value = data.message || '暂时无法继续学习'
 }
-async function startTargeted(target: { unitCode?: string; direction?: string } = {}) { if (!scope.value || submitting.value) return; submitting.value = true; try { applyCard(await vocabularyApi.targeted({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(scope.value.sourceOrder ? { learningMode: 'review' as const } : {}), ...target })); } catch (cause: any) { error.value = cause?.response?.data?.message || '暂时无法开始针对性学习' } finally { submitting.value = false } }
+async function startTargeted(target: { unitCode?: string; direction?: string } = {}) {
+  if (disposed || !scope.value || submitting.value) return
+  const read = ++cardRead
+  submitting.value = true
+  try { applyCard(await vocabularyApi.targeted({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(scope.value.sourceOrder ? { learningMode: 'review' as const } : {}), ...target }), read) }
+  catch (cause: any) { if (isCurrentRead(read)) error.value = cause?.response?.data?.message || '暂时无法开始针对性学习' }
+  finally { if (isCurrentRead(read)) submitting.value = false }
+}
 async function showStudyHint() {
   const request = captureCardRequest()
   if (submitting.value || !request) return
@@ -245,11 +276,27 @@ async function showStudyHint() {
 }
 async function skipWord() { if (!card.value || card.value.learningMode === 'ordered' || submitting.value || saving.value || draftFailed.value) return; submitting.value = true; notice.value = ''; audio.value?.pause(); try { applyCard(await vocabularyApi.skip(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法跳过，请重试' } finally { submitting.value = false } }
 async function returnToMap() {
+  if (disposed) return
   if (learningMode.value === 'ordered' && firstStudyComplete.value) lessonCode.value = completedRound.value?.nextUnitCode || ''
-  activeRoundId.value = ''; card.value = undefined; view.value = 'prepare'; await load(); await syncRoute()
+  activeRoundId.value = ''; card.value = undefined; view.value = 'prepare'
+  const pending = load(), read = cardRead
+  await pending
+  if (!isCurrentRead(read)) return
+  await syncRoute(read)
+  return isCurrentRead(read) ? read : undefined
 }
-async function continueLearning() { await returnToMap(); if (!error.value && plan.value?.status === 'ready' && lessonCode.value) await startRound() }
-async function startRound() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { error.value = cause?.response?.data?.message || '无法开始本轮学习' } } async function adjustNewWordQuota() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法调整今日新词数量'; newWordQuota.value = card.value?.progress?.newWordQuota || 5 } }
+async function continueLearning() { const read = await returnToMap(); if (read !== undefined && isCurrentRead(read) && !error.value && plan.value?.status === 'ready' && lessonCode.value) await startRound(read) }
+async function startRound(read = ++cardRead) {
+  if (!scope.value || !isCurrentRead(read)) return
+  try { applyCard(await vocabularyApi.startRound(selectedScope()!), read) }
+  catch (cause: any) { if (isCurrentRead(read)) error.value = cause?.response?.data?.message || '无法开始本轮学习' }
+}
+async function adjustNewWordQuota() {
+  if (disposed) return
+  const read = ++cardRead
+  try { applyCard(await vocabularyApi.startRound(selectedScope()!), read) }
+  catch (cause: any) { if (isCurrentRead(read)) { notice.value = cause?.response?.data?.message || '无法调整今日新词数量'; newWordQuota.value = card.value?.progress?.newWordQuota || 5 } }
+}
 async function showContextHint() {
   const request = captureCardRequest()
   if (submitting.value || !request) return

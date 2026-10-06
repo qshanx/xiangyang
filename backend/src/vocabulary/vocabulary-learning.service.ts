@@ -27,6 +27,8 @@ const CHOICE_UPGRADE_BATCH = 'grade7-lujiao-top-v1'
 
 @Injectable()
 export class VocabularyLearningService {
+  private readonly lockedOrderedWordIds = new Set<string>()
+
   constructor(private readonly prisma: any, @Inject(CHAT_COMPLETION_PORT) private readonly chat: ChatCompletionPort) {}
 
   /** 首页读取进度，不创建词汇轮次；两个作答方向按词条去重计数。 */
@@ -268,7 +270,7 @@ export class VocabularyLearningService {
   async startRound(learnerId: number, scope: Scope, newWordQuota?: number, continuous = false, recoverRoundId?: string) {
     return this.locked(learnerId, service => recoverRoundId
       ? service.recoverOrderedRound(learnerId, scope, recoverRoundId)
-      : service.startRoundLocked(learnerId, scope, newWordQuota, continuous))
+      : service.startRoundLocked(learnerId, scope, newWordQuota, continuous), scope)
   }
 
   private async recoverOrderedRound(learnerId: number, scope: Scope, recoverRoundId: string) {
@@ -317,6 +319,7 @@ export class VocabularyLearningService {
   }
 
   private async createPlannedRound(learnerId: number, plan: any, recoveredFromRoundId?: string) {
+    if (this.learningMode(plan.scope) === 'ordered' && plan.entries.some((entry: any) => !this.lockedOrderedWordIds.has(entry.wordId))) throw new BadRequestException('教材内容身份已改变，请重新加载后再开始学习')
     const round = await this.prisma.vocabularyLearningRound.create({
       data: {
         learnerId, grade: plan.scope.grade, edition: plan.scope.edition, volume: plan.scope.volume, unitCode: plan.lesson.code, dailyNewWordQuota: plan.newWordQuota, learningMode: this.learningMode(plan.scope), sourceHash: plan.sourceHash,
@@ -399,10 +402,27 @@ export class VocabularyLearningService {
     return this.nextForLearner(learnerId, this.roundScope(task.round), task.roundId)
   }
 
-  private async locked<T>(learnerId: number, work: (service: VocabularyLearningService) => Promise<T>) {
+  private async locked<T>(learnerId: number, work: (service: VocabularyLearningService) => Promise<T>, orderedScope?: Scope) {
     return this.prisma.$transaction(async (tx: any) => {
       await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(650, $1::int)::text', learnerId)
-      return work(new VocabularyLearningService(tx, this.chat))
+      const service = new VocabularyLearningService(tx, this.chat)
+      const activeRounds = await tx.vocabularyLearningRound.findMany({ where: { learnerId, learningMode: 'ordered', status: 'active' }, select: { contents: { select: { wordId: true } } } })
+      const wordIds = new Set<string>(activeRounds.flatMap((round: any) => round.contents.map((content: any) => content.wordId)))
+      const book = orderedScope && service.learningMode(orderedScope) === 'ordered' ? service.orderedBook(orderedScope) : undefined
+      if (book) {
+        const words = await tx.vocabularyWord.findMany({ where: book.scope, select: { id: true } })
+        for (const word of words) wordIds.add(word.id)
+      }
+      if (wordIds.size) {
+        await tx.$queryRawUnsafe(`WITH word_keys AS MATERIALIZED (
+          SELECT DISTINCT hashtext(word_id)::bigint AS word_key
+          FROM unnest($1::text[]) AS words(word_id)
+          ORDER BY word_key
+        )
+        SELECT pg_advisory_xact_lock_shared(word_key)::text FROM word_keys`, [...wordIds])
+        for (const wordId of wordIds) service.lockedOrderedWordIds.add(wordId)
+      }
+      return work(service)
     }, { timeout: 20000 })
   }
 

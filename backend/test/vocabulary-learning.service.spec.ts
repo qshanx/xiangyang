@@ -48,6 +48,7 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     __sessions: sessions,
     studentProfile: { findUnique: async () => ({ grade: { name: '七年级' } }) },
     vocabularyEntry: { findMany: async () => entries },
+    vocabularyWord: { findMany: async ({ where }: any) => [...new Set(entries.filter(entry => Object.entries(where).every(([key, value]) => (entry as any)[key] === value)).map(entry => entry.wordId))].map(id => ({ id })) },
     vocabularyLearningState: {
       findMany: async () => states.map(state => ({ ...state, entry: entries.find(entry => entry.id === state.entryId) })),
       findFirst: async ({ where }: any) => {
@@ -78,6 +79,7 @@ function roundPrisma(initialEntries = [word('word:now', 'right now', 1), word('w
     },
     vocabularyContentInvalidation: { findFirst: async () => null, findMany: async () => [] },
     vocabularyLearningRound: {
+      findMany: async ({ where }: any) => { const active = activeRound(); return active && active.learnerId === where.learnerId && active.learningMode === where.learningMode && active.status === where.status ? [{ contents: (active.contents || []).map((content: any) => ({ wordId: content.wordId })) }] : [] },
       findFirst: async ({ where }: any) => { const active = activeRound(); return active && (!where.id || where.id === active.id) ? active : null },
       create: async ({ data }: any) => {
         Object.assign(round, { id: created ? 'round:two' : 'round:one', status: 'active' })
@@ -179,6 +181,28 @@ test('原序 canonical 旧字面值不可覆盖当前兼容映射或真实来源
   assert.equal(orderedVocabularySourceHash(book), grade8UpperOrderedVocabulary.sourceHash)
   book.units[0].entries[0].word += ' changed'
   assert.equal(orderedVocabularySourceHash(book), createHash('sha256').update(canonicalOrderedVocabulary(book), 'utf8').digest('hex'))
+})
+
+test('原序计划锁后出现未锁定的新稳定身份时拒绝创建，不补锁或写入新轮', async () => {
+  const orderedScope = { ...grade7UpperOrderedVocabulary.scope, unitCode: 'UNIT-1', learningMode: 'ordered' as const }
+  const entries = grade7UpperOrderedVocabulary.units[0].entries.map((source, index) => ({ ...word(`source:${index}`, source.word, 100 - index), ...orderedScope, status: 'published', isCurrent: true, studyContent: { schemaVersion: 1, mnemonic: '观察拼写', example: `We use ${source.word}.`, translation: source.word === 'right now' ? '现在；立刻' : '书法', options: [source.word === 'right now' ? '现在；立刻' : '书法', '其他释义一', '其他释义二', '其他释义三'], correctIndex: 0, source: '教师审核' } }))
+  const introduced = entries.splice(30, 1)[0]
+  const prisma: any = roundPrisma(entries)
+  const findWords = prisma.vocabularyWord.findMany
+  prisma.vocabularyWord.findMany = async (query: any) => {
+    const capturedIds = await findWords(query)
+    entries.push(introduced)
+    return capturedIds
+  }
+  const service = new VocabularyLearningService(prisma, {} as any)
+  const preservedRound = structuredClone(prisma.__round)
+  await assert.rejects(() => service.startRound(7, orderedScope), /教材内容身份已改变/)
+  assert.deepEqual(prisma.__round, preservedRound)
+  assert.equal(prisma.__round.tasks.length, 0)
+  assert.equal(prisma.__round.contents, undefined)
+  assert.equal(prisma.__states.length, 0)
+  assert.equal(prisma.__sessions.length, 0)
+  assert.equal(prisma.__attempts.length, 0)
 })
 
 test('原序 canonical 实际服务续读旧版本不换冻结内容或已有作答', async () => {
