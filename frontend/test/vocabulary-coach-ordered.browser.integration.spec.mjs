@@ -506,3 +506,198 @@ for (const failure of ['内容400', '网络异常']) for (const action of reject
     } finally { await browser.close() }
   })
 }
+// Race fixtures use normal page actions with intercepted responses; they are not auth/HTTP/PG acceptance.
+async function withRejectedRoundRace({ holdDraft = false, nextFailure = '', retryContent = false, reenterNewRound = false } = {}, run) {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage(), writes = [], nextReads = [], pageErrors = []
+  let invalidated = false, heldDraft = null, oldDraftCount = 0, scopeLoads = 0
+  const oldCard = { status: 'ready', learningMode: 'ordered', roundId: 'round:race-old', roundUnitCode: 'Unit 1', taskId: 'task:race-old', entryId: 'entry:race-old', mode: 'new', lesson: { code: 'Unit 1', title: '第一单元' }, prompt: 'old-word', direction: 'english_to_chinese', options: ['旧选项一', '旧选项二', '旧选项三', '旧选项四'], draft: '0', hints: ['旧提示'], hintLevel: 1, maxHintLevel: 3, unitPosition: 6, unitTotal: 58, progress: { currentTaskNumber: 6, completedTaskCount: 5, totalTaskCount: 10, orderedCompletedWordCount: 5, orderedTotalWordCount: 58 } }
+  const newCard = { ...oldCard, roundId: 'round:race-new', taskId: 'task:race-new', entryId: 'entry:race-new', prompt: 'new-word', options: ['新选项一', '新选项二', '新选项三', '新选项四'], draft: '0', choiceUpgradeNotice: '新轮次提示', hints: ['新提示'] }
+  const pending = { status: 'content_pending', learningMode: 'ordered', reason: 'content_invalidated', recoverRoundId: oldCard.roundId, activeRound: { id: oldCard.roundId, unitCode: 'Unit 1', learningMode: 'ordered' }, message: '原轮次内容有误，等待复核后恢复。' }
+  const respond = (request, data) => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  const rejectContent = request => { invalidated = true; return request.respond({ status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: 400, message: pending.message }) }) }
+  page.on('pageerror', error => pageErrors.push(error.message))
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem('xy-token', 'vocabulary-round-race-fixture')
+    window.__roundRaceUnhandled = []
+    window.addEventListener('unhandledrejection', event => window.__roundRaceUnhandled.push(String(event.reason?.message || event.reason)))
+  })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+    const url = new URL(request.url()), route = url.pathname, body = JSON.parse(request.postData() || '{}')
+    if (!route.startsWith('/api/')) return void request.continue()
+    if (route.startsWith('/api/student/vocabulary/') && request.method() === 'POST') writes.push({ route, body })
+    if (route === '/api/student/vocabulary/round-tasks/task:race-old/input') {
+      if (Object.hasOwn(body, 'draft')) { oldDraftCount++; if (holdDraft && oldDraftCount === 1) { heldDraft = request; return }; return void (oldDraftCount === 1 ? rejectContent(request) : respond(request, { saved: true })) }
+      return void rejectContent(request)
+    }
+    if (route === '/api/student/vocabulary/round-tasks/task:race-new/input') { newCard.draft = body.draft; return void respond(request, { saved: true }) }
+    if (route === '/api/student/vocabulary/rounds') return void respond(request, newCard)
+    if (route === '/api/student/vocabulary/answers') {
+      if (retryContent && body.taskId === oldCard.taskId) {
+        if (body.isRetry) return void rejectContent(request)
+        oldCard.result = { verdict: 'incorrect', correctAnswer: '原轮答案', word: oldCard.prompt }
+        return void respond(request, oldCard.result)
+      }
+      newCard.result = { verdict: 'correct', correctAnswer: '新轮答案', word: newCard.prompt }; return void respond(request, newCard.result)
+    }
+    if (route === '/api/student/vocabulary/next') {
+      nextReads.push(Object.fromEntries(url.searchParams))
+      if (nextReads.length > 1 && nextFailure) {
+        const failure = nextFailure; nextFailure = ''
+        return void (failure === 'abort' ? request.abort('failed') : request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '读取暂不可用' }) }))
+      }
+      return void respond(request, url.searchParams.get('roundId') === newCard.roundId ? newCard : invalidated ? pending : oldCard)
+    }
+    if (reenterNewRound && route === '/api/student/vocabulary/scopes') scopeLoads++
+    const data = route === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+      : ['/api/student/available-ai-models', '/api/student/learning-projects', '/api/student/chat-sessions'].includes(route) ? []
+      : route === '/api/student/vocabulary/scopes' ? [orderedScope]
+      : route === '/api/student/vocabulary/plan' ? reenterNewRound && scopeLoads > 1 ? { status: 'existing_round', learningMode: 'ordered', activeRound: { id: newCard.roundId, unitCode: 'Unit 1', learningMode: 'ordered' } } : invalidated ? pending : { status: 'ready', learningMode: 'ordered', activeRound: { id: oldCard.roundId, unitCode: 'Unit 1', learningMode: 'ordered' } }
+      : route === '/api/student/vocabulary/progress' ? { units: [], practicedWords: 5, wordCount: 113 } : {}
+    void respond(request, data)
+  })
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const releaseDraft = async failure => { assert.ok(heldDraft, '原轮 draft 必须已真实发出'); const request = heldDraft; heldDraft = null; await (failure === 'abort' ? request.abort('failed') : rejectContent(request)); await settle() }
+  try {
+    await page.setViewport({ width: 1024, height: 768 })
+    const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', roundId: oldCard.roundId, from: 'coach' })
+    await page.goto(baseUrl + '/student/ai-teacher/vocabulary?' + query, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.study-card .context-options')
+    await run({ page, writes, nextReads, pageErrors, releaseDraft, settle, oldCard, newCard })
+  } finally { if (heldDraft) await heldDraft.abort('failed').catch(() => {}); await browser.close() }
+}
+
+test('整轮拒绝并发保护 fixture：重读失败关闭旧卡并保留明确重试', { skip, timeout: 40_000 }, async () => {
+  for (const nextFailure of ['abort', '500']) await withRejectedRoundRace({ nextFailure }, async ({ page, writes, nextReads, pageErrors, oldCard }) => {
+    await page.click('.context-options button:nth-child(2)')
+    await page.waitForSelector('.vocabulary-coach .state button', { timeout: 3_000 })
+    for (const selector of ['.study-card', '.pause', '.context-options', '.reveal']) assert.equal(await page.$(selector), null, '已知失效旧卡不因重读失败继续可写')
+    assert.match(await page.$eval('.state', element => element.textContent), /内容有误|重新/)
+    assert.deepEqual(pageErrors, [], '重读失败不得产生 pageerror')
+    assert.deepEqual(await page.evaluate(() => window.__roundRaceUnhandled), [], '重读失败不得产生 unhandledrejection')
+    assert.ok(nextReads.length >= 2 && nextReads.every(query => query.roundId === oldCard.roundId), '失败读取仍绑定原轮次')
+    await page.click('.state button')
+    await page.waitForSelector('.content-pending .recover-round:not([disabled])', { timeout: 3_000 })
+    assert.equal(writes.length, 1, '重读重试不制造写入或自动恢复')
+    assert.deepEqual(pageErrors, [])
+    assert.deepEqual(await page.evaluate(() => window.__roundRaceUnhandled), [])
+  })
+})
+
+test('整轮拒绝并发保护 fixture：首个草稿失效后停止旧卡后续排队写入', { skip, timeout: 30_000 }, async () => {
+  await withRejectedRoundRace({ holdDraft: true }, async ({ page, writes, nextReads, releaseDraft, settle, oldCard }) => {
+    const sent = page.waitForRequest(request => request.url().endsWith('/round-tasks/task:race-old/input') && request.method() === 'POST')
+    await page.click('.context-options button:nth-child(2)'); await sent
+    await page.click('.context-options button:nth-child(3)')
+    await releaseDraft('content')
+    await page.waitForSelector('.content-pending .recover-round:not([disabled])', { timeout: 3_000 })
+    await settle()
+    assert.deepEqual(writes.filter(item => item.route.endsWith('/input')).map(item => item.body), [{ draft: '1' }], '第二个旧卡草稿在队列发送前必须被阻止')
+    assert.ok(nextReads.every(query => query.roundId === oldCard.roundId))
+    assert.equal(await page.$('.study-card'), null)
+  })
+})
+
+test('整轮拒绝并发保护 fixture：旧草稿迟到不改显式恢复的新轮次', { skip, timeout: 40_000 }, async () => {
+  for (const oldFailure of ['content', 'abort']) await withRejectedRoundRace({ holdDraft: true }, async ({ page, writes, nextReads, releaseDraft, settle, oldCard, newCard, pageErrors }) => {
+    const dialogs = []
+    page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
+    const sent = page.waitForRequest(request => request.url().endsWith('/round-tasks/task:race-old/input') && request.method() === 'POST')
+    await page.click('.context-options button:nth-child(2)'); await sent
+    await page.click('.study-hint-control')
+    await page.waitForSelector('.content-pending .recover-round:not([disabled])', { timeout: 3_000 })
+    await page.click('.recover-round')
+    await page.waitForFunction(() => document.querySelector('.word-area')?.textContent.includes('new-word'))
+    const newDraft = page.waitForRequest(request => request.url().endsWith('/round-tasks/task:race-new/input') && request.method() === 'POST')
+    await page.click('.context-options button:nth-child(2)'); await newDraft
+    await page.waitForFunction(() => document.querySelector('.answer-form small')?.textContent.includes('选择已保存'))
+    await page.click('.answer-form .primary')
+    await page.waitForFunction(() => document.querySelector('.result')?.textContent.includes('新轮答案'))
+    const snapshot = () => page.evaluate(() => ({ round: new URL(location.href).searchParams.get('roundId'), card: document.querySelector('.study-card')?.textContent, result: document.querySelector('.result')?.textContent, notice: [...document.querySelectorAll('.inline-notice')].map(element => element.textContent) }))
+    const before = await snapshot(), readCount = nextReads.length, writeCount = writes.length
+    assert.equal(before.round, newCard.roundId)
+    assert.equal(newCard.draft, '1', '新轮草稿由正常选择写入')
+    assert.ok(writes.some(item => item.route.endsWith('/rounds') && item.body.recoverRoundId === oldCard.roundId), '新轮只由明确恢复创建')
+    await releaseDraft(oldFailure); await settle()
+    assert.deepEqual(await snapshot(), before, '迟到旧 response 不覆盖新轮卡、结果、notice 或 route')
+    assert.equal(nextReads.length, readCount, '迟到旧错误不得借当前新轮身份重读')
+    assert.equal(writes.length, writeCount)
+    assert.deepEqual(pageErrors, [])
+    assert.deepEqual(await page.evaluate(() => window.__roundRaceUnhandled), [])
+    await Promise.all([
+      page.waitForFunction(() => location.pathname === '/student/ai-teacher', { timeout: 3_000 }),
+      page.click('.vocabulary-header .back'),
+    ])
+    assert.deepEqual(dialogs, [], '旧 draftFailed 不得使已保存新轮结果变成离开确认')
+    assert.equal(new URL(page.url()).pathname, '/student/ai-teacher')
+  })
+})
+
+test('整轮拒绝并发保护 fixture：订正卡失效后不保留旧输入离开确认', { skip, timeout: 30_000 }, async () => {
+  await withRejectedRoundRace({ retryContent: true }, async ({ page, writes, nextReads, pageErrors, oldCard }) => {
+    const dialogs = []
+    page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss() })
+    await page.click('.answer-form .primary')
+    await page.waitForSelector('.result .retry-action', { timeout: 3_000 })
+    await page.click('.retry-action')
+    await page.click('.context-options button:nth-child(2)')
+    assert.equal(await page.$eval('.context-options button:nth-child(2)', button => button.getAttribute('aria-pressed')), 'true', '订正答案通过正常选择产生')
+    const rejected = page.waitForRequest(request => request.url().endsWith('/vocabulary/answers') && JSON.parse(request.postData() || '{}').isRetry === true, { timeout: 3_000 })
+    await page.click('.answer-form .primary'); await rejected
+    await page.waitForSelector('.content-pending .recover-round:not([disabled])', { timeout: 3_000 })
+    assert.equal(await page.$('.study-card'), null)
+    assert.equal(await page.$('.result'), null)
+    const answers = writes.filter(item => item.route.endsWith('/answers')).map(item => ({ taskId: item.body.taskId, answer: item.body.answer, isRetry: item.body.isRetry }))
+    assert.deepEqual(answers, [{ taskId: oldCard.taskId, answer: '0', isRetry: false }, { taskId: oldCard.taskId, answer: '1', isRetry: true }], '首次作答与订正均绑定原任务')
+    assert.equal(writes.length, 2, '本地订正不制造草稿或自动恢复写入')
+    assert.ok(nextReads.length === 2 && nextReads.every(query => query.roundId === oldCard.roundId), '内容失效重读绑定原轮次')
+    const [left, clicked] = await Promise.allSettled([
+      page.waitForFunction(() => location.pathname === '/student/ai-teacher', { timeout: 3_000 }),
+      page.click('.vocabulary-header .back'),
+    ])
+    assert.equal(clicked.status, 'fulfilled', '返回由一次普通点击完成')
+    assert.deepEqual(dialogs, [], '已知失效的订正输入不得继续触发离开确认')
+    assert.equal(left.status, 'fulfilled', '正常返回必须在原三秒预算内完成路由')
+    assert.equal(new URL(page.url()).pathname, '/student/ai-teacher')
+    assert.deepEqual(pageErrors, [])
+    assert.deepEqual(await page.evaluate(() => window.__roundRaceUnhandled), [])
+  })
+})
+
+test('整轮拒绝并发保护 fixture：确认离开后的旧草稿不能影响重入新页面', { skip, timeout: 40_000 }, async () => {
+  for (const oldFailure of ['content', 'abort']) await withRejectedRoundRace({ holdDraft: true, reenterNewRound: true }, async ({ page, writes, nextReads, pageErrors, releaseDraft, settle, oldCard, newCard }) => {
+    const dialogs = []
+    page.on('dialog', async dialog => { dialogs.push(dialog.message()); if (dialogs.length === 1) await dialog.accept(); else await dialog.dismiss() })
+    const sent = page.waitForRequest(request => request.url().endsWith('/round-tasks/task:race-old/input') && request.method() === 'POST', { timeout: 3_000 })
+    await page.click('.context-options button:nth-child(2)'); await sent
+    await Promise.all([
+      page.waitForFunction(() => location.pathname === '/student/ai-teacher', { timeout: 3_000 }),
+      page.click('.vocabulary-header .back'),
+    ])
+    assert.deepEqual(dialogs, ['输入尚未保存，确定放弃并离开？取消可继续编辑。'], '旧草稿保存中由正常确认明确离开')
+    await Promise.all([
+      page.waitForSelector('.existing-round button:not([disabled])', { timeout: 3_000 }),
+      page.goBack({ waitUntil: 'domcontentloaded', timeout: 3_000 }),
+    ])
+    await page.click('.existing-round button')
+    await page.waitForFunction(() => document.querySelector('.word-area')?.textContent.includes('new-word'), { timeout: 3_000 })
+    const snapshot = () => page.evaluate(() => ({ url: location.href, card: document.querySelector('.study-card')?.textContent, result: document.querySelector('.result')?.textContent, notice: [...document.querySelectorAll('.inline-notice')].map(element => element.textContent) }))
+    const before = await snapshot(), readCount = nextReads.length, writeCount = writes.length
+    assert.equal(new URL(before.url).searchParams.get('roundId'), newCard.roundId)
+    assert.deepEqual(nextReads.map(query => query.roundId), [oldCard.roundId, newCard.roundId], '重入由正式继续入口读取 fixture 提供的新轮次')
+    const finished = new Promise(resolve => {
+      const event = oldFailure === 'abort' ? 'requestfailed' : 'requestfinished'
+      const listener = request => { if (request.url().endsWith('/round-tasks/task:race-old/input')) { page.off(event, listener); resolve() } }
+      page.on(event, listener)
+    })
+    await releaseDraft(oldFailure); await finished; await settle()
+    assert.equal(nextReads.length, readCount, '已卸载旧卡回调不得再发旧轮次 GET')
+    assert.equal(writes.length, writeCount, '已卸载旧卡回调不得制造写入')
+    assert.deepEqual(await snapshot(), before, '旧回调不得改写重入页面的全局路由或卡片')
+    assert.deepEqual(dialogs, ['输入尚未保存，确定放弃并离开？取消可继续编辑。'])
+    assert.deepEqual(pageErrors, [])
+    assert.deepEqual(await page.evaluate(() => window.__roundRaceUnhandled), [])
+  })
+})

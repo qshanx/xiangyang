@@ -73,19 +73,43 @@ const saving = ref(false), draftFailed = ref(false), retryOriginal = ref<any>()
 let draftQueue: Promise<unknown> = Promise.resolve(), draftCount = 0
 function saveDraft() {
   if (retrying.value || submitting.value || !card.value) return
-  const taskId = card.value.taskId, draft = answer.value
+  const request = captureCardRequest(), draft = answer.value
+  if (!request) return
   saving.value = true; draftCount++
-  draftQueue = draftQueue.catch(() => undefined).then(async () => { await vocabularyApi.taskInput(taskId, { draft }); draftFailed.value = false }).catch(async (cause: any) => { const message = cause?.response?.data?.message; if (String(message).includes('内容有误')) { draftFailed.value = false; await reloadAfterContentError(message) } else draftFailed.value = true }).finally(() => { draftCount--; saving.value = draftCount > 0 })
+  draftQueue = draftQueue.catch(() => undefined).then(async () => {
+    if (!isCurrentCard(request)) return
+    await vocabularyApi.taskInput(request.taskId, { draft })
+    if (isCurrentCard(request)) draftFailed.value = false
+  }).catch(async (cause: any) => {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else draftFailed.value = true
+  }).finally(() => { if (isCurrentCard(request)) { draftCount--; saving.value = draftCount > 0 } })
 }
 function directionLabel(direction: string) { return ({ english_to_chinese: '第 1 层 · 英译中', chinese_to_english: '第 2 层 · 中译英', context: '第 3 层 · 语境辨义' } as Record<string, string>)[direction] || direction }
 function dueLabel(date: string) { return new Date(date).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' }) }
 function preventComposing(event: KeyboardEvent) { if (event.isComposing || event.keyCode === 229) event.preventDefault() }
-async function diagnose(diagnostic: string) { if (submitting.value) return; submitting.value = true; notice.value = ''; try { const response: any = unwrap(await vocabularyApi.taskInput(card.value.taskId, { diagnostic })); result.value = response.result; card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa } catch (cause: any) { const message = cause?.response?.data?.message || '辨义未保存，请重试'; if (String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value = message } finally { submitting.value = false } }
+async function diagnose(diagnostic: string) {
+  const request = captureCardRequest()
+  if (submitting.value || !request) return
+  submitting.value = true; notice.value = ''
+  try {
+    const response: any = unwrap(await vocabularyApi.taskInput(request.taskId, { diagnostic }))
+    if (!isCurrentCard(request)) return
+    result.value = response.result; card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa
+  } catch (cause: any) {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message || '辨义未保存，请重试'
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else notice.value = message
+  } finally { if (isCurrentCard(request)) submitting.value = false }
+}
 function hasUnsaved() { return saving.value || draftFailed.value || (retrying.value && Boolean(answer.value) && !result.value) }
 function beforeUnload(event: BeforeUnloadEvent) { if (hasUnsaved() || submitting.value) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(() => !submitting.value && (!hasUnsaved() || window.confirm('输入尚未保存，确定放弃并离开？取消可继续编辑。')))
 onMounted(() => { window.addEventListener('beforeunload', beforeUnload); window.addEventListener('resize', updateViewport) })
-onUnmounted(() => { window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
+onUnmounted(() => { resetCardRequests(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('resize', updateViewport) })
 const scopes = ref<VocabularyScope[]>([]); const scopeKey = ref(''); const lessonCode = ref(''); const newWordQuota = ref(5); const plan = ref<any>(); const card = ref<any>(); const completedRound = ref<any>(); const result = ref<any>(); const answer = ref(''); const loading = ref(true); const error = ref(''); const notice = ref(''); const submitting = ref(false); const retrying = ref(false); const paused = ref(false); const view = ref<'prepare' | 'study' | 'complete'>('prepare'); const audio = ref<HTMLAudioElement>(); const audioStatus = ref<'idle' | 'loading' | 'playing' | 'failed'>('idle'); const feedbackOpen = ref(false); const feedbackReason = ref('audio_unclear'); const feedbackDetail = ref(''); const feedbackMessage = ref(''); const feedbackDialog = ref<HTMLDialogElement>(); const touchStartX = ref<number>(); const answerRequestId = ref(''); const contextHintVisible = ref(false); const hintUsed = ref(false)
 const learningMode = ref<VocabularyLearningMode>('mixed'), activeRoundId = ref('')
 const scope = computed(() => scopes.value.find(item => scopeId(item) === scopeKey.value)); const scopeId = (item: VocabularyScope) => `${item.grade}|${item.edition}|${item.volume}`; const selectedScope = () => scope.value && ({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(lessonCode.value ? { unitCode: lessonCode.value } : {}), ...(learningMode.value !== 'mixed' ? { learningMode: learningMode.value } : {}), continuous: true }); const canPlayAudio = computed(() => Boolean(card.value?.audioRef && (card.value?.direction === 'english_to_chinese' || result.value)));
@@ -94,16 +118,31 @@ const firstStudyComplete = computed(() => Boolean(completedRound.value?.firstStu
 const studyLabel = computed(() => scope.value?.sourceOrder ? (learningMode.value === 'review' ? '复习本单元到期单词' : '按教材顺序学习本单元') : undefined)
 const learnableUnitCodes = computed(() => !plan.value || plan.value?.status === 'existing_round' ? [] : plan.value?.activeRound ? [plan.value.activeRound.unitCode] : scope.value?.lessons.filter(lesson => learningMode.value === 'review' || (!lesson.locked && !lesson.contentPending && !(plan.value?.status === 'content_pending' && lesson.code === lessonCode.value))).map(lesson => lesson.code) || [])
 function currentLessonCode() { return scope.value?.lessons.find(lesson => !lesson.completed && !lesson.locked)?.code || (learningMode.value === 'ordered' ? '' : scope.value?.lessons.find(lesson => !lesson.locked)?.code) || '' } function unwrap(response: any) { return response?.data ?? response }
+let cardEpoch = 0, cardRead = 0
+type CardRequest = { epoch: number; card: any; query: NonNullable<ReturnType<typeof selectedScope>>; roundId: string; taskId: string }
+function captureCardRequest(): CardRequest | undefined {
+  const query = selectedScope()
+  if (!query || loading.value || error.value || view.value !== 'study' || card.value?.status !== 'ready') return
+  return { epoch: cardEpoch, card: card.value, query: { ...query }, roundId: card.value.roundId, taskId: card.value.taskId }
+}
+function isCurrentCard(request: CardRequest) { return request.epoch === cardEpoch && request.card === card.value && request.roundId === activeRoundId.value && view.value === 'study' && !loading.value && !error.value }
+function resetCardRequests() {
+  cardEpoch++; cardRead++; draftQueue = Promise.resolve(); draftCount = 0
+  saving.value = false; draftFailed.value = false; submitting.value = false
+}
 let targetedQueryHandled = false
-let planRequest = 0
+let planRequest = 0, loadRequest = 0
 async function syncRoute() {
   if (!scope.value) return
   await router.replace({ query: { ...route.query, grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, unitCode: lessonCode.value || undefined, learningMode: learningMode.value !== 'mixed' ? learningMode.value : undefined, roundId: activeRoundId.value || undefined } })
 }
 async function load() {
+  const seq = ++loadRequest, read = ++cardRead
   loading.value = true; error.value = ''
   try {
-    scopes.value = unwrap(await vocabularyApi.scopes())
+    const available = unwrap(await vocabularyApi.scopes())
+    if (read !== cardRead) return
+    scopes.value = available
     if (!scopeKey.value) {
       const hasTarget = route.query.from === 'today' || route.query.from === 'coach' || ['grade', 'edition', 'volume', 'unitCode'].some(key => route.query[key] !== undefined)
       const requested = scopes.value.find(item => item.grade === route.query.grade && item.edition === route.query.edition && item.volume === route.query.volume)
@@ -126,17 +165,18 @@ async function load() {
     if (!lessonCode.value) lessonCode.value = currentLessonCode()
     if (lessonCode.value && !scope.value.lessons.some(lesson => lesson.code === lessonCode.value)) throw new Error('指定单元当前不可学习，请重新选择单元。')
     await loadPlan()
-    if (activeRoundId.value && plan.value?.status !== 'existing_round') applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: activeRoundId.value }))
+    if (read !== cardRead) return
+    if (activeRoundId.value && plan.value?.status !== 'existing_round') applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: activeRoundId.value }), read)
     else if (route.query.targeted === '1' && !targetedQueryHandled && plan.value?.status !== 'existing_round') { targetedQueryHandled = true; await startTargeted({ unitCode: typeof route.query.unitCode === 'string' ? lessonCode.value : undefined }) }
-  } catch (cause: any) { error.value = cause?.response?.data?.message || cause?.message || '词汇学习暂时不可用' }
-  finally { loading.value = false }
+  } catch (cause: any) { if (read === cardRead) error.value = cause?.response?.data?.message || cause?.message || '词汇学习暂时不可用' }
+  finally { if (seq === loadRequest) loading.value = false }
 }
 async function loadPlan() {
   if (!scope.value) return
-  const seq = ++planRequest
+  const seq = ++planRequest, read = cardRead
   plan.value = undefined
   const value = unwrap(await vocabularyApi.plan(selectedScope()!))
-  if (seq !== planRequest) return
+  if (seq !== planRequest || read !== cardRead) return
   plan.value = value
   if (plan.value?.status !== 'ready') notice.value = plan.value?.message || ''
 }
@@ -147,17 +187,19 @@ async function continueExistingRound() {
   const round = plan.value?.activeRound
   if (!round || submitting.value) return
   lessonCode.value = round.unitCode; learningMode.value = round.learningMode || 'mixed'; activeRoundId.value = round.id; notice.value = ''; submitting.value = true
-  try { applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: round.id })) }
-  catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法继续原轮次，请重试' }
-  finally { submitting.value = false }
+  const read = ++cardRead
+  try { applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: round.id }), read) }
+  catch (cause: any) { if (read === cardRead) notice.value = cause?.response?.data?.message || '暂时无法继续原轮次，请重试' }
+  finally { if (read === cardRead) submitting.value = false }
 }
 async function recoverRound() {
   const roundId = plan.value?.recoverRoundId
   if (!roundId || !scope.value || submitting.value) return
   submitting.value = true
-  try { applyCard(await vocabularyApi.startRound({ ...selectedScope()!, recoverRoundId: roundId })) }
-  catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法恢复学习，请重试'; if (plan.value) plan.value.message = notice.value }
-  finally { submitting.value = false }
+  const read = ++cardRead
+  try { applyCard(await vocabularyApi.startRound({ ...selectedScope()!, recoverRoundId: roundId }), read) }
+  catch (cause: any) { if (read === cardRead) { notice.value = cause?.response?.data?.message || '暂时无法恢复学习，请重试'; if (plan.value) plan.value.message = notice.value } }
+  finally { if (read === cardRead) submitting.value = false }
 }
 async function startUnit(unitCode: string) {
   if (!scope.value || submitting.value || !learnableUnitCodes.value.includes(unitCode)) return
@@ -169,8 +211,10 @@ async function startUnit(unitCode: string) {
   finally { submitting.value = false }
 }
 function newRequestId() { return globalThis.crypto?.randomUUID?.() || `vocabulary-${Date.now()}-${Math.random().toString(16).slice(2)}` }
-function applyCard(response: any) {
+function applyCard(response: any, read?: number) {
+  if (read !== undefined && read !== cardRead) return
   const data = unwrap(response)
+  resetCardRequests(); error.value = ''
   if (data.learningMode && data.status !== 'existing_round') learningMode.value = data.learningMode
   if (['round_complete', 'daily_complete', 'complete', 'unit_complete'].includes(data.status)) {
     completedRound.value = data.status === 'complete' ? { ...data, status: 'unit_complete' } : data
@@ -184,15 +228,111 @@ function applyCard(response: any) {
   } else error.value = data.message || '暂时无法继续学习'
 }
 async function startTargeted(target: { unitCode?: string; direction?: string } = {}) { if (!scope.value || submitting.value) return; submitting.value = true; try { applyCard(await vocabularyApi.targeted({ grade: scope.value.grade, edition: scope.value.edition, volume: scope.value.volume, ...(scope.value.sourceOrder ? { learningMode: 'review' as const } : {}), ...target })); } catch (cause: any) { error.value = cause?.response?.data?.message || '暂时无法开始针对性学习' } finally { submitting.value = false } }
-async function showStudyHint() { if (submitting.value) return; submitting.value = true; try { const data:any = unwrap(await vocabularyApi.taskInput(card.value.taskId, { hint: true })); card.value.hints = data.hints; card.value.hintLevel = data.hintLevel; hintUsed.value = true } catch (cause: any) { const message = cause?.response?.data?.message; if (String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value = '提示未加载，请重试' } finally { submitting.value = false } }
+async function showStudyHint() {
+  const request = captureCardRequest()
+  if (submitting.value || !request) return
+  submitting.value = true
+  try {
+    const data: any = unwrap(await vocabularyApi.taskInput(request.taskId, { hint: true }))
+    if (!isCurrentCard(request)) return
+    card.value.hints = data.hints; card.value.hintLevel = data.hintLevel; hintUsed.value = true
+  } catch (cause: any) {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else notice.value = '提示未加载，请重试'
+  } finally { if (isCurrentCard(request)) submitting.value = false }
+}
 async function skipWord() { if (!card.value || card.value.learningMode === 'ordered' || submitting.value || saving.value || draftFailed.value) return; submitting.value = true; notice.value = ''; audio.value?.pause(); try { applyCard(await vocabularyApi.skip(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '暂时无法跳过，请重试' } finally { submitting.value = false } }
 async function returnToMap() {
   if (learningMode.value === 'ordered' && firstStudyComplete.value) lessonCode.value = completedRound.value?.nextUnitCode || ''
   activeRoundId.value = ''; card.value = undefined; view.value = 'prepare'; await load(); await syncRoute()
 }
 async function continueLearning() { await returnToMap(); if (!error.value && plan.value?.status === 'ready' && lessonCode.value) await startRound() }
-async function startRound() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { error.value = cause?.response?.data?.message || '无法开始本轮学习' } } async function adjustNewWordQuota() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法调整今日新词数量'; newWordQuota.value = card.value?.progress?.newWordQuota || 5 } } async function showContextHint() { submitting.value = true; try { const response: any = unwrap(await vocabularyApi.taskInput(card.value.taskId, { hint: true })); card.value.contextHintZh = response.hint; contextHintVisible.value = true; hintUsed.value = true } catch (cause: any) { const message = cause?.response?.data?.message; if (String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value = '提示暂不可用，请重试' } finally { submitting.value = false } } async function reloadAfterContentError(message:string) { notice.value=message; if(scope.value) applyCard(await vocabularyApi.next({ ...selectedScope()!, roundId: card.value?.roundId })) } async function submit() { if (!card.value || submitting.value || !answer.value.trim()) return; submitting.value = true; notice.value = ''; if (!answerRequestId.value) answerRequestId.value = newRequestId(); try { await draftQueue; result.value = unwrap(await vocabularyApi.answer({ taskId: card.value.taskId, direction: card.value.direction, answer: answer.value, isRetry: retrying.value, requestId: answerRequestId.value, hintUsed: hintUsed.value })); if (!result.value.diagnostic) { card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa } } catch (cause: any) { const message=cause?.response?.data?.message || '暂时无法判定；答案已保留，请重试'; if(String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value=message } finally { submitting.value = false } } async function reveal() { if (retrying.value) { result.value = retryOriginal.value; retrying.value = false; return } if (submitting.value) return; submitting.value = true; try { await draftQueue; result.value = unwrap(await vocabularyApi.reveal(card.value.taskId, hintUsed.value)); card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa } catch (cause: any) { const message=cause?.response?.data?.message || '暂时无法显示答案，请重试'; if(String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value=message } finally { submitting.value = false } } function retry() { retryOriginal.value = result.value; result.value = undefined; answer.value = ''; notice.value = ''; answerRequestId.value = ''; retrying.value = true } async function advance() { if (submitting.value || result.value?.diagnostic) return; submitting.value = true; audio.value?.pause(); try { applyCard(await vocabularyApi.advance(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法切换下一词，请重试' } finally { submitting.value = false } }
-async function togglePause() { if (!scope.value || submitting.value) return; submitting.value = true; try { const query = { ...selectedScope()!, roundId: activeRoundId.value }; const data = unwrap(await (paused.value ? vocabularyApi.resume(query) : vocabularyApi.pause(query))); if (data.status === 'existing_round') { applyCard(data); return } paused.value = !paused.value; if (paused.value) audio.value?.pause() } catch (cause: any) { const message = cause?.response?.data?.message || '暂时无法保存暂停状态，请重试'; if (String(message).includes('内容有误')) await reloadAfterContentError(message); else notice.value = message } finally { submitting.value = false } } function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; audioStatus.value = 'loading'; audio.value.play().catch(() => { audioStatus.value = 'failed' }) } async function submitFeedback() { try { await vocabularyApi.audioFeedback({ entryId: card.value.entryId, rating: 'unsatisfied', reason: feedbackReason.value, detail: feedbackDetail.value || undefined }); feedbackMessage.value = '已提交，继续当前题。'; setTimeout(() => { feedbackOpen.value = false; feedbackMessage.value = '' }, 700) } catch { feedbackMessage.value = '提交失败，请稍后重试。' } } function onTouchStart(event: TouchEvent) { touchStartX.value = event.changedTouches[0]?.clientX } function onTouchEnd(event: TouchEvent) { const start = touchStartX.value; const end = event.changedTouches[0]?.clientX; touchStartX.value = undefined; if (result.value && !result.value.diagnostic && start !== undefined && end !== undefined && start - end > 72) void advance() } function verdictLabel(verdict: string) { return ({ correct: '答对了', partial: '接近答案', incorrect: '先记一记', uncertain: '暂时无法判定', revealed: '先看答案，之后再复习' } as Record<string, string>)[verdict] || verdict } watch(feedbackOpen, open => { if (open) feedbackDialog.value?.showModal(); else if (feedbackDialog.value?.open) feedbackDialog.value.close() }); onMounted(load)
+async function startRound() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { error.value = cause?.response?.data?.message || '无法开始本轮学习' } } async function adjustNewWordQuota() { try { applyCard(await vocabularyApi.startRound(selectedScope()!)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法调整今日新词数量'; newWordQuota.value = card.value?.progress?.newWordQuota || 5 } }
+async function showContextHint() {
+  const request = captureCardRequest()
+  if (submitting.value || !request) return
+  submitting.value = true
+  try {
+    const response: any = unwrap(await vocabularyApi.taskInput(request.taskId, { hint: true }))
+    if (!isCurrentCard(request)) return
+    card.value.contextHintZh = response.hint; contextHintVisible.value = true; hintUsed.value = true
+  } catch (cause: any) {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else notice.value = '提示暂不可用，请重试'
+  } finally { if (isCurrentCard(request)) submitting.value = false }
+}
+async function reloadAfterContentError(message: string, request: CardRequest) {
+  if (!isCurrentCard(request)) return
+  audio.value?.pause(); resetCardRequests()
+  const read = cardRead
+  notice.value = message; error.value = message; activeRoundId.value = request.roundId
+  view.value = 'prepare'; card.value = undefined; result.value = undefined; paused.value = false
+  answer.value = ''; retrying.value = false; answerRequestId.value = ''; retryOriginal.value = undefined
+  try { applyCard(await vocabularyApi.next({ ...request.query, roundId: request.roundId }), read) }
+  catch { if (read === cardRead) error.value = message }
+}
+async function submit() {
+  const request = captureCardRequest(), queued = draftQueue
+  if (!request || submitting.value || !answer.value.trim()) return
+  submitting.value = true; notice.value = ''
+  if (!answerRequestId.value) answerRequestId.value = newRequestId()
+  const payload = { taskId: request.taskId, direction: request.card.direction, answer: answer.value, isRetry: retrying.value, requestId: answerRequestId.value, hintUsed: hintUsed.value }
+  try {
+    await queued
+    if (!isCurrentCard(request)) return
+    const response = unwrap(await vocabularyApi.answer(payload))
+    if (!isCurrentCard(request)) return
+    result.value = response
+    if (!result.value.diagnostic) { card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa }
+  } catch (cause: any) {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message || '暂时无法判定；答案已保留，请重试'
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else notice.value = message
+  } finally { if (isCurrentCard(request)) submitting.value = false }
+}
+async function reveal() {
+  const request = captureCardRequest(), queued = draftQueue
+  if (!request || submitting.value) return
+  if (retrying.value) { result.value = retryOriginal.value; retrying.value = false; return }
+  submitting.value = true
+  const usedHint = hintUsed.value
+  try {
+    await queued
+    if (!isCurrentCard(request)) return
+    const response = unwrap(await vocabularyApi.reveal(request.taskId, usedHint))
+    if (!isCurrentCard(request)) return
+    result.value = response; card.value.audioRef = result.value.audioRef; card.value.ipa = result.value.ipa
+  } catch (cause: any) {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message || '暂时无法显示答案，请重试'
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else notice.value = message
+  } finally { if (isCurrentCard(request)) submitting.value = false }
+}
+function retry() { retryOriginal.value = result.value; result.value = undefined; answer.value = ''; notice.value = ''; answerRequestId.value = ''; retrying.value = true } async function advance() { if (submitting.value || result.value?.diagnostic) return; submitting.value = true; audio.value?.pause(); try { applyCard(await vocabularyApi.advance(card.value.taskId)) } catch (cause: any) { notice.value = cause?.response?.data?.message || '无法切换下一词，请重试' } finally { submitting.value = false } }
+async function togglePause() {
+  const request = captureCardRequest()
+  if (submitting.value || !request) return
+  submitting.value = true
+  try {
+    const query = { ...request.query, roundId: request.roundId }
+    const data = unwrap(await (paused.value ? vocabularyApi.resume(query) : vocabularyApi.pause(query)))
+    if (!isCurrentCard(request)) return
+    if (data.status === 'existing_round') { applyCard(data); return }
+    paused.value = !paused.value; if (paused.value) audio.value?.pause()
+  } catch (cause: any) {
+    if (!isCurrentCard(request)) return
+    const message = cause?.response?.data?.message || '暂时无法保存暂停状态，请重试'
+    if (String(message).includes('内容有误')) await reloadAfterContentError(message, request)
+    else notice.value = message
+  } finally { if (isCurrentCard(request)) submitting.value = false }
+}
+function playAudio() { if (!audio.value) return; audio.value.currentTime = 0; audioStatus.value = 'loading'; audio.value.play().catch(() => { audioStatus.value = 'failed' }) } async function submitFeedback() { try { await vocabularyApi.audioFeedback({ entryId: card.value.entryId, rating: 'unsatisfied', reason: feedbackReason.value, detail: feedbackDetail.value || undefined }); feedbackMessage.value = '已提交，继续当前题。'; setTimeout(() => { feedbackOpen.value = false; feedbackMessage.value = '' }, 700) } catch { feedbackMessage.value = '提交失败，请稍后重试。' } } function onTouchStart(event: TouchEvent) { touchStartX.value = event.changedTouches[0]?.clientX } function onTouchEnd(event: TouchEvent) { const start = touchStartX.value; const end = event.changedTouches[0]?.clientX; touchStartX.value = undefined; if (result.value && !result.value.diagnostic && start !== undefined && end !== undefined && start - end > 72) void advance() } function verdictLabel(verdict: string) { return ({ correct: '答对了', partial: '接近答案', incorrect: '先记一记', uncertain: '暂时无法判定', revealed: '先看答案，之后再复习' } as Record<string, string>)[verdict] || verdict } watch(feedbackOpen, open => { if (open) feedbackDialog.value?.showModal(); else if (feedbackDialog.value?.open) feedbackDialog.value.close() }); onMounted(load)
 </script>
 
 <style scoped>
