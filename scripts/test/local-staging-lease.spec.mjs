@@ -137,6 +137,46 @@ function releasedEnvironment(t, configChange = {}) {
   return { ...f, config }
 }
 
+test('explicit same-owner frontend migration inherits data and leaves a reused old frontend port alone', t => {
+  const f = releasedEnvironment(t), next = { ...f.config, ports: [55433, 3011, 5184, 3091] }, probed = []
+  const operation = beginOperation(next, 'start', { registry: f.registry, inherit: true, rebindFrontend: true, probe: config => {
+    probed.push(config)
+    return ['port:55433', ...(config.ports.includes(5181) ? ['port:5181'] : [])]
+  } })
+  assert.deepEqual(operation.lease.snapshot, snapshot)
+  assert.deepEqual(operation.lease.businessPorts, next.ports)
+  assert.equal(operation.lease.task, f.config.task)
+  assert.equal(operation.lease.frontendTransition.authorizedBy, 'start --inherit --rebind-frontend')
+  assert.ok(probed.every(config => !config.ports.includes(5181)))
+  assertOperation(next, 'start', operation.token, { registry: f.registry })
+})
+
+test('frontend migration rejects implicit inheritance, other owners and changes to other resources', t => {
+  const f = releasedEnvironment(t), next = { ...f.config, ports: [55433, 3011, 5184, 3091] }
+  const options = { registry: f.registry, probe: inactive, inherit: true, rebindFrontend: true }
+  assert.throws(() => beginOperation(next, 'start', { ...options, inherit: false }))
+  assert.throws(() => beginOperation(next, 'start', { ...options, rebindFrontend: false }))
+  for (const changed of [
+    { ...next, task: 'issue:9999' }, { ...next, root: '/other', staging: '/other/.local-staging' },
+    { ...next, label: 'another.label' }, { ...next, ports: [55441, 3011, 5184, 3091] },
+    { ...next, ports: [55433, 3021, 5184, 3091] }, { ...next, ports: [55433, 3011, 5184, 3101] },
+    { ...next, sharedGateway: false }, { ...next, ports: [...next.ports, 33107] }, f.config,
+  ]) assert.throws(() => beginOperation(changed, 'start', options))
+  for (const action of ['sync', 'stop', 'claim']) assert.throws(() => beginOperation(next, action, options))
+  assert.equal(readOccupancy(f.config, { registry: f.registry }).lease.state, 'released')
+})
+
+test('frontend migration rejects occupied new resources and changed snapshot identity', t => {
+  const f = releasedEnvironment(t), next = { ...f.config, ports: [55433, 3011, 5184, 3091] }
+  const options = { registry: f.registry, inherit: true, rebindFrontend: true }
+  for (const occupied of ['port:5184', 'port:3011', 'launchd:fixture']) {
+    assert.throws(() => beginOperation(next, 'start', { ...options, probe: () => ['port:55433', occupied] }))
+  }
+  writeFileSync(join(f.config.staging, 'runtime/database-snapshot.json'), JSON.stringify({ ...snapshot, sha256: 'b'.repeat(64) }))
+  assert.throws(() => beginOperation(next, 'start', { ...options, probe: inactive }))
+  assert.equal(readOccupancy(f.config, { registry: f.registry }).lease.state, 'released')
+})
+
 test('explicitly released environment can change only gateway mode before inherit or sync without stopping PG', t => {
   for (const action of ['start', 'sync']) {
     const f = releasedEnvironment(t), next = { ...f.config, sharedGateway: false }
@@ -240,6 +280,22 @@ test('CLI wrapper authenticates its child, blocks other owners and releases then
   result = f.invoke('run', 'start', '--owner', 'issue:1013', '--inherit'); assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /继承数据库来源: production-fixture.dump/)
   assert.equal(readOccupancy(f.config, { registry: f.registry }).lease.task, 'issue:1013')
+})
+
+test('CLI frontend migration retains child authentication and does not touch the old port occupant', t => {
+  const f = cliFixture(t)
+  assert.equal(f.invoke('run', 'start').status, 0)
+  writeFileSync(f.active, '[55433]')
+  assert.equal(f.invoke('run', 'stop', '--release').status, 0)
+  writeFileSync(f.active, '[55433,5181]')
+  const hook = join(f.root, 'scripts/local-staging.sh')
+  writeFileSync(hook, readFileSync(hook, 'utf8').replace('55433,3011,5181,3091', '55433,3011,5184,3091'))
+  const result = spawnSync(process.execPath, [join(f.root, 'scripts/local-staging-lease.mjs'), 'run', f.root, f.config.staging, 'fixture', '55433,3011,5184,3091', '--', 'start', '--owner', 'issue:1012', '--inherit', '--rebind-frontend'], { encoding: 'utf8', env: f.env })
+  assert.equal(result.status, 0, result.stderr)
+  const lease = readOccupancy({ ...f.config, ports: [55433, 3011, 5184, 3091] }, { registry: f.registry }).lease
+  assert.equal(lease.state, 'running'); assert.deepEqual(lease.snapshot, snapshot)
+  assert.equal(lease.frontendTransition.toPort, 5184)
+  assert.equal(readFileSync(f.active, 'utf8'), '[55433,5181]')
 })
 
 test('CLI status claim only writes ownership metadata and leaves external services untouched', t => {

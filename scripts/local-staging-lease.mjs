@@ -27,6 +27,11 @@ function gatewayOnlyChange(lease, config) {
   if (lease.businessPorts && JSON.stringify(lease.businessPorts) !== JSON.stringify(config.ports.slice(0, 4))) return false
   return JSON.stringify(withoutGateway(lease.resources)) === JSON.stringify(withoutGateway(resources(config)))
 }
+function frontendOnlyChange(lease, config) {
+  const before = lease.businessPorts, after = config.ports.slice(0, 4)
+  if (!Array.isArray(before) || before.length !== 4 || before[2] === after[2] || [0, 1, 3].some(index => before[index] !== after[index])) return false
+  return JSON.stringify(lease.resources.filter(value => value !== `port:${before[2]}`)) === JSON.stringify(resources(config).filter(value => value !== `port:${after[2]}`))
+}
 const validSnapshot = value => value && typeof value.snapshot === 'string' && value.snapshot && /^[a-f0-9]{64}$/.test(value.sha256) && Number.isFinite(Date.parse(value.restoredAt))
 const recordPath = (registry, config) => join(registry, createHash('sha256').update(JSON.stringify(resources(config))).digest('hex') + '.json')
 function writeRecord(path, value) {
@@ -76,7 +81,7 @@ export function probeResources(config) {
   }
   return active
 }
-export function beginOperation(config, action, { registry = defaultRegistry, probe = probeResources, claimUnowned = false, inherit = false } = {}) {
+export function beginOperation(config, action, { registry = defaultRegistry, probe = probeResources, claimUnowned = false, inherit = false, rebindFrontend = false } = {}) {
   return transaction(registry, () => {
     const occupancy = readOccupancy(config, { registry }), previous = occupancy.lease
     if (previous && previous.operation && alive(previous.operation.pid)) throw new Error(`持有任务 ${previous.task} 正在执行 ${previous.operation.action}，不能重叠运行`)
@@ -85,13 +90,15 @@ export function beginOperation(config, action, { registry = defaultRegistry, pro
     if (previous && previous.state !== 'released' && previous.task !== config.task) throw new Error(`资源由任务 ${previous.task} 持有；先由该任务 stop --release 明确释放，禁止抢占`)
     if (previous?.state === 'released' && action !== 'sync' && !inherit) throw new Error('环境已释放且数据库保留；start --inherit 明确继承已记录数据，或由新持有者主动 sync')
     const gatewayChange = previous && JSON.stringify(previous.resources) !== JSON.stringify(resources(config))
-    if (gatewayChange && (previous.state !== 'released' || !['start', 'sync'].includes(action) || !gatewayOnlyChange(previous, config))) throw scopeError()
+    const frontendChange = rebindFrontend && previous?.state === 'released' && previous.previousTask === config.task && action === 'start' && inherit && frontendOnlyChange(previous, config)
+    if (rebindFrontend && !frontendChange) throw new Error('前端端口迁移要求原任务已释放的同一实例、start --inherit，且仅改变前端端口')
+    if (gatewayChange && !frontendChange && (previous.state !== 'released' || !['start', 'sync'].includes(action) || !gatewayOnlyChange(previous, config))) throw scopeError()
     if (gatewayChange) {
       const current = snapshotIdentity(config)
-      if (!validSnapshot(previous.snapshot) || !current || ['snapshot', 'sha256', 'restoredAt'].some(key => current[key] !== previous.snapshot[key])) throw new Error('gateway 模式交接要求完整且一致的快照身份，保留原环境')
+      if (!validSnapshot(previous.snapshot) || !current || ['snapshot', 'sha256', 'restoredAt'].some(key => current[key] !== previous.snapshot[key])) throw new Error('资源交接要求完整且一致的快照身份，保留原环境')
     }
     const oldConfig = gatewayChange ? probeConfig(previous) : null
-    if (oldConfig) oldConfig.ports = [...config.ports.slice(0, 4), ...oldConfig.ports.filter(port => !config.ports.slice(0, 4).includes(port))]
+    if (oldConfig) oldConfig.ports = [...config.ports.slice(0, 4), ...oldConfig.ports.filter(port => !config.ports.slice(0, 4).includes(port) && !(frontendChange && port === previous.businessPorts[2]))]
     const active = [...new Set([...probe(config), ...(oldConfig ? probe(oldConfig) : [])])]
     if (!previous && active.length && !claimUnowned) throw new Error(`运行环境未归属（${active.join(', ')}）；先 status 核对，再显式 status --claim-unowned 只登记占用`)
     if (action === 'start') assertSnapshotRestored(join(config.staging, 'runtime'))
@@ -99,7 +106,8 @@ export function beginOperation(config, action, { registry = defaultRegistry, pro
     if (previous?.state === 'released' && action === 'start' && active.length && !previous.snapshot) throw new Error('继承的运行数据库缺少快照身份；请主动 sync，不能直接 start')
     const token = randomUUID(), now = new Date().toISOString()
     const lease = { ...previous, schema: 1, root: config.root, staging: config.staging, resources: resources(config), businessPorts: config.ports.slice(0, 4), sharedGateway: config.sharedGateway, snapshot: snapshotIdentity(config), task: config.task, acquiredAt: previous && previous.task === config.task ? previous.acquiredAt : now, updatedAt: now, state: 'operating', operation: { token, pid: process.pid, action, startedAt: now } }
-    if (gatewayChange) lease.gatewayTransition = { fromResources: previous.resources, toResources: lease.resources, authorizedBy: action === 'start' ? 'start --inherit' : 'sync', at: now }
+    if (frontendChange) lease.frontendTransition = { fromPort: previous.businessPorts[2], toPort: config.ports[2], authorizedBy: 'start --inherit --rebind-frontend', at: now }
+    else if (gatewayChange) lease.gatewayTransition = { fromResources: previous.resources, toResources: lease.resources, authorizedBy: action === 'start' ? 'start --inherit' : 'sync', at: now }
     writeRecord(occupancy.path, lease)
     return { token, lease, path: occupancy.path }
   })
@@ -145,15 +153,16 @@ export function formatOccupancy({ lease }, active = []) {
 function argumentsFor(argv) {
   const [root, staging, label, ports, separator, action, ...flags] = argv
   if (separator !== '--' || !['start', 'sync', 'stop', 'status'].includes(action)) throw new Error('用法：local-staging-lease.mjs <run|assert|status> root staging label ports -- action [--owner 身份] [--release|--inherit|--claim-unowned]')
-  let owner, release = false, inherit = false, claimUnowned = false
+  let owner, release = false, inherit = false, claimUnowned = false, rebindFrontend = false
   for (let index = 0; index < flags.length; index++) {
     if (flags[index] === '--owner' && flags[index + 1]) owner = flags[++index]
     else if (flags[index] === '--release' && action === 'stop') release = true
     else if (flags[index] === '--inherit' && action === 'start') inherit = true
+    else if (flags[index] === '--rebind-frontend' && action === 'start') rebindFrontend = true
     else if (flags[index] === '--claim-unowned' && action === 'status') claimUnowned = true
     else throw new Error(`不支持的 staging 参数：${flags[index]}`)
   }
-  return { config: stagingConfig(root, staging, label, ports.split(','), owner), action, release, inherit, claimUnowned }
+  return { config: stagingConfig(root, staging, label, ports.split(','), owner), action, release, inherit, claimUnowned, rebindFrontend }
 }
 async function main() {
   const [mode, ...argv] = process.argv.slice(2), options = argumentsFor(argv), { config, action } = options

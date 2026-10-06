@@ -73,6 +73,8 @@ bash scripts/local-staging.sh sync    # 显式刷新真实服务器快照，覆�
 
 日常测试使用已有的 `xiangyang_staging` 和真实账号。不要运行 seed、db push 或直接 npm dev 来替代这个环境。仅在明确需要刷新数据时执行 sync；不会因为没有历史快照元数据而自动覆盖现有库。
 
+原任务已 `stop --release` 的同一实例如需迁移前端端口，配置好新端口后使用 `start --inherit --rebind-frontend`。此显式入口只允许原持有任务改变前端端口，要求数据库快照身份一致、新端口空闲且原应用已停止；数据库、后端、OCR、gateway 模式和实例归属不能同时改变。已经释放给其他应用使用的旧前端端口不再由本实例停止或占用。
+
 后端构建信息在启动准备完成后记录。前端读取当前 checkout，源码改变但后端未重建时，status 明确显示不一致。旧数据库若没有恢复元数据则显示未记录；不把目录中最近的 dump 当作实际恢复证明。状态信息不输出数据库连接凭据。
 
 `start-dev.sh` / `stop-dev.sh` / `restart-dev.sh` 是兼容入口；Windows bat 不得绕过 staging 直接启动整套环境。`health-check.sh` / `health-check.bat` 只转发同一 status；任一隔离数据库或服务检查失败时返回非零，并继续输出其他状态。
