@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import request from '@/api/request'
+import request, { postJsonWithHeaderTime } from '@/api/request'
 import { createQuestionLearningSession, questionLearningSteps, type LearningAction, type LearningIntent } from '@/modules/wrong-question-learning-session'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -177,7 +177,7 @@ async function practiceChat(body:any,signal:AbortSignal) {
   const started=performance.now(),elapsed=()=>Math.max(0,Math.round(performance.now()-started))
   const message=String(body.message||''),metric:import('@/modules/wrong-question-stream').StreamLatency & {streaming:boolean}={traceId:crypto.randomUUID(),stage:phase.value,messageKind:/^(明白了|懂了|知道了|好的|好|我学会了|理解了)[。！!\s]*$/.test(message.trim())?'acknowledgement':/^我的选择[:：]/.test(message)?'card_answer':message.trim().length<=20?'short_message':'long_message',outcome:'failed',prepareMs:0,headersMs:null,acceptedMs:null,firstContentMs:null,elapsedMs:0,streaming:false}
   try {
-    const result=await request.post(base+'/action',{...body,traceId:metric.traceId},{signal,timeout:100000})
+    const result=await postJsonWithHeaderTime(base+'/action',{...body,traceId:metric.traceId},signal,()=>{metric.headersMs=elapsed()})
     metric.outcome='success';metric.firstContentMs=elapsed()
     return result
   }catch(error){if(signal.aborted)metric.outcome='cancelled';throw error}

@@ -208,9 +208,9 @@ test('collected photo session opens from the actual notebook and keeps its exist
     await page.type('textarea[aria-label="给教练的消息"]','这道题哪里需要检查？');await page.keyboard.press('Enter');await idle()
     const practiceChat = await read(`wrong-questions/${wrong.id}/coaching`)
     assert.ok(practiceChat.messages.some((item:any)=>item.content==='这道题哪里需要检查？'))
-    let practiceMetrics: Array<{ operation:string; traceId:string; streaming:boolean; outcome:string; elapsedMs:number; firstContentMs:number|null }> = []
+    let practiceMetrics: Array<{ operation:string; traceId:string; streaming:boolean; outcome:string; elapsedMs:number; firstContentMs:number|null; details:Record<string,unknown> }> = []
     for(let attempt=0;attempt<30;attempt++) {
-      practiceMetrics=await prisma.$queryRaw<typeof practiceMetrics>`SELECT operation, details->>'traceId' AS "traceId", streaming, outcome, elapsed_ms AS "elapsedMs", first_content_ms AS "firstContentMs" FROM ai_call_metrics WHERE operation IN ('photo_client_chat','photo_server_chat','dialogue_practice') AND details->>'traceId'=(SELECT details->>'traceId' FROM ai_call_metrics WHERE operation='photo_client_chat' AND streaming=false AND details->>'sessionId'=${session.id} ORDER BY id DESC LIMIT 1)`
+      practiceMetrics=await prisma.$queryRaw<typeof practiceMetrics>`SELECT operation, details->>'traceId' AS "traceId", streaming, outcome, elapsed_ms AS "elapsedMs", first_content_ms AS "firstContentMs", details FROM ai_call_metrics WHERE operation IN ('photo_client_chat','photo_server_chat','dialogue_practice') AND details->>'traceId'=(SELECT details->>'traceId' FROM ai_call_metrics WHERE operation='photo_client_chat' AND streaming=false AND details->>'sessionId'=${session.id} ORDER BY id DESC LIMIT 1)`
       if(['photo_client_chat','photo_server_chat','dialogue_practice'].every(operation=>practiceMetrics.some(row=>row.operation===operation)))break
       await new Promise(resolve=>setTimeout(resolve,100))
     }
@@ -218,7 +218,10 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.equal(new Set(practiceMetrics.map(row=>row.traceId)).size,1)
     assert.ok(practiceMetrics.every(row=>!row.streaming&&row.outcome==='success'&&row.elapsedMs>=0))
     assert.ok(practiceMetrics.filter(row=>row.operation!=='dialogue_practice').every(row=>row.firstContentMs!==null))
-    console.log('PHOTO_PRACTICE_METRICS',JSON.stringify(practiceMetrics))
+    const practiceClient = practiceMetrics.find(row=>row.operation==='photo_client_chat')!
+    assert.equal(typeof practiceClient.details.headersMs,'number')
+    assert.ok((practiceClient.details.headersMs as number) >= 0 && (practiceClient.details.headersMs as number) <= practiceClient.firstContentMs!)
+    console.log('PHOTO_PRACTICE_METRICS',JSON.stringify(practiceMetrics.map(({operation,traceId,streaming,outcome,elapsedMs,firstContentMs,details})=>({operation,traceId,streaming,outcome,elapsedMs,firstContentMs,headersMs:details.headersMs ?? null}))))
     await page.type('textarea[aria-label="给教练的消息"]','8')
     await clickText('提交答案');await idle()
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent?.trim()==='继续练习'&&!button.disabled))
