@@ -57,9 +57,9 @@ const returnToUpload = computed(() => typeof route.query.returnTo === 'string' &
 const base = `/student/photo-study/sessions/${props.sessionId}/coaching`
 const api = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/,'')
 function reportLatency(kind: 'map' | 'action') {
-  return (metric: import('@/modules/wrong-question-stream').StreamLatency) => {
+  return (metric: import('@/modules/wrong-question-stream').StreamLatency & { streaming?: boolean }) => {
     const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
-    void fetch(`${api}${base}/${kind}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{})
+    try { void fetch(`${api}${base}/${kind}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{}) } catch { /* Metrics must not change the learning result. */ }
   }
 }
 const chatStream = createWrongQuestionStream(api + base + '/action/stream',globalThis.fetch,reportLatency('action')), mapStream = createWrongQuestionStream(api + base + '/map/stream',globalThis.fetch,reportLatency('map'))
@@ -159,6 +159,7 @@ async function run(intent:Intent) {
   const previousPhase=phase.value
   await session.perform((signal,publish) => intent.stream
     ? (async()=>{const cancel=()=>chatStream.cancel();signal.addEventListener('abort',cancel,{once:true});try{return await chatStream.run(async()=>({...intent.body,stage:phase.value}),publish)}finally{signal.removeEventListener('abort',cancel)}})()
+    : intent.body?.action==='dialogue_chat' ? practiceChat(intent.body,signal)
     : request.post(base+intent.path,intent.body,{signal,timeout:100000,...(intent.body instanceof FormData?{headers:{'Content-Type':'multipart/form-data'}}:{})}), {
     replace:true,
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
@@ -171,6 +172,16 @@ async function run(intent:Intent) {
     failed(e) { const status=e?.response?.status || e?.status;if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
     settled() { busy.value=false;streamed.value='' },
   })
+}
+async function practiceChat(body:any,signal:AbortSignal) {
+  const started=performance.now(),elapsed=()=>Math.max(0,Math.round(performance.now()-started))
+  const message=String(body.message||''),metric:import('@/modules/wrong-question-stream').StreamLatency & {streaming:boolean}={traceId:crypto.randomUUID(),stage:phase.value,messageKind:/^(明白了|懂了|知道了|好的|好|我学会了|理解了)[。！!\s]*$/.test(message.trim())?'acknowledgement':/^我的选择[:：]/.test(message)?'card_answer':message.trim().length<=20?'short_message':'long_message',outcome:'failed',prepareMs:0,headersMs:null,acceptedMs:null,firstContentMs:null,elapsedMs:0,streaming:false}
+  try {
+    const result=await request.post(base+'/action',{...body,traceId:metric.traceId},{signal,timeout:100000})
+    metric.outcome='success';metric.firstContentMs=elapsed()
+    return result
+  }catch(error){if(signal.aborted)metric.outcome='cancelled';throw error}
+  finally{metric.elapsedMs=elapsed();reportLatency('action')(metric)}
 }
 async function retry(){if(pending.value)await run(pending.value)}
 async function pausePractice(){

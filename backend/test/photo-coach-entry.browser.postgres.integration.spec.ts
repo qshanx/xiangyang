@@ -123,6 +123,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.deepEqual(new Set(photoMetrics.map(row => row.operation)), new Set(['photo_client_chat', 'photo_server_chat', 'teachback']))
     assert.equal(new Set(photoMetrics.map(row => row.traceId)).size, 1, 'browser, server and model share one trace')
     assert.ok(photoMetrics.every(row => row.outcome === 'success' && row.elapsedMs >= 0 && row.firstContentMs !== null && row.firstContentMs >= 0))
+    console.log('PHOTO_CHAT_METRICS', JSON.stringify(photoMetrics.map(({ operation, traceId, outcome, elapsedMs, firstContentMs }) => ({ operation, traceId, outcome, elapsedMs, firstContentMs }))))
     assert.ok(photoMetrics.some(row => row.operation === 'photo_client_chat' && typeof row.details.headersMs === 'number'))
     const privateDetails = await prisma.$queryRaw<Array<{ details: unknown }>>`SELECT details FROM ai_call_metrics WHERE details->>'traceId' = ${photoMetrics[0].traceId}`
     assert.doesNotMatch(JSON.stringify(privateDetails), /我先计算两数之和|合成原题|保留你的推理/)
@@ -132,6 +133,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.equal(invalidLatency.status, 400)
     await new Promise(resolve => setTimeout(resolve, 100))
     assert.equal((await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint AS count FROM ai_call_metrics WHERE operation = 'photo_client_chat' AND details->>'traceId' = ${photoMetrics[0].traceId}`)[0].count, 1n)
+    console.log('PHOTO_REPORT_VALIDATION', JSON.stringify({ duplicateStatus: duplicate.status, invalidStatus: invalidLatency.status, duplicateRows: 1 }))
     let failedReports = 0
     const failLatencyReport = (request: any) => {
       if (request.url().endsWith('/coaching/action/latency')) { failedReports++; void request.respond({ status: 503, body: 'synthetic metric outage' }) }
@@ -203,6 +205,20 @@ test('collected photo session opens from the actual notebook and keeps its exist
     const idle=()=>page.waitForFunction(()=>!Array.from(document.querySelectorAll('.composer button')).some(button=>button.textContent?.trim()==='停止'))
     await clickText('变式练习');await page.waitForSelector('[aria-label="练习题卡"]');await idle()
     assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).viewPhase,'practice')
+    await page.type('textarea[aria-label="给教练的消息"]','这道题哪里需要检查？');await page.keyboard.press('Enter');await idle()
+    const practiceChat = await read(`wrong-questions/${wrong.id}/coaching`)
+    assert.ok(practiceChat.messages.some((item:any)=>item.content==='这道题哪里需要检查？'))
+    let practiceMetrics: Array<{ operation:string; traceId:string; streaming:boolean; outcome:string; elapsedMs:number; firstContentMs:number|null }> = []
+    for(let attempt=0;attempt<30;attempt++) {
+      practiceMetrics=await prisma.$queryRaw<typeof practiceMetrics>`SELECT operation, details->>'traceId' AS "traceId", streaming, outcome, elapsed_ms AS "elapsedMs", first_content_ms AS "firstContentMs" FROM ai_call_metrics WHERE operation IN ('photo_client_chat','photo_server_chat','dialogue_practice') AND details->>'traceId'=(SELECT details->>'traceId' FROM ai_call_metrics WHERE operation='photo_client_chat' AND streaming=false AND details->>'sessionId'=${session.id} ORDER BY id DESC LIMIT 1)`
+      if(['photo_client_chat','photo_server_chat','dialogue_practice'].every(operation=>practiceMetrics.some(row=>row.operation===operation)))break
+      await new Promise(resolve=>setTimeout(resolve,100))
+    }
+    assert.deepEqual(new Set(practiceMetrics.map(row=>row.operation)),new Set(['photo_client_chat','photo_server_chat','dialogue_practice']))
+    assert.equal(new Set(practiceMetrics.map(row=>row.traceId)).size,1)
+    assert.ok(practiceMetrics.every(row=>!row.streaming&&row.outcome==='success'&&row.elapsedMs>=0))
+    assert.ok(practiceMetrics.filter(row=>row.operation!=='dialogue_practice').every(row=>row.firstContentMs!==null))
+    console.log('PHOTO_PRACTICE_METRICS',JSON.stringify(practiceMetrics))
     await page.type('textarea[aria-label="给教练的消息"]','8')
     await clickText('提交答案');await idle()
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent?.trim()==='继续练习'&&!button.disabled))
@@ -241,6 +257,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.deepEqual(new Set(stoppedMetrics.map(row => row.operation)), new Set(['photo_client_chat', 'photo_server_chat', 'guidance']))
     assert.equal(new Set(stoppedMetrics.map(row => row.traceId)).size, 1)
     assert.ok(stoppedMetrics.every(row => row.outcome === 'cancelled'), JSON.stringify(stoppedMetrics))
+    console.log('PHOTO_STOP_METRICS',JSON.stringify(stoppedMetrics))
     assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',(input:HTMLTextAreaElement)=>input.value),'停止后恢复的消息')
     await page.reload();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent==='重试原请求'))
     await clickText('重试原请求');await idle()
@@ -258,6 +275,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     }
     const foreignLatency = await fetch(`${base}/api/student/photo-study/sessions/${session.id}/coaching/action/latency`, { method: 'POST', headers: { Authorization: `Bearer ${otherToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ traceId: randomUUID(), stage: 'guide', messageKind: 'other', outcome: 'success', prepareMs: 0, headersMs: 0, acceptedMs: null, firstContentMs: null, elapsedMs: 1 }) })
     assert.equal(foreignLatency.status, 404)
+    console.log('PHOTO_FOREIGN_REPORT',JSON.stringify({status:foreignLatency.status}))
     const foreignCandidate=await fetch(`${base}/api/student/photo-study/candidates/${candidate.id}/teacher`,{method:'POST',headers:{Authorization:`Bearer ${otherToken}`,'Content-Type':'application/json'},body:JSON.stringify({requestId:'foreign-candidate'})});assert.equal(foreignCandidate.status,404)
     const bookAfter=await read('wrong-questions')
     assert.equal(bookAfter.find((item:any)=>item.id===wrong.id).resolved,false,'browsing steps and saving reflection must not manufacture a passed correction')
@@ -296,6 +314,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.deepEqual(new Set(mapMetrics.map(row => row.operation)), new Set(['photo_client_map', 'photo_server_map', 'learning_map']))
     assert.equal(new Set(mapMetrics.map(row => row.traceId)).size, 1)
     assert.ok(mapMetrics.every(row => row.outcome === 'success' && row.elapsedMs >= 0 && row.firstContentMs !== null && row.firstContentMs >= 0))
+    console.log('PHOTO_MAP_METRICS', JSON.stringify(mapMetrics.map(({ operation, traceId, outcome, elapsedMs, firstContentMs }) => ({ operation, traceId, outcome, elapsedMs, firstContentMs }))))
     assert.ok(mapMetrics.some(row => row.operation === 'photo_client_map' && typeof row.details.headersMs === 'number'))
     const mapState: any = structuredClone((await prisma.photoStudySession.findUniqueOrThrow({ where: { id: session.id } })).coachingState)
     delete mapState.learningMap

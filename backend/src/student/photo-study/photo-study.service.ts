@@ -28,7 +28,7 @@ export class PhotoStudyService {
   async recordClientLatency(userId: number, sessionId: string, kind: 'map' | 'chat', body: unknown) {
     const data = clientLatency(body)
     if (!await this.prisma.photoStudySession.findFirst({ where: { id: validId(sessionId), userId }, select: { id: true } })) throw new NotFoundException('学习会话不存在')
-    this.recordConversationLatency({ operation: `photo_client_${kind}`, modelCode: String(data.messageKind), provider: 'internal', route: 'provider_default', streaming: true,
+    this.recordConversationLatency({ operation: `photo_client_${kind}`, modelCode: String(data.messageKind), provider: 'internal', route: 'provider_default', streaming: Boolean(data.streaming),
       outcome: data.outcome === 'success' ? 'success' : data.outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Number(data.elapsedMs), firstContentMs: data.firstContentMs as number | null, details: { ...data, sessionId } })
     return { accepted: true }
   }

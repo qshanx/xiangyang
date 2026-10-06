@@ -37,7 +37,19 @@ export class PhotoCoachingController {
 
   @Post('sessions/:id/coaching/action')
   @Header('Cache-Control', 'private, no-store')
-  action(@Param('id') id: string, @Req() req: any, @Body() body: any) { return this.common.learningAction(req.user.id, target(id), body) }
+  async action(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (body?.action !== 'dialogue_chat') return this.common.learningAction(req.user.id, target(id), body)
+    const observation = new WrongQuestionLatency(latencyTrace(body?.traceId) ? body.traceId : randomUUID(), 'practice', messageKind(body?.message))
+    let outcome: 'success' | 'failed' = 'failed'
+    try {
+      const result = await this.common.learningAction(req.user.id, target(id), body, { signal: new AbortController().signal, observation, onDelta() {} })
+      observation.mark('firstDeltaMs')
+      outcome = 'success'
+      return result
+    } finally {
+      this.photos.recordConversationLatency({ operation: 'photo_server_chat', modelCode: String(observation.context.messageKind), provider: 'internal', route: 'provider_default', streaming: false, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } })
+    }
+  }
 
   @Post('sessions/:id/coaching/reflection')
   @Header('Cache-Control', 'private, no-store')
@@ -73,7 +85,7 @@ export class PhotoCoachingController {
         if (event.type === 'completed') outcome = 'success'
       }
     } catch (error) { streamError(res, error, cancellation.signal) }
-    finally { if (cancellation.signal.aborted) outcome = 'cancelled'; observation.mark('elapsedMs'); this.photos.recordConversationLatency({ operation: 'photo_server_map', modelCode: 'other', provider: 'internal', route: 'provider_default', streaming: true, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } }); cancellation.abort(); res.end() }
+    finally { if (cancellation.signal.aborted && outcome !== 'success') outcome = 'cancelled'; observation.mark('elapsedMs'); this.photos.recordConversationLatency({ operation: 'photo_server_map', modelCode: 'other', provider: 'internal', route: 'provider_default', streaming: true, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } }); cancellation.abort(); res.end() }
   }
 
   @Post('sessions/:id/coaching/map/latency')
@@ -92,7 +104,7 @@ export class PhotoCoachingController {
       const result = await this.common.learningAction(req.user.id, target(id), body, { signal: cancellation.signal, observation, onDelta: content => { observation.mark('firstDeltaMs'); writeEvent(res, 'delta', { content }) } })
       if (!cancellation.signal.aborted) { writeEvent(res, 'done', result); outcome = 'success' }
     } catch (error) { streamError(res, error, cancellation.signal) }
-    finally { if (cancellation.signal.aborted) outcome = 'cancelled'; observation.mark('elapsedMs'); this.photos.recordConversationLatency({ operation: 'photo_server_chat', modelCode: String(observation.context.messageKind), provider: 'internal', route: 'provider_default', streaming: true, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } }); cancellation.abort(); res.end() }
+    finally { if (cancellation.signal.aborted && outcome !== 'success') outcome = 'cancelled'; observation.mark('elapsedMs'); this.photos.recordConversationLatency({ operation: 'photo_server_chat', modelCode: String(observation.context.messageKind), provider: 'internal', route: 'provider_default', streaming: true, outcome, elapsedMs: observation.elapsed(), firstContentMs: observation.times.firstDeltaMs ?? null, details: { ...observation.details(), sessionId: id } }); cancellation.abort(); res.end() }
   }
 }
 

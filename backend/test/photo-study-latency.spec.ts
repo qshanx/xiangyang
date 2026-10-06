@@ -2,10 +2,12 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
 import { QuestionCoachingService, newCoaching } from '../src/student/question-coaching/question-coaching.service'
 import { WrongQuestionLatency } from '../src/student/wrong-question-latency'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { PhotoCoachingController } from '../src/student/photo-study/photo-coaching.controller'
 
 test('photo latency accepts only an owned session and a valid bounded report', async () => {
   const writes: unknown[] = []
@@ -63,4 +65,18 @@ test('cancelled photo map records a cancelled model attempt with the same trace'
   assert.equal(writes[0].operation, 'learning_map')
   assert.equal(writes[0].outcome, 'cancelled')
   assert.equal(JSON.parse(writes[0].details).traceId, traceId)
+})
+
+test('closing a completed map response keeps the server outcome successful', async () => {
+  const traceId = randomUUID(), rows: any[] = []
+  const response: any = new EventEmitter()
+  response.status = () => response; response.setHeader = () => response; response.flushHeaders = () => {}
+  response.write = (chunk: string) => { if (chunk.includes('event: done')) response.emit('close'); return true }
+  response.end = () => {}
+  const common: any = { prepareLearningMapStream: async function* () { yield { type: 'completed', result: { learningMap: { content: '2+3=5' } } }; await new Promise(resolve => setTimeout(resolve, 5)) } }
+  const photos: any = { recordConversationLatency: (row: any) => rows.push(row) }
+  await new PhotoCoachingController(photos, common).mapStream('session', { user: { id: 8 } }, { traceId }, response)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].outcome, 'success')
+  assert.equal(rows[0].details.traceId, traceId)
 })
