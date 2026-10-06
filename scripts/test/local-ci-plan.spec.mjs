@@ -19,6 +19,8 @@ test('quality tools stay in config while runtime and unknown changes retain thei
   assert.equal(classify(['docs/product/product-function-map.json']), 'docs')
   assert.equal(classify(['docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json']), 'docs')
   assert.equal(classify(['docs/agents/reports/unregistered.json']), 'full', 'unregistered JSON must still block rather than silently become documentation')
+  assert.equal(classify(['docs/acceptance/photo-study-latency/admin-statistics-390-top.png']), 'docs')
+  assert.equal(classify(['docs/acceptance/photo-study-latency/unregistered.json']), 'full', 'only screenshots are evidence-only')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging.sh']), 'partial')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/unregistered-review.mjs']), 'full', 'unregistered runtime cannot silently receive a smaller gate')
 })

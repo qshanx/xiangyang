@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import request from '@/api/request'
+import request, { postJsonWithHeaderTime } from '@/api/request'
 import { createQuestionLearningSession, questionLearningSteps, type LearningAction, type LearningIntent } from '@/modules/wrong-question-learning-session'
 import { createWrongQuestionStream } from '@/modules/wrong-question-stream'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -56,7 +56,13 @@ const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-w
 const returnToUpload = computed(() => typeof route.query.returnTo === 'string' && /^\/student\/photo-study\?batch=[a-zA-Z0-9-]+(?:&candidate=[a-zA-Z0-9-]+)?$/.test(route.query.returnTo))
 const base = `/student/photo-study/sessions/${props.sessionId}/coaching`
 const api = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/,'')
-const chatStream = createWrongQuestionStream(api + base + '/action/stream'), mapStream = createWrongQuestionStream(api + base + '/map/stream')
+function reportLatency(kind: 'map' | 'action') {
+  return (metric: import('@/modules/wrong-question-stream').StreamLatency & { streaming?: boolean }) => {
+    const token=localStorage.getItem('xy-token')||localStorage.getItem('token')||sessionStorage.getItem('xy-token')||''
+    try { void fetch(`${api}${base}/${kind}/latency`,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(metric)}).catch(()=>{}) } catch { /* Metrics must not change the learning result. */ }
+  }
+}
+const chatStream = createWrongQuestionStream(api + base + '/action/stream',globalThis.fetch,reportLatency('action')), mapStream = createWrongQuestionStream(api + base + '/map/stream',globalThis.fetch,reportLatency('map'))
 const steps=questionLearningSteps.map(step=>({id:step.phase,label:step.label}))
 const session=createQuestionLearningSession({kind:'photo-session',id:props.sessionId,wrongQuestionId:props.wrongQuestionId})
 const snapshot = ref<Snapshot|null>(null), input = ref(''), error = ref(''), busy = ref(false), streamed = ref(''), conflicted = ref(false)
@@ -125,7 +131,7 @@ async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
     complete(value) {
       apply(value)
-      if(conflicted.value && pending.value){
+      if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
           if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){input.value='';image.value=null;session.remember(phase.value,'')}
@@ -152,7 +158,8 @@ async function run(intent:Intent) {
   busy.value=true; error.value=''; streamed.value=''; remember()
   const previousPhase=phase.value
   await session.perform((signal,publish) => intent.stream
-    ? (async()=>{const cancel=()=>chatStream.cancel();signal.addEventListener('abort',cancel,{once:true});try{return await chatStream.run(async()=>intent.body,publish)}finally{signal.removeEventListener('abort',cancel)}})()
+    ? (async()=>{const cancel=()=>chatStream.cancel();signal.addEventListener('abort',cancel,{once:true});try{return await chatStream.run(async()=>({...intent.body,stage:phase.value}),publish)}finally{signal.removeEventListener('abort',cancel)}})()
+    : intent.body?.action==='dialogue_chat' ? practiceChat(intent.body,signal)
     : request.post(base+intent.path,intent.body,{signal,timeout:100000,...(intent.body instanceof FormData?{headers:{'Content-Type':'multipart/form-data'}}:{})}), {
     replace:true,
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
@@ -165,6 +172,16 @@ async function run(intent:Intent) {
     failed(e) { const status=e?.response?.status || e?.status;if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
     settled() { busy.value=false;streamed.value='' },
   })
+}
+async function practiceChat(body:any,signal:AbortSignal) {
+  const started=performance.now(),elapsed=()=>Math.max(0,Math.round(performance.now()-started))
+  const message=String(body.message||''),metric:import('@/modules/wrong-question-stream').StreamLatency & {streaming:boolean}={traceId:crypto.randomUUID(),stage:phase.value,messageKind:/^(明白了|懂了|知道了|好的|好|我学会了|理解了)[。！!\s]*$/.test(message.trim())?'acknowledgement':/^我的选择[:：]/.test(message)?'card_answer':message.trim().length<=20?'short_message':'long_message',outcome:'failed',prepareMs:0,headersMs:null,acceptedMs:null,firstContentMs:null,elapsedMs:0,streaming:false}
+  try {
+    const result=await postJsonWithHeaderTime(base+'/action',{...body,traceId:metric.traceId},signal,()=>{metric.headersMs=elapsed()})
+    metric.outcome='success';metric.firstContentMs=elapsed()
+    return result
+  }catch(error){if(signal.aborted)metric.outcome='cancelled';throw error}
+  finally{metric.elapsedMs=elapsed();reportLatency('action')(metric)}
 }
 async function retry(){if(pending.value)await run(pending.value)}
 async function pausePractice(){
@@ -211,7 +228,7 @@ async function prepareMap(){
   voiceInput.cancel();busy.value=true;mapGenerating.value=true;mapAttempted.value=true;error.value='';streamed.value=''
   const ticket=session.begin()
   try{
-    const value=await mapStream.run(async()=>({}),event=>{if(current(ticket)&&event.event==='delta')streamed.value+=event.value.content})
+    const value=await mapStream.run(async()=>({stage:'guide'}),event=>{if(current(ticket)&&event.event==='delta')streamed.value+=event.value.content})
     if(current(ticket))apply(value)
   }catch(e:any){if(current(ticket))error.value=e?.message||'讲解未完成，可以重试'}
   finally{if(current(ticket)){busy.value=false;mapGenerating.value=false;streamed.value=''}}

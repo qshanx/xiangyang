@@ -53,6 +53,7 @@ PGOPTIONS="-c xiangyang.rag_cutover=on" "$pg_bin/psql" "$regression_url" -v ON_E
 "$pg_bin/psql" "$regression_url" -v ON_ERROR_STOP=1 \
   -f prisma/migrations/20260909080000_ai_call_metrics/migration.sql \
   -f prisma/migrations/20260914100000_ai_call_latency_details/migration.sql \
+  -f prisma/migrations/20261006090000_photo_study_client_latency_trace/migration.sql \
   -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql >/dev/null
 export DATABASE_URL="$regression_url"
 export ISSUE107_DATABASE_URL="$regression_url"

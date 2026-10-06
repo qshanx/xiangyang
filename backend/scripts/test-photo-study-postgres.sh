@@ -27,6 +27,7 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002005000_photo_group_view_state/migration.sql >/dev/null
 # Keep the isolated upgrade database aligned with the current application schema.
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002100000_telemetry_journey_latency/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261006090000_photo_study_client_latency_trace/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002220000_lesson_animation_progress/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261003010000_vocabulary_original_order/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"

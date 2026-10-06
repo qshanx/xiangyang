@@ -7,6 +7,7 @@ import { sourceImageData } from '../wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
 import { TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from '../wrong-question-teachback-assessment'
 import type { UploadedWrongQuestionLearningMapStreamEvent } from '../student-uploaded-wrong-question.service'
+import type { WrongQuestionLatency } from '../wrong-question-latency'
 
 type UploadedImage = { path: string; mimetype: string; buffer?: Buffer }
 
@@ -58,9 +59,10 @@ export class QuestionCoachingService {
     return this.coaching(userId, id)
   }
 
-  async *prepareLearningMapStream(userId: number, id: CoachTarget, signal?: AbortSignal): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
+  async *prepareLearningMapStream(userId: number, id: CoachTarget, signal?: AbortSignal, observation?: WrongQuestionLatency): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
     signal?.throwIfAborted()
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
+    observation?.mark('contextReadyMs')
     if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) {
       yield { type: 'completed', result: await this.coaching(userId, id) }
       return
@@ -68,13 +70,15 @@ export class QuestionCoachingService {
     const answerPreview = learningDisplayText(String(row.correctAnswer || '').trim())
     if (answerPreview) yield { type: 'answer_preview', content: answerPreview }
     const reference = this.learningReference(row)
-    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal)) {
+    for await (const event of this.coach.learningMapStream(reference, row.photoStudyOrigin || row.target.kind === 'photo-session', signal, observation?.context)) {
       signal?.throwIfAborted()
       if (event.type === 'first_content') {
+        observation?.mark('modelFirstContentMs')
         yield event
         continue
       }
       if (event.type === 'delta') {
+        observation?.mark('firstDeltaMs')
         yield event
         continue
       }
@@ -199,8 +203,10 @@ export class QuestionCoachingService {
       // Re-read only the grade for every turn; never forward the student's profile object.
       const discussionMessages: CoachingModelMessage[] = [{ role: 'user', content: JSON.stringify({ learnerGrade: row.user?.studentProfile?.grade?.name || null, viewingStage: state.viewPhase || state.phase }) }, ...modelMessages]
       if (stream) {
-        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
+        stream.observation?.mark('contextReadyMs')
+        for await (const chunk of this.coach.discussLearningStream({ mode: state.viewPhase || next, messages: discussionMessages, observation: stream.observation?.context }, stream.signal, row.photoStudyOrigin || row.target.kind === 'photo-session')) {
           stream.signal.throwIfAborted()
+          stream.observation?.mark('firstDeltaMs')
           reply += chunk
           stream.onDelta(chunk)
         }
@@ -230,7 +236,7 @@ export class QuestionCoachingService {
     return { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }: any) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, subject: row.question.subject?.name, grade: row.user?.studentProfile?.grade?.name || null, difficulty: row.difficulty, knowledgePoints: row.question.knowledgePoints.map((item: any) => item.knowledgePoint.name), savedCard: row.uploadCoachCard ? { stepHints: row.uploadCoachCard.stepHints, pitfalls: row.uploadCoachCard.pitfalls, knowledgePoints: row.uploadCoachCard.knowledgePoints, diagramDescription: row.uploadCoachCard.diagramDescription, diagram: row.uploadCoachCard.diagram } : null }
   }
 
-  private async dialogueAction(userId: number, id: CoachTarget, row: any, state: CoachingState, body: any, fingerprint: string, stream?: { onDelta: (content: string) => void; signal: AbortSignal }) {
+  private async dialogueAction(userId: number, id: CoachTarget, row: any, state: CoachingState, body: any, fingerprint: string, stream?: ConversationStream) {
     if (!['guide', 'explain'].includes(state.phase)) throw new BadRequestException('请先返回教练对话')
     const practice: DialoguePractice = structuredClone(state.dialoguePractice || { status: 'active', target: '', rounds: [] })
     if (body.action === 'dialogue_pause' || body.action === 'dialogue_resume') {
@@ -266,7 +272,8 @@ export class QuestionCoachingService {
       state = pending
     }
     stream?.signal.throwIfAborted()
-    const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content,
+    stream?.observation?.mark('contextReadyMs')
+    const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content, observation: stream?.observation?.context,
       messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
     stream?.signal.throwIfAborted()
     if (body.action === 'dialogue_chat' && !adjusting && result.assessment) {

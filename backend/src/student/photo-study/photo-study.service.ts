@@ -9,6 +9,8 @@ import type { BatchView, BatchViewState, CandidatePatch, CollectionStyle, Editab
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
 import { cropRegions, validateRegions } from './photo-regions'
 import { newCoaching, uploadedQuestionContext } from '../question-coaching/question-coaching.service'
+import { recordAiCall, type CallObservation } from '../../ai-models/ai-call-metrics'
+import { clientLatency } from '../wrong-question-latency'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -20,6 +22,16 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 @Injectable()
 export class PhotoStudyService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly notebooks: StudentNotebooksService, @Inject(PHOTO_COLLECTION_OWNER) private readonly collectionOwner: PhotoCollectionOwner, @Optional() private readonly uploads?: StudentUploadedWrongQuestionService) {}
+
+  recordConversationLatency(row: CallObservation) { void recordAiCall(this.prisma, row) }
+
+  async recordClientLatency(userId: number, sessionId: string, kind: 'map' | 'chat', body: unknown) {
+    const data = clientLatency(body)
+    if (!await this.prisma.photoStudySession.findFirst({ where: { id: validId(sessionId), userId }, select: { id: true } })) throw new NotFoundException('学习会话不存在')
+    this.recordConversationLatency({ operation: `photo_client_${kind}`, modelCode: String(data.messageKind), provider: 'internal', route: 'provider_default', streaming: Boolean(data.streaming),
+      outcome: data.outcome === 'success' ? 'success' : data.outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Number(data.elapsedMs), firstContentMs: data.firstContentMs as number | null, details: { ...data, sessionId } })
+    return { accepted: true }
+  }
 
   async startConversation(userId: number, candidateId: string, expectedRevision: number): Promise<{ wrongQuestionId: number }> {
     validId(candidateId)

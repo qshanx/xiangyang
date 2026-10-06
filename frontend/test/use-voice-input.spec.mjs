@@ -94,9 +94,9 @@ test('recording reaches HTTP server as an audio file with the real request defau
   t.after(() => { server.closeAllConnections(); server.close() })
   const source = readFileSync(new URL('../src/api/request.ts', import.meta.url), 'utf8')
     .replace(/^import[^\n]+\n/gm, '')
-    .replace('import.meta.env.VITE_API_BASE_URL', "''")
+    .replaceAll('import.meta.env.VITE_API_BASE_URL', "''")
     .replace('export default request', 'return request')
-    .replace('export function', 'function')
+    .replace(/export (async )?function/g, '$1function')
   const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const request = new Function('axios', 'captureSessionEpoch', 'invalidateSessionEpoch', 'isSessionRequestAllowed', 'localStorage', 'window', js)(axios, () => 0, () => {}, () => true, { getItem: () => null }, {})
   request.defaults.baseURL = `http://127.0.0.1:${server.address().port}`

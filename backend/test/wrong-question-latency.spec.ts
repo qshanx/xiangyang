@@ -12,8 +12,9 @@ test('monotonic checkpoints retain first content and accumulate saves without me
 })
 const report = {traceId,stage:'guide',messageKind:'acknowledgement',outcome:'success',elapsedMs:3000,firstContentMs:500,prepareMs:0,headersMs:20,acceptedMs:30}
 test('client metric validates timing and drops arbitrary content',()=>{
- assert.deepEqual(clientLatency({...report,secret:'private conversation'}),report)
- for(const bad of [{elapsedMs:NaN},{elapsedMs:600001},{firstContentMs:3001},{firstContentMs:-1},{stage:'secret'},{messageKind:'raw text'},{traceId:'bad'},{outcome:'other'}]) assert.throws(()=>clientLatency({...report,...bad}))
+ assert.deepEqual(clientLatency({...report,secret:'private conversation'}),{...report,streaming:true})
+ assert.deepEqual(clientLatency({...report,streaming:false}),{...report,streaming:false})
+ for(const bad of [{elapsedMs:NaN},{elapsedMs:600001},{firstContentMs:3001},{firstContentMs:-1},{stage:'secret'},{messageKind:'raw text'},{traceId:'bad'},{outcome:'other'},{streaming:'false'}]) assert.throws(()=>clientLatency({...report,...bad}))
  assert.equal(clientLatency({...report,firstContentMs:null,outcome:'timeout'}).firstContentMs,null)
 })
 test('owned question required; stalled metric insertion does not hold response',async()=>{
