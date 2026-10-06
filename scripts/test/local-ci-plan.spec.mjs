@@ -85,6 +85,27 @@ test('fixed English visual evidence is documentation without exempting unknown f
   assert.equal(classify([...evidence, 'frontend/src/views/student/VocabularyCoach.vue']), 'frontend')
   for (const path of [prefix + 'run.mjs', prefix + 'other.json', prefix + 'recovery-fixed-other.json', prefix + 'recovery-merged-other.json', prefix + 'student-recovery-merged-999-smart-blue.png', prefix + 'student-recovery-fixed-999-garden.png', prefix + 'student-baseline-999-garden.png', prefix + 'unregistered.png', 'docs/acceptance/unregistered-visuals/image.png']) assert.equal(classify([path]), 'full', path)
 })
+test('#984 textbook review evidence allows only the committed redacted readback and screenshots', () => {
+  const prefix = 'docs/acceptance/issue984-textbook-review-evidence/'
+  const evidence = [
+    prefix + 'readback.redacted.json',
+    prefix + 'screenshot-manifest.redacted.json',
+    prefix + 'visuals/review-candidate-320.png',
+    prefix + 'visuals/review-candidate-430.png',
+    prefix + 'visuals/review-candidate-1024.png',
+    prefix + 'visuals/review-structure-1440.png',
+  ]
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/admin/TextbookKnowledgeReview.vue']), 'frontend')
+  for (const path of [
+    prefix + 'readback.json',
+    prefix + 'other.redacted.json',
+    prefix + 'visuals/review-candidate-1440.png',
+    prefix + 'visuals/unregistered.png',
+    prefix + 'collect-evidence.mjs',
+  ]) assert.equal(classify([path]), 'full', path)
+})
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')

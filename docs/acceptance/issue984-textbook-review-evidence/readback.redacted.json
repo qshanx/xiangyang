@@ -1,0 +1,338 @@
+{
+  "schemaVersion": "issue984-textbook-review-evidence-v1",
+  "evidenceBoundary": {
+    "collection": "isolated local staging; teacher-review read-only acceptance",
+    "privateRawReportSha256": "293163302b78fa577dcedb17a1bb8a198123e182df729a7af818b44aea1c795f",
+    "rawReportIncluded": false,
+    "redactions": [
+      "environment addresses, ports, filesystem locations and runtime identifiers",
+      "source documents, OCR text, candidate titles, textbook diagrams and image pixels",
+      "course, knowledge-base, batch and point identifiers",
+      "authentication fixture identities and request digests"
+    ]
+  },
+  "candidateReadback": [
+    {
+      "alias": "recap_candidate_01",
+      "reviewStatus": "pending_human_review",
+      "physicalPage": 46,
+      "structuredBlocks": 7,
+      "reviewQuestions": 7,
+      "allReviewQuestionsScoreable": false,
+      "sourcePdf": {
+        "reachable": true,
+        "contentType": "application/pdf",
+        "integrityHashPresent": true
+      }
+    },
+    {
+      "alias": "recap_candidate_02",
+      "reviewStatus": "pending_human_review",
+      "physicalPage": 75,
+      "structuredBlocks": 5,
+      "reviewQuestions": 5,
+      "allReviewQuestionsScoreable": false,
+      "sourcePdf": {
+        "reachable": true,
+        "contentType": "application/pdf",
+        "integrityHashPresent": true
+      }
+    },
+    {
+      "alias": "recap_candidate_03",
+      "reviewStatus": "pending_human_review",
+      "physicalPage": 97,
+      "structuredBlocks": 5,
+      "reviewQuestions": 5,
+      "allReviewQuestionsScoreable": false,
+      "sourcePdf": {
+        "reachable": true,
+        "contentType": "application/pdf",
+        "integrityHashPresent": true
+      }
+    },
+    {
+      "alias": "recap_candidate_04",
+      "reviewStatus": "pending_human_review",
+      "physicalPage": 158,
+      "structuredBlocks": 5,
+      "reviewQuestions": 5,
+      "allReviewQuestionsScoreable": false,
+      "sourcePdf": {
+        "reachable": true,
+        "contentType": "application/pdf",
+        "integrityHashPresent": true
+      }
+    }
+  ],
+  "structuredSectionReadback": {
+    "alias": "structured_candidate_A",
+    "reviewStatus": "pending_human_review",
+    "teachingThemes": 5,
+    "knowledgePoints": 18,
+    "contentBlocks": 76,
+    "reviewQuestions": 34,
+    "figures": 39,
+    "sourcePageStructure": {
+      "firstPage": 9,
+      "lastPage": 22,
+      "pageCount": 14
+    }
+  },
+  "authorizationReadback": {
+    "unscopedKnowledgeRouteStatus": 403,
+    "reviewScopeListStatus": 200,
+    "reviewScopeListItems": 0,
+    "scopedKnowledgeRouteStatus": 403
+  },
+  "interruptedRecoveryReadback": {
+    "sourcePreviewFailureWasVisible": true,
+    "sourcePreviewRecovered": true,
+    "detailFailureWasVisible": true,
+    "detailRecovered": true
+  },
+  "readOnlyReceipt": {
+    "protectedDatasetWrites": 0,
+    "directReadRequests": 13,
+    "browserReadRequests": 31,
+    "authenticationPostsOnly": 4,
+    "unexpectedNonReadRequests": 0,
+    "blockedBrowserWriteRequests": 0,
+    "formalSnapshotIdentical": true,
+    "temporaryAcceptanceFixtureCleanup": {
+      "users": 0,
+      "roles": 0,
+      "userRoles": 0,
+      "grants": 0,
+      "loginLogs": 0,
+      "auditLogs": 0
+    }
+  },
+  "beforeAfterFormalSnapshot": {
+    "wholeSnapshotMatch": true,
+    "logicalStores": [
+      {
+        "logicalStore": "course",
+        "recordCount": 1,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "chapters",
+        "recordCount": 44,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "knowledge_points",
+        "recordCount": 35,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "scope_bindings",
+        "recordCount": 35,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "textbook_reviews",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "textbook_review_events",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "question_banks",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "questions",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_documents",
+        "recordCount": 3,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_versions",
+        "recordCount": 2,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_sources",
+        "recordCount": 2,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_contents",
+        "recordCount": 428,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_blocks",
+        "recordCount": 428,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_chunks",
+        "recordCount": 241,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_outlines",
+        "recordCount": 18,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "rag_sections",
+        "recordCount": 74,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "legacy_rag_chunks",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "lesson_five_step",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      },
+      {
+        "logicalStore": "lesson_five_step_events",
+        "recordCount": 0,
+        "beforeAfterMatch": true
+      }
+    ],
+    "privateSidecar": {
+      "recordCount": 8,
+      "beforeAfterMatch": true
+    }
+  },
+  "cleanup": {
+    "attempted": true,
+    "remainingTemporaryUsers": 0,
+    "remainingTemporaryRoles": 0,
+    "remainingTemporaryRoleBindings": 0,
+    "remainingTemporaryGrants": 0,
+    "remainingTemporaryLoginLogs": 0,
+    "remainingTemporaryAuditLogs": 0
+  },
+  "viewportReadback": [
+    {
+      "captureAlias": "review_320",
+      "viewport": {
+        "width": 320,
+        "height": 844
+      },
+      "physicalPageStructure": [
+        46
+      ],
+      "rawCaptureSha256": "f3583f87efb5df5a2e4550a0e7a1941c2f37d3887e8a4889f57cc75ef4fb90e0",
+      "redactedFile": "visuals/review-candidate-320.png",
+      "redactedCaptureSha256": "98b79fc28772f685fc7bd48b3a3a8ddeae951b5c3fadffe8722c20c3f5fe6f2f",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    },
+    {
+      "captureAlias": "review_430",
+      "viewport": {
+        "width": 430,
+        "height": 932
+      },
+      "physicalPageStructure": [
+        46
+      ],
+      "rawCaptureSha256": "71f563b977f347ef263906df83a694268186e28080f3f80022202c2606271fc7",
+      "redactedFile": "visuals/review-candidate-430.png",
+      "redactedCaptureSha256": "900155026c5bde1b5ac8b3fde74710dedac8bdb59619440fc4ab9be14a422514",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    },
+    {
+      "captureAlias": "review_1024",
+      "viewport": {
+        "width": 1024,
+        "height": 900
+      },
+      "physicalPageStructure": [
+        46
+      ],
+      "rawCaptureSha256": "b4744203dc8e37a8c757d96fec48dee6eb4cda487ee831ccf1f6874f90703294",
+      "redactedFile": "visuals/review-candidate-1024.png",
+      "redactedCaptureSha256": "c7cdd464cb472539df97f0cfee43cc2fe478bfaa7ced0f3074905a5ba9c21124",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    },
+    {
+      "captureAlias": "review_1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "physicalPageStructure": [
+        9
+      ],
+      "rawCaptureSha256": "3ac98f75a016c3d6141da900d2f2dcf76b1c58301fdb92bb1d09ab115fdf0a62",
+      "redactedFile": "visuals/review-structure-1440.png",
+      "redactedCaptureSha256": "8df31539c1ad313763a56b81e03dea0c0c00f319f4a8376822c4fa1dbbdfb4a9",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    }
+  ],
+  "errorSummary": {
+    "observedErrors": 0,
+    "errorPayloadsIncluded": false
+  }
+}

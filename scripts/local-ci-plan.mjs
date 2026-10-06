@@ -136,6 +136,16 @@ const coachPromptFiles = new Set([
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
+// #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
+// 以免未复核的教材内容或可执行文件绕过完整 CI。
+const issue984TextbookReviewEvidenceFiles = new Set([
+  'docs/acceptance/issue984-textbook-review-evidence/readback.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/screenshot-manifest.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-320.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-430.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-1024.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-structure-1440.png',
+])
 // These exact entrypoints execute the backend regression suite, including the
 // disposable report DB. Do not infer a scope for arbitrary backend scripts.
 const backendTestRunners = new Set([
@@ -157,6 +167,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
+  if (issue984TextbookReviewEvidenceFiles.has(file)) return []
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file)) return []

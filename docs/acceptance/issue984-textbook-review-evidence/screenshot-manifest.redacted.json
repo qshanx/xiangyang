@@ -1,0 +1,123 @@
+{
+  "schemaVersion": "issue984-textbook-review-evidence-v1",
+  "privateSourceReportSha256": "293163302b78fa577dcedb17a1bb8a198123e182df729a7af818b44aea1c795f",
+  "derivation": {
+    "rawBrowserCapturesIncluded": false,
+    "redactedDerivativesOnly": true,
+    "noCrop": true,
+    "cardGeometryDerivedFromCapturedBoundaries": true,
+    "redactionSpecificPlaceholderGeometry": "theme and knowledge-point slots only",
+    "opaqueRedaction": true,
+    "nonReversibleTextbookContentRemoval": true
+  },
+  "captures": [
+    {
+      "captureAlias": "review_320",
+      "viewport": {
+        "width": 320,
+        "height": 844
+      },
+      "physicalPageStructure": [
+        46
+      ],
+      "rawCaptureSha256": "f3583f87efb5df5a2e4550a0e7a1941c2f37d3887e8a4889f57cc75ef4fb90e0",
+      "redactedFile": "visuals/review-candidate-320.png",
+      "redactedCaptureSha256": "98b79fc28772f685fc7bd48b3a3a8ddeae951b5c3fadffe8722c20c3f5fe6f2f",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    },
+    {
+      "captureAlias": "review_430",
+      "viewport": {
+        "width": 430,
+        "height": 932
+      },
+      "physicalPageStructure": [
+        46
+      ],
+      "rawCaptureSha256": "71f563b977f347ef263906df83a694268186e28080f3f80022202c2606271fc7",
+      "redactedFile": "visuals/review-candidate-430.png",
+      "redactedCaptureSha256": "900155026c5bde1b5ac8b3fde74710dedac8bdb59619440fc4ab9be14a422514",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    },
+    {
+      "captureAlias": "review_1024",
+      "viewport": {
+        "width": 1024,
+        "height": 900
+      },
+      "physicalPageStructure": [
+        46
+      ],
+      "rawCaptureSha256": "b4744203dc8e37a8c757d96fec48dee6eb4cda487ee831ccf1f6874f90703294",
+      "redactedFile": "visuals/review-candidate-1024.png",
+      "redactedCaptureSha256": "c7cdd464cb472539df97f0cfee43cc2fe478bfaa7ced0f3074905a5ba9c21124",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    },
+    {
+      "captureAlias": "review_1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "physicalPageStructure": [
+        9
+      ],
+      "rawCaptureSha256": "3ac98f75a016c3d6141da900d2f2dcf76b1c58301fdb92bb1d09ab115fdf0a62",
+      "redactedFile": "visuals/review-structure-1440.png",
+      "redactedCaptureSha256": "8df31539c1ad313763a56b81e03dea0c0c00f319f4a8376822c4fa1dbbdfb4a9",
+      "derivedFromRealBrowserCapture": true,
+      "rawCaptureIncluded": false,
+      "redactionCoverage": [
+        "textbook and candidate text",
+        "original-page thumbnail or embedded diagram",
+        "selector values that identify a textbook"
+      ],
+      "geometryRetained": [
+        "viewport dimensions",
+        "application shell and controls",
+        "candidate/review-card boundaries",
+        "source-panel placement",
+        "manual-review state and physical page structure"
+      ]
+    }
+  ]
+}
