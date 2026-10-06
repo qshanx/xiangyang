@@ -40,7 +40,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const prisma = new PrismaClient({ datasources: { db: { url: database } } })
   const requests: any[] = []
-  let holdStream=false, failPractice=false
+  let holdStream=false, failPractice=false, holdPractice=false, releasePractice:(()=>void)|undefined
   // Only the model HTTP destination is substituted; all application services,
   // ownership checks, persistence and browser calls run unchanged.
   const coach = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, async (url, options) => {
@@ -51,6 +51,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     if (body.stream) return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '保留你的推理，请解释第二步。' } }] })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     if(body.messages[0].content.includes('【错题对话中的自适应练习】')){
       if(failPractice)return new Response('',{status:503})
+      if(holdPractice)await new Promise<void>(resolve=>{releasePractice=resolve})
       const context=JSON.parse(body.messages.find((item:any)=>item.role==='user').content)
       const answer=context.intent==='submit_answer'?JSON.parse(body.messages.at(-1).content).studentAnswer:null
       const turn={hintProvided:false,target:'加法',reply:'请继续独立作答。',reason:'检查计算',decision:answer?'explain':'ask',assessment:answer?{verdict:'incorrect',quote:answer,feedback:'这次还需要检查计算。'}:null,question:answer?null:{prompt:`合成变式 ${context.practice.rounds.length+1}：3+4=?`,answer:'7',rubric:'3+4=7',responseMode:'open',options:[],multiple:false}}
@@ -222,6 +223,25 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.equal(typeof practiceClient.details.headersMs,'number')
     assert.ok((practiceClient.details.headersMs as number) >= 0 && (practiceClient.details.headersMs as number) <= practiceClient.firstContentMs!)
     console.log('PHOTO_PRACTICE_METRICS',JSON.stringify(practiceMetrics.map(({operation,traceId,streaming,outcome,elapsedMs,firstContentMs,details})=>({operation,traceId,streaming,outcome,elapsedMs,firstContentMs,headersMs:details.headersMs ?? null}))))
+    holdPractice=true
+    await page.type('textarea[aria-label="给教练的消息"]','停止中的练习追问');await page.keyboard.press('Enter')
+    for(let attempt=0;attempt<30&&!releasePractice;attempt++)await new Promise(resolve=>setTimeout(resolve,100))
+    assert.ok(releasePractice,'练习模型必须已接收请求')
+    await clickText('停止')
+    assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',(input:HTMLTextAreaElement)=>input.value),'停止中的练习追问')
+    holdPractice=false;releasePractice();releasePractice=undefined
+    let stoppedPractice: Array<{ operation:string; outcome:string; traceId:string }> = []
+    for(let attempt=0;attempt<30;attempt++){
+      stoppedPractice=await prisma.$queryRaw<typeof stoppedPractice>`SELECT operation, outcome, details->>'traceId' AS "traceId" FROM ai_call_metrics WHERE operation IN ('photo_client_chat','photo_server_chat','dialogue_practice') AND details->>'traceId'=(SELECT details->>'traceId' FROM ai_call_metrics WHERE operation='photo_client_chat' AND streaming=false AND outcome='cancelled' AND details->>'sessionId'=${session.id} ORDER BY id DESC LIMIT 1)`
+      if(['photo_client_chat','photo_server_chat','dialogue_practice'].every(operation=>stoppedPractice.some(row=>row.operation===operation)))break
+      await new Promise(resolve=>setTimeout(resolve,100))
+    }
+    assert.deepEqual(Object.fromEntries(stoppedPractice.map(row=>[row.operation,row.outcome])),{photo_client_chat:'cancelled',photo_server_chat:'success',dialogue_practice:'success'})
+    assert.equal(new Set(stoppedPractice.map(row=>row.traceId)).size,1)
+    console.log('PHOTO_PRACTICE_STOP_METRICS',JSON.stringify(stoppedPractice))
+    await clickText('同步进度')
+    await page.waitForFunction(()=>!(document.querySelector('textarea[aria-label="给教练的消息"]') as HTMLTextAreaElement)?.readOnly)
+    assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).messages.filter((item:any)=>item.content==='停止中的练习追问').length,1)
     await page.type('textarea[aria-label="给教练的消息"]','8')
     await clickText('提交答案');await idle()
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent?.trim()==='继续练习'&&!button.disabled))
