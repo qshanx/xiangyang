@@ -1,0 +1,139 @@
+{
+  "captureHead": "a0c8e8e8533b77dc0c4bcec166776e964eca0a14",
+  "captureTree": "3daf34b47e437448c495d14d3654256957681d7a",
+  "includedMain": "3613e7a511d185630c38624a05ecd1ec1baedbeb",
+  "sourcePort": 5184,
+  "actor": 472,
+  "originalBytes": true,
+  "newLearningCommands": 0,
+  "images": [
+    {
+      "file": "student-recovery-merged-320-garden.png",
+      "bytes": 70075,
+      "sha256": "54d4f25b321dc18771e68b4aeac69ba73f3de32cde8ae4e32d7a4e89c9b9cb60",
+      "viewportWidth": 320,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 320,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-390-garden.png",
+      "bytes": 70780,
+      "sha256": "ae59b936fe8649d301176c832c5930a41895b2650ebf72cf094b2ff351e81d59",
+      "viewportWidth": 390,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 390,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-430-garden.png",
+      "bytes": 73034,
+      "sha256": "095f4cd5a6c2f630653cb229549a328d8f99958a615b2059bf6bd9dc900830a3",
+      "viewportWidth": 430,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 430,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-1024-garden.png",
+      "bytes": 89084,
+      "sha256": "931583863d3f4d9782c55edcd8cd166c2f25f9ffd43bd6226f45906d726182d5",
+      "viewportWidth": 1024,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 1024,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-1440-garden.png",
+      "bytes": 107635,
+      "sha256": "522d095c997a3ec8b1d87a740c3ef147bec610a1def3cff9f1e2d4093487d218",
+      "viewportWidth": 1440,
+      "viewportHeight": 900,
+      "theme": "garden",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 1320,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-320-smart-blue.png",
+      "bytes": 65298,
+      "sha256": "93b88e87f6c5ab39e27a088ce8795d39af67cfd3bfa4d1388314d3326cf85db8",
+      "viewportWidth": 320,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 320,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-390-smart-blue.png",
+      "bytes": 65984,
+      "sha256": "2ced18924c2826f1e07d08095e8c4b5ffc305145f98995fe26377ab32b62414b",
+      "viewportWidth": 390,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 390,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-430-smart-blue.png",
+      "bytes": 68207,
+      "sha256": "38346a4cc8fbb952a9c8492f9bfd5adf6a02c651eb28a9b5eec8014243853758",
+      "viewportWidth": 430,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 430,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-1024-smart-blue.png",
+      "bytes": 83808,
+      "sha256": "5f21d9fafdd91c431c970b111868cc02cc657b3c721cc2294001da19ea67da99",
+      "viewportWidth": 1024,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 1024,
+      "pixelHeight": 900
+    },
+    {
+      "file": "student-recovery-merged-1440-smart-blue.png",
+      "bytes": 102481,
+      "sha256": "31fa7e598c1fec9559062134be0c74ee4c7383efc24b5c5f59f640e05eba132a",
+      "viewportWidth": 1440,
+      "viewportHeight": 900,
+      "theme": "smart-blue",
+      "boundary": "Original visible viewport intersection of the vocabulary component; lower content outside this crop is not claimed visible",
+      "pixelWidth": 1320,
+      "pixelHeight": 900
+    }
+  ],
+  "evidenceFiles": [
+    {
+      "file": "recovery-merged-result.json",
+      "bytes": 20836,
+      "sha256": "3abac18ae9fa9a01a6c6478b102fd4187a74f52e7d446c3cbe834871c2d7a4c6"
+    },
+    {
+      "file": "recovery-merged-before-learning-facts.json",
+      "bytes": 466661,
+      "sha256": "09702f1fe7c738b08afd8aef14244d5e0e15d164f3529d1cc9d3bcf9afce7f2d"
+    },
+    {
+      "file": "recovery-merged-after-learning-facts.json",
+      "bytes": 466661,
+      "sha256": "eea218ba924cbe2f06e5f16ed6eb21b7522d6212245d438de920a9571ff4ef1a"
+    }
+  ],
+  "plan": "https://github.com/qshanx/xiangyang/issues/1013#issuecomment-6017376464"
+}
