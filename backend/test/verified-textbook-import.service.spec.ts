@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { BadRequestException } from '@nestjs/common'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
-import { grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
+import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
 
 const source = { sha256: 'a'.repeat(64), pageCount: 2, grade: 7 as const, subject: 'math' as const, volume: 'upper' as const }
 const pages = [{ pageNumber: 1, text: '第一章' }, { pageNumber: 2, text: '第一节' }]
@@ -116,7 +116,7 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
     acceptVerifiedTextbook: async () => ({ commandRef: 'grade9-receipt', documentId: 73, status: 'accepted', duplicate: false, sourceHash: grade9English.source.sha256 }),
     compileVerifiedTextbook: async () => ({ status: 'ready', versionRef: 'document-version:73:4' }),
   } as any, undefined, {
-    assertTarget: async (knowledgeBaseId: number, source: any) => calls.push({ type: 'assert', knowledgeBaseId, source }),
+    preflight: async (knowledgeBaseId: number, source: any, outlines: any[]) => calls.push({ type: 'preflight', knowledgeBaseId, source, outlines }),
     sync: async (input: any) => { calls.push({ type: 'sync', input }); return { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } } },
   } as any)
 
@@ -128,13 +128,39 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
     })
     assert.equal(result.status, 'ready')
     assert.deepEqual(result.course, { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } })
-    assert.deepEqual(calls.map(call => call.type), ['assert', 'sync'])
+    assert.deepEqual(calls.map(call => call.type), ['preflight', 'sync'])
     assert.equal(calls[0].knowledgeBaseId, 73)
     assert.equal(calls[1].input.versionRef, 'document-version:73:4')
     assert.equal(calls[1].input.source.sha256, grade9English.source.sha256)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('Grade 9 math anchors follow unit order before each unit lesson order', async () => {
+  const writes: any[] = []
+  const chapters = [
+    { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '第一章', knowledgePoints: [] },
+    { id: 2, type: 'unit', parentId: null, sortOrder: 1, title: '第二章', knowledgePoints: [] },
+    { id: 11, type: 'lesson', parentId: 1, sortOrder: 0, title: 'A', knowledgePoints: [] },
+    { id: 21, type: 'lesson', parentId: 2, sortOrder: 0, title: 'C', knowledgePoints: [] },
+    { id: 12, type: 'lesson', parentId: 1, sortOrder: 1, title: 'B', knowledgePoints: [] },
+    { id: 22, type: 'lesson', parentId: 2, sortOrder: 1, title: 'D', knowledgePoints: [] },
+  ]
+  const prisma = {
+    $transaction: async (callback: any) => callback({
+      knowledgeDocumentVersion: { findUnique: async () => ({ outlines: [
+        { chapterLabel: '第一章', chapterTitle: '甲', sections: [{ sectionTitle: 'A', pageNumber: 1 }, { sectionTitle: 'B', pageNumber: 2 }] },
+        { chapterLabel: '第二章', chapterTitle: '乙', sections: [{ sectionTitle: 'C', pageNumber: 3 }, { sectionTitle: 'D', pageNumber: 4 }] },
+      ] }) },
+      course: { findUnique: async () => ({ chapters }) },
+      knowledgePoint: { create: async ({ data }: any) => { writes.push(data); return data } },
+    }),
+  }
+  const service = new Grade9TeacherReviewableCourseSyncService(prisma as any, {} as any)
+  const result = await (service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' })
+  assert.deepEqual(result, { total: 4, created: 4, updated: 0 })
+  assert.deepEqual(writes.map(write => [write.chapterId, write.name]), [[11, 'A'], [12, 'B'], [21, 'C'], [22, 'D']])
 })
 
 test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {

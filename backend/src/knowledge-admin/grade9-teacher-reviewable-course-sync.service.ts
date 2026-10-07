@@ -50,6 +50,38 @@ export class Grade9TeacherReviewableCourseSyncService {
     return profile
   }
 
+  /**
+   * Runs before document promotion so an unsafe course tree is rejected
+   * before it can make a new textbook version current.
+   */
+  async preflight(knowledgeBaseId: number, source: Grade9TeacherReviewableSource, outlines: Array<{ sections: Array<{ sectionTitle: string }> }>) {
+    const profile = await this.assertTarget(knowledgeBaseId, source)
+    const expectedTitles = outlines.flatMap(outline => outline.sections.map(section => section.sectionTitle))
+    if (expectedTitles.length !== profile.lessons || expectedTitles.some(title => !title)) throw new ConflictException('待复核教材原书目录不符合课程范围')
+    const course = await (this.prisma as any).course.findUnique({
+      where: { id: profile.courseId },
+      select: { defaultKnowledgeBaseId: true, templateType: true, chapters: {
+        select: { id: true, type: true, parentId: true, sortOrder: true, title: true, contentScopeBindings: { where: { status: 'active' }, select: { id: true } }, knowledgePoints: { select: { id: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } },
+      } },
+    })
+    if (!course || course.defaultKnowledgeBaseId !== profile.knowledgeBaseId || course.templateType !== 'whole_book') throw new ConflictException('待复核教材课程身份不匹配')
+    const units = course.chapters.filter((chapter: any) => chapter.type === 'unit' && chapter.parentId === null)
+    const lessons = course.chapters.filter((chapter: any) => chapter.type === 'lesson')
+    const placeholder = course.chapters.length === 2 && units.length === 1 && lessons.length === 1
+      && units[0].title === '教材知识库' && lessons[0].title === '教材导学'
+      && course.chapters.every((chapter: any) => chapter.contentScopeBindings.length === 0)
+      && units[0].knowledgePoints.length === 0 && lessons[0].knowledgePoints.length === 1
+      && lessons[0].knowledgePoints[0].questions.length === 0 && !lessons[0].knowledgePoints[0].textbookReview && lessons[0].knowledgePoints[0].children.length === 0
+    if (placeholder) return profile
+    if (units.length !== profile.units || lessons.length !== profile.lessons) throw new ConflictException('待复核教材课程目录不符合原书范围')
+    for (const lesson of lessons) {
+      if (lesson.contentScopeBindings.length > 1 || lesson.knowledgePoints.length > 1 || lesson.knowledgePoints.some((point: any) => point.questions.length || point.textbookReview || point.children.length)) {
+        throw new ConflictException('待复核教材课程存在不可替换的绑定或知识点')
+      }
+    }
+    return profile
+  }
+
   async sync(input: { knowledgeBaseId: number; actorId: number; source: Grade9TeacherReviewableSource; versionRef: string }) {
     const profile = await this.assertTarget(input.knowledgeBaseId, input.source)
     await (this.prisma as any).$transaction(async (tx: any) => {
@@ -99,15 +131,22 @@ export class Grade9TeacherReviewableCourseSyncService {
         where: { versionRef: input.versionRef }, select: { id: true, outlines: { orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }], select: { chapterLabel: true, chapterTitle: true, sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { sectionTitle: true, pageNumber: true } } } } },
       })
       const course = await tx.course.findUnique({
-        where: { id: profile.courseId }, select: { chapters: { where: { type: 'lesson' }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, title: true, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } } } },
+        where: { id: profile.courseId }, select: { chapters: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, type: true, parentId: true, sortOrder: true, title: true, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } } } },
       })
       const sections = version?.outlines.flatMap((outline: any) => outline.sections.map((section: any) => ({
         title: section.sectionTitle, page: section.pageNumber, label: `${outline.chapterLabel} ${outline.chapterTitle}`.trim(),
       }))) || []
-      if (!course || sections.length !== profile.lessons || course.chapters.length !== profile.lessons) throw new ConflictException('待复核教材课时锚点数量不匹配')
+      const units = new Map<number, any>((course?.chapters || []).filter((chapter: any) => chapter.type === 'unit' && chapter.parentId === null).map((unit: any) => [unit.id, unit]))
+      const lessons = (course?.chapters || []).filter((chapter: any) => chapter.type === 'lesson').sort((left: any, right: any) => {
+        const leftUnit = units.get(left.parentId)
+        const rightUnit = units.get(right.parentId)
+        if (!leftUnit || !rightUnit) return 0
+        return leftUnit.sortOrder - rightUnit.sortOrder || left.sortOrder - right.sortOrder || left.id - right.id
+      })
+      if (!course || sections.length !== profile.lessons || lessons.length !== profile.lessons) throw new ConflictException('待复核教材课时锚点数量不匹配')
       let created = 0
       let updated = 0
-      for (const [index, lesson] of course.chapters.entries()) {
+      for (const [index, lesson] of lessons.entries()) {
         const section = sections[index]
         if (lesson.title !== section.title) throw new ConflictException('待复核教材课时与原书小节不匹配')
         const name = profile.courseId === 81 ? `${section.label}｜教材内容待复核` : section.title

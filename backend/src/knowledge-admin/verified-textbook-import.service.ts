@@ -71,7 +71,7 @@ export class VerifiedTextbookImportService {
       const parsed = await this.readCandidate(input.manifest.path, mode)
       if (mode === 'teacher_reviewable') {
         if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
-        await this.grade9CourseSync.assertTarget(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource)
+        await this.grade9CourseSync.preflight(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource, parsed.candidate.reviewedOutline || [])
       }
       const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId })
       accepted = true

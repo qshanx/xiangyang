@@ -33,10 +33,6 @@ async function atomicWrite(path: string, value: string) {
   await rename(temporary, path)
 }
 
-function teacherReviewBody(title: string, pageStart: number, pageEnd: number) {
-  return `教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：${pageStart}${pageEnd > pageStart ? `–${pageEnd}` : ''}\n对应栏目：${title}`
-}
-
 async function main() {
   if (!process.argv.includes('--apply')) throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_APPLY_REQUIRED')
   const projectRoot = resolve(option('project-root') || '..')
@@ -79,12 +75,10 @@ async function main() {
   const incomingSource = join(incomingRoot, `${importId}.pdf`)
   const incomingManifest = join(incomingRoot, `${importId}.json`)
   await Promise.all([copyFile(sourcePath, incomingSource), writeFile(incomingManifest, `${JSON.stringify(runtimeManifest)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 })])
-  const [{ DatabaseModule }, { KnowledgeAdminModule }, { VerifiedTextbookImportService }, { CourseContentBindingService }, { Grade8MathCourseBootstrap }] = await Promise.all([
+  const [{ DatabaseModule }, { KnowledgeAdminModule }, { VerifiedTextbookImportService }] = await Promise.all([
     import('../src/database/database.module'),
     import('../src/knowledge-admin/knowledge-admin.module'),
     import('../src/knowledge-admin/verified-textbook-import.service'),
-    import('../src/courses-admin/course-content-binding.service'),
-    import('../src/courses-admin/grade8-math-course-bootstrap'),
   ])
   @Module({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), DatabaseModule, KnowledgeAdminModule] })
   class Grade9AllInOneEnglishModule {}
@@ -122,45 +116,13 @@ async function main() {
       manifest: { path: incomingManifest, originalname: basename(manifestPath), size: manifestStats.size } as Express.Multer.File,
       ...(before.existingPdfDocumentId ? { targetDocumentId: before.existingPdfDocumentId } : {}),
     })
-    if (imported.status !== 'ready' || !imported.versionRef) throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_VERSION_NOT_READY')
-    await prisma.$transaction(async (tx: any) => {
-      const course = await tx.course.findUnique({ where: { id: COURSE_ID }, include: { chapters: { select: { id: true, type: true, parentId: true, knowledgePoints: { select: { id: true, name: true, description: true, textbookReview: { select: { knowledgePointId: true } }, questions: { select: { questionId: true } }, children: { select: { id: true } } } }, contentScopeBindings: { select: { id: true } } } } } })
-      if (!course) throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_COURSE_MISSING')
-      const placeholderPoint = course.chapters.find((chapter: any) => chapter.type === 'lesson')?.knowledgePoints[0]
-      const placeholder = course.chapters.length === 2 && course.chapters.every((chapter: any) => chapter.contentScopeBindings.length === 0)
-        && course.chapters.find((chapter: any) => chapter.type === 'unit')?.knowledgePoints.length === 0
-        && placeholderPoint?.name === PLACEHOLDER_LESSON && placeholderPoint?.description === '由教材目录生成的学习主题。'
-        && !placeholderPoint.textbookReview && placeholderPoint.questions.length === 0 && placeholderPoint.children.length === 0
-      if (placeholder) {
-        await tx.knowledgePoint.delete({ where: { id: placeholderPoint.id } })
-        await tx.chapter.deleteMany({ where: { courseId: COURSE_ID, type: 'lesson' } })
-        await tx.chapter.deleteMany({ where: { courseId: COURSE_ID, type: 'unit' } })
-      }
-      await tx.knowledgeBase.update({ where: { id: KNOWLEDGE_BASE_ID }, data: { textbookId: TEXTBOOK_ID, parseStatus: 2, embeddingStatus: 2, description: '九年级全一册英语原书已接入教材与 AI 教练；内容和知识点仍可在教师复核页持续纠错。' } })
-      await tx.course.update({ where: { id: COURSE_ID }, data: { name: COURSE_NAME, textbookId: TEXTBOOK_ID, status: 1, description: '九年级全一册英语教材与 AI 教练课程；每节原书来源可打开，知识点细化待教师复核。' } })
-    }, { isolationLevel: 'Serializable' })
-    const bootstrap = new Grade8MathCourseBootstrap(prisma, new CourseContentBindingService(prisma))
-    const courseReceipt = await bootstrap.run({ knowledgeBaseId: KNOWLEDGE_BASE_ID, documentVersionRefs: [imported.versionRef], courseName: COURSE_NAME, actorId: before.knowledgeBase.createdById, courseStatus: 1 })
-    if (courseReceipt.courseId !== COURSE_ID || courseReceipt.units !== expectedOutlines.length || courseReceipt.lessons !== expectedOutlines.length) throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_BOOTSTRAP_INVALID')
-    const points = await prisma.$transaction(async (tx: any) => {
-      const lessons = await tx.chapter.findMany({ where: { courseId: COURSE_ID, type: 'lesson' }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, title: true, sortOrder: true, knowledgePoints: { select: { id: true, name: true, description: true } } } })
-      if (lessons.length !== expectedOutlines.length) throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_LESSON_COUNT_INVALID')
-      let created = 0
-      for (const [index, lesson] of lessons.entries()) {
-        const outline = expectedOutlines[index]
-        const name = `${outline.chapterLabel} ${outline.chapterTitle}｜教材内容待复核`
-        const description = teacherReviewBody(lesson.title, outline.pageStart, outline.pageEnd)
-        if (lesson.knowledgePoints.length === 0) {
-          const point = await tx.knowledgePoint.create({ data: { chapterId: lesson.id, name, description, difficulty: 1, sortOrder: 0 }, select: { id: true } })
-          await tx.auditLog.create({ data: { userId: before.knowledgeBase.createdById, auditType: 'textbook_review_import', targetType: 'knowledge_point', targetId: point.id, action: 'g9_english_pending_anchor', beforeValue: null, afterValue: { lessonId: lesson.id, documentVersionRef: imported.versionRef, sourceSha256: SOURCE_SHA256, pageStart: outline.pageStart, pageEnd: outline.pageEnd, scoreable: false, reviewStatus: 'pending_human_review' }, ipAddress: 'server' } })
-          created += 1
-        } else if (lesson.knowledgePoints.length !== 1 || lesson.knowledgePoints[0].name !== name || lesson.knowledgePoints[0].description !== description) {
-          throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_KNOWLEDGE_POINT_CONFLICT')
-        }
-      }
-      return { total: lessons.length, created }
-    }, { isolationLevel: 'Serializable' })
-    process.stdout.write(`${JSON.stringify({ action: 'grade9_all_in_one_english_teacher_reviewable_import', knowledgeBaseId: KNOWLEDGE_BASE_ID, documentId: imported.documentId, documentVersionRef: imported.versionRef, courseId: courseReceipt.courseId, units: courseReceipt.units, lessons: courseReceipt.lessons, knowledgePoints: points.total, createdKnowledgePoints: points.created, sourceSha256: SOURCE_SHA256, sourcePageCount: SOURCE_PAGE_COUNT, reviewStatus: 'pending_human_review', scoreableQuestions: 0, aiCoach: 'enabled_via_published_course_and_active_ready_source' })}\n`)
+    if (imported.status !== 'ready' || !imported.versionRef || !imported.course) throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_VERSION_NOT_READY')
+    const courseReceipt = imported.course
+    if (courseReceipt.courseId !== COURSE_ID || courseReceipt.units !== expectedOutlines.length || courseReceipt.lessons !== expectedOutlines.length
+      || courseReceipt.bindings !== expectedOutlines.length || courseReceipt.knowledgePoints.total !== expectedOutlines.length) {
+      throw new Error('GRADE9_ALL_IN_ONE_ENGLISH_COURSE_SYNC_INVALID')
+    }
+    process.stdout.write(`${JSON.stringify({ action: 'grade9_all_in_one_english_teacher_reviewable_import', knowledgeBaseId: KNOWLEDGE_BASE_ID, documentId: imported.documentId, documentVersionRef: imported.versionRef, courseId: courseReceipt.courseId, units: courseReceipt.units, lessons: courseReceipt.lessons, knowledgePoints: courseReceipt.knowledgePoints.total, createdKnowledgePoints: courseReceipt.knowledgePoints.created, sourceSha256: SOURCE_SHA256, sourcePageCount: SOURCE_PAGE_COUNT, reviewStatus: 'pending_human_review', scoreableQuestions: 0, aiCoach: 'enabled_via_published_course_and_active_ready_source' })}\n`)
   } finally {
     await unlink(incomingSource).catch(() => undefined)
     await unlink(incomingManifest).catch(() => undefined)
