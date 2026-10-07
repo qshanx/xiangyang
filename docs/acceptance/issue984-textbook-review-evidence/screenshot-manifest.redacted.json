@@ -6,7 +6,7 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "evidenceWorkspaceCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda",
+  "evidenceWorkspaceCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
   "finalReadbackArtifacts": {
     "actualPixelVisualCapture": {
       "captureCount": 12,
@@ -15,7 +15,7 @@
         "VC-04"
       ],
       "directory": "visuals/final-3dfec66e-pixel-mask",
-      "evidenceWorkspaceCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda",
+      "evidenceWorkspaceCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
       "file": "visual-capture-manifest.redacted.json",
       "files": [
         "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
@@ -33,9 +33,9 @@
       ],
       "method": "opaque_pixel_mask_only",
       "noLayoutReconstruction": true,
-      "privateRawReportSha256": "892bf3a0afa73a8db0531f192c962e30db1ca8f330f6cf5edc558d2f41ee3fce",
-      "redactedFileSha256": "df1e0ad19916d24fbdf5cd496af6ddce31819080d60c4df98504ab26ab51d4d7",
-      "runtimeImplementationCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda"
+      "privateRawReportSha256": "5f20d714b721ae40aa7b67d830a43afe24b013c4b8db6f5a71f281b3087d8c58",
+      "redactedFileSha256": "9a5d096cb33028945deaa1d4e727d406cf0b81a25a26a2e49107eb93223bddb4",
+      "runtimeImplementationCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0"
     },
     "coverage": {
       "covers": [
@@ -43,14 +43,14 @@
         "VC-02",
         "VC-04"
       ],
-      "evidenceWorkspaceCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda",
+      "evidenceWorkspaceCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
       "file": "readback-coverage.redacted.json",
       "formalAndRagRelationCount": 19,
-      "privateReportSha256": "892bf3a0afa73a8db0531f192c962e30db1ca8f330f6cf5edc558d2f41ee3fce",
+      "privateReportSha256": "5f20d714b721ae40aa7b67d830a43afe24b013c4b8db6f5a71f281b3087d8c58",
       "privateSidecarReadbackCount": 1,
       "protectedWriteRelationCount": 83,
-      "redactedFileSha256": "4b26c94b98f47c7bd75c9479f62cb41060bf64bf07d77d245d5a0b8f90622222",
-      "runtimeImplementationCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda"
+      "redactedFileSha256": "1d9a4b078756939b6df1f311eddfffbe447aae3e20d6017d97ae43beba012488",
+      "runtimeImplementationCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0"
     },
     "recapRecovery": {
       "covers": [
@@ -94,6 +94,6 @@
     ],
     "status": "historical only; excluded from all current VC-01 through VC-04 conclusions"
   },
-  "runtimeImplementationCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda",
+  "runtimeImplementationCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
   "schemaVersion": "issue984-textbook-review-evidence-v5"
 }

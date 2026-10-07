@@ -6,12 +6,12 @@
       "captureAlias": "matrix-320-switch",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 37,
+      "opaqueMaskRegionCount": 39,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 3,
         "input": 3,
         "media": 1,
-        "text": 30
+        "text": 32
       },
       "physicalPage": 46,
       "pixelSize": {
@@ -21,15 +21,15 @@
       "previousCandidateCode": "5-4",
       "previousPhysicalPage": 158,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "e7d77f9e9a1410e833cd85f06dc22d54ee4edfadecb0265d983896845ed9877a",
-      "redactedCaptureSha256": "40b9c2ac4397bfec855a33d06c0236c4cf40786eb6ed0542274b8eaf64de4d1a",
+      "rawCaptureSha256": "72f98f56de39b15252e5cda10fa6bd15283e705dc207ea4254bb855cc10a951d",
+      "redactedCaptureSha256": "e0239187b492d7a8b97f94f97bdf4edc5a587def2d6766383d0ae762897aa902",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
       "redactionCoverage": {
-        "totalRectCount": 37,
+        "totalRectCount": 39,
         "visibleGeneratedOrBackgroundRectCount": 3,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 30
+        "visibleTextRectCount": 32
       },
       "sourcePageCount": 1,
       "unmaskedPixelsPreservedBeforeEncoding": true,
@@ -44,12 +44,12 @@
       "captureAlias": "matrix-320-refresh",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 36,
+      "opaqueMaskRegionCount": 38,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 2,
         "input": 3,
         "media": 1,
-        "text": 30
+        "text": 32
       },
       "physicalPage": 46,
       "pixelSize": {
@@ -57,15 +57,15 @@
         "width": 320
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "464a45ca8fc0f8c3add37eae9966b4a228c2e5e2bb18b6b669d420b49251fff2",
-      "redactedCaptureSha256": "91d01e2cb6f60aed4ffd610d126591e5b2f783ee0e3a52280457eb31310a79f2",
+      "rawCaptureSha256": "029881502aaa06f240e4cc4ab434844b4ce4deab6abf21d3d5056bf1e619eb36",
+      "redactedCaptureSha256": "0fa016d6ba2dfd42415bb096c3a9624effad242cb6e66f24ba89c8fb7b46cd4d",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png",
       "redactionCoverage": {
-        "totalRectCount": 36,
+        "totalRectCount": 38,
         "visibleGeneratedOrBackgroundRectCount": 2,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 30
+        "visibleTextRectCount": 32
       },
       "refreshSucceeded": true,
       "sourcePageCount": 1,
@@ -81,12 +81,12 @@
       "captureAlias": "matrix-390-switch",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 36,
+      "opaqueMaskRegionCount": 38,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 2,
         "input": 3,
         "media": 1,
-        "text": 30
+        "text": 32
       },
       "physicalPage": 75,
       "pixelSize": {
@@ -96,15 +96,15 @@
       "previousCandidateCode": "1-6",
       "previousPhysicalPage": 46,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "1b90f1f7a0409a512529e22dc9161574bdad60b0ea6306928325dcb3349168fc",
-      "redactedCaptureSha256": "1e40a4617b3989f77879aa5c398d01d19f939a207244cd25ad8839336127c8e3",
+      "rawCaptureSha256": "bc1faebc3be47efddd09b0c673cec5e14fa54175999fff26ca97a19a2d5cfe33",
+      "redactedCaptureSha256": "514cf49e3e9bca2925c16f49a4acdfca3c9c880e25693512a76668bd2c6882e4",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png",
       "redactionCoverage": {
-        "totalRectCount": 36,
+        "totalRectCount": 38,
         "visibleGeneratedOrBackgroundRectCount": 2,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 30
+        "visibleTextRectCount": 32
       },
       "sourcePageCount": 1,
       "unmaskedPixelsPreservedBeforeEncoding": true,
@@ -119,12 +119,12 @@
       "captureAlias": "matrix-390-refresh",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 36,
+      "opaqueMaskRegionCount": 38,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 2,
         "input": 3,
         "media": 1,
-        "text": 30
+        "text": 32
       },
       "physicalPage": 75,
       "pixelSize": {
@@ -132,15 +132,15 @@
         "width": 390
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "1b90f1f7a0409a512529e22dc9161574bdad60b0ea6306928325dcb3349168fc",
-      "redactedCaptureSha256": "1e40a4617b3989f77879aa5c398d01d19f939a207244cd25ad8839336127c8e3",
+      "rawCaptureSha256": "bc1faebc3be47efddd09b0c673cec5e14fa54175999fff26ca97a19a2d5cfe33",
+      "redactedCaptureSha256": "514cf49e3e9bca2925c16f49a4acdfca3c9c880e25693512a76668bd2c6882e4",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png",
       "redactionCoverage": {
-        "totalRectCount": 36,
+        "totalRectCount": 38,
         "visibleGeneratedOrBackgroundRectCount": 2,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 30
+        "visibleTextRectCount": 32
       },
       "refreshSucceeded": true,
       "sourcePageCount": 1,
@@ -156,12 +156,12 @@
       "captureAlias": "matrix-430-switch",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 43,
+      "opaqueMaskRegionCount": 44,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 2,
         "input": 3,
         "media": 1,
-        "text": 37
+        "text": 38
       },
       "physicalPage": 97,
       "pixelSize": {
@@ -171,15 +171,15 @@
       "previousCandidateCode": "2-5",
       "previousPhysicalPage": 75,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "1605a52ff2fa2a18ecaebb556e402e39b3fd98f35e4aaaa02ae6c4f09cfee2c4",
-      "redactedCaptureSha256": "ce01e84d00a51ec49f57b19a8416ddabb0235e8e5169a8dc70e48853b3a8abc0",
+      "rawCaptureSha256": "93a933ee43e8882bab6963bff2348adb788435fdcd1e514353ca3d53a5e72d65",
+      "redactedCaptureSha256": "04c7c06e607e9b4f56da60eefbf30220490e39f9c73a8eeed4853274b6a21a25",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png",
       "redactionCoverage": {
-        "totalRectCount": 43,
+        "totalRectCount": 44,
         "visibleGeneratedOrBackgroundRectCount": 2,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 37
+        "visibleTextRectCount": 38
       },
       "sourcePageCount": 1,
       "unmaskedPixelsPreservedBeforeEncoding": true,
@@ -194,12 +194,12 @@
       "captureAlias": "matrix-430-refresh",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 43,
+      "opaqueMaskRegionCount": 44,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 2,
         "input": 3,
         "media": 1,
-        "text": 37
+        "text": 38
       },
       "physicalPage": 97,
       "pixelSize": {
@@ -207,15 +207,15 @@
         "width": 430
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "1605a52ff2fa2a18ecaebb556e402e39b3fd98f35e4aaaa02ae6c4f09cfee2c4",
-      "redactedCaptureSha256": "ce01e84d00a51ec49f57b19a8416ddabb0235e8e5169a8dc70e48853b3a8abc0",
+      "rawCaptureSha256": "93a933ee43e8882bab6963bff2348adb788435fdcd1e514353ca3d53a5e72d65",
+      "redactedCaptureSha256": "04c7c06e607e9b4f56da60eefbf30220490e39f9c73a8eeed4853274b6a21a25",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png",
       "redactionCoverage": {
-        "totalRectCount": 43,
+        "totalRectCount": 44,
         "visibleGeneratedOrBackgroundRectCount": 2,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 37
+        "visibleTextRectCount": 38
       },
       "refreshSucceeded": true,
       "sourcePageCount": 1,
@@ -231,12 +231,12 @@
       "captureAlias": "matrix-1024-switch",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 110,
+      "opaqueMaskRegionCount": 99,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 3,
         "input": 3,
         "media": 2,
-        "text": 102
+        "text": 91
       },
       "physicalPage": 158,
       "pixelSize": {
@@ -246,15 +246,15 @@
       "previousCandidateCode": "3-4",
       "previousPhysicalPage": 97,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "3e640a34b11fce639428615483153d53e79de7cbf51493c2a596b046e7cef380",
-      "redactedCaptureSha256": "df483c611601ffa19940b65fae3640212e64ccfcfc5595e699db06a3739b4015",
+      "rawCaptureSha256": "d20f5ab204479402f1adb69a66927fa9abec0278970e629b9bca0135cc76d758",
+      "redactedCaptureSha256": "6c87830c7d2ab89bb7442f70e35b9af53be79b51c638d9835a4aba2b2447e34f",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png",
       "redactionCoverage": {
-        "totalRectCount": 110,
+        "totalRectCount": 99,
         "visibleGeneratedOrBackgroundRectCount": 3,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 102
+        "visibleTextRectCount": 91
       },
       "sourcePageCount": 1,
       "unmaskedPixelsPreservedBeforeEncoding": true,
@@ -269,12 +269,12 @@
       "captureAlias": "matrix-1024-refresh",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 110,
+      "opaqueMaskRegionCount": 99,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 3,
         "input": 3,
         "media": 2,
-        "text": 102
+        "text": 91
       },
       "physicalPage": 158,
       "pixelSize": {
@@ -282,15 +282,15 @@
         "width": 1024
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "90aee96ca9d0843de57abcc3c223e107e6aa79eff8852597107e24ec39c58aa6",
-      "redactedCaptureSha256": "ab662e0d441d14585b18b022f987ed4c0d3ac0fc1fd1995706ef734569f50706",
+      "rawCaptureSha256": "5ae1797ad051bd10e21ed5cc9138205648afad66feb325a9d8d209b95aaff8ef",
+      "redactedCaptureSha256": "6f88a6851ab4a6003d0c6c229fc76442ac9cdf51b0c301c4b983f5bc4c0f3ae3",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png",
       "redactionCoverage": {
-        "totalRectCount": 110,
+        "totalRectCount": 99,
         "visibleGeneratedOrBackgroundRectCount": 3,
         "visibleInputRectCount": 3,
         "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 102
+        "visibleTextRectCount": 91
       },
       "refreshSucceeded": true,
       "sourcePageCount": 1,
@@ -382,14 +382,16 @@
       "flow": "offline_candidate",
       "manualReviewOnly": true,
       "normalizedBodyVisible": true,
+      "normalizedBodyWidth": 412,
       "ocrDisclosureVisible": true,
+      "ocrDisclosureWidth": 412,
       "ocrExpanded": true,
-      "opaqueMaskRegionCount": 110,
+      "opaqueMaskRegionCount": 116,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 3,
         "input": 0,
         "media": 2,
-        "text": 105
+        "text": 111
       },
       "physicalPage": 46,
       "pixelSize": {
@@ -397,17 +399,18 @@
         "width": 1024
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "8cf30bfa1fdda547c27b208b41726156c48da2ac75732ab76f764d7bfb28d5fe",
-      "redactedCaptureSha256": "4e4355565bb92102b328a2e9880f8d4eee1c436bddb5247eef31c5b6b26cf2db",
+      "rawCaptureSha256": "d6ed7be9769a6de95ffbc05d73d35286521a640531579569ece2287b0b136d62",
+      "redactedCaptureSha256": "ddce003e20ded62018c8e66fafd5fefb369028eadad692e7408d3c6b5ec63754",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png",
       "redactionCoverage": {
-        "totalRectCount": 110,
+        "totalRectCount": 116,
         "visibleGeneratedOrBackgroundRectCount": 3,
         "visibleInputRectCount": 0,
         "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 105
+        "visibleTextRectCount": 111
       },
       "sourcePageCount": 1,
+      "sourcePanelWidth": 200,
       "sourcePreviewVisible": true,
       "unmaskedPixelsPreservedBeforeEncoding": true,
       "viewport": {
@@ -422,7 +425,9 @@
       "flow": "offline_candidate",
       "manualReviewOnly": true,
       "normalizedBodyVisible": true,
+      "normalizedBodyWidth": 498,
       "ocrDisclosureVisible": true,
+      "ocrDisclosureWidth": 498,
       "ocrExpanded": true,
       "opaqueMaskRegionCount": 123,
       "opaqueMaskRegionCounts": {
@@ -437,7 +442,7 @@
         "width": 1440
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "fa14a2f1021e35b105cf450a38cb53d29b1138203ebaf58442aa1761549b5c6e",
+      "rawCaptureSha256": "33654203bb8a6ff33963471b471cef3344fb191b5bbc38c5caf843cac7b7ff09",
       "redactedCaptureSha256": "9fc4f58647e354ccfc01df57a331c956421d4760bc4c030cc5a23eba84069408",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png",
       "redactionCoverage": {
@@ -448,6 +453,7 @@
         "visibleTextRectCount": 118
       },
       "sourcePageCount": 1,
+      "sourcePanelWidth": 250,
       "sourcePreviewVisible": true,
       "unmaskedPixelsPreservedBeforeEncoding": true,
       "viewport": {
@@ -459,6 +465,11 @@
   "coverage": {
     "allCapturesManualReviewOnly": true,
     "allCapturesNoHorizontalOverflow": true,
+    "ocrExpandedMinimumReadableWidths": {
+      "normalizedBody": 385,
+      "ocrDisclosure": 385,
+      "sourcePanel": 200
+    },
     "ocrExpandedSourceVisibleViewports": [
       1024,
       1440
@@ -492,8 +503,8 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "privateSourceReportSha256": "892bf3a0afa73a8db0531f192c962e30db1ca8f330f6cf5edc558d2f41ee3fce",
-  "runtimeImplementationCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda",
+  "privateSourceReportSha256": "5f20d714b721ae40aa7b67d830a43afe24b013c4b8db6f5a71f281b3087d8c58",
+  "runtimeImplementationCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
   "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v1",
-  "workspaceEvidenceCommit": "a1ee79abe04e888c94c25668a3ca20a539355fda"
+  "workspaceEvidenceCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0"
 }
