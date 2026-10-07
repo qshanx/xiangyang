@@ -1,0 +1,139 @@
+{
+  "schemaVersion": "issue984-textbook-review-shared-asset-recovery-evidence-v1",
+  "evidenceBoundary": {
+    "collection": "real importer and deployment rollback execution in a disposable private filesystem",
+    "executionCommit": "dc51ed5cf7b76e2868d2a25f14ddbdf8af303667",
+    "implementationCommit": "dc51ed5cf7b76e2868d2a25f14ddbdf8af303667",
+    "applicationDatabaseConnectionAttempted": false,
+    "applicationDatabaseWrites": 0,
+    "privateExecutionReportSha256": "191cfb4d4aac42124408ff157796ad67f5374edb62b24cec624e080f84ba67c1",
+    "privateExecutionReportIncluded": false,
+    "privateExecutionReportDestroyedAfterRedaction": true,
+    "temporarySourceTreeDestroyedAfterReadback": true,
+    "omitted": [
+      "filesystem locations",
+      "source hashes",
+      "textbook body",
+      "candidate internals",
+      "raw source files",
+      "immutable object locators",
+      "runtime identities"
+    ],
+    "derivation": [
+      "read fixed controlled ingress privately",
+      "stage source assets through the production importer storage adapter into a disposable source root",
+      "apply the current recap importer with its actual candidate preparation path",
+      "create and read back a controlled structural second-candidate envelope that references only the current PDF and a distinct manifest identity",
+      "run the deployment rollback implementation for the durable current receipt",
+      "read each marker and asset state from the temporary filesystem",
+      "retry the same backup and receipt and verify zero file and database writes",
+      "destroy the private report and complete temporary source tree"
+    ]
+  },
+  "stepLedger": {
+    "afterCurrentImport": {
+      "phase": "after_current_import",
+      "currentSidecars": {
+        "expectedCount": 4,
+        "presentCount": 4
+      },
+      "commonCommitMarker": true,
+      "receipt": true,
+      "backup": true,
+      "recovery": false,
+      "sharedPdf": true,
+      "currentManifest": true,
+      "otherCandidateSidecar": false,
+      "otherCandidateEnvelopeValid": false,
+      "referenceRelation": {
+        "sharedPdfReferencedByAtLeastOneCandidate": true,
+        "currentManifestReferencedByAtLeastOneCandidate": true
+      }
+    },
+    "afterControlledOtherCandidateReference": {
+      "phase": "after_controlled_other_candidate_reference",
+      "currentSidecars": {
+        "expectedCount": 4,
+        "presentCount": 4
+      },
+      "commonCommitMarker": true,
+      "receipt": true,
+      "backup": true,
+      "recovery": false,
+      "sharedPdf": true,
+      "currentManifest": true,
+      "otherCandidateSidecar": true,
+      "otherCandidateEnvelopeValid": true,
+      "referenceRelation": {
+        "sharedPdfReferencedByAtLeastOneCandidate": true,
+        "currentManifestReferencedByAtLeastOneCandidate": true
+      }
+    },
+    "afterCurrentRollback": {
+      "phase": "after_current_rollback",
+      "currentSidecars": {
+        "expectedCount": 4,
+        "presentCount": 0
+      },
+      "commonCommitMarker": false,
+      "receipt": true,
+      "backup": true,
+      "recovery": false,
+      "sharedPdf": true,
+      "currentManifest": false,
+      "otherCandidateSidecar": true,
+      "otherCandidateEnvelopeValid": true,
+      "referenceRelation": {
+        "sharedPdfReferencedByAtLeastOneCandidate": true,
+        "currentManifestReferencedByAtLeastOneCandidate": false
+      }
+    },
+    "afterSameReceiptRetry": {
+      "phase": "after_same_receipt_retry",
+      "currentSidecars": {
+        "expectedCount": 4,
+        "presentCount": 0
+      },
+      "commonCommitMarker": false,
+      "receipt": true,
+      "backup": true,
+      "recovery": false,
+      "sharedPdf": true,
+      "currentManifest": false,
+      "otherCandidateSidecar": true,
+      "otherCandidateEnvelopeValid": true,
+      "referenceRelation": {
+        "sharedPdfReferencedByAtLeastOneCandidate": true,
+        "currentManifestReferencedByAtLeastOneCandidate": false
+      }
+    }
+  },
+  "observedOutcomes": {
+    "currentImporterApplied": true,
+    "controlledOtherCandidateReferencesSharedPdfOnly": true,
+    "controlledOtherCandidateManifestIdentity": "distinct_noncurrent",
+    "currentRollback": {
+      "commonCommitRemoved": true,
+      "restoredCurrentSidecarCount": 4,
+      "currentManifestRemoved": true,
+      "sharedPdfRetained": true,
+      "recoveryAbsentAfterCompletion": true,
+      "databaseWrites": 0
+    },
+    "sameReceiptRetry": {
+      "fileWrites": 0,
+      "databaseWrites": 0,
+      "recoveryAbsent": true,
+      "result": "idempotent_noop"
+    }
+  },
+  "scopeLimits": {
+    "doesNotProve": [
+      "textbook OCR accuracy",
+      "knowledge-point pedagogical quality",
+      "manual review approval",
+      "student visibility",
+      "production deployment state"
+    ]
+  }
+}

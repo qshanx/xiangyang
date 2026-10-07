@@ -124,6 +124,20 @@
       "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
       "sourceCommitIsRuntimeCommit": false,
       "sourceCommitIsRuntimeAncestor": true
+    },
+    "sharedAssetCompletedRollback": {
+      "applicationDatabaseConnectionAttempted": false,
+      "currentManifestRemoved": true,
+      "currentImporterApplied": true,
+      "file": "shared-asset-recovery-steps.redacted.json",
+      "privateExecutionReportSha256": "191cfb4d4aac42124408ff157796ad67f5374edb62b24cec624e080f84ba67c1",
+      "recoveryAbsentAfterCompletion": true,
+      "redactedFileSha256": "4017f4f9cc7c539732ff75ce3e08b55d5754fcb92ce9ed5c6eab5b40518bf294",
+      "retryDatabaseWrites": 0,
+      "retryFileWrites": 0,
+      "sharedPdfRetained": true,
+      "sourceCommit": "dc51ed5cf7b76e2868d2a25f14ddbdf8af303667",
+      "temporarySourceTreeDestroyedAfterReadback": true
     }
   },
   "currentTeacherReviewReadback": {
@@ -201,6 +215,15 @@
       "file": "current-browser-matrix-readback.redacted.json",
       "redactedFileSha256": "b37790c82e24c29ec2fcb08925bcfa3ed4b69fde3b7bffa26814035d5c655752",
       "sourceCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a"
+    },
+    "sharedAssetRecovery": {
+      "covers": [
+        "VC-03"
+      ],
+      "file": "shared-asset-recovery-steps.redacted.json",
+      "privateExecutionReportSha256": "191cfb4d4aac42124408ff157796ad67f5374edb62b24cec624e080f84ba67c1",
+      "redactedFileSha256": "4017f4f9cc7c539732ff75ce3e08b55d5754fcb92ce9ed5c6eab5b40518bf294",
+      "sourceCommit": "dc51ed5cf7b76e2868d2a25f14ddbdf8af303667"
     }
   },
   "historicalArtifacts": {
@@ -226,5 +249,5 @@
     "status": "historical only; excluded from current authorization, browser, snapshot, and recovery conclusions"
   },
   "runtimeImplementationCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a",
-  "schemaVersion": "issue984-textbook-review-evidence-v8"
+  "schemaVersion": "issue984-textbook-review-evidence-v9"
 }

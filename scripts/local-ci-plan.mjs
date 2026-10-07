@@ -143,6 +143,7 @@ const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/readback-coverage.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/recovery-readback.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/recovery-steps.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/shared-asset-recovery-steps.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/triangle-recovery-steps.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/visual-capture-manifest.redacted.json',
   'docs/acceptance/issue984-textbook-review-evidence/current-browser-matrix-readback.redacted.json',
