@@ -64,6 +64,7 @@ const textbookCiPolicyFiles = new Set([
   'scripts/local-ci-plan.mjs',
   'scripts/test/local-ci-modules.spec.mjs',
   'scripts/test/local-ci-plan.spec.mjs',
+  'deploy/scripts/verify-grade7-math-review-ingress.cjs',
 ])
 const textbookModuleRunnerFiles = new Set([
   // The shared isolated DB runner only changes test selection behavior here.
@@ -76,7 +77,7 @@ export function textbookIngestionPartial(files) {
       || textbookCiPolicyFiles.has(file)
       || textbookModuleRunnerFiles.has(file)
       || file === 'deploy/scripts/deploy-domestic.sh'
-      || /^(docs\/.*\.md|README\.md|AGENTS\.md)$/.test(file))
+      || /^(docs\/.*\.md|README\.md|AGENTS\.md|PROJECT_LOG\.md)$/.test(file))
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
 // 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。

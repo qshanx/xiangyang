@@ -261,7 +261,9 @@ test('textbook ingestion maps only textbook scripts, tests and its selected-test
     'backend/scripts/test-with-isolated-postgres.sh',
     'scripts/local-ci-modules.mjs',
     'scripts/test/local-ci-modules.spec.mjs',
+    'deploy/scripts/verify-grade7-math-review-ingress.cjs',
     'deploy/scripts/deploy-domestic.sh',
+    'PROJECT_LOG.md',
   ]
   assert.equal(classify(files), 'full')
   assert.equal(textbookIngestionPartial(files), true)
@@ -269,6 +271,8 @@ test('textbook ingestion maps only textbook scripts, tests and its selected-test
   assert.equal(textbookIngestionPartial([...files, 'backend/prisma/migrations/example/migration.sql']), false)
   assert.equal(textbookIngestionPartial([...files, 'frontend/src/views/student/AiTeacher.vue']), false)
   assert.equal(textbookIngestionPartial(['backend/scripts/new-unreviewed-runner.sh', 'deploy/scripts/deploy-domestic.sh']), false)
+  assert.equal(textbookIngestionPartial(['deploy/scripts/verify-grade7-math-review-ingress.cjs']), false)
+  assert.equal(textbookIngestionPartial([...files, 'deploy/scripts/unknown-textbook-release.cjs']), false)
 })
 
 test('shared, schema and dependency changes select components; unknown paths block', () => {
