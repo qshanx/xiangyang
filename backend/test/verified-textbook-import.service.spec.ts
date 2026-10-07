@@ -96,6 +96,47 @@ test('teacher-reviewable profile is locked to its approved knowledge base, cours
   assert.equal(grade9TeacherReviewableProfile({ sha256: 'f'.repeat(64), grade: 9, subject: 'math', volume: 'upper' }), null)
 })
 
+test('teacher-reviewable import compiles then synchronizes only its locked Grade 9 course', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-grade9-sync-'))
+  const manifestPath = join(directory, 'manifest.json')
+  const sourcePath = join(directory, 'textbook.pdf')
+  const grade9English = {
+    schemaVersion: 1,
+    source: { sha256: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', pageCount: 2, grade: 9 as const, subject: 'english' as const, volume: 'all-in-one' as const },
+    review: { status: 'pending' as const, checkedPageNumbers: [], failedPageNumbers: [] },
+    pages,
+    outline: [{ chapterNo: 1, chapterLabel: 'Unit 1', chapterTitle: 'Here and Now', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+      sections: [{ sectionNo: '1-A', sectionTitle: 'Section A', pageNumber: 1 }] }],
+  }
+  const raw = JSON.stringify(grade9English)
+  await writeFile(manifestPath, raw)
+  await writeFile(sourcePath, '%PDF-fixture')
+  const calls: any[] = []
+  const service = new VerifiedTextbookImportService({
+    acceptVerifiedTextbook: async () => ({ commandRef: 'grade9-receipt', documentId: 73, status: 'accepted', duplicate: false, sourceHash: grade9English.source.sha256 }),
+    compileVerifiedTextbook: async () => ({ status: 'ready', versionRef: 'document-version:73:4' }),
+  } as any, undefined, {
+    assertTarget: async (knowledgeBaseId: number, source: any) => calls.push({ type: 'assert', knowledgeBaseId, source }),
+    sync: async (input: any) => { calls.push({ type: 'sync', input }); return { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } } },
+  } as any)
+
+  try {
+    const result = await service.importTeacherReviewable({
+      knowledgeBaseId: 73, actorId: 7,
+      source: { path: sourcePath, originalname: 'textbook.pdf' } as Express.Multer.File,
+      manifest: { path: manifestPath, originalname: 'manifest.json', size: Buffer.byteLength(raw) } as Express.Multer.File,
+    })
+    assert.equal(result.status, 'ready')
+    assert.deepEqual(result.course, { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } })
+    assert.deepEqual(calls.map(call => call.type), ['assert', 'sync'])
+    assert.equal(calls[0].knowledgeBaseId, 73)
+    assert.equal(calls[1].input.versionRef, 'document-version:73:4')
+    assert.equal(calls[1].input.source.sha256, grade9English.source.sha256)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-candidate-outline-'))
   const path = join(directory, 'manifest.json')

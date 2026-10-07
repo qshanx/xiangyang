@@ -29,7 +29,7 @@ export function isSupplementaryTextbookOutline(outline: { sourceText?: string | 
 export class Grade8MathCourseBootstrap {
   constructor(
     private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> },
-    private readonly contentBindings: Pick<CourseContentBindingService, 'create' | 'list'>,
+    private readonly contentBindings: Pick<CourseContentBindingService, 'create' | 'list' | 'replace'>,
   ) {}
 
   async run(raw: RunInput) {
@@ -117,7 +117,7 @@ export class Grade8MathCourseBootstrap {
         idempotencyKey: `grade8-bootstrap:${fingerprint}`,
         context: { requestId: `grade8-bootstrap-${prepared.courseId}`, correlationId: `grade8-course-${prepared.courseId}` },
       }
-      if (active) await (this.contentBindings as any).replace(active.bindingRef, { ...command, reason: '教材原书版本更新' }, input.actorId)
+      if (active) await this.contentBindings.replace(active.bindingRef, { ...command, reason: '教材原书版本更新' }, input.actorId)
       else await this.contentBindings.create(command, input.actorId)
     }
     await this.prisma.$transaction(async tx => {
