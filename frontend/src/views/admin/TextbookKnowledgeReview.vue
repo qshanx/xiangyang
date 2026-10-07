@@ -141,6 +141,7 @@
             </section>
             <details v-if="detail.structure && !selectedOfflineCode" class="legacy-body"><summary>查看原先保存的知识点正文与复核记录（不代表结构候选已通过）</summary><div class="rich-body" v-html="renderedDescription"></div></details>
             <div v-if="!detail.structure" class="reading" aria-label="知识点完整正文">
+              <p v-if="isGrade9ReviewableTextbook" class="candidate-state"><strong>候选状态：</strong>待人工复核 · 教材可调用 · 不自动评分</p>
               <div v-if="detail.bodyState === 'missing' || !detail.description?.trim()" class="notice">正文缺失／不足以复核。可标记“有问题”并说明缺漏，暂不能通过。</div>
               <div v-else class="rich-body" v-html="renderedDescription"></div>
               <p class="body-end">— 本知识点正文结束 —</p>
@@ -222,6 +223,7 @@ const selectedSubjectId = ref<number | null>(null)
 const selectedCourseId = ref<number | null>(null)
 const selectedPointId = ref<number | null>(null)
 const detail = ref<Detail | null>(null)
+const isGrade9ReviewableTextbook = computed(() => detail.value?.courseId === 78 || detail.value?.courseId === 81)
 const note = ref('')
 const sourceConfirmed = ref(false)
 const sourceViewed = ref(false)
