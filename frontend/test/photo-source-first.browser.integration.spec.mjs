@@ -11,7 +11,7 @@ function sourceBatch(id = 'source-a', mode = 'teacher') {
 }
 async function withSourcePage(mode, run) {
   const { default: puppeteer } = await import('puppeteer-core')
-  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   const batch = sourceBatch('source-a', mode), other = sourceBatch('source-b', mode)
   other.candidates[0].referenceStatus = 'ready'; other.candidates[0].referenceAnswer = { value: '5', source: 'model_reference' }
   const state = { batch, other, calls: [], errors: [], reads: 0, heldReads: [], holdReads: false, teacher: null }
@@ -204,5 +204,47 @@ test('a cancelled navigation resumes current reference polling', options, async 
     await page.waitForSelector('.collection-primary:not(:disabled)')
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.deepEqual(state.calls, [])
+  })
+})
+
+test('phone camera stays open when a pending reference poll returns and later completes', options, async () => {
+  await withSourcePage('teacher', async (page, state) => {
+    await page.setViewport({ width: 390, height: 844 })
+    state.holdReads = true
+    await waitUntil(() => state.heldReads.length === 1, 'the pending reference read must be in flight')
+    await page.click('.inline-workspace > .capture-toolbar > button')
+    await page.waitForSelector('.photo-camera[aria-label="拍题相机"]', { visible: true })
+    await page.waitForSelector('.photo-camera .shutter:not(:disabled)')
+    const pendingResponse = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
+    await state.heldReads[0](); await pendingResponse
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.ok(await page.$('.photo-camera'), 'a background pending snapshot must not close the camera')
+    state.holdReads = false
+    const readyResponse = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
+    state.ready(); await readyResponse
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.ok(await page.$('.photo-camera .shutter:not(:disabled)'), 'reference completion must preserve the active camera')
+    assert.deepEqual(state.calls, [])
+  })
+})
+
+test('failed reference keeps unedited collection disabled but a source edit can use the original final action', options, async () => {
+  await withSourcePage('collect', async (page, state) => {
+    Object.assign(state.batch.candidates[0], { referenceStatus: 'failed', error: '参考解答失败，请重试识别。' })
+    await page.waitForFunction(() => document.querySelector('.item-error')?.textContent.includes('参考解答失败'))
+    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true)
+    assert.deepEqual(state.calls, [], 'a failed reference cannot trigger unedited collection')
+    await page.click('.correction-toggle')
+    await input(page, '.card-fields > label > input', '5')
+    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true, 'an answer-only edit cannot replace the failed source reference')
+    await input(page, '.card-fields textarea', '修正题目：解方程 x+3=8')
+    await page.waitForSelector('.collection-primary:not(:disabled)')
+    await page.click('.collection-primary')
+    await page.waitForSelector('.collection-result')
+    assert.deepEqual(state.calls, ['patch', 'recognize', 'verify', 'collect'])
+    assert.equal(state.batch.candidates[0].card.title, '修正题目：解方程 x+3=8')
+    assert.equal(state.batch.candidates[0].card.userAnswer, '5')
+    assert.equal(state.referenceAtCollect, 'pending', 'the same final action waits for the new source reference')
+    assert.equal(state.batch.candidates[0].wrongQuestionId, 42)
   })
 })

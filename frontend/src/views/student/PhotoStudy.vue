@@ -224,7 +224,7 @@ async function refreshReference() {
   referenceReading = true
   try {
     const view = await photoStudyApi.batch(batchId)
-    if (!disposed && generation === referenceGeneration && batch.value?.id === batchId && view.id === batchId && !busy.value && !saving.value && !referenceRouteChanging.value) setBatch(view)
+    if (!disposed && generation === referenceGeneration && batch.value?.id === batchId && view.id === batchId && !busy.value && !saving.value && !referenceRouteChanging.value) patchQueue.reconcile(view)
   } catch { /* A background read can retry without replacing the user's edits or operation error. */ }
   finally { referenceReading = false; scheduleReferenceRefresh() }
 }

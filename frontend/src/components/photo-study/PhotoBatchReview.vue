@@ -83,7 +83,11 @@ const dirty = reactive<Record<string, EditableCard>>({})
 function needsRecheck(item: CandidateView) { return props.simple && !props.manualSingle && item.status === 'located' && !!item.card?.title.trim() && !!item.card.type && !item.sessionId && !item.wrongQuestionId }
 function validDraft(item: CandidateView) { const card = cardDraft(item); return !!card?.title.trim() && !!card.type && (!['choice', 'single_choice', 'multiple_choice', 'multi_choice'].includes(card.type) || (card.options.length >= 2 && card.options.every(option => option.label.trim() && option.content.trim()) && new Set(card.options.map(option => option.label)).size === card.options.length)) }
 function readyForLearning(item: CandidateView) { return validDraft(item) && ((!!dirty[item.id] && !item.sessionId && !item.wrongQuestionId) || needsRecheck(item) || (photoSourceReady(item) && !check(item).missing.trim())) }
-function readyForReview(item: CandidateView) { return readyForLearning(item) && (item.status !== 'source_ready' || photoReferenceReady(item)) }
+function readyForReview(item: CandidateView) {
+  const draft = dirty[item.id]
+  const sourceChanged = !!draft && !!item.card && JSON.stringify([draft.title, draft.type, draft.options]) !== JSON.stringify([item.card.title, item.card.type, item.card.options])
+  return readyForLearning(item) && (item.status !== 'source_ready' || photoReferenceReady(item) || sourceChanged)
+}
 function referenceFailed(item: CandidateView) { return item.status === 'source_ready' && (item.referenceStatus === 'failed' || item.referenceStatus === 'unsolvable' || item.referenceStatus === 'cancelled') }
 function canConfirm(item: CandidateView) { return !(props.batch.mode === 'collect' && item.verification?.complete && item.verification.structureConfirmed && !item.verification.missing.length) && !props.busy && readyForLearning(item) }
 let pendingConfirmation: { kind: 'learn'; id: string } | { kind: 'collect'; ids: string[] } | null = null
