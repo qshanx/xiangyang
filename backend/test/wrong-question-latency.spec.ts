@@ -32,3 +32,70 @@ test('model stream completes even while metric insertion is stalled',async()=>{
  assert.deepEqual(await iterator.next(),{value:'好的',done:false})
  assert.deepEqual(await Promise.race([iterator.next(),new Promise(resolve=>setTimeout(()=>resolve('stalled'),200))]),{value:undefined,done:true});assert.equal(writes,1)
 })
+
+test('photo recognition returns its validated card without waiting for model metrics', async () => {
+ let release!: () => void, writes = 0
+ const model = { id: 1, modelCode: 'synthetic', provider: 'synthetic' }
+ const card = { title: '求1+1', type: 'short_answer', subject: '数学', difficulty: 1, options: [], userAnswer: '', correctAnswer: '2', analysis: '', variants: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' } }
+ const service:any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+ Object.assign(service, { logger: { log: () => {} }, prisma: { $executeRaw: () => { writes++; return new Promise<void>(resolve => { release = resolve }) } }, gatewayRouting: { resolve: () => null },
+  uploadedCoachRecognitionModel: async () => model, assertPhotoStudyOfficialDestination: () => {}, requests: { complete: async () => JSON.stringify(card) } })
+ try {
+  const result = await Promise.race([service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic') }), new Promise(resolve => setTimeout(() => resolve('stalled'), 200))])
+  assert.notEqual(result, 'stalled')
+  assert.equal(result.correctAnswer, '2')
+  assert.equal(writes, 1)
+ } finally { release?.() }
+})
+
+test('learning map iterator finishes without waiting for model metrics', async () => {
+ let release!: () => void, writes = 0
+ const service:any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+ Object.assign(service, { logger: { log: () => {} }, prisma: { $executeRaw: () => { writes++; return new Promise<void>(resolve => { release = resolve }) } }, gatewayRouting: { resolve: () => null },
+  uploadedCoachModels: async () => [{ modelCode: 'synthetic', provider: 'synthetic' }], streamLearningMapContent: async function* () { yield '## 完整解题\n1+1=2。\n\n## 易错点\n不能漏掉加数。' } })
+ const drain = async () => { const events:any[] = []; for await (const event of service.learningMapStream({ difficulty: 1 })) events.push(event); return events }
+ try {
+  const result:any = await Promise.race([drain(), new Promise(resolve => setTimeout(() => resolve('stalled'), 200))])
+  assert.notEqual(result, 'stalled')
+  assert.equal(result.at(-1).type, 'completed')
+  assert.equal(writes, 1)
+ } finally { release?.() }
+})
+
+test('recognition stream finishes without waiting for model metrics', async () => {
+ let release!: () => void, writes = 0
+ const service:any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+ const card = { title: '求1+1', type: 'short_answer', subject: '数学', difficulty: 1, options: [], userAnswer: '', correctAnswer: '2', analysis: '', variants: [] }
+ Object.assign(service, { logger: { log: () => {} }, prisma: { $executeRaw: () => { writes++; return new Promise<void>(resolve => { release = resolve }) } }, gatewayRouting: { resolve: () => null },
+  uploadedCoachRecognitionModel: async () => ({ modelCode: 'synthetic', provider: 'synthetic' }), streamRecognitionContent: async function* () { yield JSON.stringify(card) } })
+ const drain = async () => { const events:any[] = []; for await (const event of service.recognizeUploadedQuestionImageStream({ mimeType: 'image/png', data: Buffer.from('synthetic') })) events.push(event); return events }
+ try {
+  const result:any = await Promise.race([drain(), new Promise(resolve => setTimeout(() => resolve('stalled'), 200))])
+  assert.notEqual(result, 'stalled')
+  assert.equal(result.at(-1).type, 'completed')
+  assert.equal(writes, 1)
+ } finally { release?.() }
+})
+
+test('failed photo recognition propagates the original model error despite stalled metrics', async () => {
+ let release!: () => void, writes = 0
+ const service:any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+ const original = new Error('synthetic model failure')
+ Object.assign(service, { logger: { log: () => {} }, prisma: { $executeRaw: () => { writes++; return new Promise<void>(resolve => { release = resolve }) } }, gatewayRouting: { resolve: () => null },
+  uploadedCoachRecognitionModel: async () => ({ modelCode: 'synthetic', provider: 'synthetic' }), assertPhotoStudyOfficialDestination: () => {}, requests: { complete: async () => { throw original } } })
+ try {
+  const result = await Promise.race([service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic') }).catch((error:unknown) => error), new Promise(resolve => setTimeout(() => resolve('stalled'), 200))])
+  assert.equal(result, original)
+  assert.equal(writes, 1)
+ } finally { release?.() }
+})
+
+test('rejected model metric insertion cannot replace a validated photo card', async () => {
+ const service:any = Object.create(StudentWrongQuestionAiAnalysisService.prototype)
+ const card = { title: '求1+1', type: 'short_answer', subject: '数学', difficulty: 1, options: [], userAnswer: '', correctAnswer: '2', analysis: '', variants: [] }
+ Object.assign(service, { logger: { log: () => {} }, prisma: { $executeRaw: async () => { throw new Error('synthetic metric failure') } }, gatewayRouting: { resolve: () => null },
+  uploadedCoachRecognitionModel: async () => ({ modelCode: 'synthetic', provider: 'synthetic' }), assertPhotoStudyOfficialDestination: () => {}, requests: { complete: async () => JSON.stringify(card) } })
+ assert.equal((await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic') })).correctAnswer, '2')
+ // Let rejected INSERT cleanup settle; node:test also fails on unhandled rejections.
+ await new Promise(resolve => setImmediate(resolve))
+})

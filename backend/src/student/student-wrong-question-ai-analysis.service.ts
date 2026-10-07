@@ -290,7 +290,7 @@ export class StudentWrongQuestionAiAnalysisService {
       signal?.throwIfAborted()
       throw error
     } finally {
-      await recordAiCall(this.prisma, { ...callIdentity('recognition', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs })
+      void recordAiCall(this.prisma, { ...callIdentity('recognition', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs })
       this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation: 'recognition', traceId, attempt: 1, modelId: Number.isSafeInteger(model.id) ? model.id : null, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
     }
   }
@@ -563,7 +563,7 @@ export class StudentWrongQuestionAiAnalysisService {
         // explanations. Let the student retry instead.
         if (!canTryNextWrongQuestionModel(error, content)) throw error
       } finally {
-        await recordAiCall(this.prisma, { ...callIdentity('learning_map', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: firstContentAt, details: observation })
+        void recordAiCall(this.prisma, { ...callIdentity('learning_map', model, !!this.gatewayRouting.resolve(model)), streaming: true, outcome: outcome === 'success' ? 'success' : outcome === 'cancelled' ? 'cancelled' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: firstContentAt, details: observation })
         this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation: 'learning_map', traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, modelCode: String(model.modelCode || ''), firstContentMs: firstContentAt, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
       }
     }
@@ -821,7 +821,7 @@ export class StudentWrongQuestionAiAnalysisService {
           : undefined
       throw error
     } finally {
-      await recordAiCall(this.prisma, { ...callIdentity(operation, model, !!this.gatewayRouting.resolve(model)), streaming: false, outcome: outcome.startsWith('success') ? 'success' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: null })
+      void recordAiCall(this.prisma, { ...callIdentity(operation, model, !!this.gatewayRouting.resolve(model)), streaming: false, outcome: outcome.startsWith('success') ? 'success' : 'failed', elapsedMs: Math.round(performance.now() - started), firstContentMs: null })
       // No image, question, answer, credential, endpoint URL or raw provider error.
       this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation, traceId, attempt, modelId: Number.isSafeInteger(model.id) ? model.id : null, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
     }
