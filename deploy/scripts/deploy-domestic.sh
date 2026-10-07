@@ -37,7 +37,7 @@ grade7_math_triangle_candidate_backup=''
 grade7_math_triangle_candidate_receipt=''
 grade7_math_triangle_candidate_marker=''
 grade7_math_triangle_candidate_source_root=''
-grade7_math_recaps_candidate_applied=0
+grade7_math_recaps_candidate_compensation_armed=0
 grade7_math_recaps_candidate_marker_created=0
 grade7_math_recaps_candidate_backup=''
 grade7_math_recaps_candidate_receipt=''
@@ -104,11 +104,17 @@ rollback_grade7_math_triangle_candidate() {
 }
 
 rollback_grade7_math_recaps_candidate() {
-  if (( grade7_math_recaps_candidate_applied != 1 )); then
+  if (( grade7_math_recaps_candidate_compensation_armed != 1 )); then
     return 0
   fi
   if [[ -z "$grade7_math_recaps_candidate_backup" || -z "$grade7_math_recaps_candidate_receipt" || -z "$grade7_math_recaps_candidate_marker" || -z "$grade7_math_recaps_candidate_source_root" ]]; then
     echo "七上数学回顾与思考私有候选回滚缺少本次回执或备份，需人工处理。" >&2
+    return 0
+  fi
+  # The importer can exit from post-commit resource teardown. Do not invoke
+  # recovery for an import that has not durably created both artifacts; once
+  # they are ordinary files, the CJS validator owns their receipt-bound state.
+  if [[ ! -f "$grade7_math_recaps_candidate_backup" || -L "$grade7_math_recaps_candidate_backup" || ! -f "$grade7_math_recaps_candidate_receipt" || -L "$grade7_math_recaps_candidate_receipt" ]]; then
     return 0
   fi
   local report="$backup_dir/grade7-upper-math-recaps-review-candidate.rollback.json"
@@ -547,6 +553,10 @@ NODE
   grade7_math_recaps_candidate_backup="$backup_dir/grade7-upper-math-recaps-review-candidate.backup.json"
   grade7_math_recaps_candidate_receipt="$backup_dir/grade7-upper-math-recaps-review-candidate.receipt.json"
   grade7_math_recaps_candidate_report="$backup_dir/grade7-upper-math-recaps-review-candidate.run.json"
+  # The importer can persist the candidate and then fail while releasing locks
+  # or disconnecting. The rollback guard only acts after its regular,
+  # receipt-bound backup and receipt exist, so this is also safe before writes.
+  grade7_math_recaps_candidate_compensation_armed=1
   (
     cd "$release_dir/backend"
     DOCUMENT_VERSION_SOURCE_ROOT="$grade7_math_recaps_candidate_source_root" npx ts-node scripts/import-grade7-math-recaps-review-candidate.ts --apply \
@@ -554,9 +564,6 @@ NODE
       --receipt "$grade7_math_recaps_candidate_receipt" \
       > "$grade7_math_recaps_candidate_report"
   )
-  # The importer has finished its private writes. Arm compensation before any
-  # validation or marker copy can fail; its CJS recovery is receipt-scoped.
-  grade7_math_recaps_candidate_applied=1
   node "$release_dir/deploy/scripts/grade7-math-recaps-review-rollback.cjs" --validate \
     --source-root "$grade7_math_recaps_candidate_source_root" \
     --receipt "$grade7_math_recaps_candidate_receipt"

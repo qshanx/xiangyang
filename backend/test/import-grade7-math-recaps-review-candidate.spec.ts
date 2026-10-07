@@ -1023,6 +1023,60 @@ test('deployment compensation resumes the same receipt after marker removal when
   }
 })
 
+test('deployment compensation restores a durable recap after post-commit teardown fails', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'recaps-post-commit-teardown-'))
+  const reports = join(root, 'reports')
+  const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
+  const manifestRef = `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`
+  let assetLocks: Awaited<ReturnType<typeof acquireFixedIngressAssetLocks>> | null = null
+  let candidateLock: Awaited<ReturnType<typeof acquirePrivateTextbookCandidateLock>> | null = null
+  try {
+    const [sourcePdf, sourceManifest] = await Promise.all([
+      fs.readFile(join(ingressRoot, CONTRACT.files.pdf)),
+      fs.readFile(join(ingressRoot, CONTRACT.files.manifest)),
+    ])
+    await Promise.all([
+      fs.mkdir(reports),
+      fs.mkdir(dirname(join(root, pdfRef)), { recursive: true }),
+      fs.mkdir(dirname(join(root, manifestRef)), { recursive: true }),
+      fs.mkdir(join(root, 'teacher-structure-candidates'), { recursive: true }),
+    ])
+    await Promise.all([fs.writeFile(join(root, pdfRef), sourcePdf), fs.writeFile(join(root, manifestRef), sourceManifest)])
+    assetLocks = await acquireFixedIngressAssetLocks(root, [CONTRACT.pdfSha256, CONTRACT.manifestSha256], 'GRADE7_MATH_RECAPS')
+    candidateLock = await acquirePrivateTextbookCandidateLock(join(root, 'teacher-structure-candidates'), CONTRACT.packageRef, 'GRADE7_MATH_RECAPS')
+    const receipt = await applyRecapCandidates({
+      sourceRoot: root, target: target(), candidates: prepareRecapCandidates(await recaps(), target()),
+      immutable: { pdf: { ...immutable().pdf, createdByThisRun: true }, manifest: { ...immutable().manifest, createdByThisRun: true } },
+      backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'), heldLock: candidateLock,
+    })
+    assert.equal(receipt.commit.commitMarkerWrite, 'applied')
+    await fs.stat(join(root, 'teacher-structure-candidates', '62', GRADE7_MATH_RECAPS_COMMIT_MARKER_FILENAME))
+
+    await assert.rejects(
+      releaseRecapImportResources({
+        assetLocks,
+        candidateLock,
+        disconnect: async () => { throw new Error('INJECTED_POST_COMMIT_TEARDOWN_FAILURE') },
+      }),
+      /INJECTED_POST_COMMIT_TEARDOWN_FAILURE/,
+    )
+    assetLocks = null
+    candidateLock = null
+
+    const result = rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(result.removedCommit, true)
+    assert.deepEqual(result.restored, ['1-6', '2-5', '3-4', '5-4'])
+    assert.deepEqual(result.removedAssets.sort(), [manifestRef, pdfRef].sort())
+    const course = join(root, 'teacher-structure-candidates', '62')
+    await assert.rejects(fs.stat(join(course, GRADE7_MATH_RECAPS_COMMIT_MARKER_FILENAME)))
+    for (const section of CONTRACT.sections) await assert.rejects(fs.stat(join(course, `offline-${section.code}.json`)))
+  } finally {
+    if (candidateLock) await releasePrivateTextbookCandidateLock(candidateLock)
+    if (assetLocks) await releaseFixedIngressAssetLocks(assetLocks)
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
 test('recap compensation keeps a same-hash source object referenced by the triangle package', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-shared-asset-rollback-'))
   const reports = join(root, 'reports')
@@ -1139,7 +1193,7 @@ test('shared asset cleanup fails closed for a malformed candidate sidecar or uns
   }
 })
 
-test('domestic release has a fixed all-or-hidden recap ingress gate and arms receipt-scoped compensation first', async () => {
+test('domestic release arms recap compensation before import and requires durable recovery artifacts', async () => {
   const release = await fs.readFile(resolve(__dirname, '../../deploy/scripts/deploy-domestic.sh'), 'utf8')
   const start = release.indexOf('# GRADE7_MATH_RECAPS_REVIEW_INGRESS_BEGIN')
   const end = release.indexOf('# GRADE7_MATH_RECAPS_REVIEW_INGRESS_END')
@@ -1157,12 +1211,19 @@ test('domestic release has a fixed all-or-hidden recap ingress gate and arms rec
   assert.match(gate, /install -m 600 "\$grade7_math_recaps_candidate_receipt" "\$grade7_math_recaps_candidate_marker"/)
   assert.match(gate, /const configured = loaded\.parsed\?\.DOCUMENT_VERSION_SOURCE_ROOT/)
   assert.doesNotMatch(gate, /--source(?:\s|$)|--manifest(?:\s|$)|\bscp\b|\bssh\b/)
-  const imported = gate.indexOf('> "$grade7_math_recaps_candidate_report"')
-  const armed = gate.indexOf('grade7_math_recaps_candidate_applied=1')
-  const validated = gate.indexOf('grade7-math-recaps-review-rollback.cjs" --validate', armed)
-  assert.ok(imported >= 0 && armed > imported && validated > armed, '必须在导入成功后、任何校验前武装备份回滚')
-  assert.match(release, /rollback_grade7_math_recaps_candidate\(\)/)
-  assert.match(release, /--backup "\$grade7_math_recaps_candidate_backup"/)
-  assert.match(release, /--receipt "\$grade7_math_recaps_candidate_receipt"/)
+  const imported = gate.indexOf('import-grade7-math-recaps-review-candidate.ts --apply')
+  const armed = gate.indexOf('grade7_math_recaps_candidate_compensation_armed=1')
+  assert.ok(armed >= 0 && imported > armed, '必须在调用导入器前武装备份回滚，覆盖导入器收尾失败窗口')
+  const rollbackStart = release.indexOf('rollback_grade7_math_recaps_candidate()')
+  const rollbackEnd = release.indexOf('\nrollback() {', rollbackStart)
+  assert.ok(rollbackStart >= 0 && rollbackEnd > rollbackStart, '缺少四段候选的 ERR 补偿函数')
+  const rollbackGate = release.slice(rollbackStart, rollbackEnd)
+  assert.match(rollbackGate, /if \(\( grade7_math_recaps_candidate_compensation_armed != 1 \)\); then/)
+  assert.match(rollbackGate, /if \[\[ ! -f "\$grade7_math_recaps_candidate_backup" \|\| -L "\$grade7_math_recaps_candidate_backup" \|\| ! -f "\$grade7_math_recaps_candidate_receipt" \|\| -L "\$grade7_math_recaps_candidate_receipt" \]\]; then/)
+  const durableArtifacts = rollbackGate.indexOf('if [[ ! -f "$grade7_math_recaps_candidate_backup"')
+  const rollbackInvocation = rollbackGate.indexOf('grade7-math-recaps-review-rollback.cjs')
+  assert.ok(durableArtifacts >= 0 && rollbackInvocation > durableArtifacts, '仅普通备份和回执存在时才把补偿交给回执校验回滚器')
+  assert.match(rollbackGate, /--backup "\$grade7_math_recaps_candidate_backup"/)
+  assert.match(rollbackGate, /--receipt "\$grade7_math_recaps_candidate_receipt"/)
   assert.ok(release.indexOf('rollback_grade7_math_recaps_candidate\n  rollback_grade7_math_triangle_candidate') >= 0, '通用 ERR 回滚必须先补偿四段私有候选')
 })
