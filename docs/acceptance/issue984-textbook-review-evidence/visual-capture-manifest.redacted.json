@@ -21,7 +21,7 @@
       "previousCandidateCode": "5-4",
       "previousPhysicalPage": 158,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "72f98f56de39b15252e5cda10fa6bd15283e705dc207ea4254bb855cc10a951d",
+      "rawCaptureSha256": "4188cdd61fc3124542fe06765aa7db0b9e385afdeda16e53363c7cba7041582e",
       "redactedCaptureSha256": "e0239187b492d7a8b97f94f97bdf4edc5a587def2d6766383d0ae762897aa902",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
       "redactionCoverage": {
@@ -57,7 +57,7 @@
         "width": 320
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "029881502aaa06f240e4cc4ab434844b4ce4deab6abf21d3d5056bf1e619eb36",
+      "rawCaptureSha256": "db66ff92a9185d5498ad245cad56ac59cba67398f63b6fbfc0d8661fde14741c",
       "redactedCaptureSha256": "0fa016d6ba2dfd42415bb096c3a9624effad242cb6e66f24ba89c8fb7b46cd4d",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png",
       "redactionCoverage": {
@@ -96,7 +96,7 @@
       "previousCandidateCode": "1-6",
       "previousPhysicalPage": 46,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "bc1faebc3be47efddd09b0c673cec5e14fa54175999fff26ca97a19a2d5cfe33",
+      "rawCaptureSha256": "395ab8fbb7918d53faa3d3094acb7774fe6bb9ec34e555b3cd404cd9aa697486",
       "redactedCaptureSha256": "514cf49e3e9bca2925c16f49a4acdfca3c9c880e25693512a76668bd2c6882e4",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png",
       "redactionCoverage": {
@@ -132,7 +132,7 @@
         "width": 390
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "bc1faebc3be47efddd09b0c673cec5e14fa54175999fff26ca97a19a2d5cfe33",
+      "rawCaptureSha256": "395ab8fbb7918d53faa3d3094acb7774fe6bb9ec34e555b3cd404cd9aa697486",
       "redactedCaptureSha256": "514cf49e3e9bca2925c16f49a4acdfca3c9c880e25693512a76668bd2c6882e4",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png",
       "redactionCoverage": {
@@ -171,7 +171,7 @@
       "previousCandidateCode": "2-5",
       "previousPhysicalPage": 75,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "93a933ee43e8882bab6963bff2348adb788435fdcd1e514353ca3d53a5e72d65",
+      "rawCaptureSha256": "6d628baf475b6acc723c5e17f4c47c1e97fb7c7e114edb44c43b359fa4d4603d",
       "redactedCaptureSha256": "04c7c06e607e9b4f56da60eefbf30220490e39f9c73a8eeed4853274b6a21a25",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png",
       "redactionCoverage": {
@@ -207,7 +207,7 @@
         "width": 430
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "93a933ee43e8882bab6963bff2348adb788435fdcd1e514353ca3d53a5e72d65",
+      "rawCaptureSha256": "6d628baf475b6acc723c5e17f4c47c1e97fb7c7e114edb44c43b359fa4d4603d",
       "redactedCaptureSha256": "04c7c06e607e9b4f56da60eefbf30220490e39f9c73a8eeed4853274b6a21a25",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png",
       "redactionCoverage": {
@@ -400,7 +400,7 @@
       },
       "rawCaptureIncluded": false,
       "rawCaptureSha256": "d6ed7be9769a6de95ffbc05d73d35286521a640531579569ece2287b0b136d62",
-      "redactedCaptureSha256": "ddce003e20ded62018c8e66fafd5fefb369028eadad692e7408d3c6b5ec63754",
+      "redactedCaptureSha256": "0a027bffb7774175a8c656b8ae1d3984f419df53d3e772a8bf18f9ac084f1563",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png",
       "redactionCoverage": {
         "totalRectCount": 116,
@@ -442,7 +442,7 @@
         "width": 1440
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "33654203bb8a6ff33963471b471cef3344fb191b5bbc38c5caf843cac7b7ff09",
+      "rawCaptureSha256": "8c54786c8a216d679545930aae04880509bf6a4d05d48b56a93e858cbea1a314",
       "redactedCaptureSha256": "9fc4f58647e354ccfc01df57a331c956421d4760bc4c030cc5a23eba84069408",
       "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png",
       "redactionCoverage": {
@@ -503,8 +503,8 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "privateSourceReportSha256": "5f20d714b721ae40aa7b67d830a43afe24b013c4b8db6f5a71f281b3087d8c58",
-  "runtimeImplementationCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
+  "privateSourceReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
+  "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
   "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v1",
-  "workspaceEvidenceCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0"
+  "workspaceEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314"
 }

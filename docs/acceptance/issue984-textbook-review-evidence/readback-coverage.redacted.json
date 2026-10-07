@@ -20,7 +20,7 @@
     ],
     "nonReversibleTextbookContentRemoval": true,
     "privateReportIncluded": false,
-    "privateReportSha256": "5f20d714b721ae40aa7b67d830a43afe24b013c4b8db6f5a71f281b3087d8c58",
+    "privateReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
     "rawBrowserCapturesIncluded": false
   },
   "finalChecks": {
@@ -31,9 +31,9 @@
     "protectedWriteGroupCount": 4,
     "protectedWriteRelationCount": 83
   },
-  "runtimeImplementationCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
+  "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
   "schemaVersion": "issue984-textbook-review-coverage-redacted-v3",
-  "sourceCommit": "3c4318171eda5190fdcee00907c2c1e124f273f0",
+  "sourceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
   "vc01": {
     "candidateApiReadback": [
       {
