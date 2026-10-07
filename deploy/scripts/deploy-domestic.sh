@@ -18,6 +18,11 @@ if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   exit 1
 fi
 
+# The two fixed Grade 7 teacher-review packages are release prerequisites.
+# Validate a completed restricted receipt or the exact staged files before any
+# archive, dependency install, backup, migration, or application mutation.
+node "$PROJECT_DIR/deploy/scripts/verify-grade7-math-review-ingress.cjs"
+
 bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
