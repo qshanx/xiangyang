@@ -102,6 +102,15 @@ test('narrow structure review keeps the source preview beside the active OCR rev
   assert.doesNotMatch(candidateStyle, /@media\(max-width:850px\)[\s\S]*?\.structure-source-panel\s*\{\s*position:static/)
 })
 
+test('intermediate review width follows the actual content area before narrowing OCR and source panels', () => {
+  const page = read('views/admin/TextbookKnowledgeReview.vue')
+  const candidateStyle = page.split('<style scoped>').at(-1)
+  assert.match(candidateStyle, /@container \(max-width:1040px\)[\s\S]*?\.workspace\s*\{\s*grid-template-columns:minmax\(0,1fr\)/)
+  assert.match(candidateStyle, /@container \(max-width:1040px\)[\s\S]*?\.structured-layout\s*\{\s*grid-template-columns:minmax\(0,1fr\) minmax\(200px,30%\)/)
+  assert.match(candidateStyle, /@container \(max-width:740px\)[\s\S]*?\.structured-layout\s*\{\s*grid-template-columns:minmax\(0,1fr\);\s*grid-template-areas:"source" "body"/)
+  assert.match(candidateStyle, /@container \(max-width:740px\)[\s\S]*?\.structure-source-panel\s*\{\s*position:sticky/)
+})
+
 test('paper clips rounded content without becoming the source sidebar scroll container', () => {
   const page = read('views/admin/TextbookKnowledgeReview.vue')
   assert.match(page, /\.main\{min-width:0\}\.paper\{overflow:clip\}/)
@@ -389,6 +398,8 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '缺裁图时公共原书对照保留唯一整页')
     assert.equal((await page.$$('.page-preview-fallback')).length, 0, '页面不能保留知识点整页 fallback')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, '桌面知识点目录和原图栏不能产生横向滚动')
+    await page.evaluate(() => [...document.querySelectorAll('.teaching-theme-item')].find(el => el.textContent.includes('三角形的基本概念')).click())
+    await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的基本概念'))
     for (const { width, label } of [{ width: 320, label: '320px 手机' }, { width: 430, label: '430px 手机' }, { width: 1024, label: '1024px 平板' }]) {
       await page.setViewport({ width, height: 844 })
       await page.waitForFunction(() => document.querySelector('.structure-source-panel')?.getBoundingClientRect().width > 0)
@@ -402,6 +413,13 @@ test('browser reads every book page and full body, then confirms the current sou
           if (gap < 12) (document.querySelector('.content-body') || window).scrollBy(0, gap - 12)
         })
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      } else {
+        await page.evaluate(async () => {
+          const ocr = document.querySelector('.ocr-source')
+          if (ocr instanceof HTMLDetailsElement) ocr.open = true
+          ocr?.scrollIntoView({ block: 'start' })
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        })
       }
       const candidateLayout = await page.evaluate(() => {
         const bounds = selector => {
@@ -438,8 +456,22 @@ test('browser reads every book page and full body, then confirms the current sou
         assert.ok(candidateLayout.source.top >= -1 && candidateLayout.source.bottom <= 845, `${label} 原书页预览必须留在当前视口：${JSON.stringify(candidateLayout)}`)
         assert.ok(candidateLayout.normalizedBody.top >= candidateLayout.source.bottom - 1 && candidateLayout.normalizedBody.top < 844, `${label} 当前正文必须和原书页预览同屏：${JSON.stringify(candidateLayout)}`)
         assert.ok(candidateLayout.ocr.top >= candidateLayout.normalizedBody.bottom - 1 && candidateLayout.ocr.top < 844, `${label} OCR 入口必须和当前正文、原书页预览同屏：${JSON.stringify(candidateLayout)}`)
+      } else if (Math.abs(candidateLayout.source.left - candidateLayout.body.left) <= 1) {
+        assert.ok(Math.abs(candidateLayout.source.width - candidateLayout.body.width) <= 1, `${label} 纵向布局的原书对照与正文应使用同一阅读列：${JSON.stringify(candidateLayout)}`)
+        assert.equal(candidateLayout.sourcePosition, 'sticky', `${label} OCR 复核时原书页预览必须保持可用：${JSON.stringify(candidateLayout)}`)
+        assert.equal(candidateLayout.sourceBeforeBody, true, `${label} 原书对照必须在正文之前：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.body.width >= 460, `${label} 原书纵向排列时正文阅读列必须可读：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.ocr.width >= 460, `${label} 原书纵向排列时 OCR 原文不能压缩成窄列：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.source.top >= -1 && candidateLayout.source.bottom <= 845, `${label} OCR 展开后原书对照必须仍在视口：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.ocr.top >= -1 && candidateLayout.ocr.bottom <= 845, `${label} OCR 原文必须与原书对照同屏：${JSON.stringify(candidateLayout)}`)
       } else {
         assert.ok(candidateLayout.source.left >= candidateLayout.body.right + 10, `${label} 原书对照应保持右侧并列：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.body.width >= 385, `${label} 保留原书右栏时正文阅读列必须可读：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.ocr.width >= 385, `${label} 保留原书右栏时 OCR 原文不能压缩成窄列：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.source.width >= 200, `${label} 原书对照必须保留可用预览宽度：${JSON.stringify(candidateLayout)}`)
+        assert.equal(candidateLayout.sourcePosition, 'sticky', `${label} OCR 复核时原书页预览必须保持可用：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.source.top >= -1 && candidateLayout.source.bottom <= 845, `${label} OCR 展开后原书对照必须仍在视口：${JSON.stringify(candidateLayout)}`)
+        assert.ok(candidateLayout.ocr.top >= -1 && candidateLayout.ocr.bottom <= 845, `${label} OCR 原文必须与原书对照同屏：${JSON.stringify(candidateLayout)}`)
       }
     }
     await page.setViewport({ width: 1440, height: 900 })
