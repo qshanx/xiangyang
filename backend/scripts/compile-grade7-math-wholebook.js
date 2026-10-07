@@ -15,6 +15,38 @@ function flattenParts(parts, key, parentKey) { const out = []; for (const [i, va
     out.push(...flattenParts(item.parts || item.children, key, partKey));
 } return out; }
 function markdownTable(table) { return '\n\n| ' + table.headers.join(' | ') + ' |\n| ' + table.headers.map(() => '---').join(' | ') + ' |\n' + table.rows.map(row => '| ' + row.join(' | ') + ' |').join('\n'); }
+function triangleTeachingThemes(section) {
+    const pointKeys = section.knowledgePoints.map(point => point.key);
+    const expectedKeys = [
+        '1-1:kp:triangle-definition-elements',
+        '1-1:kp:triangle-notation-opposite-sides',
+        '1-1:kp:triangle-interior-angle-sum',
+        '1-1:kp:triangle-angle-classification',
+        '1-1:kp:right-triangle-legs-hypotenuse',
+        '1-1:kp:right-triangle-complementary-acute-angles',
+        '1-1:kp:isosceles-triangle-definition',
+        '1-1:kp:equilateral-triangle-definition',
+        '1-1:kp:isosceles-right-triangle-definition',
+        '1-1:kp:triangle-side-inequalities',
+        '1-1:kp:triangle-median-definition',
+        '1-1:kp:triangle-altitude-definition',
+        '1-1:kp:triangle-angle-bisector-definition',
+        '1-1:kp:triangle-medians-centroid',
+        '1-1:kp:triangle-angle-bisectors-concurrency',
+        '1-1:kp:triangle-altitude-lines-concurrency',
+        '1-1:kp:triangle-median-equal-areas',
+        '1-1:kp:triangle-area-base-height',
+    ];
+    if (section.questions.length !== 34 || pointKeys.length !== expectedKeys.length || pointKeys.some((key, index) => key !== expectedKeys[index]))
+        throw Error('TRIANGLE_TEACHING_THEME_SOURCE_MISMATCH');
+    return [
+        { key: '1-1:theme:basic-concepts', order: 1, name: '三角形的基本概念', knowledgePointKeys: pointKeys.slice(0, 2), state: 'pending_human_review' },
+        { key: '1-1:theme:angles-classification-right-triangles', order: 2, name: '角、分类与直角三角形', knowledgePointKeys: pointKeys.slice(2, 6), state: 'pending_human_review' },
+        { key: '1-1:theme:side-classification-inequalities', order: 3, name: '按边分类与三边关系', knowledgePointKeys: pointKeys.slice(6, 10), state: 'pending_human_review' },
+        { key: '1-1:theme:important-lines-concurrency', order: 4, name: '三角形的重要线及其关系', knowledgePointKeys: pointKeys.slice(10, 17), state: 'pending_human_review' },
+        { key: '1-1:theme:area', order: 5, name: '底、高与面积', knowledgePointKeys: pointKeys.slice(17), state: 'pending_human_review' },
+    ];
+}
 async function main() {
     const [baseFile, manifestFile, outputFile, figureDir, renderedPageRoot] = process.argv.slice(2);
     if (!figureDir)
@@ -144,6 +176,7 @@ async function main() {
                 unresolved.push(`EXAMPLE_SOLUTION_ABSENT:${question.key}`);
         }
     }
+    triangle.teachingThemes = triangleTeachingThemes(triangle);
     const pointIndex = new Map(artifact.sections.flatMap(s => s.knowledgePoints).map(p => [p.key, p]));
     for (const section of artifact.sections) {
         section.reviewReferences ||= [];
@@ -188,4 +221,4 @@ async function main() {
 }
 if(require.main===module) main().catch(e => { console.error(e.message); process.exitCode = 1; });
 
-module.exports={flattenParts,textParts,markdownTable};
+module.exports={flattenParts,textParts,markdownTable,triangleTeachingThemes};

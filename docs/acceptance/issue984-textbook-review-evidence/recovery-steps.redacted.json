@@ -1,0 +1,524 @@
+{
+  "schemaVersion": "issue984-textbook-review-recovery-steps-evidence-v2",
+  "evidenceBoundary": {
+    "collection": "temporary isolated filesystem; no application or production database connection",
+    "sourceCommit": "8de2fe4cd0f2de6a172b54ad0a97d1af87cab753",
+    "privateExecutionReportSha256": "39bd8335a52f235f6a2cba2a1372b9c7d1c196425b47b81661d35d1d11d0b9dc",
+    "privateExecutionReportIncluded": false,
+    "omitted": [
+      "textbook body",
+      "source files and source hashes",
+      "filesystem locations",
+      "ports",
+      "runtime identities",
+      "candidate payloads",
+      "sidecar contents",
+      "asset object references"
+    ],
+    "derivation": [
+      "execute controlled import/reader/rollback/retry sequence in a temporary private filesystem",
+      "write private execution report",
+      "remove temporary source and rejected roots",
+      "derive a per-step state ledger without reversible source values",
+      "inject post-commit resource teardown failure after durable candidate commit, then verify receipt-bound recovery and zero-write retry"
+    ],
+    "postCommitTeardownPrivateExecutionReportSha256": "8fcca02697460694e84b7b13b73cc020195f87a0979b93749f63eb69c1bb0a3b",
+    "postCommitTeardownPrivateExecutionReportIncluded": false,
+    "postCommitTeardownPrivateExecutionReportDestroyedAfterRedaction": true
+  },
+  "stepLedger": {
+    "correctImport": {
+      "sidecars": {
+        "1-6": "present",
+        "2-5": "present",
+        "3-4": "present",
+        "5-4": "present"
+      },
+      "commonCommitMarker": "present",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "not_needed_after_success"
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "present",
+          "decision": "created_by_this_run",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "present",
+          "decision": "created_by_this_run",
+          "objectLocatorOmitted": true
+        }
+      },
+      "visibleGroupMemberCount": 4,
+      "databaseWrites": 0
+    },
+    "oneSidecarMissing": {
+      "removedSectionCode": "3-4",
+      "sidecarsAfterRemoval": {
+        "1-6": "present",
+        "2-5": "present",
+        "3-4": "absent",
+        "5-4": "present"
+      },
+      "commonCommitMarker": "present",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "not_needed_before_rollback"
+      },
+      "visibleGroupMemberCount": 0,
+      "result": "whole_group_hidden",
+      "sidecarsAfterExactRestore": {
+        "1-6": "present",
+        "2-5": "present",
+        "3-4": "present",
+        "5-4": "present"
+      },
+      "databaseWrites": 0
+    },
+    "sourceOrBindingRejected": {
+      "sidecars": {
+        "1-6": "absent",
+        "2-5": "absent",
+        "3-4": "absent",
+        "5-4": "absent"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "absent",
+      "backup": "absent",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "not_created_on_rejected_input"
+      },
+      "sourceIdentity": "rejected",
+      "bindingIdentity": "rejected",
+      "visibleGroupMemberCount": 0,
+      "databaseWrites": 0
+    },
+    "interruptedRollback": {
+      "sidecars": {
+        "1-6": "present",
+        "2-5": "present",
+        "3-4": "present",
+        "5-4": "present"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "present",
+        "phase": "marker_removed",
+        "receiptBackupCommitBinding": {
+          "backup": "verified_and_redacted",
+          "receipt": "verified_and_redacted",
+          "commit": "verified_and_redacted"
+        }
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "present",
+          "decision": "retain_for_same_receipt_resume",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "present",
+          "decision": "retain_for_same_receipt_resume",
+          "objectLocatorOmitted": true
+        }
+      },
+      "result": "failed_closed",
+      "databaseWrites": 0
+    },
+    "sameReceiptSharedAssetResume": {
+      "sidecars": {
+        "1-6": "absent",
+        "2-5": "absent",
+        "3-4": "absent",
+        "5-4": "absent"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "consumed_after_verified_resume"
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "present",
+          "decision": "retain_both_created_assets",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "present",
+          "decision": "retain_both_created_assets",
+          "objectLocatorOmitted": true
+        }
+      },
+      "resumedSameReceipt": true,
+      "databaseWrites": 0
+    },
+    "receiptBeforeRecovery": {
+      "sidecars": {
+        "1-6": "absent",
+        "2-5": "absent",
+        "3-4": "absent",
+        "5-4": "absent"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "receipt_is_durable_recovery_not_yet_created"
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "present",
+          "decision": "retain_for_same_receipt_recovery",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "present",
+          "decision": "retain_for_same_receipt_recovery",
+          "objectLocatorOmitted": true
+        }
+      },
+      "importAttempt": "failed_closed",
+      "databaseWrites": 0
+    },
+    "halfAssetRecoveryRejected": {
+      "sidecars": {
+        "1-6": "absent",
+        "2-5": "absent",
+        "3-4": "absent",
+        "5-4": "absent"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "requires_both_receipt_owned_assets"
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "present",
+          "decision": "preserved_after_half_asset_rejection",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "absent",
+          "decision": "controlled_missing_asset",
+          "objectLocatorOmitted": true
+        }
+      },
+      "rollbackAttempt": "failed_closed",
+      "databaseWrites": 0
+    },
+    "replenishedSameReceiptRecovery": {
+      "sidecars": {
+        "1-6": "absent",
+        "2-5": "absent",
+        "3-4": "absent",
+        "5-4": "absent"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "verified_before_cleanup"
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "absent",
+          "decision": "removed_after_same_receipt_recovery",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "absent",
+          "decision": "removed_after_same_receipt_recovery",
+          "objectLocatorOmitted": true
+        }
+      },
+      "removedCreatedAssetCount": 2,
+      "result": "completed",
+      "databaseWrites": 0
+    },
+    "retryAfterCleanup": {
+      "sidecars": {
+        "1-6": "absent",
+        "2-5": "absent",
+        "3-4": "absent",
+        "5-4": "absent"
+      },
+      "commonCommitMarker": "absent",
+      "receipt": "present",
+      "backup": "present",
+      "recovery": {
+        "state": "absent",
+        "receiptBackupCommitBinding": "already_consumed"
+      },
+      "immutableAssets": {
+        "immutable_asset_A": {
+          "state": "absent",
+          "decision": "already_removed_by_same_receipt_recovery",
+          "objectLocatorOmitted": true
+        },
+        "immutable_asset_B": {
+          "state": "absent",
+          "decision": "already_removed_by_same_receipt_recovery",
+          "objectLocatorOmitted": true
+        }
+      },
+      "fileWrites": 0,
+      "databaseWrites": 0,
+      "result": "idempotent_noop"
+    },
+    "postCommitTeardown": {
+      "compensationBeforeImport": {
+        "state": "armed",
+        "importerStartAfterArming": true,
+        "recoveryRequiresDurableBackupAndReceipt": true,
+        "databaseWrites": 0
+      },
+      "durableCommitBeforeTeardown": {
+        "commonCommitMarker": "present",
+        "sidecars": {
+          "1-6": "present",
+          "2-5": "present",
+          "3-4": "present",
+          "5-4": "present"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "present",
+            "decision": "created_by_this_run",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "present",
+            "decision": "created_by_this_run",
+            "objectLocatorOmitted": true
+          }
+        },
+        "appliedCandidateWriteCount": 4,
+        "validationDatabaseWrites": 0
+      },
+      "postCommitTeardownFailure": {
+        "event": "injected_disconnect_failure_after_durable_commit",
+        "importerExitObservedAsFailure": true,
+        "commonCommitMarker": "present",
+        "sidecars": {
+          "1-6": "present",
+          "2-5": "present",
+          "3-4": "present",
+          "5-4": "present"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "immutableAssetPresentCount": 2,
+        "databaseWrites": 0
+      },
+      "sameReceiptRecovery": {
+        "commonCommitMarker": "absent",
+        "sidecars": {
+          "1-6": "absent",
+          "2-5": "absent",
+          "3-4": "absent",
+          "5-4": "absent"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "absent",
+            "decision": "removed_after_same_receipt_recovery",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "absent",
+            "decision": "removed_after_same_receipt_recovery",
+            "objectLocatorOmitted": true
+          }
+        },
+        "restoredMemberCount": 4,
+        "removedCreatedAssetCount": 2,
+        "retainedSharedAssetCount": 0,
+        "receiptAndBackupBinding": "same_durable_pair_verified_and_redacted",
+        "databaseWrites": 0
+      },
+      "retryAfterRecovery": {
+        "commonCommitMarker": "absent",
+        "sidecars": {
+          "1-6": "absent",
+          "2-5": "absent",
+          "3-4": "absent",
+          "5-4": "absent"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "fileWrites": 0,
+        "databaseWrites": 0,
+        "result": "idempotent_noop"
+      }
+    }
+  },
+  "correctImportReadback": {
+    "groupMemberCount": 4,
+    "allExpectedMembersPresent": true,
+    "commonCommitMarkerPresent": true,
+    "rollbackRecoveryPresent": false,
+    "visibleGroupMemberCount": 4,
+    "receipt": {
+      "present": true,
+      "databaseWrites": 0,
+      "allCandidateWritesApplied": true
+    },
+    "immutableAssets": [
+      {
+        "alias": "immutable_asset_A",
+        "createdByThisRun": true,
+        "sizePositive": true,
+        "objectLocatorOmitted": true
+      },
+      {
+        "alias": "immutable_asset_B",
+        "createdByThisRun": true,
+        "sizePositive": true,
+        "objectLocatorOmitted": true
+      }
+    ],
+    "validationDatabaseWrites": 0
+  },
+  "missingSidecarFailClosedReadback": {
+    "removedExactlyOneMember": true,
+    "commonCommitMarkerStillPresent": true,
+    "remainingMembersPresent": 3,
+    "visibleGroupMemberCount": 0,
+    "groupHiddenInsteadOfPartial": true,
+    "restoredExactMember": true,
+    "databaseWrites": 0
+  },
+  "sourceAndBindingFailureReadback": {
+    "sourceIdentityMismatchRejected": true,
+    "bindingIdentityMismatchRejected": true,
+    "rejectedRootVisibleGroupMemberCount": 0,
+    "rejectedRootHasNoCommitMarker": true,
+    "databaseWrites": 0
+  },
+  "interruptedRollbackReadback": {
+    "controlledFirstAttemptRejected": true,
+    "commonCommitMarkerPresentAfterFailure": false,
+    "sidecarsPresentAfterFailure": 4,
+    "receiptStillPresent": true,
+    "recoveryState": {
+      "present": true,
+      "phase": "marker_removed",
+      "privateBindingHashes": {
+        "backup": "verified_and_redacted",
+        "receipt": "verified_and_redacted",
+        "commit": "verified_and_redacted"
+      },
+      "assetReferenceDecisions": {
+        "removing": "none",
+        "removed": "none",
+        "retainedShared": "none",
+        "objectReferencesOmitted": true
+      }
+    },
+    "createdImmutableAssetsStillPresent": true,
+    "databaseWrites": 0
+  },
+  "sameReceiptResumeReadback": {
+    "resumedSameReceipt": true,
+    "commonCommitMarkerPresentAfterResume": false,
+    "visibleGroupMemberCountAfterResume": 0,
+    "recoveryStatePresentAfterResume": false,
+    "removedCreatedAssetCount": 0,
+    "retainedSharedAssetCount": 2,
+    "sharedReferenceDecision": "retain_both_created_assets",
+    "sharedAssetsRemainReadable": true,
+    "databaseWrites": 0
+  },
+  "receiptBeforeRecoveryReadback": {
+    "controlledRecoveryArmFailureObserved": true,
+    "importAttemptRejected": true,
+    "durableReceiptPresent": true,
+    "durableBackupPresent": true,
+    "commonCommitMarkerPresent": false,
+    "visibleGroupMemberCount": 0,
+    "recoveryStatePresent": false,
+    "createdImmutableAssetsPresent": true,
+    "databaseWrites": 0
+  },
+  "halfAssetFailClosedReadback": {
+    "oneCreatedImmutableAssetRemoved": true,
+    "sameReceiptRollbackRejected": true,
+    "commonCommitMarkerPresent": false,
+    "visibleGroupMemberCount": 0,
+    "recoveryStatePresent": false,
+    "otherCreatedImmutableAssetRemained": true,
+    "databaseWrites": 0
+  },
+  "replenishedAssetSameReceiptRecoveryReadback": {
+    "sameReceiptRecoveryCompleted": true,
+    "preexistingRecoveryRecordResumed": false,
+    "removedCreatedAssetCount": 2,
+    "retainedSharedAssetCount": 0,
+    "commonCommitMarkerPresent": false,
+    "visibleGroupMemberCount": 0,
+    "recoveryStatePresent": false,
+    "createdImmutableAssetsRemain": false,
+    "databaseWrites": 0
+  },
+  "noOpRetryAfterAssetCleanupReadback": {
+    "removedCommit": false,
+    "restoredMemberCount": 0,
+    "removedCreatedAssetCount": 0,
+    "retainedSharedAssetCount": 0,
+    "recoveryPresent": false,
+    "fileWrites": 0,
+    "databaseWrites": 0
+  },
+  "idempotentRetryReadback": {
+    "note": "shared-asset branch intentionally performs a safe reference recheck; strict no-op is proven by noOpRetryAfterAssetCleanupReadback",
+    "databaseWrites": 0
+  },
+  "cleanup": {
+    "sourceRootRemoved": true,
+    "rejectedRootRemoved": true,
+    "badIngressRemoved": true,
+    "receiptWindowRootRemoved": true,
+    "postCommitTeardownTemporaryRootRemoved": true
+  },
+  "postCommitTeardownRecoveryReadback": {
+    "disconnectFailureInjected": true,
+    "importerExitObservedAsFailure": true,
+    "durableCommitRetainedAllFourMembers": true,
+    "durableCommitMarkerRetained": true,
+    "durableBackupAndReceiptRetained": true,
+    "sameReceiptRecoveryRemovedCommit": true,
+    "sameReceiptRecoveryRestoredMemberCount": 4,
+    "sameReceiptRecoveryRemovedCreatedAssetCount": 2,
+    "sameReceiptRecoveryRetainedSharedAssetCount": 0,
+    "sameReceiptRecoveryRestoredPreImportMemberState": true,
+    "sameReceiptRecoveryRemovedCreatedAssets": true,
+    "durableReceiptAndBackupBindingVerified": true,
+    "retryFileWrites": 0,
+    "retryDatabaseWrites": 0,
+    "temporaryRootRemoved": true
+  }
+}

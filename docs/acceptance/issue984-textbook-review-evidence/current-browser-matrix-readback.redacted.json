@@ -1,0 +1,57 @@
+{
+  "ac02": {
+    "actualUiLogoutAndRelogin": true,
+    "allPhaseApiAndDomReadbacksManualOnly": true,
+    "allPhaseApiScoreableFalse": true,
+    "roleSwitchDirections": [
+      "admin_super_to_admin_authorized",
+      "admin_authorized_to_admin_super"
+    ],
+    "sameTemporaryMultiRoleAccount": true
+  },
+  "evidenceBoundary": {
+    "privateRawReportsIncluded": false,
+    "rawBrowserCapturesIncluded": false,
+    "rawTextbookPagesIncluded": false,
+    "redactedDerivativesOnly": true
+  },
+  "redactedDerivativeReadback": {
+    "coverageSha256": "e43772f693e619c1eb646cd122bfa5d2c21ac6c0b8c880a54c1d82439b6ba953",
+    "opaquePixelMaskCaptureCount": 16,
+    "pngChunks": [
+      "IHDR",
+      "IDAT",
+      "IEND"
+    ],
+    "triangleStructureCaptureCount": 4,
+    "viewportMatrixCaptureCount": 12,
+    "visualManifestSha256": "b60a208e2ed508400d2945db105b94145fd548c8e09db9a66d9fe0946e010cf1"
+  },
+  "runtimeImplementationCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a",
+  "schemaVersion": "issue984-textbook-review-current-browser-matrix-readback-v1",
+  "sourceCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a",
+  "triangleStructureVisuals": {
+    "actions": [
+      "focused_knowledge_point",
+      "whole_section_after_refresh",
+      "source_page_selected",
+      "clear_pdf_open"
+    ],
+    "allRowsManualReviewOnly": true,
+    "viewport": 1440
+  },
+  "viewportMatrix": {
+    "allRowsManualReviewOnly": true,
+    "ocrAndOriginalSourceSameScreenViewports": [
+      1024,
+      1440
+    ],
+    "switchAndRefreshViewports": [
+      320,
+      390,
+      430,
+      1024,
+      1440
+    ]
+  }
+}

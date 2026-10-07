@@ -23,6 +23,16 @@ test('same-page ownership, cross-page parents, nested subquestions and procedure
  assert.deepEqual(textParts('（1）第一问；（2）第二问。','q').map((p:any)=>p.label),['1','2'])
  assert.ok(pages.flatMap(p=>p.items).some(i=>i.sourcePages?.length>1&&i.question))
 })
+test('triangle teaching themes retain the complete 1-1 knowledge-point order',()=>{
+ const {triangleTeachingThemes}=require('../scripts/compile-grade7-math-wholebook')
+ const pointKeys=[
+  '1-1:kp:triangle-definition-elements','1-1:kp:triangle-notation-opposite-sides','1-1:kp:triangle-interior-angle-sum','1-1:kp:triangle-angle-classification','1-1:kp:right-triangle-legs-hypotenuse','1-1:kp:right-triangle-complementary-acute-angles','1-1:kp:isosceles-triangle-definition','1-1:kp:equilateral-triangle-definition','1-1:kp:isosceles-right-triangle-definition','1-1:kp:triangle-side-inequalities','1-1:kp:triangle-median-definition','1-1:kp:triangle-altitude-definition','1-1:kp:triangle-angle-bisector-definition','1-1:kp:triangle-medians-centroid','1-1:kp:triangle-angle-bisectors-concurrency','1-1:kp:triangle-altitude-lines-concurrency','1-1:kp:triangle-median-equal-areas','1-1:kp:triangle-area-base-height'
+ ]
+ const themes=triangleTeachingThemes({knowledgePoints:pointKeys.map(key=>({key})),questions:Array.from({length:34})})
+ assert.deepEqual(themes.map((theme:any)=>theme.order),[1,2,3,4,5]);assert.ok(themes.every((theme:any)=>theme.state==='pending_human_review'))
+ const covered=themes.flatMap((theme:any)=>theme.knowledgePointKeys)
+ assert.equal(covered.length,18);assert.equal(new Set(covered).size,18);assert.deepEqual(covered,pointKeys)
+})
 test('original partial solutions, empty answer table and original editorial errors are retained',()=>{
  const all=pages.flatMap(p=>p.items)
  assert.equal(all.filter(i=>i.question?.answerState==='original_partial').length,3)

@@ -1,0 +1,174 @@
+{
+  "schemaVersion": "issue984-textbook-review-recovery-evidence-v3",
+  "evidenceBoundary": {
+    "collection": "temporary isolated filesystem; no application or production database connection",
+    "sourceCommit": "8de2fe4cd0f2de6a172b54ad0a97d1af87cab753",
+    "privateExecutionReportSha256": "87a20dbccdbc94b339e2f43d4fb8168cb3e6070ecb776f3dc30de81d8b32af20",
+    "privateExecutionReportIncluded": false,
+    "omitted": [
+      "textbook body",
+      "source files and source hashes",
+      "filesystem locations",
+      "ports",
+      "runtime identities",
+      "candidate payloads",
+      "sidecar contents",
+      "asset object references"
+    ],
+    "derivation": [
+      "execute controlled import/reader/rollback/retry sequence in a temporary private filesystem",
+      "write private execution report",
+      "remove temporary source and rejected roots",
+      "derive this aggregate-only readback without reversible source values",
+      "inject post-commit resource teardown failure after durable candidate commit, then verify receipt-bound recovery and zero-write retry"
+    ],
+    "postCommitTeardownPrivateExecutionReportSha256": "8fcca02697460694e84b7b13b73cc020195f87a0979b93749f63eb69c1bb0a3b",
+    "postCommitTeardownPrivateExecutionReportIncluded": false,
+    "postCommitTeardownPrivateExecutionReportDestroyedAfterRedaction": true
+  },
+  "correctImportReadback": {
+    "groupMemberCount": 4,
+    "allExpectedMembersPresent": true,
+    "commonCommitMarkerPresent": true,
+    "rollbackRecoveryPresent": false,
+    "visibleGroupMemberCount": 4,
+    "receipt": {
+      "present": true,
+      "databaseWrites": 0,
+      "allCandidateWritesApplied": true
+    },
+    "immutableAssets": [
+      {
+        "alias": "immutable_asset_A",
+        "createdByThisRun": true,
+        "sizePositive": true,
+        "objectLocatorOmitted": true
+      },
+      {
+        "alias": "immutable_asset_B",
+        "createdByThisRun": true,
+        "sizePositive": true,
+        "objectLocatorOmitted": true
+      }
+    ],
+    "validationDatabaseWrites": 0
+  },
+  "missingSidecarFailClosedReadback": {
+    "removedExactlyOneMember": true,
+    "commonCommitMarkerStillPresent": true,
+    "remainingMembersPresent": 3,
+    "visibleGroupMemberCount": 0,
+    "groupHiddenInsteadOfPartial": true,
+    "restoredExactMember": true,
+    "databaseWrites": 0
+  },
+  "sourceAndBindingFailureReadback": {
+    "sourceIdentityMismatchRejected": true,
+    "bindingIdentityMismatchRejected": true,
+    "rejectedRootVisibleGroupMemberCount": 0,
+    "rejectedRootHasNoCommitMarker": true,
+    "databaseWrites": 0
+  },
+  "interruptedRollbackReadback": {
+    "controlledFirstAttemptRejected": true,
+    "commonCommitMarkerPresentAfterFailure": false,
+    "sidecarsPresentAfterFailure": 4,
+    "receiptStillPresent": true,
+    "recoveryState": {
+      "present": true,
+      "phase": "marker_removed",
+      "privateBindingHashes": {
+        "backup": "verified_and_redacted",
+        "receipt": "verified_and_redacted",
+        "commit": "verified_and_redacted"
+      },
+      "assetReferenceDecisions": {
+        "removing": "none",
+        "removed": "none",
+        "retainedShared": "none",
+        "objectReferencesOmitted": true
+      }
+    },
+    "createdImmutableAssetsStillPresent": true,
+    "databaseWrites": 0
+  },
+  "sameReceiptResumeReadback": {
+    "resumedSameReceipt": true,
+    "commonCommitMarkerPresentAfterResume": false,
+    "visibleGroupMemberCountAfterResume": 0,
+    "recoveryStatePresentAfterResume": false,
+    "removedCreatedAssetCount": 0,
+    "retainedSharedAssetCount": 2,
+    "sharedReferenceDecision": "retain_both_created_assets",
+    "sharedAssetsRemainReadable": true,
+    "databaseWrites": 0
+  },
+  "receiptBeforeRecoveryReadback": {
+    "controlledRecoveryArmFailureObserved": true,
+    "importAttemptRejected": true,
+    "durableReceiptPresent": true,
+    "durableBackupPresent": true,
+    "commonCommitMarkerPresent": false,
+    "visibleGroupMemberCount": 0,
+    "recoveryStatePresent": false,
+    "createdImmutableAssetsPresent": true,
+    "databaseWrites": 0
+  },
+  "halfAssetFailClosedReadback": {
+    "oneCreatedImmutableAssetRemoved": true,
+    "sameReceiptRollbackRejected": true,
+    "commonCommitMarkerPresent": false,
+    "visibleGroupMemberCount": 0,
+    "recoveryStatePresent": false,
+    "otherCreatedImmutableAssetRemained": true,
+    "databaseWrites": 0
+  },
+  "replenishedAssetSameReceiptRecoveryReadback": {
+    "sameReceiptRecoveryCompleted": true,
+    "preexistingRecoveryRecordResumed": false,
+    "removedCreatedAssetCount": 2,
+    "retainedSharedAssetCount": 0,
+    "commonCommitMarkerPresent": false,
+    "visibleGroupMemberCount": 0,
+    "recoveryStatePresent": false,
+    "createdImmutableAssetsRemain": false,
+    "databaseWrites": 0
+  },
+  "noOpRetryAfterAssetCleanupReadback": {
+    "removedCommit": false,
+    "restoredMemberCount": 0,
+    "removedCreatedAssetCount": 0,
+    "retainedSharedAssetCount": 0,
+    "recoveryPresent": false,
+    "fileWrites": 0,
+    "databaseWrites": 0
+  },
+  "idempotentRetryReadback": {
+    "note": "shared-asset branch intentionally performs a safe reference recheck; strict no-op is proven by noOpRetryAfterAssetCleanupReadback",
+    "databaseWrites": 0
+  },
+  "cleanup": {
+    "sourceRootRemoved": true,
+    "rejectedRootRemoved": true,
+    "badIngressRemoved": true,
+    "receiptWindowRootRemoved": true,
+    "postCommitTeardownTemporaryRootRemoved": true
+  },
+  "postCommitTeardownRecoveryReadback": {
+    "disconnectFailureInjected": true,
+    "importerExitObservedAsFailure": true,
+    "durableCommitRetainedAllFourMembers": true,
+    "durableCommitMarkerRetained": true,
+    "durableBackupAndReceiptRetained": true,
+    "sameReceiptRecoveryRemovedCommit": true,
+    "sameReceiptRecoveryRestoredMemberCount": 4,
+    "sameReceiptRecoveryRemovedCreatedAssetCount": 2,
+    "sameReceiptRecoveryRetainedSharedAssetCount": 0,
+    "sameReceiptRecoveryRestoredPreImportMemberState": true,
+    "sameReceiptRecoveryRemovedCreatedAssets": true,
+    "durableReceiptAndBackupBindingVerified": true,
+    "retryFileWrites": 0,
+    "retryDatabaseWrites": 0,
+    "temporaryRootRemoved": true
+  }
+}

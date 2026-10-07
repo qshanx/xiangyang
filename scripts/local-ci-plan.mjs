@@ -136,6 +136,71 @@ const coachPromptFiles = new Set([
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
+// #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
+// 以免未复核的教材内容或可执行文件绕过完整 CI。
+const issue984TextbookReviewEvidenceFiles = new Set([
+  'docs/acceptance/issue984-textbook-review-evidence/readback.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/readback-coverage.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/recovery-readback.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/recovery-steps.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/shared-asset-recovery-steps.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/triangle-recovery-steps.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/visual-capture-manifest.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/current-browser-matrix-readback.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/screenshot-manifest.redacted.json',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-320.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-430.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-candidate-1024.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/review-structure-1440.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/candidate-1-6-initial.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/candidate-1-6-ocr-expanded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/candidate-1-6-refreshed.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/candidate-2-5-next-node.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/candidate-3-4-refreshed.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/candidate-5-4-reloaded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/triangle-p9-focused.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/triangle-p9-whole.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/triangle-p10-selected.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e/triangle-p10-pdf-open.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1440-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-1-6-initial.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-1-6-ocr-expanded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-1-6-refreshed.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-2-5-next-node.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-3-4-refreshed.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-5-4-reloaded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p9-focused.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p9-whole.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p10-selected.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p10-pdf-open.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-320-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-320-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-390-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-390-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-430-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-430-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-1024-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-1024-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-1440-switch.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-1440-refresh.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-1024-ocr-source.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/matrix-1440-ocr-source.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p9-focused.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p9-whole.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-selected.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-pdf-open.png',
+])
 // These exact entrypoints execute the backend regression suite, including the
 // disposable report DB. Do not infer a scope for arbitrary backend scripts.
 const backendTestRunners = new Set([
@@ -157,6 +222,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
+  if (issue984TextbookReviewEvidenceFiles.has(file)) return []
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file)) return []
@@ -167,6 +233,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (file === 'backend/.env.example') return ['backend']
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
+  if (/^deploy\/scripts\/(?:fixed-ingress-immutable-asset-lock|private-textbook-candidate-lock|grade7-math-(?:triangle|recaps)-review-rollback)\.cjs$/.test(file)) return ['backend-textbook', 'config']
   if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend']
   if (/^backend\/prisma\//.test(file)) return ['backend']
   if (/^backend\/src\/(auth|identity-self-account|roles|users|permissions)\//.test(file)

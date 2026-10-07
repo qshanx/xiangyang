@@ -1,0 +1,156 @@
+{
+  "schemaVersion": "issue984-triangle-recovery-steps-evidence-v1",
+  "evidenceBoundary": {
+    "collection": "temporary isolated filesystem; no application or production database connection",
+    "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+    "privateExecutionReportSha256": "e2aaa17db90fb89d4ac730b57e2a411cbb4399c3b11657e384daa3b2dd9e678a",
+    "privateExecutionReportIncluded": false,
+    "omitted": [
+      "textbook body",
+      "source files and source hashes",
+      "filesystem locations",
+      "ports",
+      "runtime identities",
+      "candidate payloads",
+      "sidecar contents",
+      "asset object references"
+    ]
+  },
+  "triangleReceiptRecoveryLedger": {
+    "recoveryArmFailure": {
+      "afterArmFailure": {
+        "sidecar": "absent",
+        "receipt": "present",
+        "backup": "present",
+        "receiptBackupBinding": "preserved_for_same_receipt_validation",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "present",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "present",
+            "objectLocatorOmitted": true
+          }
+        }
+      },
+      "halfAssetRejected": true,
+      "afterHalfAsset": {
+        "sidecar": "absent",
+        "receipt": "present",
+        "backup": "present",
+        "receiptBackupBinding": "preserved_for_same_receipt_validation",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "present",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          }
+        }
+      },
+      "recovered": {
+        "fileWrites": 2,
+        "databaseWrites": 0,
+        "resumed": false,
+        "receiptBackupBinding": "verified_by_same_receipt_recovery"
+      },
+      "afterRecovery": {
+        "sidecar": "absent",
+        "receipt": "present",
+        "backup": "present",
+        "receiptBackupBinding": "preserved_for_same_receipt_validation",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          }
+        }
+      },
+      "retry": {
+        "fileWrites": 0,
+        "databaseWrites": 0,
+        "resumed": false,
+        "receiptBackupBinding": "already_consumed"
+      },
+      "afterRetry": {
+        "sidecar": "absent",
+        "receipt": "present",
+        "backup": "present",
+        "receiptBackupBinding": "preserved_for_same_receipt_validation",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          }
+        }
+      }
+    },
+    "receiptDeleteFailure": {
+      "afterReceiptDeleteFailure": {
+        "sidecar": "absent",
+        "receipt": "present",
+        "backup": "present",
+        "receiptBackupBinding": "preserved_for_same_receipt_validation",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "present",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "present",
+            "objectLocatorOmitted": true
+          }
+        }
+      },
+      "recovered": {
+        "fileWrites": 2,
+        "databaseWrites": 0,
+        "resumed": false,
+        "receiptBackupBinding": "verified_by_same_receipt_recovery"
+      },
+      "afterRecovery": {
+        "sidecar": "absent",
+        "receipt": "present",
+        "backup": "present",
+        "receiptBackupBinding": "preserved_for_same_receipt_validation",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "absent",
+            "objectLocatorOmitted": true
+          }
+        }
+      },
+      "retry": {
+        "fileWrites": 0,
+        "databaseWrites": 0,
+        "resumed": false,
+        "receiptBackupBinding": "already_consumed"
+      }
+    }
+  },
+  "cleanup": {
+    "temporarySourceAndReportDirectoriesRemoved": true,
+    "privateExecutionReportRetainedOutsideRepository": true
+  }
+}

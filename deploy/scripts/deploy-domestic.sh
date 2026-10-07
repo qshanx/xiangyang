@@ -29,6 +29,20 @@ public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
 backend_env_mutated=0
 rag_maintenance_marker="$DEPLOY_PATH/.rag-cutover-maintenance"
+# Set before the ERR trap because the fixed triangle ingress can be reached
+# only later in the release. The compensation uses no database or app code.
+grade7_math_triangle_candidate_compensation_armed=0
+grade7_math_triangle_candidate_marker_may_exist=0
+grade7_math_triangle_candidate_backup=''
+grade7_math_triangle_candidate_receipt=''
+grade7_math_triangle_candidate_marker=''
+grade7_math_triangle_candidate_source_root=''
+grade7_math_recaps_candidate_compensation_armed=0
+grade7_math_recaps_candidate_marker_may_exist=0
+grade7_math_recaps_candidate_backup=''
+grade7_math_recaps_candidate_receipt=''
+grade7_math_recaps_candidate_marker=''
+grade7_math_recaps_candidate_source_root=''
 
 backup_path() {
   local source="$1"
@@ -59,9 +73,71 @@ stage_frontend_dist() {
   cp -a "$release_dir/frontend/dist/." "$next/"
 }
 
+rollback_grade7_math_triangle_candidate() {
+  if (( grade7_math_triangle_candidate_compensation_armed != 1 )); then
+    return 0
+  fi
+  if [[ -z "$grade7_math_triangle_candidate_backup" || -z "$grade7_math_triangle_candidate_receipt" || -z "$grade7_math_triangle_candidate_source_root" ]]; then
+    echo "七上数学 1-1 私有候选回滚缺少本次来源、回执或备份，需人工处理。" >&2
+    return 0
+  fi
+  # The importer can fail before either write becomes durable. Do not pass an
+  # absent or symlinked artifact to CJS; once both regular files exist, its
+  # hash-bound recovery owns every candidate state it may compensate.
+  if [[ ! -f "$grade7_math_triangle_candidate_backup" || -L "$grade7_math_triangle_candidate_backup" || ! -f "$grade7_math_triangle_candidate_receipt" || -L "$grade7_math_triangle_candidate_receipt" ]]; then
+    return 0
+  fi
+  local report="$backup_dir/grade7-upper-math-1-1-triangle-review-candidate.rollback.json"
+  if node "$release_dir/deploy/scripts/grade7-math-triangle-review-rollback.cjs" \
+    --source-root "$grade7_math_triangle_candidate_source_root" \
+    --backup "$grade7_math_triangle_candidate_backup" \
+    --receipt "$grade7_math_triangle_candidate_receipt" \
+    > "$report"; then
+    if (( grade7_math_triangle_candidate_marker_may_exist == 1 )); then
+      if ! rm -f -- "$grade7_math_triangle_candidate_marker"; then
+        echo "七上数学 1-1 私有候选已回滚，但本次 marker 删除失败：$grade7_math_triangle_candidate_marker" >&2
+      fi
+    fi
+  else
+    echo "七上数学 1-1 私有候选回滚冲突，保留 marker 并需人工处理：$report" >&2
+  fi
+}
+
+rollback_grade7_math_recaps_candidate() {
+  if (( grade7_math_recaps_candidate_compensation_armed != 1 )); then
+    return 0
+  fi
+  if [[ -z "$grade7_math_recaps_candidate_backup" || -z "$grade7_math_recaps_candidate_receipt" || -z "$grade7_math_recaps_candidate_marker" || -z "$grade7_math_recaps_candidate_source_root" ]]; then
+    echo "七上数学回顾与思考私有候选回滚缺少本次回执或备份，需人工处理。" >&2
+    return 0
+  fi
+  # The importer can exit from post-commit resource teardown. Do not invoke
+  # recovery for an import that has not durably created both artifacts; once
+  # they are ordinary files, the CJS validator owns their receipt-bound state.
+  if [[ ! -f "$grade7_math_recaps_candidate_backup" || -L "$grade7_math_recaps_candidate_backup" || ! -f "$grade7_math_recaps_candidate_receipt" || -L "$grade7_math_recaps_candidate_receipt" ]]; then
+    return 0
+  fi
+  local report="$backup_dir/grade7-upper-math-recaps-review-candidate.rollback.json"
+  if node "$release_dir/deploy/scripts/grade7-math-recaps-review-rollback.cjs" \
+    --source-root "$grade7_math_recaps_candidate_source_root" \
+    --backup "$grade7_math_recaps_candidate_backup" \
+    --receipt "$grade7_math_recaps_candidate_receipt" \
+    > "$report"; then
+    if (( grade7_math_recaps_candidate_marker_may_exist == 1 )); then
+      if ! rm -f -- "$grade7_math_recaps_candidate_marker"; then
+        echo "七上数学回顾与思考候选已回滚，但本次 marker 删除失败：$grade7_math_recaps_candidate_marker" >&2
+      fi
+    fi
+  else
+    echo "七上数学回顾与思考候选回滚冲突，保留 marker 并需人工处理：$report" >&2
+  fi
+}
+
 rollback() {
   local exit_code=$?
   trap - ERR
+  rollback_grade7_math_recaps_candidate
+  rollback_grade7_math_triangle_candidate
   if [[ -f "$rag_maintenance_marker" ]]; then
     echo "RAG 切换维护中：禁止回退旧应用，保持停服并向前修复。恢复点: $backup_dir" >&2
     pm2 stop "$BACKEND_PM2_NAME" || true
@@ -260,6 +336,261 @@ if [[ -f "$grade8_upper_english_candidate_root/source.pdf" \
   install -m 600 /dev/null "$grade8_upper_english_candidate_marker"
   echo "✅ 八年级上册英语候选复核入库完成，报告: $grade8_upper_english_candidate_report"
 fi
+
+# One fixed, private 1-1 sample only. The release never receives arbitrary
+# source paths: the importer verifies this exact three-file package, rebinds
+# production identities itself, and only writes a pending teacher candidate.
+# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_BEGIN
+grade7_math_triangle_candidate_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20261006-grade7-upper-math-1-1-triangle-review-candidate-v1
+grade7_math_triangle_candidate_marker=/data/xiangyang-grade7-upper-math-1-1-triangle-review-candidate-v1.applied.json
+grade7_math_triangle_validate_receipt() {
+  node - "$1" <<'NODE'
+const fs = require('node:fs');
+const receiptPath = process.argv[2];
+const stat = fs.lstatSync(receiptPath);
+if (!stat.isFile() || stat.isSymbolicLink() || stat.size < 1 || stat.size > 64 * 1024) throw new Error('Grade 7 triangle receipt file is invalid');
+const value = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+const expected = {
+  packageRef: 'grade7-upper-math-1-1-triangle-review-candidate-v1',
+  pdfSha256: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea',
+  manifestSha256: 'f6292a9131afe9c84ea77a278048607157c9768a6c67e8ca2066a7084494b29f',
+};
+const pdfRef = `sha256/${expected.pdfSha256.slice(0, 2)}/${expected.pdfSha256}`;
+const manifestRef = `sha256/${expected.manifestSha256.slice(0, 2)}/${expected.manifestSha256}`;
+const hash = /^[a-f0-9]{64}$/;
+if (!value || value.action !== 'grade7_math_triangle_review_candidate_import' || value.packageRef !== expected.packageRef
+  || value.applied !== true || value.databaseWrites !== 0 || !['applied', 'already_applied'].includes(value.candidateWrite)
+  || !Number.isSafeInteger(value.target?.courseId) || value.target.courseId < 1 || !Number.isSafeInteger(value.target?.lessonId) || value.target.lessonId < 1
+  || !Number.isSafeInteger(value.target?.knowledgeBaseId) || value.target.knowledgeBaseId < 1
+  || typeof value.target?.contentDocumentVersionRef !== 'string' || !value.target.contentDocumentVersionRef
+  || typeof value.target?.bindingDocumentVersionRef !== 'string' || !value.target.bindingDocumentVersionRef
+  || typeof value.target?.bindingSectionVersionRef !== 'string' || !value.target.bindingSectionVersionRef
+  || value.structure?.sectionCode !== '1-1' || value.structure?.title !== '认识三角形'
+  || value.structure?.themes !== 5 || value.structure?.knowledgePoints !== 18 || value.structure?.questions !== 34
+  || value.structure?.status !== 'pending_human_review'
+  || value.source?.pdf?.sha256 !== expected.pdfSha256 || value.source?.pdf?.storageObjectRef !== pdfRef
+  || value.source?.manifest?.sha256 !== expected.manifestSha256 || value.source?.manifest?.storageObjectRef !== manifestRef
+  || !hash.test(value.backup?.appliedEnvelopeHash || '')
+  || (value.backup?.previousEnvelopeHash !== null && !hash.test(value.backup?.previousEnvelopeHash || ''))) {
+  throw new Error('Grade 7 triangle import receipt mismatch');
+}
+NODE
+}
+grade7_math_triangle_validate_existing_private_candidate() {
+  node - "$1" "$2" <<'NODE'
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const [sourceRoot, receiptPath] = process.argv.slice(2);
+const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+const inside = (root, value) => {
+  const relative = path.relative(root, value);
+  return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
+};
+const directory = (value, code) => {
+  const requested = path.resolve(value);
+  const stat = fs.lstatSync(requested);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(code);
+  const actual = fs.realpathSync(requested);
+  const actualStat = fs.lstatSync(actual);
+  if (!actualStat.isDirectory() || actualStat.isSymbolicLink()) throw new Error(code);
+  return actual;
+};
+const file = (root, relative, code) => {
+  const requested = path.resolve(root, relative);
+  if (!inside(root, requested)) throw new Error(code);
+  const stat = fs.lstatSync(requested);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size < 1) throw new Error(code);
+  if (!inside(root, fs.realpathSync(requested))) throw new Error(code);
+  fs.accessSync(requested, fs.constants.R_OK);
+  return requested;
+};
+const root = directory(sourceRoot, 'Grade 7 triangle private source root is invalid');
+const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+const courseId = receipt.target?.courseId;
+const lessonId = receipt.target?.lessonId;
+if (!Number.isSafeInteger(courseId) || courseId < 1 || !Number.isSafeInteger(lessonId) || lessonId < 1) throw new Error('Grade 7 triangle receipt target is invalid');
+const candidate = file(root, `teacher-structure-candidates/${courseId}/${lessonId}.json`, 'Grade 7 triangle private candidate is missing');
+const raw = fs.readFileSync(candidate);
+const envelope = JSON.parse(raw.toString('utf8'));
+if (envelope?.schemaVersion !== 1 || envelope.courseId !== courseId || envelope.lessonId !== lessonId
+  || envelope.payload?.status !== 'pending_human_review'
+  || envelope.payloadHash !== hash(JSON.stringify(envelope.payload))
+  || hash(raw) !== receipt.backup?.appliedEnvelopeHash) throw new Error('Grade 7 triangle private candidate does not match receipt');
+for (const [ref, expectedHash, expectedSize] of [
+  [receipt.source?.pdf?.storageObjectRef, receipt.source?.pdf?.sha256, receipt.source?.pdf?.sizeBytes],
+  [receipt.source?.manifest?.storageObjectRef, receipt.source?.manifest?.sha256, receipt.source?.manifest?.sizeBytes],
+]) {
+  if (typeof ref !== 'string' || !/^sha256\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(ref)) throw new Error('Grade 7 triangle immutable source reference is invalid');
+  if (typeof expectedHash !== 'string' || !/^[a-f0-9]{64}$/.test(expectedHash) || !Number.isSafeInteger(expectedSize) || expectedSize < 1) throw new Error('Grade 7 triangle immutable source receipt is invalid');
+  const immutable = file(root, ref, 'Grade 7 triangle immutable source is missing');
+  const raw = fs.readFileSync(immutable);
+  if (raw.length !== expectedSize || hash(raw) !== expectedHash) throw new Error('Grade 7 triangle immutable source hash mismatch');
+}
+NODE
+}
+grade7_math_triangle_candidate_source_root="$(
+  cd "$release_dir/backend"
+  node - "$backend_dir/.env" <<'NODE'
+const dotenv = require('dotenv');
+const fs = require('node:fs');
+const path = require('node:path');
+const envPath = process.argv[2];
+const envStat = fs.lstatSync(envPath);
+if (!envStat.isFile() || envStat.isSymbolicLink()) throw new Error('Grade 7 triangle backend environment is invalid');
+const loaded = dotenv.config({ path: envPath });
+const configured = loaded.parsed?.DOCUMENT_VERSION_SOURCE_ROOT;
+if (typeof configured !== 'string' || !configured || /[\r\n\0]/.test(configured) || !path.isAbsolute(configured)) throw new Error('Grade 7 triangle source root is not configured');
+const requested = path.resolve(configured);
+const stat = fs.lstatSync(requested);
+if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Grade 7 triangle source root is invalid');
+const actual = fs.realpathSync(requested);
+const actualStat = fs.lstatSync(actual);
+if (!actualStat.isDirectory() || actualStat.isSymbolicLink() || /[\r\n\0]/.test(actual)) throw new Error('Grade 7 triangle source root is invalid');
+process.stdout.write(actual);
+NODE
+)"
+if [[ -e "$grade7_math_triangle_candidate_marker" || -L "$grade7_math_triangle_candidate_marker" ]]; then
+  grade7_math_triangle_validate_receipt "$grade7_math_triangle_candidate_marker"
+  grade7_math_triangle_validate_existing_private_candidate "$grade7_math_triangle_candidate_source_root" "$grade7_math_triangle_candidate_marker"
+elif [[ -d "$grade7_math_triangle_candidate_root" ]]; then
+  node - "$grade7_math_triangle_candidate_root" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const root = process.argv[2];
+const names = ['candidate.json', 'manifest.json', 'source.pdf'];
+const rootStat = fs.lstatSync(root);
+if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Grade 7 triangle ingress root is invalid');
+const actual = fs.readdirSync(root).sort();
+if (actual.length !== names.length || actual.some((name, index) => name !== names[index])) throw new Error('Grade 7 triangle ingress must contain exactly candidate.json, manifest.json, source.pdf');
+for (const name of names) {
+  const stat = fs.lstatSync(path.join(root, name));
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Grade 7 triangle ingress file is invalid: ${name}`);
+}
+NODE
+  grade7_math_triangle_candidate_backup="$backup_dir/grade7-upper-math-1-1-triangle-review-candidate.backup.json"
+  grade7_math_triangle_candidate_receipt="$backup_dir/grade7-upper-math-1-1-triangle-review-candidate.receipt.json"
+  grade7_math_triangle_candidate_report="$backup_dir/grade7-upper-math-1-1-triangle-review-candidate.run.json"
+  # Arm before invoking the importer: a receipt-bound recovery may already
+  # exist if its process dies after exposing the private sidecar.
+  grade7_math_triangle_candidate_compensation_armed=1
+  (
+    cd "$release_dir/backend"
+    DOCUMENT_VERSION_SOURCE_ROOT="$grade7_math_triangle_candidate_source_root" npx ts-node scripts/import-grade7-math-triangle-review-candidate.ts --apply \
+      --backup "$grade7_math_triangle_candidate_backup" \
+      --receipt "$grade7_math_triangle_candidate_receipt" \
+      > "$grade7_math_triangle_candidate_report"
+  )
+  grade7_math_triangle_validate_receipt "$grade7_math_triangle_candidate_receipt"
+  grade7_math_triangle_validate_receipt "$grade7_math_triangle_candidate_report"
+  node - "$grade7_math_triangle_candidate_receipt" "$grade7_math_triangle_candidate_report" <<'NODE'
+const fs = require('node:fs');
+const [receiptPath, reportPath] = process.argv.slice(2);
+const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+if (receipt.candidateWrite !== report.candidateWrite || receipt.target?.courseId !== report.target?.courseId || receipt.target?.lessonId !== report.target?.lessonId
+  || receipt.target?.contentDocumentVersionRef !== report.target?.contentDocumentVersionRef
+  || receipt.target?.bindingDocumentVersionRef !== report.target?.bindingDocumentVersionRef
+  || receipt.target?.bindingSectionVersionRef !== report.target?.bindingSectionVersionRef) {
+  throw new Error('Grade 7 triangle receipt/report disagreement');
+}
+NODE
+  # install can copy the marker before a later mode-setting failure. Arm its
+  # removal first so ERR compensation covers that partially completed copy.
+  grade7_math_triangle_candidate_marker_may_exist=1
+  install -m 600 "$grade7_math_triangle_candidate_receipt" "$grade7_math_triangle_candidate_marker"
+  echo "✅ 七年级上册数学 1-1《认识三角形》已写入私有教师复核候选；备份、回执和运行报告: $backup_dir"
+else
+  echo "七上数学 1-1 私有候选既没有可校验回执，也没有固定完整 ingress：$grade7_math_triangle_candidate_root" >&2
+  # Let the ERR trap retain the normal release rollback path.
+  false
+fi
+# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_END
+
+# A fixed, all-or-hidden batch for four teacher-only recap candidates. The
+# importer accepts only recaps.json/source.pdf/manifest.json from this exact
+# ingress and creates the private commit marker only after every sidecar and
+# receipt exist. The deploy marker is a copy of that receipt, never a blank
+# success sentinel.
+# GRADE7_MATH_RECAPS_REVIEW_INGRESS_BEGIN
+grade7_math_recaps_candidate_root=/home/xiangyang-deploy/.xiangyang-textbook-ingress/20261006-grade7-upper-math-recaps-review-candidate-v1
+grade7_math_recaps_candidate_marker=/data/xiangyang-grade7-upper-math-recaps-review-candidate-v1.applied.json
+grade7_math_recaps_candidate_source_root="$(
+  cd "$release_dir/backend"
+  node - "$backend_dir/.env" <<'NODE'
+const dotenv = require('dotenv');
+const fs = require('node:fs');
+const path = require('node:path');
+const envPath = process.argv[2];
+const envStat = fs.lstatSync(envPath);
+if (!envStat.isFile() || envStat.isSymbolicLink()) throw new Error('Grade 7 recaps backend environment is invalid');
+const loaded = dotenv.config({ path: envPath });
+const configured = loaded.parsed?.DOCUMENT_VERSION_SOURCE_ROOT;
+if (typeof configured !== 'string' || !configured || /[\r\n\0]/.test(configured) || !path.isAbsolute(configured)) throw new Error('Grade 7 recaps source root is not configured');
+const requested = path.resolve(configured);
+const stat = fs.lstatSync(requested);
+if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Grade 7 recaps source root is invalid');
+const actual = fs.realpathSync(requested);
+const actualStat = fs.lstatSync(actual);
+if (!actualStat.isDirectory() || actualStat.isSymbolicLink() || /[\r\n\0]/.test(actual)) throw new Error('Grade 7 recaps source root is invalid');
+process.stdout.write(actual);
+NODE
+)"
+if [[ -e "$grade7_math_recaps_candidate_marker" || -L "$grade7_math_recaps_candidate_marker" ]]; then
+  node "$release_dir/deploy/scripts/grade7-math-recaps-review-rollback.cjs" --validate \
+    --source-root "$grade7_math_recaps_candidate_source_root" \
+    --receipt "$grade7_math_recaps_candidate_marker"
+elif [[ -d "$grade7_math_recaps_candidate_root" ]]; then
+  node - "$grade7_math_recaps_candidate_root" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const root = process.argv[2];
+const names = ['manifest.json', 'recaps.json', 'source.pdf'];
+const rootStat = fs.lstatSync(root);
+if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Grade 7 recaps ingress root is invalid');
+const actual = fs.readdirSync(root).sort();
+if (actual.length !== names.length || actual.some((name, index) => name !== names[index])) throw new Error('Grade 7 recaps ingress must contain exactly manifest.json, recaps.json, source.pdf');
+for (const name of names) {
+  const file = path.join(root, name);
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Grade 7 recaps ingress file is invalid: ${name}`);
+}
+NODE
+  grade7_math_recaps_candidate_backup="$backup_dir/grade7-upper-math-recaps-review-candidate.backup.json"
+  grade7_math_recaps_candidate_receipt="$backup_dir/grade7-upper-math-recaps-review-candidate.receipt.json"
+  grade7_math_recaps_candidate_report="$backup_dir/grade7-upper-math-recaps-review-candidate.run.json"
+  # The importer can persist the candidate and then fail while releasing locks
+  # or disconnecting. The rollback guard only acts after its regular,
+  # receipt-bound backup and receipt exist, so this is also safe before writes.
+  grade7_math_recaps_candidate_compensation_armed=1
+  (
+    cd "$release_dir/backend"
+    DOCUMENT_VERSION_SOURCE_ROOT="$grade7_math_recaps_candidate_source_root" npx ts-node scripts/import-grade7-math-recaps-review-candidate.ts --apply \
+      --backup "$grade7_math_recaps_candidate_backup" \
+      --receipt "$grade7_math_recaps_candidate_receipt" \
+      > "$grade7_math_recaps_candidate_report"
+  )
+  node "$release_dir/deploy/scripts/grade7-math-recaps-review-rollback.cjs" --validate \
+    --source-root "$grade7_math_recaps_candidate_source_root" \
+    --receipt "$grade7_math_recaps_candidate_receipt"
+  node - "$grade7_math_recaps_candidate_receipt" "$grade7_math_recaps_candidate_report" <<'NODE'
+const fs = require('node:fs');
+const [receiptPath, reportPath] = process.argv.slice(2);
+const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+if (JSON.stringify(receipt) !== JSON.stringify(report)) throw new Error('Grade 7 recaps receipt/report disagreement');
+NODE
+  # install can copy the marker before a later mode-setting failure. Arm its
+  # removal first so ERR compensation covers that partially completed copy.
+  grade7_math_recaps_candidate_marker_may_exist=1
+  install -m 600 "$grade7_math_recaps_candidate_receipt" "$grade7_math_recaps_candidate_marker"
+  echo "✅ 七年级上册数学四段《回顾与思考》已写入私有教师复核候选；备份、回执和运行报告: $backup_dir"
+else
+  echo "七上数学回顾与思考私有候选既没有可校验回执，也没有固定完整 ingress：$grade7_math_recaps_candidate_root" >&2
+  # Let the ERR trap retain the normal release rollback path.
+  false
+fi
+# GRADE7_MATH_RECAPS_REVIEW_INGRESS_END
 
 # Seven-grade textbook sources are explicitly staged by the release operator.
 # Keep volumes separate and only mark this batch done after parsing and vector

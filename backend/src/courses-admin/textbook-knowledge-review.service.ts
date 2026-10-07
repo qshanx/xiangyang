@@ -1,8 +1,16 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { open, readFile } from 'node:fs/promises'
 import { structuredSourceIdentityMatches, type TextbookStructure } from './textbook-structured-content'
-import { readPrivateStructureCandidate, readPrivateOfflineStructureCandidate, offlineStructureCodes } from './textbook-structure-candidate-storage'
+import {
+  offlineRecapCodes,
+  offlineStructureCodes,
+  readPrivateGrade7RecapStructureCandidates,
+  readPrivateOfflineStructureCandidate,
+  readPrivateOtherOfflineStructureCandidates,
+  readPrivateStructureCandidate,
+  type PrivateOfflineStructureCandidate,
+} from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
@@ -22,7 +30,7 @@ export type PointDetail = {
   description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason
   source: ReviewSource | null; canPass: boolean; review: ReviewResult; structure: TextbookStructure | null
 }
-type ReviewInput = { actorId: number; knowledgePointId: number; expectedRevision: number; decision: ReviewDecision; note: string; confirmedBindingId?: number }
+type ReviewInput = { actorId: number; activeRole: string; knowledgePointId: number; expectedRevision: number; decision: ReviewDecision; note: string; confirmedBindingId?: number }
 
 @Injectable()
 export class TextbookKnowledgeReviewService {
@@ -42,7 +50,7 @@ export class TextbookKnowledgeReviewService {
     if (input.decision === 'pass') {
       const candidate = await (this.prisma as any).$transaction(async (tx: any) => {
         const point = await this.point(tx, input.knowledgePointId)
-        await this.authorize(tx, input.actorId, point.chapter.course.defaultKnowledgeBaseId, true)
+        await this.authorize(tx, input.actorId, input.activeRole, point.chapter.course.defaultKnowledgeBaseId, true)
         const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } })
         if ((current?.revision ?? 0) !== input.expectedRevision) throw new ConflictException('复核记录已更新，请刷新后重试')
         const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
@@ -57,7 +65,7 @@ export class TextbookKnowledgeReviewService {
       return await (this.prisma as any).$transaction(async (tx: any) => {
         await tx.$queryRawUnsafe('SELECT id FROM public.knowledge_points WHERE id = $1 FOR UPDATE', input.knowledgePointId)
         const point = await this.point(tx, input.knowledgePointId)
-        await this.authorize(tx, input.actorId, point.chapter.course.defaultKnowledgeBaseId, true)
+        await this.authorize(tx, input.actorId, input.activeRole, point.chapter.course.defaultKnowledgeBaseId, true)
         const bindings = await this.bindings(tx, point.sourceLessonId)
         const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } })
         const revision = current?.revision ?? 0
@@ -100,12 +108,12 @@ export class TextbookKnowledgeReviewService {
     }
   }
 
-  async getReviewStatus(knowledgePointId: number, actorId: number): Promise<ReviewResult> {
+  async getReviewStatus(knowledgePointId: number, actorId: number, activeRole: string): Promise<ReviewResult> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
     const snapshot = await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
-      await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
+      await this.authorize(tx, actorId, activeRole, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       return { point, current, source: this.validSource(point, bindings) }
@@ -115,25 +123,27 @@ export class TextbookKnowledgeReviewService {
     return this.effectiveReview(snapshot.point, snapshot.current, source)
   }
 
-  async getPointDetail(knowledgePointId: number, actorId: number): Promise<PointDetail> {
+  async getPointDetail(knowledgePointId: number, actorId: number, activeRole: string): Promise<PointDetail> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
     const snapshot = await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
-      await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
+      await this.authorize(tx, actorId, activeRole, point.chapter.course.defaultKnowledgeBaseId, false)
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const { source, reason } = this.sourceStatus(point, bindings)
       const candidateBinding = this.sourceStatus(point, bindings, true).source
       let structure = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
       if (structure && !await this.structureIdentity(tx, structure, candidateBinding.documentVersion.document.knowledgeBaseId)) structure = null
-      if (source) await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
+      if (source) await this.authorize(tx, actorId, activeRole, source.documentVersion.document.knowledgeBaseId, false)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
       return { point, source, reason, current, chapters, structure }
     }, { isolationLevel: 'RepeatableRead' })
     const { point, current, chapters } = snapshot
     let { source, reason } = snapshot
+    let { structure } = snapshot
     if (source && !await this.sourceAvailable(source)) { source = null; reason = 'source_file_missing' }
+    if (structure && !await this.structuredCandidateSourceAvailable(structure)) structure = null
     const byId = new Map<number, any>(chapters.map((chapter: any) => [chapter.id, chapter]))
     const path: PointDetail['path'] = []
     const seen = new Set<number>()
@@ -148,33 +158,59 @@ export class TextbookKnowledgeReviewService {
       description: point.description, bodyState: this.hasReviewableBody(point.description) ? 'present' : 'missing',
       sourcePrecision: reason === 'multiple_bindings' ? 'ambiguous' : source ? 'lesson_candidate' : 'missing', sourceReason: reason,
       source: source ? this.publicSource(source) : null,
-      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source), structure: snapshot.structure,
+      canPass: Boolean(this.hasReviewableBody(point.description) && source), review: this.effectiveReview(point, current, source), structure,
     }
   }
 
-  async getOfflineSection(courseId: number, sectionCode: string, actorId: number) {
+  async getOfflineSection(courseId: number, sectionCode: string, actorId: number, activeRole: string) {
     this.positive(courseId,'courseId');this.positive(actorId,'actorId')
-    if(!offlineStructureCodes(courseId).includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
-    return (this.prisma as any).$transaction(async(tx:any)=>{
-      const course=await tx.course.findUnique({where:{id:courseId}})
-      if(!course)throw new NotFoundException('教材不存在')
-      await this.authorize(tx,actorId,course.defaultKnowledgeBaseId,false)
-      const stored=await readPrivateOfflineStructureCandidate(courseId,sectionCode)
-      if(!stored)throw new NotFoundException('独立原书候选不存在或已损坏')
-      const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
-      if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
-      const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
-      const candidate=stored.candidate
-      if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
-      return {courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate}
-    },{isolationLevel:'RepeatableRead'})
+    if(!offlineStructureCodes().includes(sectionCode))throw new NotFoundException('未建课时的原书独立节点不存在')
+    await this.authorizeOfflineCourse(courseId,actorId,activeRole)
+    const stored = await readPrivateOfflineStructureCandidate(courseId,sectionCode)
+    if (!stored) throw new NotFoundException('独立原书候选不存在或已损坏')
+    return (await this.validateOfflineSections(courseId,actorId,activeRole,[[sectionCode,stored]]))[0]
   }
 
-  async getStructuredSourceFile(knowledgePointId: number, actorId: number, expectedBatchId: unknown, offlineSectionCode?: string) {
+  private async authorizeOfflineCourse(courseId: number, actorId: number, activeRole: string) {
+    await (this.prisma as any).$transaction(async (tx: any) => {
+      const course = await tx.course.findUnique({ where: { id: courseId } })
+      if (!course) throw new NotFoundException('教材不存在')
+      await this.authorize(tx,actorId,activeRole,course.defaultKnowledgeBaseId,false)
+    }, { isolationLevel: 'RepeatableRead' })
+  }
+
+  /**
+   * Validate candidates that were read from the same private sidecar snapshot.
+   * Callers decide whether a set is an all-or-hidden package; this method keeps
+   * the database identity check and immutable source check on that same set.
+   */
+  private async validateOfflineSections(courseId: number, actorId: number, activeRole: string, entries: readonly (readonly [string, PrivateOfflineStructureCandidate])[]) {
+    const snapshot = await (this.prisma as any).$transaction(async(tx:any)=>{
+      const course=await tx.course.findUnique({where:{id:courseId}})
+      if(!course)throw new NotFoundException('教材不存在')
+      await this.authorize(tx,actorId,activeRole,course.defaultKnowledgeBaseId,false)
+      const sections: any[] = []
+      for (const [sectionCode, stored] of entries) {
+        const lesson=await tx.chapter.findUnique({where:{id:stored.anchorLessonId}})
+        if(!lesson||lesson.courseId!==courseId||lesson.type!=='lesson')throw new NotFoundException('教材来源锚已失效')
+        const binding=this.sourceStatus({sourceLessonId:lesson.id,chapter:{course}},await this.bindings(tx,lesson.id),true).source
+        const candidate=stored.candidate
+        if(!binding||candidate.source.bindingDocumentVersionRef!==binding.documentVersion.versionRef||candidate.source.bindingSectionVersionRef!==binding.sectionVersion.sectionRef||!await this.structureIdentity(tx,candidate,course.defaultKnowledgeBaseId))throw new NotFoundException('教材来源版本已变化')
+        sections.push({courseId,sectionCode,title:candidate.title,bindingState:'unbound_course_source_anchor' as const,structure:candidate})
+      }
+      return sections
+    },{isolationLevel:'RepeatableRead'})
+    if (!(await Promise.all(snapshot.map((section: any) => this.structuredCandidateSourceAvailable(section.structure)))).every(Boolean)) {
+      throw new NotFoundException('独立原书候选来源文件不可用或已损坏')
+    }
+    return snapshot
+  }
+
+  async getStructuredSourceFile(knowledgePointId: number, actorId: number, activeRole: string, expectedBatchId: unknown, offlineSectionCode?: string) {
     this.positive(knowledgePointId, 'knowledgePointId'); this.positive(actorId, 'actorId')
-    const structure = offlineSectionCode ? (await this.getOfflineSection(knowledgePointId,offlineSectionCode,actorId)).structure : await (this.prisma as any).$transaction(async (tx: any) => {
+    const structure = offlineSectionCode ? (await this.getOfflineSection(knowledgePointId,offlineSectionCode,actorId,activeRole)).structure : await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
-      await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
+      await this.authorize(tx, actorId, activeRole, point.chapter.course.defaultKnowledgeBaseId, false)
       const binding = this.sourceStatus(point, await this.bindings(tx, point.sourceLessonId), true).source
       const candidate = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
       if (!candidate) throw new NotFoundException('当前没有有效结构候选原书')
@@ -184,28 +220,21 @@ export class TextbookKnowledgeReviewService {
       return candidate
     }, { isolationLevel: 'RepeatableRead' })
     if(structure.batchId!==expectedBatchId)throw new ConflictException('结构候选已变化，请刷新')
-    const manifestHash = structure.source.manifestHash
-    const manifestFile = await this.sourceStorage.resolveImmutablePath(`sha256/${manifestHash.slice(0, 2)}/${manifestHash}`).catch(() => null)
-    if (!manifestFile) throw new NotFoundException('候选规范清单原件不可用')
-    const manifest = await readFile((manifestFile as any).trustedPath, 'utf8').then(JSON.parse).catch(() => null)
-    if (manifest?.source?.sha256 !== structure.source.pdfHash) throw new NotFoundException('规范清单与原PDF身份不匹配')
-    const digest = structure.source.pdfHash
-    const storageObjectRef = `sha256/${digest.slice(0, 2)}/${digest}`
-    const inspected = await this.sourceStorage.resolveImmutablePath(storageObjectRef).catch(() => null)
-    if (!inspected) throw new NotFoundException('候选原书文件不可用')
-    return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef, sizeBytes: inspected.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
+    const source = await this.structuredCandidateSourceAvailable(structure)
+    if (!source) throw new NotFoundException('候选原书文件不可用或已损坏')
+    return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef: source.storageObjectRef, sizeBytes: source.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
   }
 
-  async getSourceFile(knowledgePointId: number, actorId: number, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string; sizeBytes: number }> {
+  async getSourceFile(knowledgePointId: number, actorId: number, activeRole: string, expectedVersionRef: unknown): Promise<{ versionRef: string; storageObjectRef: string; fileName: string; mediaType: string; sizeBytes: number }> {
     this.positive(knowledgePointId, 'knowledgePointId')
     this.positive(actorId, 'actorId')
     if (typeof expectedVersionRef !== 'string' || !expectedVersionRef.trim()) throw new BadRequestException('expectedVersionRef 必须是非空版本引用')
     return (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
-      await this.authorize(tx, actorId, point.chapter.course.defaultKnowledgeBaseId, false)
+      await this.authorize(tx, actorId, activeRole, point.chapter.course.defaultKnowledgeBaseId, false)
       const source = this.validSource(point, await this.bindings(tx, point.sourceLessonId))
       if (!source) throw new NotFoundException('当前知识点没有唯一有效的原书来源')
-      await this.authorize(tx, actorId, source.documentVersion.document.knowledgeBaseId, false)
+      await this.authorize(tx, actorId, activeRole, source.documentVersion.document.knowledgeBaseId, false)
       if (expectedVersionRef !== source.documentVersion.versionRef) throw new ConflictException('原书版本已变化，请刷新后重试')
       return { versionRef: source.documentVersion.versionRef, storageObjectRef: source.documentVersion.source.storageObjectRef,
         fileName: source.documentVersion.source.fileNameSnapshot, mediaType: source.documentVersion.source.mediaType,
@@ -213,7 +242,7 @@ export class TextbookKnowledgeReviewService {
     }, { isolationLevel: 'RepeatableRead' })
   }
 
-  async listBooks(actorId: number, filters: { gradeId?: number; subjectId?: number; textbookId?: number; page?: number; pageSize?: number } = {}) {
+  async listBooks(actorId: number, activeRole: string, filters: { gradeId?: number; subjectId?: number; textbookId?: number; page?: number; pageSize?: number } = {}) {
     this.positive(actorId, 'actorId')
     for (const key of ['gradeId', 'subjectId', 'textbookId'] as const) if (filters[key] !== undefined) this.positive(filters[key], key)
     const page = filters.page ?? 1
@@ -221,7 +250,7 @@ export class TextbookKnowledgeReviewService {
     this.positive(page, 'page')
     if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 20) throw new BadRequestException('pageSize 必须为 1–20')
     const snapshot = await (this.prisma as any).$transaction(async (tx: any) => {
-      const access = await this.readScope(tx, actorId)
+      const access = await this.readScope(tx, actorId, activeRole)
       const where = {
         textbookId: filters.textbookId ?? { not: null },
         ...(access.superAdmin ? {} : { defaultKnowledgeBaseId: { in: access.knowledgeBaseIds } }),
@@ -285,9 +314,30 @@ export class TextbookKnowledgeReviewService {
       }
       return { courseId: course.id, courseName: course.name, gradeId: course.gradeId, gradeName: course.grade?.name ?? null,
         subjectId: course.subjectId, subjectName: course.subject?.name ?? null, textbookId: course.textbookId,
-        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: (await Promise.all(offlineStructureCodes(course.id).map(code=>this.getOfflineSection(course.id,code,actorId).catch(()=>null)))).filter(Boolean).map(item=>({sectionCode:item!.sectionCode,title:item!.title})) }
+        textbookName: course.textbook?.name ?? null, counts, chapters, offlineSections: await this.listOfflineSections(course.id,actorId,activeRole) }
     }))
     return { page, pageSize, total, hasMore: page * pageSize < total, items }
+  }
+
+  private async listOfflineSections(courseId: number, actorId: number, activeRole: string) {
+    try { await this.authorizeOfflineCourse(courseId,actorId,activeRole) }
+    catch { return [] }
+    const recaps = await readPrivateGrade7RecapStructureCandidates(courseId)
+    const otherCandidates = await readPrivateOtherOfflineStructureCandidates(courseId,!recaps)
+    const visible = new Map<string, { sectionCode: string; title: string }>()
+    // The four recaps must be validated as one package. A storage race, one bad
+    // sidecar, one stale source, or one failed source object suppresses all four.
+    if (recaps && offlineRecapCodes.every(code => recaps.has(code))) {
+      try {
+        const sections = await this.validateOfflineSections(courseId,actorId,activeRole,offlineRecapCodes.map(code => [code,recaps.get(code)!] as const))
+        for (const section of sections) visible.set(section.sectionCode,{sectionCode:section.sectionCode,title:section.title})
+      } catch { /* the group remains hidden until it can be read and validated together */ }
+    }
+    const others = await Promise.all([...otherCandidates].map(async ([sectionCode, stored]) => {
+      try { return (await this.validateOfflineSections(courseId,actorId,activeRole,[[sectionCode,stored]]))[0] } catch { return null }
+    }))
+    for (const section of others) if (section) visible.set(section.sectionCode,{sectionCode:section.sectionCode,title:section.title})
+    return offlineStructureCodes().flatMap(sectionCode => visible.has(sectionCode) ? [visible.get(sectionCode)!] : [])
   }
 
   private async structureIdentity(tx: any, candidate: TextbookStructure, knowledgeBaseId: number): Promise<boolean> {
@@ -364,6 +414,49 @@ export class TextbookKnowledgeReviewService {
     return (await inspected) === source.sizeBytes
   }
 
+  /**
+   * The candidate sidecar is never enough to expose textbook content. Both
+   * immutable ingress objects are re-checked before any candidate leaves this
+   * service. `resolveImmutablePath` is the private storage boundary: the local
+   * adapter rejects a missing, escaped, symlinked, size-invalid, or SHA-mismatched
+   * object before returning its trusted path.
+   */
+  private async structuredCandidateSourceAvailable(structure: TextbookStructure): Promise<{ storageObjectRef: string; sizeBytes: number } | null> {
+    const pdfHash = structure.source?.pdfHash
+    const manifestHash = structure.source?.manifestHash
+    if (!/^[a-f0-9]{64}$/.test(pdfHash) || !/^[a-f0-9]{64}$/.test(manifestHash)) return null
+    const storageObjectRef = `sha256/${pdfHash.slice(0, 2)}/${pdfHash}`
+    const manifestObjectRef = `sha256/${manifestHash.slice(0, 2)}/${manifestHash}`
+    try {
+      const [pdf, manifest] = await Promise.all([
+        this.sourceStorage.resolveImmutablePath(storageObjectRef),
+        this.sourceStorage.resolveImmutablePath(manifestObjectRef),
+      ])
+      const [isPdf, manifestValue] = await Promise.all([
+        this.isPdfFile(pdf.trustedPath),
+        readFile(manifest.trustedPath, 'utf8').then(JSON.parse).catch(() => null),
+      ])
+      if (!isPdf || manifestValue?.source?.sha256 !== pdfHash) return null
+      return { storageObjectRef, sizeBytes: pdf.sizeBytes }
+    } catch {
+      return null
+    }
+  }
+
+  private async isPdfFile(trustedPath: string): Promise<boolean> {
+    let handle: Awaited<ReturnType<typeof open>> | null = null
+    try {
+      handle = await open(trustedPath, 'r')
+      const header = Buffer.alloc(1024)
+      const { bytesRead } = await handle.read(header, 0, header.length, 0)
+      return header.subarray(0, bytesRead).includes(Buffer.from('%PDF-'))
+    } catch {
+      return false
+    } finally {
+      await handle?.close().catch(() => undefined)
+    }
+  }
+
   private sourceIdentity(point: any, source: any): string {
     const course = point.chapter.course
     const version = source.documentVersion
@@ -375,31 +468,45 @@ export class TextbookKnowledgeReviewService {
       version.source.fileNameSnapshot, version.source.mediaType])
   }
 
-  private async authorize(tx: any, actorId: number, knowledgeBaseId: number | null, write: boolean): Promise<void> {
-    const roles = await tx.userRole.findMany({ where: { userId: actorId }, include: { role: { select: { name: true, permissions: { include: { permission: { select: { code: true } } } } } } } })
-    if (roles.some((membership: any) => membership.role?.name === 'admin_super')) return
-    const codes = new Set(roles.flatMap((membership: any) => membership.role?.permissions?.map((entry: any) => entry.permission?.code) ?? []))
-    if (!roles.some((membership: any) => membership.role?.name === 'admin_authorized')
-      || !codes.has('course:view') || (write && !codes.has('course:edit')) || !codes.has('knowledge_base:view') || !knowledgeBaseId) throw new ForbiddenException('无权复核该知识点')
-    const roleIds = roles.map((membership: any) => membership.roleId).filter((id: unknown) => Number.isSafeInteger(id))
+  private async authorize(tx: any, actorId: number, activeRole: string, knowledgeBaseId: number | null, write: boolean): Promise<void> {
+    const membership = await this.activeMembership(tx, actorId, activeRole)
+    const roleName = membership.role?.name
+    if (roleName === 'admin_super') return
+    const codes = new Set(membership.role?.permissions?.map((entry: any) => entry.permission?.code) ?? [])
+    if (!((write ? roleName === 'admin_authorized' : roleName === 'admin_authorized' || roleName === 'teacher')
+      && codes.has('course:view') && (!write || codes.has('course:edit')) && codes.has('knowledge_base:view') && knowledgeBaseId)) throw new ForbiddenException('无权复核该知识点')
     const grants = await tx.knowledgeBasePermission.findMany({ where: {
-      knowledgeBaseId, OR: [{ grantType: 'user', grantId: actorId }, ...(roleIds.length ? [{ grantType: 'role', grantId: { in: roleIds } }] : [])],
+      knowledgeBaseId, OR: this.knowledgeBaseGrants(actorId, membership.roleId),
       permissionLevel: { in: ['view', 'edit', 'manage', 'audit'] },
     }, select: { id: true }, take: 1 })
     if (!grants.length) throw new ForbiddenException('无权读取该知识库的文档版本')
   }
 
-  private async readScope(tx: any, actorId: number): Promise<{ superAdmin: boolean; knowledgeBaseIds: number[] }> {
-    const roles = await tx.userRole.findMany({ where: { userId: actorId }, include: { role: { select: { name: true, permissions: { include: { permission: { select: { code: true } } } } } } } })
-    if (roles.some((membership: any) => membership.role?.name === 'admin_super')) return { superAdmin: true, knowledgeBaseIds: [] }
-    const codes = new Set(roles.flatMap((membership: any) => membership.role?.permissions?.map((entry: any) => entry.permission?.code) ?? []))
-    if (!roles.some((membership: any) => membership.role?.name === 'admin_authorized') || !codes.has('course:view') || !codes.has('knowledge_base:view')) throw new ForbiddenException('无权读取教材复核')
-    const roleIds = roles.map((membership: any) => membership.roleId).filter((id: unknown) => Number.isSafeInteger(id))
+  private async readScope(tx: any, actorId: number, activeRole: string): Promise<{ superAdmin: boolean; knowledgeBaseIds: number[] }> {
+    const membership = await this.activeMembership(tx, actorId, activeRole)
+    if (membership.role?.name === 'admin_super') return { superAdmin: true, knowledgeBaseIds: [] }
+    const codes = new Set(membership.role?.permissions?.map((entry: any) => entry.permission?.code) ?? [])
+    if (!(['admin_authorized', 'teacher'].includes(membership.role?.name)
+      && codes.has('course:view') && codes.has('knowledge_base:view'))) throw new ForbiddenException('无权读取教材复核')
     const grants = await tx.knowledgeBasePermission.findMany({ where: {
-      OR: [{ grantType: 'user', grantId: actorId }, ...(roleIds.length ? [{ grantType: 'role', grantId: { in: roleIds } }] : [])],
+      OR: this.knowledgeBaseGrants(actorId, membership.roleId),
       permissionLevel: { in: ['view', 'edit', 'manage', 'audit'] },
     }, select: { knowledgeBaseId: true } })
     return { superAdmin: false, knowledgeBaseIds: [...new Set<number>(grants.map((grant: any) => grant.knowledgeBaseId as number))] }
+  }
+
+  private async activeMembership(tx: any, actorId: number, activeRole: string): Promise<any> {
+    if (!['admin_super', 'admin_authorized', 'teacher'].includes(activeRole)) throw new ForbiddenException('无权读取教材复核')
+    const memberships = await tx.userRole.findMany({ where: { userId: actorId, role: { name: activeRole } }, include: {
+      role: { select: { name: true, permissions: { include: { permission: { select: { code: true } } } } } },
+    } })
+    const membership = memberships.find((candidate: any) => candidate.role?.name === activeRole)
+    if (!membership) throw new ForbiddenException('无权读取教材复核')
+    return membership
+  }
+
+  private knowledgeBaseGrants(actorId: number, roleId: unknown) {
+    return [{ grantType: 'user', grantId: actorId }, ...(Number.isSafeInteger(roleId) ? [{ grantType: 'role', grantId: roleId }] : [])]
   }
 
   private publicSource(source: any): ReviewSource {

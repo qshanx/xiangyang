@@ -1,0 +1,699 @@
+{
+  "captures": [
+    {
+      "action": "candidate_switch",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-320-switch",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 70,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 2,
+        "input": 0,
+        "media": 1,
+        "text": 67
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 844,
+        "width": 320
+      },
+      "previousCandidateCode": "1-6",
+      "previousPhysicalPage": 46,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "3d1a7d232603fbfb273920168ec27a52b5fb2e3c450ffe87c0517cd3d99be537",
+      "redactedCaptureSha256": "54f479f1c50c2a637e721df53997877625a89c4efff2e0ac4d088668093b0f1c",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-320-switch.png",
+      "redactionCoverage": {
+        "totalRectCount": 70,
+        "visibleGeneratedOrBackgroundRectCount": 2,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 67
+      },
+      "sourcePageCount": 1,
+      "switchSucceeded": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 844,
+        "width": 320
+      }
+    },
+    {
+      "action": "refresh_detail",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-320-refresh",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 70,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 2,
+        "input": 0,
+        "media": 1,
+        "text": 67
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 844,
+        "width": 320
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "3d1a7d232603fbfb273920168ec27a52b5fb2e3c450ffe87c0517cd3d99be537",
+      "redactedCaptureSha256": "54f479f1c50c2a637e721df53997877625a89c4efff2e0ac4d088668093b0f1c",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-320-refresh.png",
+      "redactionCoverage": {
+        "totalRectCount": 70,
+        "visibleGeneratedOrBackgroundRectCount": 2,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 67
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 844,
+        "width": 320
+      }
+    },
+    {
+      "action": "candidate_switch",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-390-switch",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 69,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 2,
+        "input": 0,
+        "media": 1,
+        "text": 66
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 844,
+        "width": 390
+      },
+      "previousCandidateCode": "1-6",
+      "previousPhysicalPage": 46,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "a2e90396ffe8e23358816c88515bf99209089a39cc2a1bee9f83a85234a452c0",
+      "redactedCaptureSha256": "d9ce05a65cf26dfe730a02506d5a5f1e18e2dd797fbf5195d670516cb8ac3a8d",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-390-switch.png",
+      "redactionCoverage": {
+        "totalRectCount": 69,
+        "visibleGeneratedOrBackgroundRectCount": 2,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 66
+      },
+      "sourcePageCount": 1,
+      "switchSucceeded": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "action": "refresh_detail",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-390-refresh",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 69,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 2,
+        "input": 0,
+        "media": 1,
+        "text": 66
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 844,
+        "width": 390
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "a2e90396ffe8e23358816c88515bf99209089a39cc2a1bee9f83a85234a452c0",
+      "redactedCaptureSha256": "d9ce05a65cf26dfe730a02506d5a5f1e18e2dd797fbf5195d670516cb8ac3a8d",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-390-refresh.png",
+      "redactionCoverage": {
+        "totalRectCount": 69,
+        "visibleGeneratedOrBackgroundRectCount": 2,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 66
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "action": "candidate_switch",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-430-switch",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 71,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 2,
+        "input": 0,
+        "media": 1,
+        "text": 68
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 932,
+        "width": 430
+      },
+      "previousCandidateCode": "1-6",
+      "previousPhysicalPage": 46,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "d6c648c40af25bcfd84052820daa7a7c52e136f9302d5994b91ed9a2a196f926",
+      "redactedCaptureSha256": "15e5d1fd67f2326b262402cac52d482904690f5a1049d30cb2977a7697cfe957",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-430-switch.png",
+      "redactionCoverage": {
+        "totalRectCount": 71,
+        "visibleGeneratedOrBackgroundRectCount": 2,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 68
+      },
+      "sourcePageCount": 1,
+      "switchSucceeded": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 932,
+        "width": 430
+      }
+    },
+    {
+      "action": "refresh_detail",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-430-refresh",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 71,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 2,
+        "input": 0,
+        "media": 1,
+        "text": 68
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 932,
+        "width": 430
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "d6c648c40af25bcfd84052820daa7a7c52e136f9302d5994b91ed9a2a196f926",
+      "redactedCaptureSha256": "15e5d1fd67f2326b262402cac52d482904690f5a1049d30cb2977a7697cfe957",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-430-refresh.png",
+      "redactionCoverage": {
+        "totalRectCount": 71,
+        "visibleGeneratedOrBackgroundRectCount": 2,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 68
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 932,
+        "width": 430
+      }
+    },
+    {
+      "action": "candidate_switch",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-1024-switch",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 125,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 120
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 900,
+        "width": 1024
+      },
+      "previousCandidateCode": "1-6",
+      "previousPhysicalPage": 46,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "2dffc2cfc7cc58ab0367b5a5376a5f94c9cb37711cb35790fc823a6adfaf6edb",
+      "redactedCaptureSha256": "c328450b94f61b5d8826ba79f4343badaeaa2e529ce8404be26f99538ed75567",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-1024-switch.png",
+      "redactionCoverage": {
+        "totalRectCount": 125,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 120
+      },
+      "sourcePageCount": 1,
+      "switchSucceeded": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 900,
+        "width": 1024
+      }
+    },
+    {
+      "action": "refresh_detail",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-1024-refresh",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 125,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 120
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 900,
+        "width": 1024
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "2dffc2cfc7cc58ab0367b5a5376a5f94c9cb37711cb35790fc823a6adfaf6edb",
+      "redactedCaptureSha256": "c328450b94f61b5d8826ba79f4343badaeaa2e529ce8404be26f99538ed75567",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-1024-refresh.png",
+      "redactionCoverage": {
+        "totalRectCount": 125,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 120
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 900,
+        "width": 1024
+      }
+    },
+    {
+      "action": "candidate_switch",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-1440-switch",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 125,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 120
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "previousCandidateCode": "1-6",
+      "previousPhysicalPage": 46,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "8c5b7bde91ef8d021fd5dc873e7c25c4d1ac30f3b7416c7db0bb577554ec4472",
+      "redactedCaptureSha256": "8d632f8e19f96c968f8ed8d34e086cf437546a060d7dfd2e6aedd0a14e7693e6",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-1440-switch.png",
+      "redactionCoverage": {
+        "totalRectCount": 125,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 120
+      },
+      "sourcePageCount": 1,
+      "switchSucceeded": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "refresh_detail",
+      "candidateCode": "2-5",
+      "captureAlias": "matrix-1440-refresh",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 125,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 120
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "8c5b7bde91ef8d021fd5dc873e7c25c4d1ac30f3b7416c7db0bb577554ec4472",
+      "redactedCaptureSha256": "8d632f8e19f96c968f8ed8d34e086cf437546a060d7dfd2e6aedd0a14e7693e6",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-1440-refresh.png",
+      "redactionCoverage": {
+        "totalRectCount": 125,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 120
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "ocr_and_source_same_screen",
+      "candidateCode": "1-6",
+      "captureAlias": "matrix-1024-ocr-source",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "ocrAndSourceSameScreen": true,
+      "ocrExpanded": true,
+      "opaqueMaskRegionCount": 116,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 111
+      },
+      "physicalPage": 46,
+      "pixelSize": {
+        "height": 900,
+        "width": 1024
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "9ae686f235434e9c75a32b3388b1e3b39c620b70715ac807194cfedc048a824b",
+      "redactedCaptureSha256": "c28ffd283a0e6dbb1f7e43ece5731539f0e956ed3a2354426d63e1df62fb4c71",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-1024-ocr-source.png",
+      "redactionCoverage": {
+        "totalRectCount": 116,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 111
+      },
+      "sourcePageCount": 1,
+      "sourcePreviewVisible": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 900,
+        "width": 1024
+      }
+    },
+    {
+      "action": "ocr_and_source_same_screen",
+      "candidateCode": "1-6",
+      "captureAlias": "matrix-1440-ocr-source",
+      "flow": "viewport_matrix",
+      "manualReviewOnly": true,
+      "ocrAndSourceSameScreen": true,
+      "ocrExpanded": true,
+      "opaqueMaskRegionCount": 123,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 0,
+        "media": 2,
+        "text": 118
+      },
+      "physicalPage": 46,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "8c54786c8a216d679545930aae04880509bf6a4d05d48b56a93e858cbea1a314",
+      "redactedCaptureSha256": "9fc4f58647e354ccfc01df57a331c956421d4760bc4c030cc5a23eba84069408",
+      "redactedImage": "visuals/current-matrix-pixel-mask/matrix-1440-ocr-source.png",
+      "redactionCoverage": {
+        "totalRectCount": 123,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 0,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 118
+      },
+      "sourcePageCount": 1,
+      "sourcePreviewVisible": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "focused_knowledge_point",
+      "captureAlias": "triangle-p9-focused",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 146,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 3,
+        "text": 137
+      },
+      "physicalPage": 9,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "147624cdea92739c4b775fe60b7a59ee67be81cad92e5b86c5bcd0defc5c4c63",
+      "redactedCaptureSha256": "39f1e88b848fbec2b1d256527df2b3f99dbd66594dcde3c177026af3da76dbd1",
+      "redactedImage": "visuals/current-matrix-pixel-mask/triangle-p9-focused.png",
+      "redactionCoverage": {
+        "totalRectCount": 146,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 3,
+        "visibleTextRectCount": 137
+      },
+      "sourcePageList": [
+        9
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "whole_section_after_refresh",
+      "captureAlias": "triangle-p9-whole",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 161,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 2,
+        "text": 153
+      },
+      "physicalPage": 9,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "cdc49324db5b464db372f54779bf94a4230da972f969272098c756375570b30c",
+      "redactedCaptureSha256": "574b36d825cccf92376829d563738a37df79501c8958066948dd08019e15018b",
+      "redactedImage": "visuals/current-matrix-pixel-mask/triangle-p9-whole.png",
+      "redactionCoverage": {
+        "totalRectCount": 161,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 153
+      },
+      "refreshSucceeded": true,
+      "sourcePageList": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "source_page_selected",
+      "captureAlias": "triangle-p10-selected",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 161,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 2,
+        "text": 153
+      },
+      "physicalPage": 10,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "previousPhysicalPage": 9,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "bbae8085c03651c374936b6569d234b3890993c2970dbb9a747abeb14e42ca74",
+      "redactedCaptureSha256": "db41421b753da10917d76cad099480cb21f29689027a7caccc1f76ce512e1afc",
+      "redactedImage": "visuals/current-matrix-pixel-mask/triangle-p10-selected.png",
+      "redactionCoverage": {
+        "totalRectCount": 161,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 153
+      },
+      "sourcePageList": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "clear_pdf_open",
+      "captureAlias": "triangle-p10-pdf-open",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 166,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 3,
+        "text": 157
+      },
+      "pdfFragmentPage": 10,
+      "physicalPage": 10,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "1c9222414222ae49f28d892f732ef2a3ec2a6822d182894dec4f4c8fea137b53",
+      "redactedCaptureSha256": "50e4ef162d1dabe325acf2cc483ad8ea5caa1e4b939ec78ea346929d1704cb83",
+      "redactedImage": "visuals/current-matrix-pixel-mask/triangle-p10-pdf-open.png",
+      "redactionCoverage": {
+        "totalRectCount": 166,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 3,
+        "visibleTextRectCount": 157
+      },
+      "sourcePageList": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    }
+  ],
+  "coverage": {
+    "allCapturesManualReviewOnly": true,
+    "allCapturesNoHorizontalOverflow": true,
+    "candidateManualReviewOnly": true,
+    "candidateSwitchTarget": "2-5",
+    "ocrAndOriginalSourceSameScreenAtViewport": [
+      1024,
+      1440
+    ],
+    "switchAndRefreshAtEveryViewport": [
+      320,
+      390,
+      430,
+      1024,
+      1440
+    ],
+    "triangleStructureActionsAtViewport": {
+      "actions": [
+        "focused_knowledge_point",
+        "whole_section_after_refresh",
+        "source_page_selected",
+        "clear_pdf_open"
+      ],
+      "viewport": 1440
+    }
+  },
+  "derivation": {
+    "allVisibleTextMediaInputsAndGeneratedBackgroundRegionsMasked": true,
+    "captureOrigin": "real_browser_screenshot",
+    "method": "opaque_pixel_mask_only",
+    "noCrop": true,
+    "noLayoutReconstruction": true,
+    "noScale": true,
+    "outsideMaskRgbPreservedBeforeEncoding": true,
+    "pngMetadataRemoved": true
+  },
+  "evidenceBoundary": {
+    "nonReversibleTextbookContentRemoval": true,
+    "privateRawReportsIncluded": false,
+    "rawBrowserCapturesIncluded": false,
+    "rawTextbookPagesIncluded": false,
+    "redactedDerivativesOnly": true
+  },
+  "privateSourceReportSha256": "3c6bc30ba7d6f7df169c90b8e37b815293f60367b111c71fe5c8aa64dbbb9915",
+  "runtimeImplementationCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a",
+  "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v3",
+  "workspaceEvidenceCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a"
+}

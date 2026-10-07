@@ -85,6 +85,100 @@ test('fixed English visual evidence is documentation without exempting unknown f
   assert.equal(classify([...evidence, 'frontend/src/views/student/VocabularyCoach.vue']), 'frontend')
   for (const path of [prefix + 'run.mjs', prefix + 'other.json', prefix + 'recovery-fixed-other.json', prefix + 'recovery-merged-other.json', prefix + 'student-recovery-merged-999-smart-blue.png', prefix + 'student-recovery-fixed-999-garden.png', prefix + 'student-baseline-999-garden.png', prefix + 'unregistered.png', 'docs/acceptance/unregistered-visuals/image.png']) assert.equal(classify([path]), 'full', path)
 })
+test('#984 textbook review evidence allows only the committed redacted readback and screenshots', () => {
+  const prefix = 'docs/acceptance/issue984-textbook-review-evidence/'
+  const evidence = [
+    prefix + 'readback.redacted.json',
+    prefix + 'readback-coverage.redacted.json',
+    prefix + 'recovery-readback.redacted.json',
+    prefix + 'recovery-steps.redacted.json',
+    prefix + 'shared-asset-recovery-steps.redacted.json',
+    prefix + 'triangle-recovery-steps.redacted.json',
+    prefix + 'visual-capture-manifest.redacted.json',
+    prefix + 'current-browser-matrix-readback.redacted.json',
+    prefix + 'visuals/final-3dfec66e/candidate-1-6-initial.png',
+    prefix + 'visuals/final-3dfec66e/candidate-1-6-ocr-expanded.png',
+    prefix + 'visuals/final-3dfec66e/candidate-1-6-refreshed.png',
+    prefix + 'visuals/final-3dfec66e/candidate-2-5-next-node.png',
+    prefix + 'visuals/final-3dfec66e/candidate-3-4-refreshed.png',
+    prefix + 'visuals/final-3dfec66e/candidate-5-4-reloaded.png',
+    prefix + 'visuals/final-3dfec66e/triangle-p9-focused.png',
+    prefix + 'visuals/final-3dfec66e/triangle-p9-whole.png',
+    prefix + 'visuals/final-3dfec66e/triangle-p10-selected.png',
+    prefix + 'visuals/final-3dfec66e/triangle-p10-pdf-open.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-1440-switch.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-initial.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-ocr-expanded.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-refreshed.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-2-5-next-node.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-3-4-refreshed.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-5-4-reloaded.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p9-focused.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p9-whole.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p10-selected.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p10-pdf-open.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-320-switch.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-320-refresh.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-390-switch.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-390-refresh.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-430-switch.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-430-refresh.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-1024-switch.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-1024-refresh.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-1440-switch.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-1440-refresh.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-1024-ocr-source.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-1440-ocr-source.png',
+    prefix + 'visuals/current-matrix-pixel-mask/triangle-p9-focused.png',
+    prefix + 'visuals/current-matrix-pixel-mask/triangle-p9-whole.png',
+    prefix + 'visuals/current-matrix-pixel-mask/triangle-p10-selected.png',
+    prefix + 'visuals/current-matrix-pixel-mask/triangle-p10-pdf-open.png',
+    prefix + 'screenshot-manifest.redacted.json',
+    prefix + 'visuals/review-candidate-320.png',
+    prefix + 'visuals/review-candidate-430.png',
+    prefix + 'visuals/review-candidate-1024.png',
+    prefix + 'visuals/review-structure-1440.png',
+  ]
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/admin/TextbookKnowledgeReview.vue']), 'frontend')
+  assert.equal(classify([...evidence, 'backend/src/courses-admin/textbook-knowledge-review.service.ts']), 'backend-textbook')
+  assert.equal(classify([...evidence, 'deploy/scripts/deploy-domestic.sh']), 'partial')
+  for (const path of [
+    prefix + 'readback.json',
+    prefix + 'other.redacted.json',
+    prefix + 'readback-coverage-copy.redacted.json',
+    prefix + 'recovery-readback-copy.redacted.json',
+    prefix + 'recovery-steps-copy.redacted.json',
+    prefix + 'shared-asset-recovery-steps-copy.redacted.json',
+    prefix + 'triangle-recovery-steps-copy.redacted.json',
+    prefix + 'visual-capture-manifest-copy.redacted.json',
+    prefix + 'current-browser-matrix-readback-copy.redacted.json',
+    prefix + 'visuals/final-3dfec66e/candidate-1-6-initial-copy.png',
+    prefix + 'visuals/final-3dfec66e/unregistered.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-390-switch-copy.png',
+    prefix + 'visuals/final-3dfec66e-pixel-mask/unregistered.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-initial-copy.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/unregistered.png',
+    prefix + 'visuals/current-matrix-pixel-mask/matrix-320-switch-copy.png',
+    prefix + 'visuals/current-matrix-pixel-mask/unregistered.png',
+    prefix + 'visuals/current-matrix-pixel-mask/triangle-p9-focused-copy.png',
+    prefix + 'visuals/review-candidate-1440.png',
+    prefix + 'visuals/unregistered.png',
+    prefix + 'collect-evidence.mjs',
+  ]) assert.equal(classify([path]), 'full', path)
+})
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')
@@ -201,6 +295,15 @@ test('reviewed release probe scripts select configuration without widening unkno
   assert.equal(classify(files), 'config')
   assert.equal(classify([...files, 'backend/prisma/schema.prisma']), 'partial')
   assert.equal(classify(['deploy/scripts/new-release-command.sh']), 'full')
+})
+
+test('fixed Grade 7 math review rollback scripts retain textbook and release-config coverage', () => {
+  for (const path of [
+    'deploy/scripts/fixed-ingress-immutable-asset-lock.cjs',
+    'deploy/scripts/private-textbook-candidate-lock.cjs',
+    'deploy/scripts/grade7-math-triangle-review-rollback.cjs',
+    'deploy/scripts/grade7-math-recaps-review-rollback.cjs',
+  ]) assert.equal(classify([path]), 'partial', path)
 })
 
 const llmPath = 'backend/src/rag/llm.service.ts'
