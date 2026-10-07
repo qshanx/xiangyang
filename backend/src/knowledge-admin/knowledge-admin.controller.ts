@@ -289,7 +289,12 @@ export class KnowledgeAdminController {
     const targetDocumentId = req.body?.targetDocumentId as string | undefined
     const targetId = targetDocumentId === undefined || targetDocumentId === '' ? undefined : Number(targetDocumentId)
     if (targetId !== undefined && (!Number.isSafeInteger(targetId) || targetId < 1)) throw new BadRequestException('targetDocumentId 必须是正整数')
-    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) })
+    const mode = req.body?.reviewMode
+    if (mode !== undefined && mode !== 'teacher_reviewable') throw new BadRequestException('reviewMode 不支持')
+    const input = { knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) }
+    return mode === 'teacher_reviewable'
+      ? this.verifiedTextbookImport.importTeacherReviewable(input)
+      : this.verifiedTextbookImport.import(input)
   }
 
   @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')

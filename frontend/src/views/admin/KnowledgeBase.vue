@@ -107,6 +107,16 @@
                 <el-table-column label="归档时间" width="160"><template #default="{row}">{{ formatTime(row.createdAt) }}</template></el-table-column>
               </el-table>
             </div>
+            <div v-if="isGrade9ReviewableTextbook" class="source-bundle-row">
+              <el-alert title="导入待复核教材正文" type="warning" :closable="false" show-icon>上传同一教材的 PDF 与识别清单后，教材、教师复核页和 AI 教练可读取该版本；内容仍待人工复核，系统不会生成题库题目或自动评分。</el-alert>
+              <div class="source-bundle-actions">
+                <input ref="reviewableSourceInput" type="file" accept="application/pdf,.pdf" style="display:none" @change="onReviewableSourceSelected" />
+                <input ref="reviewableManifestInput" type="file" accept="application/json,.json" style="display:none" @change="onReviewableManifestSelected" />
+                <el-button @click="reviewableSourceInput?.click()">{{ reviewableSourceFile ? '已选 PDF' : '选择 PDF' }}</el-button>
+                <el-button @click="reviewableManifestInput?.click()">{{ reviewableManifestFile ? '已选识别清单' : '选择识别清单' }}</el-button>
+                <el-button type="primary" :loading="reviewableImporting" :disabled="!reviewableSourceFile || !reviewableManifestFile" @click="importReviewableTextbook">导入待复核教材</el-button>
+              </div>
+            </div>
           </el-card>
         </el-tab-pane>
 
@@ -524,6 +534,11 @@ const bootstrappingCourse = ref(false)
 const sourceBundleInput = ref<HTMLInputElement | null>(null)
 const sourceBundleUploading = ref(false)
 const sourceBundles = ref<any[]>([])
+const reviewableSourceInput = ref<HTMLInputElement | null>(null)
+const reviewableManifestInput = ref<HTMLInputElement | null>(null)
+const reviewableSourceFile = ref<File | null>(null)
+const reviewableManifestFile = ref<File | null>(null)
+const reviewableImporting = ref(false)
 // ★ 新增：原始文本（全量，含封面/版权/噪音），与 previewText（过滤后格式化）分离
 const rawText = ref('')
 const previewBlocks = ref<any[]>([])
@@ -583,6 +598,7 @@ const currentActiveInstructionId = computed(() => currentActiveInstruction.value
 const isGrade8MathUpperReference = computed(() => detail.value?.grade?.name === '八年级' && detail.value?.subject?.name === '数学' && String(detail.value?.name || '').includes('八年级上册数学'))
 const isStudentTextbook = computed(() => !isGrade8MathUpperReference.value && ['七年级', '八年级'].includes(detail.value?.grade?.name) && ['数学', '英语'].includes(detail.value?.subject?.name))
 const isGrade3MathUpperTextbook = computed(() => detail.value?.grade?.name === '三年级' && detail.value?.subject?.name === '数学' && detail.value?.textbook?.name?.includes('人教'))
+const isGrade9ReviewableTextbook = computed(() => detail.value?.grade?.name === '九年级' && ['数学', '英语'].includes(detail.value?.subject?.name))
 const isCourseBootstrapTextbook = computed(() => isStudentTextbook.value || isGrade3MathUpperTextbook.value)
 
 const outlineDocuments = computed<any[]>(() => detail.value?.documents || [])
@@ -799,6 +815,49 @@ async function onSourceBundleSelected(event: Event) {
     ElMessage.error(error?.response?.data?.message || '资料包归档失败')
   } finally {
     sourceBundleUploading.value = false
+  }
+}
+
+function onReviewableSourceSelected(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0] || null
+  if (reviewableSourceInput.value) reviewableSourceInput.value.value = ''
+  if (!file) return
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    ElMessage.error('请选择 PDF 格式的教材原书')
+    return
+  }
+  reviewableSourceFile.value = file
+}
+
+function onReviewableManifestSelected(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0] || null
+  if (reviewableManifestInput.value) reviewableManifestInput.value.value = ''
+  if (!file) return
+  if (!file.name.toLowerCase().endsWith('.json')) {
+    ElMessage.error('请选择 JSON 格式的教材识别清单')
+    return
+  }
+  reviewableManifestFile.value = file
+}
+
+async function importReviewableTextbook() {
+  if (!detail.value || !reviewableSourceFile.value || !reviewableManifestFile.value || reviewableImporting.value) return
+  reviewableImporting.value = true
+  try {
+    const formData = new FormData()
+    formData.append('source', reviewableSourceFile.value)
+    formData.append('manifest', reviewableManifestFile.value)
+    formData.append('reviewMode', 'teacher_reviewable')
+    const response: any = await request.post(`/knowledge-admin/${detail.value.id}/documents/verified-import`, formData)
+    const result = response?.data || response
+    ElMessage.success(`教材正文已导入：${result?.versionRef || '版本已就绪'}`)
+    reviewableSourceFile.value = null
+    reviewableManifestFile.value = null
+    await openDetail(detail.value.id)
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '教材导入失败')
+  } finally {
+    reviewableImporting.value = false
   }
 }
 

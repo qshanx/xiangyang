@@ -62,3 +62,15 @@ test('current failure still returns to list with an error', async () => {
   assert.equal(p.state.view.value,'list'); assert.equal(p.state.loading.value,false)
   assert.equal(p.errors.length,1)
 })
+
+test('Grade 9 reviewable import requires both source and manifest and uses the narrow review mode', () => {
+  const source = readFileSync(new URL('../src/views/admin/KnowledgeBase.vue', import.meta.url), 'utf8')
+  for (const expected of [
+    'isGrade9ReviewableTextbook',
+    'reviewableSourceFile',
+    'reviewableManifestFile',
+    "formData.append('reviewMode', 'teacher_reviewable')",
+    'documents/verified-import',
+    '教材、教师复核页和 AI 教练可读取该版本',
+  ]) assert.ok(source.includes(expected), `missing ${expected}`)
+})
