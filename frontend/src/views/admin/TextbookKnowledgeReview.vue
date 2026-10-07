@@ -713,6 +713,7 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .teaching-theme-list { display:flex; flex-wrap:wrap; gap:6px; }
 .teaching-theme-item { display:flex; flex:1 1 180px; min-width:0; align-items:center; gap:8px; padding:8px 9px; border-color:var(--color-border); background:var(--color-bg-card); text-align:left; }
 .teaching-theme-item:hover { background:var(--color-bg-secondary); }
+.teaching-theme-item:focus-visible,.knowledge-outline-item:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:2px; }
 .teaching-theme-item.active { border-color:var(--color-primary); background:var(--color-primary-bg); color:var(--color-primary-dark); }
 .teaching-theme-order { display:grid; place-items:center; flex:0 0 21px; width:21px; height:21px; border-radius:50%; background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:11px; font-weight:700; }
 .teaching-theme-item.active .teaching-theme-order { background:var(--color-primary); color:var(--color-text-inverse); }
