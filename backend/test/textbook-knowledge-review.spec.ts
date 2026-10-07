@@ -74,12 +74,12 @@ function fixture() {
   const storage = { resolveImmutablePath: async (_storageObjectRef: string) => ({ trustedPath: '/private/source.pdf', sizeBytes: 4 }) }
   return { point, binding, state, tx, db, storage, service: new TextbookKnowledgeReviewService(db, storage as any) }
 }
-const command = { actorId: 1, knowledgePointId: 31, expectedRevision: 0, decision: 'pass' as const, note: '', confirmedBindingId: 41 }
+const command = { actorId: 1, activeRole: 'admin_super', knowledgePointId: 31, expectedRevision: 0, decision: 'pass' as const, note: '', confirmedBindingId: 41 }
 
 test('historical RAG topic placeholder is missing body and cannot be approved', async () => {
   const { service, point, state } = fixture()
   point.description = ' 本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。\n'
-  const detail = await service.getPointDetail(31, 1)
+  const detail = await service.getPointDetail(31, 1, 'admin_super')
   assert.equal(detail.bodyState, 'missing')
   assert.equal(detail.canPass, false)
   assert.equal(detail.description, point.description)
@@ -97,21 +97,21 @@ test('legacy placeholder passes become needs_re_review in detail and list, while
     ...point.chapter.course, name: '八年级上册数学', chapters: [{ id: 21, type: 'lesson', parentId: null,
       title: '提公因式法', sortOrder: 0, knowledgePoints: [{ ...point, textbookReview: state.row }] }],
   }] }
-  assert.equal((await service.getReviewStatus(31, 1)).status, 'needs_re_review')
-  assert.equal((await service.getPointDetail(31, 1)).review.status, 'needs_re_review')
-  const book = (await service.listBooks(1)).items[0]
+  assert.equal((await service.getReviewStatus(31, 1, 'admin_super')).status, 'needs_re_review')
+  assert.equal((await service.getPointDetail(31, 1, 'admin_super')).review.status, 'needs_re_review')
+  const book = (await service.listBooks(1, 'admin_super')).items[0]
   assert.equal(book.counts.missingBody, 1)
   assert.equal(book.counts.pass, 0)
   assert.equal(book.counts.needsReReview, 1)
   assert.equal(book.chapters[0].knowledgePoints[0].bodyState, 'missing')
   await service.reviewKnowledgePoint({ ...command, expectedRevision: 1, decision: 'problem', note: '历史占位正文' })
-  assert.equal((await service.getReviewStatus(31, 1)).status, 'problem')
+  assert.equal((await service.getReviewStatus(31, 1, 'admin_super')).status, 'problem')
 })
 
 test('short real teaching text remains reviewable and a late placeholder replacement is rejected', async () => {
   const { service, point } = fixture()
   point.description = '公因式是各项共有的因式。'
-  assert.equal((await service.getPointDetail(31, 1)).bodyState, 'present')
+  assert.equal((await service.getPointDetail(31, 1, 'admin_super')).bodyState, 'present')
   assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
   const changed = fixture()
   changed.storage.resolveImmutablePath = async () => {
@@ -162,9 +162,9 @@ test('an authorized administrator still needs the document knowledge-base grant'
   const { service, state } = fixture()
   state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: ['course:view', 'course:edit', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
   state.permissions = []
-  await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
+  await assert.rejects(service.reviewKnowledgePoint({ ...command, activeRole: 'admin_authorized' }), { status: 403 })
   state.permissions = [{ id: 1 }]
-  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  assert.equal((await service.reviewKnowledgePoint({ ...command, activeRole: 'admin_authorized' })).status, 'pass')
 })
 
 test('a view-only knowledge-base grant needs course:edit before writing a course review', async () => {
@@ -172,9 +172,9 @@ test('a view-only knowledge-base grant needs course:edit before writing a course
   const codes = ['course:view', 'knowledge_base:view']
   state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: codes.map(code => ({ permission: { code } })) } }]
   state.permissions = [{ id: 1, permissionLevel: 'view' }]
-  await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
+  await assert.rejects(service.reviewKnowledgePoint({ ...command, activeRole: 'admin_authorized' }), { status: 403 })
   state.roles[0].role.permissions.push({ permission: { code: 'course:edit' } })
-  assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
+  assert.equal((await service.reviewKnowledgePoint({ ...command, activeRole: 'admin_authorized' })).status, 'pass')
 })
 
 test('PDF verification runs outside read and write transactions; changed snapshots cannot pass', async () => {
@@ -188,8 +188,8 @@ test('PDF verification runs outside read and write transactions; changed snapsho
     assert.equal(transactionActive, false, 'full PDF verification must run outside a database transaction')
     return { trustedPath: '/private/source.pdf', sizeBytes: 4 }
   }
-  await service.getPointDetail(31, 1)
-  await service.getReviewStatus(31, 1)
+  await service.getPointDetail(31, 1, 'admin_super')
+  await service.getReviewStatus(31, 1, 'admin_super')
   assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
   state.row = null
   state.events = []
@@ -225,7 +225,7 @@ test('stored pass becomes ineffective when text, binding or current ready versio
     if (kind === 'text') point.description = '正文修改后'
     if (kind === 'binding') binding.id = 42
     if (kind === 'version') binding.documentVersion.document.currentReadyVersionId = 72
-    assert.equal((await service.getReviewStatus(31, 1)).status, 'needs_re_review', kind)
+    assert.equal((await service.getReviewStatus(31, 1, 'admin_super')).status, 'needs_re_review', kind)
     assert.equal(state.row.status, 'pass', kind)
     assert.equal(state.events.length, 1, kind)
   }
@@ -235,7 +235,7 @@ test('detail returns the complete body, a lesson-level candidate, and current re
   const { service, point, binding } = fixture()
   point.description = `首段\n${'完整正文'.repeat(1000)}\n末段`
   binding.sectionVersion.pageNumber = 17
-  const detail = await service.getPointDetail(31, 1)
+  const detail = await service.getPointDetail(31, 1, 'admin_super')
   assert.equal(detail.description, point.description)
   assert.equal(detail.bodyState, 'present')
   assert.equal(detail.sourcePrecision, 'lesson_candidate')
@@ -250,13 +250,13 @@ test('detail returns the complete body, a lesson-level candidate, and current re
 test('missing body and ambiguous lesson bindings cannot pass', async () => {
   const { service, point, binding, state } = fixture()
   point.description = null as any
-  const missing = await service.getPointDetail(31, 1)
+  const missing = await service.getPointDetail(31, 1, 'admin_super')
   assert.equal(missing.description, null)
   assert.equal(missing.bodyState, 'missing')
   assert.equal(missing.canPass, false)
   point.description = '正文'
   state.bindings.push({ ...binding, id: 42 })
-  const ambiguous = await service.getPointDetail(31, 1)
+  const ambiguous = await service.getPointDetail(31, 1, 'admin_super')
   assert.equal(ambiguous.sourcePrecision, 'ambiguous')
   assert.equal(ambiguous.sourceReason, 'multiple_bindings')
   assert.equal(ambiguous.source, null)
@@ -266,20 +266,20 @@ test('missing body and ambiguous lesson bindings cannot pass', async () => {
 test('each detail and file read rechecks the actor and selected knowledge base', async () => {
   const { service, state, binding } = fixture()
   state.roles = [{ roleId: 2, role: { name: 'admin_authorized', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
-  const file = await service.getSourceFile(31, 1, 'document-version:91:1')
+  const file = await service.getSourceFile(31, 1, 'admin_authorized', 'document-version:91:1')
   assert.equal(file.versionRef, 'document-version:91:1')
   assert.equal(file.storageObjectRef, fixtureSourceRef)
   state.permissions = []
-  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
-  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 403 })
+  await assert.rejects(service.getPointDetail(31, 1, 'admin_authorized'), { status: 403 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_authorized', 'document-version:91:1'), { status: 403 })
   state.permissions = [{ id: 1 }]
   binding.documentVersion.document.knowledgeBaseId = 56
-  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 404 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_authorized', 'document-version:91:1'), { status: 404 })
   binding.documentVersion.document.knowledgeBaseId = 55
   binding.documentVersion.document.currentReadyVersionId = 72
-  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 404 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_authorized', 'document-version:91:1'), { status: 404 })
   state.roles = []
-  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
+  await assert.rejects(service.getPointDetail(31, 1, 'admin_authorized'), { status: 403 })
 })
 
 test('list pages real course books with complete chapter tree and counts inside the accessible base', async () => {
@@ -300,7 +300,7 @@ test('list pages real course books with complete chapter tree and counts inside 
       ] },
     ] }
   tx.course = { count: async ({ where }: any) => { queriedWhere = where; return 2 }, findMany: async () => [course] }
-  const result = await service.listBooks(1, { gradeId: 7, subjectId: 2, page: 1, pageSize: 1 })
+  const result = await service.listBooks(1, 'admin_authorized', { gradeId: 7, subjectId: 2, page: 1, pageSize: 1 })
   assert.deepEqual(queriedWhere.defaultKnowledgeBaseId, { in: [55] })
   assert.equal(queriedWhere.gradeId, 7)
   assert.equal(result.total, 2)
@@ -311,7 +311,7 @@ test('list pages real course books with complete chapter tree and counts inside 
   assert.equal(result.items[0].chapters[0].children[0].knowledgePoints[0].id, 31)
   assert.equal(result.items[0].chapters[0].children[0].children[0].knowledgePoints[0].id, 32)
   state.roles = []
-  await assert.rejects(service.listBooks(1), { status: 403 })
+  await assert.rejects(service.listBooks(1, 'admin_authorized'), { status: 403 })
 })
 
 test('teacher reads only a granted textbook scope and cannot save a legacy knowledge-point review', async () => {
@@ -325,28 +325,65 @@ test('teacher reads only a granted textbook scope and cannot save a legacy knowl
     findMany: async () => [course],
   }
 
-  assert.equal((await service.listBooks(1)).items[0].courseId, 12)
+  assert.equal((await service.listBooks(1, 'teacher')).items[0].courseId, 12)
   assert.deepEqual(listWhere.defaultKnowledgeBaseId, { in: [55] })
-  assert.equal((await service.getPointDetail(31, 1)).source?.documentVersionRef, 'document-version:91:1')
-  assert.equal((await service.getSourceFile(31, 1, 'document-version:91:1')).storageObjectRef, fixtureSourceRef)
-  await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
+  assert.equal((await service.getPointDetail(31, 1, 'teacher')).source?.documentVersionRef, 'document-version:91:1')
+  assert.equal((await service.getSourceFile(31, 1, 'teacher', 'document-version:91:1')).storageObjectRef, fixtureSourceRef)
+  await assert.rejects(service.reviewKnowledgePoint({ ...command, activeRole: 'teacher' }), { status: 403 })
   assert.equal(state.events.length, 0)
 
   state.permissions = [{ id: 2, knowledgeBaseId: 56, permissionLevel: 'view' }]
-  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
-  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 403 })
+  await assert.rejects(service.getPointDetail(31, 1, 'teacher'), { status: 403 })
+  await assert.rejects(service.getSourceFile(31, 1, 'teacher', 'document-version:91:1'), { status: 403 })
   state.permissions = [{ id: 3, knowledgeBaseId: 55, permissionLevel: 'view', grantType: 'role', grantId: 4 }]
-  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
+  await assert.rejects(service.getPointDetail(31, 1, 'teacher'), { status: 403 })
   state.permissions = [{ id: 1, knowledgeBaseId: 55, permissionLevel: 'view', grantType: 'role', grantId: 3 }]
   state.roles[0].role.permissions = [{ permission: { code: 'course:view' } }]
-  await assert.rejects(service.listBooks(1), { status: 403 })
+  await assert.rejects(service.listBooks(1, 'teacher'), { status: 403 })
   state.roles = [{ roleId: 4, role: { name: 'admin_regular', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
-  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
+  await assert.rejects(service.getPointDetail(31, 1, 'admin_regular'), { status: 403 })
+})
+
+test('textbook review access is pinned to the active role and its knowledge-base grant', async () => {
+  const { service, point, state, tx } = fixture()
+  const readCodes = ['course:view', 'knowledge_base:view']
+  state.roles = [
+    { roleId: 3, role: { name: 'teacher', permissions: readCodes.map(code => ({ permission: { code } })) } },
+    { roleId: 2, role: { name: 'admin_authorized', permissions: [...readCodes, 'course:edit'].map(code => ({ permission: { code } })) } },
+    { roleId: 1, role: { name: 'admin_super', permissions: [] } },
+  ]
+  state.permissions = [{ id: 1, knowledgeBaseId: 55, permissionLevel: 'view', grantType: 'role', grantId: 2 }]
+  const course = { ...point.chapter.course, name: '七年级数学上册', grade: { name: '七年级' }, subject: { name: '数学' }, textbook: { name: '人教版' }, chapters: [] }
+  const visible = (where: any) => !where.defaultKnowledgeBaseId || where.defaultKnowledgeBaseId.in.includes(55)
+  tx.course = {
+    findUnique: async () => point.chapter.course,
+    count: async ({ where }: any) => visible(where) ? 1 : 0,
+    findMany: async ({ where }: any) => visible(where) ? [course] : [],
+  }
+
+  assert.deepEqual((await service.listBooks(1, 'teacher')).items, [])
+  await assert.rejects(service.getReviewStatus(31, 1, 'teacher'), { status: 403 })
+  await assert.rejects(service.getPointDetail(31, 1, 'teacher'), { status: 403 })
+  await assert.rejects(service.getSourceFile(31, 1, 'teacher', 'document-version:91:1'), { status: 403 })
+  await assert.rejects(service.getStructuredSourceFile(31, 1, 'teacher', 'unavailable'), { status: 403 })
+  await assert.rejects(service.getOfflineSection(12, '1-6', 1, 'teacher'), { status: 403 })
+  await assert.rejects(service.reviewKnowledgePoint({ ...command, activeRole: 'teacher' }), { status: 403 })
+
+  assert.equal((await service.getPointDetail(31, 1, 'admin_authorized')).source?.documentVersionRef, 'document-version:91:1')
+  assert.equal((await service.getSourceFile(31, 1, 'admin_authorized', 'document-version:91:1')).storageObjectRef, fixtureSourceRef)
+  assert.equal((await service.listBooks(1, 'admin_authorized')).items[0].courseId, 12)
+  assert.equal((await service.reviewKnowledgePoint({ ...command, activeRole: 'admin_authorized' })).status, 'pass')
+
+  assert.equal((await service.getPointDetail(31, 1, 'admin_super')).source?.documentVersionRef, 'document-version:91:1')
+  assert.equal((await service.getSourceFile(31, 1, 'admin_super', 'document-version:91:1')).storageObjectRef, fixtureSourceRef)
+  assert.equal((await service.listBooks(1, 'admin_super')).items[0].courseId, 12)
 })
 
 test('review source-file controller opens only the authorized immutable version source', async () => {
   let openedRef: string | null = null
-  const reviews = { getSourceFile: async (_pointId: number, actorId: number, expectedVersionRef: string) => {
+  const activeRoles: string[] = []
+  const reviews = { getSourceFile: async (_pointId: number, actorId: number, activeRole: string, expectedVersionRef: string) => {
+    activeRoles.push(activeRole)
     if (actorId !== 1) throw Object.assign(new Error('forbidden'), { status: 403 })
     if (!expectedVersionRef?.trim()) throw Object.assign(new Error('missing version'), { status: 400 })
     if (expectedVersionRef !== 'document-version:91:1') throw Object.assign(new Error('stale version'), { status: 409 })
@@ -361,21 +398,22 @@ test('review source-file controller opens only the authorized immutable version 
   const headers: Record<string, string> = {}
   response.setHeader = (key: string, value: string) => { headers[key] = value }
   response.type = () => {}
-  await assert.rejects(controller.sourceFile(31, { user: { id: 2 } }, response as any, 'document-version:91:1'), { status: 403 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 2, activeRole: 'admin_authorized' } }, response as any, 'document-version:91:1'), { status: 403 })
   assert.equal(openedRef, null)
-  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, response as any, undefined), { status: 400 })
-  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, response as any, 'document-version:old'), { status: 409 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1, activeRole: 'admin_authorized' } }, response as any, undefined), { status: 400 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1, activeRole: 'admin_authorized' } }, response as any, 'document-version:old'), { status: 409 })
   assert.equal(openedRef, null)
-  await controller.sourceFile(31, { user: { id: 1 } }, response as any, 'document-version:91:1')
+  await controller.sourceFile(31, { user: { id: 1, activeRole: 'admin_authorized' } }, response as any, 'document-version:91:1')
   const chunks: Buffer[] = []
   for await (const chunk of response) chunks.push(chunk)
   assert.equal(Buffer.concat(chunks).toString(), '%PDF')
   assert.equal(openedRef, 'immutable/91/1.pdf')
   assert.equal(headers['X-Document-Version-Ref'], 'document-version:91:1')
+  assert.deepEqual(activeRoles, ['admin_authorized', 'admin_authorized', 'admin_authorized', 'admin_authorized'])
   storage.openImmutableRead = async () => ({ stream: Readable.from([Buffer.from('%PDF')]), sizeBytes: 3 })
-  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1, activeRole: 'admin_authorized' } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
   storage.openImmutableRead = async () => { throw new Error('immutable object missing') }
-  await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
+  await assert.rejects(controller.sourceFile(31, { user: { id: 1, activeRole: 'admin_authorized' } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
 })
 
 test('review controller denies a teacher active role even when the account also has administrator membership', async () => {
@@ -387,6 +425,7 @@ test('review controller denies a teacher active role even when the account also 
   assert.equal(calls.length, 0)
   await controller.review(31, { user: { id: 1, activeRole: 'admin_authorized', roles: ['teacher', 'admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] } }, body)
   assert.equal(calls.length, 1)
+  assert.equal(calls[0].activeRole, 'admin_authorized')
 })
 
 test('detail explains missing, stale, unrelated, unsectioned and unavailable sources', async () => {
@@ -400,10 +439,10 @@ test('detail explains missing, stale, unrelated, unsectioned and unavailable sou
     if (kind === 'wrongBase') binding.documentVersion.document.knowledgeBaseId = 56
     if (kind === 'noSection') binding.sectionVersionId = null as any
     if (kind === 'noFile') binding.documentVersion.source = null as any
-    const detail = await service.getPointDetail(31, 1)
+    const detail = await service.getPointDetail(31, 1, 'admin_super')
     assert.equal(detail.sourceReason, reason, kind)
     assert.equal(detail.canPass, false, kind)
-    await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 404 }, kind)
+    await assert.rejects(service.getSourceFile(31, 1, 'admin_super', 'document-version:91:1'), { status: 404 }, kind)
   }
 })
 
@@ -411,14 +450,14 @@ test('source file read requires the displayed version and rejects a stale versio
   const { service, binding, storage } = fixture()
   let inspected = 0
   storage.resolveImmutablePath = async () => { inspected++; return { trustedPath: '/private/source.pdf', sizeBytes: 4 } }
-  await assert.rejects(service.getSourceFile(31, 1, undefined as any), { status: 400 })
-  await assert.rejects(service.getSourceFile(31, 1, '  '), { status: 400 })
-  await assert.rejects(service.getSourceFile(31, 1, 'document-version:old'), { status: 409 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_super', undefined as any), { status: 400 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_super', '  '), { status: 400 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_super', 'document-version:old'), { status: 409 })
   assert.equal(inspected, 0)
   binding.documentVersion.versionRef = 'document-version:91:2'
-  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 409 })
+  await assert.rejects(service.getSourceFile(31, 1, 'admin_super', 'document-version:91:1'), { status: 409 })
   assert.equal(inspected, 0)
-  assert.equal((await service.getSourceFile(31, 1, 'document-version:91:2')).versionRef, 'document-version:91:2')
+  assert.equal((await service.getSourceFile(31, 1, 'admin_super', 'document-version:91:2')).versionRef, 'document-version:91:2')
   assert.equal(inspected, 0, 'controller opens and verifies the immutable PDF once')
 })
 
@@ -428,7 +467,7 @@ test('pass and detail verify the actual immutable PDF object before trusting sou
     if (kind === 'missingObject') storage.resolveImmutablePath = async () => { throw new Error('ENOENT') }
     if (kind === 'wrongSize') storage.resolveImmutablePath = async () => ({ trustedPath: '/private/source.pdf', sizeBytes: 3 })
     if (kind === 'nonPdf') binding.documentVersion.source.mediaType = 'text/plain'
-    const detail = await service.getPointDetail(31, 1)
+    const detail = await service.getPointDetail(31, 1, 'admin_super')
     assert.equal(detail.sourceReason, 'source_file_missing', kind)
     assert.equal(detail.canPass, false, kind)
     await assert.rejects(service.reviewKnowledgePoint(command), { status: 400 }, kind)
@@ -436,7 +475,7 @@ test('pass and detail verify the actual immutable PDF object before trusting sou
     assert.equal(state.events.length, 0, kind)
   }
   const { service, state } = fixture()
-  assert.equal((await service.getPointDetail(31, 1)).canPass, true)
+  assert.equal((await service.getPointDetail(31, 1, 'admin_super')).canPass, true)
   assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
   assert.equal(state.events.length, 1)
 })
@@ -446,7 +485,7 @@ test('source and version database digests must both match the immutable object r
     const { service, binding, state } = fixture()
     if (kind === 'sourceDigest' || kind === 'bothDigests') binding.documentVersion.source.sha256 = '0'.repeat(64)
     if (kind === 'versionDigest' || kind === 'bothDigests') binding.documentVersion.sourceFileHash = '0'.repeat(64)
-    const detail = await service.getPointDetail(31, 1)
+    const detail = await service.getPointDetail(31, 1, 'admin_super')
     assert.equal(detail.sourceReason, 'source_file_missing', kind)
     assert.equal(detail.canPass, false, kind)
     await assert.rejects(service.reviewKnowledgePoint(command), { status: 400 }, kind)
@@ -473,7 +512,7 @@ test('real immutable storage accepts complete PDF bytes and rejects deleted or c
     const originalResolve = storage.resolveImmutablePath.bind(storage)
     storage.resolveImmutablePath = async sourceRef => { inspectedObjects++; return originalResolve(sourceRef) }
     const service = new TextbookKnowledgeReviewService(db, storage)
-    assert.equal((await service.getPointDetail(31, 1)).canPass, true)
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).canPass, true)
     assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
     const listPoint = (id: number) => ({ id, parentId: null, name: `知识点${id}`, sortOrder: id, description: '教材知识点正文', textbookReview: { ...state.row } })
     tx.course = { count: async () => 1, findMany: async () => [{ id: 12, name: '教材', ...scope, defaultKnowledgeBaseId: 55,
@@ -481,15 +520,15 @@ test('real immutable storage accepts complete PDF bytes and rejects deleted or c
         { id: 21, parentId: null, title: '第一节', type: 'lesson', sortOrder: 1, knowledgePoints: [listPoint(31), listPoint(32)] },
       ] }] }
     inspectedObjects = 0
-    const healthyList = await service.listBooks(1)
+    const healthyList = await service.listBooks(1, 'admin_super')
     assert.equal(healthyList.items[0].counts.pass, 2)
     assert.equal(inspectedObjects, 1, 'same version source is verified once per list request')
     await writeFile(path, Buffer.from('%PDF-1.7\ncorrupt source\n'))
-    const detail = await service.getPointDetail(31, 1)
+    const detail = await service.getPointDetail(31, 1, 'admin_super')
     assert.equal(detail.sourceReason, 'source_file_missing')
     assert.equal(detail.review.status, 'needs_re_review')
     inspectedObjects = 0
-    const corruptList = await service.listBooks(1)
+    const corruptList = await service.listBooks(1, 'admin_super')
     assert.equal(corruptList.items[0].counts.pass, 0)
     assert.equal(corruptList.items[0].counts.needsReReview, 2)
     assert.equal(corruptList.items[0].chapters[0].knowledgePoints[0].status, detail.review.status)
@@ -497,8 +536,8 @@ test('real immutable storage accepts complete PDF bytes and rejects deleted or c
     await assert.rejects(service.reviewKnowledgePoint({ ...command, expectedRevision: 1 }), { status: 400 })
     assert.equal(state.events.length, 1)
     await rm(path)
-    assert.equal((await service.getPointDetail(31, 1)).sourceReason, 'source_file_missing')
-    assert.equal((await service.listBooks(1)).items[0].counts.needsReReview, 2)
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).sourceReason, 'source_file_missing')
+    assert.equal((await service.listBooks(1, 'admin_super')).items[0].counts.needsReReview, 2)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
@@ -537,34 +576,34 @@ test('private structured candidates fail closed before detail returns them when 
     f.tx.knowledgeDocument = { findUnique: async () => ({ id: 91, knowledgeBaseId: 55, fileType: 'pdf', fileHash: pdf.hash }) }
     f.tx.knowledgeDocumentVersion = { findUnique: async () => f.binding.documentVersion }
     await writeCandidate()
-    const healthy = await service.getPointDetail(31, 1)
+    const healthy = await service.getPointDetail(31, 1, 'admin_super')
     assert.equal(healthy.structure?.status, 'pending_human_review')
-    assert.equal((await service.getStructuredSourceFile(31, 1, 'candidate-source-check')).storageObjectRef, `sha256/${pdf.hash.slice(0, 2)}/${pdf.hash}`)
+    assert.equal((await service.getStructuredSourceFile(31, 1, 'admin_super', 'candidate-source-check')).storageObjectRef, `sha256/${pdf.hash.slice(0, 2)}/${pdf.hash}`)
 
     await rm(pdf.path)
-    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'missing PDF hides the candidate before response')
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).structure, null, 'missing PDF hides the candidate before response')
     pdf = await writeImmutable(Buffer.from('%PDF-1.7\nrestored candidate\n'))
     manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
     await writeCandidate()
 
     await rm(manifest.path)
-    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'missing manifest hides the candidate before response')
-    await assert.rejects(service.getStructuredSourceFile(31, 1, 'candidate-source-check'), { status: 404 })
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).structure, null, 'missing manifest hides the candidate before response')
+    await assert.rejects(service.getStructuredSourceFile(31, 1, 'admin_super', 'candidate-source-check'), { status: 404 })
 
     manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
     await writeCandidate()
     await writeFile(pdf.path, Buffer.from('%PDF-1.7\ntampered candidate\n'))
-    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'SHA-mismatched PDF hides the candidate before response')
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).structure, null, 'SHA-mismatched PDF hides the candidate before response')
 
     pdf = await writeImmutable(Buffer.from('%PDF-1.7\nrestored candidate\n'))
     manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: '0'.repeat(64) } })))
     await writeCandidate()
-    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'a hash-valid manifest with the wrong PDF identity cannot expose the candidate')
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).structure, null, 'a hash-valid manifest with the wrong PDF identity cannot expose the candidate')
 
     pdf = await writeImmutable(Buffer.from('plain text, not a PDF'))
     manifest = await writeImmutable(Buffer.from(JSON.stringify({ source: { sha256: pdf.hash } })))
     await writeCandidate()
-    assert.equal((await service.getPointDetail(31, 1)).structure, null, 'a hash-valid non-PDF cannot be exposed as a textbook source')
+    assert.equal((await service.getPointDetail(31, 1, 'admin_super')).structure, null, 'a hash-valid non-PDF cannot be exposed as a textbook source')
   } finally {
     if (before === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_ROOT
     else process.env.DOCUMENT_VERSION_SOURCE_ROOT = before
@@ -578,7 +617,7 @@ test('existing textbook course appears with zero knowledge points', async () => 
   tx.course = { count: async (args: any) => { where = args.where; return 1 }, findMany: async () => [{
     id: 12, name: '空教材', ...scope, defaultKnowledgeBaseId: 55, grade: { name: '七年级' }, subject: { name: '数学' }, textbook: { name: '人教版' }, chapters: [],
   }] }
-  const result = await service.listBooks(1)
+  const result = await service.listBooks(1, 'admin_super')
   assert.equal(where.chapters, undefined)
   assert.equal(result.items[0].counts.total, 0)
   assert.deepEqual(result.items[0].chapters, [])
@@ -596,12 +635,12 @@ test('section knowledge points remain visible and use a proven ancestor lesson o
     { id: 21, parentId: 20, title: '第一节', type: 'lesson' },
     { id: 22, parentId: 21, title: '小节', type: 'section' },
   ]
-  const detail = await service.getPointDetail(31, 1)
+  const detail = await service.getPointDetail(31, 1, 'admin_super')
   assert.equal(detail.sourcePrecision, 'lesson_candidate')
   assert.equal(detail.path.length, 3)
   assert.equal((await service.reviewKnowledgePoint(command)).status, 'pass')
   point.chapter.parentId = 20
-  const noLesson = await service.getPointDetail(31, 1)
+  const noLesson = await service.getPointDetail(31, 1, 'admin_super')
   assert.equal(noLesson.sourcePrecision, 'missing')
   assert.equal(noLesson.canPass, false)
   assert.equal((await service.reviewKnowledgePoint({ ...command, expectedRevision: 1, decision: 'problem', note: '无法定位课时' })).status, 'problem')
@@ -612,7 +651,7 @@ test('Nest routes textbook review list before the generic course id route', asyn
   const controllers = Reflect.getMetadata('controllers', CoursesAdminModule) as any[]
   const dependencies = [...new Set(controllers.flatMap(controller => Reflect.getMetadata('design:paramtypes', controller) ?? []))]
   let opened = 0
-  const reviews = { listBooks: async () => ({ route: 'textbook-reviews' }), getSourceFile: async (_id: number, _actorId: number, expectedVersionRef: string) => {
+  const reviews = { listBooks: async () => ({ route: 'textbook-reviews' }), getSourceFile: async (_id: number, _actorId: number, _activeRole: string, expectedVersionRef: string) => {
     if (!expectedVersionRef?.trim()) throw new BadRequestException('expectedVersionRef required')
     if (expectedVersionRef !== 'document-version:91:2') throw new ConflictException('source version changed')
     return { versionRef: 'document-version:91:2', storageObjectRef: fixtureSourceRef, fileName: '原书.pdf', mediaType: 'application/pdf', sizeBytes: 4 }
@@ -624,7 +663,7 @@ test('Nest routes textbook review list before the generic course id route', asyn
   @Module({ controllers, providers: [...providers, { provide: DOCUMENT_VERSION_SOURCE_STORAGE, useValue: storage }] })
   class RouteModule {}
   const app = await NestFactory.create(RouteModule, { logger: false })
-  app.use((req: any, _res: any, next: any) => { req.user = { id: 1 }; next() })
+  app.use((req: any, _res: any, next: any) => { req.user = { id: 1, activeRole: 'admin_super' }; next() })
   await app.listen(0, '127.0.0.1')
   try {
     assert.ok(controllers.indexOf(TextbookKnowledgeReviewController) < controllers.indexOf(CoursesAdminController))
@@ -658,30 +697,30 @@ test('unbound teacher recaps require course permission, same course anchor and c
   const payload=(pdfHash:string,sectionCode='1-6',manifestHash=fixtureSourceHash)=>({schemaVersion:1,sectionCode,title:'回顾与思考',batchId:`recap:${sectionCode}`,status:'pending_human_review',source:{pdfHash,pdfDocumentId:92,manifestHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor'},blocks:[{key:'b',pageNumber:46,role:'review',column:'回顾与思考',text:'1. 什么是全等？',figureKeys:[],sourceText:'1. 什么是全等？',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]})
   const envelope=(candidate:any)=>({schemaVersion:1,courseId,lessonId:null,sectionCode:candidate.sectionCode,anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(candidate)).digest('hex'),payload:candidate})
   const directory=join(root,'teacher-structure-candidates',String(courseId));await mkdir(directory,{recursive:true});const candidateFile=join(directory,'offline-1-6.json')
-  await writeFile(candidateFile,JSON.stringify(envelope(payload(fixtureSourceHash))));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404})
+  await writeFile(candidateFile,JSON.stringify(envelope(payload(fixtureSourceHash))));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'admin_super'),{status:404})
   const accepted=payload(grade7PdfHash,'1-6',grade7ManifestHash);f.binding.documentVersion.sourceFileHash=grade7ManifestHash;f.binding.documentVersion.source.sha256=grade7ManifestHash;f.binding.documentVersion.source.storageObjectRef=`sha256/${grade7ManifestHash.slice(0,2)}/${grade7ManifestHash}`;f.binding.documentVersion.source.mediaType='application/json';f.binding.documentVersion.source.fileNameSnapshot='manifest.json';f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:grade7PdfHash})};const committed=recapCodes.map(sectionCode=>{
    const bytes=Buffer.from(JSON.stringify(envelope(payload(grade7PdfHash,sectionCode,grade7ManifestHash))))
    return {sectionCode,bytes}
   });for(const item of committed)await writeFile(join(directory,`offline-${item.sectionCode}.json`),item.bytes)
   const {grade7RecapCommitFilename}=await import('../src/courses-admin/textbook-structure-candidate-storage');await writeFile(join(directory,grade7RecapCommitFilename),JSON.stringify({schemaVersion:1,action:'grade7_math_recaps_review_candidate_commit',packageRef:'grade7-upper-math-recaps-review-candidate-v1',courseId,anchorLessonId:21,source:{pdfSha256:grade7PdfHash,manifestSha256:grade7ManifestHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,sourceMode:'manifest'},entries:committed.map(item=>({sectionCode:item.sectionCode,candidateFilename:`offline-${item.sectionCode}.json`,envelopeSha256:createHash('sha256').update(item.bytes).digest('hex')}))}))
-  assert.equal((await f.service.getOfflineSection(courseId,'1-6',1)).bindingState,'unbound_course_source_anchor')
+  assert.equal((await f.service.getOfflineSection(courseId,'1-6',1,'admin_super')).bindingState,'unbound_course_source_anchor')
   f.state.roles=[{roleId:3,role:{name:'teacher',permissions:['course:view','knowledge_base:view'].map(code=>({permission:{code}}))}}];f.state.permissions=[{id:1,knowledgeBaseId:55,permissionLevel:'view'}]
-  assert.equal((await f.service.getOfflineSection(courseId,'1-6',1)).structure.status,'pending_human_review')
-  assert.equal((await f.service.getStructuredSourceFile(courseId,1,'recap:1-6','1-6')).storageObjectRef,`sha256/${grade7PdfHash.slice(0,2)}/${grade7PdfHash}`)
-  f.state.permissions=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}];f.state.permissions=[{id:1}]
-  await privateSource.writePdf(Buffer.from('not a PDF'));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writePdf()
-  await privateSource.writeManifest('0'.repeat(64));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writeManifest()
+  assert.equal((await f.service.getOfflineSection(courseId,'1-6',1,'teacher')).structure.status,'pending_human_review')
+  assert.equal((await f.service.getStructuredSourceFile(courseId,1,'teacher','recap:1-6','1-6')).storageObjectRef,`sha256/${grade7PdfHash.slice(0,2)}/${grade7PdfHash}`)
+  f.state.permissions=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'teacher'),{status:403});f.state.roles=[{role:{name:'admin_super'}}];f.state.permissions=[{id:1}]
+  await privateSource.writePdf(Buffer.from('not a PDF'));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'admin_super'),{status:404});await privateSource.writePdf()
+  await privateSource.writeManifest('0'.repeat(64));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'admin_super'),{status:404});await privateSource.writeManifest()
   f.tx.course={findUnique:async()=>f.point.chapter.course,count:async()=>1,findMany:async()=>[{...f.point.chapter.course,name:'七年级上册数学',grade:{name:'七年级'},subject:{name:'数学'},textbook:{name:'鲁教版（五·四学制）'},chapters:[{id:21,parentId:null,title:'认识三角形',type:'lesson',sortOrder:1,knowledgePoints:[]}]}]}
-  assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)
+  assert.deepEqual((await f.service.listBooks(1, 'admin_super')).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)
   await writeFile(join(directory,'offline-5-4.json'),'{')
-  assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections,[],'one invalid recap sidecar hides the whole directory group')
+  assert.deepEqual((await f.service.listBooks(1, 'admin_super')).items[0].offlineSections,[],'one invalid recap sidecar hides the whole directory group')
   await writeFile(join(directory,'offline-5-4.json'),committed.find(item=>item.sectionCode==='5-4')!.bytes)
   const originalGetOfflineSection=f.service.getOfflineSection.bind(f.service)
   ;(f.service as any).getOfflineSection=async()=>{throw new Error('目录不应逐段读取独立候选')}
-  try{assert.deepEqual((await f.service.listBooks(1)).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)}finally{;(f.service as any).getOfflineSection=originalGetOfflineSection}
-  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
-  f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});f.binding.documentVersion.versionRef=accepted.source.bindingDocumentVersionRef
-  f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});assert.equal(f.state.events.length,0)
+  try{assert.deepEqual((await f.service.listBooks(1, 'admin_super')).items[0].offlineSections.map((section:any)=>section.sectionCode),recapCodes)}finally{;(f.service as any).getOfflineSection=originalGetOfflineSection}
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'admin_super'),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.versionRef='changed';await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'admin_super'),{status:404});f.binding.documentVersion.versionRef=accepted.source.bindingDocumentVersionRef
+  f.tx.chapter.findUnique=async()=>({id:21,courseId:99,type:'lesson'});await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1,'admin_super'),{status:404});assert.equal(f.state.events.length,0)
 
 }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
 })
@@ -695,8 +734,8 @@ test('grade-eight independent original nodes retain PDF identity and reject stal
   f.tx.knowledgeDocument={findUnique:async()=>({id:92,knowledgeBaseId:55,fileType:'pdf',fileHash:grade8PdfHash})};f.tx.knowledgeDocumentVersion={findUnique:async()=>f.binding.documentVersion}
   const payload={schemaVersion:1,sectionCode:'TOTAL-1',title:'总复习题',batchId:'grade8',status:'pending_human_review',source:{pdfHash:grade8PdfHash,pdfDocumentId:92,manifestHash:'b'.repeat(64),contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,bindingScope:'course_source_anchor',sourceMode:'registered_pdf'},blocks:[{key:'b',pageNumber:188,role:'review',column:'总复习',text:'原题完整正文',figureKeys:[],sourceText:'原题完整正文',state:'source_checked'}],figures:[],knowledgePoints:[],questions:[],issues:[]}
   const dir=join(root,'teacher-structure-candidates','58');await mkdir(dir,{recursive:true});await writeFile(join(dir,'offline-TOTAL-1.json'),JSON.stringify({schemaVersion:1,courseId:58,lessonId:null,sectionCode:'TOTAL-1',anchorLessonId:21,payloadHash:createHash('sha256').update(JSON.stringify(payload)).digest('hex'),payload}))
-  const readback=await f.service.getOfflineSection(58,'TOTAL-1',1);assert.equal(readback.bindingState,'unbound_course_source_anchor');assert.equal(readback.structure.source.bindingScope,'course_source_anchor')
-  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
-  f.binding.documentVersion.document.currentReadyVersionId=72;await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1),{status:404});assert.equal(f.state.events.length,0)
+  const readback=await f.service.getOfflineSection(58,'TOTAL-1',1,'admin_super');assert.equal(readback.bindingState,'unbound_course_source_anchor');assert.equal(readback.structure.source.bindingScope,'course_source_anchor')
+  f.state.roles=[];await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1,'admin_super'),{status:403});f.state.roles=[{role:{name:'admin_super'}}]
+  f.binding.documentVersion.document.currentReadyVersionId=72;await assert.rejects(f.service.getOfflineSection(58,'TOTAL-1',1,'admin_super'),{status:404});assert.equal(f.state.events.length,0)
  }finally{if(before===undefined)delete process.env.DOCUMENT_VERSION_SOURCE_ROOT;else process.env.DOCUMENT_VERSION_SOURCE_ROOT=before;await rm(root,{recursive:true,force:true})}
 })
