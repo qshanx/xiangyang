@@ -62,8 +62,30 @@ test('grade 3 math textbook requires a reviewed outline and preserves it for com
 
 test('candidate textbook accepts a pending manifest only in candidate mode', () => {
   const service = new VerifiedTextbookImportService()
-  assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), true))
+  assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), 'candidate'))
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] })), BadRequestException)
+})
+
+test('Grade 9 all-in-one English can remain teacher-reviewable while the textbook source is usable', () => {
+  const service = new VerifiedTextbookImportService()
+  const grade9English = {
+    ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
+    source: { ...source, grade: 9, subject: 'english', volume: 'all-in-one' },
+  }
+  assert.doesNotThrow(() => (service as any).normalizeManifest(grade9English, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, volume: 'upper' } }, 'teacher_reviewable'), BadRequestException)
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, subject: 'math' } }, 'teacher_reviewable'), BadRequestException)
+  assert.throws(() => (service as any).normalizeManifest(grade9English, 'approved'), BadRequestException)
+})
+
+test('Grade 9 upper math can remain teacher-reviewable while the textbook source is usable', () => {
+  const service = new VerifiedTextbookImportService()
+  const grade9Math = {
+    ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
+    source: { ...source, grade: 9, subject: 'math', volume: 'upper' },
+  }
+  assert.doesNotThrow(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9Math, source: { ...grade9Math.source, volume: 'lower' } }, 'teacher_reviewable'), BadRequestException)
 })
 
 test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {
@@ -75,7 +97,7 @@ test('candidate textbook keeps a reviewer-supplied outline for RAG compilation',
   }]
   await writeFile(path, JSON.stringify({ ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), outline }))
   try {
-    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, true)
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, 'candidate')
     assert.deepEqual(parsed.candidate.reviewedOutline, outline)
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -108,7 +130,7 @@ test('page-reviewed manifest stays knowledge-point-pending and supports an expli
       knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
       source: { path: sourcePath, originalname: 'book.pdf' } as Express.Multer.File,
       manifest: { path: manifestPath, originalname: 'manifest.json', size: Buffer.byteLength(raw) } as Express.Multer.File,
-    }, false)
+    }, 'approved')
     assert.equal(accepted.targetDocumentId, 392)
     assert.equal(prepared.receipt.documentId, 392)
     assert.equal(prepared.candidate.parserVersion, 'codex-page-reviewed-textbook/v1')
@@ -139,7 +161,7 @@ test('RAG-only import stores the reviewed manifest rather than the source PDF an
   } as any)
 
   try {
-    const parsed = await (service as any).readCandidate(path, false)
+    const parsed = await (service as any).readCandidate(path, 'approved')
     assert.equal(parsed.candidate.contents[0].metadata.sourceSha256, source.sha256)
     const result = await service.importRagOnly({ knowledgeBaseId: 51, actorId: 1, manifest: { path, size: Buffer.byteLength(raw) } as Express.Multer.File })
     assert.equal(result.ragOnly, true)
@@ -163,7 +185,7 @@ test('RAG-only import derives a reviewed outline from page section paths when on
   }
   await writeFile(path, JSON.stringify(manifest))
   try {
-    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, 'approved')
     assert.deepEqual(parsed.candidate.reviewedOutline, [{
       chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 2,
       sourceText: '第一章 三角形', confidence: 'high',
@@ -192,7 +214,7 @@ test('reviewed manifest splits same-page sections before RAG compilation', async
   }
   await writeFile(path, JSON.stringify(manifest))
   try {
-    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, 'approved')
     assert.equal(parsed.candidate.contents.length, 2)
     assert.deepEqual(parsed.candidate.contents.map((content: any) => ({
       pageNumber: content.pageNumber,
