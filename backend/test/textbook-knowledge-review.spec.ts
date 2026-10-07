@@ -378,6 +378,17 @@ test('review source-file controller opens only the authorized immutable version 
   await assert.rejects(controller.sourceFile(31, { user: { id: 1 } }, new PassThrough() as any, 'document-version:91:1'), { status: 404 })
 })
 
+test('review controller denies a teacher active role even when the account also has administrator membership', async () => {
+  const calls: any[] = []
+  const controller = new TextbookKnowledgeReviewController({ reviewKnowledgePoint: async (input: any) => { calls.push(input); return { status: 'pending' } } } as any, {} as any)
+  const body = { decision: 'pending' as const, note: '', expectedRevision: 0 }
+
+  assert.throws(() => controller.review(31, { user: { id: 1, activeRole: 'teacher', roles: ['teacher', 'admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] } }, body), { status: 403 })
+  assert.equal(calls.length, 0)
+  await controller.review(31, { user: { id: 1, activeRole: 'admin_authorized', roles: ['teacher', 'admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] } }, body)
+  assert.equal(calls.length, 1)
+})
+
 test('detail explains missing, stale, unrelated, unsectioned and unavailable sources', async () => {
   for (const [kind, reason] of [
     ['missing', 'no_binding'], ['stale', 'stale_version'], ['wrongBase', 'wrong_knowledge_base'],

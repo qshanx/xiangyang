@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseIntPipe, Post, Query, Req, Res } from '@nestjs/common'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, ParseIntPipe, Post, Query, Req, Res } from '@nestjs/common'
 import type { Response } from 'express'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
@@ -40,6 +40,7 @@ export class TextbookKnowledgeReviewController {
   @Post('points/:id/review') @Permission('course:view', 'course:edit', 'knowledge_base:view')
   review(@Param('id', ParseIntPipe) id: number, @Req() req: any,
     @Body() body: { decision?: ReviewDecision; note?: string; expectedRevision?: number; confirmedBindingId?: number } = {}) {
+    if (!['admin_super', 'admin_authorized'].includes(req.user?.activeRole)) throw new ForbiddenException('仅授权管理员可写入知识点复核')
     return this.reviews.reviewKnowledgePoint({ actorId: req.user.id, knowledgePointId: id,
       decision: body?.decision as ReviewDecision, note: body?.note as string,
       expectedRevision: body?.expectedRevision as number, confirmedBindingId: body?.confirmedBindingId })
