@@ -13,6 +13,7 @@ import { StudentNotebooksController } from './notebooks/student-notebooks.contro
 import { StudentNotebooksService } from './notebooks/student-notebooks.service'
 import { PhotoStudyController } from './photo-study/photo-study.controller'
 import { PhotoStudyService } from './photo-study/photo-study.service'
+import { PhotoReferenceService } from './photo-study/photo-reference.service'
 import { PhotoRecognitionService } from './photo-study/photo-recognition.service'
 import { PhotoCollectionService } from './photo-study/photo-collection.service'
 import { PhotoCoachingController } from './photo-study/photo-coaching.controller'
@@ -109,6 +110,7 @@ import {
     StudentNotebooksService,
     PhotoStudyService,
     PhotoRecognitionService,
+    PhotoReferenceService,
     PhotoCollectionService,
     { provide: QuestionCoachingService, useFactory: (prisma: PrismaClient, owner: WrongQuestionCoachingOwner, coach: StudentWrongQuestionAiAnalysisService) => new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, owner, new WrongQuestionConversationSession(prisma, coach)), coach), inject: ['PRISMA', WRONG_QUESTION_COACHING_OWNER, StudentWrongQuestionAiAnalysisService] },
     StudentChatSessionService,

@@ -202,3 +202,50 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
   } catch(error) {console.error({calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error((await page.evaluate(()=>document.body.innerText)).slice(-3000))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
  })
 })
+
+for (const width of [320,390,430,1024,1440]) test(`single intake card reaches existing review and four-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
+ const calls=[]
+ const card={title:'求 $1+1$ 的值',type:'short_answer',subject:'数学',options:[],userAnswer:'',correctAnswer:'2',analysis:'',recognitionEvidence:{complete:true,missing:[],answerStatus:'not_provided',source:'image'}}
+ const candidate={id:'c1',revision:1,status:'ready',selected:true,card,rawCard:card,recognitionEvidence:card.recognitionEvidence,verification:null,wrongQuestionId:null,regions:[{pageId:'p1',role:'stem',rect:{x:0,y:0,width:1024,height:1536}}]}
+ const batch={id:'single-intake',revision:1,contractVersion:2,acquisitionStatus:'collecting',decisionRevision:1,mode:'teacher',collectionStyle:'batch',status:'draft',pages:[],candidates:[]}
+ const sid='11111111-1111-4111-8111-111111111111'
+ const snapshot={sessionId:sid,wrongQuestionId:null,version:1,phase:'guide',question:{title:card.title,hasSourceImage:true},messages:[],learningMap:{content:'先明确加法的含义'}}
+ try {
+  const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setViewport({width,height:900,isMobile:width<768,hasTouch:width<768})
+  await page.evaluateOnNewDocument(()=>{localStorage.setItem('xy-token','single-intake-test');localStorage.setItem('xy-role','student')})
+  await page.setRequestInterception(true)
+  page.on('request',request=>{
+   const path=new URL(request.url()).pathname
+   if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
+   if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
+   if(path.endsWith('/image')||path.endsWith('/source-image'))return request.respond({status:200,contentType:'image/png',body:image})
+   if(path.endsWith('/single-intake'))return reply(batch)
+   if(path.endsWith('/pages')){calls.push('upload');batch.pages=[{id:'p1',order:0,width:1024,height:1536}];batch.revision++;return reply(batch)}
+   if(path.endsWith('/locate')){calls.push('intake');batch.candidates=[candidate];batch.revision++;return reply(batch)}
+   if(path.endsWith('/acquisition')){batch.acquisitionStatus='ended';batch.revision++;return reply(batch)}
+   if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
+   if(path.endsWith('/recognize')){calls.push('unexpected-recognition');return request.respond({status:500,body:'{}'})}
+   if(path.endsWith('/verify')){calls.push('verify');candidate.verification=JSON.parse(request.postData()).verification;candidate.revision++;batch.revision++;return reply(batch)}
+   if(path.endsWith('/teacher')){assert.ok(candidate.verification?.complete);calls.push('teacher');candidate.sessionId=sid;return reply({sessionId:sid,wrongQuestionId:null})}
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   if(path.endsWith('/map/stream'))return request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`})
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?mode=teacher&batch=single-intake`)
+  await (await page.waitForSelector('input[aria-label="选择题图"]')).uploadFile(imagePath)
+  await page.waitForSelector('.region-box:not(:disabled)');await page.click('.region-box')
+  await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
+  assert.deepEqual(calls,['upload','intake']);assert.equal(candidate.verification,null)
+  assert.equal(await page.$('.photo-session-coach'),null)
+  assert.match(await page.$eval('.manual-title-preview',el=>el.textContent),/1\+1/)
+  await page.click('.inline-study .verification button.primary')
+  await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
+  assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sid}`)
+  assert.equal(await page.$$eval('.phase-steps > button',nodes=>nodes.length),4)
+  assert.deepEqual(calls,['upload','intake','verify','teacher'])
+  assert.ok(await page.$('.workspace aside .preview img'));assert.equal(candidate.wrongQuestionId,null)
+ } finally {await browser.close()}
+})

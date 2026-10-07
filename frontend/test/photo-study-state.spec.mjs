@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent, photoEntryMode, photoError } from '../src/modules/photo-study.ts'
+import { nextPhotoStep, displayedImageBounds, displayRectToNatural, naturalRectToDisplay, unwrapPhotoResponse, photoCollectionIntent, photoEntryMode, photoError, photoSourceReady, photoReferenceReady } from '../src/modules/photo-study.ts'
 import { decodeNotebooks } from '../src/modules/wrong-question-notebooks.ts'
 import { decodeWrongQuestionList } from '../src/modules/wrong-question-correction.ts'
 import { stopStream } from '../src/composables/usePhotoCamera.ts'
@@ -285,4 +285,37 @@ test('same-component history navigation blocks unsaved A→B and reconciles only
   assert.equal(photoRouteDecision(a, b, true, true, true), 'internal')
   assert.equal(photoRouteDecision(a, a, true, false, false), 'same')
   assert.equal(photoRouteDecision(a, { batch: null, mode: 'solve' }, true, false, false), 'block')
+})
+
+
+test('complete source permits checking while collection waits for a complete reference', () => {
+  const candidate = { ...batchView(3).candidates[0], status: 'source_ready', referenceStatus: 'pending', card: { title: '解方程 x+3=8', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } }
+  for (const referenceStatus of ['pending', 'running', 'failed', 'unsolvable', 'cancelled']) {
+    assert.equal(photoSourceReady({ ...candidate, referenceStatus }), true)
+    assert.equal(photoReferenceReady({ ...candidate, referenceStatus }), false)
+  }
+  assert.equal(photoReferenceReady({ ...candidate, referenceStatus: 'ready' }), false, 'a ready label without an answer cannot unlock collection')
+  assert.equal(photoReferenceReady({ ...candidate, referenceStatus: 'ready', referenceAnswer: { value: '5', source: 'model_reference' } }), true)
+  for (const patch of [{ card: null }, { status: 'located' }, { recognitionEvidence: null }, { recognitionEvidence: { ...candidate.recognitionEvidence, complete: false } }, { recognitionEvidence: { ...candidate.recognitionEvidence, missing: ['必要图形'] } }]) assert.equal(photoSourceReady({ ...candidate, ...patch }), false)
+  assert.equal(photoReferenceReady({ ...candidate, status: 'ready', referenceStatus: undefined }), true, 'legacy ready contract remains valid')
+})
+
+test('same revision reference receipt preserves unsaved card and exact retry intent', async () => {
+  let shown
+  const attempts = []
+  const queue = createPhotoSaveQueue(async (_id, candidate, intent) => { attempts.push({ revision: candidate.revision, requestId: intent.requestId, patch: structuredClone(intent.patch) }); throw new Error('保存响应未知') }, view => { shown = view }, () => {})
+  const source = batchView(3)
+  Object.assign(source.candidates[0], { status: 'source_ready', referenceStatus: 'pending', card: { title: '原题', type: 'short_answer', subject: '数学', options: [], userAnswer: '' } })
+  queue.load(source)
+  queue.enqueue('candidate-1', { card: { ...source.candidates[0].card, userAnswer: '学生草稿' } })
+  await new Promise(resolve => setImmediate(resolve))
+  const ready = structuredClone(source)
+  Object.assign(ready.candidates[0], { referenceStatus: 'ready', referenceAnswer: { value: '5', source: 'model_reference' } })
+  queue.reconcile(ready)
+  assert.equal(shown.candidates[0].referenceStatus, 'ready')
+  assert.equal(shown.candidates[0].card.userAnswer, '学生草稿')
+  assert.equal(queue.error, '保存响应未知')
+  queue.retry()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(attempts[1], attempts[0])
 })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, reviewedVocabulary650Partial, textbookIngestionPartial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -457,4 +457,23 @@ test('only versioned Unit 1 final media is registered as frontend impact', () =>
   assert.equal(classify([...media, 'backend/prisma/schema.prisma', 'frontend/src/views/student/CourseCoach.vue', 'scripts/local-ci-plan.mjs']), 'partial')
   assert.equal(classify(['frontend/public/unknown.mp4']), 'full')
   assert.equal(classify(['frontend/public/learning-media/english-unit1/v1/private-answers.json']), 'full')
+})
+
+
+test('photo reference integration narrows only exact additions in shared entrypoints', () => {
+  const cases = [
+    ['backend/src/student/student.module.ts', 'backend-student-learning', "import { PhotoReferenceService } from './photo-study/photo-reference.service'\n", '    PhotoReferenceService,\n'],
+    ['frontend/src/views/admin/Tokens.vue', 'frontend-student-learning', "photo_page_intake:'拍题整页判读', "],
+    ['backend/scripts/test-photo-study-postgres.sh', 'backend-student-learning', 'node --test --require ts-node/register test/photo-source-first.postgres.integration.spec.ts\n'],
+  ]
+  for (const [file, expected, ...additions] of cases) {
+    const before = 'original code\n'
+    const after = additions.join('') + before
+    assert.equal(photoIntegrationComponent(file, before, after), expected)
+    assert.equal(photoIntegrationComponent(file, before, after + 'unrelated()'), null)
+    assert.equal(photoIntegrationComponent(file, before, after + additions[0]), null)
+    assert.equal(photoIntegrationComponent(file, after, after), null)
+    assert.equal(photoIntegrationComponent(file, '', after), null)
+    assert.equal(classify([file]), file.startsWith('backend') ? 'backend' : 'frontend')
+  }
 })

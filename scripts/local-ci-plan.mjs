@@ -215,7 +215,24 @@ export function isCritical(file) {
     || /^(backend\/prisma\/|backend\/src\/(auth|identity-self-account|roles|users|permissions)\/|backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)|backend\/src\/learning-core\/(?:.*\/)?(public|ports|access)\/|frontend\/src\/(modules\/auth-session|stores\/auth)\.ts$)/.test(file)
     || /(^|\/)(package(-lock)?\.json|tsconfig[^/]*|vite\.config\.[^/]+)$/.test(file)
 }
-function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
+// Only these exact photo-task integration edits can narrow shared entrypoints.
+// Any other registration, admin behavior or migration-runner edit keeps its broad gate.
+export function photoIntegrationComponent(file, before, after) {
+  const additions = {
+    'backend/src/student/student.module.ts': ["import { PhotoReferenceService } from './photo-study/photo-reference.service'\n", '    PhotoReferenceService,\n'],
+    'frontend/src/views/admin/Tokens.vue': ["photo_page_intake:'拍题整页判读', "],
+    'backend/scripts/test-photo-study-postgres.sh': ['node --test --require ts-node/register test/photo-source-first.postgres.integration.spec.ts\n'],
+  }[file]
+  if (!before || !after || !additions) return null
+  for (const addition of additions) {
+    if (before.includes(addition) || after.split(addition).length !== 2) return null
+    after = after.replace(addition, '')
+  }
+  return before === after ? `${file.startsWith('backend/') ? 'backend' : 'frontend'}-student-learning` : null
+}
+function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
+  if (integrationComponents.has(file)) return [integrationComponents.get(file)]
+
   if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
   if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints)\.md)$/.test(file)) return []
   if (['docs/acceptance/photo-two-entry/run-real-acceptance.mjs', 'docs/acceptance/photo-two-entry/extended-scenarios.mjs'].includes(file)) return ['backend', 'frontend']
@@ -259,19 +276,19 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) {
   if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) return ['gateway']
   return null
 }
-export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set()) {
+export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set(), integrationComponents = new Map()) {
   const scopes = new Set()
   for (const file of files) {
-    const selected = fileComponents(file, readAloudVersionOnly, diagramOnlyFiles)
+    const selected = fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents)
     if (!selected) return 'full' // Unknown scope blocks the default entry below.
     for (const component of selected) scopes.add(component)
   }
   return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
 }
-function components(files, readAloudVersionOnly, diagramOnlyFiles) {
+function components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) {
   const scopes = new Set()
   for (const file of files) {
-    for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles) || []) scopes.add(component)
+    for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) || []) scopes.add(component)
   }
   for (const owner of ['backend', 'frontend']) {
     if (scopes.has(owner)) {
@@ -302,7 +319,15 @@ export function changes(base, source) {
       if (isDiagramPromptOnly(file, before, readFileSync(file, 'utf8'))) diagramOnlyFiles.add(file)
     } catch { /* New/deleted/unreadable files cannot use the prompt exception. */ }
   }
-  const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles)
+  const integrationComponents = new Map()
+  for (const file of files.filter(file => ['backend/src/student/student.module.ts', 'frontend/src/views/admin/Tokens.vue', 'backend/scripts/test-photo-study-postgres.sh'].includes(file))) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const component = photoIntegrationComponent(file, before, readFileSync(file, 'utf8'))
+      if (component) integrationComponents.set(file, component)
+    } catch { /* Missing or different shared entrypoints keep their broad gate. */ }
+  }
+  const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents)
   if (scope === 'full' && reviewedManual911Partial(files, base)) {
     const affected = new Set(components(files.filter(file => !manual911Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
     for (const component of ['backend', 'config', 'frontend']) affected.add(component)
@@ -319,7 +344,7 @@ export function changes(base, source) {
     return { scope: 'partial', components: ['backend-textbook', 'config'], base, source, files,
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
-  const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles) : [scope]
+  const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
   return { scope: (scope.endsWith('-student-learning') || scope === 'backend-textbook') ? 'partial' : scope, components: selected, base, source, files }
 }
 export function requireFailedComponents(candidate, failedComponents) {

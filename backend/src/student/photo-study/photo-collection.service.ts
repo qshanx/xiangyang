@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
@@ -8,6 +8,7 @@ import { preservePhotoMapAfterReferenceEnrichment, type CoachingState } from '..
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
 import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
+import { PhotoReferenceService } from './photo-reference.service'
 
 const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(canonicalJson)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalJson(value[key])])) : value
@@ -19,7 +20,7 @@ const reviewAgain = '内容或目标错题本已更新，请重新加载并核�
 @Injectable()
 export class PhotoCollectionService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly ai: StudentWrongQuestionAiAnalysisService,
-    @Inject(PHOTO_COLLECTION_OWNER) private readonly owner: PhotoCollectionOwner) {}
+    @Inject(PHOTO_COLLECTION_OWNER) private readonly owner: PhotoCollectionOwner, @Optional() private readonly references?: PhotoReferenceService) {}
 
   async collect(userId: number, batchId: string, input: CollectionCommand | string[], requestId: string): Promise<CollectionResult[]> {
     validId(batchId); validRequest(requestId)
@@ -77,7 +78,9 @@ export class PhotoCollectionService {
     }
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
-    const reviewed = await this.resolveReference(initial.batch.contractVersion, card, cached)
+    const binding = await this.references?.waitForReference(userId, candidateId)
+    if (initial.status === 'source_ready' && !binding) throw new ConflictException('参考任务缺失，请重新识别')
+    const reviewed = binding ? await this.references!.requireReady(this.prisma, initial, binding) : await this.resolveReference(initial.batch.contractVersion, card, cached)
     if (!reviewed.correctAnswer?.trim() || !reviewed.analysis?.trim()) throw new ConflictException('解答未完成，请重试')
     Object.assign(card, reviewed)
     return this.prisma.$transaction(async tx => {
@@ -88,6 +91,7 @@ export class PhotoCollectionService {
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.wrongQuestionId || candidate.status === 'superseded') throw new ConflictException(reviewAgain)
       if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException(reviewAgain)
+      if (binding) Object.assign(card, candidate.card, await this.references!.requireReady(tx, candidate, binding))
       // A concurrently completed explicit solve is the canonical review of this unchanged card.
       const completed = candidate.solution as SolveView | null
       if (completed) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
@@ -123,19 +127,23 @@ export class PhotoCollectionService {
     if (initial.revision !== expectedRevision || initial.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
-    const reviewed = await this.resolveReference(initial.batch.contractVersion, card, cached)
+    const binding = await this.references?.waitForReference(userId, candidateId)
+    if (initial.status === 'source_ready' && !binding) throw new ConflictException('参考任务缺失，请重新识别')
+    const reviewed = binding ? await this.references!.requireReady(this.prisma, initial, binding) : await this.resolveReference(initial.batch.contractVersion, card, cached)
     if (!reviewed.correctAnswer?.trim() || !reviewed.analysis?.trim()) throw new ConflictException('解答未完成，请重试')
     return this.prisma.$transaction(async tx => {
       await this.lockReceipt(tx, userId, operation, requestId)
       const replay = await this.replay(tx, userId, operation, requestId, fingerprint)
       if (replay) return replay as SolveView
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE id = ${candidateId}::uuid FOR UPDATE`
+      if (binding) await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${initial.batchId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.revision !== expectedRevision || candidate.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
+      const currentReference = binding ? await this.references!.requireReady(tx, candidate, binding) : reviewed
       const completed = candidate.solution as SolveView | null
-      const result = { candidateId, revision: expectedRevision, answer: completed?.answer ?? reviewed.correctAnswer, explanation: completed?.explanation ?? reviewed.analysis }
+      const result = { candidateId, revision: expectedRevision, answer: completed?.answer ?? currentReference.correctAnswer, explanation: completed?.explanation ?? currentReference.analysis }
       const card = { ...(candidate.card as any), correctAnswer: result.answer, analysis: result.explanation }
-      const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card } })
+      const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card, ...(binding ? { status: 'ready' } : {}) } })
       if (saved.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card, initial.batch.contractVersion)
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint, result } })
@@ -213,7 +221,7 @@ export class PhotoCollectionService {
 
   private card(candidate: { card: unknown; status: string }): UploadedWrongQuestionCard {
     const card = candidate.card as UploadedWrongQuestionCard
-    if (!['ready', 'collected'].includes(candidate.status) || !card || typeof card.title !== 'string' || !card.title.trim() || !card.type || !Array.isArray(card.options)) throw new ConflictException('请先完成题目识别')
+    if (!['ready', 'source_ready', 'collected'].includes(candidate.status) || !card || typeof card.title !== 'string' || !card.title.trim() || !card.type || !Array.isArray(card.options)) throw new ConflictException('请先完成题目识别')
     return structuredClone(card)
   }
 
