@@ -54,7 +54,7 @@ export class Grade9TeacherReviewableCourseSyncService {
    * Runs before document promotion so an unsafe course tree is rejected
    * before it can make a new textbook version current.
    */
-  async preflight(knowledgeBaseId: number, source: Grade9TeacherReviewableSource, outlines: Array<{ sections: Array<{ sectionTitle: string }> }>) {
+  async preflight(knowledgeBaseId: number, source: Grade9TeacherReviewableSource, outlines: Array<{ chapterLabel: string; chapterTitle: string; sections: Array<{ sectionTitle: string }> }>) {
     const profile = await this.assertTarget(knowledgeBaseId, source)
     const expectedTitles = outlines.flatMap(outline => outline.sections.map(section => section.sectionTitle))
     if (expectedTitles.length !== profile.lessons || expectedTitles.some(title => !title)) throw new ConflictException('待复核教材原书目录不符合课程范围')
@@ -74,6 +74,16 @@ export class Grade9TeacherReviewableCourseSyncService {
       && lessons[0].knowledgePoints[0].questions.length === 0 && !lessons[0].knowledgePoints[0].textbookReview && lessons[0].knowledgePoints[0].children.length === 0
     if (placeholder) return profile
     if (units.length !== profile.units || lessons.length !== profile.lessons) throw new ConflictException('待复核教材课程目录不符合原书范围')
+    const orderedUnits = [...units].sort((left: any, right: any) => left.sortOrder - right.sortOrder || left.id - right.id)
+    for (const [unitIndex, outline] of outlines.entries()) {
+      const unit = orderedUnits[unitIndex]
+      const expectedUnitTitle = [outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ')
+      const unitLessons = lessons.filter((lesson: any) => lesson.parentId === unit.id).sort((left: any, right: any) => left.sortOrder - right.sortOrder || left.id - right.id)
+      if (unit.title !== expectedUnitTitle || unitLessons.length !== outline.sections.length
+        || unitLessons.some((lesson: any, index: number) => lesson.title !== outline.sections[index]?.sectionTitle)) {
+        throw new ConflictException('待复核教材课程目录标题或层级与原书不匹配')
+      }
+    }
     for (const lesson of lessons) {
       if (lesson.contentScopeBindings.length > 1 || lesson.knowledgePoints.length > 1 || lesson.knowledgePoints.some((point: any) => point.questions.length || point.textbookReview || point.children.length)) {
         throw new ConflictException('待复核教材课程存在不可替换的绑定或知识点')
