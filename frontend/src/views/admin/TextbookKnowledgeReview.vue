@@ -145,7 +145,7 @@
               <div v-else class="rich-body" v-html="renderedDescription"></div>
               <p class="body-end">— 本知识点正文结束 —</p>
             </div>
-            <section v-if="!selectedOfflineCode" class="review" aria-label="复核这个知识点">
+            <section v-if="!selectedOfflineCode && canEditLegacyKnowledgeReview" class="review" aria-label="复核这个知识点">
               <div class="review-heading"><h3>{{ detail.structure ? '原先知识点复核记录（不核准结构候选）' : '复核这个知识点' }} · {{ statusLabel(detail.review.status) }}</h3></div>
               <div class="source-status" :class="{ warning: !detail.canPass }">
                 <strong>来源：{{ sourceLabel(detail) }}</strong>
@@ -168,6 +168,7 @@
               <p v-if="saveError" class="feedback error" role="alert">{{ saveError }}</p>
               <p v-if="saveSuccess" class="feedback" role="status">复核结论已保存。</p>
             </section>
+            <p v-else-if="!selectedOfflineCode" class="notice review-read-only" role="status">当前教师身份仅可查看教材候选与原书；旧知识点审批仅授权管理员可操作。</p>
           </template>
         </article>
         <div v-else class="notice">请选择左侧知识点查看完整正文。</div>
@@ -193,6 +194,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { useAuthStore } from '@/stores/auth'
 
 type ReviewStatus = 'pass' | 'problem' | 'pending' | 'needs_re_review'
 type Point = { id: number; parentId: number; name: string; sortOrder: number; status: ReviewStatus; bodyState: 'present' | 'missing' }
@@ -212,6 +214,7 @@ const selectedTeachingThemeKey = ref('')
 const selectedStructurePage = ref<number | null>(null)
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const selectedOfflineCode = ref('')
 const books = ref<Book[]>([])
 const selectedGradeId = ref<number | null>(null)
@@ -361,7 +364,13 @@ const nextPointId = computed(() => {
   const index = pointOrder.value.indexOf(selectedPointId.value ?? -1)
   return index >= 0 ? pointOrder.value[index + 1] ?? null : null
 })
-const canSubmitPass = computed(() => !!(detail.value?.canPass && detail.value.source && sourceViewed.value && sourceConfirmed.value))
+const canEditLegacyKnowledgeReview = computed(() => authStore.activeRole === 'admin_super' || (
+  authStore.activeRole === 'admin_authorized'
+  && authStore.permissions.includes('course:view')
+  && authStore.permissions.includes('course:edit')
+  && authStore.permissions.includes('knowledge_base:view')
+))
+const canSubmitPass = computed(() => !!(canEditLegacyKnowledgeReview.value && detail.value?.canPass && detail.value.source && sourceViewed.value && sourceConfirmed.value))
 
 function flattenChapter(chapter: Chapter, depth = 0): TreeRow[] {
   return [
@@ -478,7 +487,7 @@ async function loadBooks() {
     if (requestId === listRequestId) {
       const status = (error as { response?: { status?: number } })?.response?.status
       listError.value = status === 403
-        ? '当前身份缺少教材读取权限（HTTP 403），请切换有权限的管理员身份。'
+        ? '当前身份缺少课程、知识库或教材范围读取授权（HTTP 403）。'
         : `教材列表读取失败${status ? `（HTTP ${status}）` : ''}，请重试。`
     }
   } finally {
@@ -630,7 +639,7 @@ async function openSource(pageNumber?: number, structured = false) {
 }
 
 async function saveReview(decision: 'pass' | 'problem' | 'pending') {
-  if (!detail.value || saving.value) return
+  if (!canEditLegacyKnowledgeReview.value || !detail.value || saving.value) return
   if (decision === 'problem' && !note.value.trim()) {
     saveError.value = '请写明发现的问题或缺失原因。'
     return

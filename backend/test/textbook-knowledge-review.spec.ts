@@ -56,7 +56,10 @@ function fixture() {
     courseContentScopeBinding: { findMany: async () => state.bindings },
     userRole: { findMany: async () => state.roles },
     knowledgeBasePermission: { findMany: async ({ where }: any) => state.permissions.filter(permission =>
-      !permission.permissionLevel || where.permissionLevel.in.includes(permission.permissionLevel)) },
+      (!Number.isSafeInteger(where.knowledgeBaseId) || permission.knowledgeBaseId === undefined || permission.knowledgeBaseId === where.knowledgeBaseId)
+      && (!permission.permissionLevel || where.permissionLevel.in.includes(permission.permissionLevel))
+      && (!permission.grantType || where.OR.some((grant: any) => grant.grantType === permission.grantType
+        && (grant.grantId === permission.grantId || grant.grantId?.in?.includes(permission.grantId))))) },
     knowledgePointTextbookReview: {
       findUnique: async () => state.row,
       create: async ({ data }: any) => { state.row = { ...data }; return state.row },
@@ -309,6 +312,36 @@ test('list pages real course books with complete chapter tree and counts inside 
   assert.equal(result.items[0].chapters[0].children[0].children[0].knowledgePoints[0].id, 32)
   state.roles = []
   await assert.rejects(service.listBooks(1), { status: 403 })
+})
+
+test('teacher reads only a granted textbook scope and cannot save a legacy knowledge-point review', async () => {
+  const { service, point, state, tx } = fixture()
+  state.roles = [{ roleId: 3, role: { name: 'teacher', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
+  state.permissions = [{ id: 1, knowledgeBaseId: 55, permissionLevel: 'view', grantType: 'role', grantId: 3 }]
+  const course = { ...point.chapter.course, name: '七年级数学上册', grade: { name: '七年级' }, subject: { name: '数学' }, textbook: { name: '人教版' }, chapters: [{ id: 21, parentId: null, title: '第一节', type: 'lesson', sortOrder: 1, knowledgePoints: [{ ...point, textbookReview: null }] }] }
+  let listWhere: any
+  tx.course = {
+    count: async ({ where }: any) => { listWhere = where; return 1 },
+    findMany: async () => [course],
+  }
+
+  assert.equal((await service.listBooks(1)).items[0].courseId, 12)
+  assert.deepEqual(listWhere.defaultKnowledgeBaseId, { in: [55] })
+  assert.equal((await service.getPointDetail(31, 1)).source?.documentVersionRef, 'document-version:91:1')
+  assert.equal((await service.getSourceFile(31, 1, 'document-version:91:1')).storageObjectRef, fixtureSourceRef)
+  await assert.rejects(service.reviewKnowledgePoint(command), { status: 403 })
+  assert.equal(state.events.length, 0)
+
+  state.permissions = [{ id: 2, knowledgeBaseId: 56, permissionLevel: 'view' }]
+  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
+  await assert.rejects(service.getSourceFile(31, 1, 'document-version:91:1'), { status: 403 })
+  state.permissions = [{ id: 3, knowledgeBaseId: 55, permissionLevel: 'view', grantType: 'role', grantId: 4 }]
+  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
+  state.permissions = [{ id: 1, knowledgeBaseId: 55, permissionLevel: 'view', grantType: 'role', grantId: 3 }]
+  state.roles[0].role.permissions = [{ permission: { code: 'course:view' } }]
+  await assert.rejects(service.listBooks(1), { status: 403 })
+  state.roles = [{ roleId: 4, role: { name: 'admin_regular', permissions: ['course:view', 'knowledge_base:view'].map(code => ({ permission: { code } })) } }]
+  await assert.rejects(service.getPointDetail(31, 1), { status: 403 })
 })
 
 test('review source-file controller opens only the authorized immutable version source', async () => {
@@ -621,6 +654,10 @@ test('unbound teacher recaps require course permission, same course anchor and c
   });for(const item of committed)await writeFile(join(directory,`offline-${item.sectionCode}.json`),item.bytes)
   const {grade7RecapCommitFilename}=await import('../src/courses-admin/textbook-structure-candidate-storage');await writeFile(join(directory,grade7RecapCommitFilename),JSON.stringify({schemaVersion:1,action:'grade7_math_recaps_review_candidate_commit',packageRef:'grade7-upper-math-recaps-review-candidate-v1',courseId,anchorLessonId:21,source:{pdfSha256:grade7PdfHash,manifestSha256:grade7ManifestHash,contentDocumentVersionRef:f.binding.documentVersion.versionRef,bindingDocumentVersionRef:f.binding.documentVersion.versionRef,bindingSectionVersionRef:f.binding.sectionVersion.sectionRef,sourceMode:'manifest'},entries:committed.map(item=>({sectionCode:item.sectionCode,candidateFilename:`offline-${item.sectionCode}.json`,envelopeSha256:createHash('sha256').update(item.bytes).digest('hex')}))}))
   assert.equal((await f.service.getOfflineSection(courseId,'1-6',1)).bindingState,'unbound_course_source_anchor')
+  f.state.roles=[{roleId:3,role:{name:'teacher',permissions:['course:view','knowledge_base:view'].map(code=>({permission:{code}}))}}];f.state.permissions=[{id:1,knowledgeBaseId:55,permissionLevel:'view'}]
+  assert.equal((await f.service.getOfflineSection(courseId,'1-6',1)).structure.status,'pending_human_review')
+  assert.equal((await f.service.getStructuredSourceFile(courseId,1,'recap:1-6','1-6')).storageObjectRef,`sha256/${grade7PdfHash.slice(0,2)}/${grade7PdfHash}`)
+  f.state.permissions=[];await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:403});f.state.roles=[{role:{name:'admin_super'}}];f.state.permissions=[{id:1}]
   await privateSource.writePdf(Buffer.from('not a PDF'));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writePdf()
   await privateSource.writeManifest('0'.repeat(64));await assert.rejects(f.service.getOfflineSection(courseId,'1-6',1),{status:404});await privateSource.writeManifest()
   f.tx.course={findUnique:async()=>f.point.chapter.course,count:async()=>1,findMany:async()=>[{...f.point.chapter.course,name:'七年级上册数学',grade:{name:'七年级'},subject:{name:'数学'},textbook:{name:'鲁教版（五·四学制）'},chapters:[{id:21,parentId:null,title:'认识三角形',type:'lesson',sortOrder:1,knowledgePoints:[]}]}]}

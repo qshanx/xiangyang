@@ -472,8 +472,10 @@ export class TextbookKnowledgeReviewService {
     const roles = await tx.userRole.findMany({ where: { userId: actorId }, include: { role: { select: { name: true, permissions: { include: { permission: { select: { code: true } } } } } } } })
     if (roles.some((membership: any) => membership.role?.name === 'admin_super')) return
     const codes = new Set(roles.flatMap((membership: any) => membership.role?.permissions?.map((entry: any) => entry.permission?.code) ?? []))
-    if (!roles.some((membership: any) => membership.role?.name === 'admin_authorized')
-      || !codes.has('course:view') || (write && !codes.has('course:edit')) || !codes.has('knowledge_base:view') || !knowledgeBaseId) throw new ForbiddenException('无权复核该知识点')
+    const authorizedAdministrator = roles.some((membership: any) => membership.role?.name === 'admin_authorized')
+    const teacher = roles.some((membership: any) => membership.role?.name === 'teacher')
+    if (!((write ? authorizedAdministrator : authorizedAdministrator || teacher)
+      && codes.has('course:view') && (!write || codes.has('course:edit')) && codes.has('knowledge_base:view') && knowledgeBaseId)) throw new ForbiddenException('无权复核该知识点')
     const roleIds = roles.map((membership: any) => membership.roleId).filter((id: unknown) => Number.isSafeInteger(id))
     const grants = await tx.knowledgeBasePermission.findMany({ where: {
       knowledgeBaseId, OR: [{ grantType: 'user', grantId: actorId }, ...(roleIds.length ? [{ grantType: 'role', grantId: { in: roleIds } }] : [])],
@@ -486,7 +488,8 @@ export class TextbookKnowledgeReviewService {
     const roles = await tx.userRole.findMany({ where: { userId: actorId }, include: { role: { select: { name: true, permissions: { include: { permission: { select: { code: true } } } } } } } })
     if (roles.some((membership: any) => membership.role?.name === 'admin_super')) return { superAdmin: true, knowledgeBaseIds: [] }
     const codes = new Set(roles.flatMap((membership: any) => membership.role?.permissions?.map((entry: any) => entry.permission?.code) ?? []))
-    if (!roles.some((membership: any) => membership.role?.name === 'admin_authorized') || !codes.has('course:view') || !codes.has('knowledge_base:view')) throw new ForbiddenException('无权读取教材复核')
+    if (!roles.some((membership: any) => membership.role?.name === 'admin_authorized' || membership.role?.name === 'teacher')
+      || !codes.has('course:view') || !codes.has('knowledge_base:view')) throw new ForbiddenException('无权读取教材复核')
     const roleIds = roles.map((membership: any) => membership.roleId).filter((id: unknown) => Number.isSafeInteger(id))
     const grants = await tx.knowledgeBasePermission.findMany({ where: {
       OR: [{ grantType: 'user', grantId: actorId }, ...(roleIds.length ? [{ grantType: 'role', grantId: { in: roleIds } }] : [])],

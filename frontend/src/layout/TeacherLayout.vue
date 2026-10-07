@@ -8,6 +8,10 @@
             <span class="nav-icon" aria-hidden="true">🎓</span><span class="nav-label">教学</span>
           </a>
         </div>
+        <div v-if="canReviewTextbookKnowledge" class="nav-section nav-section--grouped nav-section--orange">
+          <p class="nav-section-title"><span>教材</span><span class="nav-section-en">· TEXTBOOK</span></p>
+          <a class="nav-item" :href="router.resolve('/teacher/textbook-knowledge-review').href" :class="{ 'router-link-active': isActive('/teacher/textbook-knowledge-review') }" :aria-current="isActive('/teacher/textbook-knowledge-review') ? 'page' : undefined" @click="goTo($event, '/teacher/textbook-knowledge-review')"><span class="nav-icon" aria-hidden="true">🔎</span><span class="nav-label">教材识别复核</span></a>
+        </div>
       </template>
 
       <template v-else-if="isQualityReviewer">
@@ -115,7 +119,11 @@ const { navigateTo } = useNavigationReset()
 const isTeachingWorkspace = computed(() => authStore.activeRole === 'teacher')
 const isQualityReviewer = computed(() => authStore.activeRole === 'admin_quality_reviewer')
 const isManagementWorkspace = computed(() => managementRoles.has(authStore.activeRole))
-const canReviewTextbookKnowledge = computed(() => authStore.activeRole === 'admin_super' || authStore.activeRole === 'admin_authorized')
+const canReviewTextbookKnowledge = computed(() => authStore.activeRole === 'admin_super' || (
+  ['teacher', 'admin_authorized'].includes(authStore.activeRole)
+  && authStore.permissions.includes('course:view')
+  && authStore.permissions.includes('knowledge_base:view')
+))
 const workspaceTheme = computed<'teacher' | 'admin'>(() => isTeachingWorkspace.value ? 'teacher' : 'admin')
 const teachingNavigationItems = [
   { path: '/teacher/dashboard', label: '看板' },

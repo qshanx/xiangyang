@@ -12,13 +12,28 @@ const sourcePdf = Buffer.from('JVBERi0xLjcKJYGBgYEKCjYgMCBvYmoKPDwKL0ZpbHRlciAvR
 const pointCropImage = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIxMiI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjEyIiBmaWxsPSIjMGM2YjVjIi8+PC9zdmc+'
 const sourcePageImage = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIxMiI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjEyIiBmaWxsPSIjMzQ2N2E5Ii8+PC9zdmc+'
 
-test('management route and menu are restricted to authorized administrators', () => {
+test('textbook review route and menu admit read-authorized teachers but exclude regular administrators', () => {
   const routes = read('router/index.ts')
   const menu = read('layout/TeacherLayout.vue')
   const guard = read('router/guard.ts')
-  assert.match(routes, /path: 'textbook-knowledge-review'[\s\S]*?roles: \['admin_super', 'admin_authorized'\]/)
+  const reviewRoute = routes.match(/\{ path: 'textbook-knowledge-review'[^\n]+/)
+  assert.ok(reviewRoute)
+  assert.match(reviewRoute[0], /roles: \['teacher', 'admin_super', 'admin_authorized'\]/)
+  assert.doesNotMatch(reviewRoute[0], /workspace/)
   assert.match(menu, /v-if="canReviewTextbookKnowledge"[^>]*href="router\.resolve\('\/teacher\/textbook-knowledge-review'\)/)
+  assert.match(menu, /\['teacher', 'admin_authorized'\]\.includes\(authStore\.activeRole\)/)
+  assert.match(menu, /authStore\.permissions\.includes\('course:view'\)/)
+  assert.match(menu, /authStore\.permissions\.includes\('knowledge_base:view'\)/)
   assert.match(guard, /to\.matched\.every\(/)
+})
+
+test('teachers can read the review page without legacy approval controls', () => {
+  const page = read('views/admin/TextbookKnowledgeReview.vue')
+  assert.match(page, /v-if="!selectedOfflineCode && canEditLegacyKnowledgeReview" class="review"/)
+  assert.match(page, /class="notice review-read-only"/)
+  assert.match(page, /当前教师身份仅可查看教材候选与原书/)
+  assert.match(page, /const canEditLegacyKnowledgeReview = computed\(\(\) => authStore\.activeRole === 'admin_super'/)
+  assert.match(page, /if \(!canEditLegacyKnowledgeReview\.value \|\| !detail\.value \|\| saving\.value\) return/)
 })
 
 test('page renders the exact description safely and explains missing content and source', () => {
@@ -548,14 +563,42 @@ test('browser reads every book page and full body, then confirms the current sou
     await deniedPage.setRequestInterception(true)
     deniedPage.on('request', request => {
       const pathname = new URL(request.url()).pathname
-      if (pathname === '/api/auth/me') return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ activeRole: 'admin_authorized', availableRoles: ['admin_authorized'] }) })
+      if (pathname === '/api/auth/me') return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ activeRole: 'teacher', availableRoles: ['teacher'], permissions: [] }) })
       if (pathname === '/api/courses-admin/textbook-reviews') return request.respond({ status: 403, contentType: 'application/json', body: '{}' })
       return request.continue()
     })
     await deniedPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
     await deniedPage.waitForSelector('.notice.error')
-    assert.match(await deniedPage.$eval('.notice.error', el => el.textContent), /缺少教材读取权限（HTTP 403）/)
+    assert.match(await deniedPage.$eval('.notice.error', el => el.textContent), /缺少课程、知识库或教材范围读取授权（HTTP 403）/)
     assert.equal(await deniedPage.$('.workspace'), null, '列表失败时不应展示空白的章节与正文面板')
+    assert.equal(await deniedPage.$('a[href="/teacher/textbook-knowledge-review"]'), null, '缺少读取权限的教师不应在菜单看到入口')
+
+    const teacherContext = await browser.createBrowserContext()
+    const teacherPage = await teacherContext.newPage()
+    let teacherSourceReads = 0
+    let teacherReviewPosts = 0
+    const teacherResponse = (data) => JSON.stringify({ code: 200, message: '操作成功', data, timestamp: '2026-09-29T00:00:00.000Z' })
+    await teacherPage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'test-token'))
+    await teacherPage.setRequestInterception(true)
+    teacherPage.on('request', request => {
+      const pathname = new URL(request.url()).pathname
+      if (pathname === '/api/auth/me') return request.respond({ status: 200, contentType: 'application/json', body: teacherResponse({ activeRole: 'teacher', availableRoles: ['teacher'], permissions: ['course:view', 'knowledge_base:view'] }) })
+      if (pathname === '/api/courses-admin/textbook-reviews') return request.respond({ status: 200, contentType: 'application/json', body: teacherResponse({ page: 1, pageSize: 20, total: 1, hasMore: false, items: [book(1, '数学上册', [point(101, '因式分解')])] }) })
+      if (pathname === '/api/courses-admin/textbook-reviews/points/101') return request.respond({ status: 200, contentType: 'application/json', body: teacherResponse({ id: 101, name: '因式分解', courseId: 1, chapterId: 2, path: [{ id: 1, title: '第一章', type: 'chapter' }, { id: 2, title: '第一节', type: 'section' }], description: '教师只读的教材正文。', bodyState: 'present', sourcePrecision: 'lesson_candidate', sourceReason: null, source: { bindingId: 33, documentId: 8, documentVersionId: 9, documentVersionRef: 'v1', sectionVersionRef: 's1', pageNumber: 9 }, canPass: true, review: { status: 'pending', revision: 4, reviewedAt: null } }) })
+      if (pathname.endsWith('/source-file')) { teacherSourceReads++; return request.respond({ status: 200, contentType: 'application/pdf', body: sourcePdf }) }
+      if (pathname.endsWith('/review')) { teacherReviewPosts++; return request.respond({ status: 403, contentType: 'application/json', body: '{}' }) }
+      return request.continue()
+    })
+    await teacherPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
+    await teacherPage.waitForFunction(() => Boolean(document.querySelector('.review-read-only, .notice.error')), { timeout: 5000 })
+    assert.equal(await teacherPage.$('.review-read-only') !== null, true, `教师只读页面未加载：${await teacherPage.$eval('.textbook-review', el => el.textContent)}`)
+    assert.equal(await teacherPage.$('a[href="/teacher/textbook-knowledge-review"]') !== null, true, '具备读取权限的教师应看到教材复核入口')
+    assert.equal(await teacherPage.$('#review-note'), null, '教师只读页不得显示旧知识点审批备注')
+    assert.equal(await teacherPage.$('.actions'), null, '教师只读页不得显示通过、有问题或重置按钮')
+    await teacherPage.click('.source-trigger')
+    await teacherPage.waitForSelector('.source-frame')
+    assert.equal(teacherSourceReads, 1, '教师可读取当前教材原书')
+    assert.equal(teacherReviewPosts, 0, '教师只读路径不得触发旧知识点审批写入')
 
     const regularContext = await browser.createBrowserContext()
     const regularPage = await regularContext.newPage()
