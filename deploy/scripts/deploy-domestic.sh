@@ -500,6 +500,10 @@ NODE
   grade7_math_triangle_candidate_marker_may_exist=1
   install -m 600 "$grade7_math_triangle_candidate_receipt" "$grade7_math_triangle_candidate_marker"
   echo "✅ 七年级上册数学 1-1《认识三角形》已写入私有教师复核候选；备份、回执和运行报告: $backup_dir"
+else
+  echo "七上数学 1-1 私有候选既没有可校验回执，也没有固定完整 ingress：$grade7_math_triangle_candidate_root" >&2
+  # Let the ERR trap retain the normal release rollback path.
+  false
 fi
 # GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_END
 
@@ -581,6 +585,10 @@ NODE
   grade7_math_recaps_candidate_marker_may_exist=1
   install -m 600 "$grade7_math_recaps_candidate_receipt" "$grade7_math_recaps_candidate_marker"
   echo "✅ 七年级上册数学四段《回顾与思考》已写入私有教师复核候选；备份、回执和运行报告: $backup_dir"
+else
+  echo "七上数学回顾与思考私有候选既没有可校验回执，也没有固定完整 ingress：$grade7_math_recaps_candidate_root" >&2
+  # Let the ERR trap retain the normal release rollback path.
+  false
 fi
 # GRADE7_MATH_RECAPS_REVIEW_INGRESS_END
 

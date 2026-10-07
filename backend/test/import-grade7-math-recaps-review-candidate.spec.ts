@@ -161,6 +161,72 @@ ${input.rollback}
   }
 }
 
+async function assertMissingFixedIngressFailsClosed(release: string, input: {
+  gateStart: string
+  gateEnd: string
+  rootVariable: string
+  markerVariable: string
+  expectedError: RegExp
+}) {
+  const start = release.indexOf(input.gateStart)
+  const end = release.indexOf(input.gateEnd)
+  assert.ok(start >= 0 && end > start, `缺少 ${input.rootVariable} 发布闸门`)
+  const gate = release.slice(start, end)
+  const rootAssignment = gate.split('\n').find(line => line.startsWith(`${input.rootVariable}=`))
+  const markerAssignment = gate.split('\n').find(line => line.startsWith(`${input.markerVariable}=`))
+  assert.ok(rootAssignment, `缺少 ${input.rootVariable} 固定 ingress 定义`)
+  assert.ok(markerAssignment, `缺少 ${input.markerVariable} 回执定义`)
+
+  // Execute the exact release gate while replacing only its fixed production
+  // paths with isolated, absent paths. This verifies the release path itself,
+  // rather than merely matching an else branch in the source text.
+  const missingGate = gate
+    .replace(rootAssignment, `${input.rootVariable}="$TEST_INGRESS_ROOT"`)
+    .replace(markerAssignment, `${input.markerVariable}="$TEST_MARKER_PATH"`)
+  const root = await fs.mkdtemp(join(tmpdir(), `${input.rootVariable}-missing-ingress-`))
+  const sourceRoot = join(root, 'document-version-source')
+  const releaseRoot = join(root, 'release')
+  const backendRoot = join(root, 'backend')
+  const backupRoot = join(root, 'backup')
+  const ingressRoot = join(root, 'missing-ingress')
+  const markerPath = join(root, 'missing-marker.json')
+  try {
+    await Promise.all([
+      fs.mkdir(sourceRoot, { recursive: true }),
+      fs.mkdir(join(releaseRoot, 'backend'), { recursive: true }),
+      fs.mkdir(backendRoot, { recursive: true }),
+      fs.mkdir(backupRoot, { recursive: true }),
+    ])
+    const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BASH_ENV' && key !== 'ENV' && !key.startsWith('BASH_FUNC_')))
+    const result = spawnSync('bash', ['-c', `set -Eeuo pipefail
+node() { printf '%s' "$TEST_SOURCE_ROOT"; }
+release_dir="$TEST_RELEASE_ROOT"
+backend_dir="$TEST_BACKEND_ROOT"
+backup_dir="$TEST_BACKUP_ROOT"
+${missingGate}
+echo "RELEASE_GATE_UNEXPECTEDLY_CONTINUED"
+`], {
+      encoding: 'utf8', timeout: 5000,
+      env: {
+        ...environment,
+        TEST_SOURCE_ROOT: sourceRoot,
+        TEST_RELEASE_ROOT: releaseRoot,
+        TEST_BACKEND_ROOT: backendRoot,
+        TEST_BACKUP_ROOT: backupRoot,
+        TEST_INGRESS_ROOT: ingressRoot,
+        TEST_MARKER_PATH: markerPath,
+      },
+    })
+    const output = `${result.stdout || ''}${result.stderr || ''}`
+    assert.equal(result.status, 1, output)
+    assert.match(output, input.expectedError)
+    assert.doesNotMatch(output, /RELEASE_GATE_UNEXPECTEDLY_CONTINUED/)
+    await assert.rejects(fs.lstat(markerPath))
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
+}
+
 async function leaveInterruptedFixedIngressLocks(root: string, hashes: string[]) {
   const lockScript = resolve(__dirname, '../../deploy/scripts/fixed-ingress-immutable-asset-lock.cjs')
   const child = spawn(process.execPath, ['-e', `
@@ -1301,5 +1367,23 @@ test('domestic release removes either review marker when install copies it then 
     gateEnd: '# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_END',
     rollback: 'rollback_grade7_math_triangle_candidate',
     prefix: 'grade7_math_triangle_candidate',
+  })
+})
+
+test('domestic release fails closed when either fixed Grade 7 math review ingress is absent', async () => {
+  const release = await fs.readFile(resolve(__dirname, '../../deploy/scripts/deploy-domestic.sh'), 'utf8')
+  await assertMissingFixedIngressFailsClosed(release, {
+    gateStart: '# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_BEGIN',
+    gateEnd: '# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_END',
+    rootVariable: 'grade7_math_triangle_candidate_root',
+    markerVariable: 'grade7_math_triangle_candidate_marker',
+    expectedError: /七上数学 1-1 私有候选既没有可校验回执，也没有固定完整 ingress/,
+  })
+  await assertMissingFixedIngressFailsClosed(release, {
+    gateStart: '# GRADE7_MATH_RECAPS_REVIEW_INGRESS_BEGIN',
+    gateEnd: '# GRADE7_MATH_RECAPS_REVIEW_INGRESS_END',
+    rootVariable: 'grade7_math_recaps_candidate_root',
+    markerVariable: 'grade7_math_recaps_candidate_marker',
+    expectedError: /七上数学回顾与思考私有候选既没有可校验回执，也没有固定完整 ingress/,
   })
 })
