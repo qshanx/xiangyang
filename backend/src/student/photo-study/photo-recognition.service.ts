@@ -29,9 +29,9 @@ const normalizeAnswerStatus = (card: UploadedWrongQuestionCard): UploadedWrongQu
   if (card.type !== 'fill_blank' || evidence?.complete !== true || !Array.isArray(evidence.missing) || evidence.missing.length || evidence.answerStatus !== 'not_provided' || readable(card.userAnswer)) return card
   return { ...card, recognitionEvidence: { ...evidence, answerStatus: 'blank' } }
 }
-const needsReferenceReview = (card: UploadedWrongQuestionCard): boolean => {
+const needsReferenceReview = (card: UploadedWrongQuestionCard, requireAnalysis = false): boolean => {
   const evidence = card.recognitionEvidence
-  return evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length && !readable(card.correctAnswer) && completeQuestionWithoutReference(card)
+  return evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length && (!readable(card.correctAnswer) || requireAnalysis && !readable(card.analysis)) && completeQuestionWithoutReference(card)
 }
 const unresolvedReference = (error: unknown): boolean => error instanceof WrongQuestionAnalysisUnavailableError && error.message === '题面仍缺必要条件，请补拍或补录'
 const unresolvedReferenceMessage = '参考答案无法确定，请补拍或补录'
@@ -150,7 +150,7 @@ export class PhotoRecognitionService {
         }
       }
       if (card.recognitionEvidence?.complete === false) return this.settleRecognition(userId, candidateId, claimed, { status: 'needs_review', rawCard: rawCard as unknown as Prisma.InputJsonValue, recognitionEvidence: card.recognitionEvidence as unknown as Prisma.InputJsonValue, card: card as unknown as Prisma.InputJsonValue, error: card.recognitionEvidence.missing.join('；') || '题面缺条件，请补拍或编辑' })
-      if (!reviewedAfterEdit && needsReferenceReview(card)) {
+      if (!reviewedAfterEdit && needsReferenceReview(card, claimed.contractVersion >= 2)) {
         try {
           const reviewed = claimed.contractVersion >= 2 && this.ai.reviewPhotoStudyQuestion
             ? await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.reviewPhotoStudyQuestion(card as UploadedWrongQuestionCard, signal))

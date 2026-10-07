@@ -92,3 +92,25 @@ test('missing cropped title cannot be disguised by the readable recovery placeho
   assert.equal(result.rawCard.recognitionEvidence?.complete, false)
   assert.deepEqual(result.rawCard.recognitionEvidence?.missing, ['题干未提供'])
 })
+
+test('non-Flash protocol with empty analysis creates source for the same durable reference on crop and page paths', async () => {
+  const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
+  const glm = { ...flash, provider: 'zhipu', modelCode: 'glm-5.3-flash', apiEndpoint: null }
+  for (const path of ['crop', 'page']) {
+    const recognized = { ...source(), analysis: '' }
+    const { service, requests } = fixture(count => count === 1 ? (path === 'page' ? { kind: 'single', questionCount: 1, question: recognized } : recognized) : answer, glm)
+    const result = path === 'page' ? (await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }))[0].source! : await service.recognizePhotoStudyQuestionSource(image)
+    assert.equal(requests.length, 1)
+    assert.doesNotMatch(requests[0].messages[0].content, /本次只转录题面/)
+    assert.match(requests[0].messages[0].content, /analysis 固定为空字符串/)
+    assert.equal(result.requiresReference, true, `${path}: empty analysis must not become a ready card`)
+    assert.equal(result.rawCard.correctAnswer, '')
+    assert.equal(result.rawCard.analysis, '')
+    assert.deepEqual(result.rawCard.stepHints, [])
+    assert.equal(result.model.provider, 'zhipu')
+    assert.deepEqual(await service.reviewPhotoStudySource(result.rawCard, result.model), { correctAnswer: answer.correctAnswer, analysis: answer.analysis })
+    assert.deepEqual(JSON.parse(requests[1].messages[1].content), { title: source().title, type: source().type, options: [], diagramDescription: source().diagramDescription })
+    assert.equal(requests[1].model.id, glm.id)
+    assert.equal(requests.length, 2)
+  }
+})

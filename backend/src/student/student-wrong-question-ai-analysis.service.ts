@@ -204,6 +204,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private photoStudySource(card: UploadedWrongQuestionCard, model: any, requiresReference: boolean): PhotoStudySourceRecognition {
+    requiresReference ||= !card.correctAnswer.trim() || !card.analysis.trim()
     const rawCard = requiresReference ? { ...card, correctAnswer: '', analysis: '', stepHints: [] } : card
     return { rawCard, displayCard: requiresReference ? photoStudyDisplayCard(rawCard) : rawCard, model: photoStudyModelIdentity(model), requiresReference }
   }

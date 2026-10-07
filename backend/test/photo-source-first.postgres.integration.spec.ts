@@ -66,21 +66,22 @@ function transactionBarrier(prisma: PrismaClient, hook: (phase: 'before' | 'afte
 }
 
 /** All business services and Prisma writes are real; only the external provider fetch is controlled. */
-async function fixture() {
+async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   assert.equal(new URL(url!).hostname, '127.0.0.1')
   assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
   process.env.ENCRYPTION_KEY ||= 'photo-source-first-synthetic-encryption-key'
   const user = await prisma.user.create({ data: { username: `source-${randomUUID()}`, password: 'synthetic', name: 'source-first' } })
   const other = await prisma.user.create({ data: { username: `foreign-${randomUUID()}`, password: 'synthetic', name: 'other' } })
-  const model = await prisma.aiModel.create({ data: { name: `source-first-${user.id}`, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', encryptedApiKey: encrypt('source-first-synthetic-provider-key'), maxTokensLimit: 8192, isActive: 1, isDefault: 1, sortOrder: -2_000_000_000, connectionStatus: 1, allowStudentSelect: 1 } })
+  const endpoint = provider === 'deepseek' ? 'https://api.deepseek.com/v1/chat/completions' : 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
+  const model = await prisma.aiModel.create({ data: { name: `source-first-${user.id}`, provider, modelCode: provider === 'deepseek' ? 'deepseek-flash' : 'glm-5.3-flash', apiEndpoint: endpoint, encryptedApiKey: encrypt('source-first-synthetic-provider-key'), maxTokensLimit: 8192, isActive: 1, isDefault: 1, sortOrder: -2_000_000_000, connectionStatus: 1, allowStudentSelect: 1 } })
   const notebooks = new StudentNotebooksService(prisma, createPrismaWrongQuestionNotebookOwner(prisma))
   const book = await notebooks.create(user.id, { name: '参考任务测试' })
   const sourceRequests: any[] = [], referenceRequests: Array<{ body: any; signal: AbortSignal }> = []
   const responses = new Map<string, Array<ReturnType<typeof deferred<unknown>>>>()
   let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
-    assert.equal(destination, 'https://api.deepseek.com/v1/chat/completions')
+    assert.equal(destination, endpoint)
     assert.ok(options?.signal)
     const body = JSON.parse(options!.body as string)
     let result: unknown
@@ -145,11 +146,39 @@ async function fixture() {
   }
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>
-async function scenario(t: TestContext, name: string, run: (f: Fixture) => Promise<void>) {
-  await t.test(name, async () => { const f = await fixture(); try { await run(f) } finally { await f.close() } })
+async function scenario(t: TestContext, name: string, run: (f: Fixture) => Promise<void>, provider: 'deepseek' | 'zhipu' = 'deepseek') {
+  await t.test(name, async () => { const f = await fixture(provider); try { await run(f) } finally { await f.close() } })
 }
 
 test('durable source-first services preserve PostgreSQL state, ownership and concurrent commands', { skip: !url, timeout: 90_000 }, async t => {
+  await scenario(t, 'non-Flash empty-analysis crop and page sources wait for one durable reference before teaching and collection', async f => {
+    for (const path of ['crop', 'page'] as const) {
+      const staged = await f.stage(path, false, { analysis: '' })
+      const task = await f.task(staged.candidate.id)
+      assert.equal(task.source.model.provider, 'zhipu')
+      assert.equal(task.source.rawCard.correctAnswer, '')
+      assert.equal(task.source.rawCard.analysis, '')
+      const checked = await f.verify(staged.batch), candidate = checked.candidates[0]
+      const requestCount = f.sourceRequests.length
+      const starting = f.photos.startTeaching(f.user.id, candidate.id, `fallback-${path}`, candidate.revision, checked.revision)
+      await eventually(async () => f.referenceRequests.length === requestCount, 'fallback did not start its durable reference')
+      assert.equal(await f.prisma.photoStudySession.count({ where: { candidateId: candidate.id } }), 0)
+      const input = JSON.parse(f.referenceRequests[requestCount - 1].body.messages[1].content)
+      assert.deepEqual(Object.keys(input).sort(), ['diagramDescription', 'options', 'title', 'type'])
+      assert.equal(input.title, staged.rawTitle)
+      staged.response.resolve(reference)
+      assert.ok((await within(starting, 'fallback teaching remained blocked')).sessionId)
+      const current = await f.photos.readBatch(f.user.id, checked.id)
+      const enrolled = await f.collection.collect(f.user.id, current.id, f.command(current), `fallback-collect-${path}`)
+      assert.ok(enrolled[0].wrongQuestionId)
+      const saved = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: enrolled[0].wrongQuestionId! } })
+      assert.equal(saved.correctAnswer, reference.correctAnswer)
+      assert.equal((saved.uploadCoachCard as any).analysis, reference.analysis)
+      assert.equal(f.referenceRequests.length, requestCount)
+      assert.equal((await f.task(candidate.id)).sourceEpoch, task.sourceEpoch)
+    }
+  }, 'zhipu')
+
   await scenario(t, 'crop source commits before reference; early verification and repeated teaching reuse the same result through solve and collection', async f => {
     const staged = await f.stage()
     const stored = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: staged.candidate.id } })

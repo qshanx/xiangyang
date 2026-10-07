@@ -13,6 +13,10 @@
 - [1440 宽实际学习页面](source-first-production-20261007-study-1440.png)，SHA-256 `77cb17474b0702ebfce02d9715c7a219ba3d78c8f5b59041ec651a5609e4a33e`。
 - [390 宽实际收录结果](source-first-production-20261007-collection-390.png)，SHA-256 `ed97b05612071f676548838016dbc3e28ca2ec559e4f08572578e0c151370c80`。
 
+## 2026-10-08 非 Flash 兼容修复范围
+
+第二轮独立审查的 Standards 通过，Spec 发现非 Flash 原提示词规定 analysis 为空、却没有安排参考补全的 P1。后续修复保留每模型原识题提示词及选择器，缺答案或解析时进入同一持久任务；V2 编辑后同步重识别亦补齐空解析。现有 A～F 的精确历史版本与全文仍保留，不能写成新补丁已实跑非 Flash 模型。DeepSeek 首次源题路径原本 requiresReference=true，该新增判定短路；prompt、模型、参数和求解输入保持原值。新修复单独记录[空解析协议及真实 PostgreSQL 闭环证据和默认模块 CI](source-first-fallback-20261008-evidence.md)；既有前端源码与截图继续按 ff44 版本引用。
+
 ## 结论
 
 - 正式持久参考服务的正常上传→源题核对→学习链路已实测。十张固定图、十二道题覆盖 390/1440 两宽；主矩阵 22 条学习路径全部通过，包括两条三题同页和两条停留两秒再学习。

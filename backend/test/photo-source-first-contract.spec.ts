@@ -44,6 +44,61 @@ test('V2 cropped recognition without Flash retains compact multiple-choice answe
   assert.equal(saved.card.analysis, 'A和C成立。')
 })
 
+async function recognizeEditedCard(contractVersion: number) {
+  const data = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#fff' } }).png().toBuffer()
+  const recognized = { ...card(), analysis: '' }
+  const edited = { title: recognized.title, type: recognized.type, options: recognized.options, subject: '物理', userAnswer: 'C' }
+  const stored = { ...candidate(contractVersion), card: edited }
+  const tx = {
+    photoStudyCandidate: { findFirst: async () => ({ ...stored, batch: { ...stored.batch, pages: [{ id: pageId, width: 10, height: 10, data }] } }), updateMany: async () => ({ count: 1 }) },
+    photoStudyBatch: { updateMany: async () => ({ count: 1 }) },
+  }
+  const references = { readCurrent: async () => undefined, cancel: async () => {}, withBudget: async (_user: number, _batch: string, _version: number, action: () => Promise<unknown>) => action() }
+  let recognitionCalls = 0
+  const reviewedCards: unknown[] = []
+  let legacyReviewCalls = 0
+  const ai = {
+    recognizePhotoStudyQuestionImage: async (_image: string, _signal: AbortSignal | undefined, useIntakeModel: boolean) => {
+      recognitionCalls++
+      assert.equal(useIntakeModel, contractVersion >= 2)
+      return recognized
+    },
+    reviewPhotoStudyQuestion: async (input: unknown) => {
+      reviewedCards.push(structuredClone(input))
+      return { correctAnswer: 'A,C', analysis: '分别核对三个选项，A和C成立，B不成立。' }
+    },
+    reviewUploadedQuestion: async () => { legacyReviewCalls++; throw new Error('An unchanged V1 source must retain its existing review behavior') },
+  }
+  const service = new PhotoRecognitionService({ $transaction: async (action: (client: unknown) => Promise<unknown>) => action(tx) } as any, ai as any, {} as any, references as any)
+  // Keep source recognition, edit merging and completeness decisions real; capture the persistence boundary.
+  let saved: any
+  ;(service as any).settleRecognition = async (_user: number, _id: string, _claimed: unknown, value: unknown) => { saved = value; return value }
+  await service.recognize(7, candidateId, 1)
+  assert.equal(recognitionCalls, 1)
+  assert.equal(legacyReviewCalls, 0)
+  assert.equal(saved.status, 'ready')
+  assert.equal(saved.card.correctAnswer, 'A,C')
+  assert.equal(saved.card.subject, edited.subject)
+  assert.equal(saved.card.userAnswer, edited.userAnswer)
+  assert.equal(saved.rawCard.analysis, '')
+  return { saved, edited, reviewedCards }
+}
+
+test('V2 edited subject and student answer still require reference analysis when source facts match', async () => {
+  const { saved, edited, reviewedCards } = await recognizeEditedCard(2)
+  assert.equal(reviewedCards.length, 1)
+  const reviewed = reviewedCards[0] as ReturnType<typeof card>
+  assert.deepEqual({ title: reviewed.title, type: reviewed.type, options: reviewed.options, subject: reviewed.subject, userAnswer: reviewed.userAnswer }, edited)
+  assert.equal(reviewed.analysis, '')
+  assert.equal(saved.card.analysis, '分别核对三个选项，A和C成立，B不成立。')
+})
+
+test('V1 edited subject and student answer retain answer-only recognition compatibility', async () => {
+  const { saved, reviewedCards } = await recognizeEditedCard(1)
+  assert.equal(reviewedCards.length, 0)
+  assert.equal(saved.card.analysis, '')
+})
+
 function teachingFixture(contractVersion: number) {
   const stored = {
     ...candidate(contractVersion), status: 'ready',
