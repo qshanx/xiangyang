@@ -5,6 +5,7 @@ import { extname } from 'node:path'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
 import type { OutlineEntry } from '../outline/outline.service'
 import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './document-version-write-cutover.service'
+import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile, type Grade9TeacherReviewableSource } from './grade9-teacher-reviewable-course-sync.service'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
@@ -19,7 +20,7 @@ type VerifiedTextbookManifest = {
   outline?: VerifiedOutline[]
 }
 
-type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate }
+type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate; source: VerifiedTextbookManifest['source'] }
 type ImportMode = 'approved' | 'candidate' | 'teacher_reviewable'
 
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
@@ -28,6 +29,7 @@ export class VerifiedTextbookImportService {
   constructor(
     @Optional() private readonly cutover?: DocumentVersionWriteCutover,
     @Optional() @Inject('PRISMA') private readonly prisma?: { knowledgeBase: { findUnique(input: unknown): Promise<{ isActive: number } | null> } },
+    @Optional() private readonly grade9CourseSync?: Grade9TeacherReviewableCourseSyncService,
   ) {}
 
   async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
@@ -41,7 +43,11 @@ export class VerifiedTextbookImportService {
    * normalizeManifest; other pending manifests remain private candidates.
    */
   async importTeacherReviewable(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
-    return this.compilePrepared(await this.prepare(input, 'teacher_reviewable'))
+    const prepared = await this.prepare(input, 'teacher_reviewable')
+    const imported = await this.compilePrepared(prepared)
+    if (imported.status !== 'ready' || !imported.versionRef || !this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
+    const course = await this.grade9CourseSync.sync({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, source: prepared.source as Grade9TeacherReviewableSource, versionRef: imported.versionRef })
+    return { ...imported, course }
   }
 
   /** Candidate imports are restricted to inactive knowledge bases and can never be student-visible. */
@@ -63,9 +69,13 @@ export class VerifiedTextbookImportService {
     let accepted = false
     try {
       const parsed = await this.readCandidate(input.manifest.path, mode)
+      if (mode === 'teacher_reviewable') {
+        if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
+        await this.grade9CourseSync.assertTarget(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource)
+      }
       const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId })
       accepted = true
-      return { receipt, candidate: parsed.candidate }
+      return { receipt, candidate: parsed.candidate, source: parsed.source }
     } finally {
       await unlink(input.manifest.path).catch(() => undefined)
       if (!accepted) await unlink(input.source.path).catch(() => undefined)
@@ -99,7 +109,7 @@ export class VerifiedTextbookImportService {
         reviewFingerprint: parsed.reviewFingerprint,
       })
       accepted = true
-      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate })
+      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate, source: parsed.source })
       return { ...completed, ragOnly: true }
     } finally {
       if (!accepted) await unlink(input.manifest.path).catch(() => undefined)
@@ -129,10 +139,10 @@ export class VerifiedTextbookImportService {
     if (manifest.knowledgePointReview && manifest.knowledgePointReview.status !== 'pending') throw new BadRequestException('页级识别验收不能替代知识点正文人工复核')
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
     const grade9TeacherReviewable = mode === 'teacher_reviewable' && source.grade === 9
-      && ((source.subject === 'english' && source.volume === 'all-in-one') || (source.subject === 'math' && source.volume === 'upper'))
+      && grade9TeacherReviewableProfile(source as Grade9TeacherReviewableSource)
     const supported = (source.grade === 3 && source.subject === 'math')
       || ([7, 8].includes(source.grade as number) && ['math', 'english'].includes(source.subject || ''))
-    if ((!supported || !['upper', 'lower'].includes(source.volume || '')) && !grade9TeacherReviewable) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
+    if ((mode === 'teacher_reviewable' && !grade9TeacherReviewable) || (mode !== 'teacher_reviewable' && (!supported || !['upper', 'lower'].includes(source.volume || '')))) throw new BadRequestException('教材识别清单的年级、学科、册别或原书身份不在本次范围内')
     if (!Array.isArray(manifest.pages) || manifest.pages.length !== source.pageCount) throw new BadRequestException('教材识别清单页数不连续')
     const review = manifest.review as Partial<VerifiedTextbookManifest['review']>
     if (!Array.isArray(review.checkedPageNumbers) || !Array.isArray(review.failedPageNumbers)

@@ -38,10 +38,16 @@ function harness() {
   }
   const prisma: any = { $transaction: async (callback: any) => callback(tx) }
   const binding: any = {
-    list: async (lessonId: number) => bindings.filter(command => command.lessonId === lessonId).map(command => ({
+    list: async (lessonId: number) => bindings.filter(command => command.lessonId === lessonId).map((command, index) => ({
+      bindingRef: command.bindingRef || `binding:${index + 1}`,
       status: 'active', documentVersionRef: command.documentVersionRef, outlineVersionRef: command.outlineVersionRef, sectionVersionRef: command.sectionVersionRef,
     })),
-    create: async (command: any) => { bindings.push(command); return { bindingRef: `binding:${bindings.length}` } },
+    create: async (command: any) => { bindings.push({ ...command, bindingRef: `binding:${bindings.length + 1}` }); return { bindingRef: `binding:${bindings.length}` } },
+    replace: async (bindingRef: string, command: any) => {
+      const index = bindings.findIndex(binding => binding.bindingRef === bindingRef)
+      bindings[index] = { ...command, bindingRef }
+      return { bindingRef }
+    },
   }
   return { service: new Grade8MathCourseBootstrap(prisma, binding), courses, chapters, bindings, versions }
 }
@@ -92,6 +98,19 @@ test('re-running the same bootstrap from another authorized administrator reuses
   await f.service.run({ ...input, actorId: 8 })
   assert.equal(f.courses.length, 1)
   assert.equal(f.bindings.length, 2)
+})
+
+test('a newer ready textbook version replaces each active lesson binding instead of adding an ambiguous second one', async () => {
+  const f = harness()
+  await f.service.run({ knowledgeBaseId: 80, documentVersionRefs: ['document-version:467:1'], courseName: '鲁教版五四制数学测试课程', actorId: 7 })
+  f.versions.push({ ...structuredClone(f.versions[0]), id: 103, versionRef: 'document-version:467:2', outlines: structuredClone(f.versions[0].outlines).map((outline: any) => ({
+    ...outline,
+    outlineRef: outline.outlineRef.replace(':467:1:', ':467:2:'),
+    sections: outline.sections.map((section: any) => ({ ...section, sectionRef: section.sectionRef.replace(':467:1:', ':467:2:') })),
+  })) })
+  await f.service.run({ knowledgeBaseId: 80, documentVersionRefs: ['document-version:467:2'], courseName: '鲁教版五四制数学测试课程', actorId: 7 })
+  assert.equal(f.bindings.length, 2)
+  assert.equal(f.bindings.every(binding => binding.documentVersionRef === 'document-version:467:2'), true)
 })
 
 test('review-only candidate courses stay drafts and exclude explicitly marked supplementary outlines', async () => {

@@ -105,16 +105,20 @@ export class Grade8MathCourseBootstrap {
 
     for (const plan of prepared.plans) {
       const existing = await this.contentBindings.list(plan.lessonId)
-      if (existing.some((binding: any) => binding.status === 'active'
-        && binding.documentVersionRef === plan.documentVersionRef
-        && binding.outlineVersionRef === plan.outlineVersionRef
-        && binding.sectionVersionRef === plan.sectionVersionRef)) continue
+      const activeBindings = existing.filter((binding: any) => binding.status === 'active')
+      if (activeBindings.length > 1) throw new Error('GRADE8_COURSE_ACTIVE_BINDING_AMBIGUOUS')
+      const active = activeBindings[0]
+      if (active?.documentVersionRef === plan.documentVersionRef
+        && active.outlineVersionRef === plan.outlineVersionRef
+        && active.sectionVersionRef === plan.sectionVersionRef) continue
       const fingerprint = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
-      await this.contentBindings.create({
+      const command = {
         ...plan,
         idempotencyKey: `grade8-bootstrap:${fingerprint}`,
         context: { requestId: `grade8-bootstrap-${prepared.courseId}`, correlationId: `grade8-course-${prepared.courseId}` },
-      }, input.actorId)
+      }
+      if (active) await (this.contentBindings as any).replace(active.bindingRef, { ...command, reason: '教材原书版本更新' }, input.actorId)
+      else await this.contentBindings.create(command, input.actorId)
     }
     await this.prisma.$transaction(async tx => {
       await tx.course.update({ where: { id: prepared.courseId }, data: { status: input.courseStatus } })

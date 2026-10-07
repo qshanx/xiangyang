@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { BadRequestException } from '@nestjs/common'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
+import { grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
 
 const source = { sha256: 'a'.repeat(64), pageCount: 2, grade: 7 as const, subject: 'math' as const, volume: 'upper' as const }
 const pages = [{ pageNumber: 1, text: '第一章' }, { pageNumber: 2, text: '第一节' }]
@@ -70,9 +71,10 @@ test('Grade 9 all-in-one English can remain teacher-reviewable while the textboo
   const service = new VerifiedTextbookImportService()
   const grade9English = {
     ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
-    source: { ...source, grade: 9, subject: 'english', volume: 'all-in-one' },
+    source: { ...source, sha256: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', grade: 9, subject: 'english', volume: 'all-in-one' },
   }
   assert.doesNotThrow(() => (service as any).normalizeManifest(grade9English, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, sha256: 'b'.repeat(64) } }, 'teacher_reviewable'), BadRequestException)
   assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, volume: 'upper' } }, 'teacher_reviewable'), BadRequestException)
   assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, subject: 'math' } }, 'teacher_reviewable'), BadRequestException)
   assert.throws(() => (service as any).normalizeManifest(grade9English, 'approved'), BadRequestException)
@@ -82,10 +84,16 @@ test('Grade 9 upper math can remain teacher-reviewable while the textbook source
   const service = new VerifiedTextbookImportService()
   const grade9Math = {
     ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
-    source: { ...source, grade: 9, subject: 'math', volume: 'upper' },
+    source: { ...source, sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' },
   }
   assert.doesNotThrow(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'))
   assert.throws(() => (service as any).normalizeManifest({ ...grade9Math, source: { ...grade9Math.source, volume: 'lower' } }, 'teacher_reviewable'), BadRequestException)
+})
+
+test('teacher-reviewable profile is locked to its approved knowledge base, course, and source hash', () => {
+  const math = grade9TeacherReviewableProfile({ sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' })
+  assert.deepEqual({ knowledgeBaseId: math?.knowledgeBaseId, courseId: math?.courseId, lessons: math?.lessons }, { knowledgeBaseId: 70, courseId: 78, lessons: 30 })
+  assert.equal(grade9TeacherReviewableProfile({ sha256: 'f'.repeat(64), grade: 9, subject: 'math', volume: 'upper' }), null)
 })
 
 test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {
