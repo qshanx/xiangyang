@@ -6,7 +6,7 @@
     "implementationCommit": "dc51ed5cf7b76e2868d2a25f14ddbdf8af303667",
     "applicationDatabaseConnectionAttempted": false,
     "applicationDatabaseWrites": 0,
-    "privateExecutionReportSha256": "191cfb4d4aac42124408ff157796ad67f5374edb62b24cec624e080f84ba67c1",
+    "privateExecutionReportSha256": "ef237633f1ad9eb296d8218950d8a753e0ac06d47730a7ab9b4b352bf2f879d9",
     "privateExecutionReportIncluded": false,
     "privateExecutionReportDestroyedAfterRedaction": true,
     "temporarySourceTreeDestroyedAfterReadback": true,
@@ -23,7 +23,7 @@
       "read fixed controlled ingress privately",
       "stage source assets through the production importer storage adapter into a disposable source root",
       "apply the current recap importer with its actual candidate preparation path",
-      "create and read back a controlled structural second-candidate envelope that references only the current PDF and a distinct manifest identity",
+      "create a complete structured second-candidate envelope from controlled fixed ingress, mutate only its manifest identity, and read it through readPrivateStructureCandidate",
       "run the deployment rollback implementation for the durable current receipt",
       "read each marker and asset state from the temporary filesystem",
       "retry the same backup and receipt and verify zero file and database writes",
@@ -44,7 +44,7 @@
       "sharedPdf": true,
       "currentManifest": true,
       "otherCandidateSidecar": false,
-      "otherCandidateEnvelopeValid": false,
+      "otherCandidateReaderAccepted": false,
       "referenceRelation": {
         "sharedPdfReferencedByAtLeastOneCandidate": true,
         "currentManifestReferencedByAtLeastOneCandidate": true
@@ -63,7 +63,7 @@
       "sharedPdf": true,
       "currentManifest": true,
       "otherCandidateSidecar": true,
-      "otherCandidateEnvelopeValid": true,
+      "otherCandidateReaderAccepted": true,
       "referenceRelation": {
         "sharedPdfReferencedByAtLeastOneCandidate": true,
         "currentManifestReferencedByAtLeastOneCandidate": true
@@ -82,7 +82,7 @@
       "sharedPdf": true,
       "currentManifest": false,
       "otherCandidateSidecar": true,
-      "otherCandidateEnvelopeValid": true,
+      "otherCandidateReaderAccepted": true,
       "referenceRelation": {
         "sharedPdfReferencedByAtLeastOneCandidate": true,
         "currentManifestReferencedByAtLeastOneCandidate": false
@@ -101,7 +101,7 @@
       "sharedPdf": true,
       "currentManifest": false,
       "otherCandidateSidecar": true,
-      "otherCandidateEnvelopeValid": true,
+      "otherCandidateReaderAccepted": true,
       "referenceRelation": {
         "sharedPdfReferencedByAtLeastOneCandidate": true,
         "currentManifestReferencedByAtLeastOneCandidate": false
@@ -112,6 +112,7 @@
     "currentImporterApplied": true,
     "controlledOtherCandidateReferencesSharedPdfOnly": true,
     "controlledOtherCandidateManifestIdentity": "distinct_noncurrent",
+    "otherCandidateReaderAccepted": true,
     "currentRollback": {
       "commonCommitRemoved": true,
       "restoredCurrentSidecarCount": 4,

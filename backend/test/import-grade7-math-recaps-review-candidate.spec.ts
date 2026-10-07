@@ -6,6 +6,7 @@ import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-document-version-source-storage'
+import { readPrivateStructureCandidate } from '../src/courses-admin/textbook-structure-candidate-storage'
 import {
   GRADE7_MATH_RECAPS_COMMIT_MARKER_FILENAME,
   GRADE7_MATH_RECAPS_REVIEW_CONTRACT as CONTRACT,
@@ -22,6 +23,11 @@ import {
   stageRecapCandidateAssets,
   writeImportReceipt,
 } from '../scripts/import-grade7-math-recaps-review-candidate'
+import { GRADE7_MATH_TRIANGLE_REVIEW_CONTRACT as TRIANGLE_CONTRACT } from '../scripts/grade7-math-triangle-review-candidate-contract'
+import {
+  prepareTriangleCandidate,
+  readFixedIngress as readTriangleFixedIngress,
+} from '../scripts/import-grade7-math-triangle-review-candidate'
 import { acquireFixedIngressAssetLocks, releaseFixedIngressAssetLocks } from '../scripts/fixed-ingress-immutable-asset-lock'
 import { acquirePrivateTextbookCandidateLock, releasePrivateTextbookCandidateLock } from '../scripts/private-textbook-candidate-lock'
 
@@ -43,6 +49,7 @@ const {
 
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const ingressRoot = '/private/tmp/xiangyang-grade7-upper-math-recaps-review-ingress'
+const triangleIngressRoot = '/private/tmp/xiangyang-grade7-upper-math-1-1-triangle-review-ingress'
 
 function target(sourceMode: 'manifest' | 'registered_pdf' = 'manifest'): any {
   // Production's identities intentionally differ in manifest mode: original
@@ -102,6 +109,25 @@ function immutable() {
   return {
     pdf: { sha256: CONTRACT.pdfSha256, storageObjectRef: `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`, sizeBytes: 156873941, createdByThisRun: false },
     manifest: { sha256: CONTRACT.manifestSha256, storageObjectRef: `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`, sizeBytes: 293724, createdByThisRun: false },
+  }
+}
+
+function sharedPdfOtherCandidateTarget(): any {
+  const originalPdf = { id: 397, knowledgeBaseId: 51, fileType: 'pdf', fileHash: TRIANGLE_CONTRACT.pdfSha256, currentReadyVersionId: 790 }
+  const bindingVersion = {
+    id: 915, versionRef: 'document-version:399:1', status: 'ready', sourceFileHash: 'c'.repeat(64), sourceFileType: 'json',
+    document: { id: 399, knowledgeBaseId: 51, fileType: 'json', fileHash: 'c'.repeat(64), currentReadyVersionId: 915 },
+  }
+  const contentVersion = {
+    id: 916, versionRef: 'document-version:516:1', status: 'ready', sourceFileHash: TRIANGLE_CONTRACT.manifestSha256, sourceFileType: 'json',
+    document: { id: 516, knowledgeBaseId: 51, fileType: 'json', fileHash: TRIANGLE_CONTRACT.manifestSha256, currentReadyVersionId: 916 },
+  }
+  return {
+    courseId: 777, knowledgeBaseId: 51, lessonId: 691, pdfDocumentId: 397,
+    contentDocumentVersionId: 916, contentDocumentVersionRef: contentVersion.versionRef,
+    bindingDocumentVersionId: 915, bindingSectionVersionId: 918,
+    bindingDocumentVersionRef: bindingVersion.versionRef, bindingSectionVersionRef: 'section:binding:779:1', sourceMode: 'manifest',
+    originalPdf, bindingVersion, contentVersion,
   }
 }
 
@@ -1202,22 +1228,49 @@ test('deployment compensation restores a durable recap after post-commit teardow
 test('recap rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-shared-asset-rollback-'))
   const reports = join(root, 'reports')
+  const otherCourseId = 777
+  const otherLessonId = 691
+  const otherManifestHash = 'a'.repeat(64)
   try {
     const sourcePdf = await fs.readFile(join(ingressRoot, CONTRACT.files.pdf))
     const sourceManifest = await fs.readFile(join(ingressRoot, CONTRACT.files.manifest))
+    const triangleIngress = await readTriangleFixedIngress(triangleIngressRoot)
+    const otherCandidate = prepareTriangleCandidate(triangleIngress.candidateValue, sharedPdfOtherCandidateTarget())
+    assert.equal(otherCandidate.source.pdfHash, CONTRACT.pdfSha256)
+    otherCandidate.source.manifestHash = otherManifestHash
     const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
     const manifestRef = `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`
     await Promise.all([
       fs.mkdir(reports),
       fs.mkdir(dirname(join(root, pdfRef)), { recursive: true }),
       fs.mkdir(dirname(join(root, manifestRef)), { recursive: true }),
-      fs.mkdir(join(root, 'teacher-structure-candidates', '777'), { recursive: true }),
+      fs.mkdir(join(root, 'teacher-structure-candidates', String(otherCourseId)), { recursive: true }),
     ])
     await Promise.all([
       fs.writeFile(join(root, pdfRef), sourcePdf),
       fs.writeFile(join(root, manifestRef), sourceManifest),
-      fs.writeFile(join(root, 'teacher-structure-candidates', '777', '690.json'), JSON.stringify({ payload: { source: { pdfHash: CONTRACT.pdfSha256, manifestHash: 'a'.repeat(64) } } })),
+      fs.writeFile(join(root, 'teacher-structure-candidates', String(otherCourseId), `${otherLessonId}.json`), JSON.stringify({
+        schemaVersion: 1,
+        courseId: otherCourseId,
+        lessonId: otherLessonId,
+        payloadHash: digest(JSON.stringify(otherCandidate)),
+        payload: otherCandidate,
+      })),
     ])
+    const previousSourceRoot = process.env.DOCUMENT_VERSION_SOURCE_ROOT
+    process.env.DOCUMENT_VERSION_SOURCE_ROOT = root
+    try {
+      const readback = await readPrivateStructureCandidate(otherCourseId, otherLessonId, {
+        documentVersionRef: otherCandidate.source.bindingDocumentVersionRef,
+        sectionVersionRef: otherCandidate.source.bindingSectionVersionRef,
+      })
+      assert.ok(readback)
+      assert.equal(readback.source.pdfHash, CONTRACT.pdfSha256)
+      assert.equal(readback.source.manifestHash, otherManifestHash)
+    } finally {
+      if (previousSourceRoot === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_ROOT
+      else process.env.DOCUMENT_VERSION_SOURCE_ROOT = previousSourceRoot
+    }
     await applyRecapCandidates({
       sourceRoot: root, target: target(), candidates: prepareRecapCandidates(await recaps(), target()),
       immutable: { pdf: { ...immutable().pdf, createdByThisRun: true }, manifest: { ...immutable().manifest, createdByThisRun: true } },
