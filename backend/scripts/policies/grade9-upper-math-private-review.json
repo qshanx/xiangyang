@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "kind": "grade9-upper-math-private-review-policy",
+  "scope": { "grade": 9, "subject": "math", "volume": "upper", "edition": "鲁教版（五·四学制）" },
+  "source": { "pdfSha256": "28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75", "physicalPageCount": 157 },
+  "target": { "courseId": 78, "knowledgeBaseId": 70, "documentId": 421, "courseName": "九年级上册数学鲁教版（五·四学制）" },
+  "chapters": [
+    { "chapterNo": 1, "title": "反比例函数", "pageStart": 8, "pageEnd": 29, "sections": [{ "code": "1-1", "title": "反比例函数", "page": 9 }, { "code": "1-2", "title": "反比例函数的图象与性质", "page": 12 }, { "code": "1-3", "title": "反比例函数的应用", "page": 21 }, { "code": "1-review", "title": "回顾与思考", "page": 24 }, { "code": "1-exercises", "title": "复习题", "page": 24 }, { "code": "1-project", "title": "能将矩形的周长和面积同时加倍吗", "page": 26 }] },
+    { "chapterNo": 2, "title": "直角三角形的边角关系", "pageStart": 30, "pageEnd": 67, "sections": [{ "code": "2-1", "title": "锐角三角函数", "page": 31 }, { "code": "2-2", "title": "30°，45°，60°角的三角函数值", "page": 37 }, { "code": "2-3", "title": "用计算器求锐角的三角函数值", "page": 41 }, { "code": "2-4", "title": "解直角三角形", "page": 47 }, { "code": "2-5", "title": "三角函数的应用", "page": 53 }, { "code": "2-6", "title": "利用三角函数测高", "page": 58 }, { "code": "2-review", "title": "回顾与思考", "page": 61 }, { "code": "2-exercises", "title": "复习题", "page": 61 }, { "code": "2-project", "title": "设计遮阳篷", "page": 65 }] },
+    { "chapterNo": 3, "title": "二次函数", "pageStart": 68, "pageEnd": 125, "sections": [{ "code": "3-1", "title": "对函数的再认识", "page": 69 }, { "code": "3-2", "title": "二次函数", "page": 76 }, { "code": "3-3", "title": "二次函数 y=ax² 的图象与性质", "page": 78 }, { "code": "3-4", "title": "二次函数 y=ax²+bx+c 的图象与性质", "page": 85 }, { "code": "3-5", "title": "确定二次函数的表达式", "page": 97 }, { "code": "3-6", "title": "二次函数的应用", "page": 103 }, { "code": "3-7", "title": "二次函数与一元二次方程", "page": 111 }, { "code": "3-review", "title": "回顾与思考", "page": 118 }, { "code": "3-exercises", "title": "复习题", "page": 119 }, { "code": "3-project", "title": "拱桥形状设计", "page": 124 }] },
+    { "chapterNo": 4, "title": "投影与视图", "pageStart": 126, "pageEnd": 151, "sections": [{ "code": "4-1", "title": "投影", "page": 127 }, { "code": "4-2", "title": "视图", "page": 139 }, { "code": "4-review", "title": "回顾与思考", "page": 148 }, { "code": "4-exercises", "title": "复习题", "page": 149 }] },
+    { "chapterNo": 5, "title": "总复习题", "pageStart": 152, "pageEnd": 156, "sections": [{ "code": "review-all", "title": "总复习题", "page": 152 }] }
+  ],
+  "publicationBoundary": { "teacherPrivateOnly": true, "studentVisible": false, "rag": false, "questionBank": false, "aiCoach": false, "requiresHumanReview": true }
+}
