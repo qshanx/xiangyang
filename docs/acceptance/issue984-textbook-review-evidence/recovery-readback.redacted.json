@@ -1,9 +1,9 @@
 {
-  "schemaVersion": "issue984-textbook-review-recovery-evidence-v2",
+  "schemaVersion": "issue984-textbook-review-recovery-evidence-v3",
   "evidenceBoundary": {
     "collection": "temporary isolated filesystem; no application or production database connection",
-    "sourceCommit": "932c90b700c919f4048a8a775e36ba4b88b9fe6f",
-    "privateExecutionReportSha256": "97ee1ca135438bdca865e2fd7b344db32ff15886a93100619393ba8e9e9039fe",
+    "sourceCommit": "8de2fe4cd0f2de6a172b54ad0a97d1af87cab753",
+    "privateExecutionReportSha256": "87a20dbccdbc94b339e2f43d4fb8168cb3e6070ecb776f3dc30de81d8b32af20",
     "privateExecutionReportIncluded": false,
     "omitted": [
       "textbook body",
@@ -19,8 +19,12 @@
       "execute controlled import/reader/rollback/retry sequence in a temporary private filesystem",
       "write private execution report",
       "remove temporary source and rejected roots",
-      "derive this aggregate-only readback without reversible source values"
-    ]
+      "derive this aggregate-only readback without reversible source values",
+      "inject post-commit resource teardown failure after durable candidate commit, then verify receipt-bound recovery and zero-write retry"
+    ],
+    "postCommitTeardownPrivateExecutionReportSha256": "8fcca02697460694e84b7b13b73cc020195f87a0979b93749f63eb69c1bb0a3b",
+    "postCommitTeardownPrivateExecutionReportIncluded": false,
+    "postCommitTeardownPrivateExecutionReportDestroyedAfterRedaction": true
   },
   "correctImportReadback": {
     "groupMemberCount": 4,
@@ -147,6 +151,24 @@
     "sourceRootRemoved": true,
     "rejectedRootRemoved": true,
     "badIngressRemoved": true,
-    "receiptWindowRootRemoved": true
+    "receiptWindowRootRemoved": true,
+    "postCommitTeardownTemporaryRootRemoved": true
+  },
+  "postCommitTeardownRecoveryReadback": {
+    "disconnectFailureInjected": true,
+    "importerExitObservedAsFailure": true,
+    "durableCommitRetainedAllFourMembers": true,
+    "durableCommitMarkerRetained": true,
+    "durableBackupAndReceiptRetained": true,
+    "sameReceiptRecoveryRemovedCommit": true,
+    "sameReceiptRecoveryRestoredMemberCount": 4,
+    "sameReceiptRecoveryRemovedCreatedAssetCount": 2,
+    "sameReceiptRecoveryRetainedSharedAssetCount": 0,
+    "sameReceiptRecoveryRestoredPreImportMemberState": true,
+    "sameReceiptRecoveryRemovedCreatedAssets": true,
+    "durableReceiptAndBackupBindingVerified": true,
+    "retryFileWrites": 0,
+    "retryDatabaseWrites": 0,
+    "temporaryRootRemoved": true
   }
 }

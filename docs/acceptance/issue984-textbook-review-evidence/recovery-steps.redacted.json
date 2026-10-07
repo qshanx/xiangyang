@@ -1,9 +1,9 @@
 {
-  "schemaVersion": "issue984-textbook-review-recovery-steps-evidence-v1",
+  "schemaVersion": "issue984-textbook-review-recovery-steps-evidence-v2",
   "evidenceBoundary": {
     "collection": "temporary isolated filesystem; no application or production database connection",
-    "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748",
-    "privateExecutionReportSha256": "35a3875ad09747a827e4839fb21a623f27dcca5e6203e3f32722f8d779053974",
+    "sourceCommit": "8de2fe4cd0f2de6a172b54ad0a97d1af87cab753",
+    "privateExecutionReportSha256": "39bd8335a52f235f6a2cba2a1372b9c7d1c196425b47b81661d35d1d11d0b9dc",
     "privateExecutionReportIncluded": false,
     "omitted": [
       "textbook body",
@@ -19,8 +19,12 @@
       "execute controlled import/reader/rollback/retry sequence in a temporary private filesystem",
       "write private execution report",
       "remove temporary source and rejected roots",
-      "derive a per-step state ledger without reversible source values"
-    ]
+      "derive a per-step state ledger without reversible source values",
+      "inject post-commit resource teardown failure after durable candidate commit, then verify receipt-bound recovery and zero-write retry"
+    ],
+    "postCommitTeardownPrivateExecutionReportSha256": "8fcca02697460694e84b7b13b73cc020195f87a0979b93749f63eb69c1bb0a3b",
+    "postCommitTeardownPrivateExecutionReportIncluded": false,
+    "postCommitTeardownPrivateExecutionReportDestroyedAfterRedaction": true
   },
   "stepLedger": {
     "correctImport": {
@@ -276,6 +280,100 @@
       "fileWrites": 0,
       "databaseWrites": 0,
       "result": "idempotent_noop"
+    },
+    "postCommitTeardown": {
+      "compensationBeforeImport": {
+        "state": "armed",
+        "importerStartAfterArming": true,
+        "recoveryRequiresDurableBackupAndReceipt": true,
+        "databaseWrites": 0
+      },
+      "durableCommitBeforeTeardown": {
+        "commonCommitMarker": "present",
+        "sidecars": {
+          "1-6": "present",
+          "2-5": "present",
+          "3-4": "present",
+          "5-4": "present"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "present",
+            "decision": "created_by_this_run",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "present",
+            "decision": "created_by_this_run",
+            "objectLocatorOmitted": true
+          }
+        },
+        "appliedCandidateWriteCount": 4,
+        "validationDatabaseWrites": 0
+      },
+      "postCommitTeardownFailure": {
+        "event": "injected_disconnect_failure_after_durable_commit",
+        "importerExitObservedAsFailure": true,
+        "commonCommitMarker": "present",
+        "sidecars": {
+          "1-6": "present",
+          "2-5": "present",
+          "3-4": "present",
+          "5-4": "present"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "immutableAssetPresentCount": 2,
+        "databaseWrites": 0
+      },
+      "sameReceiptRecovery": {
+        "commonCommitMarker": "absent",
+        "sidecars": {
+          "1-6": "absent",
+          "2-5": "absent",
+          "3-4": "absent",
+          "5-4": "absent"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "immutableAssets": {
+          "immutable_asset_A": {
+            "state": "absent",
+            "decision": "removed_after_same_receipt_recovery",
+            "objectLocatorOmitted": true
+          },
+          "immutable_asset_B": {
+            "state": "absent",
+            "decision": "removed_after_same_receipt_recovery",
+            "objectLocatorOmitted": true
+          }
+        },
+        "restoredMemberCount": 4,
+        "removedCreatedAssetCount": 2,
+        "retainedSharedAssetCount": 0,
+        "receiptAndBackupBinding": "same_durable_pair_verified_and_redacted",
+        "databaseWrites": 0
+      },
+      "retryAfterRecovery": {
+        "commonCommitMarker": "absent",
+        "sidecars": {
+          "1-6": "absent",
+          "2-5": "absent",
+          "3-4": "absent",
+          "5-4": "absent"
+        },
+        "receipt": "present",
+        "backup": "present",
+        "recovery": "absent",
+        "fileWrites": 0,
+        "databaseWrites": 0,
+        "result": "idempotent_noop"
+      }
     }
   },
   "correctImportReadback": {
@@ -403,6 +501,24 @@
     "sourceRootRemoved": true,
     "rejectedRootRemoved": true,
     "badIngressRemoved": true,
-    "receiptWindowRootRemoved": true
+    "receiptWindowRootRemoved": true,
+    "postCommitTeardownTemporaryRootRemoved": true
+  },
+  "postCommitTeardownRecoveryReadback": {
+    "disconnectFailureInjected": true,
+    "importerExitObservedAsFailure": true,
+    "durableCommitRetainedAllFourMembers": true,
+    "durableCommitMarkerRetained": true,
+    "durableBackupAndReceiptRetained": true,
+    "sameReceiptRecoveryRemovedCommit": true,
+    "sameReceiptRecoveryRestoredMemberCount": 4,
+    "sameReceiptRecoveryRemovedCreatedAssetCount": 2,
+    "sameReceiptRecoveryRetainedSharedAssetCount": 0,
+    "sameReceiptRecoveryRestoredPreImportMemberState": true,
+    "sameReceiptRecoveryRemovedCreatedAssets": true,
+    "durableReceiptAndBackupBindingVerified": true,
+    "retryFileWrites": 0,
+    "retryDatabaseWrites": 0,
+    "temporaryRootRemoved": true
   }
 }
