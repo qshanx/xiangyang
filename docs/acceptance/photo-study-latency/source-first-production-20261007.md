@@ -15,7 +15,7 @@
 
 ## 2026-10-08 非 Flash 兼容修复范围
 
-第二轮独立审查的 Standards 通过，Spec 发现非 Flash 原提示词规定 analysis 为空、却没有安排参考补全的 P1。后续修复保留每模型原识题提示词及选择器，缺答案或解析时进入同一持久任务；V2 编辑后同步重识别亦补齐空解析。现有 A～F 的精确历史版本与全文仍保留，不能写成新补丁已实跑非 Flash 模型。DeepSeek 首次源题路径原本 requiresReference=true，该新增判定短路；prompt、模型、参数和求解输入保持原值。新修复单独记录[空解析协议及真实 PostgreSQL 闭环证据和默认模块 CI](source-first-fallback-20261008-evidence.md)；既有前端源码与截图继续按 ff44 版本引用。
+第二轮独立审查的 Standards 通过，Spec 发现非 Flash 原提示词规定 analysis 为空、却没有安排参考补全的 P1。后续修复保留每模型原识题提示词及选择器，缺答案或解析时进入同一持久任务；V2 编辑后同步重识别亦补齐空解析。现有 A～F 的精确历史版本与全文仍保留，不能写成新补丁已实跑非 Flash 模型。DeepSeek 首次源题路径原本 requiresReference=true，该新增判定短路；prompt、模型、参数和求解输入保持原值。新修复单独记录[空解析协议及真实 PostgreSQL 闭环证据和默认模块 CI](source-first-fallback-20261008-evidence.md)；既有前端源码与截图继续按 ff44 版本引用。最终生产修复为 `38150ddab56649e4b10fe6b5e97088ed3ab541d4`；后续只修历史测试夹具的 `2bd19a9e315f6382689bea008cf23110e91bd0bb` 默认后端模块 CI 已全部通过（实际PG36/36，后端696通过/16环境跳过，构建通过）。原38150历史夹具失败与定向引擎环境失败均保留，之后只追加证据文档。
 
 ## 结论
 
