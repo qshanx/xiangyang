@@ -32,13 +32,13 @@ rag_maintenance_marker="$DEPLOY_PATH/.rag-cutover-maintenance"
 # Set before the ERR trap because the fixed triangle ingress can be reached
 # only later in the release. The compensation uses no database or app code.
 grade7_math_triangle_candidate_compensation_armed=0
-grade7_math_triangle_candidate_marker_created=0
+grade7_math_triangle_candidate_marker_may_exist=0
 grade7_math_triangle_candidate_backup=''
 grade7_math_triangle_candidate_receipt=''
 grade7_math_triangle_candidate_marker=''
 grade7_math_triangle_candidate_source_root=''
 grade7_math_recaps_candidate_compensation_armed=0
-grade7_math_recaps_candidate_marker_created=0
+grade7_math_recaps_candidate_marker_may_exist=0
 grade7_math_recaps_candidate_backup=''
 grade7_math_recaps_candidate_receipt=''
 grade7_math_recaps_candidate_marker=''
@@ -93,7 +93,7 @@ rollback_grade7_math_triangle_candidate() {
     --backup "$grade7_math_triangle_candidate_backup" \
     --receipt "$grade7_math_triangle_candidate_receipt" \
     > "$report"; then
-    if (( grade7_math_triangle_candidate_marker_created == 1 )); then
+    if (( grade7_math_triangle_candidate_marker_may_exist == 1 )); then
       if ! rm -f -- "$grade7_math_triangle_candidate_marker"; then
         echo "七上数学 1-1 私有候选已回滚，但本次 marker 删除失败：$grade7_math_triangle_candidate_marker" >&2
       fi
@@ -123,7 +123,7 @@ rollback_grade7_math_recaps_candidate() {
     --backup "$grade7_math_recaps_candidate_backup" \
     --receipt "$grade7_math_recaps_candidate_receipt" \
     > "$report"; then
-    if (( grade7_math_recaps_candidate_marker_created == 1 )); then
+    if (( grade7_math_recaps_candidate_marker_may_exist == 1 )); then
       if ! rm -f -- "$grade7_math_recaps_candidate_marker"; then
         echo "七上数学回顾与思考候选已回滚，但本次 marker 删除失败：$grade7_math_recaps_candidate_marker" >&2
       fi
@@ -495,8 +495,10 @@ if (receipt.candidateWrite !== report.candidateWrite || receipt.target?.courseId
   throw new Error('Grade 7 triangle receipt/report disagreement');
 }
 NODE
+  # install can copy the marker before a later mode-setting failure. Arm its
+  # removal first so ERR compensation covers that partially completed copy.
+  grade7_math_triangle_candidate_marker_may_exist=1
   install -m 600 "$grade7_math_triangle_candidate_receipt" "$grade7_math_triangle_candidate_marker"
-  grade7_math_triangle_candidate_marker_created=1
   echo "✅ 七年级上册数学 1-1《认识三角形》已写入私有教师复核候选；备份、回执和运行报告: $backup_dir"
 fi
 # GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_END
@@ -574,8 +576,10 @@ const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
 const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
 if (JSON.stringify(receipt) !== JSON.stringify(report)) throw new Error('Grade 7 recaps receipt/report disagreement');
 NODE
+  # install can copy the marker before a later mode-setting failure. Arm its
+  # removal first so ERR compensation covers that partially completed copy.
+  grade7_math_recaps_candidate_marker_may_exist=1
   install -m 600 "$grade7_math_recaps_candidate_receipt" "$grade7_math_recaps_candidate_marker"
-  grade7_math_recaps_candidate_marker_created=1
   echo "✅ 七年级上册数学四段《回顾与思考》已写入私有教师复核候选；备份、回执和运行报告: $backup_dir"
 fi
 # GRADE7_MATH_RECAPS_REVIEW_INGRESS_END

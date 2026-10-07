@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
@@ -102,6 +102,62 @@ function immutable() {
   return {
     pdf: { sha256: CONTRACT.pdfSha256, storageObjectRef: `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`, sizeBytes: 156873941, createdByThisRun: false },
     manifest: { sha256: CONTRACT.manifestSha256, storageObjectRef: `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`, sizeBytes: 293724, createdByThisRun: false },
+  }
+}
+
+async function assertMarkerCopyFailureCompensates(release: string, input: { gateStart: string; gateEnd: string; rollback: string; prefix: string }) {
+  const start = release.indexOf(input.gateStart)
+  const end = release.indexOf(input.gateEnd)
+  assert.ok(start >= 0 && end > start, `缺少 ${input.prefix} 发布闸门`)
+  const gate = release.slice(start, end)
+  const receipt = `${input.prefix}_receipt`
+  const marker = `${input.prefix}_marker`
+  const install = `install -m 600 "$${receipt}" "$${marker}"`
+  const installAt = gate.indexOf(install)
+  const mayExist = `${input.prefix}_marker_may_exist=1`
+  const mayExistAt = gate.lastIndexOf(mayExist, installAt)
+  assert.ok(mayExistAt >= 0 && mayExistAt < installAt, `${input.prefix} marker 复制前必须纳入 ERR 补偿`)
+  const markerWindowEnd = gate.indexOf('\n  echo ', installAt)
+  assert.ok(markerWindowEnd > installAt, `缺少 ${input.prefix} marker 成功记录`)
+  const markerWindow = gate.slice(mayExistAt, markerWindowEnd)
+  const rollbackStart = release.indexOf(`${input.rollback}() {`)
+  const rollbackEnd = release.indexOf('\n}\n\n', rollbackStart)
+  assert.ok(rollbackStart >= 0 && rollbackEnd > rollbackStart, `缺少 ${input.prefix} ERR 补偿函数`)
+  const rollback = release.slice(rollbackStart, rollbackEnd + 2)
+  const root = await fs.mkdtemp(join(tmpdir(), `${input.prefix}-marker-copy-failure-`))
+  const backup = join(root, 'backup.json')
+  const receiptPath = join(root, 'receipt.json')
+  const markerPath = join(root, 'marker.json')
+  try {
+    await Promise.all([fs.writeFile(backup, '{}'), fs.writeFile(receiptPath, '{}')])
+    const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BASH_ENV' && key !== 'ENV' && !key.startsWith('BASH_FUNC_')))
+    const result = spawnSync('bash', ['-c', `set -u
+${rollback}
+node() { return 0; }
+install() { command cp "$3" "$4"; return 71; }
+backup_dir="$TEST_DEPLOY_ROOT"
+release_dir="$TEST_DEPLOY_ROOT"
+${input.prefix}_compensation_armed=1
+${input.prefix}_marker_may_exist=0
+${input.prefix}_backup="$TEST_DEPLOY_BACKUP"
+${input.prefix}_receipt="$TEST_DEPLOY_RECEIPT"
+${input.prefix}_marker="$TEST_DEPLOY_MARKER"
+${input.prefix}_source_root="$TEST_DEPLOY_ROOT"
+set +e
+${markerWindow}
+install_status=$?
+set -e
+[[ "$install_status" -eq 71 ]]
+${input.rollback}
+[[ ! -e "$${marker}" && ! -L "$${marker}" ]]
+`], {
+      encoding: 'utf8', timeout: 5000,
+      env: { ...environment, TEST_DEPLOY_ROOT: root, TEST_DEPLOY_BACKUP: backup, TEST_DEPLOY_RECEIPT: receiptPath, TEST_DEPLOY_MARKER: markerPath },
+    })
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    await assert.rejects(fs.lstat(markerPath))
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
   }
 }
 
@@ -1209,6 +1265,9 @@ test('domestic release arms recap compensation before import and requires durabl
   assert.match(gate, /grade7-math-recaps-review-rollback\.cjs" --validate/)
   assert.match(gate, /DOCUMENT_VERSION_SOURCE_ROOT="\$grade7_math_recaps_candidate_source_root" npx ts-node/)
   assert.match(gate, /install -m 600 "\$grade7_math_recaps_candidate_receipt" "\$grade7_math_recaps_candidate_marker"/)
+  const markerMayExist = gate.indexOf('grade7_math_recaps_candidate_marker_may_exist=1')
+  const markerInstall = gate.indexOf('install -m 600 "$grade7_math_recaps_candidate_receipt" "$grade7_math_recaps_candidate_marker"')
+  assert.ok(markerMayExist >= 0 && markerMayExist < markerInstall, 'marker 复制前必须纳入 ERR 补偿')
   assert.match(gate, /const configured = loaded\.parsed\?\.DOCUMENT_VERSION_SOURCE_ROOT/)
   assert.doesNotMatch(gate, /--source(?:\s|$)|--manifest(?:\s|$)|\bscp\b|\bssh\b/)
   const imported = gate.indexOf('import-grade7-math-recaps-review-candidate.ts --apply')
@@ -1225,5 +1284,22 @@ test('domestic release arms recap compensation before import and requires durabl
   assert.ok(durableArtifacts >= 0 && rollbackInvocation > durableArtifacts, '仅普通备份和回执存在时才把补偿交给回执校验回滚器')
   assert.match(rollbackGate, /--backup "\$grade7_math_recaps_candidate_backup"/)
   assert.match(rollbackGate, /--receipt "\$grade7_math_recaps_candidate_receipt"/)
+  assert.match(rollbackGate, /if \(\( grade7_math_recaps_candidate_marker_may_exist == 1 \)\); then\n      if ! rm -f -- "\$grade7_math_recaps_candidate_marker"/)
   assert.ok(release.indexOf('rollback_grade7_math_recaps_candidate\n  rollback_grade7_math_triangle_candidate') >= 0, '通用 ERR 回滚必须先补偿四段私有候选')
+})
+
+test('domestic release removes either review marker when install copies it then fails', async () => {
+  const release = await fs.readFile(resolve(__dirname, '../../deploy/scripts/deploy-domestic.sh'), 'utf8')
+  await assertMarkerCopyFailureCompensates(release, {
+    gateStart: '# GRADE7_MATH_RECAPS_REVIEW_INGRESS_BEGIN',
+    gateEnd: '# GRADE7_MATH_RECAPS_REVIEW_INGRESS_END',
+    rollback: 'rollback_grade7_math_recaps_candidate',
+    prefix: 'grade7_math_recaps_candidate',
+  })
+  await assertMarkerCopyFailureCompensates(release, {
+    gateStart: '# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_BEGIN',
+    gateEnd: '# GRADE7_MATH_TRIANGLE_REVIEW_INGRESS_END',
+    rollback: 'rollback_grade7_math_triangle_candidate',
+    prefix: 'grade7_math_triangle_candidate',
+  })
 })
