@@ -172,6 +172,16 @@ const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-1-6-initial.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-1-6-ocr-expanded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-1-6-refreshed.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-2-5-next-node.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-3-4-refreshed.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/candidate-5-4-reloaded.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p9-focused.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p9-whole.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p10-selected.png',
+  'docs/acceptance/issue984-textbook-review-evidence/visuals/final-013857bb-pixel-mask/triangle-p10-pdf-open.png',
 ])
 // These exact entrypoints execute the backend regression suite, including the
 // disposable report DB. Do not infer a scope for arbitrary backend scripts.

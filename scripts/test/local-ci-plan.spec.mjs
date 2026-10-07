@@ -116,6 +116,16 @@ test('#984 textbook review evidence allows only the committed redacted readback 
     prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png',
     prefix + 'visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png',
     prefix + 'visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-initial.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-ocr-expanded.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-refreshed.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-2-5-next-node.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-3-4-refreshed.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-5-4-reloaded.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p9-focused.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p9-whole.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p10-selected.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/triangle-p10-pdf-open.png',
     prefix + 'screenshot-manifest.redacted.json',
     prefix + 'visuals/review-candidate-320.png',
     prefix + 'visuals/review-candidate-430.png',
@@ -125,6 +135,8 @@ test('#984 textbook review evidence allows only the committed redacted readback 
   assert.equal(classify(evidence), 'docs')
   assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
   assert.equal(classify([...evidence, 'frontend/src/views/admin/TextbookKnowledgeReview.vue']), 'frontend')
+  assert.equal(classify([...evidence, 'backend/src/courses-admin/textbook-knowledge-review.service.ts']), 'backend-textbook')
+  assert.equal(classify([...evidence, 'deploy/scripts/deploy-domestic.sh']), 'partial')
   for (const path of [
     prefix + 'readback.json',
     prefix + 'other.redacted.json',
@@ -137,6 +149,8 @@ test('#984 textbook review evidence allows only the committed redacted readback 
     prefix + 'visuals/final-3dfec66e/unregistered.png',
     prefix + 'visuals/final-3dfec66e-pixel-mask/matrix-390-switch-copy.png',
     prefix + 'visuals/final-3dfec66e-pixel-mask/unregistered.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/candidate-1-6-initial-copy.png',
+    prefix + 'visuals/final-013857bb-pixel-mask/unregistered.png',
     prefix + 'visuals/review-candidate-1440.png',
     prefix + 'visuals/unregistered.png',
     prefix + 'collect-evidence.mjs',
