@@ -20,7 +20,7 @@
     ],
     "nonReversibleTextbookContentRemoval": true,
     "privateReportIncluded": false,
-    "privateReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
+    "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
     "rawBrowserCapturesIncluded": false
   },
   "finalChecks": {
@@ -31,9 +31,9 @@
     "protectedWriteGroupCount": 4,
     "protectedWriteRelationCount": 83
   },
-  "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
+  "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
   "schemaVersion": "issue984-textbook-review-coverage-redacted-v3",
-  "sourceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
+  "sourceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
   "vc01": {
     "candidateApiReadback": [
       {
@@ -122,11 +122,27 @@
   },
   "vc02": {
     "authorization": {
-      "allCandidateDetailStatuses200": true,
-      "authorizedListStatus": 200,
+      "authorizedActiveRoleWithoutKnowledgeBaseGrant": {
+        "candidateStatus": 403,
+        "listStatus": 200,
+        "sourceFileStatus": 403,
+        "visibleItemCount": 0
+      },
+      "authorizedReviewRole": {
+        "allCandidateDetailStatuses200": true,
+        "listStatus": 200
+      },
+      "deniedRolePathCoverage": {
+        "knowledgeBaseScopeHiddenAndDenied": true,
+        "missingReviewPermissionDenied": true,
+        "unsupportedCustomActiveRoleDenied": true
+      },
       "globalPermissionGuardStatus": 403,
-      "knowledgeBaseScopeGuardStatus": 403,
-      "sourceFileScopeGuardStatus": 403
+      "unsupportedCustomActiveRoleWithAdminMembership": {
+        "candidateStatus": 403,
+        "listStatus": 403,
+        "sourceFileStatus": 403
+      }
     },
     "formalAndPrivateSourceSnapshot": {
       "formalAndRagRelations": [
@@ -1379,14 +1395,14 @@
       ]
     },
     "readOnlyReceipt": {
-      "authLoginPosts": 4,
+      "authLoginPosts": 5,
       "blockedBrowserWriteRequests": 0,
-      "browserReadRequests": 52,
-      "directReadRequests": 14,
+      "browserReadRequests": 37,
+      "directReadRequests": 17,
       "formalSnapshotIdentical": true,
       "protectedDatasetWrites": 0,
       "protectedWriteSideSnapshotIdentical": true,
-      "requestDigest": "11999b97d43aeb8dd724dc2e9d02db13727304fa3d456ba33cc3c6911d0cc7df",
+      "requestDigest": "b1b8110454d6eb796bec0eb7501e095566504166b0a4a501556b7ebeaee104a8",
       "unexpectedNonReadRequests": 0
     }
   },

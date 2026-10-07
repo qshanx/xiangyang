@@ -1,4 +1,24 @@
 {
+  "currentActiveRoleReadback": {
+    "authorizedActiveRoleWithoutKnowledgeBaseGrant": {
+      "candidateStatus": 403,
+      "listStatus": 200,
+      "sourceFileStatus": 403,
+      "visibleItemCount": 0
+    },
+    "candidateAndTriangleReadbackIncluded": true,
+    "customActiveRoleWithAdminMembership": {
+      "candidateStatus": 403,
+      "listStatus": 403,
+      "sourceFileStatus": 403
+    },
+    "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
+    "file": "readback-coverage.redacted.json",
+    "formalAndProtectedSnapshotsIdentical": true,
+    "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
+    "redactedFileSha256": "9e6294a49597f57bf3a2e9b2f84a06f3b2f0c06e2d5a865b266202482b1a6c83",
+    "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2"
+  },
   "evidenceBoundary": {
     "nonReversibleTextbookContentRemoval": true,
     "privateRawReportsIncluded": false,
@@ -6,16 +26,28 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "evidenceWorkspaceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
+  "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
   "finalReadbackArtifacts": {
-    "actualPixelVisualCapture": {
-      "captureCount": 12,
+    "coverage": {
       "covers": [
         "VC-01",
+        "VC-02",
         "VC-04"
       ],
+      "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
+      "file": "readback-coverage.redacted.json",
+      "formalAndRagRelationCount": 19,
+      "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
+      "privateSidecarReadbackCount": 1,
+      "protectedWriteRelationCount": 83,
+      "redactedFileSha256": "9e6294a49597f57bf3a2e9b2f84a06f3b2f0c06e2d5a865b266202482b1a6c83",
+      "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2"
+    },
+    "historicalStaticPixelVisualCapture": {
+      "captureCount": 12,
+      "captureEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
+      "captureRuntimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
       "directory": "visuals/final-3dfec66e-pixel-mask",
-      "evidenceWorkspaceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
       "file": "visual-capture-manifest.redacted.json",
       "files": [
         "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
@@ -33,24 +65,9 @@
       ],
       "method": "opaque_pixel_mask_only",
       "noLayoutReconstruction": true,
-      "privateRawReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
-      "redactedFileSha256": "a75af951c666e8a09344137147ee5a7adc8dfbb9b57dc7eca0fc77d615bcb989",
-      "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314"
-    },
-    "coverage": {
-      "covers": [
-        "VC-01",
-        "VC-02",
-        "VC-04"
-      ],
-      "evidenceWorkspaceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-      "file": "readback-coverage.redacted.json",
-      "formalAndRagRelationCount": 19,
-      "privateReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
-      "privateSidecarReadbackCount": 1,
-      "protectedWriteRelationCount": 83,
-      "redactedFileSha256": "aefa3421d929fb8e90d9bb4b66c6b3eb601ab3faf4f56979175f07fb23434ef0",
-      "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314"
+      "privateCaptureReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
+      "redactedFileSha256": "a7a4081462920e8e6c3bce755d8f88c6f10ad16b364c9f4c81bd1660e89ac194",
+      "useLimit": "static layout and responsive interaction evidence; excluded from current authorization conclusions"
     },
     "recapRecovery": {
       "covers": [
@@ -92,8 +109,8 @@
       "visuals/final-3dfec66e/triangle-p10-selected.png",
       "visuals/final-3dfec66e/triangle-p10-pdf-open.png"
     ],
-    "status": "historical only; excluded from all current VC-01 through VC-04 conclusions"
+    "status": "historical only; excluded from current active-role authorization and snapshot conclusions"
   },
-  "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-  "schemaVersion": "issue984-textbook-review-evidence-v5"
+  "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
+  "schemaVersion": "issue984-textbook-review-evidence-v6"
 }

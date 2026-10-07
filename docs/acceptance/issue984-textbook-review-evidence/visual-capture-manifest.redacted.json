@@ -506,5 +506,24 @@
   "privateSourceReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
   "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
   "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v1",
+  "scopeLimit": {
+    "captureEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
+    "captureRuntimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
+    "captureUse": "historical static layout and responsive interaction evidence only",
+    "currentReadbackBinding": {
+      "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
+      "file": "readback-coverage.redacted.json",
+      "kind": "current API authorization and read-only snapshot readback",
+      "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
+      "redactedFileSha256": "9e6294a49597f57bf3a2e9b2f84a06f3b2f0c06e2d5a865b266202482b1a6c83",
+      "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2"
+    },
+    "notEvidenceOf": [
+      "current active-role authorization",
+      "current role membership resolution",
+      "current formal or protected write-side snapshot equality"
+    ],
+    "privateCaptureReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46"
+  },
   "workspaceEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314"
 }
