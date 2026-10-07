@@ -1,9 +1,48 @@
 {
+  "ac02": {
+    "logoutReloginAndActiveRoleContinuity": {
+      "actualUiLogoutAndRelogin": true,
+      "apiAndDomReadback": [
+        {
+          "activeRole": "admin_super",
+          "apiAllScoreableFalse": true,
+          "apiCandidateState": "pending_human_review",
+          "domCandidateManualOnly": true,
+          "phase": "initial_browser_login"
+        },
+        {
+          "activeRole": "admin_super",
+          "apiAllScoreableFalse": true,
+          "apiCandidateState": "pending_human_review",
+          "domCandidateManualOnly": true,
+          "phase": "logout_relogin"
+        },
+        {
+          "activeRole": "admin_authorized",
+          "apiAllScoreableFalse": true,
+          "apiCandidateState": "pending_human_review",
+          "domCandidateManualOnly": true,
+          "phase": "switch_to_admin_authorized"
+        },
+        {
+          "activeRole": "admin_super",
+          "apiAllScoreableFalse": true,
+          "apiCandidateState": "pending_human_review",
+          "domCandidateManualOnly": true,
+          "phase": "switch_back_to_admin_super"
+        }
+      ],
+      "roleSwitchDirections": [
+        "admin_super_to_admin_authorized",
+        "admin_authorized_to_admin_super"
+      ],
+      "sameTemporaryMultiRoleAccount": true
+    }
+  },
   "derivation": {
     "fieldsRemoved": [
-      "textbook_text",
-      "OCR_text",
-      "PDF_images",
+      "normalized_and_source_bodies",
+      "source_image_pixels",
       "record_identifiers",
       "private_paths",
       "ports",
@@ -20,7 +59,7 @@
     ],
     "nonReversibleTextbookContentRemoval": true,
     "privateReportIncluded": false,
-    "privateReportSha256": "0a74b88f3a2b27f2cf4573797daf77e2b6974dd38ac65679a36ae8eefaa58199",
+    "privateReportSha256": "3c6bc30ba7d6f7df169c90b8e37b815293f60367b111c71fe5c8aa64dbbb9915",
     "rawBrowserCapturesIncluded": false
   },
   "finalChecks": {
@@ -31,9 +70,9 @@
     "protectedWriteGroupCount": 4,
     "protectedWriteRelationCount": 83
   },
-  "runtimeImplementationCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+  "runtimeImplementationCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a",
   "schemaVersion": "issue984-textbook-review-coverage-redacted-v3",
-  "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+  "sourceCommit": "947bfbed09acce43f1acf78b105e93ffa9e6228a",
   "vc01": {
     "candidateApiReadback": [
       {
@@ -122,27 +161,11 @@
   },
   "vc02": {
     "authorization": {
-      "authorizedActiveRoleWithoutKnowledgeBaseGrant": {
-        "candidateStatus": 403,
-        "listStatus": 200,
-        "sourceFileStatus": 403,
-        "visibleItemCount": 0
-      },
-      "authorizedReviewRole": {
-        "allCandidateDetailStatuses200": true,
-        "listStatus": 200
-      },
-      "deniedRolePathCoverage": {
-        "knowledgeBaseScopeHiddenAndDenied": true,
-        "missingReviewPermissionDenied": true,
-        "unsupportedCustomActiveRoleDenied": true
-      },
+      "allCandidateDetailStatuses200": true,
+      "authorizedListStatus": 200,
       "globalPermissionGuardStatus": 403,
-      "unsupportedCustomActiveRoleWithAdminMembership": {
-        "candidateStatus": 403,
-        "listStatus": 403,
-        "sourceFileStatus": 403
-      }
+      "knowledgeBaseScopeGuardStatus": 403,
+      "sourceFileScopeGuardStatus": 403
     },
     "formalAndPrivateSourceSnapshot": {
       "formalAndRagRelations": [
@@ -1395,14 +1418,15 @@
       ]
     },
     "readOnlyReceipt": {
-      "authLoginPosts": 5,
+      "authActiveRolePosts": 2,
+      "authLoginPosts": 7,
       "blockedBrowserWriteRequests": 0,
-      "browserReadRequests": 37,
-      "directReadRequests": 17,
+      "browserReadRequests": 101,
+      "directReadRequests": 25,
       "formalSnapshotIdentical": true,
       "protectedDatasetWrites": 0,
       "protectedWriteSideSnapshotIdentical": true,
-      "requestDigest": "b1b8110454d6eb796bec0eb7501e095566504166b0a4a501556b7ebeaee104a8",
+      "requestDigest": "f820828e93adbed1633c10377e2a2da1775e6ec60f9156c732ac08bc4e871046",
       "unexpectedNonReadRequests": 0
     }
   },
@@ -1499,6 +1523,90 @@
         "singleSourcePreview": true,
         "valid": true
       }
+    },
+    "viewportMatrix": {
+      "ocrAndOriginalSourceSameScreen": [
+        {
+          "ocrExpanded": true,
+          "originalSourcePreviewVisible": true,
+          "sameScreen": true,
+          "viewport": {
+            "height": 900,
+            "width": 1024
+          }
+        },
+        {
+          "ocrExpanded": true,
+          "originalSourcePreviewVisible": true,
+          "sameScreen": true,
+          "viewport": {
+            "height": 1000,
+            "width": 1440
+          }
+        }
+      ],
+      "switchRefreshReload": [
+        {
+          "candidateSwitch": {
+            "from": "1-6",
+            "sourcePageChanged": true,
+            "to": "2-5"
+          },
+          "refreshAndReloadManualOnly": true,
+          "viewport": {
+            "height": 844,
+            "width": 320
+          }
+        },
+        {
+          "candidateSwitch": {
+            "from": "1-6",
+            "sourcePageChanged": true,
+            "to": "2-5"
+          },
+          "refreshAndReloadManualOnly": true,
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        {
+          "candidateSwitch": {
+            "from": "1-6",
+            "sourcePageChanged": true,
+            "to": "2-5"
+          },
+          "refreshAndReloadManualOnly": true,
+          "viewport": {
+            "height": 932,
+            "width": 430
+          }
+        },
+        {
+          "candidateSwitch": {
+            "from": "1-6",
+            "sourcePageChanged": true,
+            "to": "2-5"
+          },
+          "refreshAndReloadManualOnly": true,
+          "viewport": {
+            "height": 900,
+            "width": 1024
+          }
+        },
+        {
+          "candidateSwitch": {
+            "from": "1-6",
+            "sourcePageChanged": true,
+            "to": "2-5"
+          },
+          "refreshAndReloadManualOnly": true,
+          "viewport": {
+            "height": 1000,
+            "width": 1440
+          }
+        }
+      ]
     }
   }
 }
