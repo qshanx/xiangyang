@@ -768,6 +768,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
   })().catch(async error => { handlerErrors.push(error); if (!request.isInterceptResolutionHandled()) await request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 500, message: 'Fixture contract failed' }) }) }) })
   await page.goto(`${base}/student/photo-study?mode=collect&batch=dirty-batch&candidate=dirty-c1`)
   await page.waitForFunction(() => document.querySelectorAll('.candidate-summary').length === 2 && document.querySelectorAll('.candidate-detail').length === 1 && document.querySelector('.collection-primary')?.disabled === false)
+  await page.waitForFunction(() => { const image = document.querySelector('.original-panel .region-stage img'); return image?.complete && image.naturalWidth > 0 })
   for (let index = 0; index < 2; index++) {
    const card = `.candidate-card:nth-child(${index + 1})`
    await page.click(`${card} .candidate-summary`); await page.waitForSelector(`${card}.active .correction-toggle`)
