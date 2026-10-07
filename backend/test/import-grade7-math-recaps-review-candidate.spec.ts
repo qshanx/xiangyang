@@ -28,7 +28,7 @@ import { acquirePrivateTextbookCandidateLock, releasePrivateTextbookCandidateLoc
 const nativeFs = require('node:fs') as typeof import('node:fs')
 
 const { rollbackPrivateRecapCandidates, validatePrivateRecapCandidates } = require('../../deploy/scripts/grade7-math-recaps-review-rollback.cjs') as {
-  rollbackPrivateRecapCandidates(input: { sourceRoot: string; backupPath: string; receiptPath: string }): { removedCommit: boolean; restored: string[]; removedAssets: string[]; retainedSharedAssets: string[]; resumed: boolean; databaseWrites: number }
+  rollbackPrivateRecapCandidates(input: { sourceRoot: string; backupPath: string; receiptPath: string }): { removedCommit: boolean; restored: string[]; removedAssets: string[]; retainedSharedAssets: string[]; resumed: boolean; databaseWrites: number; fileWrites: number }
   validatePrivateRecapCandidates(input: { sourceRoot: string; receiptPath: string }): { sections: string[]; databaseWrites: number }
 }
 const {
@@ -1199,7 +1199,7 @@ test('deployment compensation restores a durable recap after post-commit teardow
   }
 })
 
-test('recap compensation keeps a same-hash source object referenced by the triangle package', async () => {
+test('recap rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-shared-asset-rollback-'))
   const reports = join(root, 'reports')
   try {
@@ -1216,7 +1216,7 @@ test('recap compensation keeps a same-hash source object referenced by the trian
     await Promise.all([
       fs.writeFile(join(root, pdfRef), sourcePdf),
       fs.writeFile(join(root, manifestRef), sourceManifest),
-      fs.writeFile(join(root, 'teacher-structure-candidates', '777', '690.json'), JSON.stringify({ payload: { source: { pdfHash: CONTRACT.pdfSha256, manifestHash: CONTRACT.manifestSha256 } } })),
+      fs.writeFile(join(root, 'teacher-structure-candidates', '777', '690.json'), JSON.stringify({ payload: { source: { pdfHash: CONTRACT.pdfSha256, manifestHash: 'a'.repeat(64) } } })),
     ])
     await applyRecapCandidates({
       sourceRoot: root, target: target(), candidates: prepareRecapCandidates(await recaps(), target()),
@@ -1224,10 +1224,24 @@ test('recap compensation keeps a same-hash source object referenced by the trian
       backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'),
     })
     const result = rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
-    assert.deepEqual(result.removedAssets, [])
-    assert.deepEqual(result.retainedSharedAssets.sort(), [manifestRef, pdfRef].sort())
+    assert.deepEqual(result.removedAssets, [manifestRef])
+    assert.deepEqual(result.retainedSharedAssets, [pdfRef])
     await fs.stat(join(root, pdfRef))
-    await fs.stat(join(root, manifestRef))
+    await assert.rejects(fs.stat(join(root, manifestRef)))
+    await assert.rejects(fs.stat(join(root, 'teacher-structure-candidates', '62', `.${CONTRACT.packageRef}.rollback-state`)))
+
+    const retry = rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(retry.fileWrites, 0)
+    assert.deepEqual(retry.removedAssets, [])
+    assert.deepEqual(retry.retainedSharedAssets, [])
+    await fs.stat(join(root, pdfRef))
+    await assert.rejects(fs.stat(join(root, manifestRef)))
+
+    await fs.writeFile(join(root, pdfRef), 'corrupted shared PDF')
+    assert.throws(
+      () => rollbackPrivateRecapCandidates({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') }),
+      /GRADE7_MATH_RECAPS_ROLLBACK_IMMUTABLE_(?:INVALID|HASH_MISMATCH)/,
+    )
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 

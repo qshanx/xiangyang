@@ -245,13 +245,23 @@ function immutableFileOrMissing(root, asset) {
   }
 }
 
-function receiptHasRecoverableCreatedAssets(root, receipt) {
+function receiptCreatedAssetRecoveryState(root, receipt) {
   const created = [receipt.source.manifest, receipt.source.pdf].filter(asset => asset.createdByThisRun);
-  if (created.length === 0) return false;
-  const present = created.map(asset => immutableFileOrMissing(root, asset));
-  if (present.every(asset => !asset)) return false;
-  if (present.some(asset => !asset)) fail('GRADE7_MATH_TRIANGLE_RECOVERY_ASSET_CONFLICT');
-  return true;
+  if (created.length === 0) return 'none';
+  const observed = created.map(asset => ({ asset, present: Boolean(immutableFileOrMissing(root, asset)) }));
+  if (observed.every(item => !item.present)) return 'none';
+  if (observed.every(item => item.present)) return 'recover';
+
+  // A completed rollback removes only receipt-owned, unshared assets. Once
+  // its recovery record has been cleaned up, a retained shared PDF plus a
+  // removed unshared manifest is therefore a valid idempotent final state.
+  // Any other mixed state could be partial cleanup or tampering, so verify
+  // every asset independently against the remaining valid sidecars.
+  const references = privateCandidateAssetReferences(root, created.map(asset => asset.sha256), 'GRADE7_MATH_TRIANGLE');
+  if (!observed.every(({ asset, present }) => present ? references.has(asset.sha256) : !references.has(asset.sha256))) {
+    fail('GRADE7_MATH_TRIANGLE_RECOVERY_ASSET_CONFLICT');
+  }
+  return 'complete';
 }
 
 function cleanupReceiptCreatedAssets(root, receipt, recoveryFile, recovery) {
@@ -326,7 +336,7 @@ function rollbackPrivateTriangleCandidate({ sourceRoot, backupPath, receiptPath 
     // both assets are gone, this is indistinguishable from a completed older
     // rollback and stays a no-op.
     if (!recovery && state === 'unchanged') {
-      if (receipt.candidateWrite !== 'applied' || backup.previousEnvelopeHash !== null || !receiptHasRecoverableCreatedAssets(root, receipt)) {
+      if (receipt.candidateWrite !== 'applied' || backup.previousEnvelopeHash !== null || receiptCreatedAssetRecoveryState(root, receipt) !== 'recover') {
         return { action: 'grade7_math_triangle_review_candidate_rollback', restored: false, unchanged: true, removedAssets: [], retainedSharedAssets: [], resumed: false, databaseWrites: 0, fileWrites: 0 };
       }
       const created = ensureRecovery(recoveryFile, backup, receipt, hash(backupBytes), hash(receiptBytes), 'candidate_absent');

@@ -27,7 +27,7 @@ import { acquireFixedIngressAssetLocks } from '../scripts/fixed-ingress-immutabl
 
 const { rollbackPrivateTriangleCandidate } = require('../../deploy/scripts/grade7-math-triangle-review-rollback.cjs') as {
   rollbackPrivateTriangleCandidate(input: { sourceRoot: string; backupPath: string; receiptPath: string }): {
-    restored: boolean; unchanged: boolean; resumed: boolean; databaseWrites: number; fileWrites: number
+    restored: boolean; unchanged: boolean; resumed: boolean; databaseWrites: number; fileWrites: number; removedAssets: string[]; retainedSharedAssets: string[]
   }
 }
 
@@ -717,6 +717,62 @@ test('release rollback restores only the exact applied sidecar and refuses diver
     const symlink = join(reports, 'backup-link.json')
     await fs.symlink(backupPath, symlink)
     assert.throws(() => rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: symlink, receiptPath }), /ROLLBACK_BACKUP_INVALID/)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('triangle rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'triangle-shared-pdf-completed-rollback-'))
+  const reports = join(root, 'reports')
+  const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
+  const manifestRef = `sha256/${CONTRACT.manifestSha256.slice(0, 2)}/${CONTRACT.manifestSha256}`
+  const course = join(root, 'teacher-structure-candidates', '62')
+  try {
+    const [pdf, manifest] = await Promise.all([
+      fs.readFile(join(triangleIngressRoot, CONTRACT.files.pdf)),
+      fs.readFile(join(triangleIngressRoot, CONTRACT.files.manifest)),
+    ])
+    await Promise.all([
+      fs.mkdir(reports),
+      fs.mkdir(dirname(join(root, pdfRef)), { recursive: true }),
+      fs.mkdir(dirname(join(root, manifestRef)), { recursive: true }),
+      fs.mkdir(join(root, 'teacher-structure-candidates', '777'), { recursive: true }),
+    ])
+    await Promise.all([
+      fs.writeFile(join(root, pdfRef), pdf),
+      fs.writeFile(join(root, manifestRef), manifest),
+      fs.writeFile(join(root, 'teacher-structure-candidates', '777', '690.json'), JSON.stringify({ payload: { source: { pdfHash: CONTRACT.pdfSha256, manifestHash: 'a'.repeat(64) } } })),
+    ])
+    await applyTriangleCandidate({
+      sourceRoot: root, target: target(), candidate: prepareTriangleCandidate(candidate(), target()),
+      immutable: {
+        pdf: { ...immutable().pdf, sizeBytes: pdf.length, createdByThisRun: true },
+        manifest: { ...immutable().manifest, sizeBytes: manifest.length, createdByThisRun: true },
+      },
+      backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json'),
+    })
+
+    const result = rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.deepEqual(result.removedAssets, [manifestRef])
+    assert.deepEqual(result.retainedSharedAssets, [pdfRef])
+    await Promise.all([
+      fs.stat(join(root, pdfRef)),
+      assert.rejects(fs.stat(join(root, manifestRef))),
+      assert.rejects(fs.stat(join(course, '690.json'))),
+      assert.rejects(fs.stat(join(course, `.${CONTRACT.packageRef}.rollback-state`))),
+    ])
+
+    const retry = rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') })
+    assert.equal(retry.fileWrites, 0)
+    assert.deepEqual(retry.removedAssets, [])
+    assert.deepEqual(retry.retainedSharedAssets, [])
+    await fs.stat(join(root, pdfRef))
+    await assert.rejects(fs.stat(join(root, manifestRef)))
+
+    await fs.writeFile(join(root, pdfRef), 'corrupted shared PDF')
+    assert.throws(
+      () => rollbackPrivateTriangleCandidate({ sourceRoot: root, backupPath: join(reports, 'backup.json'), receiptPath: join(reports, 'receipt.json') }),
+      /GRADE7_MATH_TRIANGLE_ROLLBACK_IMMUTABLE_(?:INVALID|HASH_MISMATCH)/,
+    )
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
