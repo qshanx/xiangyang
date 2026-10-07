@@ -1,9 +1,9 @@
 {
   "captures": [
     {
-      "action": "node_switch",
+      "action": "initial_read",
       "candidateCode": "1-6",
-      "captureAlias": "matrix-320-switch",
+      "captureAlias": "candidate-1-6-initial",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
       "opaqueMaskRegionCount": 39,
@@ -18,12 +18,10 @@
         "height": 844,
         "width": 320
       },
-      "previousCandidateCode": "5-4",
-      "previousPhysicalPage": 158,
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "4188cdd61fc3124542fe06765aa7db0b9e385afdeda16e53363c7cba7041582e",
-      "redactedCaptureSha256": "e0239187b492d7a8b97f94f97bdf4edc5a587def2d6766383d0ae762897aa902",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
+      "rawCaptureSha256": "303b19b07dfd41c13950566d00634b1bf4877221e57ea7b66a83dc282572e8cc",
+      "redactedCaptureSha256": "3d28f77c01eda3773a7d778dffb4cb8eab9c11997de5ca78e73b7c53f25698c9",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/candidate-1-6-initial.png",
       "redactionCoverage": {
         "totalRectCount": 39,
         "visibleGeneratedOrBackgroundRectCount": 3,
@@ -39,352 +37,11 @@
       }
     },
     {
-      "action": "refresh_detail",
+      "action": "ocr_expanded",
       "candidateCode": "1-6",
-      "captureAlias": "matrix-320-refresh",
+      "captureAlias": "candidate-1-6-ocr-expanded",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 38,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 2,
-        "input": 3,
-        "media": 1,
-        "text": 32
-      },
-      "physicalPage": 46,
-      "pixelSize": {
-        "height": 844,
-        "width": 320
-      },
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "db66ff92a9185d5498ad245cad56ac59cba67398f63b6fbfc0d8661fde14741c",
-      "redactedCaptureSha256": "0fa016d6ba2dfd42415bb096c3a9624effad242cb6e66f24ba89c8fb7b46cd4d",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png",
-      "redactionCoverage": {
-        "totalRectCount": 38,
-        "visibleGeneratedOrBackgroundRectCount": 2,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 32
-      },
-      "refreshSucceeded": true,
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 844,
-        "width": 320
-      }
-    },
-    {
-      "action": "node_switch",
-      "candidateCode": "2-5",
-      "captureAlias": "matrix-390-switch",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 38,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 2,
-        "input": 3,
-        "media": 1,
-        "text": 32
-      },
-      "physicalPage": 75,
-      "pixelSize": {
-        "height": 844,
-        "width": 390
-      },
-      "previousCandidateCode": "1-6",
-      "previousPhysicalPage": 46,
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "395ab8fbb7918d53faa3d3094acb7774fe6bb9ec34e555b3cd404cd9aa697486",
-      "redactedCaptureSha256": "514cf49e3e9bca2925c16f49a4acdfca3c9c880e25693512a76668bd2c6882e4",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png",
-      "redactionCoverage": {
-        "totalRectCount": 38,
-        "visibleGeneratedOrBackgroundRectCount": 2,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 32
-      },
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 844,
-        "width": 390
-      }
-    },
-    {
-      "action": "refresh_detail",
-      "candidateCode": "2-5",
-      "captureAlias": "matrix-390-refresh",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 38,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 2,
-        "input": 3,
-        "media": 1,
-        "text": 32
-      },
-      "physicalPage": 75,
-      "pixelSize": {
-        "height": 844,
-        "width": 390
-      },
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "395ab8fbb7918d53faa3d3094acb7774fe6bb9ec34e555b3cd404cd9aa697486",
-      "redactedCaptureSha256": "514cf49e3e9bca2925c16f49a4acdfca3c9c880e25693512a76668bd2c6882e4",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png",
-      "redactionCoverage": {
-        "totalRectCount": 38,
-        "visibleGeneratedOrBackgroundRectCount": 2,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 32
-      },
-      "refreshSucceeded": true,
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 844,
-        "width": 390
-      }
-    },
-    {
-      "action": "node_switch",
-      "candidateCode": "3-4",
-      "captureAlias": "matrix-430-switch",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 44,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 2,
-        "input": 3,
-        "media": 1,
-        "text": 38
-      },
-      "physicalPage": 97,
-      "pixelSize": {
-        "height": 932,
-        "width": 430
-      },
-      "previousCandidateCode": "2-5",
-      "previousPhysicalPage": 75,
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "6d628baf475b6acc723c5e17f4c47c1e97fb7c7e114edb44c43b359fa4d4603d",
-      "redactedCaptureSha256": "04c7c06e607e9b4f56da60eefbf30220490e39f9c73a8eeed4853274b6a21a25",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png",
-      "redactionCoverage": {
-        "totalRectCount": 44,
-        "visibleGeneratedOrBackgroundRectCount": 2,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 38
-      },
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 932,
-        "width": 430
-      }
-    },
-    {
-      "action": "refresh_detail",
-      "candidateCode": "3-4",
-      "captureAlias": "matrix-430-refresh",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 44,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 2,
-        "input": 3,
-        "media": 1,
-        "text": 38
-      },
-      "physicalPage": 97,
-      "pixelSize": {
-        "height": 932,
-        "width": 430
-      },
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "6d628baf475b6acc723c5e17f4c47c1e97fb7c7e114edb44c43b359fa4d4603d",
-      "redactedCaptureSha256": "04c7c06e607e9b4f56da60eefbf30220490e39f9c73a8eeed4853274b6a21a25",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png",
-      "redactionCoverage": {
-        "totalRectCount": 44,
-        "visibleGeneratedOrBackgroundRectCount": 2,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 1,
-        "visibleTextRectCount": 38
-      },
-      "refreshSucceeded": true,
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 932,
-        "width": 430
-      }
-    },
-    {
-      "action": "node_switch",
-      "candidateCode": "5-4",
-      "captureAlias": "matrix-1024-switch",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 99,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 3,
-        "input": 3,
-        "media": 2,
-        "text": 91
-      },
-      "physicalPage": 158,
-      "pixelSize": {
-        "height": 900,
-        "width": 1024
-      },
-      "previousCandidateCode": "3-4",
-      "previousPhysicalPage": 97,
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "d20f5ab204479402f1adb69a66927fa9abec0278970e629b9bca0135cc76d758",
-      "redactedCaptureSha256": "6c87830c7d2ab89bb7442f70e35b9af53be79b51c638d9835a4aba2b2447e34f",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png",
-      "redactionCoverage": {
-        "totalRectCount": 99,
-        "visibleGeneratedOrBackgroundRectCount": 3,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 91
-      },
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 900,
-        "width": 1024
-      }
-    },
-    {
-      "action": "refresh_detail",
-      "candidateCode": "5-4",
-      "captureAlias": "matrix-1024-refresh",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 99,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 3,
-        "input": 3,
-        "media": 2,
-        "text": 91
-      },
-      "physicalPage": 158,
-      "pixelSize": {
-        "height": 900,
-        "width": 1024
-      },
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "5ae1797ad051bd10e21ed5cc9138205648afad66feb325a9d8d209b95aaff8ef",
-      "redactedCaptureSha256": "6f88a6851ab4a6003d0c6c229fc76442ac9cdf51b0c301c4b983f5bc4c0f3ae3",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png",
-      "redactionCoverage": {
-        "totalRectCount": 99,
-        "visibleGeneratedOrBackgroundRectCount": 3,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 91
-      },
-      "refreshSucceeded": true,
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 900,
-        "width": 1024
-      }
-    },
-    {
-      "action": "node_switch",
-      "candidateCode": "1-6",
-      "captureAlias": "matrix-1440-switch",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 122,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 3,
-        "input": 3,
-        "media": 2,
-        "text": 114
-      },
-      "physicalPage": 46,
-      "pixelSize": {
-        "height": 1000,
-        "width": 1440
-      },
-      "previousCandidateCode": "5-4",
-      "previousPhysicalPage": 158,
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "8f03b8efc5aa979fb68e39914b34fe511c673302cfe7936153f061693b04b8c0",
-      "redactedCaptureSha256": "94fbc2ba0b55c180cc6a552a84d900b25d9d87e1df96e2b392723f0aecbfd24e",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1440-switch.png",
-      "redactionCoverage": {
-        "totalRectCount": 122,
-        "visibleGeneratedOrBackgroundRectCount": 3,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 114
-      },
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 1000,
-        "width": 1440
-      }
-    },
-    {
-      "action": "refresh_detail",
-      "candidateCode": "1-6",
-      "captureAlias": "matrix-1440-refresh",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "opaqueMaskRegionCount": 122,
-      "opaqueMaskRegionCounts": {
-        "generated_or_background": 3,
-        "input": 3,
-        "media": 2,
-        "text": 114
-      },
-      "physicalPage": 46,
-      "pixelSize": {
-        "height": 1000,
-        "width": 1440
-      },
-      "rawCaptureIncluded": false,
-      "rawCaptureSha256": "8f03b8efc5aa979fb68e39914b34fe511c673302cfe7936153f061693b04b8c0",
-      "redactedCaptureSha256": "94fbc2ba0b55c180cc6a552a84d900b25d9d87e1df96e2b392723f0aecbfd24e",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png",
-      "redactionCoverage": {
-        "totalRectCount": 122,
-        "visibleGeneratedOrBackgroundRectCount": 3,
-        "visibleInputRectCount": 3,
-        "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 114
-      },
-      "refreshSucceeded": true,
-      "sourcePageCount": 1,
-      "unmaskedPixelsPreservedBeforeEncoding": true,
-      "viewport": {
-        "height": 1000,
-        "width": 1440
-      }
-    },
-    {
-      "action": "ocr_expanded_source_visible",
-      "candidateCode": "1-6",
-      "captureAlias": "candidate-1-6-ocr-source-visible-1024",
-      "flow": "offline_candidate",
-      "manualReviewOnly": true,
-      "normalizedBodyVisible": true,
-      "normalizedBodyWidth": 412,
-      "ocrDisclosureVisible": true,
-      "ocrDisclosureWidth": 412,
       "ocrExpanded": true,
       "opaqueMaskRegionCount": 116,
       "opaqueMaskRegionCounts": {
@@ -399,9 +56,9 @@
         "width": 1024
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "d6ed7be9769a6de95ffbc05d73d35286521a640531579569ece2287b0b136d62",
-      "redactedCaptureSha256": "0a027bffb7774175a8c656b8ae1d3984f419df53d3e772a8bf18f9ac084f1563",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png",
+      "rawCaptureSha256": "0c36ea30ac28b1768b2965235b311a6e8ecc2c43be43a9d43bb003a409e59a2d",
+      "redactedCaptureSha256": "ac402b0ed18d3c7e1ba861fe49eda6083374e25ad105a8ff6b74c3e5e1f677cc",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/candidate-1-6-ocr-expanded.png",
       "redactionCoverage": {
         "totalRectCount": 116,
         "visibleGeneratedOrBackgroundRectCount": 3,
@@ -410,8 +67,6 @@
         "visibleTextRectCount": 111
       },
       "sourcePageCount": 1,
-      "sourcePanelWidth": 200,
-      "sourcePreviewVisible": true,
       "unmaskedPixelsPreservedBeforeEncoding": true,
       "viewport": {
         "height": 900,
@@ -419,22 +74,17 @@
       }
     },
     {
-      "action": "ocr_expanded_source_visible",
+      "action": "refresh_detail",
       "candidateCode": "1-6",
-      "captureAlias": "candidate-1-6-ocr-source-visible-1440",
+      "captureAlias": "candidate-1-6-refreshed",
       "flow": "offline_candidate",
       "manualReviewOnly": true,
-      "normalizedBodyVisible": true,
-      "normalizedBodyWidth": 498,
-      "ocrDisclosureVisible": true,
-      "ocrDisclosureWidth": 498,
-      "ocrExpanded": true,
-      "opaqueMaskRegionCount": 123,
+      "opaqueMaskRegionCount": 122,
       "opaqueMaskRegionCounts": {
         "generated_or_background": 3,
-        "input": 0,
+        "input": 3,
         "media": 2,
-        "text": 118
+        "text": 114
       },
       "physicalPage": 46,
       "pixelSize": {
@@ -442,19 +92,318 @@
         "width": 1440
       },
       "rawCaptureIncluded": false,
-      "rawCaptureSha256": "8c54786c8a216d679545930aae04880509bf6a4d05d48b56a93e858cbea1a314",
-      "redactedCaptureSha256": "9fc4f58647e354ccfc01df57a331c956421d4760bc4c030cc5a23eba84069408",
-      "redactedImage": "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png",
+      "rawCaptureSha256": "b9ee91c0ecb8d2e570fdff67f3a9e53ec84e6fff49d1db7b3d7d6043e563368c",
+      "redactedCaptureSha256": "bbfcd3eec7205eb54549b1e08d8261062cbc2314ad879697114804ac4d71faa3",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/candidate-1-6-refreshed.png",
       "redactionCoverage": {
-        "totalRectCount": 123,
+        "totalRectCount": 122,
         "visibleGeneratedOrBackgroundRectCount": 3,
-        "visibleInputRectCount": 0,
+        "visibleInputRectCount": 3,
         "visibleMediaRectCount": 2,
-        "visibleTextRectCount": 118
+        "visibleTextRectCount": 114
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "next_node_source_page_changed",
+      "candidateCode": "2-5",
+      "captureAlias": "candidate-2-5-next-node",
+      "flow": "offline_candidate",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 45,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 1,
+        "text": 38
+      },
+      "physicalPage": 75,
+      "pixelSize": {
+        "height": 932,
+        "width": 430
+      },
+      "previousPhysicalPage": 46,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "e1e6e045c13fde6272a3cc70dbf6b61e1e12c24c8efa948a7dc818b769ee985a",
+      "redactedCaptureSha256": "c52b9ecbb83179f6f8892a2bac2a10d7379f6c387032de46c8438287e3cd7f1c",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/candidate-2-5-next-node.png",
+      "redactionCoverage": {
+        "totalRectCount": 45,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 1,
+        "visibleTextRectCount": 38
       },
       "sourcePageCount": 1,
-      "sourcePanelWidth": 250,
-      "sourcePreviewVisible": true,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 932,
+        "width": 430
+      }
+    },
+    {
+      "action": "refresh_detail",
+      "candidateCode": "3-4",
+      "captureAlias": "candidate-3-4-refreshed",
+      "flow": "offline_candidate",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 99,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 2,
+        "text": 91
+      },
+      "physicalPage": 97,
+      "pixelSize": {
+        "height": 900,
+        "width": 1024
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "b68b9f635c7a98f5d02d887cb96607ea5941d267d91857c5a9604f60d366c828",
+      "redactedCaptureSha256": "f6653bbaa21fe9ac1eb544fe0429b7cc821c51bba39bc4a0595901e901028a7e",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/candidate-3-4-refreshed.png",
+      "redactionCoverage": {
+        "totalRectCount": 99,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 91
+      },
+      "refreshSucceeded": true,
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 900,
+        "width": 1024
+      }
+    },
+    {
+      "action": "reload_detail",
+      "candidateCode": "5-4",
+      "captureAlias": "candidate-5-4-reloaded",
+      "flow": "offline_candidate",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 122,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 2,
+        "text": 114
+      },
+      "physicalPage": 158,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "4621a7df0933464c93655b9d4d75609d81c9dbbb9c4fc654b71b1f2a0a7667a8",
+      "redactedCaptureSha256": "07e9af9aa79a487a35b3c47666db475f428f6079def38a2bf721d00b9a233357",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/candidate-5-4-reloaded.png",
+      "redactionCoverage": {
+        "totalRectCount": 122,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 114
+      },
+      "sourcePageCount": 1,
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "focused_knowledge_point",
+      "captureAlias": "triangle-p9-focused",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 146,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 3,
+        "text": 137
+      },
+      "physicalPage": 9,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "147624cdea92739c4b775fe60b7a59ee67be81cad92e5b86c5bcd0defc5c4c63",
+      "redactedCaptureSha256": "39f1e88b848fbec2b1d256527df2b3f99dbd66594dcde3c177026af3da76dbd1",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/triangle-p9-focused.png",
+      "redactionCoverage": {
+        "totalRectCount": 146,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 3,
+        "visibleTextRectCount": 137
+      },
+      "sourcePageList": [
+        9
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "whole_section_after_refresh",
+      "captureAlias": "triangle-p9-whole",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 161,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 2,
+        "text": 153
+      },
+      "physicalPage": 9,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "cdc49324db5b464db372f54779bf94a4230da972f969272098c756375570b30c",
+      "redactedCaptureSha256": "574b36d825cccf92376829d563738a37df79501c8958066948dd08019e15018b",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/triangle-p9-whole.png",
+      "redactionCoverage": {
+        "totalRectCount": 161,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 153
+      },
+      "refreshSucceeded": true,
+      "sourcePageList": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "source_page_selected",
+      "captureAlias": "triangle-p10-selected",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 161,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 2,
+        "text": 153
+      },
+      "physicalPage": 10,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "previousPhysicalPage": 9,
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "bbae8085c03651c374936b6569d234b3890993c2970dbb9a747abeb14e42ca74",
+      "redactedCaptureSha256": "db41421b753da10917d76cad099480cb21f29689027a7caccc1f76ce512e1afc",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/triangle-p10-selected.png",
+      "redactionCoverage": {
+        "totalRectCount": 161,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 2,
+        "visibleTextRectCount": 153
+      },
+      "sourcePageList": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "unmaskedPixelsPreservedBeforeEncoding": true,
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "action": "clear_pdf_open",
+      "captureAlias": "triangle-p10-pdf-open",
+      "flow": "triangle_structure",
+      "manualReviewOnly": true,
+      "opaqueMaskRegionCount": 166,
+      "opaqueMaskRegionCounts": {
+        "generated_or_background": 3,
+        "input": 3,
+        "media": 3,
+        "text": 157
+      },
+      "pdfFragmentPage": 10,
+      "physicalPage": 10,
+      "pixelSize": {
+        "height": 1000,
+        "width": 1440
+      },
+      "rawCaptureIncluded": false,
+      "rawCaptureSha256": "5a49770948705bf26da3d6c7cb427f3f4961497af6518d14d4c90a25e4782277",
+      "redactedCaptureSha256": "50e4ef162d1dabe325acf2cc483ad8ea5caa1e4b939ec78ea346929d1704cb83",
+      "redactedImage": "visuals/final-013857bb-pixel-mask/triangle-p10-pdf-open.png",
+      "redactionCoverage": {
+        "totalRectCount": 166,
+        "visibleGeneratedOrBackgroundRectCount": 3,
+        "visibleInputRectCount": 3,
+        "visibleMediaRectCount": 3,
+        "visibleTextRectCount": 157
+      },
+      "sourcePageList": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
       "unmaskedPixelsPreservedBeforeEncoding": true,
       "viewport": {
         "height": 1000,
@@ -465,26 +414,28 @@
   "coverage": {
     "allCapturesManualReviewOnly": true,
     "allCapturesNoHorizontalOverflow": true,
-    "ocrExpandedMinimumReadableWidths": {
-      "normalizedBody": 385,
-      "ocrDisclosure": 385,
-      "sourcePanel": 200
-    },
-    "ocrExpandedSourceVisibleViewports": [
-      1024,
-      1440
+    "candidateNodeCoverage": [
+      "1-6",
+      "2-5",
+      "3-4",
+      "5-4"
     ],
-    "perViewportActions": [
-      "node_switch",
-      "refresh_detail"
-    ],
-    "viewports": [
+    "candidateRefreshOrReload": true,
+    "fullBrowserViewportSetRecordedInPrivateReport": [
       320,
       390,
       430,
       1024,
       1440
-    ]
+    ],
+    "ocrExpandedAtViewport": 1024,
+    "representativePixelMaskViewports": [
+      320,
+      430,
+      1024,
+      1440
+    ],
+    "triangleFocusedWholeSwitchAndPdf": true
   },
   "derivation": {
     "allVisibleTextMediaInputsAndGeneratedBackgroundRegionsMasked": true,
@@ -503,27 +454,8 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "privateSourceReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
-  "runtimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-  "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v1",
-  "scopeLimit": {
-    "captureEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-    "captureRuntimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-    "captureUse": "historical static layout and responsive interaction evidence only",
-    "currentReadbackBinding": {
-      "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
-      "file": "readback-coverage.redacted.json",
-      "kind": "current API authorization and read-only snapshot readback",
-      "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
-      "redactedFileSha256": "9e6294a49597f57bf3a2e9b2f84a06f3b2f0c06e2d5a865b266202482b1a6c83",
-      "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2"
-    },
-    "notEvidenceOf": [
-      "current active-role authorization",
-      "current role membership resolution",
-      "current formal or protected write-side snapshot equality"
-    ],
-    "privateCaptureReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46"
-  },
-  "workspaceEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314"
+  "privateSourceReportSha256": "0a74b88f3a2b27f2cf4573797daf77e2b6974dd38ac65679a36ae8eefaa58199",
+  "runtimeImplementationCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+  "schemaVersion": "issue984-textbook-review-actual-pixel-mask-v2",
+  "workspaceEvidenceCommit": "013857bb8adfb2dab187bb221c489957842b31c6"
 }

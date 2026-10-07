@@ -1,23 +1,102 @@
 {
-  "currentActiveRoleReadback": {
+  "currentBrowserVisualReadback": {
+    "captureCount": 10,
+    "captureOrigin": "real_browser_screenshot",
+    "coverage": {
+      "allCapturesManualReviewOnly": true,
+      "allCapturesNoHorizontalOverflow": true,
+      "candidateNodeCoverage": [
+        "1-6",
+        "2-5",
+        "3-4",
+        "5-4"
+      ],
+      "candidateRefreshOrReload": true,
+      "fullBrowserViewportSetRecordedInPrivateReport": [
+        320,
+        390,
+        430,
+        1024,
+        1440
+      ],
+      "ocrExpandedAtViewport": 1024,
+      "representativePixelMaskViewports": [
+        320,
+        430,
+        1024,
+        1440
+      ],
+      "triangleFocusedWholeSwitchAndPdf": true
+    },
+    "currentEvidence": true,
+    "directory": "visuals/final-013857bb-pixel-mask",
+    "evidenceWorkspaceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+    "file": "visual-capture-manifest.redacted.json",
+    "files": [
+      "visuals/final-013857bb-pixel-mask/candidate-1-6-initial.png",
+      "visuals/final-013857bb-pixel-mask/candidate-1-6-ocr-expanded.png",
+      "visuals/final-013857bb-pixel-mask/candidate-1-6-refreshed.png",
+      "visuals/final-013857bb-pixel-mask/candidate-2-5-next-node.png",
+      "visuals/final-013857bb-pixel-mask/candidate-3-4-refreshed.png",
+      "visuals/final-013857bb-pixel-mask/candidate-5-4-reloaded.png",
+      "visuals/final-013857bb-pixel-mask/triangle-p9-focused.png",
+      "visuals/final-013857bb-pixel-mask/triangle-p9-whole.png",
+      "visuals/final-013857bb-pixel-mask/triangle-p10-selected.png",
+      "visuals/final-013857bb-pixel-mask/triangle-p10-pdf-open.png"
+    ],
+    "method": "opaque_pixel_mask_only",
+    "noLayoutReconstruction": true,
+    "privateReportSha256": "0a74b88f3a2b27f2cf4573797daf77e2b6974dd38ac65679a36ae8eefaa58199",
+    "redactedFileSha256": "bc523a92ba38569f790a59caaae582fc309bd2af274503908bc2f74df6f569c1",
+    "runtimeImplementationCommit": "013857bb8adfb2dab187bb221c489957842b31c6"
+  },
+  "currentRecoveryReadback": {
+    "recapPostCommitTeardown": {
+      "disconnectFailureInjected": true,
+      "postCommitTeardownPrivateExecutionReportSha256": "8fcca02697460694e84b7b13b73cc020195f87a0979b93749f63eb69c1bb0a3b",
+      "privateExecutionReportSha256": "39bd8335a52f235f6a2cba2a1372b9c7d1c196425b47b81661d35d1d11d0b9dc",
+      "readbackFile": "recovery-readback.redacted.json",
+      "readbackRedactedFileSha256": "06e30968afeb19540ad102bac85e4ba757d4731aa2082f635cd01300a6294734",
+      "retryDatabaseWrites": 0,
+      "retryFileWrites": 0,
+      "sameReceiptRecoveryRemovedCommit": true,
+      "sourceCommit": "8de2fe4cd0f2de6a172b54ad0a97d1af87cab753",
+      "sourceCommitIsRuntimeAncestor": true,
+      "stepsFile": "recovery-steps.redacted.json",
+      "stepsRedactedFileSha256": "48ceca9b141d117f95a5477d2ac55e24571659d7efabb0058735c5d5436cf0e3",
+      "temporaryRootRemoved": true
+    },
+    "triangleReceiptRecovery": {
+      "armFailureFailsClosed": true,
+      "file": "triangle-recovery-steps.redacted.json",
+      "halfAssetFailsClosed": true,
+      "privateExecutionReportSha256": "e2aaa17db90fb89d4ac730b57e2a411cbb4399c3b11657e384daa3b2dd9e678a",
+      "receiptDeleteFailsClosed": true,
+      "redactedFileSha256": "4f7232b59bc2d5e7f11ff3e9be108360f24d2677a8b202853e9a21cb3809b513",
+      "retriesNoop": true,
+      "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+      "sourceCommitIsRuntimeCommit": true
+    }
+  },
+  "currentTeacherReviewReadback": {
     "authorizedActiveRoleWithoutKnowledgeBaseGrant": {
       "candidateStatus": 403,
       "listStatus": 200,
       "sourceFileStatus": 403,
       "visibleItemCount": 0
     },
-    "candidateAndTriangleReadbackIncluded": true,
+    "candidateCount": 4,
     "customActiveRoleWithAdminMembership": {
       "candidateStatus": 403,
       "listStatus": 403,
       "sourceFileStatus": 403
     },
-    "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
+    "evidenceWorkspaceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
     "file": "readback-coverage.redacted.json",
     "formalAndProtectedSnapshotsIdentical": true,
-    "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
-    "redactedFileSha256": "9e6294a49597f57bf3a2e9b2f84a06f3b2f0c06e2d5a865b266202482b1a6c83",
-    "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2"
+    "privateReportSha256": "0a74b88f3a2b27f2cf4573797daf77e2b6974dd38ac65679a36ae8eefaa58199",
+    "redactedFileSha256": "e9d74737639a6c62e89b87e12bf6448c136bc7bb297e41d68aa13c8b68e37d07",
+    "runtimeImplementationCommit": "013857bb8adfb2dab187bb221c489957842b31c6"
   },
   "evidenceBoundary": {
     "nonReversibleTextbookContentRemoval": true,
@@ -26,74 +105,54 @@
     "rawTextbookPagesIncluded": false,
     "redactedDerivativesOnly": true
   },
-  "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
+  "evidenceWorkspaceCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
   "finalReadbackArtifacts": {
+    "browserVisual": {
+      "captureCount": 10,
+      "covers": [
+        "VC-04"
+      ],
+      "file": "visual-capture-manifest.redacted.json",
+      "privateReportSha256": "0a74b88f3a2b27f2cf4573797daf77e2b6974dd38ac65679a36ae8eefaa58199",
+      "redactedFileSha256": "bc523a92ba38569f790a59caaae582fc309bd2af274503908bc2f74df6f569c1",
+      "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6"
+    },
     "coverage": {
       "covers": [
         "VC-01",
         "VC-02",
         "VC-04"
       ],
-      "evidenceWorkspaceCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
       "file": "readback-coverage.redacted.json",
       "formalAndRagRelationCount": 19,
-      "privateReportSha256": "5872b3deda7421811199fbb030f2722500c0ee29845e6cc82f78e695ba31d34c",
+      "privateReportSha256": "0a74b88f3a2b27f2cf4573797daf77e2b6974dd38ac65679a36ae8eefaa58199",
       "privateSidecarReadbackCount": 1,
       "protectedWriteRelationCount": 83,
-      "redactedFileSha256": "9e6294a49597f57bf3a2e9b2f84a06f3b2f0c06e2d5a865b266202482b1a6c83",
-      "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2"
-    },
-    "historicalStaticPixelVisualCapture": {
-      "captureCount": 12,
-      "captureEvidenceCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-      "captureRuntimeImplementationCommit": "928a2f288e9c6a5f10c3a77e656b30e2dcb12314",
-      "directory": "visuals/final-3dfec66e-pixel-mask",
-      "file": "visual-capture-manifest.redacted.json",
-      "files": [
-        "visuals/final-3dfec66e-pixel-mask/matrix-320-switch.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-320-refresh.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-390-switch.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-390-refresh.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-430-switch.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-430-refresh.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-1024-switch.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-1024-refresh.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-1440-switch.png",
-        "visuals/final-3dfec66e-pixel-mask/matrix-1440-refresh.png",
-        "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1024.png",
-        "visuals/final-3dfec66e-pixel-mask/candidate-1-6-ocr-source-visible-1440.png"
-      ],
-      "method": "opaque_pixel_mask_only",
-      "noLayoutReconstruction": true,
-      "privateCaptureReportSha256": "54e799e8768583efdbac1af44c4cb82d7edf293385786669ee18a1b3fdcb4a46",
-      "redactedFileSha256": "a7a4081462920e8e6c3bce755d8f88c6f10ad16b364c9f4c81bd1660e89ac194",
-      "useLimit": "static layout and responsive interaction evidence; excluded from current authorization conclusions"
+      "redactedFileSha256": "e9d74737639a6c62e89b87e12bf6448c136bc7bb297e41d68aa13c8b68e37d07",
+      "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6"
     },
     "recapRecovery": {
       "covers": [
         "VC-03"
       ],
       "file": "recovery-steps.redacted.json",
-      "perStepReceiptSidecarAssetLedger": true,
-      "privateExecutionReportSha256": "35a3875ad09747a827e4839fb21a623f27dcca5e6203e3f32722f8d779053974",
-      "redactedFileSha256": "a1dd3c328e9a1c3b71099a184fe21ac543cf0d3141ae4487c96c8ac53789f405",
-      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
+      "readbackFile": "recovery-readback.redacted.json",
+      "readbackRedactedFileSha256": "06e30968afeb19540ad102bac85e4ba757d4731aa2082f635cd01300a6294734",
+      "sourceCommit": "8de2fe4cd0f2de6a172b54ad0a97d1af87cab753",
+      "stepsRedactedFileSha256": "48ceca9b141d117f95a5477d2ac55e24571659d7efabb0058735c5d5436cf0e3"
     },
     "triangleRecovery": {
       "covers": [
         "VC-03"
       ],
       "file": "triangle-recovery-steps.redacted.json",
-      "privateExecutionReportSha256": "ce1530703e9c863f56ee3bc0e5212b59f89d889b935c5f5f43da52b147ca78b8",
-      "receiptBeforeRecoveryAndReceiptDeleteWindows": true,
-      "redactedFileSha256": "b27ab48d3c43b5acec471efba08e4edab96a4939aae28d9440c99b1de596b7e1",
-      "sourceCommit": "3dfec66e6fbc98d5bcc905e59f06c898c303d748"
+      "redactedFileSha256": "4f7232b59bc2d5e7f11ff3e9be108360f24d2677a8b202853e9a21cb3809b513",
+      "sourceCommit": "013857bb8adfb2dab187bb221c489957842b31c6"
     }
   },
   "historicalArtifacts": {
     "files": [
       "readback.redacted.json",
-      "recovery-readback.redacted.json",
       "visuals/review-candidate-320.png",
       "visuals/review-candidate-430.png",
       "visuals/review-candidate-1024.png",
@@ -107,10 +166,11 @@
       "visuals/final-3dfec66e/triangle-p9-focused.png",
       "visuals/final-3dfec66e/triangle-p9-whole.png",
       "visuals/final-3dfec66e/triangle-p10-selected.png",
-      "visuals/final-3dfec66e/triangle-p10-pdf-open.png"
+      "visuals/final-3dfec66e/triangle-p10-pdf-open.png",
+      "visuals/final-3dfec66e-pixel-mask"
     ],
-    "status": "historical only; excluded from current active-role authorization and snapshot conclusions"
+    "status": "historical only; excluded from current authorization, browser, snapshot, and recovery conclusions"
   },
-  "runtimeImplementationCommit": "a98683937412b2729f768c1db74870f73f6d64d2",
-  "schemaVersion": "issue984-textbook-review-evidence-v6"
+  "runtimeImplementationCommit": "013857bb8adfb2dab187bb221c489957842b31c6",
+  "schemaVersion": "issue984-textbook-review-evidence-v7"
 }
