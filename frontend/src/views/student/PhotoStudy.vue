@@ -356,8 +356,9 @@ async function finishCapture(explicitCandidateId?: string) {
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
-function completeVerification(candidate: CandidateView): PhotoVerification | null {
-  return photoReferenceReady(candidate) ? sourceVerification(candidate) : null
+function collectionVerification(candidate: CandidateView): PhotoVerification | null {
+  const referencePending = candidate.status === 'source_ready' && (candidate.referenceStatus === 'pending' || candidate.referenceStatus === 'running')
+  return photoReferenceReady(candidate) || referencePending ? sourceVerification(candidate) : null
 }
 function sourceVerification(candidate: CandidateView): PhotoVerification | null {
   const evidence = candidate.recognitionEvidence
@@ -623,7 +624,7 @@ async function collect(ids: string[]) {
   if (!batch.value || !ids.length || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
   if (!manualSingle.value) {
     const selected = ids.map(id => batch.value!.candidates.find(item => item.id === id))
-    if (selected.some(item => !item || !item.selected || (!needsEditedRecheck(item) && !completeVerification(item)))) return
+    if (selected.some(item => !item || !item.selected || (!needsEditedRecheck(item) && !collectionVerification(item)))) return
     busy.value = true; error.value = ''; activity.value = '正在确认题目…'
     let verifyingId: string | null = null
     try {

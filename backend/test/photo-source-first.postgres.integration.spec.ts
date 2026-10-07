@@ -106,9 +106,10 @@ async function fixture() {
   const image = await sharp({ create: { width: 80, height: 60, channels: 3, background: '#fff' } }).png().toBuffer()
   const task = async (candidateId: string) => (await prisma.photoStudyReceipt.findUniqueOrThrow({ where: receiptWhere(user.id, candidateId) })).result as any
   const budget = async (batchId: string) => (await prisma.photoStudyReceipt.findUniqueOrThrow({ where: { userId_operation_requestId: { userId: user.id, operation: `batch:model:${batchId}`, requestId: 'budget' } } })).result as any
-  const stage = async (path: 'crop' | 'page' = 'crop', stopBeforeSourceCommit = false) => {
+  const stage = async (path: 'crop' | 'page' = 'crop', stopBeforeSourceCommit = false, sourcePatch: Record<string, unknown> = {}) => {
     const key = `source-${++sequence}`
     nextSource = { title: `${key}：解方程组 \\begin{cases}2x+y=7,\\\\x-y=2。\\end{cases}`, type: 'short_answer', options: [], subject: '数学', userAnswer: '原作答', correctAnswer: '不可信图片答案', analysis: '不可信图片解析', stepHints: ['不可信提示'], difficulty: 1, knowledgePoints: [], pitfalls: [], variants: [], diagramDescription: '两个方程须同时成立。', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
+    Object.assign(nextSource, sourcePatch)
     const rawTitle = nextSource.title, response = deferred<unknown>()
     responses.set(rawTitle, [response])
     let batch = await photos.createBatch(user.id, 'collect', `${key}-batch`, book.id)
@@ -240,13 +241,25 @@ test('durable source-first services preserve PostgreSQL state, ownership and con
     assert.equal(f.referenceRequests.length, 1)
   })
 
-  await scenario(t, 'source edits, region changes, splitting and abandonment reject late reference commits', async f => {
-    for (const change of ['title', 'regions', 'split', 'abandon'] as const) {
-      const staged = await f.stage(), checked = await f.verify(staged.batch), candidate = checked.candidates[0]
+  await scenario(t, 'title, option content/order, regions, split, merge and abandonment reject late reference commits', async f => {
+    for (const change of ['title', 'options', 'option-order', 'regions', 'split', 'merge', 'abandon'] as const) {
+      const options = [{ label: 'A', content: 'x=3，y=1' }, { label: 'B', content: 'x=1，y=3' }]
+      const staged = await f.stage('crop', false, change === 'options' || change === 'option-order' ? { type: 'single_choice', options, userAnswer: 'B' } : {})
+      const checked = await f.verify(staged.batch), candidate = checked.candidates[0]
       await eventually(async () => (await f.task(candidate.id)).status === 'running', `${change}: reference was not claimed`)
       if (change === 'title') await f.photos.saveCandidate(f.user.id, checked.id, candidate.id, candidate.revision, { card: { ...candidate.card!, title: '修改后：解方程 2x=10。' } }, `invalidate-${change}`)
+      if (change === 'options' || change === 'option-order') await f.photos.saveCandidate(f.user.id, checked.id, candidate.id, candidate.revision, { card: { ...candidate.card!, options: change === 'options' ? [{ ...options[0], content: 'x=4，y=0' }, options[1]] : [...options].reverse() } }, `invalidate-${change}`)
       if (change === 'regions') await f.photos.saveCandidate(f.user.id, checked.id, candidate.id, candidate.revision, { regions: [{ ...staged.regions[0], rect: { x: 1, y: 0, width: 79, height: 60 }, role: 'material' }] }, `invalidate-${change}`)
       if (change === 'split') await f.photos.changeStructure(f.user.id, checked.id, { expectedRevision: checked.revision, candidates: [{ id: candidate.id, expectedRevision: candidate.revision }], groups: [{ regions: [{ ...staged.regions[0], rect: { x: 0, y: 0, width: 40, height: 60 } }] }, { regions: [{ ...staged.regions[0], rect: { x: 40, y: 0, width: 40, height: 60 } }] }] }, 'invalidate-split')
+      if (change === 'merge') {
+        const withSecond = await f.photos.createCandidate(f.user.id, checked.id, [{ ...staged.regions[0], rect: { x: 40, y: 0, width: 40, height: 60 } }], checked.revision, 'second-merge-region')
+        assert.equal(withSecond.candidates.length, 2)
+        const merged = await f.photos.changeStructure(f.user.id, checked.id, { expectedRevision: withSecond.revision, candidates: withSecond.candidates.map(item => ({ id: item.id, expectedRevision: item.revision })), groups: [{ regions: withSecond.candidates.flatMap(item => item.regions) }] }, 'invalidate-merge')
+        assert.equal(merged.candidates.length, 1)
+        assert.notEqual(merged.candidates[0].id, candidate.id)
+        assert.equal(merged.candidates[0].card, null)
+        assert.equal(merged.candidates[0].referenceStatus, undefined)
+      }
       if (change === 'abandon') await f.photos.abandon(f.user.id, checked.id, checked.revision, 'invalidate-abandon')
       staged.response.resolve(reference)
       await eventually(async () => (await f.task(candidate.id)).budgetReleased === true, `${change}: cancelled task retained its budget`)
@@ -258,10 +271,12 @@ test('durable source-first services preserve PostgreSQL state, ownership and con
       const stored = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
       assert.equal(stored.wrongQuestionId, null)
       if (change === 'title') assert.equal((stored.card as any).title, '修改后：解方程 2x=10。')
+      if (change === 'options') assert.equal((stored.card as any).options[0].content, 'x=4，y=0')
+      if (change === 'option-order') assert.deepEqual((stored.card as any).options.map((option: any) => option.label), ['B', 'A'])
       if (change === 'regions') assert.equal(stored.card, null)
-      if (change === 'split') assert.equal(stored.status, 'superseded')
+      if (change === 'split' || change === 'merge') assert.equal(stored.status, 'superseded')
     }
-    assert.equal(f.referenceRequests.length, 4)
+    assert.equal(f.referenceRequests.length, 7)
   })
 
   await scenario(t, 'candidate and batch lock ordering lets abandonment cancel teaching or solve and lets teaching fence a competing edit', async f => {

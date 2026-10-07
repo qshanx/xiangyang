@@ -86,7 +86,8 @@ function readyForLearning(item: CandidateView) { return validDraft(item) && ((!!
 function readyForReview(item: CandidateView) {
   const draft = dirty[item.id]
   const sourceChanged = !!draft && !!item.card && JSON.stringify([draft.title, draft.type, draft.options]) !== JSON.stringify([item.card.title, item.card.type, item.card.options])
-  return readyForLearning(item) && (item.status !== 'source_ready' || photoReferenceReady(item) || sourceChanged)
+  const referencePending = photoSourceReady(item) && (item.referenceStatus === 'pending' || item.referenceStatus === 'running')
+  return readyForLearning(item) && (item.status !== 'source_ready' || photoReferenceReady(item) || referencePending || sourceChanged)
 }
 function referenceFailed(item: CandidateView) { return item.status === 'source_ready' && (item.referenceStatus === 'failed' || item.referenceStatus === 'unsolvable' || item.referenceStatus === 'cancelled') }
 function canConfirm(item: CandidateView) { return !(props.batch.mode === 'collect' && item.verification?.complete && item.verification.structureConfirmed && !item.verification.missing.length) && !props.busy && readyForLearning(item) }

@@ -67,8 +67,14 @@ async function withSourcePage(mode, run) {
         if (path.endsWith('/collect')) {
           const body = JSON.parse(request.postData())
           assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }]); assert.ok(candidate.verification?.complete)
-          state.calls.push('collect'); state.referenceAtCollect = candidate.referenceStatus; state.ready(); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.revision++; batch.status = 'completed'
-          return void reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
+          state.calls.push('collect'); state.referenceAtCollect = candidate.referenceStatus
+          state.collection = (succeeded = true) => {
+            if (!succeeded) { candidate.referenceStatus = 'failed'; candidate.error = '参考解答失败，请重试识别。'; batch.modelBudget.busy = false; return reply([{ candidateId: candidate.id, wrongQuestionId: null, error: candidate.error }]) }
+            state.ready(); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.revision++; batch.status = 'completed'
+            return reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
+          }
+          if (!state.holdCollection) return void state.collection()
+          return
         }
         if (path.endsWith('/coaching')) return void reply({ sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] })
         if (path.endsWith('/voice-input/availability')) return void reply({ enabled: false })
@@ -130,12 +136,13 @@ test('same revision reference refresh preserves checks and dirty text, a user sa
   })
 })
 
-test('collection remains disabled until a same revision complete reference arrives', options, async () => {
+test('a same revision complete reference can be collected without a source edit', options, async () => {
   await withSourcePage('collect', async (page, state) => {
     await page.waitForSelector('.collection-primary')
-    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true)
     const revision = state.batch.candidates[0].revision
+    const refresh = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
     state.ready()
+    await refresh
     await page.waitForSelector('.collection-primary:not(:disabled)')
     assert.equal(state.batch.candidates[0].revision, revision)
     assert.deepEqual(state.calls, [])
@@ -200,7 +207,9 @@ test('a cancelled navigation resumes current reference polling', options, async 
       await router.push('/student/wrong-book')
       remove()
     })
+    const refresh = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
     state.ready()
+    await refresh
     await page.waitForSelector('.collection-primary:not(:disabled)')
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
     assert.deepEqual(state.calls, [])
@@ -246,5 +255,63 @@ test('failed reference keeps unedited collection disabled but a source edit can 
     assert.equal(state.batch.candidates[0].card.userAnswer, '5')
     assert.equal(state.referenceAtCollect, 'pending', 'the same final action waits for the new source reference')
     assert.equal(state.batch.candidates[0].wrongQuestionId, 42)
+  })
+})
+
+for (const status of ['pending', 'running']) test(`${status} reference starts collection immediately and keeps original loading until it completes`, options, async () => {
+  await withSourcePage('collect', async (page, state) => {
+    await page.setViewport({ width: 390, height: 844 })
+    const refresh = page.waitForResponse(response => response.url().endsWith('/batches/source-a'))
+    state.batch.candidates[0].referenceStatus = status
+    state.holdCollection = true
+    await refresh
+    await page.waitForSelector('.collection-primary:not(:disabled)')
+    await page.click('.collection-primary')
+    await waitUntil(() => state.collection, 'the original collect action must start before the reference is ready')
+    assert.deepEqual(state.calls, ['verify', 'collect'])
+    assert.equal(state.referenceAtCollect, status)
+    assert.equal(state.batch.candidates[0].wrongQuestionId, null)
+    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true)
+    assert.ok(await page.$('.photo-study > p.notice[role=status]'))
+    assert.match(await page.$eval('.photo-study > p.notice[role=status]', el => el.textContent), /正在逐题收录/)
+    assert.equal(await page.$('.collection-result'), null)
+    const reads = state.reads
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    assert.equal(state.reads, reads, 'reference polling stays paused during the explicit collection request')
+    await state.collection()
+    await page.waitForSelector('.collection-result')
+    assert.match(await page.$eval('.collection-result h2', el => el.textContent), /已加入1题/)
+    assert.equal(state.batch.candidates[0].wrongQuestionId, 42)
+    assert.deepEqual(state.calls, ['verify', 'collect'], 'the same request finishes without another recognition or collection')
+  })
+})
+
+test('pending collection reference failure reports zero saved and keeps the original question available', options, async () => {
+  await withSourcePage('collect', async (page, state) => {
+    state.holdCollection = true
+    await page.waitForSelector('.collection-primary:not(:disabled)')
+    await page.click('.collection-primary')
+    await waitUntil(() => state.collection, 'pending collection must reach the server before its reference resolves')
+    await state.collection(false)
+    await page.waitForSelector('.collection-result')
+    assert.match(await page.$eval('.collection-result h2', el => el.textContent), /已加入0题/)
+    assert.match(await page.$eval('.collection-result p[role=alert]', el => el.textContent), /1题未加入.*参考解答失败/)
+    assert.equal(state.batch.candidates[0].wrongQuestionId, null)
+    assert.equal(state.batch.status, 'draft')
+    await page.click('.collection-continue')
+    await page.waitForSelector('.collection-primary')
+    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true)
+    assert.match(await page.$eval('.manual-question', el => el.textContent), /解方程/)
+    assert.deepEqual(state.calls, ['verify', 'collect'])
+  })
+})
+
+test('cancelled, unsolvable and missing reference tasks keep unedited collection disabled', options, async () => {
+  for (const status of ['cancelled', 'unsolvable', undefined]) await withSourcePage('collect', async (page, state) => {
+    Object.assign(state.batch.candidates[0], { referenceStatus: status, error: `reference-${status || 'missing'}` })
+    await page.waitForFunction(text => document.querySelector('.item-error')?.textContent.includes(text), {}, `reference-${status || 'missing'}`)
+    assert.equal(await page.$eval('.collection-primary', el => el.disabled), true)
+    assert.equal(state.batch.candidates[0].wrongQuestionId, null)
+    assert.deepEqual(state.calls, [])
   })
 })
