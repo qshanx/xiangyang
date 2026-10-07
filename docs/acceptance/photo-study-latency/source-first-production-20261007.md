@@ -6,7 +6,7 @@
 
 本文件整理自本地 v12 原始验收摘要，保留逐样本结果、全部失败、精确版本及证据哈希。文中的 `/Users/...`、`/private/tmp/...` 是执行时本地路径；[仓库内原始证据索引](source-first-production-20261007-evidence.md) 现已纳入四轮全部模型文字输入/输出、逐条独立 Agent 数学复核、PG/保存全文、全部失败分母、两版完整源码 freeze 清单，以及十张实际合成输入原图。原始浏览器大文件以明确标注派生哈希的去重投影提供；转换后请求图片 artifact 和整份源码 tar 仍在对应本地 run，未冒称全部附件都已打包。仓库内的 Spec、证据和截图均使用相对链接。
 
-数学质量结论来自独立 Agent 逐条读取源题、参考推导和教学全文后的复核，**未获得人类最终验收**。真实模型与浏览器结果不替代正式模块 CI：整理本文时旧 PG 历史会话夹具的最小复测已通过，最终模块 CI 尚待完整执行，不能表述为全部门禁已通过。
+数学质量结论来自独立 Agent 逐条读取源题、参考推导和教学全文后的复核，**未获得人类最终验收**。最新真实模型增量为 `4938b547` 的 [E/F 完整证据](source-first-production-20261007-pending-evidence.md)；D 的 `6696eeef` 是此前阶段。随后 `ff44ef09553d6918d63af7c4a4eb968cccaa456a` 的生产运行源码与 `4938b547` 相同，默认模块 CI 已退出 0，Chrome 264/264、零跳过；CI 与模型验收分别留证，见 [ff44 默认模块 CI 证据](source-first-production-ci-ff44ef09-evidence.md)。不能把实跑 `4938b547` 写成全矩阵实跑 `ff44ef09`。
 
 两张代表截图均原样复制自 D（`6696eeef`），不是重新渲染：
 
@@ -17,7 +17,7 @@
 
 - 正式持久参考服务的正常上传→源题核对→学习链路已实测。十张固定图、十二道题覆盖 390/1440 两宽；主矩阵 22 条学习路径全部通过，包括两条三题同页和两条停留两秒再学习。
 - 原 23 条主矩阵保留 **22/23**：收录真实成功，测试把解析读错到公共 `Question.analysis` 导致误报；正确权威位置 `WrongQuestion.uploadCoachCard.analysis` 内解析完整。修正后一次补测发现浏览器刷新确认框无人处理，保留第二次失败；显式确认刷新后单条收录补测通过。
-- 最终前端修复提交 `6696eeef` 另跑手机/电脑立即学习和手机收录 **3/3** 通过。它是三条增量证据，不能表述为在最终提交重跑了全部 23 条。
+- 此前前端修复提交 `6696eeef` 另跑手机/电脑立即学习和手机收录 **3/3** 通过，仅覆盖该阶段三条增量。最新 `4938b547` 又实测两宽 pending 立即收录和立即学习：E/F 各 **4/4 页面**；E 命令清理退出 **143**，F 自然退出 **0**。两轮都是真实模型，四个 action HTTP 入口均为 `running`，保存和刷新完整；原悬留仍未定因，没有覆盖失败。
 - 主矩阵独立 Agent 逐条数学复核：**27/27** 源题与独立参考推导正确，**22/22** 实际教学全文正确且与保存正文完全一致。额外五份参考与两份教学全文也逐条通过。未仅比较标准答案。
 - 主矩阵 18 条“单题立即学习”的完整题面首现 P75 **2443.75 ms**、P95 **3215 ms**；22 条学习的点击→完整首句 P75 **2117.75 ms**。这不是新 A/B 对比，也不承诺线上每次快 30%。
 
@@ -28,10 +28,13 @@
 | A 主矩阵 `2026-10-07T13-46-37Z-browser` | `70d3f5bd27497461664aa78d753f7e9ce41e4c10` | 23/22/1 | 78 |
 | B 收录刷新异常 `2026-10-07T13-57-21Z-browser` | `70d3f5bd27497461664aa78d753f7e9ce41e4c10` | 1/0/1 | 2 |
 | C 70d 收录补测 `2026-10-07T14-05-13Z-browser` | `70d3f5bd27497461664aa78d753f7e9ce41e4c10` | 1/1/0 | 2 |
-| D 最终版本增量 `2026-10-07T14-06-36Z-browser` | `6696eeef063623359fe18001b57ff8755d1be95c` | 3/3/0 | 8 |
+| D 6696 阶段增量 `2026-10-07T14-06-36Z-browser` | `6696eeef063623359fe18001b57ff8755d1be95c` | 3/3/0 | 8 |
+| E pending 增量（命令 exit143）`2026-10-07T15-22-27Z-browser` | `4938b5472148fbff19df2186b9b8cab8b910fc74` | 4/4/0 | 10 |
+| F 正常退出补测（exit0）`2026-10-07T15-40-51Z-browser` | `4938b5472148fbff19df2186b9b8cab8b910fc74` | 4/4/0 | 10 |
 
 - `70d3f5bd27497461664aa78d753f7e9ce41e4c10` 的 Git tree：`c781776ad1c8fa9ec96e792d4e460e67f0ca4ee3`。
 - `6696eeef063623359fe18001b57ff8755d1be95c` 的 Git tree：`7a712880c9e69992ae4beee8a62dc25bea01c90b`。
+- `4938b5472148fbff19df2186b9b8cab8b910fc74` 的 Git tree：`6ec2fc7531e3918c75a21ca68747d4b79a8d3e62`；E/F 的 2280 源码文件逐项一致且与 Git blob SHA 相符。与 D 相比仅上述两个前端运行文件发生变化，后端运行源码相同。
 - 每次实际源码 snapshot **2280 文件**，执行前与指定 checkout 逐字节一致，包含新服务文件；运行前后 freeze 均通过。A/B/C 的 backend 与 D 完全一致；两版运行源码变化仅：`frontend/src/components/photo-study/PhotoBatchReview.vue`, `frontend/src/views/student/PhotoStudy.vue`。
 - D 覆盖两项前端修复后的成功路径；“失败参考后编辑恢复”与“继续拍照不被轮询退出”的反例/修复回归由正式浏览器模块门禁另供证据，本矩阵没有冒称实际模型重测这两个异常分支。
 - 浏览器：`Chrome/154.0.8037.98`，headless Chrome + `pipe:true`，单前台标签，原生时钟/原生 RAF，无 fake clock。实际 Vue 页面未替换。
@@ -47,18 +50,18 @@
 | 独立文本参考 | deepseek-flash | 0.2 | 6000 | 1 / disabled |
 | 实际教练回复 | deepseek-flash | 0.3 | 3000 | 1 / disabled |
 
-主矩阵 78 次＝29 次源图请求（含多题定位和裁剪识别）＋27 次独立参考＋22 次教学，模型失败 **0/78**。全部四轮共 90 次＝34 源图＋32 参考＋24 教学，失败 **0/90**；两个 runner 失败仍计入各自页面分母。没有 validation reuse 或隐形补请求。主矩阵 27 个参考 receipt 的 `attempt` 均为 1。
+主矩阵 78 次＝29 次源图请求（含多题定位和裁剪识别）＋27 次独立参考＋22 次教学，模型失败 **0/78**。A～D 四轮共 90 次＝34 源图＋32 参考＋24 教学，失败 **0/90**；两个 runner 失败仍计入各自页面分母。没有 validation reuse 或隐形补请求。主矩阵 27 个参考 receipt 的 `attempt` 均为 1。E/F 另有 20 次真实调用＝8 源图＋8 参考＋4 教学，全部成功，8 个参考 attempt=1；六轮共 36 次页面尝试、34 通过、2 页面失败，另保留 E 的一次命令清理失败。零模型诊断回放不计入这些分母，也不参与性能。
 
 ## 命令
 
-夹具根目录：`/Users/daoer/Documents/个人只是/拍题benchmark-v12-production-source-first`。执行前复制未修改正式源码并冻结；A 完成后，补测使用同 commit 的独立 detached 工作树，D 使用最终提交工作树。依赖只读链接稳定的旧依赖目录，未与主工作树 npm ci 互相覆盖。
+夹具根目录：`/Users/daoer/Documents/个人只是/拍题benchmark-v12-production-source-first`。执行前复制未修改正式源码并冻结；A 完成后，补测使用同 commit 的独立 detached 工作树，D 使用 `6696eeef` 工作树。依赖只读链接稳定的旧依赖目录，未与主工作树 npm ci 互相覆盖。
 
 ```sh
 # A：70d 完整 23 条
 PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-source-first-pr bash isolated.sh
 # B/C：70d 单独收录；B 暴露 reload dialog 缺口，C 修复测试驱动后通过
 PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-v12-retest-70d3f5bd PHOTO_BENCH_TARGETS=factorization:390:productionSourceFirst:collect bash isolated.sh
-# D：6696 最终提交三条增量
+# D：6696 阶段三条增量
 PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-v12-final-6696eeef PHOTO_BENCH_TARGETS=factorization:390:productionSourceFirst:immediate,factorization:1440:productionSourceFirst:immediate,factorization:390:productionSourceFirst:collect bash isolated.sh
 ```
 
@@ -83,7 +86,7 @@ PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-v12-final-669
 
 - q3/q4 两宽共四个候选仅验证完整识题、参考与实际 DOM，未进入教学，不宣称有教练回复或已持久业务核对；同页最后一题 q5 进入真实教学并完成正式核对。
 - q11 部分源模型 `diagramDescription` 为空，但题干完整保留半径、圆心角和任务，原图保持，独立 solver 原样收到这些事实；未冒称补齐了图形描述字段。
-- 32 份参考（含失败补测）和 24 份真实教练全文均由独立 Agent 逐条数学复核，没有数学实质错误；文字冗余不计为数学错误。完整原文、理由及逐条哈希见各运行 `independent-audit/full-math-review.json`。
+- A～D 的 32 份参考（含失败补测）和 24 份真实教练全文均由独立 Agent 逐条数学复核，没有数学实质错误；文字冗余不计为数学错误。完整原文、理由及逐条哈希见各运行 `independent-audit/full-math-review.json`。
 
 ## 主矩阵实际计时
 
@@ -133,7 +136,7 @@ PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-v12-final-669
 
 最大单题源题首现 **3827 ms**，并非所有样本都在3秒内；18条中16条≤3秒。完整首句最大 **3384 ms**。样本量较小，P95为线性插值分位数，仅描述本机这次观测。
 
-### 修复后收录和最终提交增量
+### 修复后收录和 6696 阶段增量
 
 | 版本/场景 | 源题首现 ms | 点击→首字 ms | 点击→完整首句 ms | 点击→收录结果 ms | 保存刷新 |
 |---|---:|---:|---:|---:|---|
@@ -142,20 +145,34 @@ PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-v12-final-669
 | 6696eeef/1440/immediate | 2679 | 1298 | 1584 | — | True |
 | 6696eeef/390/collect | 2457 | — | — | 65 | True |
 
-D 三条是最终代码功能增量，未并入 A 主矩阵分位数；可能与模块 CI 并行，不用于性能比较。收录按钮自然等正式参考 ready 后启用，未强点禁用按钮，也未宣称验收了 pending 收录点击。
+D 三条是 `6696eeef` 阶段功能增量，未并入 A 主矩阵分位数；可能与模块 CI 并行，不用于性能比较。该旧版本收录按钮等参考 ready 后启用，因此 D 没有覆盖 pending 收录；此缺口由下面 `4938b547` 的 E/F 单独补齐。
 
-## 两条失败与修复边界
+### 最新 4938 pending 收录与学习增量 E/F
+
+完整原文、数学复核、PG 回读和冻结清单见 [E/F 证据索引](source-first-production-20261007-pending-evidence.md)、[E 原始轮](source-first-production-20261007-evidence-e.md)、[F 正常退出补测](source-first-production-20261007-evidence-f.md)。两轮各 4 个 q1 路径：390/1440 立即学习与预选合成目标本后的立即收录。两轮的两宽 collect/teacher 入口均为真实 `running`，参考模型实际完成晚于入口，未伪造状态、延迟 provider 或等 ready 后才点。8 份参考、4 份教学全文和4份收录权威卡均经独立 Agent 逐条数学复核通过，保存和刷新无重复请求。
+
+E 页面4/4后专用 browser Node悬留，终止后完成 freeze/PG 清理，命令exit143；F仅增加可选退出资源诊断，页面4/4且自然exit0，退出时无ref timer。结论为“重测通过，原悬留未定因”，不宣称未知原因已修复。中间无模型回放只用于诊断，不是模型验收。
+
+F 两宽学习源题首现 2230/2146 ms，点击到首字 1524/1331 ms、完整首句 1710/1616 ms；两宽收录源题首现 2027/1988 ms，点击到收录结果 863/1030 ms。均为功能增量的逐次绝对时延，不并入 A 或历史 v10 对照；**30% 架构收益仍仅指原 v10 的同模型配对实验**，不能混算不同版本/阶段。后端测试和构建可能并行，也不把本次当无竞争性能测试。
+
+E/F 使用独立夹具目录 `/Users/daoer/Documents/个人只是/拍题benchmark-v12-production-source-first-4938b547` 与固定 detached checkout `/private/tmp/xiangyang-v12-final-4938b547`。F 命令如下（E省略诊断环境项）：
+
+```sh
+PHOTO_BENCH_EXECUTE=1 PHOTO_BENCH_DIAGNOSE_EXIT=1 PHOTO_BENCH_BASE_REPO=/private/tmp/xiangyang-v12-final-4938b547 PHOTO_BENCH_TARGETS=factorization:390:productionSourceFirst:collectPending,factorization:1440:productionSourceFirst:collectPending,factorization:390:productionSourceFirst:immediate,factorization:1440:productionSourceFirst:immediate bash isolated.sh
+```
+
+## A/B 两条页面失败与修复边界（E 命令退出异常另见上节）
 
 1. A 收录：真实 `WrongQuestion.correctAnswer=A`、`uploadCoachCard.analysis` 完整、candidate=collected、verification完整、batch=completed。公共待审核 Question 的 `analysis=null`/`correctAnswer=""` 是正式存储设计。测试最初误比较公共解析列，在刷新之前失败。只修夹具断言，不改业务或原报告。
 2. B 收录补测：正确权威字段已通过，结果截图“已加入1题”，PG无等待锁。随后刷新触发 `beforeunload`，Puppeteer未注册dialog处理，导航超时且清理等待挂住。终止该专用Chrome后保留失败。夹具只在主动reload期间接受beforeunload并记录，其他dialog仍dismiss，不关闭产品保护。C和D均实际记录 `accept-explicit-reload` 后通过刷新，未重复模型或收录。
 
 ## 哈希、持久化和不变性
 
-- A 的78个 application request、78个provider body和78个output全部重算 SHA-256/字节数；所有图片artifact恢复为原base64后再算请求hash。四轮合计90+90+90项均一致。A引用15个去重图像artifact。
+- A 的78个 application request、78个provider body和78个output全部重算 SHA-256/字节数；所有图片artifact恢复为原base64后再算请求hash。A～D 四轮合计90+90+90项均一致；E/F 另20+20+20项均一致。A引用15个去重图像artifact。
 - A 的27个参考Receipt均真实PG ready、sourceEpoch与该模型观察绑定一致、attempt=1；solver输入逐字等于原始rawCard的题干/题型/选项/图形说明，没有把显示公式修饰偷偷传入solver。
 - 参考只补答案/解析；最终源题的title/type/subject/options/userAnswer与当时已显示源题一致。22份教学完整输出与实际coaching API保存learningMap正文逐字一致（包括首尾空白），刷新未再请求教学生成。
 - 受教/收录候选的业务verification为真；未进入教学的多题候选保留实际false。派生effectiveCard和持久化card分别保存，不把后台参考投影冒充candidate已写列。
-- 四轮source snapshot前后未漂移。冻结文件列表、HTTP时序、实际source/reference/coaching输入/输出、DB回读、原始状态与失败原样保留。
+- A～D 四轮source snapshot前后未漂移；E/F 亦单独通过。冻结文件列表、HTTP时序、实际source/reference/coaching输入/输出、DB回读、原始状态与失败原样保留。
 
 ### 原始证据清单（SHA-256）
 
