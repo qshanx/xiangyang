@@ -33,14 +33,19 @@ function titleText(text: string) {
 
 function isSourceNote(text: string) {
   const value = text.normalize('NFKC').replace(/[\s\[\]()【】]/gu, '')
-  const pageLabel = /(?:PDF|原书|教材|来源|原文|页码|物理页|印刷页|第[\d一二三四五六七八九十百]+页)/iu.test(value)
-  const pageOnly = value.replace(/PDF|原书|教材|来源|原文|页码|物理页|印刷页|页|第|和|与|及|至|到/giu, '')
-    .replace(/[\p{N}IVX一二三四五六七八九十百\p{P}\p{S}]/giu, '')
+  const number = '(?:[1-9][0-9]*|[一二三四五六七八九十百]+|[IVXLCDM]+)'
+  const range = `${number}(?:[-–—至到](?:第)?${number})?`
+  const header = '(?:来源|(?:原书|教材|原文)?(?:PDF)?(?:页码|物理页|印刷页|页))[:：]?'
+  const item = `(?:(?:PDF|原书|教材|原文)?(?:页码|物理页|印刷页)?[:：]?)?第?${range}页`
+  const separator = '[、,，;；。./|和与及至到\\-–—]'
+  const explicitPages = new RegExp(`^(?:${header})?${item}(?:${separator}${item})*[。.!！]?$`, 'u')
+  const barePages = new RegExp(`^(?:${header}|PDF|原书|教材|原文)${range}(?:[、,，;；/|和与及]${range})*[。.!！]?$`, 'u')
+  const purePages = !/[²³¹\u2070-\u209f]/u.test(text) && (explicitPages.test(value) || barePages.test(value))
   const field = value.match(/^(?:(?:原书|教材|来源|原文)?(?:PDF)?(?:页码|物理页|印刷页|页)|来源(?:版本|文件|文档|页码)?|原书(?:版本|文件|链接)|教材(?:版本|文件|链接|小节)|文档版本|版本|文件|对应栏目|候选状态|复核状态|documentVersionRef|sectionVersionRef|SHA-?256)[:：](.*)$/iu)
   // A provenance label can precede real teaching. Reject only a complete
   // metadata value, rather than every sentence beginning with that label.
   const metadataValue = field?.[1].replace(/[。.!！]+$/u, '')
-  return (pageLabel && !pageOnly)
+  return purePages
     || (metadataValue !== undefined && /^(?:|待确认|待核对|待复核|待人工复核|未确认|未核对|pending|pending_human_review|approved|rejected|ready|document[-:]version:[\w:./-]+|section[-:]version:[\w:./-]+|[a-f0-9]{64}|https?:\/\/[^，。；;！？\s]+|[^，。；;！？=≠]+\.pdf)$/iu.test(metadataValue))
     || /^(?:查看|打开|对照)(?:教材)?原书[↗↖→。.!！]*$/u.test(value)
 }

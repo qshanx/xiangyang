@@ -69,7 +69,7 @@ test('formatted section or point titles and source anchors cannot masquerade as 
 })
 
 test('short definitions and formulas remain valid supported body', () => {
-  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '二', 'IV', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。', '一、合成小节1：三角形内角和为180°。', '来源：PDF 第9页，三角形内角和为180°。', '原书页码：第9页。一般地，形如 y=k/x（k≠0）的函数叫做反比例函数。', '来源：三角形内角和为180°。', '教材小节：y=k/x（k≠0）', '对应栏目：三角形内角和为180°。']) {
+  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '二', 'IV', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。', '一、合成小节1：三角形内角和为180°。', '来源：PDF 第9页，三角形内角和为180°。', '原书页码：第9页。一般地，形如 y=k/x（k≠0）的函数叫做反比例函数。', '来源：三角形内角和为180°。', '教材小节：y=k/x（k≠0）', '对应栏目：三角形内角和为180°。', '来源：PDF 第10页，x≠0。', 'PDF 第10页：x=1。', '原书第10页，X=1。', '来源：PDF 第10页，x²。', 'PDF第10页：1+2=3。', 'PDF第10页，IV。', '来源：PDF第10页，1/2。', 'PDF第10页：0.5。']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
     assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)
@@ -80,7 +80,7 @@ test('short definitions and formulas remain valid supported body', () => {
 
 test('provenance page lists with repeated labels are never knowledge point body', () => {
   for (const note of ['PDF 第9页、第10页', 'PDF 第9页；PDF 第10页', '原书 第9页和第10页', 'PDF第9页|第10页', '【PDF第9页/第10页】',
-    'PDF 第9至第11页', '第九页、第十页', '原书物理页：第9页，第10页', 'PDF 第9页与第10页', '来源 9-11']) {
+    'PDF 第9至第11页', '第九页、第十页', '原书物理页：第9页，第10页', 'PDF 第9页与第10页', '来源 9-11', 'PDF第IX页、第X页']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = `## 1-1 合成小节1\n\n${note}`
     changed[0].blocks[0].sourceText = changed[0].blocks[0].text

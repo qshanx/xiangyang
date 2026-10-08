@@ -49,3 +49,7 @@
 - `r13-review-findings.json.md`：5dd2be5f Standards通过，Spec发现来源字段前缀误伤真实数学讲解，未重复跑后端CI，发布停止。
 - `source-teaching-focused.tap.txt.md`：39/39；只拒绝完整的纯页码/状态/机器引用等来源值，保留字段标签加页码和真实讲解、直接字段后定义/公式；导入、版本正文与绑定读取均验证，纯占位仍拒绝；子Agent发现的普通/全角括号包标题亦已拒绝。
 - `r14-private-compile.json.md`：冻结e4746dc包再编译仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏、页错配和可评分题，依赖及源码哈希留证。尚未生产上传或实际AI验收。
+
+- `r14-review-findings.json.md`：1ff2b559 Standards通过，Spec发现页码清洗误删变量x和运算符，未重复跑后端CI，发布停止。
+- `source-formula-focused.tap.txt.md`：39/39；按完整页码项/列表匹配，不删除变量或数学运算符。带来源的x≠0/x=1/x²/1/2/0.5均能在导入、版本正文、绑定读取使用，既有纯页码、范围、重复标签和Roman第IX页列表仍拒绝。子Agent窄审未发现阻断。
+- `r15-private-compile.json.md`：冻结e4746dc完整包再编译仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏、页错配及可评分题；依赖/源码哈希留证。未生产上传或实际AI验收。
