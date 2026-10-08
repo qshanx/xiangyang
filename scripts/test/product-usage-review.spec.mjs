@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buildUsageReview, renderUsageReview, aggregateSnapshotCopy, readSnapshotAggregate } from '../product-usage-review.mjs'
 
 const exported = () => ({
@@ -99,13 +100,13 @@ test('the command accepts a real dashboard envelope and writes only sanitized re
   try {
     const input = join(dir, 'aggregate.json'), output = join(dir, 'review.md'), json = join(dir, 'review.json')
     writeFileSync(input, JSON.stringify(exported()))
-    const run = spawnSync(process.execPath, [new URL('../product-usage-review.mjs', import.meta.url).pathname,
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../product-usage-review.mjs', import.meta.url)),
       '--input', input, '--output', output, '--json-output', json], { encoding: 'utf8' })
     assert.equal(run.status, 0, run.stderr)
     assert.match(readFileSync(output, 'utf8'), /主要受阻.*不能|不能.*排名/)
     assert.equal(JSON.parse(readFileSync(json, 'utf8')).schemaVersion, 1)
     writeFileSync(input, '{broken input private-token')
-    const rejected = spawnSync(process.execPath, [new URL('../product-usage-review.mjs', import.meta.url).pathname,
+    const rejected = spawnSync(process.execPath, [fileURLToPath(new URL('../product-usage-review.mjs', import.meta.url)),
       '--input', input], { encoding: 'utf8' })
     assert.notEqual(rejected.status, 0)
     assert.doesNotMatch(rejected.stderr, /private-token/)
@@ -183,7 +184,7 @@ test('snapshot CLI verifies bytes and invokes stdout-only pg_restore without dat
     data.source.snapshotSha256 = createHash('sha256').update(readFileSync(dump)).digest('hex')
     data.source.trafficExclusion.userIds = [2]
     writeFileSync(input, JSON.stringify(data))
-    const run = spawnSync(process.execPath, [new URL('../product-usage-review.mjs', import.meta.url).pathname,
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../product-usage-review.mjs', import.meta.url)),
       '--input', input, '--snapshot', dump, '--json-output', output], { encoding: 'utf8',
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, USAGE_TEST_ARGS: args, USAGE_TEST_COPY: sql } })
     assert.equal(run.status, 0, run.stderr)
