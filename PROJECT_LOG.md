@@ -942,3 +942,5 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 按阿磊确认，将已落地的本册维护流程收敛到四个CLI入口；去掉脚本内教材固定值，加入文件级幂等续传、同源内核互斥、数据库目标/版本CAS及严格读回。复用现有版本服务，纯教材更新不再走应用发布。工具故障测试与生产已有候选重放分别记录，网页、向量和人工核准不随数据导入标记完成。
 
 合并准备补验（#1051）：独立 PostgreSQL 与实际 DocumentVersioningService/LocalDocumentVersionSourceStorage 已核对新建、晋升故障事务回滚、同generation续跑、同包重放、同源修订保留旧代及教师编辑拒绝；18项定向检查通过。staging receipt scope使用包哈希，避免依赖批次名字符范围。测试只使用临时合成资料与独立库，不操作生产教材；后续正式配置CI自动执行该回归。
+
+#1051 独立审查修复：预检拒绝重复/空小节键与非法排序/书名；逐字段读回实际来源、块关联、目录和逐页metadata。补齐默认课程绑定及旧指针负样本，21/21通过；修复后生产Doc521预检/重放/verify通过，0教材文件传输。原始脱敏证据归档docs/textbook-ingestion/textbook-upload-evidence.md；继续重审与最终提交部分CI，未部署应用。

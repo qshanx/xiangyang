@@ -69,7 +69,13 @@ function validatePackage(p, r) {
   const units = new Set(p.directory.units.map(u => u.unit))
   assert(units.size === p.directory.units.length && units.size > 0, 'INVALID_UNIT_DIRECTORY')
   for (const u of p.directory.units) assert(id(u.unit) && id(u.physicalStart) && id(u.physicalEnd) && u.physicalStart <= u.physicalEnd && u.physicalEnd <= r.sourcePages, 'INVALID_UNIT_PAGE')
-  for (const s of p.directory.sections) { references(s); assert(units.has(s.unit) && typeof s.key === 'string' && s.key.length <= 20 && typeof s.title === 'string' && s.title.length <= 200 && id(s.physicalPageStart) && s.physicalPageStart <= r.sourcePages, 'INVALID_SECTION') }
+  assert(typeof p.directory.book === 'string' && p.directory.book.length > 0 && p.directory.book.length <= 500, 'INVALID_BOOK_TITLE')
+  const sectionKeys = new Set()
+  for (const s of p.directory.sections) {
+    references(s)
+    assert(units.has(s.unit) && typeof s.key === 'string' && s.key.length > 0 && s.key.length <= 20 && !sectionKeys.has(s.key) && typeof s.title === 'string' && s.title.length <= 200 && id(s.physicalPageStart) && s.physicalPageStart <= r.sourcePages && Number.isInteger(s.order) && s.order >= 0 && s.order <= 2147483647, 'INVALID_SECTION')
+    sectionKeys.add(s.key)
+  }
   // Every stored server asset reference must name an inventoried file.
   const assets = new Set(r.files.map(f => `${r.serverBatchRoot}/${f.path}`))
   const walk = v => {

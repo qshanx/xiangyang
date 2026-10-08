@@ -123,7 +123,7 @@ function databaseHarness(f) {
   }
   const names = ['documentVersionContent', 'documentVersionBlock', 'documentVersionChunk', 'documentOutlineVersion', 'documentSectionVersion']
   const arrays = ['content', 'blocks', 'chunks', 'outlines', 'sections']
-  names.forEach((name, i) => { p[name] = { findMany: async () => clone(state[arrays[i]]) } })
+  names.forEach((name, i) => { p[name] = { findMany: async () => clone(state[arrays[i]].map(row => name === 'documentSectionVersion' ? { ...row, outlineVersion: { outlineRef: row.outlineRef } } : row)) } })
   const calls = []; let failPromotion = true
   const service = {
     structureContentHash: (...rows) => C.hash(C.stable(rows.map(group => group.map(x => [x.contentRef || x.blockRef || x.chunkRef || x.outlineRef || x.sectionRef, x.contentHash]).sort()))),
@@ -166,5 +166,37 @@ test('version-level course binding is protected even when course default KB is u
   const f = fixture(); const ctx = databaseHarness(f)
   ctx.p.courseContentScopeBinding.count = async () => 1
   await assert.rejects(S.write(ctx, { ...f.r, serverBatchRoot: f.root }, f.pkg, { missingFiles: [] }), /TARGET_HAS_VERSION_BINDINGS/)
+  assert.deepEqual(ctx.calls, [])
+})
+
+test('preflight contract rejects duplicate/empty section keys, illegal order and oversized book title', () => {
+  const { pkg, r } = fixture()
+  for (const edit of [p => p.directory.sections.push(structuredClone(p.directory.sections[0])), p => p.directory.sections[0].key = '', p => p.directory.sections[0].order = '1', p => p.directory.sections[0].order = -1, p => p.directory.sections[0].order = 2147483648, p => p.directory.book = 'x'.repeat(501)]) {
+    const changed = structuredClone(pkg); edit(changed)
+    assert.throws(() => C.validatePackage(changed, r))
+  }
+})
+test('readback rejects source, display and relationship drift with unchanged body hashes', async () => {
+  const f = fixture(); const ctx = databaseHarness(f); const r = { ...f.r, serverBatchRoot: f.root }
+  await assert.rejects(S.write(ctx, r, f.pkg, { missingFiles: [] }))
+  await S.write(ctx, r, f.pkg, { missingFiles: [] })
+  for (const [table, field, value] of [['content', 'pageNumber', 2], ['content', 'metadata', { sourceRefs: [] }], ['blocks', 'source', { sourceRefs: [] }], ['blocks', 'normalizedContent', 'changed'], ['blocks', 'isRagEligible', false], ['chunks', 'blockIdRange', [999]], ['outlines', 'pageEnd', 1], ['sections', 'pageNumber', 2], ['pages', 'metadata', { versionRef: 'document-version:521:1', sourceSHA: 'f'.repeat(64) }]]) {
+    const row = ctx.state[table][0]; const previous = row[field]; row[field] = value
+    await assert.rejects(S.verify(ctx, r, f.pkg, ctx.state.docs[0]), /READBACK_(ARTIFACT|PAGE)_MISMATCH/)
+    row[field] = previous
+  }
+})
+
+test('default course binding and stale expected ready pointer block before promotion', async () => {
+  const f = fixture(); const ctx = databaseHarness(f); const r = { ...f.r, serverBatchRoot: f.root }
+  ctx.p.course.count = async () => 1
+  await assert.rejects(S.write(ctx, r, f.pkg, { missingFiles: [] }), /TARGET_HAS_COURSE_BINDINGS/)
+  assert.deepEqual(ctx.calls, [])
+  ctx.p.course.count = async () => 0
+  ctx.p.$queryRawUnsafe = async () => [{ database: 'xiangyang_db', username: 'xiangyang_db' }]
+  ctx.p.grade = { findUnique: async () => ({ code: 'grade_7' }) }; ctx.p.subject = { findUnique: async () => ({ code: 'chinese' }) }; ctx.p.user = { findUnique: async () => ({ status: 1 }) }
+  ctx.state.docs[0].currentReadyVersionId = 99
+  ctx.p.knowledgeDocumentVersion.findUnique = async () => ({ versionRef: 'document-version:521:2' })
+  await assert.rejects(S.preflight({ ...ctx }, { ...r, expectedCurrentVersionRef: 'document-version:521:1' }), /EXPECTED_CURRENT_VERSION_REQUIRED/)
   assert.deepEqual(ctx.calls, [])
 })

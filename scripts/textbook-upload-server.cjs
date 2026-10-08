@@ -174,11 +174,20 @@ async function verify(ctx, r, pkg, doc) {
     const byRef = new Map(expected[name].map(row => [row[refField], row]))
     assert(rows[index].length === byRef.size && rows[index].every(row => byRef.has(row[refField]) && row.content === byRef.get(row[refField]).content && hash(row.content) === row.contentHash), 'READBACK_BODY_MISMATCH')
   }
+  // The native digest covers ordering/body hashes, not source and display fields.
+  // Compare every field supplied by this adapter against the actual private rows.
+  for (const [index, name, refField] of [[0, 'contents', 'contentRef'], [1, 'blocks', 'blockRef'], [2, 'chunks', 'chunkRef'], [3, 'outlines', 'outlineRef'], [4, 'sections', 'sectionRef']]) {
+    const byRef = new Map(JSON.parse(JSON.stringify(expected[name])).map(row => [row[refField], row]))
+    assert(rows[index].length === byRef.size && rows[index].every(row => {
+      const wanted = byRef.get(row[refField]); if (!wanted) return false
+      return Object.entries(wanted).every(([field, value]) => stable(semantic(name === 'sections' && field === 'outlineRef' ? row.outlineVersion?.outlineRef : row[field])) === stable(semantic(value)))
+    }), 'READBACK_ARTIFACT_MISMATCH')
+  }
   for (const name of ['directory', 'entities', 'relations', 'figures', 'issues', 'assetInventory']) assert(stable(semantic(v.artifactManifest[name])) === stable(semantic(pkg[name])), 'READBACK_SEMANTIC_MISMATCH')
   assert(v.artifactManifest.packageSHA === r.packageSHA && v.artifactManifest.humanReview === 'pending' && v.retrievalMode === 'lexical', 'READBACK_POLICY_MISMATCH')
   const pages = await ctx.p.documentContent.findMany({ where: { documentId: doc.id }, orderBy: { sortOrder: 'asc' } })
   const expectedPages = pageRows(pkg, doc.id, doc.knowledgeBaseId, v.versionRef)
-  assert(pages.length === pkg.sourcePages && pages.every((p, i) => p.pageNumber === i + 1 && p.content === expectedPages[i].content && p.metadata?.versionRef === v.versionRef), 'READBACK_PAGE_MISMATCH')
+  assert(pages.length === pkg.sourcePages && pages.every((p, i) => p.pageNumber === i + 1 && p.content === expectedPages[i].content && Object.entries(expectedPages[i]).every(([field, value]) => stable(semantic(p[field])) === stable(semantic(value)))), 'READBACK_PAGE_MISMATCH')
   const source = await ctx.storage.openImmutableRead(v.source.storageObjectRef)
   const digest = crypto.createHash('sha256'); for await (const bytes of source.stream) digest.update(bytes)
   assert(digest.digest('hex') === r.sourceSHA, 'READBACK_SOURCE_MISMATCH')
