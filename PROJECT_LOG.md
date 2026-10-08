@@ -944,3 +944,5 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 合并准备补验（#1051）：独立 PostgreSQL 与实际 DocumentVersioningService/LocalDocumentVersionSourceStorage 已核对新建、晋升故障事务回滚、同generation续跑、同包重放、同源修订保留旧代及教师编辑拒绝；18项定向检查通过。staging receipt scope使用包哈希，避免依赖批次名字符范围。测试只使用临时合成资料与独立库，不操作生产教材；后续正式配置CI自动执行该回归。
 
 #1051 独立审查修复：预检拒绝重复/空小节键与非法排序/书名；逐字段读回实际来源、块关联、目录和逐页metadata。补齐默认课程绑定及旧指针负样本，21/21通过；修复后生产Doc521预检/重放/verify通过，0教材文件传输。原始脱敏证据归档docs/textbook-ingestion/textbook-upload-evidence.md；继续重审与最终提交部分CI，未部署应用。
+
+#1051 第二轮Spec闭环：所有元数据持有者检查图/实体/块引用及来源物理页，单元限制数据库Int范围；实体合法跨页来源范围保留。22/22通过，原包生产预检/重放/verify通过，旧版与0教材文件传输不变；ac7fb配置CI成功，Standards通过，旧Spec失败不复用。本轮新提交仍需独立重审/部分CI。

@@ -57,18 +57,33 @@ function validatePackage(p, r) {
   }
   assert(pages.size === r.sourcePages, 'INCOMPLETE_PAGE_COVERAGE')
   const references = row => {
-    if (row.blockKeys) assert(Array.isArray(row.blockKeys) && row.blockKeys.every(k => sets.blocks.has(k)), 'INVALID_BLOCK_REFERENCE')
-    if (row.entityKeys) assert(Array.isArray(row.entityKeys) && row.entityKeys.every(k => sets.entities.has(k)), 'INVALID_ENTITY_REFERENCE')
-    if (row.figureKeys) assert(Array.isArray(row.figureKeys) && row.figureKeys.every(k => sets.figures.has(k)), 'INVALID_FIGURE_REFERENCE')
+    if (row.blockKeys !== undefined) assert(Array.isArray(row.blockKeys) && row.blockKeys.every(k => sets.blocks.has(k)), 'INVALID_BLOCK_REFERENCE')
+    if (row.entityKeys !== undefined) assert(Array.isArray(row.entityKeys) && row.entityKeys.every(k => sets.entities.has(k)), 'INVALID_ENTITY_REFERENCE')
+    if (row.figureKeys !== undefined) assert(Array.isArray(row.figureKeys) && row.figureKeys.every(k => sets.figures.has(k)), 'INVALID_FIGURE_REFERENCE')
   }
   p.entities.forEach(references)
   for (const c of p.chunks) { references(c); assert(typeof c.text === 'string' && c.text.length > 0 && c.blockKeys?.length > 0, 'INVALID_CHUNK') }
   for (const f of p.figures) if (f.figureKey) sets.figures.add(f.figureKey)
+  // Validate references on every metadata owner, not only entities/chunks.
+  const metadata = v => {
+    if (Array.isArray(v)) return v.forEach(metadata)
+    if (!v || typeof v !== 'object') return
+    references(v)
+    if (v.sourceRefs !== undefined) { assert(Array.isArray(v.sourceRefs), 'INVALID_SOURCE_REFERENCES'); v.sourceRefs.forEach(ref => {
+      if (ref?.physicalPage !== undefined) source(ref)
+      else assert(ref?.sourceSHA === r.sourceSHA && id(ref.physicalPageStart) && id(ref.physicalPageEnd) && ref.physicalPageStart <= ref.physicalPageEnd && ref.physicalPageEnd <= r.sourcePages, 'INVALID_PAGE_SOURCE')
+    }) }
+    if (v.physicalPages !== undefined) assert(Array.isArray(v.physicalPages) && v.physicalPages.every(n => id(n) && n <= r.sourcePages), 'INVALID_PHYSICAL_PAGES')
+    if (v.physicalPage !== undefined) assert(id(v.physicalPage) && v.physicalPage <= r.sourcePages, 'INVALID_PAGE_SOURCE')
+    for (const field of ['sourceSHA', 'sourceSHA256', 'bookSHA']) if (v[field] !== undefined) assert(v[field] === r.sourceSHA, 'INVALID_PAGE_SOURCE')
+    Object.values(v).forEach(metadata)
+  }
+  metadata(p)
   const all = new Set([...sets.blocks, ...sets.entities, ...sets.chunks, ...sets.figures])
   for (const rel of p.relations) assert(all.has(rel.fromKey) && all.has(rel.toKey), 'INVALID_RELATION_REFERENCE')
   const units = new Set(p.directory.units.map(u => u.unit))
   assert(units.size === p.directory.units.length && units.size > 0, 'INVALID_UNIT_DIRECTORY')
-  for (const u of p.directory.units) assert(id(u.unit) && id(u.physicalStart) && id(u.physicalEnd) && u.physicalStart <= u.physicalEnd && u.physicalEnd <= r.sourcePages, 'INVALID_UNIT_PAGE')
+  for (const u of p.directory.units) assert(id(u.unit) && u.unit <= 2147483647 && id(u.physicalStart) && id(u.physicalEnd) && u.physicalStart <= u.physicalEnd && u.physicalEnd <= r.sourcePages, 'INVALID_UNIT_PAGE')
   assert(typeof p.directory.book === 'string' && p.directory.book.length > 0 && p.directory.book.length <= 500, 'INVALID_BOOK_TITLE')
   const sectionKeys = new Set()
   for (const s of p.directory.sections) {

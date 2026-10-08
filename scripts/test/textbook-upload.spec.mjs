@@ -200,3 +200,12 @@ test('default course binding and stale expected ready pointer block before promo
   await assert.rejects(S.preflight({ ...ctx }, { ...r, expectedCurrentVersionRef: 'document-version:521:1' }), /EXPECTED_CURRENT_VERSION_REQUIRED/)
   assert.deepEqual(ctx.calls, [])
 })
+
+test('metadata owners reject orphan figure/entity refs, foreign source pages and oversized unit before writes', () => {
+  const { pkg, r } = fixture()
+  const range = structuredClone(pkg); range.entities[0].sourceRefs = [{ sourceSHA: r.sourceSHA, physicalPageStart: 1, physicalPageEnd: 2 }]; C.validatePackage(range, r)
+  for (const edit of [p => p.blocks[0].figureKeys = ['missing'], p => p.blocks[0].entityKeys = ['missing'], p => p.chunks[0].physicalPages = [3], p => p.chunks[0].physicalPages = [0], p => p.entities[0].sourceRefs = [{ sourceSHA: r.sourceSHA, physicalPage: 3 }], p => p.figures.push({ key: 'figure-1', blockKeys: ['missing'] }), p => p.issues[0].blockKeys = ['missing'], p => p.blocks[0].figureKeys = null, p => p.entities[0].sourceRefs = [{ sourceSHA: r.sourceSHA, physicalPageStart: 2, physicalPageEnd: 1 }], p => { p.directory.units[0].unit = p.directory.sections[0].unit = 2147483648 }]) {
+    const changed = structuredClone(pkg); edit(changed)
+    assert.throws(() => C.validatePackage(changed, r))
+  }
+})
