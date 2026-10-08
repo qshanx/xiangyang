@@ -14,7 +14,7 @@ function run(mode, overrides = {}) {
     writeFileSync(join(root, '.runtime/local-ci/scope'), 'config\n')
     writeFileSync(join(root, 'scripts/local-ci-attestation.mjs'), `import {appendFileSync} from 'node:fs';appendFileSync(process.env.CALLS,'signing-preflight\\n');if(process.env.FAIL_STEP==='signing-preflight')process.exit(1);\n`)
     copyFileSync(new URL('../verified-pr.sh', import.meta.url), join(root, 'scripts/verified-pr.sh'))
-    writeFileSync(join(root, 'scripts/pr-agent-review.mjs'), `import {appendFileSync,existsSync,writeFileSync} from 'node:fs';const step=process.argv[2]==='run'?'review':'review-verify';appendFileSync(process.env.CALLS,step+'\\n');if(process.env.FAIL_STEP===step)process.exit(1);if(step==='review'&&['main-during-review','head-during-review','proof-during-review'].includes(process.env.FAIL_STEP))writeFileSync(process.env.CALLS+'.'+process.env.FAIL_STEP,'changed');if(step==='review-verify'&&existsSync(process.env.CALLS+'.local-main-changed'))process.exit(1)\n`)
+    writeFileSync(join(root, 'scripts/pr-agent-review.mjs'), `import {appendFileSync,existsSync,writeFileSync,readFileSync} from 'node:fs';const step=process.argv[2]==='run'?'review':'review-verify';appendFileSync(process.env.CALLS,step+'\\n');if(process.env.EXPECT_REVIEW_BODY&&readFileSync(process.argv[3],'utf8')!==process.env.EXPECT_REVIEW_BODY){console.error('PR body bytes changed');process.exit(1)};if(process.env.FAIL_STEP===step)process.exit(1);if(step==='review'&&['main-during-review','head-during-review','proof-during-review'].includes(process.env.FAIL_STEP))writeFileSync(process.env.CALLS+'.'+process.env.FAIL_STEP,'changed');if(step==='review-verify'&&existsSync(process.env.CALLS+'.local-main-changed'))process.exit(1)\n`)
     for (const [file, step] of [['local-ci.sh', 'verify'], ['publish-local-ci.sh', 'publish'], ['require-successful-ci.sh', 'trust']]) {
       writeFileSync(join(root, 'scripts', file), `#!/bin/bash\necho '${step}' >> "$CALLS"\n[[ "$FAIL_STEP" != '${step}' ]] || exit 1\n[[ '${step}' != verify || ! -f "$CALLS.proof-during-review" ]]\n`)
     }
@@ -37,7 +37,7 @@ case "$*" in
   'repo view '*) echo fixture/repo ;;
   'issue view '*) [[ "$FAIL_STEP" != issue ]] ;;
   'pr view '*'--json body'*)
-    if [[ -f "$CALLS.body" && "$FAIL_STEP" == body-drift ]]; then echo '关联 #999'; else echo '关联 #675'; fi
+    if [[ -f "$CALLS.body" && "$FAIL_STEP" == body-drift ]]; then echo '{"body":"关联 #999\\n"}'; else printf '%s\\n' "$PR_BODY_JSON"; fi
     touch "$CALLS.body" ;;
   'pr view '*) echo "$PR_META" ;;
   'pr create '*|'pr merge '*) exit 0 ;;
@@ -46,7 +46,7 @@ esac
 `, { mode: 0o755 })
     const calls = join(root, 'calls')
     const result = spawnSync('bash', ['scripts/verified-pr.sh', ...(mode === 'create' ? ['create', 'CI repair', join(root, 'body.md')] : ['merge', '123'])], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GH_TOKEN: 'fixture', CALLS: calls, FAIL_STEP: '', PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
+      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GH_TOKEN: 'fixture', CALLS: calls, FAIL_STEP: '', PR_BODY_JSON: JSON.stringify({body: '关联 #675\n'}), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
     })
     return { ...result, calls: readFileSync(calls, 'utf8') }
   } finally { rmSync(root, { recursive: true, force: true }) }
@@ -83,7 +83,11 @@ test('failed CI, push, signing or verification cannot create or merge a PR', () 
   }
 })
 test('merge checks the PR identity, current main and pins the tested head', () => {
-  const result = run('merge')
+  for (const body of ['关联 #675', '关联 #675\n', '关联 #675\n\n', '关联 #675\r\n中文 "正文"\r\n']) {
+    const preserved = run('merge', { PR_BODY_JSON: JSON.stringify({body}), EXPECT_REVIEW_BODY: body })
+    assert.equal(preserved.status, 0, preserved.stderr)
+  }
+  const result = run('merge', { EXPECT_REVIEW_BODY: '关联 #675\n' })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.calls, /git fetch origin main/)
   assert.match(result.calls, new RegExp(`gh pr merge 123 --repo fixture/repo --merge --match-head-commit ${sha}`))

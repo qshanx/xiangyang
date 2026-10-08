@@ -29,6 +29,10 @@ let text="";process.stdin.on("data",d=>text+=d).on("end",()=>{
   }
 })' "$sha"
 }
+read_pr_body() {
+  gh pr view "$1" --repo "$repo" --json body | node -e '
+let text="";process.stdin.on("data",d=>text+=d).on("end",()=>process.stdout.write(JSON.parse(text).body))'
+}
 if [[ "$1" == create ]]; then
   review_body="$3"
   # Issue linkage is part of the repository contract, not inferred from the branch.
@@ -38,7 +42,7 @@ if [[ "$1" == create ]]; then
   done < <(rg -o '关联 #[0-9]+' "$3" | sort -u)
 else
   merge_body=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-body.XXXXXX")
-  gh pr view "$2" --repo "$repo" --json body --jq .body > "$merge_body"
+  read_pr_body "$2" > "$merge_body"
   review_body="$merge_body"
   metadata=$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)
   assert_merge_metadata "$metadata"
@@ -63,7 +67,7 @@ bash scripts/local-ci.sh --verify
 [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '提交已变化，停止 PR 操作。' >&2; exit 1; }
 if [[ "$1" == merge ]]; then
   merge_body_latest=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-body-current.XXXXXX")
-  gh pr view "$2" --repo "$repo" --json body --jq .body > "$merge_body_latest"
+  read_pr_body "$2" > "$merge_body_latest"
   cmp -s "$merge_body" "$merge_body_latest" || { echo 'PR 正文已变化，请重新审查。' >&2; exit 1; }
   assert_merge_metadata "$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)"
   git merge-base --is-ancestor origin/main "$sha" || { echo 'main 已变化，请同步后重新验证。' >&2; exit 1; }
