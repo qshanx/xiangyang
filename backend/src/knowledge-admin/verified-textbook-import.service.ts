@@ -5,6 +5,7 @@ import { extname } from 'node:path'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
 import type { OutlineEntry } from '../outline/outline.service'
 import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './document-version-write-cutover.service'
+import type { DocumentPromotionWork } from './document-versioning.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile, type Grade9TeacherReviewableSource } from './grade9-teacher-reviewable-course-sync.service'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
@@ -44,9 +45,15 @@ export class VerifiedTextbookImportService {
    */
   async importTeacherReviewable(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
     const prepared = await this.prepare(input, 'teacher_reviewable')
-    const imported = await this.compilePrepared(prepared)
-    if (imported.status !== 'ready' || !imported.versionRef || !this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
-    const course = await this.grade9CourseSync.sync({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, source: prepared.source as Grade9TeacherReviewableSource, versionRef: imported.versionRef })
+    const sync = this.grade9CourseSync!
+    let course: Awaited<ReturnType<Grade9TeacherReviewableCourseSyncService['sync']>> | undefined
+    const syncInput = { knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, source: prepared.source as Grade9TeacherReviewableSource }
+    const imported = await this.compilePrepared(prepared, async (tx, versionRef) => {
+      course = await sync.syncInTransaction(tx, { ...syncInput, versionRef })
+    })
+    if (imported.status !== 'ready' || !imported.versionRef) throw new ConflictException('待复核教材课程接入 capability 未装配')
+    // A replay of an already ready receipt has no new promotion to join.
+    course ??= await sync.sync({ ...syncInput, versionRef: imported.versionRef })
     return { ...imported, course }
   }
 
@@ -82,10 +89,10 @@ export class VerifiedTextbookImportService {
     }
   }
 
-  async compilePrepared(prepared: PreparedVerifiedTextbook) {
+  async compilePrepared(prepared: PreparedVerifiedTextbook, promotionWork?: DocumentPromotionWork) {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') return { ...prepared.receipt, reused: true }
-    return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate)), reused: prepared.receipt.duplicate }
+    return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate, promotionWork)), reused: prepared.receipt.duplicate }
   }
 
   /**

@@ -13,6 +13,7 @@ import {
   DocumentVersioningService,
   RootCompatibilityProjection,
   WriteArtifactsInput,
+  DocumentPromotionWork,
 } from './document-versioning.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
@@ -42,6 +43,7 @@ type VersionedCandidateCompileInput = {
   stagingObjectRef: string
   /** Only the verified-textbook command path may supply this pure candidate. */
   parsed?: ParsedDocumentCandidate
+  promotionWork?: DocumentPromotionWork
   receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean }
   onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
 }
@@ -293,7 +295,7 @@ export class DocumentImportService {
       expectedCurrentVersionRef: document.currentReadyVersion?.versionRef ?? null,
     }
     if (input.receipt) promoteInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attempt.attemptToken }
-    const promoted = await this.versioning.promoteDocument(promoteInput)
+    const promoted = await this.versioning.promoteDocument(promoteInput, input.promotionWork)
     return { status: promoted.status, versionRef: promoted.versionRef }
   }
 

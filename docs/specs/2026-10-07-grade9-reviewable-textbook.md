@@ -16,7 +16,7 @@
 
 | 验收项 | 自动检查 | 通过条件 |
 | --- | --- | --- |
-| AC-01 / AC-02 | `verified-textbook-import.service.spec.ts` 和 `grade8-math-course-bootstrap.spec.ts` | 严格原书 profile、导入后调用课程同步器、同课时新版本替换唯一活跃绑定均有定向回归；输入不属于指定 profile 时被拒绝。 |
+| AC-01 / AC-02 | `verified-textbook-import.service.spec.ts` 和 `grade8-math-course-bootstrap.spec.ts` | 严格原书 profile 与目录指纹、课程编辑权限、事务内课程同步、教师改动保护、显式替代活跃绑定均有定向回归；生产不匹配或同步失败时保留旧 ready/binding。 |
 | AC-03 | 课程读侧与教材导入定向测试，及前端教材复核静态测试 | 待复核状态文案保留；没有任何题目写入或自动评分路径。 |
 
 ## 生产上线验收（发布完成前必须执行）

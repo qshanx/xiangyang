@@ -30,6 +30,8 @@ export type VersionAttempt = { versionRef: string; generation: number; stateVers
  * hashes and the root projection are saved by writeArtifacts, never supplied
  * again by a caller at promotion time. */
 export type PromoteDocumentVersionInput = { versionRef: string; attemptToken: string; expectedStateVersion: number; expectedCurrentVersionRef?: string | null }
+/** Trusted in-process work committed with promotion; never supplied by HTTP input. */
+export type DocumentPromotionWork = (tx: PrismaClient, versionRef: string) => Promise<void>
 export type RootCompatibilityProjection = {
   fileName: string
   fileType: string
@@ -392,7 +394,7 @@ export class DocumentVersioningService {
     })
   }
 
-  async promoteDocument(input: PromoteDocumentVersionInput) {
+  async promoteDocument(input: PromoteDocumentVersionInput, promotionWork?: DocumentPromotionWork) {
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
       let version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true, document: { select: { knowledgeBaseId: true } } } })
@@ -444,6 +446,7 @@ export class DocumentVersioningService {
         data: { status: 'ready', readyAt: new Date(), stateVersion: { increment: 1 } },
       })
       if (promoted.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+      await promotionWork?.(tx, version.versionRef)
       const rootProjectionUpdate = this.rootProjectionUpdate(rootProjection)
       const projection = await tx.knowledgeDocument.updateMany({ where: { id: version.documentId, currentReadyVersionId: root.currentReadyVersionId }, data: rootProjectionUpdate })
       if (projection.count !== 1) throw new ConflictException('当前 ready 指针已变化')
@@ -454,7 +457,7 @@ export class DocumentVersioningService {
       if (pointer.count !== 1) throw new ConflictException('当前 ready 指针已变化')
       if (receipt) await this.advanceReceipt(tx, receipt, receiptGuard!, { status: 'ready', terminalAt: new Date(), leaseTokenHash: null, leaseExpiresAt: null })
       return { versionRef: version.versionRef, status: 'ready' as const }
-    })
+    }, promotionWork ? { isolationLevel: 'Serializable', timeout: 60_000 } : undefined)
   }
 
   async beginRetrieval(input: BeginRetrievalInput) {

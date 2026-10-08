@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { BadRequestException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException } from '@nestjs/common'
+import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
 
@@ -103,6 +104,34 @@ function grade9MathOutline() {
   }))
 }
 
+function usePreflightFixtureProfile(service: Grade9TeacherReviewableCourseSyncService, outlines: ReturnType<typeof grade9MathOutline>) {
+  const profile = grade9TeacherReviewableProfile({ sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' })!
+  const outlineHash = createHash('sha256').update(JSON.stringify(outlines)).digest('hex')
+  service.assertTarget = async () => ({ ...profile, outlineHash })
+}
+
+test('teacher-reviewable HTTP import requires course editing before calling any importer', () => {
+  let writes = 0
+  const controller = new KnowledgeAdminController({} as any, {} as any, undefined, undefined, undefined, {
+    importTeacherReviewable: () => { writes += 1 }, import: () => { writes += 1 },
+  } as any)
+  const files = { source: [{} as Express.Multer.File], manifest: [{} as Express.Multer.File] }
+  assert.throws(() => controller.importVerifiedTextbook(70, files, { user: { id: 7, permissions: ['knowledge_base:edit'], roles: ['teacher'] }, body: { reviewMode: 'teacher_reviewable' } }), ForbiddenException)
+  assert.equal(writes, 0)
+  controller.importVerifiedTextbook(70, files, { user: { id: 7, permissions: ['knowledge_base:edit', 'course:edit'], roles: ['teacher'] }, body: { reviewMode: 'teacher_reviewable' } })
+  assert.equal(writes, 1)
+  controller.importVerifiedTextbook(70, files, { user: { id: 7, permissions: ['knowledge_base:edit'], roles: ['teacher'] }, body: {} })
+  assert.equal(writes, 2)
+})
+
+test('Grade 9 rejects a count-matching but altered source directory before reading the course', async () => {
+  let reads = 0
+  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => { reads += 1 } } } as any, {} as any)
+  service.assertTarget = async () => grade9TeacherReviewableProfile({ sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' })!
+  await assert.rejects(service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, grade9MathOutline()), /原书目录不符合/)
+  assert.equal(reads, 0)
+})
+
 test('Grade 9 preflight rejects an edited placeholder before a textbook version is promoted', async () => {
   const outlines = grade9MathOutline()
   const service = new Grade9TeacherReviewableCourseSyncService({
@@ -114,6 +143,7 @@ test('Grade 9 preflight rejects an edited placeholder before a textbook version 
       ],
     }) },
   } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
   await assert.rejects(
     service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
   )
@@ -138,6 +168,7 @@ test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge
     knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1 }) },
     course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters }) },
   } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
   await assert.rejects(
     service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
   )
@@ -161,10 +192,14 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
   const calls: any[] = []
   const service = new VerifiedTextbookImportService({
     acceptVerifiedTextbook: async () => ({ commandRef: 'grade9-receipt', documentId: 73, status: 'accepted', duplicate: false, sourceHash: grade9English.source.sha256 }),
-    compileVerifiedTextbook: async () => ({ status: 'ready', versionRef: 'document-version:73:4' }),
+    compileVerifiedTextbook: async (_ref: string, _parsed: any, promotionWork: any) => {
+      await promotionWork({}, 'document-version:73:4')
+      return { status: 'ready', versionRef: 'document-version:73:4' }
+    },
   } as any, undefined, {
     preflight: async (knowledgeBaseId: number, source: any, outlines: any[]) => calls.push({ type: 'preflight', knowledgeBaseId, source, outlines }),
     sync: async (input: any) => { calls.push({ type: 'sync', input }); return { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } } },
+    syncInTransaction: async (_tx: any, input: any) => { calls.push({ type: 'syncInTransaction', input }); return { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } } },
   } as any)
 
   try {
@@ -175,7 +210,7 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
     })
     assert.equal(result.status, 'ready')
     assert.deepEqual(result.course, { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } })
-    assert.deepEqual(calls.map(call => call.type), ['preflight', 'sync'])
+    assert.deepEqual(calls.map(call => call.type), ['preflight', 'syncInTransaction'])
     assert.equal(calls[0].knowledgeBaseId, 73)
     assert.equal(calls[1].input.versionRef, 'document-version:73:4')
     assert.equal(calls[1].input.source.sha256, grade9English.source.sha256)
