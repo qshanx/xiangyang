@@ -2,8 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
+import axios from 'axios'
+import { createServer } from 'node:http'
+import { File } from 'node:buffer'
 
-function page() {
+function page(options = {}) {
   const source = readFileSync(new URL('../src/views/admin/KnowledgeBase.vue', import.meta.url), 'utf8')
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const ast = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
@@ -21,8 +24,9 @@ function page() {
   const bindings = { ...state, AbortController, request: { get: (url, options) => new Promise((resolve,reject) => requests.push({url,options,resolve,reject})) },
     ElMessage: { error: e => errors.push(e), success: s => successes.push(s) }, preferredOutlineDocument: docs => docs[0], refreshProcessing: async () => {},
     closeOutlinePreview() {}, processingDisposed: false, stopProcessingPoll() {}, processingPollTimer: undefined, clearTimeout, onBeforeUnmount: fn => hooks.push(fn),
-    reviewableSourceInput: { value: { value: '' } }, reviewableManifestInput: { value: { value: '' } }, FormData: FormDataStub }
-  bindings.request.post = (url, body) => new Promise((resolve, reject) => posts.push({ url, body, resolve, reject }))
+    reviewableSourceInput: { value: { value: '' } }, reviewableManifestInput: { value: { value: '' } }, FormData: options.FormData || FormDataStub }
+  bindings.request.post = options.post || ((url, body, config) => new Promise((resolve, reject) => posts.push({ url, body, config, resolve, reject })))
+  if (options.get) bindings.request.get = options.get
   const js = ts.transpileModule(nodes.map(n => n.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const handlers = new Function(...Object.keys(bindings), `${js}; return {openDetail,closeDetail,refreshSourceBundles,onReviewableSourceSelected,onReviewableManifestSelected,importReviewableTextbook}`)(...Object.values(bindings))
   return { ...handlers, state, requests, posts, errors, successes, unmount: () => hooks.forEach(fn=>fn()) }
@@ -86,6 +90,37 @@ function selectReviewableFiles(p, sourceName, manifestName) {
   p.onReviewableSourceSelected({ target: { files: [{ name: sourceName }] } })
   p.onReviewableManifestSelected({ target: { files: [{ name: manifestName }] } })
 }
+
+test('reviewable import sends PDF and manifest bytes as multipart despite the shared JSON default', async () => {
+  let received
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    received = { type: req.headers['content-type'], body: Buffer.concat(chunks).toString() }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ versionRef: 'multipart-version' }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const transport = axios.create({ baseURL: `http://127.0.0.1:${server.address().port}`, proxy: false, headers: { 'Content-Type': 'application/json' } })
+    const p = page({ FormData, post: async (...args) => (await transport.post(...args)).data,
+      get: async url => url.endsWith('/source-bundles') ? [] : { id: 70, documents: [], instructions: [] } })
+    p.state.detail.value = { id: 70 }
+    p.onReviewableSourceSelected({ target: { files: [new File(['%PDF-fixture-bytes'], 'source.pdf', { type: 'application/pdf' })] } })
+    p.onReviewableManifestSelected({ target: { files: [new File(['{"fixture":true}'], 'manifest.json', { type: 'application/json' })] } })
+    await p.importReviewableTextbook()
+    assert.match(received.type, /^multipart\/form-data; boundary=/)
+    assert.match(received.body, /name="source"; filename="source.pdf"/)
+    assert.ok(received.body.includes('%PDF-fixture-bytes'))
+    assert.match(received.body, /name="manifest"; filename="manifest.json"/)
+    assert.ok(received.body.includes('{"fixture":true}'))
+    assert.match(received.body, /name="reviewMode"\r\n\r\nteacher_reviewable/)
+    assert.deepEqual(p.errors, [])
+    assert.deepEqual(p.successes, ['教材正文已导入：multipart-version'])
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+})
 
 test('late reviewable import preserves replacement files and does not refresh the current detail', async () => {
   const p = page()

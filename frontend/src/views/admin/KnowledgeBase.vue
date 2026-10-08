@@ -860,7 +860,7 @@ async function importReviewableTextbook() {
     formData.append('source', source)
     formData.append('manifest', manifest)
     formData.append('reviewMode', 'teacher_reviewable')
-    const response: any = await request.post(`/knowledge-admin/${knowledgeBaseId}/documents/verified-import`, formData)
+    const response: any = await request.post(`/knowledge-admin/${knowledgeBaseId}/documents/verified-import`, formData, { headers: { 'Content-Type': undefined } })
     const result = response?.data || response
     if (!isCurrent()) return
     ElMessage.success(`教材正文已导入：${result?.versionRef || '版本已就绪'}`)
