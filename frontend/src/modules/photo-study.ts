@@ -3,7 +3,15 @@ export type Rect = { x: number; y: number; width: number; height: number }
 export type Region = { role?: 'stem' | 'material' | 'answer'; pageId: string; rect: Rect }
 export type EditableCard = { title: string; type: string; subject: string | null; options: Array<{ label: string; content: string }>; userAnswer: string }
 export type PhotoVerification = { complete: boolean; structureConfirmed: boolean; missing: string[]; answerStatus: 'readable' | 'blank' | 'not_provided' | 'unreadable' | 'partial'; source: 'image' | 'user' }
-export type CandidateView = { sessionId?: string | null; verification?: PhotoVerification | null; rawCard?: EditableCard | null; referenceAnswer?: { value: string; source: 'model_reference' | 'provided_reference' } | null; recognitionEvidence?: { complete: boolean; missing: string[]; answerStatus: PhotoVerification['answerStatus']; source: 'image' | 'user' } | null; id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'ready' | 'failed' | 'needs_review' | 'collected'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
+export type CandidateView = { sessionId?: string | null; verification?: PhotoVerification | null; rawCard?: EditableCard | null; referenceStatus?: 'pending' | 'running' | 'ready' | 'failed' | 'unsolvable' | 'cancelled'; referenceAnswer?: { value: string; source: 'model_reference' | 'provided_reference' } | null; recognitionEvidence?: { complete: boolean; missing: string[]; answerStatus: PhotoVerification['answerStatus']; source: 'image' | 'user' } | null; id: string; revision: number; regions: Region[]; selected: boolean; status: 'located' | 'recognizing' | 'source_ready' | 'ready' | 'failed' | 'needs_review' | 'collected'; card: EditableCard | null; wrongQuestionId: number | null; error: string | null }
+export function photoSourceReady(candidate: CandidateView): boolean {
+  const evidence = candidate.recognitionEvidence
+  return (candidate.status === 'ready' || candidate.status === 'source_ready') && !!candidate.card?.title.trim() && !!candidate.card.type && evidence?.complete === true && Array.isArray(evidence.missing) && !evidence.missing.length
+}
+export function photoReferenceReady(candidate: CandidateView): boolean {
+  // V2 reference readiness guarantees both the answer and explanation on the server.
+  return candidate.status === 'ready' || candidate.status === 'source_ready' && candidate.referenceStatus === 'ready' && !!candidate.referenceAnswer?.value.trim()
+}
 export function photoEntryMode(value: unknown, _notebook: number | null): PhotoMode { return value === 'solve' || value === 'teacher' || value === 'collect' ? value : 'teacher' }
 export type PhotoFilter = 'all' | 'needs_review' | 'learned' | 'collected'
 export type BatchViewState = { selectedCandidateId?: string | null; pageId?: string | null; filter?: PhotoFilter; scrollTop?: number }

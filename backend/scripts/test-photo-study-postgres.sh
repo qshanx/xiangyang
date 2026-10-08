@@ -38,3 +38,4 @@ node --test --require ts-node/register test/photo-coaching.postgres.integration.
 node --test --require ts-node/register test/photo-study-collection.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-manual-real-http.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-revision.postgres.integration.spec.ts
+node --test --require ts-node/register test/photo-source-first.postgres.integration.spec.ts

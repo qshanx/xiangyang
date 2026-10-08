@@ -32,7 +32,8 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
   process.env.JWT_SECRET = secret
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   let locateCalls = 0, recognizeCalls = 0, reviewCalls = 0
-  let locatedQuestions = [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }]
+  const locateSingleModes: Array<boolean | undefined> = [], recognizeIntakeModes: Array<boolean | undefined> = []
+  let locatedQuestions: Array<{ rect: { x: number; y: number; width: number; height: number }; materialRects: Array<{ x: number; y: number; width: number; height: number }>; recognizedCard?: any }> = [{ rect: { x: 0, y: 1, width: 3, height: 1 }, materialRects: [{ x: 0, y: 0, width: 3, height: 1 }] }]
   let recognizeImage: (signal?: AbortSignal) => Promise<any> = async () => ({ title: '题一', type: 'short_answer', subject: '数学', options: [], userAnswer: '', correctAnswer: 'A', analysis: '计算', variants: [] })
   let reviewReference: (card: any, signal?: AbortSignal) => Promise<any> = async card => { assert.equal(card.title, '修改后的题'); return { correctAnswer: 'B', analysis: '重新核对' } }
   @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [PhotoStudyController, PhotoCoachingController], providers: [
@@ -40,8 +41,8 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     { provide: QuestionCoachingService, useValue: new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma)), { discussLearning: async () => ({ reply: '历史题目应保持只读。' }) } as any) },
     { provide: PhotoCollectionService, useValue: {} },
     { provide: StudentWrongQuestionAiAnalysisService, useValue: {
-      locateUploadedQuestionImage: async () => { locateCalls++; return locatedQuestions },
-      recognizePhotoStudyQuestionImage: async (_image: unknown, signal?: AbortSignal) => { recognizeCalls++; return recognizeImage(signal) },
+      locateUploadedQuestionImage: async (_image: unknown, _signal?: AbortSignal, recognizeSingle?: boolean) => { locateCalls++; locateSingleModes.push(recognizeSingle); return locatedQuestions },
+      recognizePhotoStudyQuestionImage: async (_image: unknown, signal?: AbortSignal, useIntakeModel?: boolean) => { recognizeCalls++; recognizeIntakeModes.push(useIntakeModel); return recognizeImage(signal) },
       reviewPhotoStudyQuestion: async (card: any, signal?: AbortSignal) => { reviewCalls++; return reviewReference(card, signal) },
       reviewUploadedQuestion: async (card: any, officialOnly: boolean) => { reviewCalls++; assert.equal(officialOnly, true); return reviewReference(card) },
     } },
@@ -75,8 +76,24 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(batch.collectionStyle, 'batch')
     const manualStyleResponse = await send(studentToken, '/batches', json({ mode: 'collect', collectionStyle: 'manual_single', requestId: 'manual-style' }))
     assert.equal(manualStyleResponse.status, 201, await manualStyleResponse.clone().text())
-    const manualBatch = await manualStyleResponse.json() as any
+    let manualBatch = await manualStyleResponse.json() as any
     assert.equal(manualBatch.collectionStyle, 'manual_single')
+    assert.equal(manualBatch.contractVersion, 1)
+    const legacyPng = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer()
+    const legacyForm = new FormData()
+    legacyForm.append('file', new Blob([new Uint8Array(legacyPng)], { type: 'image/png' }), 'legacy.png')
+    legacyForm.append('requestId', 'legacy-intake-page')
+    manualBatch = await (await send(studentToken, `/batches/${manualBatch.id}/pages`, { method: 'POST', body: legacyForm })).json() as any
+    const legacyLocatedResponse = await send(studentToken, `/pages/${manualBatch.pages[0].id}/locate`, json({ expectedBatchRevision: manualBatch.revision }))
+    assert.equal(legacyLocatedResponse.status, 200, await legacyLocatedResponse.clone().text())
+    manualBatch = await legacyLocatedResponse.json() as any
+    assert.equal(locateSingleModes[locateSingleModes.length - 1], false, 'V1 locate does not opt into intake')
+    const legacyCandidate = manualBatch.candidates[0]
+    const legacyRecognizedResponse = await send(studentToken, `/candidates/${legacyCandidate.id}/recognize`, json({ expectedRevision: legacyCandidate.revision }))
+    assert.equal(legacyRecognizedResponse.status, 200, await legacyRecognizedResponse.clone().text())
+    assert.equal((await legacyRecognizedResponse.json() as any).status, 'ready')
+    assert.equal(recognizeIntakeModes[recognizeIntakeModes.length - 1], false, 'V1 recognition keeps its original model path')
+    manualBatch = await (await send(studentToken, `/batches/${manualBatch.id}`)).json() as any
     assert.equal((await send(studentToken, '/batches', json({ mode: 'solve', collectionStyle: 'manual_single', requestId: 'manual-invalid-mode' }))).status, 400)
     assert.equal((await send(studentToken, '/batches', json({ mode: 'collect', collectionStyle: 'unknown', requestId: 'manual-invalid-style' }))).status, 400)
     assert.equal((await send(studentToken, `/batches/${manualBatch.id}/abandon`, json({ expectedRevision: manualBatch.revision, requestId: 'manual-cleanup' }))).status, 200)
@@ -118,6 +135,40 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     const fresh = new PhotoStudyService(prisma, app.get(StudentNotebooksService), createPrismaPhotoCollectionOwner(prisma))
     assert.equal((await fresh.readBatch(student.id, batch.id)).targetNotebookId, notebook.id)
     const png = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer()
+    const originalRegions = locatedQuestions
+    const intakeCard = { title: '求1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: '', correctAnswer: '2', analysis: '', variants: [],
+      recognitionEvidence: { complete: true, missing: [], answerStatus: 'not_provided', source: 'image' } }
+    for (const [name, card, expectedStatus] of [
+      ['complete', intakeCard, 'ready'],
+      ['missing-condition', { ...intakeCard, recognitionEvidence: { ...intakeCard.recognitionEvidence, complete: false, missing: ['条件未拍全'] } }, 'needs_review'],
+      ['missing-reference', { ...intakeCard, correctAnswer: '' }, 'needs_review'],
+      ['invalid-choice', { ...intakeCard, type: 'single_choice', options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], correctAnswer: 'C' }, 'needs_review'],
+    ] as const) {
+      let intake = await (await send(studentToken, '/batches', json({ requestId: `single-intake-${name}` }))).json() as any
+      const form = new FormData(); form.append('file', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'single.png'); form.append('requestId', `single-page-${name}`)
+      intake = await (await send(studentToken, `/batches/${intake.id}/pages`, { method: 'POST', body: form })).json() as any
+      const beforeLocate = locateCalls, beforeRecognize = recognizeCalls
+      locatedQuestions = [{ rect: { x: 0, y: 0, width: 3, height: 2 }, materialRects: [], recognizedCard: card }]
+      assert.equal((await send(otherStudentToken, `/pages/${intake.pages[0].id}/locate`, json({ expectedBatchRevision: intake.revision }))).status, 404)
+      const result = await send(studentToken, `/pages/${intake.pages[0].id}/locate`, json({ expectedBatchRevision: intake.revision }))
+      assert.equal(result.status, 200, await result.clone().text())
+      const saved = await result.json() as any
+      assert.equal(saved.candidates.length, 1)
+      assert.equal(saved.candidates[0].status, expectedStatus)
+      assert.equal(saved.candidates[0].verification, null, 'model intake never impersonates student verification')
+      assert.equal(saved.candidates[0].card.title, card.title)
+      assert.equal(recognizeCalls, beforeRecognize, 'single intake does not call another recognition model')
+      assert.equal(locateCalls, beforeLocate + 1)
+      const recovered = await fresh.readBatch(student.id, intake.id)
+      assert.equal(recovered.candidates[0].status, expectedStatus)
+      const stored = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: saved.candidates[0].id } })
+      assert.equal((stored.card as any).correctAnswer, card.correctAnswer)
+      assert.equal((stored.rawCard as any).title, card.title)
+      assert.equal((await send(studentToken, `/pages/${intake.pages[0].id}/locate`, json({ expectedBatchRevision: saved.revision }))).status, 409)
+      assert.equal(locateCalls, beforeLocate + 1, 'duplicate locate is rejected before a second model call')
+      assert.equal((await send(studentToken, `/batches/${intake.id}/abandon`, json({ expectedRevision: saved.revision, requestId: `single-cleanup-${name}` }))).status, 200)
+    }
+    locatedQuestions = originalRegions
     // New default commands require ended acquisition and an explicit versioned verification.
     const initialNew = await send(studentToken, '/batches', json({ requestId: 'new-default' }))
     assert.equal(initialNew.status, 201)
@@ -134,6 +185,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(ended.status, 200)
     newBatch = await ended.json() as any
     newBatch = await (await send(studentToken, `/pages/${newBatch.pages[0].id}/locate`, json({ expectedBatchRevision: newBatch.revision }))).json() as any
+    assert.equal(locateSingleModes[locateSingleModes.length - 1], true, 'V2 locate opts into intake')
     const unselected = await send(studentToken, `/batches/${newBatch.id}/candidates/${newBatch.candidates[0].id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: newBatch.candidates[0].revision, requestId: 'decline-enrollment', patch: { selected: false } }) })
     assert.equal(unselected.status, 200)
     newBatch = await unselected.json() as any
@@ -145,6 +197,7 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     recognizeImage = originalRecognition
     let newCandidate = await (await send(studentToken, `/candidates/${newBatch.candidates[0].id}/recognize`, json({ expectedRevision: newBatch.candidates[0].revision }))).json() as any
     assert.equal(newCandidate.status, 'ready', 'declining enrollment must not block recognition')
+    assert.equal(recognizeIntakeModes[recognizeIntakeModes.length - 1], true, 'V2 recognition opts into the intake model')
     assert.equal(newCandidate.selected, false)
     newBatch = await (await send(studentToken, `/batches/${newBatch.id}`)).json() as any
     const teachBody = { requestId: 'unverified-start', expectedRevision: newCandidate.revision, expectedBatchRevision: newBatch.revision }
@@ -448,6 +501,24 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     assert.equal(unsolvable.error, '参考答案无法确定，请补拍或补录')
     assert.deepEqual(unsolvable.recognitionEvidence, { complete: false, missing: ['参考答案无法确定，请补拍或补录'], answerStatus: 'blank', source: 'image' })
     assert.equal(reviewCalls, reviewBeforeUnsolvable + 1)
+    const reviewBeforeIndependentUnsolvable = reviewCalls, recognizeBeforeIndependentUnsolvable = recognizeCalls
+    const independentUnsolvable = { title: '填空题：3/4 米 = ____ 厘米', type: 'fill_blank', subject: '数学', options: [], userAnswer: '', correctAnswer: '', analysis: '', variants: [],
+      recognitionEvidence: { complete: false, missing: ['参考答案无法确定，请补拍或补录'], answerStatus: 'blank', source: 'image' } }
+    recognizeImage = async () => independentUnsolvable
+    referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    const alreadyReviewedResponse = await recognize(referenceCandidateId, referenceCandidate.revision)
+    assert.equal(alreadyReviewedResponse.status, 200, await alreadyReviewedResponse.clone().text())
+    const alreadyReviewed = await alreadyReviewedResponse.json() as any
+    assert.equal(alreadyReviewed.status, 'needs_review')
+    assert.equal(alreadyReviewed.error, '参考答案无法确定，请补拍或补录')
+    assert.equal(recognizeIntakeModes[recognizeIntakeModes.length - 1], true)
+    assert.equal(recognizeCalls, recognizeBeforeIndependentUnsolvable + 1)
+    assert.equal(reviewCalls, reviewBeforeIndependentUnsolvable, 'intake already marked an unsolvable reference; do not invoke another review')
+    const alreadyReviewedRow = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })
+    assert.equal(alreadyReviewedRow.status, 'needs_review')
+    assert.equal((alreadyReviewedRow.card as any).correctAnswer, '')
+    assert.equal((alreadyReviewedRow.card as any).analysis, '')
+    assert.deepEqual(alreadyReviewedRow.recognitionEvidence, independentUnsolvable.recognitionEvidence)
     const reviewBeforeIncompleteEvidence = reviewCalls
     recognizeImage = async () => ({ title: '填空题：3/4 米 = ____ 厘米', type: 'fill_blank', subject: '数学', options: [], userAnswer: '', correctAnswer: '', analysis: '', variants: [], recognitionEvidence: { complete: false, missing: ['答题区未入镜'], answerStatus: 'not_provided', source: 'image' } })
     referenceCandidate = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: referenceCandidateId } })

@@ -26,7 +26,7 @@ import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY } from '../src/student/student-wr
 import { PHOTO_COLLECTION_OWNER, WRONG_QUESTION_NOTEBOOK_OWNER } from '../src/learning-core/correction/public/v1'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { PrismaQuestionCoachingStore } from '../src/student/question-coaching/prisma-question-coaching.store'
-import { QuestionCoachingService } from '../src/student/question-coaching/question-coaching.service'
+import { QuestionCoachingService, newCoaching, uploadedQuestionContext } from '../src/student/question-coaching/question-coaching.service'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 
@@ -107,12 +107,37 @@ test('public enrollment revision replaces two effective mistakes with one while 
       assert.deepEqual(await post(`/photo-study/batches/${batch.id}/collect`, command), results)
       return results
     }
+    // New recognition must complete references; explicitly restore pre-upgrade persisted data for migration checks.
+    const seedHistoricalEmptyReference = async (candidateId: string) => {
+      await prisma.$transaction(async tx => {
+        const candidate = await tx.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidateId } })
+        assert.ok((candidate.card as any).analysis.trim(), 'new recognition must produce a complete reference before historical seeding')
+        await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { card: { ...(candidate.card as any), correctAnswer: 'A、C', analysis: '' }, revision: { increment: 1 } } })
+        await tx.photoStudyBatch.update({ where: { id: candidate.batchId }, data: { revision: { increment: 1 } } })
+      })
+    }
+    // Model sessions saved before the complete-reference gate without bypassing the new HTTP gate.
+    const seedHistoricalSession = (candidateId: string) => prisma.$transaction(async tx => {
+      const candidate = await tx.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidateId } })
+      const session = await tx.photoStudySession.create({ data: { userId: user.id, candidateId: candidate.id, coachingState: newCoaching([uploadedQuestionContext(candidate.card as any)]) as any } })
+      await tx.photoStudyCandidate.update({ where: { id: candidate.id }, data: { revision: { increment: 1 } } })
+      await tx.photoStudyBatch.update({ where: { id: batch.id }, data: { revision: { increment: 1 } } })
+      return { sessionId: session.id }
+    })
     await verifyAll([batch.candidates[0].id])
+    await seedHistoricalEmptyReference(batch.candidates[0].id)
     batch = await read()
     const untouched = batch.candidates[1]
     batch = await (await send(`/photo-study/batches/${batch.id}/candidates/${untouched.id}`, { ...json({ expectedRevision: untouched.revision, requestId: 'leave-second-unselected', patch: { selected: false } }), method: 'PATCH' })).json() as any
     const beforeEnrollmentCandidate = batch.candidates[0]
-    const oldStart = await post(`/photo-study/candidates/${beforeEnrollmentCandidate.id}/teacher`, { expectedRevision: beforeEnrollmentCandidate.revision, expectedBatchRevision: batch.revision, requestId: 'old-start' })
+    const incompleteStart = await send(`/photo-study/candidates/${beforeEnrollmentCandidate.id}/teacher`, json({ expectedRevision: beforeEnrollmentCandidate.revision, expectedBatchRevision: batch.revision, requestId: 'missing-analysis-start' }))
+    assert.equal(incompleteStart.status, 400, 'new v2 sessions require a complete reference')
+    assert.match((await incompleteStart.json() as any).message, /参考解析不完整/)
+    assert.equal(await prisma.photoStudySession.count({ where: { candidateId: beforeEnrollmentCandidate.id } }), 0)
+    // Explicitly seed a historical session from before the complete-reference gate.
+    // Enrollment must still enrich that saved empty reference without losing its map/draft.
+    const reviewsBeforeEnrollment = reviewCalls
+    const oldStart = await seedHistoricalSession(beforeEnrollmentCandidate.id)
     await post(`/photo-study/sessions/${oldStart.sessionId}/coaching/map`, {})
     let originalLearning = await (await send(`/photo-study/sessions/${oldStart.sessionId}/coaching`)).json() as any
     originalLearning = await post(`/photo-study/sessions/${oldStart.sessionId}/coaching/action`, { action: 'dialogue_start', message: '', version: originalLearning.version, requestId: 'start-draft-practice' })
@@ -146,7 +171,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.deepEqual(retainedLearning.learningMap, originalLearning.learningMap)
     assert.equal(retainedLearning.dialoguePractice.draftAnswer, '未提交的学习草稿')
     assert.equal(retainedLearning.version, originalLearning.version)
-    assert.equal(reviewCalls, 1, 'only the empty reference is enriched; complete checked references are reused')
+    assert.equal(reviewCalls - reviewsBeforeEnrollment, 1, 'only the empty reference is enriched during enrollment; complete checked references are reused')
     assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attemptsBeforeEnrollment)
     const retainedCard = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: beforeEnrollmentCandidate.id } })
     assert.equal((retainedCard.card as any).correctAnswer, 'A,C')
@@ -191,8 +216,10 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.equal((await historical.json() as any).historicalVersion, true)
     card.analysis = ''
     await verifyAll()
+    await seedHistoricalEmptyReference(batch.candidates[0].id)
     batch = await read()
     const fallbackCandidate = batch.candidates[0]
+    const reviewsBeforeSolve = reviewCalls
     reviewAnswer = 'Z'
     const invalidFallback = await send(`/photo-study/candidates/${fallbackCandidate.id}/solve`, json({ expectedRevision: fallbackCandidate.revision, requestId: 'invalid-photo-reference' }))
     assert.equal(invalidFallback.status, 409)
@@ -200,7 +227,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     reviewAnswer = 'AC'
     const fallback = await post(`/photo-study/candidates/${fallbackCandidate.id}/solve`, { expectedRevision: fallbackCandidate.revision, requestId: 'fallback-photo-reference' })
     assert.equal(fallback.answer, 'A,C')
-    assert.equal(reviewCalls, 3)
+    assert.equal(reviewCalls - reviewsBeforeSolve, 2, 'invalid and valid historical-reference solve attempts are reviewed independently')
     const currentEnrollment = await enroll('new-enrollment')
     assert.equal((await read()).status, 'completed', 'superseded predecessors are excluded from current completion')
     const effectiveList = await (await send('/wrong-questions')).json() as any[]
@@ -226,9 +253,13 @@ test('public enrollment revision replaces two effective mistakes with one while 
       batch = await (await send(`/photo-study/batches/${batch.id}/pages`, { method: 'POST', body: page })).json() as any
       batch = await post(`/photo-study/batches/${batch.id}/acquisition`, { action: 'end', expectedRevision: batch.revision, requestId: `end-${reason}` })
       batch = await post(`/photo-study/pages/${batch.pages[0].id}/locate`, { expectedBatchRevision: batch.revision })
-      await verifyAll(); batch = await read()
+      await verifyAll()
+      if (!card.analysis) await seedHistoricalEmptyReference(batch.candidates[0].id)
+      batch = await read()
       const candidate = batch.candidates[0]
-      const start = await post(`/photo-study/candidates/${candidate.id}/teacher`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId: `start-${reason}` })
+      const start = card.analysis
+        ? await post(`/photo-study/candidates/${candidate.id}/teacher`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId: `start-${reason}` })
+        : await seedHistoricalSession(candidate.id)
       await post(`/photo-study/sessions/${start.sessionId}/coaching/map`, {})
       if (reason === 'nonempty-analysis') {
         // Seed a previously completed reference cache, as can exist in pre-upgrade persisted state.

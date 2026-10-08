@@ -176,6 +176,52 @@ test('photo recognition uses one complete card protocol with evidence in the dis
 
 const completePhotoCard = { title: '求 $1+1$ 的值', type: 'short_answer', subject: '数学', difficulty: 1, options: [], userAnswer: '2', correctAnswer: '2', analysis: '', variants: [],
   recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
+
+test('page intake recognizes a confirmed single question in one official model call with the whole image', async () => {
+  const image = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const operations: string[] = []
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async (_sql: unknown, operation: string) => { operations.push(operation); return 1 } } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let calls = 0
+  let response: any = { kind: 'single', questionCount: 1, question: completePhotoCard }
+  ;(service as any).requests.complete = async ({ messages }: any) => { calls++; assert.match(messages[0].content, /多道独立题/); return JSON.stringify(response) }
+  const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
+  assert.equal(result.length, 1)
+  assert.deepEqual(result[0].rect, { x: 0, y: 0, width: 640, height: 480 })
+  assert.equal(result[0].recognizedCard?.correctAnswer, '2')
+  assert.equal(result[0].recognizedCard?.recognitionEvidence?.complete, true)
+  assert.equal(calls, 1)
+  assert.deepEqual(operations, ['photo_page_intake'])
+  response = { ...response, questionCount: 2 }
+  await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true), /题目区域/)
+  response = { kind: 'single', questionCount: 1, question: { ...completePhotoCard, recognitionEvidence: undefined } }
+  const incomplete = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
+  assert.equal(incomplete[0].recognizedCard?.recognitionEvidence?.complete, false)
+  response = { kind: 'single', questionCount: 1, question: { ...completePhotoCard, title: '' } }
+  const untitled = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
+  assert.equal(untitled[0].recognizedCard?.recognitionEvidence?.complete, false)
+})
+
+test('page intake returns multiple regions without inventing a single card or another model call', async () => {
+  const image = await sharp({ create: { width: 1000, height: 650, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let calls = 0
+  let response: any = { kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 650,
+    questions: [{ rect: { x: 0, y: 0, width: 1000, height: 400 }, materialRects: [] }, { rect: { x: 0, y: 500, width: 1000, height: 500 }, materialRects: [] }] }
+  ;(service as any).requests.complete = async () => { calls++; return JSON.stringify(response) }
+  const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
+  assert.equal(result.length, 2)
+  assert.equal(result[0].recognizedCard, undefined)
+  assert.equal(calls, 1)
+  response = { ...response, kind: undefined }
+  const legacyRegions = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
+  assert.equal(legacyRegions.length, 2, 'strict legacy coordinates safely fall back to per-question recognition')
+  response = { ...response, kind: 'unknown' }
+  await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true), /题目区域/)
+})
 for (const [name, response, complete] of [
   ['root JSON', JSON.stringify(completePhotoCard), true],
   ['fenced JSON', '```json\n' + JSON.stringify(completePhotoCard) + '\n```', true],
@@ -199,4 +245,21 @@ for (const [name, response, complete] of [
   }
   assert.equal(calls, 1)
   assert.deepEqual(operations, ['photo_question_recognize'])
+})
+
+test('photo cards reject persisted control characters instead of corrupting math or failing at PostgreSQL', async () => {
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let response: any = completePhotoCard
+  ;(service as any).requests.complete = async () => JSON.stringify(response)
+  const read = () => service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
+  for (const field of ['title', 'userAnswer', 'correctAnswer']) {
+    response = { ...completePhotoCard, [field]: '图中点' + String.fromCharCode(0) + 'C' }
+    await assert.rejects(read(), /无法可靠读取的字符/)
+  }
+  response = { ...completePhotoCard, options: [{ label: 'A', content: String.fromCharCode(12) + 'rac{1}{2}' }] }
+  await assert.rejects(read(), /无法可靠读取的字符/)
+  response = { ...completePhotoCard, title: '第一行\n第二行' }
+  assert.equal((await read()).title, '第一行\n第二行')
 })

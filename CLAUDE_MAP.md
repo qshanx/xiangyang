@@ -61,3 +61,5 @@
 - `frontend/vite.config.*` 的 `/api` 代理、生产发布脚本和 Prisma 迁移 —— 改动前先说明影响、回滚和验证方式。
 
 错题四步自然对话（#597）：现有上传服务 `backend/src/student/student-uploaded-wrong-question.service.ts` 内组合私有 `wrong-question-conversation.ts`，前端仍为 `frontend/src/views/student/WrongQuestionCoach.vue`。验收合同/兼容边界/本地真实模型与故障模拟浏览器证据见 `docs/wrongbook-conversation/`；不进入课程五步或教师题组逻辑。
+
+- 拍题完整题面/后台参考（#1038）：`backend/src/student/photo-study/photo-reference.service.ts` 管任务、租约、预算和等待；`photo-recognition.service.ts` 同事务提交题面/任务；`photo-study.service.ts` 管核对/学习；`photo-collection.service.ts` 复用参考并保留收录门槛。入口与验收：`docs/specs/2026-10-07-photo-source-first-production.md`。

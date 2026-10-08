@@ -79,7 +79,7 @@ import { photoStudyApi } from '@/api/photo-study'
 import { createPhotoSaveQueue } from '@/modules/photo-study-save'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '@/modules/photo-study-image'
 import { photoRouteDecision } from '@/modules/photo-study-navigation'
-import { photoCollectionIntent, photoError, photoEntryMode, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type PhotoFilter, type Rect, type Region } from '@/modules/photo-study'
+import { photoCollectionIntent, photoError, photoEntryMode, photoSourceReady, photoReferenceReady, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type PhotoFilter, type Rect, type Region } from '@/modules/photo-study'
 import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 const route = useRoute(), router = useRouter()
 const mobileQuery = window.matchMedia('(max-width: 768px)')
@@ -136,6 +136,9 @@ const workspaceElement = ref<HTMLElement | null>(null)
 let scrollContainer: HTMLElement | null = null
 const reviewFilter = ref<PhotoFilter>('all')
 let viewTimer: ReturnType<typeof setTimeout> | null = null
+let referenceTimer: ReturnType<typeof setTimeout> | null = null
+let referenceGeneration = 0, referenceReading = false
+const referenceRouteChanging = ref(false)
 const viewPending = ref(false)
 const adjusting = ref(mode.value === 'solve')
 const directAnswers = reactive<Record<string, { answer: string; explanation: string }>>({})
@@ -205,6 +208,28 @@ function setBatch(view: BatchView) {
   view.pages.forEach(page => { void loadImage(page.id) })
   if (firstLoad && view.viewState?.scrollTop) void nextTick(() => (scrollContainer || window).scrollTo({ top: view.viewState!.scrollTop || 0, behavior: 'auto' }))
 }
+const pendingReference = computed(() => batch.value?.status === 'draft' && batch.value.candidates.some(item => item.status === 'source_ready' && (item.referenceStatus === 'pending' || item.referenceStatus === 'running')))
+function pauseReferenceRefresh() {
+  referenceGeneration++
+  if (referenceTimer) clearTimeout(referenceTimer)
+  referenceTimer = null
+}
+function scheduleReferenceRefresh() {
+  if (disposed || referenceReading || referenceTimer || !pendingReference.value || initializing.value || busy.value || saving.value || referenceRouteChanging.value) return
+  referenceTimer = setTimeout(() => { referenceTimer = null; void refreshReference() }, 1000)
+}
+async function refreshReference() {
+  if (!batch.value || disposed || referenceReading || !pendingReference.value || initializing.value || busy.value || saving.value || referenceRouteChanging.value) return
+  const batchId = batch.value.id, generation = referenceGeneration
+  referenceReading = true
+  try {
+    const view = await photoStudyApi.batch(batchId)
+    if (!disposed && generation === referenceGeneration && batch.value?.id === batchId && view.id === batchId && !busy.value && !saving.value && !referenceRouteChanging.value) patchQueue.reconcile(view)
+  } catch { /* A background read can retry without replacing the user's edits or operation error. */ }
+  finally { referenceReading = false; scheduleReferenceRefresh() }
+}
+watch([() => batch.value?.id, () => batch.value?.revision, pendingReference, busy, saving, initializing, referenceRouteChanging], () => { pauseReferenceRefresh(); scheduleReferenceRefresh() }, { flush: 'sync' })
+const stopReferenceNavigation = router.afterEach((_to, _from, failure) => { if (failure && !disposed) referenceRouteChanging.value = false })
 async function loadImage(id: string, retry = false) {
   if (!retry && imageStates[id]) return
   const attempt = (imageAttempts[id] || 0) + 1
@@ -319,7 +344,7 @@ async function finishCapture(explicitCandidateId?: string) {
     view = batch.value!
     if (inlineTeacher.value && !explicitCandidateId) { stage.value = 'capture'; cameraVisible.value = false; return }
     const candidates = mode.value === 'teacher' ? view.candidates.filter(item => item.id === candidateId.value) : view.candidates
-    const unfinished = candidates.filter(item => (item.status === 'located' || item.status === 'failed') && !item.sessionId && !item.wrongQuestionId)
+    const unfinished = candidates.filter(item => (item.status === 'located' || item.status === 'failed' || item.status === 'source_ready' && ['failed', 'unsolvable', 'cancelled'].includes(item.referenceStatus || '')) && !item.sessionId && !item.wrongQuestionId)
     for (const [index, candidate] of unfinished.entries()) {
       activity.value = `正在识别第 ${view.candidates.findIndex(item => item.id === candidate.id) + 1} 题（${index + 1} / ${unfinished.length}）…`
       try { const result = await recognizeCandidate(candidate); if (result.error) error.value = result.error; if (result.error?.includes('10分钟预算')) break } catch (cause) { error.value = photoError(cause); if (recognitionSyncPending.value || error.value.includes('10分钟预算')) break }
@@ -331,9 +356,13 @@ async function finishCapture(explicitCandidateId?: string) {
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
-function completeVerification(candidate: CandidateView): PhotoVerification | null {
+function collectionVerification(candidate: CandidateView): PhotoVerification | null {
+  const referencePending = candidate.status === 'source_ready' && (candidate.referenceStatus === 'pending' || candidate.referenceStatus === 'running')
+  return photoReferenceReady(candidate) || referencePending ? sourceVerification(candidate) : null
+}
+function sourceVerification(candidate: CandidateView): PhotoVerification | null {
   const evidence = candidate.recognitionEvidence
-  if (candidate.status !== 'ready' || !candidate.card?.title.trim() || !candidate.card.type || !evidence || evidence.complete !== true || !Array.isArray(evidence.missing) || evidence.missing.length) return null
+  if (!photoSourceReady(candidate) || !evidence) return null
   return { complete: true, structureConfirmed: true, missing: [], answerStatus: evidence.answerStatus, source: evidence.source }
 }
 // Recheck saved text inside the explicit final action; never reuse its old answer.
@@ -347,7 +376,7 @@ async function recheckEdited(candidate: CandidateView): Promise<CandidateView> {
   try { result = await recognizeCandidate(candidate) }
   catch (cause) { recognitionSyncPending.value = true; throw cause }
   const current = batch.value?.candidates.find(item => item.id === candidate.id)
-  if (!current || !completeVerification(current)) throw new Error(result.error || '题目信息仍不完整，请修改或补拍。')
+  if (!current || !sourceVerification(current)) throw new Error(result.error || '题目信息仍不完整，请修改或补拍。')
   if (reviewedContent(current.card) !== reviewed) throw new Error('核验后题目内容有变化，请核对右侧结果再进入学习。')
   return current
 }
@@ -595,7 +624,7 @@ async function collect(ids: string[]) {
   if (!batch.value || !ids.length || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
   if (!manualSingle.value) {
     const selected = ids.map(id => batch.value!.candidates.find(item => item.id === id))
-    if (selected.some(item => !item || !item.selected || (!needsEditedRecheck(item) && !completeVerification(item)))) return
+    if (selected.some(item => !item || !item.selected || (!needsEditedRecheck(item) && !collectionVerification(item)))) return
     busy.value = true; error.value = ''; activity.value = '正在确认题目…'
     let verifyingId: string | null = null
     try {
@@ -604,7 +633,8 @@ async function collect(ids: string[]) {
       for (const id of ids) {
         const candidate = batch.value!.candidates.find(item => item.id === id)!
         if (candidate.verification?.complete && candidate.verification.structureConfirmed && !candidate.verification.missing.length) { collectionChecks.delete(id); continue }
-        const verification = completeVerification(candidate)!
+        const verification = sourceVerification(candidate)
+        if (!verification) throw new Error('题目信息仍不完整，请修改或补拍。')
         const previous = collectionChecks.get(id)
         const intent = previous?.candidate.revision === candidate.revision ? previous : { candidate, batchRevision: batch.value!.revision, verification, requestId: crypto.randomUUID() }
         collectionChecks.set(id, intent)
@@ -682,16 +712,18 @@ function startNew() { stage.value = 'capture' }
 async function loadMoreDrafts() { if (nextDraftOffset.value === null || loadingDrafts.value) return; loadingDrafts.value = true; try { const result = await photoStudyApi.drafts(nextDraftOffset.value); drafts.value.push(...result.items); nextDraftOffset.value = result.nextOffset } catch (cause) { error.value = photoError(cause) } finally { loadingDrafts.value = false } }
 async function refreshDrafts() { const result = await photoStudyApi.drafts(0); drafts.value = result.items; nextDraftOffset.value = result.nextOffset; if (result.items.length) stage.value = 'draft-choice' }
 function beforeUnload(event: BeforeUnloadEvent) { if (busy.value || hasLocalChanges() || viewPending.value) { event.preventDefault(); event.returnValue = '' } }
-onBeforeRouteLeave(async to => { if (internalRoutePath === to.fullPath || (recognitionSyncPending.value && !activeOperation.value && !hasLocalChanges())) return; await persistViewState(); if (!busy.value && !hasLocalChanges() && !viewPending.value) return; askLeave({ kind: 'route', path: to.fullPath }); return false })
+onBeforeRouteLeave(async to => { if (internalRoutePath === to.fullPath || (recognitionSyncPending.value && !activeOperation.value && !hasLocalChanges())) { referenceRouteChanging.value = true; return }; await persistViewState(); if (!busy.value && !hasLocalChanges() && !viewPending.value) { referenceRouteChanging.value = true; return }; askLeave({ kind: 'route', path: to.fullPath }); return false })
 onBeforeRouteUpdate(async to => {
   const next = { batch: typeof to.query.batch === 'string' ? to.query.batch : null, mode: validMode(to.query.mode) }
   const decision = photoRouteDecision({ batch: typeof route.query.batch === 'string' ? route.query.batch : null, mode: mode.value }, next, hasLocalChanges(), activeOperation.value, internalRoutePath === to.fullPath)
   if (decision === 'internal' || decision === 'same') return
   if (decision === 'block') { askLeave({ kind: 'route', path: to.fullPath }); return false }
+  referenceRouteChanging.value = true
   try {
     if (next.batch) { const view = await photoStudyApi.batch(next.batch); recognizedCandidate.value = null; recognitionSyncPending.value = false; patchQueue.discard(); cardDirty.value = false; collectionIntent = null; reviewKey.value++; mode.value = view.mode; setBatch(view) }
     else { const result = next.mode === 'collect' && manualSingle.value ? await photoStudyApi.drafts(0) : null; recognizedCandidate.value = null; recognitionSyncPending.value = false; patchQueue.discard(); cardDirty.value = false; collectionIntent = null; reviewKey.value++; mode.value = next.mode; pageId.value = null; candidateId.value = null; stage.value = result?.items.length ? 'draft-choice' : 'capture'; if (result) { drafts.value = result.items; nextDraftOffset.value = result.nextOffset } }
   } catch (cause) { error.value = photoError(cause); return false }
+  finally { referenceRouteChanging.value = false }
 })
 async function loadRequestedBatch() {
   const id = typeof route.query.batch === 'string' ? route.query.batch : null
@@ -718,7 +750,7 @@ onMounted(async () => {
   if (typeof route.query.batch === 'string') await loadRequestedBatch()
   else { try { if (mode.value === 'collect' && manualSingle.value) await refreshDrafts() } catch (cause) { error.value = photoError(cause) } finally { initializing.value = false } if (!manualSingle.value) void loadNotebooks() }
 })
-onUnmounted(() => { disposed = true; if (viewTimer) clearTimeout(viewTimer); (scrollContainer || window).removeEventListener('scroll', recordScroll); patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
+onUnmounted(() => { disposed = true; pauseReferenceRefresh(); stopReferenceNavigation(); if (viewTimer) clearTimeout(viewTimer); (scrollContainer || window).removeEventListener('scroll', recordScroll); patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
 watch(() => route.query.batch, () => { collectionMessage.value = '' })
 watch(() => [pending.length, currentCandidate.value?.selected, collectedCount.value], () => { if (manualSingle.value && (stage.value === 'crop' || stage.value === 'review') && !pending.length && !saveError.value && collectedCount.value && !batch.value?.candidates.some(item => item.selected && item.status !== 'collected')) stage.value = 'collected' })
 watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.value?.querySelector<HTMLButtonElement>('button')?.focus(); else if (returnFocus?.isConnected) returnFocus.focus() })
