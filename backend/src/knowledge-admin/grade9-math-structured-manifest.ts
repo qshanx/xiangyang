@@ -41,7 +41,12 @@ export function readGrade9MathStructureDrafts(value: unknown, source: { sha256: 
 }
 
 export function structureDraftHash(draft: Grade9MathStructureDraft) {
-  return createHash('sha256').update(JSON.stringify(draft)).digest('hex')
+  // PostgreSQL JSONB reorders object keys. Array order still represents the
+  // textbook reading order and must remain significant.
+  const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => [key, canonical(item)]))
+      : value
+  return createHash('sha256').update(JSON.stringify(canonical(draft))).digest('hex')
 }
 
 export function grade9MathSourceBody(metadata: unknown): string | null {

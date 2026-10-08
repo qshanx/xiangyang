@@ -41,6 +41,18 @@ test('original OCR stays in immutable contents but only canonical semantic block
   assert.equal(grade9MathSourceBody(contents[1].metadata), null)
 })
 
+test('JSONB key order does not hide the stored body, while textbook array order remains significant', () => {
+  const reorder = (value: any): any => Array.isArray(value) ? value.map(reorder)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).reverse().map(([key, item]) => [key, reorder(item)])) : value
+  const draft = drafts[0]
+  const roundTrip = reorder(draft)
+  assert.notEqual(JSON.stringify(roundTrip), JSON.stringify(draft))
+  assert.equal(structureDraftHash(roundTrip), structureDraftHash(draft))
+  assert.equal(grade9MathSourceBody({ textbookStructureDraft: roundTrip, structureDraftHash: structureDraftHash(draft) }), `### 定义\n\n${draft.blocks[0].text}`)
+  const ordered = { ...draft, blocks: [draft.blocks[0], { ...draft.blocks[0], key: '1-1:block:second', text: '第二段' }] }
+  assert.notEqual(structureDraftHash(ordered), structureDraftHash({ ...ordered, blocks: [...ordered.blocks].reverse() }))
+})
+
 test('teacher structure is read from the active version and receives server-owned PDF and section refs', async () => {
   const draft = drafts[0]
   let read: any
