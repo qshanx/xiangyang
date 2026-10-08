@@ -154,12 +154,12 @@ test('相同题目编号只恢复对应消息的答案，提交与刷新不串�
     await page.waitForSelector('.ai-coach-question-card')
     const states = () => page.$$eval('.ai-coach-question-card', cards => cards.map(card => ({ answered: card.textContent.includes('已作答'), selected: card.querySelector('input:checked')?.value })))
     assert.deepEqual(await states(), [{ answered: false }, { answered: true, selected: 'B' }])
-    await page.click('.ai-coach-question-card input[value="A"]')
+    await page.locator('.ai-coach-question-card input[value="A"]').click()
     await page.waitForFunction(() => {
       const firstSubmit = document.querySelectorAll('.ai-coach-question-card .ai-coach-submit')[0]
       return firstSubmit instanceof HTMLButtonElement && !firstSubmit.disabled
     })
-    await page.click('.ai-coach-question-card .ai-coach-submit')
+    await page.locator('.ai-coach-question-card .ai-coach-submit').click()
     await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
     const body = JSON.parse(options.requests.find(r => r.path.endsWith('/31/messages/stream')).body)
     assert.match(body.content || body.message, /"questionMessageId":"10"/)

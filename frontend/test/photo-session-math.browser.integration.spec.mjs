@@ -118,7 +118,7 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
 
 // Only the stream is served over a real, controllable SSE connection; no model or business API is called.
 async function openMapFixture(browser, changes = {}, options = {}) {
- const sid = randomUUID(), streams = [], requests = [], readAloudRefs = []
+ const sid = randomUUID(), streams = [], requests = [], readAloudRefs = [], actionRequests = []
  let loadFailures = options.loadFailures || 0
  let snapshot = { sessionId: sid, wrongQuestionId: 27, version: 1, phase: 'guide', question: { title: '求解 $2(x+3)=14$。', hasSourceImage: false }, messages: [], ...changes }
  const server = createServer((request, response) => {
@@ -133,10 +133,11 @@ async function openMapFixture(browser, changes = {}, options = {}) {
  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
  const port = server.address().port, page = await browser.newPage()
  page.setDefaultTimeout(8000); await page.setViewport(options.viewport || { width: 390, height: 844 })
- await page.evaluateOnNewDocument(({ sid, pending }) => {
+ await page.evaluateOnNewDocument(({ sid, pending, theme }) => {
   if (location.pathname !== '/login') { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') }
+  if (theme) localStorage.setItem('xy-student-style-theme', theme)
   if (pending) sessionStorage.setItem(`photo-coach-draft:${sid}:pending`, JSON.stringify({ path: '/action', stream: false, body: { action: 'chat', message: '未确认的想法', version: 1, requestId: 'unconfirmed' } }))
- }, { sid, pending: options.pending })
+ }, { sid, pending: options.pending, theme: options.theme })
  await page.setRequestInterception(true)
  page.on('request', request => {
   const url = new URL(request.url()), path = url.pathname
@@ -146,6 +147,12 @@ async function openMapFixture(browser, changes = {}, options = {}) {
   if (path.endsWith('/map/stream')) { requests.push(request.method()); return request.continue({ url: `http://127.0.0.1:${port}/map` }) }
   if (path.endsWith(`/sessions/${sid}/coaching`)) {
    if (loadFailures-- > 0) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '读取暂不可用' }) })
+   return reply(snapshot)
+  }
+  if (request.method() === 'POST' && (path.endsWith('/reflection') || path.endsWith('/image'))) {
+   const body = path.endsWith('/reflection') ? JSON.parse(request.postData()) : null
+   actionRequests.push({ path, body, contentType: request.headers()['content-type'] })
+   snapshot = { ...snapshot, version: snapshot.version + 1, ...(body ? { reflection: body.reflection } : {}) }
    return reply(snapshot)
   }
   if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
@@ -160,7 +167,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
   while (!streams[index] && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
   assert.ok(streams[index], `SSE request ${index + 1} must reach the fixture`); return streams[index]
  }
- return { page, sid, requests, readAloudRefs, settled, stream, snapshot: () => snapshot, async close() { await page.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
+ return { page, sid, requests, readAloudRefs, actionRequests, settled, stream, snapshot: () => snapshot, async close() { await page.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
 }
 
 async function mapBrowser(run) {
@@ -331,3 +338,57 @@ test('登录失效清除持久化会话并取消地图，不接受旧账号流�
   assert.deepEqual(fixture.requests, ['POST'])
  } finally { await fixture.close() }
 }))
+
+
+for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 430, 390, 320]) {
+ test(`拍题操作区位置统一 ${width} ${theme}`, { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+  const fixture = await openMapFixture(browser, { phase: 'review', question: { title: '分解因式：$x^2-6x+9$。', hasSourceImage: true }, messages: [{ role: 'assistant', content: '回顾本题，记录容易出错的一步，以及下次的检查方法。' }] }, { viewport: { width, height: width < 900 ? 844 : 900 }, theme, sourceImage: await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)) })
+  const { page } = fixture, errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  try {
+   await page.waitForSelector('.reflection-save')
+   await fixture.settled()
+   const placement = await page.evaluate(() => {
+    const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
+    const hit = selector => { const el = document.querySelector(selector), r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
+    return { input: rect('.input-row'), text: rect('textarea'), upload: rect('.desktop-upload'), save: rect('.reflection-save'), voice: rect('.voice-input-button'), send: rect('.input-row button[type=submit]'), uploadHit: hit('.desktop-upload'), saveHit: hit('.reflection-save'), overflow: document.documentElement.scrollWidth > innerWidth }
+   })
+   assert.ok(placement.save.bottom <= placement.input.top - 4, '保存反思位于输入框上方的阶段操作区')
+   assert.ok(Math.abs(placement.save.right - placement.input.right) <= 2, '保存反思与输入框右边缘对齐')
+   assert.ok(placement.text.width >= placement.input.width - 24, '文字输入占完整一行')
+   assert.ok(placement.upload.top >= placement.text.bottom - 1, '上传位于文字下方工具栏')
+   assert.ok(placement.upload.right <= placement.voice.left && placement.voice.right <= placement.send.left, '工具栏左上传，右语音和发送')
+   assert.equal(placement.overflow, false)
+   for (const control of [placement.upload, placement.save, placement.voice, placement.send]) {
+    assert.ok(control.width >= 44 && control.height >= 44, '控件保留完整点击区域')
+    assert.ok(control.left >= 0 && control.right <= width + 1 && control.top >= 0 && control.bottom <= (width < 900 ? 844 : 900), '操作位于可见视窗内')
+   }
+   assert.ok(placement.uploadHit && placement.saveHit, '上传和保存未被遮挡')
+   assert.equal(await page.$eval('.reflection-save', el => el.disabled), true, '空反思仍禁用保存')
+   const chooser = page.waitForFileChooser()
+   await page.click('.desktop-upload')
+   await (await chooser).accept([new URL('../../docs/acceptance/photo-two-entry/images/B-02.png', import.meta.url).pathname])
+   await page.waitForFunction(() => document.querySelector('.composer')?.textContent.includes('已选解题图片'))
+   await page.click('.input-row button[type=submit]')
+   await page.waitForFunction(() => !document.querySelector('.composer')?.textContent.includes('已选解题图片'))
+   assert.equal(fixture.actionRequests.length, 1)
+   assert.ok(fixture.actionRequests[0].path.endsWith('/image'))
+   assert.match(fixture.actionRequests[0].contentType, /multipart\/form-data/)
+   const reflection = '我会先核对中间项的符号，再展开验证。'
+   await page.type('textarea', reflection)
+   await page.waitForSelector('.reflection-save:not(:disabled)')
+   if (process.env.PHOTO_LAYOUT_SCREENSHOTS) {
+    await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true })
+    await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `photo-actions-${width}-${theme}.png`) })
+   }
+   await page.click('.reflection-save')
+   await page.waitForFunction(text => document.querySelector('.conversation')?.textContent.includes(text) && !document.querySelector('textarea')?.value, {}, reflection)
+   assert.equal(fixture.actionRequests.length, 2)
+   assert.deepEqual(fixture.actionRequests[1].body, { reflection })
+   assert.ok(fixture.actionRequests[1].path.endsWith('/reflection'))
+   await page.reload()
+   await page.waitForFunction(text => document.querySelector('.conversation')?.textContent.includes(text), {}, reflection)
+   assert.deepEqual(errors, [])
+  } finally { await fixture.close() }
+ }))
+}
