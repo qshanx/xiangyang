@@ -13,7 +13,8 @@
     "backend/test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts": "57d29cfb02ac65c8bd134ef75717cef30b455a3cba9402e7ba7b0aa4cd214d82",
     "backend/test/verified-textbook-import.service.spec.ts": "a57cfa1d0fe8a0b26543ce58e6257c3a27004472cac3c4b448b433fd85f54cec",
     "frontend/src/views/admin/TextbookKnowledgeReview.vue": "fb5cb60349434ecb1faf414c47a6a89cc15de1e87a14fe5937de65ca04272032",
-    "frontend/test/grade9-textbook-review.browser.integration.spec.mjs": "d412e78a723d72e6c6ebe41ed608bdcf1e577ffef18cf0d3ed3fd5423d68a090"
+    "frontend/test/grade9-textbook-review.browser.integration.spec.mjs": "d412e78a723d72e6c6ebe41ed608bdcf1e577ffef18cf0d3ed3fd5423d68a090",
+    "frontend/test/photo-session-math.browser.integration.spec.mjs": "9f4bcdd93f34e6a20fd15033c306ca729b9cb093a14ed4053dc815927a710f59"
   },
   "executionCommands": {
     "targeted": "cd backend && node --test --require ts-node/register test/blockify-page-source.spec.ts test/document-version-artifact-compiler.spec.ts test/grade9-math-structured-manifest.spec.ts test/verified-textbook-import.service.spec.ts",
@@ -44,12 +45,19 @@
     "0e0877dd formal review rejected downgrade, contributors, ambiguous UI and unreadable evidence; this revision addresses those findings."
   ],
   "artifactSha256": {
+    "ci-r3-failure.md": "c1c8eb88879da57ebc2fff17235da00f17f1e6032ffb4582d8ee2801601272de",
     "vue-structured-cwd-fixed.tap.txt.md": "6052676b7ba994abed91e6626e0a16d787cc2d7f09bb17c7c0c60bf8ba745626",
     "vue-structured.json.md": "4e38877551125eb73dbf1bceb5e60a8871dc25b4554ce9419fcfdd04cd3d4057",
-    "README.md": "9fff09c8a2c0c0b9dbd5bba37c67a9d9c14f9c8fba38c894250de14a963cefc9",
+    "README.md": "484e2d2c89f5f6e0e6b2aa3b5dbb816ba4bfd5cbd270486dc1216640683284b1",
     "private-compile-redacted.json.md": "54dc412de6a869d9e4d4012fdc8fd90985b020279850bdaaafce29ec6430898a",
+    "photo-path-sandbox-failure.txt.md": "f192c3486e955981d6f1b002f927e19235714eb5a0e48ac618b9a34db749b36a",
     "vue-structured.tap.txt.md": "97e540ffc77ae7497cf459eaa3f707aaae5c5cb43dca46f09d5e8892c550020e",
+    "photo-path-diagnosis.json.md": "78db4e185cf8043aafae8c4f050a71c210574b9e6c315cd2170fdc7a22a343ba",
+    "photo-path-focused.tap.txt.md": "516c60a58487ba01add32f76b81502ff62a1d03214bee31f5bbd40864ef412d9",
+    "complete-private-compile.json.md": "a5be953f0f8ec4b0398bb3b05ef6224097ac9def3304da73f3063873cbe6430f",
     "targeted.tap.txt.md": "5156b98c30e73dc4ee4c671e253f2d663be87d7935ef1dea725e392e7807c9d4",
     "postgres-sync.tap.txt.md": "c283b004aa84a331569221a99d485b05d7ec3eaa4991b02a0b57b492449416f2"
-  }
+  },
+  "additionalFocusedPhotoPathCommand": "bash .runtime/grade9-photo-path-focused-check.sh; node --test --test-name-pattern=拍题操作区位置统一 test/photo-session-math.browser.integration.spec.mjs",
+  "finalPrivateManifestSha256": "e4746dcfea5cf261f35e300573bf7040fbab76ecafe9105e4e37aecfb15aebe0"
 }
