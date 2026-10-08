@@ -21,3 +21,15 @@
 版本 `93568c1980268f4cf8b80a8186e8464b8ca899f8`，自动范围 frontend-student-learning，未验证基线组件不能扩充声明。前端276/276和构建通过；浏览器273/274，1失败、零取消/跳过，整轮exit1、无成功证明。新10项位置/请求与拍题语音回归通过。
 
 原始全轮输出 `committed-browser-failure.md`：手机多图用例完成收录后第二次 page.reload 在8000ms超时（mobile-release.browser.integration.spec.mjs:489）；此测试所用 PhotoStudy 页面及对应测试未修改，未进入拍题教练页面。此次生产改动是教练页面 scoped 样式，不改变该页面，但没有确认导航超时的触发原因。`isolated-mobile-recheck.md` 记录同一生产构建相同原用例单独复跑1/1、零跳过通过（约3.8秒）；仍不把整轮当作成功。保留8秒门槛，未改无关代码或跳过失败项。后续须默认模块门禁全通过才能发布。
+
+## 第三轮失败与点击竞态定位
+
+版本c64c203d，默认模块前端276/276与构建通过，浏览器272/274，1失败（引导学习提示等待）、1取消（重复题卡25秒）、零跳过；整轮exit1，无成功证明。完整日志 `third-browser-failure.md` 保留。
+
+临时诊断副本在同一生产构建上复现原题卡点击后无 stream 请求（`click-diagnostic-xiangyang-placement-click-debug-1.md`）。只将提交按钮改为 Locator 的对照：第一轮通过，第二轮业务断言失败，点击事件实际落在 B，而目标为 A（`click-diagnostic-xiangyang-placement-click-locator-2.md`），保留该失败。正式 AiTeacher 页面有 messages-area 的 scroll-behavior:smooth；这与运动期间坐标失效一致，不是本次教练 scoped CSS 的作用范围。
+
+把同一用例的 A 和提交两次点击都改用已安装 Puppeteer 的原生 Locator（默认检查两帧边界稳定、启用和可见，仍发真实指针事件），临时副本5/5通过并记录实际命中A与提交；引导学习的讲解、提示和两次提交同样等待边界稳定，临时副本3/3通过。分别见 click-stable-1～5 和 guided-stable-1～3 诊断全文。没有改变样本、业务断言、超时值或生产页面行为。
+
+正式补丁仅将这两个现有用例的6处点击改用Locator；随后必须重新跑正式模块门禁。临时诊断不是发布证明，手机多图那次8秒导航超时的原因仍未证明。
+
+locator-2 失败日志采用 JSON 字符串编码保留原始空白与换行，避免原 TAP 空白行触发仓库 whitespace 门禁；不删减或修改失败内容。主干同步新增 #1044 工作流治理，未改变生产业务页面。
