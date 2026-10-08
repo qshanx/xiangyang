@@ -13,6 +13,7 @@ import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LocalDocumentVersionSourceStorage } from '../src/knowledge-admin/local-document-version-source-storage'
+import { structureDraftHash } from '../src/knowledge-admin/grade9-math-structured-manifest'
 
 const scope = { gradeId: 7, subjectId: 2, textbookId: 4 }
 const fixtureSourceHash = createHash('sha256').update('%PDF').digest('hex')
@@ -245,6 +246,79 @@ test('detail returns the complete body, a lesson-level candidate, and current re
   assert.equal(detail.source.documentId, 91)
   assert.equal(detail.source.pageNumber, 17)
   assert.equal(detail.review.revision, 0)
+})
+
+test('a Grade 9 structure persisted on the active version reads the same immutable PDF without a manifest object', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'textbook-review-persisted-grade9-'))
+  const pdfBytes = Buffer.from('%PDF-1.7\npersisted Grade 9 source\n')
+  const textBytes = Buffer.alloc(pdfBytes.length, 0x78)
+  const pdfPath = join(root, 'source.pdf')
+  const textPath = join(root, 'not-a-pdf.txt')
+  await writeFile(pdfPath, pdfBytes)
+  await writeFile(textPath, textBytes)
+  const grade9Hash = '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75'
+  const manifestHash = 'a'.repeat(64)
+  const pdfRef = `sha256/${grade9Hash.slice(0, 2)}/${grade9Hash}`
+  const manifestRef = `sha256/${manifestHash.slice(0, 2)}/${manifestHash}`
+  const draft = {
+    schemaVersion: 1 as const, batchId: 'grade9-persisted-public-read', sectionCode: '1-1', title: '反比例函数', status: 'pending_human_review' as const,
+    blocks: [{ key: '1-1:block:definition', role: 'explanation' as const, column: '教材正文', pageNumber: 1,
+      text: '一般地，形如 y = k/x（k 为常数，k ≠ 0）的函数叫做反比例函数。', sourceText: '一般地，形如 y = k/x（k 为常数，k ≠ 0）的函数叫做反比例函数。', state: 'source_checked' as const, figureKeys: [] }],
+    figures: [], knowledgePoints: [{ key: '1-1:kp:definition', name: '反比例函数的定义', blockKeys: ['1-1:block:definition'], state: 'pending' as const }], questions: [], issues: [],
+  }
+  const version = { id: 90010, versionRef: 'document-version:grade9-public-read:1', status: 'ready', sourceFileHash: grade9Hash, sourceFileType: 'pdf',
+    source: { storageObjectRef: pdfRef, fileNameSnapshot: '九年级上册数学.pdf', mediaType: 'application/pdf', sizeBytes: pdfBytes.length, sha256: grade9Hash },
+    document: { id: 90009, knowledgeBaseId: 70, currentReadyVersionId: 90010, knowledgeBase: { gradeId: 9, subjectId: 1, textbookId: 2 } },
+  }
+  const binding = { id: 90012, lessonId: 90021, status: 'active', sectionVersionId: 90011, documentVersionId: version.id,
+    outlineVersion: { chapterNo: 1 }, sectionVersion: { id: 90011, sectionNo: '1', sectionTitle: draft.title, sectionRef: 'section-version:grade9-public-read:1', pageNumber: 1 }, documentVersion: version }
+  const point = { id: 90022, name: '反比例函数', chapterId: binding.lessonId, description: '一般地，形如 y = k/x 的函数叫做反比例函数。',
+    chapter: { id: binding.lessonId, parentId: null, type: 'lesson', course: { id: 90008, gradeId: 9, subjectId: 1, textbookId: 2, defaultKnowledgeBaseId: 70 } } }
+  let state: 'ready' | 'missing' | 'tampered' | 'not_pdf' = 'ready'
+  const reads: string[] = []
+  const storage = { resolveImmutablePath: async (storageObjectRef: string) => {
+    reads.push(storageObjectRef)
+    if (storageObjectRef !== pdfRef || state === 'missing' || state === 'tampered') throw new Error('immutable PDF unavailable')
+    return { trustedPath: state === 'not_pdf' ? textPath : pdfPath, sizeBytes: pdfBytes.length }
+  } }
+  const tx: any = {
+    knowledgePoint: { findUnique: async () => point },
+    chapter: { findMany: async () => [{ id: binding.lessonId, parentId: null, title: draft.title, type: 'lesson' }] },
+    courseContentScopeBinding: { findMany: async () => [binding] },
+    userRole: { findMany: async () => [{ roleId: 1, role: { name: 'admin_super', permissions: [] } }] },
+    knowledgePointTextbookReview: { findUnique: async () => null },
+    documentVersionContent: { findFirst: async () => ({ metadata: { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft), structureManifestHash: manifestHash } }) },
+    knowledgeDocument: { findUnique: async () => ({ id: version.document.id, knowledgeBaseId: 70, fileType: 'pdf', fileHash: grade9Hash }) },
+    knowledgeDocumentVersion: { findUnique: async () => version },
+  }
+  const service = new TextbookKnowledgeReviewService({ $transaction: async (work: any) => work(tx) } as never, storage as never)
+  try {
+    const detail = await service.getPointDetail(point.id, 1, 'admin_super')
+    assert.equal(detail.structure?.status, 'pending_human_review')
+    assert.equal(detail.structure?.source.bindingDocumentVersionRef, version.versionRef)
+    const sourceFile = await service.getStructuredSourceFile(point.id, 1, 'admin_super', draft.batchId)
+    assert.deepEqual(sourceFile, { versionRef: version.versionRef, storageObjectRef: pdfRef, sizeBytes: pdfBytes.length, fileName: `${draft.title}.pdf`, mediaType: 'application/pdf' })
+    assert.equal(reads.includes(manifestRef), false, 'the deleted upload manifest is not a source object for version-persisted structures')
+
+    state = 'missing'
+    assert.equal((await service.getPointDetail(point.id, 1, 'admin_super')).structure, null)
+    await assert.rejects(service.getStructuredSourceFile(point.id, 1, 'admin_super', draft.batchId), { status: 404 })
+
+    state = 'tampered'
+    assert.equal((await service.getPointDetail(point.id, 1, 'admin_super')).structure, null)
+    await assert.rejects(service.getStructuredSourceFile(point.id, 1, 'admin_super', draft.batchId), { status: 404 })
+
+    state = 'not_pdf'
+    assert.equal((await service.getPointDetail(point.id, 1, 'admin_super')).structure, null)
+    await assert.rejects(service.getStructuredSourceFile(point.id, 1, 'admin_super', draft.batchId), { status: 404 })
+
+    state = 'ready'
+    version.document.currentReadyVersionId = version.id + 1
+    assert.equal((await service.getPointDetail(point.id, 1, 'admin_super')).structure, null)
+    await assert.rejects(service.getStructuredSourceFile(point.id, 1, 'admin_super', draft.batchId), { status: 404 })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('missing body and ambiguous lesson bindings cannot pass', async () => {

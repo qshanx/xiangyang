@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 test('independent photo session route loads math styles and hides accessible MathML visually', { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
@@ -367,7 +368,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 4
    assert.equal(await page.$eval('.reflection-save', el => el.disabled), true, '空反思仍禁用保存')
    const chooser = page.waitForFileChooser()
    await page.click('.desktop-upload')
-   await (await chooser).accept([new URL('../../docs/acceptance/photo-two-entry/images/B-02.png', import.meta.url).pathname])
+   await (await chooser).accept([fileURLToPath(new URL('../../docs/acceptance/photo-two-entry/images/B-02.png', import.meta.url))])
    await page.waitForFunction(() => document.querySelector('.composer')?.textContent.includes('已选解题图片'))
    await page.click('.input-row button[type=submit]')
    await page.waitForFunction(() => !document.querySelector('.composer')?.textContent.includes('已选解题图片'))

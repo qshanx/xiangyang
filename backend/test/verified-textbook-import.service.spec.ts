@@ -8,6 +8,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common'
 import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
+import { grade9MathSourceBody, structureDraftHash } from '../src/knowledge-admin/grade9-math-structured-manifest'
 
 const source = { sha256: 'a'.repeat(64), pageCount: 2, grade: 7 as const, subject: 'math' as const, volume: 'upper' as const }
 const pages = [{ pageNumber: 1, text: '第一章' }, { pageNumber: 2, text: '第一节' }]
@@ -82,13 +83,13 @@ test('Grade 9 all-in-one English can remain teacher-reviewable while the textboo
   assert.throws(() => (service as any).normalizeManifest(grade9English, 'approved'), BadRequestException)
 })
 
-test('Grade 9 upper math can remain teacher-reviewable while the textbook source is usable', () => {
+test('Grade 9 upper math rejects a page-only upgrade instead of recreating source anchors', () => {
   const service = new VerifiedTextbookImportService()
   const grade9Math = {
     ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
     source: { ...source, sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' },
   }
-  assert.doesNotThrow(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'), /必须提供完整结构正文/)
   assert.throws(() => (service as any).normalizeManifest({ ...grade9Math, source: { ...grade9Math.source, volume: 'lower' } }, 'teacher_reviewable'), BadRequestException)
 })
 
@@ -257,6 +258,31 @@ test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge
   )
 })
 
+test('Grade 9 updates its generated section body but preserves teacher edits and reviews', async () => {
+  const { service, source, outlines, chapters } = grade9PreflightFixture()
+  const lesson = chapters.find(chapter => chapter.type === 'lesson')
+  const binding = lesson.contentScopeBindings[0]
+  binding.documentVersionId = 70
+  binding.outlineVersion.chapterNo = 1
+  binding.sectionVersion.sectionNo = '1'
+  const draft: any = { schemaVersion: 1, batchId: 'synthetic', sectionCode: '1-1', title: lesson.title, status: 'pending_human_review',
+    blocks: [{ key: '1-1:block:definition', pageNumber: 1, role: 'explanation', column: '定义', text: '合成教材定义正文。', sourceText: '合成原文', figureKeys: [], state: 'needs_review' }],
+    figures: [], questions: [], issues: [], knowledgePoints: [{ key: '1-1:kp:definition', name: '合成概念', state: 'pending', blockKeys: ['1-1:block:definition'] }] }
+  const metadata = { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft) }
+  ;(service as any).prisma.documentVersionContent = { findFirst: async ({ where }: any) => {
+    assert.equal(where.documentVersionId, 70)
+    return { metadata }
+  } }
+  const point = { id: 500, name: lesson.title, description: grade9MathSourceBody(metadata)!, questions: [], children: [], textbookReview: null as any }
+  lesson.knowledgePoints.push(point)
+  await assert.doesNotReject(service.preflight(70, source, outlines))
+  point.description += '\n教师补充。'
+  await assert.rejects(service.preflight(70, source, outlines), /不可替换/)
+  point.description = grade9MathSourceBody(metadata)!
+  point.textbookReview = { status: 'pending', revision: 1 }
+  await assert.rejects(service.preflight(70, source, outlines), /不可替换/)
+})
+
 test('teacher-reviewable import compiles then synchronizes only its locked Grade 9 course', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-grade9-sync-'))
   const manifestPath = join(directory, 'manifest.json')
@@ -334,6 +360,55 @@ test('Grade 9 math anchors follow unit order before each unit lesson order', asy
   const result = await (service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' })
   assert.deepEqual(result, { total: 4, created: 4, updated: 0 })
   assert.deepEqual(writes.map(write => [write.chapterId, write.name]), [[11, 'A'], [12, 'B'], [21, 'C'], [22, 'D']])
+})
+
+test('Grade 9 math synchronization cannot report success or replace points without structured bodies', async () => {
+  const { service, writes } = grade9AnchorFixture()
+  await assert.rejects((service as any).syncAnchors({ courseId: 78, subjectCode: 'math', lessons: 4 },
+    { actorId: 7, versionRef: 'document-version:70:2' }, new Map()), /缺少有效结构正文/)
+  assert.equal(writes.length, 0)
+})
+
+test('Grade 9 synchronization preserves the previous complete description against a hashed formatted-title draft', async () => {
+  const { service, chapters, writes } = grade9AnchorFixture()
+  const previousBody = '已有完整正文：三角函数的定义、公式、探究和例题解答。'
+  const lesson = chapters.find(chapter => chapter.type === 'lesson')!
+  const point: any = { id: 500, name: lesson.title, description: previousBody, questions: [], children: [], textbookReview: null }
+  ;(lesson.knowledgePoints as any[]).push(point)
+  const draft: any = { schemaVersion: 1, batchId: 'synthetic', sectionCode: '1-1', title: lesson.title, status: 'pending_human_review',
+    blocks: [{ key: '1-1:block:definition', pageNumber: 1, role: 'explanation', column: '定义', text: `## **1-1 ${lesson.title}**`, sourceText: `1-1 ${lesson.title}`, figureKeys: [], state: 'needs_review' }],
+    figures: [], questions: [], issues: [], knowledgePoints: [{ key: '1-1:kp:definition', name: '合成概念', state: 'pending', blockKeys: ['1-1:block:definition'] }] }
+  const prisma = (service as any).prisma
+  const transaction = prisma.$transaction
+  let sourceReads = 0
+  prisma.$transaction = (callback: any) => transaction((tx: any) => callback({ ...tx,
+    knowledgeDocumentVersion: { findUnique: async (input: any) => {
+      const version = await tx.knowledgeDocumentVersion.findUnique(input)
+      version.outlines.forEach((outline: any, index: number) => {
+        outline.chapterNo = index + 1
+        outline.sections.forEach((section: any, sectionIndex: number) => { section.sectionNo = String(sectionIndex + 1) })
+      })
+      return version
+    } },
+    documentVersionContent: { findFirst: async () => { sourceReads += 1; return { metadata: { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft) } } } },
+    knowledgePoint: { ...tx.knowledgePoint, update: async (input: any) => { writes.push(input); point.description = input.data.description } },
+  }))
+  for (const [code, role, text] of [['1-1', 'explanation', `## **1-1 ${lesson.title}**`], ['1-review', 'review', `1-review ${lesson.title}`],
+    ['2-project', 'activity', `2-project ${lesson.title}`], ['5-total-review', 'review', `5-total-review ${lesson.title}`],
+    ['1-1', 'explanation', `${lesson.title}\n===`], ['1-review', 'review', `1-review ${lesson.title}\n---`],
+    ['1-1', 'explanation', `## 1-1 ${lesson.title}\n\nPDF 第 9 页`], ['1-1', 'explanation', `## ${lesson.title}\n\n原书 PDF 页：9`],
+    ['1-1', 'explanation', `## ${lesson.title}\n\n来源版本：document-version:519:3`],
+    ['1-1', 'explanation', `## 1-1 ${lesson.title}\n\nPDF 第9页、第10页`], ['1-1', 'explanation', `一、${lesson.title}`]]) {
+    draft.sectionCode = code
+    draft.blocks[0] = { ...draft.blocks[0], key: `${code}:block:definition`, role, text, sourceText: text }
+    draft.knowledgePoints[0].key = `${code}:kp:definition`
+    draft.knowledgePoints[0].blockKeys = [draft.blocks[0].key]
+    await assert.rejects((service as any).syncAnchors({ courseId: 78, subjectCode: 'math', lessons: 4 },
+      { actorId: 7, versionRef: 'document-version:70:2' }, new Map([[point.id, previousBody]])), /缺少有效结构正文/)
+    assert.equal(writes.length, 0)
+    assert.equal(point.description, previousBody)
+  }
+  assert.equal(sourceReads, 11)
 })
 
 test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { BlockifyService } from '../blockify/blockify.service'
+import { readTextbookBlockSourceMetadata, readBlockSourcePages, readSemanticTextbookBlockType } from '../blockify/blockify.types'
 import { OutlineService, type OutlineEntry } from '../outline/outline.service'
 import { OcrService } from '../ocr/ocr.service'
 
@@ -168,10 +169,16 @@ export class DocumentVersionArtifactCompiler {
       })
       // Cover pages and other deliberately non-retrievable blocks preserve
       // source provenance but must not fail an otherwise usable textbook.
-      const blocks = extractedBlocks.filter(block => block.isRagEligible)
+      const trustedBlocks = extractedBlocks.map(block => this.withTrustedTextbookSource(block))
+      const blocks = trustedBlocks
+        .filter(block => block.isRagEligible && block.source.sourceOnly !== true)
       if (blocks.some(block => block.qualityLevel === 'FAILED')) return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
       const chunks = this.dependencies.blockify.buildChunksFromBlocks(blocks, { docType: parsed.candidate.documentType || input.documentKind })
       if (parsed.candidate.contents.length === 0 || blocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
+      const contributed = new Set(chunks.flatMap(chunk => chunk.blockIdRange.blockIndices))
+      if (trustedBlocks.some(block => readSemanticTextbookBlockType(block.source) && !contributed.has(block.blockIndex))) {
+        return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
+      }
 
       const outlines = input.documentKind === 'textbook'
         ? parsed.candidate.reviewedOutline || this.dependencies.outline.extractOutlineFromPages(parsed.candidate.contents.map(content => ({ pageNumber: content.pageNumber, content: content.content, pageType: typeof content.metadata?.pageType === 'string' ? content.metadata.pageType : undefined })))
@@ -247,8 +254,8 @@ export class DocumentVersionArtifactCompiler {
     if (!Number.isInteger(pageStart) && !Number.isInteger(pageEnd)) return {}
     const byIndex = new Map(blocks.map(block => [block.blockIndex, block]))
     const matched = chunks.filter(chunk => chunk.blockIdRange.blockIndices.some(index => {
-      const page = byIndex.get(index)?.source.pageNumber
-      return typeof page === 'number' && page >= (pageStart ?? page) && page <= (pageEnd ?? page)
+      return readBlockSourcePages(byIndex.get(index)?.source)
+        .some(page => page >= (pageStart ?? page) && page <= (pageEnd ?? page))
     }))
     return matched.length ? { chunkStartIndex: matched[0].chunkIndex, chunkEndIndex: matched[matched.length - 1].chunkIndex } : {}
   }
@@ -256,10 +263,11 @@ export class DocumentVersionArtifactCompiler {
   private withChunkStructure(chunks: ChunkCandidate[], blocks: Array<{ blockIndex: number; source: Record<string, unknown> }>, outlines: OutlineCandidate[]) {
     const blocksByIndex = new Map(blocks.map(block => [block.blockIndex, block]))
     return chunks.map(chunk => {
+      const chunkMetadata = this.withoutClientTextbookMetadata(chunk.metadata)
+      const textbookMetadata = this.textbookMetadataForChunk(chunk.blockIdRange.blockIndices, blocksByIndex)
       const pages = chunk.blockIdRange.blockIndices
-        .map(index => blocksByIndex.get(index)?.source.pageNumber)
-        .filter((page: unknown): page is number => typeof page === 'number' && Number.isInteger(page) && page > 0)
-      if (pages.length === 0) return chunk
+        .flatMap(index => readBlockSourcePages(blocksByIndex.get(index)?.source))
+      if (pages.length === 0) return { ...chunk, metadata: { ...chunkMetadata, ...textbookMetadata } }
       const pageStart = Math.min(...pages)
       const pageEnd = Math.max(...pages)
       const sectionSources = chunk.blockIdRange.blockIndices
@@ -275,9 +283,12 @@ export class DocumentVersionArtifactCompiler {
       return {
         ...chunk,
         metadata: {
-          ...chunk.metadata,
+          ...chunkMetadata,
+          ...textbookMetadata,
           pageStart,
           pageEnd,
+          ...(chunk.blockIdRange.blockIndices.some(index => readTextbookBlockSourceMetadata(blocksByIndex.get(index)?.source).sourcePages)
+            ? { sourcePages: [...new Set(pages)].sort((a, b) => a - b) } : {}),
           ...(sectionSource && typeof sectionSource.chapterPath === 'string' ? { chapterPath: sectionSource.chapterPath } : outline ? { chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim() } : {}),
           ...(sectionSource && typeof sectionSource.sectionPath === 'string'
             ? { sectionPath: sectionSource.sectionPath, sectionCode: sectionCodes[0] }
@@ -285,6 +296,43 @@ export class DocumentVersionArtifactCompiler {
         },
       }
     })
+  }
+
+  private withTrustedTextbookSource(block: BlockCandidate): BlockCandidate {
+    const source = block.source && typeof block.source === 'object' && !Array.isArray(block.source)
+      ? block.source
+      : {}
+    const { textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
+      contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages, ...baseSource } = source
+    return { ...block, source: { ...baseSource, ...readTextbookBlockSourceMetadata(source) } }
+  }
+
+  private withoutClientTextbookMetadata(value: unknown): Record<string, unknown> {
+    const metadata = value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {}
+    const { textbookBlockKeys: _textbookBlockKeys, textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
+      contentRoles: _contentRoles, contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages, ...rest } = metadata
+    return rest
+  }
+
+  private textbookMetadataForChunk(
+    blockIndices: number[],
+    blocksByIndex: Map<number, { blockIndex: number; source: Record<string, unknown> }>,
+  ): Record<string, unknown> {
+    const contributors = blockIndices
+      .map(index => blocksByIndex.get(index))
+      .filter((block): block is { blockIndex: number; source: Record<string, unknown> } => Boolean(block))
+      .map(block => readTextbookBlockSourceMetadata(block.source))
+    const unique = (values: Array<string | undefined>) => [...new Set(values.filter((value): value is string => Boolean(value)))]
+    const textbookBlockKeys = unique(contributors.map(source => source.textbookBlockKey))
+    const knowledgePointKeys = unique(contributors.flatMap(source => source.knowledgePointKeys || []))
+    const contentRoles = unique(contributors.map(source => source.contentRole))
+    return {
+      ...(textbookBlockKeys.length > 0 ? { textbookBlockKeys } : {}),
+      ...(knowledgePointKeys.length > 0 ? { knowledgePointKeys } : {}),
+      ...(contentRoles.length > 0 ? { contentRoles } : {}),
+    }
   }
 
   private structureContentHash(contents: Array<{ sortOrder: number; contentHash: string }>, blocks: Array<{ blockIndex: number; contentHash: string }>, chunks: Array<{ chunkIndex: number; contentHash: string }>, outlines: Array<{ chapterNo: number; contentHash: string }>, sections: Array<{ outlineKey: string; sectionNo: string; sortOrder: number; contentHash: string }>) {

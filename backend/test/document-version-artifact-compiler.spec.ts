@@ -55,6 +55,21 @@ const input = {
   },
 }
 
+test('compiler refuses a silently dropped semantic support block even when other chunks remain usable', async () => {
+  for (const eligible of [false, true]) {
+    const result = await compiler({ blockify: {
+      blockify: async () => [
+        { blockIndex: 0, blockType: 'body', content: '其他正文', normalizedContent: '其他正文', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: { charCount: 4 }, source: { pageNumber: 2 } },
+        { blockIndex: 1, blockType: eligible ? 'body' : 'figure_caption', content: '图2-22中，仰角是视线与水平线所成的角。', normalizedContent: '图2-22中，仰角是视线与水平线所成的角。',
+          isPreviewVisible: true, isRagEligible: eligible, qualityLevel: 'PASS', issueReasons: [], stats: { charCount: 22 },
+          source: { pageNumber: 2, textbookBlockKey: '2-5:block:definition', knowledgePointKeys: ['2-5:kp:elevation'], contentRole: 'explanation' } },
+      ],
+      buildChunksFromBlocks: () => [{ content: '其他正文', metadata: {}, blockIdRange: { blockIndices: [0] } }],
+    } }).compile(input)
+    assert.deepEqual(result, { ok: false, failureCode: 'QUALITY_GATE_FAILED' })
+  }
+})
+
 test('compiler produces lossless private artifact candidates, manifest, stable structure hash, and root projection without persistence', async () => {
   const result = await compiler().compile(input)
   assert.equal(result.ok, true)
@@ -149,6 +164,46 @@ test('reviewed textbook manifests retain page provenance while excluding known n
   assert.equal(result.candidate.contents.length, 2)
   assert.equal(result.candidate.blocks.length, 1)
   assert.deepEqual((chunkInput as Array<{ blockIndex: number }>).map(block => block.blockIndex), [1])
+})
+
+test('compiler derives textbook semantic chunk metadata from trusted RAG contributors only', async () => {
+  let chunkInput: unknown[] = []
+  const result = await compiler({
+    blockify: {
+      blockify: async () => [
+        { blockIndex: 0, blockType: 'body', content: '原始页对照。', normalizedContent: '原始页对照。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'FAILED', issueReasons: [], stats: {}, source: { pageNumber: 2, textbookBlockKey: 'raw-page:2', knowledgePointKeys: ['kp:triangle'], contentRole: 'source_page', sourceOnly: true } },
+        { blockIndex: 1, blockType: 'body', content: '定义。', normalizedContent: '定义。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 2, textbookBlockKey: 'block:definition', knowledgePointKeys: ['kp:triangle', 'kp:angle'], contentRole: 'definition' } },
+        { blockIndex: 2, blockType: 'body', content: '例题。', normalizedContent: '例题。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 2, textbookBlockKey: 'block:example', knowledgePointKeys: ['kp:angle', 'kp:example'], contentRole: 'example' } },
+      ],
+      buildChunksFromBlocks: blocks => {
+        chunkInput = blocks
+        return [{
+          content: '定义。\n例题。',
+          metadata: {
+            contentType: 'body',
+            textbookBlockKeys: ['client-forged'],
+            textbookBlockKey: 'client-forged-singular',
+            knowledgePointKeys: ['client-forged'],
+            contentRoles: ['client-forged'],
+            contentRole: 'client-forged-singular',
+            sourceOnly: true,
+          },
+          blockIdRange: { blockIndices: [1, 2] },
+        }]
+      },
+    },
+  }).compile(input)
+
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.deepEqual((chunkInput as Array<{ blockIndex: number }>).map(block => block.blockIndex), [1, 2])
+  assert.deepEqual(result.candidate.blocks.map(block => block.blockIndex), [1, 2])
+  assert.deepEqual(result.candidate.chunks[0].metadata.textbookBlockKeys, ['block:definition', 'block:example'])
+  assert.deepEqual(result.candidate.chunks[0].metadata.knowledgePointKeys, ['kp:triangle', 'kp:angle', 'kp:example'])
+  assert.deepEqual(result.candidate.chunks[0].metadata.contentRoles, ['definition', 'example'])
+  assert.equal(result.candidate.chunks[0].metadata.sourceOnly, undefined)
+  assert.equal(result.candidate.chunks[0].metadata.textbookBlockKey, undefined)
+  assert.equal(result.candidate.chunks[0].metadata.contentRole, undefined)
 })
 
 test('parser and OCR expose production-assemblable read-only candidate seams', async () => {

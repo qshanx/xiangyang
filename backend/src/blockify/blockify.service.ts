@@ -19,7 +19,7 @@
  */
 import { Injectable, Logger, Inject } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions } from './blockify.types'
+import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions, readTextbookBlockSourceMetadata, readBlockSourcePages, readSemanticTextbookBlockType } from './blockify.types'
 
 // ─── 常量 ───
 
@@ -109,6 +109,7 @@ export class BlockifyService {
     // ★ Carry metadata through pipeline: store in source
     for (const seg of classified) {
       if (seg.metadata && Object.keys(seg.metadata).length > 0) {
+        const textbookSource = readTextbookBlockSourceMetadata(seg.metadata)
         seg.source = {
           ...seg.source,
           ...(seg.metadata.level ? { headingLevel: seg.metadata.level } : {}),
@@ -116,6 +117,7 @@ export class BlockifyService {
           ...(typeof seg.metadata.chapterPath === 'string' ? { chapterPath: seg.metadata.chapterPath } : {}),
           ...(typeof seg.metadata.sectionPath === 'string' ? { sectionPath: seg.metadata.sectionPath } : {}),
           ...(typeof seg.metadata.sectionCode === 'string' ? { sectionCode: seg.metadata.sectionCode } : {}),
+          ...textbookSource,
         };
       }
     }
@@ -196,16 +198,121 @@ export class BlockifyService {
     blocks: DocumentBlockData[],
     options: { docType?: string; maxChunkSize?: number; minChunkSize?: number },
   ): Array<{ content: string; metadata: Record<string, any>; blockIdRange: { blockIndices: number[] } }> {
-    const MAX = options.maxChunkSize || 1200
+    const configuredMax = options.maxChunkSize
+    const MAX = typeof configuredMax === 'number' && Number.isSafeInteger(configuredMax) && configuredMax > 0
+      ? configuredMax
+      : 1200
     const MIN = options.minChunkSize || 200
-    const eligible = blocks.filter(b => b.isRagEligible)
+    const eligible = blocks.filter(b => b.isRagEligible && b.source.sourceOnly !== true)
     if (eligible.length === 0) return []
 
-    let rawChunks: Array<{ content: string; blockIndices: number[] }> = []
-    let currentContent = ''
-    let currentIndices: number[] = []
+    type ChunkContributor = { start: number; end: number; blockIndex: number }
+    type TrackedChunk = { content: string; contributors: ChunkContributor[] }
+    const emptyChunk = (): TrackedChunk => ({ content: '', contributors: [] })
+    const appendSeparator = (chunk: TrackedChunk, separator: string) => { chunk.content += separator }
+    const appendText = (chunk: TrackedChunk, text: string, blockIndex: number, separator = '') => {
+      const start = chunk.content.length + separator.length
+      chunk.content += separator + text
+      chunk.contributors.push({ start, end: start + text.length, blockIndex })
+    }
+    const appendTracked = (target: TrackedChunk, source: TrackedChunk, separator = '') => {
+      const offset = target.content.length + separator.length
+      target.content += separator + source.content
+      target.contributors.push(...source.contributors.map(contributor => ({
+        start: contributor.start + offset,
+        end: contributor.end + offset,
+        blockIndex: contributor.blockIndex,
+      })))
+    }
+    const sliceTracked = (chunk: TrackedChunk, start: number, end: number): TrackedChunk => {
+      const left = Math.max(0, Math.min(start, chunk.content.length))
+      const right = Math.max(left, Math.min(end, chunk.content.length))
+      return {
+        content: chunk.content.slice(left, right),
+        contributors: chunk.contributors.flatMap(contributor => contributor.end <= left || contributor.start >= right
+          ? []
+          : [{
+            start: Math.max(contributor.start, left) - left,
+            end: Math.min(contributor.end, right) - left,
+            blockIndex: contributor.blockIndex,
+          }]),
+      }
+    }
+    const trimTracked = (chunk: TrackedChunk): TrackedChunk => {
+      let start = 0, end = chunk.content.length
+      while (start < end && /\s/.test(chunk.content[start])) start += 1
+      while (end > start && /\s/.test(chunk.content[end - 1])) end -= 1
+      return sliceTracked(chunk, start, end)
+    }
+    const blockIndicesFor = (chunk: TrackedChunk) => {
+      const seen = new Set<number>()
+      return chunk.contributors.reduce<number[]>((indices, contributor) => {
+        if (!seen.has(contributor.blockIndex)) {
+          seen.add(contributor.blockIndex)
+          indices.push(contributor.blockIndex)
+        }
+        return indices
+      }, [])
+    }
+    const piecesFor = (chunk: TrackedChunk, separator: RegExp) => {
+      const pieces: TrackedChunk[] = []
+      let start = 0
+      separator.lastIndex = 0
+      for (let match = separator.exec(chunk.content); match; match = separator.exec(chunk.content)) {
+        const piece = trimTracked(sliceTracked(chunk, start, match.index))
+        if (piece.content) pieces.push(piece)
+        start = match.index + match[0].length
+        // A lookbehind sentence delimiter can validly match an empty string.
+        // Advance only the regexp search cursor; keep `start` at the boundary
+        // so the next source span is not skipped.
+        if (match[0].length === 0) separator.lastIndex += 1
+      }
+      const last = trimTracked(sliceTracked(chunk, start, chunk.content.length))
+      if (last.content) pieces.push(last)
+      return pieces
+    }
+    const groupPieces = (pieces: TrackedChunk[], separator: string) => {
+      const grouped: TrackedChunk[] = []
+      let current = emptyChunk()
+      for (const piece of pieces) {
+        if (current.content.length + piece.content.length > MAX && current.content.length >= MIN) {
+          const finished = trimTracked(current)
+          if (finished.content) grouped.push(finished)
+          current = piece
+        } else {
+          appendTracked(current, piece, current.content ? separator : '')
+        }
+      }
+      const finished = trimTracked(current)
+      if (finished.content) grouped.push(finished)
+      return grouped
+    }
+    const hardSplit = (chunk: TrackedChunk) => {
+      const result: TrackedChunk[] = []
+      for (let start = 0; start < chunk.content.length; start += MAX) {
+        const part = trimTracked(sliceTracked(chunk, start, Math.min(start + MAX, chunk.content.length)))
+        if (part.content) result.push(part)
+      }
+      return result
+    }
+    const forceSplit = (chunk: TrackedChunk): TrackedChunk[] => {
+      if (chunk.content.length <= MAX * 2) return [chunk]
+      const paragraphs = groupPieces(piecesFor(chunk, /\n{2,}/g), '\n\n')
+      return paragraphs.flatMap(paragraph => {
+        if (paragraph.content.length <= MAX * 2) return [paragraph]
+        const sentences = groupPieces(piecesFor(paragraph, /(?<=[。！？；!?])\s*/g), '')
+        return sentences.flatMap(sentence => sentence.content.length <= MAX * 2 ? [sentence] : hardSplit(sentence))
+      })
+    }
+
+    let rawChunks: TrackedChunk[] = []
+    let current = emptyChunk()
     let currentSectionCode: string | undefined
     const overlapTail = (content: string) => content.slice(-Math.min(180, Math.max(24, Math.floor(MAX * 0.2))))
+    const pushCurrent = () => {
+      const finished = trimTracked(current)
+      if (finished.content) rawChunks.push(finished)
+    }
 
     for (const block of eligible) {
       const text = block.normalizedContent
@@ -215,78 +322,33 @@ export class BlockifyService {
       const sectionCode = typeof block.source.sectionCode === 'string' && block.source.sectionCode.trim()
         ? block.source.sectionCode.trim()
         : undefined
-      const sectionChanged = currentIndices.length > 0 && Boolean(sectionCode && currentSectionCode && sectionCode !== currentSectionCode)
-      if (sectionChanged || (isHeading && currentContent.length >= MIN && currentIndices.length > 0)) {
-        rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
-        currentContent = text + '\n'
-        currentIndices = [block.blockIndex]
+      const sectionChanged = current.contributors.length > 0 && Boolean(sectionCode && currentSectionCode && sectionCode !== currentSectionCode)
+      if (sectionChanged || (isHeading && current.content.length >= MIN && current.contributors.length > 0)) {
+        pushCurrent()
+        current = emptyChunk()
+        appendText(current, text, block.blockIndex)
+        appendSeparator(current, '\n')
         currentSectionCode = sectionCode
-      } else if (currentContent.length + text.length > MAX && currentContent.length >= MIN) {
-        rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
-        const overlap = overlapTail(currentContent)
-        currentContent = `${overlap}${overlap ? '\n' : ''}${text}\n`
-        currentIndices = [...new Set([
-          currentIndices.at(-1),
-          block.blockIndex,
-        ].filter((index): index is number => Number.isInteger(index)))]
+      } else if (current.content.length + text.length > MAX && current.content.length >= MIN) {
+        pushCurrent()
+        const overlap = overlapTail(current.content)
+        current = sliceTracked(current, current.content.length - overlap.length, current.content.length)
+        if (overlap) appendSeparator(current, '\n')
+        appendText(current, text, block.blockIndex)
+        appendSeparator(current, '\n')
         currentSectionCode = sectionCode
       } else {
-        currentContent += (currentContent ? '\n\n' : '') + text
-        currentIndices.push(block.blockIndex)
+        appendText(current, text, block.blockIndex, current.content ? '\n\n' : '')
         currentSectionCode = sectionCode || currentSectionCode
       }
     }
-    if (currentContent.trim().length > 0) {
-      rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
-    }
-
-    // ★★★ 强制分割超长chunk ★★★
-    // 防止单个block > MAX且currentContent为空时被整体加入（如20KB MinerU块）
-    const forcedSplitChunks: Array<{ content: string; blockIndices: number[] }> = []
-    for (const rc of rawChunks) {
-      if (rc.content.length > MAX * 2) {
-        // 按段落拆分为多个chunk
-        const paragraphs = rc.content.split(/\n{2,}/)
-        let pc = ''
-        let pIndices = rc.blockIndices
-        for (const para of paragraphs) {
-          if (!para.trim()) continue
-          if (pc.length + para.length > MAX && pc.length >= MIN) {
-            forcedSplitChunks.push({ content: pc.trim(), blockIndices: pIndices })
-            pc = para
-          } else {
-            pc += (pc ? '\n\n' : '') + para
-          }
-        }
-        if (pc.trim().length > 0) forcedSplitChunks.push({ content: pc.trim(), blockIndices: pIndices })
-
-        // ★ 如果按段落分割后仍有超长chunk（单段过长），按句号强制分割
-        const ss: Array<{ content: string; blockIndices: number[] }> = []
-        for (const ck of forcedSplitChunks) {
-          if (ck.content.length > MAX * 2) {
-            const parts = ck.content.split(/(?<=[。！？；!?])\s*/)
-            let buf = '', bi = ck.blockIndices
-            for (const part of parts) {
-              if (!part.trim()) continue
-              if (buf.length + part.length > MAX && buf.length >= MIN) {
-                ss.push({ content: buf.trim(), blockIndices: bi })
-                buf = part
-              } else { buf += part }
-            }
-            if (buf.trim().length > 0) ss.push({ content: buf.trim(), blockIndices: bi })
-          } else { ss.push(ck) }
-        }
-        forcedSplitChunks.length = 0; forcedSplitChunks.push(...ss)
-      } else {
-        forcedSplitChunks.push(rc)
-      }
-    }
-    rawChunks = forcedSplitChunks
+    pushCurrent()
+    rawChunks = rawChunks.flatMap(forceSplit)
 
     return rawChunks.map((chunk, idx) => {
-      const pages = chunk.blockIndices
-        .map(blockIndex => blocks.find(block => block.blockIndex === blockIndex)?.source.pageNumber)
-        .filter((page): page is number => Number.isInteger(page))
+      const blockIndices = blockIndicesFor(chunk)
+      const pages = blockIndices
+        .flatMap(blockIndex => readBlockSourcePages(blocks.find(block => block.blockIndex === blockIndex)?.source))
       const pageStart = pages.length > 0 ? Math.min(...pages) : undefined
       const pageEnd = pages.length > 0 ? Math.max(...pages) : undefined
 
@@ -295,13 +357,13 @@ export class BlockifyService {
         metadata: {
           index: idx,
           total: rawChunks.length,
-          contentType: this.inferChunkTypeFromBlocks(chunk.blockIndices, blocks),
+          contentType: this.inferChunkTypeFromBlocks(blockIndices, blocks),
           documentType: options.docType || 'other',
-          blockCount: chunk.blockIndices.length,
+          blockCount: blockIndices.length,
           ...(pageStart !== undefined ? { pageStart, pageEnd } : {}),
         },
         blockIdRange: {
-          blockIndices: chunk.blockIndices,
+          blockIndices,
         },
       }
     })
@@ -676,8 +738,14 @@ export class BlockifyService {
         BlockType.FIGURE_CAPTION].includes(current.blockType)
       const sameSourcePage = current.source.pageNumber === next.source.pageNumber
       const sameSection = current.source.sectionCode === next.source.sectionCode
+      const sameTextbookBlockKey = current.source.textbookBlockKey === next.source.textbookBlockKey
+      const sameKnowledgePointKeys = this.sameStringList(current.source.knowledgePointKeys, next.source.knowledgePointKeys)
+      const sameContentRole = current.source.contentRole === next.source.contentRole
+      const sameSourceOnly = current.source.sourceOnly === next.source.sourceOnly
+      const sameSourcePages = JSON.stringify(current.source.sourcePages) === JSON.stringify(next.source.sourcePages)
 
-      if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection) {
+      if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection
+        && sameTextbookBlockKey && sameKnowledgePointKeys && sameContentRole && sameSourceOnly && sameSourcePages) {
         current.content += '\n\n' + next.content
         current.source.rawEndOffset = next.source.rawEndOffset
       } else {
@@ -701,6 +769,8 @@ export class BlockifyService {
     const text = segment.content.trim()
     const stats = this.computeStats(text)
     const len = stats.charCount
+    const semanticType = readSemanticTextbookBlockType(segment.metadata)
+    if (semanticType) return semanticType
 
     // ★ 优先使用解析器传递的元数据（docx 标题层级/表格标记）
     const metaType = segment.metadata?.type
@@ -921,7 +991,11 @@ export class BlockifyService {
     return blocks.map(block => ({
       ...block,
       isPreviewVisible: PREVIEW_VISIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
-      isRagEligible: RAG_ELIGIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
+      isRagEligible: block.source.sourceOnly !== true && RAG_ELIGIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
     }))
+  }
+
+  private sameStringList(left: string[] | undefined, right: string[] | undefined): boolean {
+    return left === right || Boolean(left && right && left.length === right.length && left.every((value, index) => value === right[index]))
   }
 }

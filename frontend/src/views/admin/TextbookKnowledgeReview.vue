@@ -69,7 +69,7 @@
               </aside>
               <div class="structured-body">
               <div class="structured-head">
-                <div><h3>教材内容结构</h3><p class="candidate-state"><strong>候选状态：</strong>待人工复核 · 未入库 · 不可评分</p><p>按“教学主题 → 知识点 → 原书正文 → 教材图 → 例题/练习”复核。全部内容仍待人工确认。</p></div>
+                <div><h3>教材内容结构</h3><p v-if="isGrade9ReviewableTextbook" class="candidate-state"><strong>候选状态：</strong>待人工复核 · 教材可调用 · 不自动评分</p><p v-else class="candidate-state"><strong>候选状态：</strong>待人工复核 · 未入库 · 不可评分</p><p>按“教学主题 → 知识点 → 原书正文 → 教材图 → 例题/练习”复核。全部内容仍待人工确认。</p></div>
                 <el-button v-if="selectedStructurePoint || selectedTeachingThemeKey" type="primary" link @click="showWholeStructure">查看本节全部内容</el-button>
               </div>
               <section v-if="teachingThemes.length" class="teaching-theme-selector" aria-label="教学主题目录">
@@ -106,7 +106,7 @@
                 </div>
               </section>
               <article v-for="block in visibleStructureBlocks" :key="block.key" class="structure-block">
-                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · 物理第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><el-button link type="primary" size="small" @click="selectStructurePage(block.pageNumber)">右侧对照本页</el-button><el-button link type="primary" size="small" @click="openSource(block.pageNumber, true)">打开清晰 PDF 原书</el-button></header>
+                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · PDF 第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><el-button link type="primary" size="small" @click="selectStructurePage(block.pageNumber)">右侧对照本页</el-button><el-button link type="primary" size="small" @click="openSource(block.pageNumber, true)">打开清晰 PDF 原书</el-button></header>
                 <div class="structure-block-copy">
                     <details class="normalized-body" open>
                       <summary>规范整理正文 · 待人工确认</summary>

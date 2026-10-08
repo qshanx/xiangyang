@@ -62,6 +62,24 @@ test('resolve uses block pages and outline range to build durable citations', as
   }])
 })
 
+test('citation uses every page of actual contributing structured blocks and excludes nearby unrelated pages', async () => {
+  const document = { id: 7, fileName: '合成九上数学.pdf', fileType: 'pdf', fileHash: 'synthetic', knowledgeBaseId: 70,
+    knowledgeBase: { id: 70, name: '合成九上数学' } }
+  const service = new SourceCitationService({
+    knowledgeChunk: { findMany: async () => [{ id: 11, documentId: 7, chunkIndex: 0, content: '跨页正文',
+      metadata: { pageStart: 10, pageEnd: 10 }, blockIdRange: { blockIndices: [20] }, document }] },
+    knowledgeDocument: { findMany: async () => [] },
+    documentBlock: { findMany: async () => [
+      { documentId: 7, blockIndex: 19, content: '旁页内容', source: { pageNumber: 99, sourcePages: [99] } },
+      { documentId: 7, blockIndex: 20, content: '跨页正文', source: { pageNumber: 10, sourcePages: [10, 11] } },
+    ] }, documentOutline: { findMany: async () => [] },
+  } as any)
+  const [citation] = await service.resolve([{ chunkId: 11, documentId: 7, fileName: document.fileName, content: '跨页正文', score: 0.9, knowledgeBaseId: 70 }])
+  assert.equal(citation.pageStart, 10)
+  assert.equal(citation.pageEnd, 11)
+  assert.equal(citation.snippet, '跨页正文')
+})
+
 test('resolve projects a ready document version ref without deriving it from the row id', async () => {
   const versionQueries: any[] = []
   const prisma: any = {

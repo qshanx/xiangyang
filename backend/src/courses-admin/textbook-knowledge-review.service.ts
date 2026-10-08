@@ -12,6 +12,7 @@ import {
   type PrivateOfflineStructureCandidate,
 } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
+import { bindGrade9MathStructureDraft, structureDraftHash } from '../knowledge-admin/grade9-math-structured-manifest'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
 export type ReviewDecision = 'pass' | 'problem' | 'pending'
@@ -132,18 +133,21 @@ export class TextbookKnowledgeReviewService {
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const { source, reason } = this.sourceStatus(point, bindings)
       const candidateBinding = this.sourceStatus(point, bindings, true).source
-      let structure = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
+      const versionStructure = await this.readVersionStructure(tx, candidateBinding)
+      let structure = versionStructure || await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
       if (structure && !await this.structureIdentity(tx, structure, candidateBinding.documentVersion.document.knowledgeBaseId)) structure = null
       if (source) await this.authorize(tx, actorId, activeRole, source.documentVersion.document.knowledgeBaseId, false)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
       const chapters = await tx.chapter.findMany({ where: { courseId: point.chapter.course.id }, select: { id: true, parentId: true, title: true, type: true } })
-      return { point, source, reason, current, chapters, structure }
+      return { point, source, reason, current, chapters, structure, versionStructure: Boolean(versionStructure), versionBinding: versionStructure ? candidateBinding : null }
     }, { isolationLevel: 'RepeatableRead' })
     const { point, current, chapters } = snapshot
     let { source, reason } = snapshot
     let { structure } = snapshot
     if (source && !await this.sourceAvailable(source)) { source = null; reason = 'source_file_missing' }
-    if (structure && !await this.structuredCandidateSourceAvailable(structure)) structure = null
+    if (structure && !(snapshot.versionStructure
+      ? await this.versionStructureSourceAvailable(structure, snapshot.versionBinding)
+      : await this.structuredCandidateSourceAvailable(structure))) structure = null
     const byId = new Map<number, any>(chapters.map((chapter: any) => [chapter.id, chapter]))
     const path: PointDetail['path'] = []
     const seen = new Set<number>()
@@ -208,19 +212,23 @@ export class TextbookKnowledgeReviewService {
 
   async getStructuredSourceFile(knowledgePointId: number, actorId: number, activeRole: string, expectedBatchId: unknown, offlineSectionCode?: string) {
     this.positive(knowledgePointId, 'knowledgePointId'); this.positive(actorId, 'actorId')
-    const structure = offlineSectionCode ? (await this.getOfflineSection(knowledgePointId,offlineSectionCode,actorId,activeRole)).structure : await (this.prisma as any).$transaction(async (tx: any) => {
+    const resolved = offlineSectionCode ? { structure: (await this.getOfflineSection(knowledgePointId,offlineSectionCode,actorId,activeRole)).structure, versionStructure: false, versionBinding: null } : await (this.prisma as any).$transaction(async (tx: any) => {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, activeRole, point.chapter.course.defaultKnowledgeBaseId, false)
       const binding = this.sourceStatus(point, await this.bindings(tx, point.sourceLessonId), true).source
-      const candidate = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
+      const versionStructure = await this.readVersionStructure(tx, binding)
+      const candidate = versionStructure || await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
       if (!candidate) throw new NotFoundException('当前没有有效结构候选原书')
       if (!await this.structureIdentity(tx, candidate, binding.documentVersion.document.knowledgeBaseId)) throw new NotFoundException('候选原书与知识库登记不匹配')
       if (candidate.batchId !== expectedBatchId) throw new ConflictException('结构候选已变化，请刷新')
       if (!/^[a-f0-9]{64}$/.test(candidate.source.pdfHash)) throw new NotFoundException('候选原书哈希缺失')
-      return candidate
+      return { structure: candidate, versionStructure: Boolean(versionStructure), versionBinding: versionStructure ? binding : null }
     }, { isolationLevel: 'RepeatableRead' })
+    const { structure } = resolved
     if(structure.batchId!==expectedBatchId)throw new ConflictException('结构候选已变化，请刷新')
-    const source = await this.structuredCandidateSourceAvailable(structure)
+    const source = resolved.versionStructure
+      ? await this.versionStructureSourceAvailable(structure, resolved.versionBinding)
+      : await this.structuredCandidateSourceAvailable(structure)
     if (!source) throw new NotFoundException('候选原书文件不可用或已损坏')
     return { versionRef: structure.source.bindingDocumentVersionRef, storageObjectRef: source.storageObjectRef, sizeBytes: source.sizeBytes, fileName: `${structure.title}.pdf`, mediaType: 'application/pdf' }
   }
@@ -368,10 +376,33 @@ export class TextbookKnowledgeReviewService {
     return tx.courseContentScopeBinding.findMany({ where: { lessonId, status: 'active' }, take: 2, select: this.bindingSelect() })
   }
 
+  private async readVersionStructure(tx: any, binding: any): Promise<TextbookStructure | null> {
+    if (!binding || binding.documentVersion.sourceFileHash !== '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75'
+      || binding.documentVersion.document.knowledgeBaseId !== 70) return null
+    const content = await tx.documentVersionContent.findFirst({
+      where: { documentVersionId: binding.documentVersionId, AND: [
+        { metadata: { path: ['textbookChapterNo'], equals: binding.outlineVersion.chapterNo } },
+        { metadata: { path: ['textbookSectionNo'], equals: binding.sectionVersion.sectionNo } },
+      ] }, orderBy: { sortOrder: 'asc' }, select: { metadata: true },
+    })
+    const metadata = content?.metadata
+    const draft = metadata?.textbookStructureDraft
+    if (!draft || metadata.structureDraftHash !== structureDraftHash(draft)
+      || !/^[a-f0-9]{64}$/.test(metadata.structureManifestHash) || draft.title !== binding.sectionVersion.sectionTitle) return null
+    const versionRef = binding.documentVersion.versionRef
+    return bindGrade9MathStructureDraft(draft, {
+      pdfHash: binding.documentVersion.sourceFileHash, pdfDocumentId: binding.documentVersion.document.id,
+      manifestHash: metadata.structureManifestHash, sourceMode: 'registered_pdf',
+      contentDocumentVersionRef: versionRef, bindingDocumentVersionRef: versionRef,
+      bindingSectionVersionRef: binding.sectionVersion.sectionRef,
+    }, { documentVersionRef: versionRef, sectionVersionRef: binding.sectionVersion.sectionRef })
+  }
+
   private bindingSelect(): any {
     return {
       id: true, lessonId: true, status: true, sectionVersionId: true, documentVersionId: true,
-      sectionVersion: { select: { id: true, sectionRef: true, pageNumber: true } },
+      sectionVersion: { select: { id: true, sectionNo: true, sectionTitle: true, sectionRef: true, pageNumber: true } },
+      outlineVersion: { select: { chapterNo: true } },
       documentVersion: { select: { id: true, versionRef: true, status: true, sourceFileHash: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true, sizeBytes: true, sha256: true } }, document: { select: {
         id: true, knowledgeBaseId: true, currentReadyVersionId: true,
         knowledgeBase: { select: { gradeId: true, subjectId: true, textbookId: true } },
@@ -437,6 +468,31 @@ export class TextbookKnowledgeReviewService {
         readFile(manifest.trustedPath, 'utf8').then(JSON.parse).catch(() => null),
       ])
       if (!isPdf || manifestValue?.source?.sha256 !== pdfHash) return null
+      return { storageObjectRef, sizeBytes: pdf.sizeBytes }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Grade 9 structures persisted on a ready document version carry their
+   * canonical body and draft hash in that version's JSONB metadata. The
+   * manifest hash is an audit fingerprint, not a second stored object: import
+   * deliberately removes the uploaded manifest after writing the version.
+   * Callers select this path only after structureIdentity verified the active
+   * version and retain that transaction's current PDF binding for this check.
+   */
+  private async versionStructureSourceAvailable(structure: TextbookStructure, binding: any): Promise<{ storageObjectRef: string; sizeBytes: number } | null> {
+    const pdfHash = structure.source?.pdfHash
+    const source = binding?.documentVersion?.source
+    if (structure.source?.sourceMode !== 'registered_pdf' || !/^[a-f0-9]{64}$/.test(pdfHash)
+      || source?.storageObjectRef !== `sha256/${pdfHash.slice(0, 2)}/${pdfHash}` || source?.sha256 !== pdfHash
+      || !['pdf', 'application/pdf'].includes(source?.mediaType?.toLowerCase())
+      || !Number.isSafeInteger(source?.sizeBytes) || source.sizeBytes < 1) return null
+    const storageObjectRef = `sha256/${pdfHash.slice(0, 2)}/${pdfHash}`
+    try {
+      const pdf = await this.sourceStorage.resolveImmutablePath(storageObjectRef)
+      if (pdf.sizeBytes !== source.sizeBytes || !await this.isPdfFile(pdf.trustedPath)) return null
       return { storageObjectRef, sizeBytes: pdf.sizeBytes }
     } catch {
       return null

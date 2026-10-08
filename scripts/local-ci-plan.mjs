@@ -143,6 +143,11 @@ const coachPromptFiles = new Set([
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
 const issue984TextbookReviewEvidenceFiles = new Set([
+  'docs/acceptance/issue984-grade9-structured-code-evidence/visuals/course-78-structured-320.png',
+  'docs/acceptance/issue984-grade9-structured-code-evidence/visuals/course-78-structured-390.png',
+  'docs/acceptance/issue984-grade9-structured-code-evidence/visuals/course-78-structured-430.png',
+  'docs/acceptance/issue984-grade9-structured-code-evidence/visuals/course-78-structured-1024.png',
+  'docs/acceptance/issue984-grade9-structured-code-evidence/visuals/course-78-structured-1440.png',
   'docs/acceptance/issue984-grade9-code-evidence/README.md',
   'docs/acceptance/issue984-grade9-code-evidence/artifact-index.json',
   'docs/acceptance/issue984-grade9-code-evidence/logs/backend-summary-1-2091.tap.txt',
