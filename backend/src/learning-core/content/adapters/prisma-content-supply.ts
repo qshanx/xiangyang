@@ -181,6 +181,7 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
         contentTitle: citation.knowledgeBaseName,
         documentRef: `document:${citation.documentId}`,
         ...(citation.documentVersionId ? { documentVersionId: citation.documentVersionId } : {}),
+        ...(citation.documentVersionRef ? { documentVersionRef: citation.documentVersionRef } : {}),
         revisionRef: `sha256:${citation.fileHash}`,
         title: citation.documentName,
         mediaType: citation.fileType,

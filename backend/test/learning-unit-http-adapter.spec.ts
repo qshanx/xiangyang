@@ -34,6 +34,8 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
             knowledgeBaseName: '七年级数学',
             documentRef: 'document:9',
             chunkRef: 'chunk:11',
+            documentVersionId: 19,
+            documentVersionRef: 'document-version:9:2',
             documentName: '数学七年级下册.pdf',
             fileType: 'pdf',
             fileHash: 'book-hash',
@@ -115,6 +117,8 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
         knowledgeBaseName: '七年级数学',
         documentId: 9,
         chunkId: 11,
+        documentVersionId: 19,
+        documentVersionRef: 'document-version:9:2',
         documentName: '数学七年级下册.pdf',
         fileType: 'pdf',
         fileHash: 'book-hash',
@@ -440,6 +444,8 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
               knowledgeBaseRef: 'knowledge-base:6',
               documentRef: 'document:9',
               chunkRef: 'chunk:11',
+              documentVersionId: 19,
+              documentVersionRef: 'document-version:9:2',
               documentName: '数学七年级下册.pdf',
               snippet: '已知条件',
             }],
@@ -484,7 +490,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
     ...sseStartFrames,
     'data: {"t":"先看"}\n\n',
     'data: {"t":"已知条件。"}\n\n',
-    'event: done\ndata: {"sources":[{"citationLabel":"S1","knowledgeBaseId":6,"documentId":9,"chunkId":11,"documentName":"数学七年级下册.pdf","snippet":"已知条件"}]}\n\n',
+    'event: done\ndata: {"sources":[{"citationLabel":"S1","knowledgeBaseId":6,"documentId":9,"chunkId":11,"documentVersionId":19,"documentVersionRef":"document-version:9:2","documentName":"数学七年级下册.pdf","snippet":"已知条件"}]}\n\n',
   ])
   assert.equal(commands[0].conversationRef, 'student-v1:41')
   assert.equal(commands[0].context.correlationId, 'cycle-sse')

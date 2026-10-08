@@ -22,6 +22,8 @@ export type LearningSourceCitation = {
   chunkRef?: string
   /** Immutable RAG version that produced this citation, when versioned reads are enabled. */
   documentVersionId?: number
+  /** Stable document version identity from the resolved source row. */
+  documentVersionRef?: string
   documentName?: string
   fileType?: string
   fileHash?: string

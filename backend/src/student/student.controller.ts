@@ -662,6 +662,7 @@ export class StudentController {
       documentId: this.readNumericLearningRef(source.documentRef, 'document'),
       ...(source.chunkRef ? { chunkId: this.readNumericLearningRef(source.chunkRef, 'chunk') } : {}),
       ...(source.documentVersionId ? { documentVersionId: source.documentVersionId } : {}),
+      ...(source.documentVersionRef ? { documentVersionRef: source.documentVersionRef } : {}),
       ...(source.documentName ? { documentName: source.documentName } : {}),
       ...(source.fileType ? { fileType: source.fileType } : {}),
       ...(source.fileHash ? { fileHash: source.fileHash } : {}),

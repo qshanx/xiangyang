@@ -982,6 +982,8 @@ test('student V2 atomically persists semantic answers, sources and model failure
     knowledgeBaseName: '数学·七年级下册',
     documentId: 9,
     chunkId: 11,
+    documentVersionId: 19,
+    documentVersionRef: 'document-version:9:2',
     documentName: '数学七年级下册.pdf',
     fileType: 'pdf',
     fileHash: 'book-hash',
@@ -1001,7 +1003,18 @@ test('student V2 atomically persists semantic answers, sources and model failure
     },
     chatMessageV2: {
       findFirst: async () => null,
-      findMany: async () => [],
+      findMany: async ({ where, select }: any) => {
+        if (!select?.id) return []
+        return createdMessages
+          .filter(message => message.sessionId === where.sessionId)
+          .map((message, index) => ({
+            ...message,
+            id: index + 1,
+            createdAt: new Date('2026-07-17T00:00:00.000Z'),
+            tutorAnswerIdentity: null,
+            feedbacks: [],
+          }))
+      },
       create: async ({ data }: any) => {
         createdMessages.push(data)
         return { id: ++messageId, ...data, createdAt: new Date('2026-07-17T00:00:00.000Z') }
@@ -1089,6 +1102,8 @@ test('student V2 atomically persists semantic answers, sources and model failure
   assert.equal(result.assistantMessage.content, '可以先用代入消元法，把其中一个未知数表示出来。[S1]')
   assert.deepEqual(result.assistantMessage.sources, [source])
   assert.deepEqual(createdMessages[1].sources, [source])
+  const refreshed = await service.getMessages(1, 8)
+  assert.deepEqual(refreshed[1].sources, [source])
   assert.equal(transactionCount, 1)
 
   llm.answerWithModel = async () => { throw new Error('本地模型超时') }

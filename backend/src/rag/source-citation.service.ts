@@ -9,6 +9,7 @@ export interface SourceCitation {
   documentId: number
   chunkId: number
   documentVersionId?: number
+  documentVersionRef?: string
   documentName: string
   fileType: string
   fileHash: string
@@ -253,6 +254,7 @@ export class SourceCitationService {
         documentId: document.id,
         chunkId: result.chunkId,
         ...(documentVersionId ? { documentVersionId } : {}),
+        ...(version?.versionRef ? { documentVersionRef: version.versionRef } : {}),
         documentName: document.fileName,
         fileType: document.fileType,
         fileHash: document.fileHash,

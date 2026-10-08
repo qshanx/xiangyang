@@ -8,8 +8,8 @@ const v1 = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.met
 const v2 = readFileSync(new URL('../src/views/student/AiTeacherV2.vue', import.meta.url), 'utf8')
 
 test('来源快照只把严格 canonical refs 或安全旧数字快照投影为读取参数', () => {
-  assert.deepEqual(projectLearningSourceReference({ documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${hash}` }), {
-    documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${hash}`,
+  assert.deepEqual(projectLearningSourceReference({ documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionRef: 'document-version:46:2', revisionRef: `sha256:${hash}` }), {
+    documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionRef: 'document-version:46:2', revisionRef: `sha256:${hash}`,
   })
   assert.deepEqual(projectLearningSourceReference({ documentId: 46, chunkId: 8, fileHash: hash }), {
     documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${hash}`,
@@ -19,6 +19,9 @@ test('来源快照只把严格 canonical refs 或安全旧数字快照投影为�
   })
   assert.deepEqual(projectLearningSourceReference({ documentId: 46, chunkId: 8, documentVersionId: 19, fileHash: hash }), {
     documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionId: 19, revisionRef: `sha256:${hash}`,
+  })
+  assert.deepEqual(projectLearningSourceReference({ documentId: 46, chunkId: 8, documentVersionId: 19, documentVersionRef: 'document-version:46:2', fileHash: hash }), {
+    documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionId: 19, documentVersionRef: 'document-version:46:2', revisionRef: `sha256:${hash}`,
   })
   for (const invalid of [
     { documentId: 0, fileHash: hash },
@@ -34,12 +37,12 @@ test('来源快照只把严格 canonical refs 或安全旧数字快照投影为�
 
 test('来源显示卡片只保留完整、去重的安全快照', () => {
   assert.deepEqual(decodeLearningSourceCitations([
-    { citationLabel: 'S1', documentId: 46, chunkId: 8, fileHash: hash, documentName: '教材.pdf', fileType: 'pdf', snippet: '原文' },
+    { citationLabel: 'S1', documentId: 46, chunkId: 8, documentVersionId: 19, documentVersionRef: 'document-version:46:2', fileHash: hash, documentName: '教材.pdf', fileType: 'pdf', snippet: '原文' },
     { citationLabel: 'S1', documentId: 47, chunkId: 9, fileHash: hash, documentName: '重复', fileType: 'pdf', snippet: '原文' },
     { citationLabel: 'S2', documentRef: 'document:47', revisionRef: `sha256:${hash}`, documentName: '教材二.pdf', fileType: 'pdf', snippet: '' },
     { citationLabel: 'S3', documentId: 0, fileHash: hash, documentName: '无效', fileType: 'pdf', snippet: '原文' },
   ]), [
-    { citationLabel: 'S1', documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${hash}`, documentName: '教材.pdf', fileType: 'pdf', snippet: '原文' },
+    { citationLabel: 'S1', documentRef: 'document:46', chunkRef: 'chunk:8', documentVersionId: 19, documentVersionRef: 'document-version:46:2', revisionRef: `sha256:${hash}`, documentName: '教材.pdf', fileType: 'pdf', snippet: '原文' },
     { citationLabel: 'S2', documentRef: 'document:47', revisionRef: `sha256:${hash}`, documentName: '教材二.pdf', fileType: 'pdf', snippet: '' },
   ])
 })

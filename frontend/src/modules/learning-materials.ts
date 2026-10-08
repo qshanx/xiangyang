@@ -56,6 +56,8 @@ export type LearningSourceReference = {
   chunkRef?: string
   revisionRef: string
   documentVersionId?: number
+  /** Stable source version identity, present only when the citation proves it. */
+  documentVersionRef?: string
 }
 
 /** A strictly decoded source card; numeric legacy identity never reaches a view. */
@@ -227,6 +229,7 @@ export function projectLearningSourceReference(value: unknown): LearningSourceRe
       ...(value.chunkRef === undefined ? {} : { chunkRef: string(value.chunkRef) }),
       revisionRef: string(value.revisionRef),
       ...(positiveIdentifier(value.documentVersionId) ? { documentVersionId: Number(value.documentVersionId) } : {}),
+      ...(boundedText(value.documentVersionRef, 500) ? { documentVersionRef: value.documentVersionRef } : {}),
     }
   }
   if (!positiveIdentifier(value.documentId) || !revisionHash(value.fileHash)
@@ -236,6 +239,7 @@ export function projectLearningSourceReference(value: unknown): LearningSourceRe
     ...(value.chunkId === undefined || value.chunkId === 0 ? {} : { chunkRef: `chunk:${value.chunkId}` }),
     revisionRef: `sha256:${value.fileHash}`,
     ...(positiveIdentifier(value.documentVersionId) ? { documentVersionId: Number(value.documentVersionId) } : {}),
+    ...(boundedText(value.documentVersionRef, 500) ? { documentVersionRef: value.documentVersionRef } : {}),
   }
 }
 

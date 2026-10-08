@@ -27,6 +27,7 @@ type LegacySource = {
   documentId: number
   chunkId?: number
   documentVersionId?: number
+  documentVersionRef?: string
   documentName?: string
   fileName?: string
   fileType?: string
@@ -349,6 +350,7 @@ export class LegacyTutorLearningUnit {
       ...(Number.isSafeInteger(source.documentVersionId) && source.documentVersionId! > 0
         ? { documentVersionId: source.documentVersionId }
         : {}),
+      ...(source.documentVersionRef ? { documentVersionRef: source.documentVersionRef } : {}),
       ...(source.documentName || source.fileName
         ? { documentName: source.documentName || source.fileName }
         : {}),
