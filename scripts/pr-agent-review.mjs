@@ -128,16 +128,28 @@ function cachedReview(cwd, state) {
     if (!existsSync(identityFile) || lstatSync(identityFile).isSymbolicLink()) return null
     let captured
     try { captured = JSON.parse(readFileSync(identityFile, 'utf8')) } catch { return null }
-    if (JSON.stringify(captured) !== JSON.stringify({ identity: state.identity, repo: state.repo, main: state.main, runtime: state.runtime })) continue
+    const expected = { identity: state.identity, repo: state.repo, main: state.main, runtime: state.runtime }
+    for (const [actual, shape] of [[captured, expected], [captured?.identity, state.identity], [captured?.runtime, state.runtime]]) {
+      if (!actual || typeof actual !== 'object' || Array.isArray(actual)
+        || Object.keys(actual).sort().join() !== Object.keys(shape).sort().join()) return null
+    }
+    if (typeof captured.repo !== 'string' || !captured.repo.includes('/') || !/^[0-9a-f]{40}$/.test(captured.main)
+      || Object.entries(captured.identity).some(([key, value]) => typeof value !== 'string'
+        || !(key.endsWith('Hash') ? /^[0-9a-f]{64}$/ : /^[0-9a-f]{40}$/).test(value))
+      || captured.identity.head !== state.identity.head
+      || Object.values(captured.runtime).some(value => typeof value !== 'string' || !value)) return null
     // The newest attempt for these exact inputs is authoritative, including failure.
     try {
       const files = ['receipt.json', 'requirements.json', 'diff.patch', 'standards.json', 'spec.json']
       for (const file of files) if (!lstatSync(join(directory, file)).isFile() || lstatSync(join(directory, file)).isSymbolicLink()) return null
       const receipt = join(directory, 'receipt.json'), report = JSON.parse(readFileSync(receipt, 'utf8'))
-      validateReceipt(state, report)
-      if (digest(readFileSync(join(directory, 'requirements.json'))) !== state.identity.requirementsHash
-        || readFileSync(join(directory, 'diff.patch'), 'utf8') !== state.diff) return null
+      const requirementsText = readFileSync(join(directory, 'requirements.json')), requirements = JSON.parse(requirementsText)
+      if (digest(requirementsText) !== captured.identity.requirementsHash || requirements.repo !== captured.repo
+        || JSON.stringify(requirements.runtime) !== JSON.stringify(captured.runtime)) return null
+      validateReceipt({ ...captured, requirements }, report)
+      if (readFileSync(join(directory, 'diff.patch'), 'utf8') !== command('git', ['diff', '--no-ext-diff', captured.identity.base, captured.identity.head], cwd)) return null
       for (const axis of ['standards', 'spec']) if (JSON.stringify(JSON.parse(readFileSync(join(directory, `${axis}.json`), 'utf8'))) !== JSON.stringify(report[axis])) return null
+      if (JSON.stringify(captured) !== JSON.stringify(expected)) continue
       return receipt
     } catch { return null }
   }
@@ -237,6 +249,8 @@ export function verify(cwd, bodyFile, receipt) {
   const state = capture(cwd, bodyFile)
   const report = JSON.parse(readFileSync(receipt, 'utf8'))
   validateReceipt(state, report)
+  const latest = cachedReview(cwd, state)
+  if (!latest || readFileSync(receipt, 'utf8') !== readFileSync(latest, 'utf8')) throw new Error('最新审查尝试未通过、材料损坏或凭据已被替代，请重新审查。')
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
