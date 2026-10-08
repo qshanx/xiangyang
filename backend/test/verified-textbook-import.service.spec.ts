@@ -100,7 +100,8 @@ test('teacher-reviewable profile is locked to its approved knowledge base, cours
 function grade9MathOutline() {
   return Array.from({ length: 5 }, (_, unitIndex) => ({
     chapterLabel: `第${unitIndex + 1}章`, chapterTitle: `单元${unitIndex + 1}`,
-    sections: Array.from({ length: 6 }, (_, lessonIndex) => ({ sectionTitle: `${unitIndex + 1}-${lessonIndex + 1}` })),
+    pageStart: unitIndex * 6 + 1, pageEnd: unitIndex * 6 + 6,
+    sections: Array.from({ length: 6 }, (_, lessonIndex) => ({ sectionTitle: `${unitIndex + 1}-${lessonIndex + 1}`, pageNumber: unitIndex * 6 + lessonIndex + 1 })),
   }))
 }
 
@@ -147,6 +148,71 @@ test('Grade 9 preflight rejects an edited placeholder before a textbook version 
   await assert.rejects(
     service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
   )
+})
+
+test('Grade 9 preserves saved plain and structured placeholder lesson content', async () => {
+  for (const saved of [{ content: '教师保存的正文', lessonContent: null }, { content: null, lessonContent: { explanation: '教师保存的讲解' } }]) {
+    const outlines = grade9MathOutline()
+    const course = { defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters: [
+      { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [], content: null, lessonContent: null },
+      { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '由教材目录生成的学习主题。', questions: [], textbookReview: null, children: [] }], ...saved },
+    ] }
+    const before = JSON.stringify(course)
+    const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => course } } as any, {} as any)
+    usePreflightFixtureProfile(service, outlines)
+    await assert.rejects(service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines), /课程目录不符合/)
+    assert.equal(JSON.stringify(course), before)
+  }
+})
+
+function grade9PreflightFixture() {
+  const outlines = grade9MathOutline()
+  const source = { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9 as const, subject: 'math' as const, volume: 'upper' as const }
+  const chapters: any[] = []
+  outlines.forEach((outline, unitIndex) => {
+    const unitId = unitIndex + 1
+    chapters.push({ id: unitId, type: 'unit', parentId: null, sortOrder: unitIndex, title: `${outline.chapterLabel} ${outline.chapterTitle}`, contentScopeBindings: [], knowledgePoints: [] })
+    outline.sections.forEach((section, index) => chapters.push({
+      id: 100 + unitIndex * 10 + index, type: 'lesson', parentId: unitId, sortOrder: index, title: section.sectionTitle, knowledgePoints: [],
+      contentScopeBindings: [{ id: 200 + unitIndex * 10 + index,
+        documentVersion: { versionRef: 'document-version:70:1', status: 'ready', sourceFileHash: source.sha256, document: { knowledgeBaseId: 70 } },
+        outlineVersion: { chapterLabel: outline.chapterLabel, chapterTitle: outline.chapterTitle, pageStart: outline.pageStart, pageEnd: outline.pageEnd, sortOrder: unitIndex },
+        sectionVersion: { sectionTitle: section.sectionTitle, pageNumber: section.pageNumber, sortOrder: index },
+      }],
+    }))
+  })
+  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters }) } } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
+  return { service, source, outlines, chapters }
+}
+
+test('Grade 9 refuses source page and chapter range drift with unchanged directory titles', async () => {
+  for (const change of [(outlines: any[]) => { outlines[0].sections[0].pageNumber += 1 }, (outlines: any[]) => { outlines[0].pageEnd += 1 }]) {
+    const { service, source, outlines } = grade9PreflightFixture()
+    change(outlines)
+    await assert.rejects(service.preflight(70, source, outlines), /原书目录不符合/)
+  }
+})
+
+test('Grade 9 verifies existing binding source and precise section even without knowledge points', async () => {
+  const valid = grade9PreflightFixture()
+  await valid.service.preflight(70, valid.source, valid.outlines)
+  for (const change of [
+    (binding: any) => { binding.documentVersion.sourceFileHash = 'f'.repeat(64) },
+    (binding: any) => { binding.documentVersion.document.knowledgeBaseId = 73 },
+    (binding: any) => { binding.documentVersion.status = 'building' },
+    (binding: any) => { binding.sectionVersion.sectionTitle = '另一小节' },
+    (binding: any) => { binding.sectionVersion.pageNumber += 1 },
+    (binding: any) => { binding.sectionVersion.sortOrder += 1 },
+    (binding: any) => { binding.outlineVersion.chapterTitle = '另一章节' },
+    (binding: any) => { binding.outlineVersion.pageEnd += 1 },
+  ]) {
+    const { service, source, outlines, chapters } = grade9PreflightFixture()
+    change(chapters.find(chapter => chapter.type === 'lesson').contentScopeBindings[0])
+    const before = JSON.stringify(chapters)
+    await assert.rejects(service.preflight(70, source, outlines), /现有绑定原书或小节范围不匹配/)
+    assert.equal(JSON.stringify(chapters), before)
+  }
 })
 
 test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge point', async () => {
