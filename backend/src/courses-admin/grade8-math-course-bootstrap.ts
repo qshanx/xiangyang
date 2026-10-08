@@ -8,6 +8,8 @@ type RunInput = {
   actorId: number
   /** Candidate textbooks remain review-only and never become student courses. */
   courseStatus?: 0 | 1
+  /** Only the locked Grade 9 reviewable importer may replace an active source binding. */
+  replaceActiveBindings?: boolean
 }
 
 type BindingPlan = {
@@ -117,6 +119,7 @@ export class Grade8MathCourseBootstrap {
         idempotencyKey: `grade8-bootstrap:${fingerprint}`,
         context: { requestId: `grade8-bootstrap-${prepared.courseId}`, correlationId: `grade8-course-${prepared.courseId}` },
       }
+      if (active && !input.replaceActiveBindings) throw new Error('GRADE8_COURSE_ACTIVE_BINDING_REPLACEMENT_REQUIRES_EXPLICIT_AUTHORIZATION')
       if (active) await this.contentBindings.replace(active.bindingRef, { ...command, reason: '教材原书版本更新' }, input.actorId)
       else await this.contentBindings.create(command, input.actorId)
     }
@@ -131,6 +134,7 @@ export class Grade8MathCourseBootstrap {
     if (!Array.isArray(value.documentVersionRefs) || value.documentVersionRefs.length < 1 || value.documentVersionRefs.length > 2 || new Set(value.documentVersionRefs).size !== value.documentVersionRefs.length || value.documentVersionRefs.some(ref => !/^document-version:[1-9]\d*:[1-9]\d*$/.test(ref))) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (typeof value.courseName !== 'string' || !value.courseName.trim() || value.courseName.trim().length > 200) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (value.courseStatus !== undefined && value.courseStatus !== 0 && value.courseStatus !== 1) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    if (value.replaceActiveBindings !== undefined && typeof value.replaceActiveBindings !== 'boolean') throw new Error('GRADE8_COURSE_INPUT_INVALID')
     return { ...value, courseName: value.courseName.trim(), courseStatus: value.courseStatus ?? 1 }
   }
 }

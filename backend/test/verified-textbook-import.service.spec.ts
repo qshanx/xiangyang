@@ -96,6 +96,53 @@ test('teacher-reviewable profile is locked to its approved knowledge base, cours
   assert.equal(grade9TeacherReviewableProfile({ sha256: 'f'.repeat(64), grade: 9, subject: 'math', volume: 'upper' }), null)
 })
 
+function grade9MathOutline() {
+  return Array.from({ length: 5 }, (_, unitIndex) => ({
+    chapterLabel: `第${unitIndex + 1}章`, chapterTitle: `单元${unitIndex + 1}`,
+    sections: Array.from({ length: 6 }, (_, lessonIndex) => ({ sectionTitle: `${unitIndex + 1}-${lessonIndex + 1}` })),
+  }))
+}
+
+test('Grade 9 preflight rejects an edited placeholder before a textbook version is promoted', async () => {
+  const outlines = grade9MathOutline()
+  const service = new Grade9TeacherReviewableCourseSyncService({
+    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1 }) },
+    course: { findUnique: async () => ({
+      defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters: [
+        { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [] },
+        { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '教师已编辑', questions: [], textbookReview: null, children: [] }] },
+      ],
+    }) },
+  } as any, {} as any)
+  await assert.rejects(
+    service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
+  )
+})
+
+test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge point', async () => {
+  const outlines = grade9MathOutline()
+  const chapters: any[] = []
+  for (const [unitIndex, outline] of outlines.entries()) {
+    const unitId = unitIndex + 1
+    chapters.push({ id: unitId, type: 'unit', parentId: null, sortOrder: unitIndex, title: `${outline.chapterLabel} ${outline.chapterTitle}`, contentScopeBindings: [], knowledgePoints: [] })
+    for (const [lessonIndex, section] of outline.sections.entries()) {
+      chapters.push({ id: 100 + unitIndex * 10 + lessonIndex, type: 'lesson', parentId: unitId, sortOrder: lessonIndex, title: section.sectionTitle, contentScopeBindings: [], knowledgePoints: [{
+        id: 200 + unitIndex * 10 + lessonIndex,
+        name: section.sectionTitle,
+        description: unitIndex === 0 && lessonIndex === 0 ? '教师编写的知识点' : '[教材来源锚点]\\n教材正文已接入 AI 教练',
+        questions: [], textbookReview: null, children: [],
+      }] })
+    }
+  }
+  const service = new Grade9TeacherReviewableCourseSyncService({
+    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1 }) },
+    course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters }) },
+  } as any, {} as any)
+  await assert.rejects(
+    service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
+  )
+})
+
 test('teacher-reviewable import compiles then synchronizes only its locked Grade 9 course', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-grade9-sync-'))
   const manifestPath = join(directory, 'manifest.json')

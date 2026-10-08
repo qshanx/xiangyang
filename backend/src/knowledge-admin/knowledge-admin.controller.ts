@@ -291,6 +291,9 @@ export class KnowledgeAdminController {
     if (targetId !== undefined && (!Number.isSafeInteger(targetId) || targetId < 1)) throw new BadRequestException('targetDocumentId 必须是正整数')
     const mode = req.body?.reviewMode
     if (mode !== undefined && mode !== 'teacher_reviewable') throw new BadRequestException('reviewMode 不支持')
+    if (mode === 'teacher_reviewable' && !(req.user?.roles || []).includes('admin_super') && !(req.user?.permissions || []).includes('course:edit')) {
+      throw new ForbiddenException('待复核教材同步课程需要课程编辑权限')
+    }
     const input = { knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) }
     return mode === 'teacher_reviewable'
       ? this.verifiedTextbookImport.importTeacherReviewable(input)
