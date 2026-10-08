@@ -55,6 +55,21 @@ const input = {
   },
 }
 
+test('compiler refuses a silently dropped semantic support block even when other chunks remain usable', async () => {
+  for (const eligible of [false, true]) {
+    const result = await compiler({ blockify: {
+      blockify: async () => [
+        { blockIndex: 0, blockType: 'body', content: '其他正文', normalizedContent: '其他正文', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: { charCount: 4 }, source: { pageNumber: 2 } },
+        { blockIndex: 1, blockType: eligible ? 'body' : 'figure_caption', content: '图2-22中，仰角是视线与水平线所成的角。', normalizedContent: '图2-22中，仰角是视线与水平线所成的角。',
+          isPreviewVisible: true, isRagEligible: eligible, qualityLevel: 'PASS', issueReasons: [], stats: { charCount: 22 },
+          source: { pageNumber: 2, textbookBlockKey: '2-5:block:definition', knowledgePointKeys: ['2-5:kp:elevation'], contentRole: 'explanation' } },
+      ],
+      buildChunksFromBlocks: () => [{ content: '其他正文', metadata: {}, blockIdRange: { blockIndices: [0] } }],
+    } }).compile(input)
+    assert.deepEqual(result, { ok: false, failureCode: 'QUALITY_GATE_FAILED' })
+  }
+})
+
 test('compiler produces lossless private artifact candidates, manifest, stable structure hash, and root projection without persistence', async () => {
   const result = await compiler().compile(input)
   assert.equal(result.ok, true)

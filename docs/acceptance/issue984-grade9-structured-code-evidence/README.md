@@ -2,7 +2,7 @@
 
 这是代码交付证据，不是生产上传或实际AI教练验收。原PDF、教材正文、图片及私有内容包不进Git。
 
-- `complete-private-compile.json.md`：最终落盘内容包的真实readCandidate→Blockify→Compiler逐节证据和70个actual contributor映射。30节、57,290字、597正文块、589 RAG块、82候选知识点主题、499原题/例题/活动候选、32原书解答、156图像；157页原书sourceOnly均未进入RAG。全册待人工复核，部分图形为整页对照；不生成原书缺失答案或可评分题。
+- `complete-private-compile.json.md`：完整内容包早期编译的真实readCandidate→Blockify→Compiler逐节证据和70个actual contributor映射。30节、57,290字、597正文块、589 RAG块、82候选知识点主题、499原题/例题/活动候选、32原书解答、156图像；157页原书sourceOnly均未进入RAG。全册待人工复核，部分图形为整页对照；不生成原书缺失答案或可评分题。
 - `private-compile-redacted.json.md`：历史137块结构候选，后续逐节正文验收发现摘要不足，已停用并补全，禁止上传或作为全文通过证据。
 - `targeted.tap.txt.md`：48/48，含数学结构必填、占位降级拒绝、JSONB canonical哈希及真实切片贡献块反例。
 - `postgres-sync.tap.txt.md`：真实隔离PostgreSQL1/1；独立连接读取数学30/英语20绑定，失败回滚、续跑晋升、旧ready重放拒绝。最终同步源码在r3部分CI亦通过；新证明仍须最后完整部分门禁通过。
@@ -15,3 +15,7 @@
 - `r5-private-compile.json.md`：读取冻结完整教材包重新编译，清单哈希仍为 e4746dc，589 RAG块、70chunks、sourceOnly零泄漏；历史完整编译证据保留，最新源码状态以此复验和最终CI为准。
 
 生产正文、同版PDF与实际AI引用须在部署和上传后另外验收，尚未通过。不能把可读内容包、CI或ready回执称为生产已可用。
+
+- `r6-review-findings.json.md`：6470295部分CI全通过，Spec仍发现短语义正文误判图注；记录失败，不作为最终发布通过。
+- `semantic-roles-focused.tap.txt.md`：70/70，明确角色优先于图注/噪声启发式；编译拒绝支撑块被过滤或未进入chunk的全局假成功。
+- `r7-private-compile.json.md`：同一e4746dc完整包在修复后全部597规范正文进入RAG、70chunks，恢复原先漏掉的8块；0来源页错配、0sourceOnly泄漏、0可评分题。该记录替代历史589块计数，正文原件不变，最终CI和审查仍按精确提交签发。

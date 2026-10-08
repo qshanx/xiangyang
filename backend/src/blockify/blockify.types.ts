@@ -98,6 +98,15 @@ export function readBlockSourcePages(value: unknown): number[] {
   return Number.isSafeInteger(page) && Number(page) > 0 ? [Number(page)] : [];
 }
 
+/** Explicit reviewed semantic roles take precedence over raw OCR heuristics. */
+export function readSemanticTextbookBlockType(value: unknown): BlockType | undefined {
+  const source = readTextbookBlockSourceMetadata(value);
+  if (!source.textbookBlockKey || source.sourceOnly) return undefined;
+  if (source.contentRole === 'exercise') return BlockType.EXERCISE;
+  return ['explanation', 'activity', 'example', 'solution', 'review'].includes(source.contentRole || '')
+    ? BlockType.BODY : undefined;
+}
+
 export interface DocumentBlockData {
   blockIndex: number;
   blockType: BlockType;

@@ -19,7 +19,7 @@
  */
 import { Injectable, Logger, Inject } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions, readTextbookBlockSourceMetadata, readBlockSourcePages } from './blockify.types'
+import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions, readTextbookBlockSourceMetadata, readBlockSourcePages, readSemanticTextbookBlockType } from './blockify.types'
 
 // ─── 常量 ───
 
@@ -769,6 +769,8 @@ export class BlockifyService {
     const text = segment.content.trim()
     const stats = this.computeStats(text)
     const len = stats.charCount
+    const semanticType = readSemanticTextbookBlockType(segment.metadata)
+    if (semanticType) return semanticType
 
     // ★ 优先使用解析器传递的元数据（docx 标题层级/表格标记）
     const metaType = segment.metadata?.type

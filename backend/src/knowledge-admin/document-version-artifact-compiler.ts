@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { BlockifyService } from '../blockify/blockify.service'
-import { readTextbookBlockSourceMetadata, readBlockSourcePages } from '../blockify/blockify.types'
+import { readTextbookBlockSourceMetadata, readBlockSourcePages, readSemanticTextbookBlockType } from '../blockify/blockify.types'
 import { OutlineService, type OutlineEntry } from '../outline/outline.service'
 import { OcrService } from '../ocr/ocr.service'
 
@@ -169,12 +169,16 @@ export class DocumentVersionArtifactCompiler {
       })
       // Cover pages and other deliberately non-retrievable blocks preserve
       // source provenance but must not fail an otherwise usable textbook.
-      const blocks = extractedBlocks
-        .map(block => this.withTrustedTextbookSource(block))
+      const trustedBlocks = extractedBlocks.map(block => this.withTrustedTextbookSource(block))
+      const blocks = trustedBlocks
         .filter(block => block.isRagEligible && block.source.sourceOnly !== true)
       if (blocks.some(block => block.qualityLevel === 'FAILED')) return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
       const chunks = this.dependencies.blockify.buildChunksFromBlocks(blocks, { docType: parsed.candidate.documentType || input.documentKind })
       if (parsed.candidate.contents.length === 0 || blocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
+      const contributed = new Set(chunks.flatMap(chunk => chunk.blockIdRange.blockIndices))
+      if (trustedBlocks.some(block => readSemanticTextbookBlockType(block.source) && !contributed.has(block.blockIndex))) {
+        return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
+      }
 
       const outlines = input.documentKind === 'textbook'
         ? parsed.candidate.reviewedOutline || this.dependencies.outline.extractOutlineFromPages(parsed.candidate.contents.map(content => ({ pageNumber: content.pageNumber, content: content.content, pageType: typeof content.metadata?.pageType === 'string' ? content.metadata.pageType : undefined })))

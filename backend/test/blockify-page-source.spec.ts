@@ -82,6 +82,27 @@ test('same-page reviewed sections never merge into one RAG chunk', async () => {
   assert.deepEqual(chunks.map(chunk => chunk.blockIdRange.blockIndices), [[0], [1]])
 })
 
+test('reviewed short definitions and formulas survive OCR caption and noise heuristics without exposing source-only pages', async () => {
+  const service = new BlockifyService({} as any)
+  const definition = '图2-22中，仰角是视线在水平线上方时与水平线所成的角。'
+  const blocks = await service.blockify({ contents: [
+    { type: 'PAGE', pageNumber: 53, content: definition, metadata: { textbookBlockKey: '2-5:block:definition', contentRole: 'explanation', knowledgePointKeys: ['2-5:kp:elevation'] } },
+    { type: 'PAGE', pageNumber: 53, content: 'y=k/x', metadata: { textbookBlockKey: '2-5:block:formula', contentRole: 'explanation', knowledgePointKeys: ['2-5:kp:formula'] } },
+    { type: 'PAGE', pageNumber: 53, content: '图2-22', metadata: {} },
+    { type: 'PAGE', pageNumber: 53, content: definition, metadata: { textbookBlockKey: 'raw:53', contentRole: 'explanation', sourceOnly: true } },
+  ] }, { docType: 'textbook', fileName: '合成教材.pdf', parser: 'reviewed-manifest', parseVersion: 'v1', pageCount: 53 })
+  assert.equal(blocks[0].blockType, 'body')
+  assert.equal(blocks[1].blockType, 'body')
+  assert.equal(blocks[0].isRagEligible, true)
+  assert.equal(blocks[1].isRagEligible, true)
+  assert.equal(blocks[2].isRagEligible, false)
+  assert.equal(blocks[3].isRagEligible, false)
+  const chunks = service.buildChunksFromBlocks(blocks, { docType: 'textbook' })
+  assert.match(chunks.map(chunk => chunk.content).join('\n'), /仰角是视线/)
+  assert.match(chunks.map(chunk => chunk.content).join('\n'), /y=k\/x/)
+  assert.deepEqual([...new Set(chunks.flatMap(chunk => chunk.blockIdRange.blockIndices))], [0, 1])
+})
+
 test('reviewed textbook block metadata survives only with valid types, keeps semantic blocks separate, and excludes source-only pages from RAG', async () => {
   const service = new BlockifyService({} as any)
   const blocks = await service.blockify({
