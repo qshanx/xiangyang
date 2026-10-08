@@ -477,3 +477,52 @@ test('photo reference integration narrows only exact additions in shared entrypo
     assert.equal(classify([file]), file.startsWith('backend') ? 'backend' : 'frontend')
   }
 })
+
+// Fixed synthetic execution artifacts; unknown files and runtime edits stay guarded.
+test('#984 Grade 9 code evidence registers only the inspected artifact paths', () => {
+  const files = [
+    'docs/acceptance/issue984-grade9-code-evidence/README.md',
+    'docs/acceptance/issue984-grade9-code-evidence/artifact-index.json',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/backend-summary-1-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/backend-summary-2-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/browser-summary-1-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/ci-plan-2091.json',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/ci-summary-2091.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/ci-summary-9202.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/frontend-summary-1-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/postgres-grade9-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/postgres-stale-ready-replay-2091-plus-patch.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/vue-grade9-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/vue-grade9-9202.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/logs/vue-grade9-standalone-2091.tap.txt',
+    'docs/acceptance/issue984-grade9-code-evidence/patch-source-identity.json',
+    'docs/acceptance/issue984-grade9-code-evidence/provenance.json',
+    'docs/acceptance/issue984-grade9-code-evidence/ui-checks-2091.json',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-78-1024.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-78-1440.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-78-320.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-78-390.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-78-430.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-81-1024.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-81-1440.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-81-320.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-81-390.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/course-81-430.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-70-1024.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-70-1440.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-70-320.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-70-390.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-70-430.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-1024.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-1440.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-320.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-390.png',
+    'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-430.png',
+  ]
+  assert.equal(classify(files), 'docs')
+  assert.equal(classify([...files, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...files, 'backend/src/knowledge-admin/grade9-teacher-reviewable-course-sync.service.ts']), 'backend')
+  for (const name of ['other.json', 'logs/other.txt', 'visuals/unregistered.png', 'run.mjs']) {
+    assert.equal(classify(['docs/acceptance/issue984-grade9-code-evidence/' + name]), 'full')
+  }
+})
