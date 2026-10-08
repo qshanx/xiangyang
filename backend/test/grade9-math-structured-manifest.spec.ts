@@ -46,6 +46,10 @@ test('formatted section or point titles and source anchors cannot masquerade as 
     '（1）合成小节1', '## [合成小节1](https://example.test/source)', '## 合成小节1\n### 合成定义\n原书物理页：1',
     '合成小节1\n===', '合成小节1\n---', '## 合成小节1\n\n---', '## 任意标题', '合成小节1\n\n合成定义',
     '![合成定义](https://example.test/figure.png)', '```markdown\n合成小节1\n===\n```',
+    '## 1-1 合成小节1\n\nPDF 第 9 页', '## 合成小节1\n\n原书 PDF 页：9',
+    '## 合成小节1\n\n原书页码：PDF 第9–11页\n来源版本：document-version:519:3',
+    '## 合成小节1\n\n[对照教材原书 ↗](https://example.test/source)', '## 合成小节1\n\n版本：document-version:519:3',
+    '## 合成小节1\n\n【PDF 第9页】', '## 合成小节1\n\n原书页码：待确认', '## 合成小节1\n\n候选状态：待人工复核', '## 合成小节1\n\n第9页',
     '<!-- textbook-source-anchor -->\n教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：1']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
@@ -63,7 +67,7 @@ test('formatted section or point titles and source anchors cannot masquerade as 
 })
 
 test('short definitions and formulas remain valid supported body', () => {
-  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```']) {
+  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
     assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)

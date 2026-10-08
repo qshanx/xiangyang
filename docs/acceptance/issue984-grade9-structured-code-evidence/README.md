@@ -33,3 +33,7 @@
 - `r10-private-compile.json.md`：新增锁定依赖并按Markdown结构门禁复验冻结e4746dc包，仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏和页错配；同时记录backend package/lock哈希。未上传生产。
 
 - 子Agent发现纯小数可能被通用编号剥空，已只在有后续文本和分隔符时剥编号，同时保留实际code无空格形式的标题比较；`markdown-decimal-intermediate-failure.tap.txt.md`保留修复迭代中37/38的无空格编号回归失败，最终`markdown-body-focused.tap.txt.md`38/38同时覆盖0.5/1.2/0.5x有效及无空格标题拒绝。
+
+- `r10-review-findings.json.md`：15dd77ac后端部分CI及Standards通过，Spec发现纯PDF页码说明可被误当正文，发布停止。
+- `source-note-focused.tap.txt.md`：38/38，拒绝标题+纯来源页码（含空格/括号/范围）、版本、导航或状态字段；带页码的真实讲解和短数学式仍可读，实际同步读取已哈希页码/版本草稿后零写入并保留旧完整描述。
+- `r11-private-compile.json.md`：同一e4746dc完整包在来源说明门禁后仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏与页错配，源码/依赖哈希匹配。未上传生产。

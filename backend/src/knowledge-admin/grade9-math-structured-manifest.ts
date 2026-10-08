@@ -28,6 +28,14 @@ function titleText(text: string) {
     .replace(/^第[一二三四五六七八九十百\d]+[章节]\s*/u, '').replace(/[\s:：。.!！]+/gu, '')
 }
 
+function isSourceNote(text: string) {
+  const value = text.normalize('NFKC').replace(/[\s\[\]()【】]/gu, '')
+  return /^(?:(?:原书|教材|来源|原文)(?:PDF)?(?:页码|物理页|印刷页|页)?|PDF(?:页码|物理页|页)?|页码|物理页|印刷页)[:：]?(?:PDF)?第?[\dIVXivx一二三四五六七八九十百]+(?:[-–—~～至、,，][\dIVXivx一二三四五六七八九十百]+)*页?[。.]*$/u.test(value)
+    || /^第[\d一二三四五六七八九十百]+(?:[-–—~～至、,，][\d一二三四五六七八九十百]+)*页[。.]*$/u.test(value)
+    || /^(?:(?:原书|教材|来源|原文)?(?:PDF)?(?:页码|物理页|印刷页|页)|来源(?:版本|文件|文档|页码)?|原书(?:版本|文件|链接)|教材(?:版本|文件|链接|小节)|文档版本|版本|文件|对应栏目|候选状态|复核状态|documentVersionRef|sectionVersionRef|SHA-?256)[:：]/iu.test(value)
+    || /^(?:查看|打开|对照)(?:教材)?原书[↗↖→。.!！]*$/u.test(value)
+}
+
 /** A declared role is not evidence of body text. Check every point's actual support. */
 function hasStructuredBody(draft: Grade9MathStructureDraft) {
   return draft.knowledgePoints.length > 0 && draft.knowledgePoints.every(point => point.blockKeys.some(key => {
@@ -36,7 +44,7 @@ function hasStructuredBody(draft: Grade9MathStructureDraft) {
     const titles = [draft.title, point.name, block.column].flatMap(title => [titleText(title), titleText(`${draft.sectionCode} ${title}`), titleText(`${draft.sectionCode}${title}`)])
     return bodyTexts(block.text).flatMap(text => text.split('\n')).some(line => {
       const text = titleText(line)
-      return !!text && !/^[=\-*_~`#>\s]+$/u.test(text) && !titles.includes(text) && !/^(?:原书(?:PDF|物理)?页|来源版本|对应栏目)[:：]/u.test(line.trim())
+      return !!text && !/^[=\-*_~`#>\s]+$/u.test(text) && !titles.includes(text) && !isSourceNote(line)
     }) && !/textbook-source-anchor|由教材目录生成的学习主题|教材正文已接入\s*AI\s*教练[；;]|知识点细化待教师复核/u.test(block.text)
       && typeof block.sourceText === 'string' && !!block.sourceText.trim()
   }))
