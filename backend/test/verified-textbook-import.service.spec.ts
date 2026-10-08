@@ -398,7 +398,7 @@ test('Grade 9 synchronization preserves the previous complete description agains
     ['1-1', 'explanation', `${lesson.title}\n===`], ['1-review', 'review', `1-review ${lesson.title}\n---`],
     ['1-1', 'explanation', `## 1-1 ${lesson.title}\n\nPDF 第 9 页`], ['1-1', 'explanation', `## ${lesson.title}\n\n原书 PDF 页：9`],
     ['1-1', 'explanation', `## ${lesson.title}\n\n来源版本：document-version:519:3`],
-    ['1-1', 'explanation', `## 1-1 ${lesson.title}\n\nPDF 第9页、第10页`]]) {
+    ['1-1', 'explanation', `## 1-1 ${lesson.title}\n\nPDF 第9页、第10页`], ['1-1', 'explanation', `一、${lesson.title}`]]) {
     draft.sectionCode = code
     draft.blocks[0] = { ...draft.blocks[0], key: `${code}:block:definition`, role, text, sourceText: text }
     draft.knowledgePoints[0].key = `${code}:kp:definition`
@@ -408,7 +408,7 @@ test('Grade 9 synchronization preserves the previous complete description agains
     assert.equal(writes.length, 0)
     assert.equal(point.description, previousBody)
   }
-  assert.equal(sourceReads, 10)
+  assert.equal(sourceReads, 11)
 })
 
 test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {

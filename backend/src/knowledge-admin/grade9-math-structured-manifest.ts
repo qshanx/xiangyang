@@ -21,8 +21,11 @@ function bodyTexts(text: string): string[] {
 }
 
 function titleText(text: string) {
-  return text.normalize('NFKC').replace(/<!--[^]*?-->/gu, '').replace(/^[\s#>*+\-]+/u, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/[*_`]/gu, '').replace(/^\(\d+(?:[.\-–—]\d+)*\)\s*/u, '')
+  return text.replace(/<!--[^]*?-->/gu, '').replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/[*_`]/gu, '').trim()
+    .replace(/^[【〔［\[〖「『《〈]+|[】〕］\]〗」』》〉]+$/gu, '')
+    .replace(/^\s*[\u2460-\u2473\u24f5-\u24ff\u3251-\u325f\u32b1-\u32bf\u3280-\u3289]\s*/u, '').normalize('NFKC')
+    .replace(/^[\s#>*+\-]+/u, '').replace(/^\((?:\d+(?:[.\-–—]\d+)*|[一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟]+|[IVXLCDM]+)\)\s*(?=\S)/iu, '')
+    .replace(/^(?:[一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟]+|[IVXLCDM]+)(?:[.)、:：]|\s)+(?=\S)/iu, '')
     .replace(/^\d+(?:[.\-–—]\d+)+(?:[.)、:：]|\s)+(?=\S)/u, '')
     .replace(/^\d+(?:[.)、:：]|\s)+(?=\S)/u, '')
     .replace(/^第[一二三四五六七八九十百\d]+[章节]\s*/u, '').replace(/[\s:：。.!！]+/gu, '')
@@ -30,7 +33,7 @@ function titleText(text: string) {
 
 function isSourceNote(text: string) {
   const value = text.normalize('NFKC').replace(/[\s\[\]()【】]/gu, '')
-  const pageLabel = /(?:PDF|原书|教材|原文|页码|物理页|印刷页|第[\d一二三四五六七八九十百]+页)/iu.test(value)
+  const pageLabel = /(?:PDF|原书|教材|来源|原文|页码|物理页|印刷页|第[\d一二三四五六七八九十百]+页)/iu.test(value)
   const pageOnly = value.replace(/PDF|原书|教材|来源|原文|页码|物理页|印刷页|页|第|和|与|及|至|到/giu, '')
     .replace(/[\p{N}IVX一二三四五六七八九十百\p{P}\p{S}]/giu, '')
   return (pageLabel && !pageOnly)

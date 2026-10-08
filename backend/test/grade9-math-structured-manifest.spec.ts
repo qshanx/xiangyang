@@ -50,6 +50,8 @@ test('formatted section or point titles and source anchors cannot masquerade as 
     '## 合成小节1\n\n原书页码：PDF 第9–11页\n来源版本：document-version:519:3',
     '## 合成小节1\n\n[对照教材原书 ↗](https://example.test/source)', '## 合成小节1\n\n版本：document-version:519:3',
     '## 合成小节1\n\n【PDF 第9页】', '## 合成小节1\n\n原书页码：待确认', '## 合成小节1\n\n候选状态：待人工复核', '## 合成小节1\n\n第9页',
+    '一、合成小节1', '壹、合成小节1', '（一）合成小节1', '①合成小节1', '㊀合成小节1', 'Ⅰ. 合成小节1', 'Ⅱ、合成小节1', '(IV) 合成小节1',
+    '【合成小节1】', '〔合成小节1〕', '［合成小节1］', '【一、合成小节1】', '【①合成小节1】',
     '<!-- textbook-source-anchor -->\n教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：1']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
@@ -67,7 +69,7 @@ test('formatted section or point titles and source anchors cannot masquerade as 
 })
 
 test('short definitions and formulas remain valid supported body', () => {
-  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。']) {
+  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '二', 'IV', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。', '一、合成小节1：三角形内角和为180°。']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
     assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)
@@ -77,7 +79,7 @@ test('short definitions and formulas remain valid supported body', () => {
 
 test('provenance page lists with repeated labels are never knowledge point body', () => {
   for (const note of ['PDF 第9页、第10页', 'PDF 第9页；PDF 第10页', '原书 第9页和第10页', 'PDF第9页|第10页', '【PDF第9页/第10页】',
-    'PDF 第9至第11页', '第九页、第十页', '原书物理页：第9页，第10页', 'PDF 第9页与第10页']) {
+    'PDF 第9至第11页', '第九页、第十页', '原书物理页：第9页，第10页', 'PDF 第9页与第10页', '来源 9-11']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = `## 1-1 合成小节1\n\n${note}`
     changed[0].blocks[0].sourceText = changed[0].blocks[0].text
