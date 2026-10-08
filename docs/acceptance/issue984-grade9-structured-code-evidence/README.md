@@ -37,3 +37,7 @@
 - `r10-review-findings.json.md`：15dd77ac后端部分CI及Standards通过，Spec发现纯PDF页码说明可被误当正文，发布停止。
 - `source-note-focused.tap.txt.md`：38/38，拒绝标题+纯来源页码（含空格/括号/范围）、版本、导航或状态字段；带页码的真实讲解和短数学式仍可读，实际同步读取已哈希页码/版本草稿后零写入并保留旧完整描述。
 - `r11-private-compile.json.md`：同一e4746dc完整包在来源说明门禁后仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏与页错配，源码/依赖哈希匹配。未上传生产。
+
+- `r11-review-findings.json.md`：c02395cf Standards通过，Spec发现重复第/页标签的纯页码列表可被误当正文；未重复执行后端CI，发布停止。
+- `page-list-focused.tap.txt.md`：39/39；来源标签/数字/连接词/分隔符组合的纯页码列表均拒绝，包含真实数学内容的列表说明可用；实际哈希页码列表草稿同步零写入、旧完整描述保留。
+- `r12-private-compile.json.md`：冻结清单e4746dc再次复验仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏和页错配，依赖/源码哈希留证。尚未生产上传。

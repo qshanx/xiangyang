@@ -75,6 +75,20 @@ test('short definitions and formulas remain valid supported body', () => {
   }
 })
 
+test('provenance page lists with repeated labels are never knowledge point body', () => {
+  for (const note of ['PDF 第9页、第10页', 'PDF 第9页；PDF 第10页', '原书 第9页和第10页', 'PDF第9页|第10页', '【PDF第9页/第10页】',
+    'PDF 第9至第11页', '第九页、第十页', '原书物理页：第9页，第10页', 'PDF 第9页与第10页']) {
+    const changed = structuredClone(drafts)
+    changed[0].blocks[0].text = `## 1-1 合成小节1\n\n${note}`
+    changed[0].blocks[0].sourceText = changed[0].blocks[0].text
+    assert.throws(() => readGrade9MathStructureDrafts(changed, source, outline), /结构正文/, note)
+    assert.equal(grade9MathSourceBody({ textbookStructureDraft: changed[0], structureDraftHash: structureDraftHash(changed[0]) }), null, note)
+  }
+  const changed = structuredClone(drafts)
+  changed[0].blocks[0].text = 'PDF 第9页与第10页说明：直角三角形的两锐角互余。'
+  assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)
+})
+
 test('actual alphanumeric review, practice and total-review codes cannot turn titles into body', () => {
   for (const [code, role] of [['1-review', 'review'], ['2-project', 'activity'], ['5-total-review', 'review']] as const) {
     const changedOutline = structuredClone(outline)

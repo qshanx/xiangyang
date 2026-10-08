@@ -30,8 +30,10 @@ function titleText(text: string) {
 
 function isSourceNote(text: string) {
   const value = text.normalize('NFKC').replace(/[\s\[\]()【】]/gu, '')
-  return /^(?:(?:原书|教材|来源|原文)(?:PDF)?(?:页码|物理页|印刷页|页)?|PDF(?:页码|物理页|页)?|页码|物理页|印刷页)[:：]?(?:PDF)?第?[\dIVXivx一二三四五六七八九十百]+(?:[-–—~～至、,，][\dIVXivx一二三四五六七八九十百]+)*页?[。.]*$/u.test(value)
-    || /^第[\d一二三四五六七八九十百]+(?:[-–—~～至、,，][\d一二三四五六七八九十百]+)*页[。.]*$/u.test(value)
+  const pageLabel = /(?:PDF|原书|教材|原文|页码|物理页|印刷页|第[\d一二三四五六七八九十百]+页)/iu.test(value)
+  const pageOnly = value.replace(/PDF|原书|教材|来源|原文|页码|物理页|印刷页|页|第|和|与|及|至|到/giu, '')
+    .replace(/[\p{N}IVX一二三四五六七八九十百\p{P}\p{S}]/giu, '')
+  return (pageLabel && !pageOnly)
     || /^(?:(?:原书|教材|来源|原文)?(?:PDF)?(?:页码|物理页|印刷页|页)|来源(?:版本|文件|文档|页码)?|原书(?:版本|文件|链接)|教材(?:版本|文件|链接|小节)|文档版本|版本|文件|对应栏目|候选状态|复核状态|documentVersionRef|sectionVersionRef|SHA-?256)[:：]/iu.test(value)
     || /^(?:查看|打开|对照)(?:教材)?原书[↗↖→。.!！]*$/u.test(value)
 }
