@@ -894,3 +894,7 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 ### 2026-10-08 #984 AI 教练来源版本引用
 
 补齐真实 ready 文档行的 versionRef 到 RAG、V1 SSE/V2 回答、持久化与重放及前端共享来源解码器的投影；legacy 无法证明版本时省略，不能由行 ID 推算。后端定向112/112、前端共享解码3/3通过。上一个提交9202bb46的 backend/config/frontend 自动部分 CI 全部通过，含301项浏览器联测；本字段补丁需独立新的自动部分 CI。生产部署、上传和 R-01～R-03 仍未完成。
+
+### 2026-10-08 #984 旧 ready 回执重放保护与可读取验收证据
+
+独立审查发现旧版本仍 ready 但根已晋升时，重放回执可误报课程同步成功。standalone sync 在 Serializable 事务内复用文档 advisory lock 并锁根行，当前版本不匹配在任何课程写入前拒绝；晋升内同步保留候选先同步、再更新根的顺序。定向34/34及真实PostgreSQL1/1通过，两学科旧ready重放拒绝且独立连接回读不变。`docs/acceptance/issue984-grade9-code-evidence/`保存实际小日志与20张原始安全fixture页面截图，并区分2091正式CI、2091截图与三文件补丁定向执行身份，供固定Git快照审查。新提交自动部分CI与独立审查仍需执行；生产上传、真实页面与AI教练尚未验收。

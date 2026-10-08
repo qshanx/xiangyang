@@ -1,0 +1,186 @@
+{
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 8073,
+      "sha256": "b245c4c8bf60658c9cd4887c7c71a8da7209ef0baf50b98e84e802fc71d52cd2"
+    },
+    {
+      "path": "logs/backend-summary-1-2091.tap.txt",
+      "bytes": 118,
+      "sha256": "1c3d83aff0b00272dd1158a7e524fafc17ac0189729978e266ba677fc1fb4d74"
+    },
+    {
+      "path": "logs/backend-summary-2-2091.tap.txt",
+      "bytes": 109,
+      "sha256": "2c60de34988ad80cd309959c635d34923f65d56b7e534ce17d4030a55032a6f0"
+    },
+    {
+      "path": "logs/browser-summary-1-2091.tap.txt",
+      "bytes": 275,
+      "sha256": "8faf3642ac25f63a2c50ffd8ff1d7636dc21b2d50ec48eb6d7ff463b79f836b1"
+    },
+    {
+      "path": "logs/ci-plan-2091.json",
+      "bytes": 1091,
+      "sha256": "d4dc69f334c2902c13359dd1c664a60df55307642fb0e5cf9899d8e8b285d172"
+    },
+    {
+      "path": "logs/ci-summary-2091.txt",
+      "bytes": 309,
+      "sha256": "b0c1fb5cf17dae45d5fc9178af3f3b7c70d708a07ea6629008be0fe44c4e0b8e"
+    },
+    {
+      "path": "logs/ci-summary-9202.txt",
+      "bytes": 349,
+      "sha256": "7d9bd879f773260c230ee34cb240a5b1f0ec160b05cc28cc6e389a2a93a43fff"
+    },
+    {
+      "path": "logs/frontend-summary-1-2091.tap.txt",
+      "bytes": 116,
+      "sha256": "c909877368ee2c91459727b7f04e3449008d2d12518a9ca22bda9084de3e5a68"
+    },
+    {
+      "path": "logs/postgres-grade9-2091.tap.txt",
+      "bytes": 1360,
+      "sha256": "1c2c47c9fca452771a546005d241a95a964014b1d0e1b51a806738e93937f34e"
+    },
+    {
+      "path": "logs/postgres-stale-ready-replay-2091-plus-patch.tap.txt",
+      "bytes": 2020,
+      "sha256": "1cb4c37c0b783671652b3639614a2d2bff52bdd4ec10db496cd06ada3861a162"
+    },
+    {
+      "path": "logs/vue-grade9-2091.tap.txt",
+      "bytes": 255,
+      "sha256": "5088239a9af447932733a0c2b8e3afa8041d52e69b5a778528aba5136e77ab4c"
+    },
+    {
+      "path": "logs/vue-grade9-9202.tap.txt",
+      "bytes": 255,
+      "sha256": "e7ac7ee9c8d9c67f43087b2952a74f7b407fc5623370f3fc508393f3888dab83"
+    },
+    {
+      "path": "logs/vue-grade9-standalone-2091.tap.txt",
+      "bytes": 698,
+      "sha256": "b3684ba34677f259ff9fad2c267a2bab1fa72f3fdacff1d564fb7f11c9e8ef85"
+    },
+    {
+      "path": "patch-source-identity.json",
+      "bytes": 2531,
+      "sha256": "986014a990446f20a3b5668da92d60feea5bc7bd6f5cd84c964fd77df0cf7c1c"
+    },
+    {
+      "path": "provenance.json",
+      "bytes": 13752,
+      "sha256": "073c60f212112ad343c32ccf99d0c2a07ae18747814bd6f37b554af706ac0c60"
+    },
+    {
+      "path": "ui-checks-2091.json",
+      "bytes": 9690,
+      "sha256": "b37bccad5b4f139934097e4a8ddd606c7d62f5df6feb8158129cf702e9e4a6ce"
+    },
+    {
+      "path": "visuals/course-78-1024.png",
+      "bytes": 111844,
+      "sha256": "5aa9513a1eae4d0e40d1e71234b9099e5a0591ca3ac60f29136b033215780052"
+    },
+    {
+      "path": "visuals/course-78-1440.png",
+      "bytes": 115661,
+      "sha256": "aeca31cfe3c5d47b09bad18862cb28ca9aa14a66844f1eabb0d0417b9d80941c"
+    },
+    {
+      "path": "visuals/course-78-320.png",
+      "bytes": 58837,
+      "sha256": "035685b1564cf35e5987bd70b76fd466b72ec00f2b6dc85f8fc05bf77242b73e"
+    },
+    {
+      "path": "visuals/course-78-390.png",
+      "bytes": 70825,
+      "sha256": "760e2ba8fe42a13e249c75c8105ed428af3073d4552a6eecfd88b63f67c9b78b"
+    },
+    {
+      "path": "visuals/course-78-430.png",
+      "bytes": 71065,
+      "sha256": "d34954771ece5a530998aaecee18b9c1a3af1c6d59645d6fbf50401d4cc94403"
+    },
+    {
+      "path": "visuals/course-81-1024.png",
+      "bytes": 111801,
+      "sha256": "a90ba65301692addd238befebbb0a358748c2ca49d61503f19d668d88d30315e"
+    },
+    {
+      "path": "visuals/course-81-1440.png",
+      "bytes": 115261,
+      "sha256": "0b61d52ffde0297c58fd2f0194ec54937bf67a5310d109471358453e66261128"
+    },
+    {
+      "path": "visuals/course-81-320.png",
+      "bytes": 58776,
+      "sha256": "03accf64f795e27f52627986e193e684e23102805116993a2e99afd727fe3104"
+    },
+    {
+      "path": "visuals/course-81-390.png",
+      "bytes": 70975,
+      "sha256": "2361fd781353a60ce16f3bbe20c4c1f40d78e4b6fde3bfc4a2ed1590c4a49bc9"
+    },
+    {
+      "path": "visuals/course-81-430.png",
+      "bytes": 71220,
+      "sha256": "d805ac697d6053529b9fe2bf03d41929b5fe1f2a4e184b89d54135c7ed7a6c36"
+    },
+    {
+      "path": "visuals/kb-70-1024.png",
+      "bytes": 133366,
+      "sha256": "69ce1750b16b0b87c88a43a5d806fee33e6b8bb4647a9d7e637d1d31f9be2f2e"
+    },
+    {
+      "path": "visuals/kb-70-1440.png",
+      "bytes": 137634,
+      "sha256": "bbf82ab01a49b403d41238c7c012e956331b685820d6dcc8f8b922ac5fca92fa"
+    },
+    {
+      "path": "visuals/kb-70-320.png",
+      "bytes": 56624,
+      "sha256": "3c367c15016a32aa8492c9b7a299d2163e8b0198f188241a99d2093669016f51"
+    },
+    {
+      "path": "visuals/kb-70-390.png",
+      "bytes": 57502,
+      "sha256": "e1dedd0f9faf9eea4c79ad4c8483ca9b3431142e7a5eadbc47ff5f7476583983"
+    },
+    {
+      "path": "visuals/kb-70-430.png",
+      "bytes": 59636,
+      "sha256": "88b98a594309562349043e27b4bd975da590974d3eefdf64904ca662d1ef1a87"
+    },
+    {
+      "path": "visuals/kb-73-1024.png",
+      "bytes": 133461,
+      "sha256": "09bee452d76a018730ce2dfb0e3ae5a62f398862392ad3689dcbe535f7e31ba5"
+    },
+    {
+      "path": "visuals/kb-73-1440.png",
+      "bytes": 137730,
+      "sha256": "ea49ec6dc9842b43f045d61b9bc2d225eb516269c9af9567af00f80443668ffa"
+    },
+    {
+      "path": "visuals/kb-73-320.png",
+      "bytes": 56241,
+      "sha256": "786df3b0f4fb4465b94053c0c26ee92c19b86c9ffaa9e4daa1e3b103fedf9493"
+    },
+    {
+      "path": "visuals/kb-73-390.png",
+      "bytes": 57811,
+      "sha256": "110d1d1afaabc76ecf078a12fd3e81b54df529b29ea7eda9c9382bf10213afb6"
+    },
+    {
+      "path": "visuals/kb-73-430.png",
+      "bytes": 59705,
+      "sha256": "5af11bca3ae4a099753c60ce90c27e01cf0a5131a8722342ffc321d7e3f7cb3a"
+    }
+  ],
+  "indexedBytes": 1786976,
+  "note": "This inventory is evidence integrity metadata, not a CI/release certificate."
+}

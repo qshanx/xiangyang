@@ -361,6 +361,9 @@ databaseTest('PostgreSQL: Grade 9 reviewed math and English promotion rolls back
       const oldVersion = await observer.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: old.attempt.versionRef } })
       assert.equal(oldVersion.status, 'ready')
       await assertActiveBindings(observer, current, oldVersion.id, lessonCount)
+      const beforeReplay = await visibleState(observer, current)
+      await sync.sync({ knowledgeBaseId: current.knowledgeBaseId, actorId, source: current.source, versionRef: old.attempt.versionRef })
+      assert.deepEqual(await visibleState(observer, current), beforeReplay)
 
       const candidate = await buildVersion(writer, versioning, current, 'candidate')
       const beforeFailure = await visibleState(observer, current)
@@ -428,6 +431,31 @@ databaseTest('PostgreSQL: Grade 9 reviewed math and English promotion rolls back
         oldVersionRef: old.attempt.versionRef, candidateVersionRef: candidate.attempt.versionRef,
         rootCurrentReadyVersionId: root.currentReadyVersionId,
         activeCandidateBindings: activeCandidate.length, retiredOldBindings,
+      }))
+
+      // Another versioned writer can promote without replacing the course.
+      // The old generation remains ready, but replaying its receipt must not
+      // report successful synchronization against this newer root pointer.
+      const newer = await buildVersion(writer, versioning, current, 'independent-promotion')
+      await versioning.promoteDocument({
+        versionRef: newer.attempt.versionRef, attemptToken: newer.attempt.attemptToken!,
+        expectedStateVersion: newer.stateVersion, expectedCurrentVersionRef: candidate.attempt.versionRef,
+      })
+      const stillReady = await observer.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: candidate.attempt.versionRef } })
+      assert.equal(stillReady.status, 'ready')
+      const beforeStaleReplay = await visibleState(observer, current)
+      assert.notEqual(beforeStaleReplay.root.currentReadyVersionId, stillReady.id)
+      await assert.rejects(sync.sync({
+        knowledgeBaseId: current.knowledgeBaseId, actorId, source: current.source,
+        versionRef: candidate.attempt.versionRef,
+      }), /回执版本不是当前 ready 版本/)
+      assert.deepEqual(await visibleState(observer, current), beforeStaleReplay)
+      const unchangedBindings = await assertActiveBindings(observer, current, stillReady.id, lessonCount)
+      console.log(JSON.stringify({
+        suite: 'grade9-teacher-reviewable-sync', phase: 'stale-ready-replay-rejected', subject: current.label,
+        replayVersionRef: candidate.attempt.versionRef, currentVersionRef: newer.attempt.versionRef,
+        replayStatus: stillReady.status, activeBindingsUnchanged: unchangedBindings.length,
+        visibleStateUnchanged: true,
       }))
     }
   } finally {

@@ -1,0 +1,41 @@
+{
+  "baseCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+  "executionIdentity": "2091 + three uncommitted working files identified below; no commit SHA asserted for this diagnostic",
+  "diffSha256": "4f63347be6b99fbe4a233b1bf2630d094ff64c2e775efd1c511a908d620e4d13",
+  "diffBytes": 7702,
+  "files": [
+    {
+      "path": "backend/src/knowledge-admin/grade9-teacher-reviewable-course-sync.service.ts",
+      "baseCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "baseSha256": "f08d1c39cd2e896d354be2e9d93d12731fbf6159e7032d81cf8f29d625311fb3",
+      "baseGitBlob": "7a2ec01edb30cdae96ba09e3cd94d92d852328b7",
+      "executionWorkingFileSha256": "f2da94d2fab04ceb81c53cbeb70899a8cb030d1fb40542c0e62ac81772e9b1ac",
+      "executionWorkingFileBytes": 19825,
+      "executionWorkingFileGitBlob": "c5a3ee3dab8dbf37c38b5a1f817d1ce602aa4c72"
+    },
+    {
+      "path": "backend/test/grade8-math-course-bootstrap.spec.ts",
+      "baseCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "baseSha256": "e1f21bd3a37deeb0e75c2b240544b7e82d51a50c5d3640426e989c2a81b1f19d",
+      "baseGitBlob": "87c4f5c997854f799a060263378b62421cbf74eb",
+      "executionWorkingFileSha256": "5d4237f5577e0ac37ea682228924238a618c4a046f1e8d95b94527f795f5de5c",
+      "executionWorkingFileBytes": 10630,
+      "executionWorkingFileGitBlob": "fc6357559c0cdef9b5382f04d16218a73cd93c70"
+    },
+    {
+      "path": "backend/test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts",
+      "baseCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "baseSha256": "e865f086cb81d596fa257232f90ec2af469e25fc75160f8572a44aff57f3751e",
+      "baseGitBlob": "c3ca7c6679d02e09936b336e371f7f967395882a",
+      "executionWorkingFileSha256": "e7a8cc2fdc604b576fdae37cc432d556b17f16259c0963c81bc75ef1690940d0",
+      "executionWorkingFileBytes": 23730,
+      "executionWorkingFileGitBlob": "62829b7ae901a9b3175bd58fb0aa36bd0c6cd0ac"
+    }
+  ],
+  "testArtifact": "logs/postgres-stale-ready-replay-2091-plus-patch.tap.txt",
+  "formalCiEvidence": false,
+  "command": "LOCAL_CI_TEST_FILES='[\"test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts\"]' bash scripts/test-with-isolated-postgres.sh --database-only",
+  "workingDirectory": "/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/grade9-release-20261008",
+  "commandProvenance": "Actual execution report from the repair agent; command does not originate from TAP stdout.",
+  "testArtifactSha256": "1cb4c37c0b783671652b3639614a2d2bff52bdd4ec10db496cd06ada3861a162"
+}

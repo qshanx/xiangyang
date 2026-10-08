@@ -1,6 +1,44 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Grade8MathCourseBootstrap, isSupplementaryTextbookOutline } from '../src/courses-admin/grade8-math-course-bootstrap'
+import { Grade9TeacherReviewableCourseSyncService } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
+
+test('Grade 9 ready receipt replay checks the locked current root before any course synchronization', async () => {
+  for (const subject of ['math', 'english'] as const) {
+    const version = { id: 101, documentId: 467 }
+    let currentReadyVersionId: number | null = 102
+    let syncCalls = 0
+    const locks: Array<[string, number]> = []
+    const tx = {
+      knowledgeDocumentVersion: { findUnique: async () => version },
+      knowledgeDocument: { findUnique: async () => ({ currentReadyVersionId }) },
+      $executeRawUnsafe: async (sql: string, id: number) => { locks.push([sql, id]) },
+    }
+    const service = new Grade9TeacherReviewableCourseSyncService({
+      $transaction: async (work: any, options: any) => {
+        assert.equal(options.isolationLevel, 'Serializable')
+        return work(tx)
+      },
+    } as any, {} as any)
+    service.syncInTransaction = async () => { syncCalls += 1; return { courseId: 78 } as any }
+    const input = {
+      knowledgeBaseId: subject === 'math' ? 70 : 73, actorId: 7, versionRef: 'document-version:467:1',
+      source: { sha256: 'a'.repeat(64), grade: 9 as const, subject, volume: subject === 'math' ? 'upper' as const : 'all-in-one' as const },
+    }
+    await assert.rejects(service.sync(input), /回执版本不是当前 ready 版本/)
+    assert.equal(syncCalls, 0)
+    assert.deepEqual(locks, [
+      ['SELECT pg_advisory_xact_lock($1)', version.documentId],
+      ['SELECT "id" FROM rag."knowledge_documents" WHERE "id" = $1 FOR UPDATE', version.documentId],
+    ])
+    currentReadyVersionId = null
+    await assert.rejects(service.sync(input), /回执版本不是当前 ready 版本/)
+    assert.equal(syncCalls, 0)
+    currentReadyVersionId = version.id
+    await service.sync(input)
+    assert.equal(syncCalls, 1)
+  }
+})
 
 function harness() {
   let nextId = 1

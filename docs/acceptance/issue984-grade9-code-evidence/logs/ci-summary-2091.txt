@@ -1,0 +1,16 @@
+PASS repository-safety
+PASS install-backend
+PASS install-frontend
+PASS install-services-pi-report
+PASS pi-report
+PASS prisma
+PASS photo-study-migration
+PASS backend
+PASS test-center-postgres
+PASS rag-tests
+PASS rag-cases
+PASS backend-build
+PASS install-frontend
+PASS frontend
+PASS frontend-build
+PASS browser

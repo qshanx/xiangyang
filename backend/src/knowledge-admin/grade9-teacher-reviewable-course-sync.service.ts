@@ -132,7 +132,19 @@ export class Grade9TeacherReviewableCourseSyncService {
   }
 
   async sync(input: { knowledgeBaseId: number; actorId: number; source: Grade9TeacherReviewableSource; versionRef: string }) {
-    return (this.prisma as any).$transaction((tx: PrismaClient) => this.syncInTransaction(tx, input), { isolationLevel: 'Serializable', timeout: 60_000 })
+    return (this.prisma as any).$transaction(async (tx: any) => {
+      // This entry point replays a ready receipt. Promotion calls
+      // syncInTransaction before changing the root pointer instead.
+      const version = await tx.knowledgeDocumentVersion.findUnique({
+        where: { versionRef: input.versionRef }, select: { id: true, documentId: true },
+      })
+      if (!version) throw new ConflictException('待复核教材回执版本不是当前 ready 版本')
+      await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock($1)', version.documentId)
+      await tx.$executeRawUnsafe('SELECT "id" FROM rag."knowledge_documents" WHERE "id" = $1 FOR UPDATE', version.documentId)
+      const root = await tx.knowledgeDocument.findUnique({ where: { id: version.documentId }, select: { currentReadyVersionId: true } })
+      if (!root || root.currentReadyVersionId !== version.id) throw new ConflictException('待复核教材回执版本不是当前 ready 版本')
+      return this.syncInTransaction(tx, input)
+    }, { isolationLevel: 'Serializable', timeout: 60_000 })
   }
 
   async syncInTransaction(tx: PrismaClient, input: { knowledgeBaseId: number; actorId: number; source: Grade9TeacherReviewableSource; versionRef: string }) {

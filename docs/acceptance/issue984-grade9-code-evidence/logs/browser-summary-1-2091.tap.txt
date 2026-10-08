@@ -1,0 +1,10 @@
+1..301
+# tests 301
+# suites 0
+# pass 301
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 474160.025875
+Core learning browser: PASS — {"name":"browser","status":0,"signal":null,"tests":301,"passed":301,"failed":0,"skipped":0,"cancelled":0,"todo":0,"success":true}

@@ -1,0 +1,332 @@
+{
+  "generatedAt": "2026-10-08T05:41:56.163Z",
+  "command": "node --test test/grade9-textbook-review.browser.integration.spec.mjs (2091a1edfd9480ceabac7b25362e23c3ee93ea2e)",
+  "runtime": "current Vue page served by Vite with intercepted safe fixture APIs; no production writes",
+  "fixtures": {
+    "knowledgeBases": [
+      70,
+      73
+    ],
+    "courses": [
+      78,
+      81
+    ],
+    "grade": "九年级"
+  },
+  "viewports": [
+    320,
+    390,
+    430,
+    1024,
+    1440
+  ],
+  "mobileNavigation": [
+    {
+      "surface": "KB70",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB73",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB70",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB73",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB70",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB73",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "textbook-review",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "textbook-review",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "textbook-review",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    }
+  ],
+  "checks": [
+    {
+      "surface": "KB70",
+      "width": 320,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 320,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 390,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 390,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 430,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 430,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 1024,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 1024,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 1440,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 1440,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 320,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 320,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 390,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 390,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 430,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 430,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 1024,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 1024,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 1440,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 1440,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "visuals/kb-70-320.png",
+      "sha256": "3c367c15016a32aa8492c9b7a299d2163e8b0198f188241a99d2093669016f51",
+      "bytes": 56624
+    },
+    {
+      "path": "visuals/kb-73-320.png",
+      "sha256": "786df3b0f4fb4465b94053c0c26ee92c19b86c9ffaa9e4daa1e3b103fedf9493",
+      "bytes": 56241
+    },
+    {
+      "path": "visuals/kb-70-390.png",
+      "sha256": "e1dedd0f9faf9eea4c79ad4c8483ca9b3431142e7a5eadbc47ff5f7476583983",
+      "bytes": 57502
+    },
+    {
+      "path": "visuals/kb-73-390.png",
+      "sha256": "110d1d1afaabc76ecf078a12fd3e81b54df529b29ea7eda9c9382bf10213afb6",
+      "bytes": 57811
+    },
+    {
+      "path": "visuals/kb-70-430.png",
+      "sha256": "88b98a594309562349043e27b4bd975da590974d3eefdf64904ca662d1ef1a87",
+      "bytes": 59636
+    },
+    {
+      "path": "visuals/kb-73-430.png",
+      "sha256": "5af11bca3ae4a099753c60ce90c27e01cf0a5131a8722342ffc321d7e3f7cb3a",
+      "bytes": 59705
+    },
+    {
+      "path": "visuals/kb-70-1024.png",
+      "sha256": "69ce1750b16b0b87c88a43a5d806fee33e6b8bb4647a9d7e637d1d31f9be2f2e",
+      "bytes": 133366
+    },
+    {
+      "path": "visuals/kb-73-1024.png",
+      "sha256": "09bee452d76a018730ce2dfb0e3ae5a62f398862392ad3689dcbe535f7e31ba5",
+      "bytes": 133461
+    },
+    {
+      "path": "visuals/kb-70-1440.png",
+      "sha256": "bbf82ab01a49b403d41238c7c012e956331b685820d6dcc8f8b922ac5fca92fa",
+      "bytes": 137634
+    },
+    {
+      "path": "visuals/kb-73-1440.png",
+      "sha256": "ea49ec6dc9842b43f045d61b9bc2d225eb516269c9af9567af00f80443668ffa",
+      "bytes": 137730
+    },
+    {
+      "path": "visuals/course-78-320.png",
+      "sha256": "035685b1564cf35e5987bd70b76fd466b72ec00f2b6dc85f8fc05bf77242b73e",
+      "bytes": 58837
+    },
+    {
+      "path": "visuals/course-81-320.png",
+      "sha256": "03accf64f795e27f52627986e193e684e23102805116993a2e99afd727fe3104",
+      "bytes": 58776
+    },
+    {
+      "path": "visuals/course-78-390.png",
+      "sha256": "760e2ba8fe42a13e249c75c8105ed428af3073d4552a6eecfd88b63f67c9b78b",
+      "bytes": 70825
+    },
+    {
+      "path": "visuals/course-81-390.png",
+      "sha256": "2361fd781353a60ce16f3bbe20c4c1f40d78e4b6fde3bfc4a2ed1590c4a49bc9",
+      "bytes": 70975
+    },
+    {
+      "path": "visuals/course-78-430.png",
+      "sha256": "d34954771ece5a530998aaecee18b9c1a3af1c6d59645d6fbf50401d4cc94403",
+      "bytes": 71065
+    },
+    {
+      "path": "visuals/course-81-430.png",
+      "sha256": "d805ac697d6053529b9fe2bf03d41929b5fe1f2a4e184b89d54135c7ed7a6c36",
+      "bytes": 71220
+    },
+    {
+      "path": "visuals/course-78-1024.png",
+      "sha256": "5aa9513a1eae4d0e40d1e71234b9099e5a0591ca3ac60f29136b033215780052",
+      "bytes": 111844
+    },
+    {
+      "path": "visuals/course-81-1024.png",
+      "sha256": "a90ba65301692addd238befebbb0a358748c2ca49d61503f19d668d88d30315e",
+      "bytes": 111801
+    },
+    {
+      "path": "visuals/course-78-1440.png",
+      "sha256": "aeca31cfe3c5d47b09bad18862cb28ca9aa14a66844f1eabb0d0417b9d80941c",
+      "bytes": 115661
+    },
+    {
+      "path": "visuals/course-81-1440.png",
+      "sha256": "0b61d52ffde0297c58fd2f0194ec54937bf67a5310d109471358453e66261128",
+      "bytes": 115261
+    }
+  ],
+  "rawLog": "logs/vue-grade9-standalone-2091.tap.txt",
+  "provenance": {
+    "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+    "originalReport": ".runtime/grade9-ui-evidence-2091a1ed.json",
+    "originalReportSha256": "61518c66cb6da33f58530c393fa9a5e71df15453b8d41fa77bf90b9b8f251f53",
+    "transformation": "Screenshot and raw-log paths made relative; byte lengths and provenance added. Captured checks and PNG bytes unchanged.",
+    "productionEvidence": false
+  }
+}
