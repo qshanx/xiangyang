@@ -54,7 +54,7 @@ worktree 的 `.local-staging` 可以是指向固定根的符号链接。判断�
 | 历史本地 RAG JSONL | 本 Skill 的 `scripts/build_local_rag_manifest.py` | 仅生成 parsed-only 产物；不是 embedding/入库器，不生成教学知识点；其版面/公式转换须原书抽查 |
 | 版本化导入 | `backend/scripts/import-verified-textbook.ts`、`VerifiedTextbookImportService` | 读取当前门禁和切换行为；不能假设支持 pending 隔离导入 |
 | API首次导入 | `POST /api/knowledge-admin/:id/documents/verified-import` | 需认证及明确本册目标；检查是否已有同哈希根 |
-| API原位替换 | `POST /api/knowledge-admin/:id/documents/:docId/verified-replace` | 复用正确文档根；可能改变当前生效版本，不当作仅上架候选 |
+| API定点修订 | 同一 `POST /api/knowledge-admin/:id/documents/verified-import`，multipart 额外传 `targetDocumentId` | 复用正确文档根，提交 source PDF 与完整 manifest；可能改变当前生效版本，不当作仅上架候选。当前控制器没有 verified-replace 路由 |
 | 课程/课时绑定 | `POST /api/courses-admin/verified-textbook-bootstrap`、`CourseContentBindingService` | 当前实现依赖 ready 来源；课程创建不等于知识点正文已写入 |
 | 知识点候选 | `backend/scripts/generate-textbook-knowledge-point-candidates.ts` | 参数 `--lesson-id`、`--model-alias`、`--output-file`；需明确启用门禁与已绑定课时；输出候选文件，不自动整册入库 |
 | 题库关系与专项导入 | Prisma `Question`、`QuestionKnowledgePoint`；`CurriculumQuestionBankImportService` | 表支持多对多；此导入器限定三年级数学人教版/四类客观题，按课时首知识点归属，直接写已审核发布状态。不是七上数学分类/候选导入器，见 [内容角色合同](content-roles-and-questions.md) |
@@ -70,6 +70,10 @@ worktree 的 `.local-staging` 可以是指向固定根的符号链接。判断�
 数据库中的 `KnowledgePoint.description`、课时的小节 binding、文档 ready version 和 RAG chunk 是不同对象。要逐项复读，不能只看 KB parseStatus/embeddingStatus。
 
 ## 上传、代码发布与数据发布
+
+默认新增/修订只更新教材数据，不走应用部署。首次导入使用 `verified-import`；修订传同一知识库下已核实的 `targetDocumentId`，不能用旧课程/文档 ID 猜目标。该入口当前要求原 PDF 和完整清单，不能假设支持只上传变化章节或只改元数据。相同原件可在阅读整理阶段复用；HTTP 是否仍需传 source 以实际控制器要求为准，不将“复用原件”写成“所有入口均不传 PDF”。
+
+当前 `VerifiedTextbookImportService.normalizeManifest` 的正式/候选路径限定三年级数学、七/八年级数学与英语及上下册；`teacher_reviewable` 另有九年级受控 profile 和课程编辑权限。此为代码能力范围，调用前核对目标实际部署版本；语文、生物、地理等可先按通用 Agent 合同整理，但不能据此宣称在线导入已支持。`verified-rag-import` 只存清单作为来源，不保留原 PDF，不能用它替代约定需要原页访问的教材导入。
 
 1. 本地验收后锁定原 PDF 和产物哈希，查询目标知识库/文档根/课程，准备备份和旧版引用。已确认的映射沿用，不重复询问；冲突只阻断相关绑定。
 2. 源文件已在服务器且哈希一致时复用原件；首次缺原件才走授权上传。manifest-only/RAG-only 能否执行，以当前已部署控制器/CLI为准，不根据其他聊天猜测。
