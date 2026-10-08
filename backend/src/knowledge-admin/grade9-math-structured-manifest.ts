@@ -22,13 +22,13 @@ function bodyTexts(text: string): string[] {
 
 function titleText(text: string) {
   return text.replace(/<!--[^]*?-->/gu, '').replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/[*_`]/gu, '').trim()
-    .replace(/^[【〔［\[〖「『《〈]+|[】〕］\]〗」』》〉]+$/gu, '')
+    .replace(/^[【〔［\[〖「『《〈（(]+|[】〕］\]〗」』》〉）)]+$/gu, '')
     .replace(/^\s*[\u2460-\u2473\u24f5-\u24ff\u3251-\u325f\u32b1-\u32bf\u3280-\u3289]\s*/u, '').normalize('NFKC')
     .replace(/^[\s#>*+\-]+/u, '').replace(/^\((?:\d+(?:[.\-–—]\d+)*|[一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟]+|[IVXLCDM]+)\)\s*(?=\S)/iu, '')
     .replace(/^(?:[一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟]+|[IVXLCDM]+)(?:[.)、:：]|\s)+(?=\S)/iu, '')
     .replace(/^\d+(?:[.\-–—]\d+)+(?:[.)、:：]|\s)+(?=\S)/u, '')
     .replace(/^\d+(?:[.)、:：]|\s)+(?=\S)/u, '')
-    .replace(/^第[一二三四五六七八九十百\d]+[章节]\s*/u, '').replace(/[\s:：。.!！]+/gu, '')
+    .replace(/^第[一二三四五六七八九十百\d]+[章节]\s*/u, '').replace(/^(?:教材小节|对应栏目)[:：]\s*/u, '').replace(/[\s:：。.!！]+/gu, '')
 }
 
 function isSourceNote(text: string) {
@@ -36,8 +36,12 @@ function isSourceNote(text: string) {
   const pageLabel = /(?:PDF|原书|教材|来源|原文|页码|物理页|印刷页|第[\d一二三四五六七八九十百]+页)/iu.test(value)
   const pageOnly = value.replace(/PDF|原书|教材|来源|原文|页码|物理页|印刷页|页|第|和|与|及|至|到/giu, '')
     .replace(/[\p{N}IVX一二三四五六七八九十百\p{P}\p{S}]/giu, '')
+  const field = value.match(/^(?:(?:原书|教材|来源|原文)?(?:PDF)?(?:页码|物理页|印刷页|页)|来源(?:版本|文件|文档|页码)?|原书(?:版本|文件|链接)|教材(?:版本|文件|链接|小节)|文档版本|版本|文件|对应栏目|候选状态|复核状态|documentVersionRef|sectionVersionRef|SHA-?256)[:：](.*)$/iu)
+  // A provenance label can precede real teaching. Reject only a complete
+  // metadata value, rather than every sentence beginning with that label.
+  const metadataValue = field?.[1].replace(/[。.!！]+$/u, '')
   return (pageLabel && !pageOnly)
-    || /^(?:(?:原书|教材|来源|原文)?(?:PDF)?(?:页码|物理页|印刷页|页)|来源(?:版本|文件|文档|页码)?|原书(?:版本|文件|链接)|教材(?:版本|文件|链接|小节)|文档版本|版本|文件|对应栏目|候选状态|复核状态|documentVersionRef|sectionVersionRef|SHA-?256)[:：]/iu.test(value)
+    || (metadataValue !== undefined && /^(?:|待确认|待核对|待复核|待人工复核|未确认|未核对|pending|pending_human_review|approved|rejected|ready|document[-:]version:[\w:./-]+|section[-:]version:[\w:./-]+|[a-f0-9]{64}|https?:\/\/[^，。；;！？\s]+|[^，。；;！？=≠]+\.pdf)$/iu.test(metadataValue))
     || /^(?:查看|打开|对照)(?:教材)?原书[↗↖→。.!！]*$/u.test(value)
 }
 

@@ -49,9 +49,9 @@ test('formatted section or point titles and source anchors cannot masquerade as 
     '## 1-1 合成小节1\n\nPDF 第 9 页', '## 合成小节1\n\n原书 PDF 页：9',
     '## 合成小节1\n\n原书页码：PDF 第9–11页\n来源版本：document-version:519:3',
     '## 合成小节1\n\n[对照教材原书 ↗](https://example.test/source)', '## 合成小节1\n\n版本：document-version:519:3',
-    '## 合成小节1\n\n【PDF 第9页】', '## 合成小节1\n\n原书页码：待确认', '## 合成小节1\n\n候选状态：待人工复核', '## 合成小节1\n\n第9页',
+    '## 合成小节1\n\n【PDF 第9页】', '## 合成小节1\n\n原书页码：待确认', '## 合成小节1\n\n候选状态：待人工复核', '教材小节：合成小节1', '对应栏目：合成定义', '来源文件：原书.pdf', '来源：https://example.test/book.pdf', 'SHA256：' + 'a'.repeat(64), '## 合成小节1\n\n第9页',
     '一、合成小节1', '壹、合成小节1', '（一）合成小节1', '①合成小节1', '㊀合成小节1', 'Ⅰ. 合成小节1', 'Ⅱ、合成小节1', '(IV) 合成小节1',
-    '【合成小节1】', '〔合成小节1〕', '［合成小节1］', '【一、合成小节1】', '【①合成小节1】',
+    '（合成小节1）', '(合成小节1)', '（定义）', '（一、合成小节1）', '【合成小节1】', '〔合成小节1〕', '［合成小节1］', '【一、合成小节1】', '【①合成小节1】',
     '<!-- textbook-source-anchor -->\n教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：1']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
@@ -69,11 +69,12 @@ test('formatted section or point titles and source anchors cannot masquerade as 
 })
 
 test('short definitions and formulas remain valid supported body', () => {
-  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '二', 'IV', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。', '一、合成小节1：三角形内角和为180°。']) {
+  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '二', 'IV', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```', 'PDF 第9页中，直角三角形的两锐角互余。', '一、合成小节1：三角形内角和为180°。', '来源：PDF 第9页，三角形内角和为180°。', '原书页码：第9页。一般地，形如 y=k/x（k≠0）的函数叫做反比例函数。', '来源：三角形内角和为180°。', '教材小节：y=k/x（k≠0）', '对应栏目：三角形内角和为180°。']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
     assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)
     assert.equal(grade9MathSourceBody({ textbookStructureDraft: changed[0], structureDraftHash: structureDraftHash(changed[0]) }), `### 定义\n\n${text}`)
+    assert.ok(bindGrade9MathStructureDraft(changed[0], { pdfHash: hash, pdfDocumentId: 519, manifestHash: 'b'.repeat(64), sourceMode: 'registered_pdf', contentDocumentVersionRef: 'actual', bindingDocumentVersionRef: 'actual', bindingSectionVersionRef: 'section' }, { documentVersionRef: 'actual', sectionVersionRef: 'section' }))
   }
 })
 
