@@ -464,7 +464,7 @@ const messageRow = (id: number, sequence: number, role = 'assistant') => ({
   role,
   content: `消息 ${id}`,
   attachments: id === 11 ? [{ type: 'pdf', url: '/uploads/chat/math.pdf' }] : null,
-  sources: id === 11 ? [{ citationLabel: 'S1', documentId: 73, chunkId: 7 }] : null,
+  sources: id === 11 ? [{ citationLabel: 'S1', documentId: 73, chunkId: 7, documentVersionId: 29, documentVersionRef: 'document-version:73:4' }] : null,
   contentType: null,
   inputTokens: null,
   outputTokens: id,
@@ -556,7 +556,7 @@ test('the V1 message GET adapter aggregates the legacy array and exposes explici
   }
   const secondMessage = {
     messageRef: 'student-v1-message:12', role: 'assistant', content: '先看题设。',
-    attachments: null, sources: [{ citationLabel: 'S1', documentId: 73, chunkId: 7 }],
+    attachments: null, sources: [{ citationLabel: 'S1', documentId: 73, chunkId: 7, documentVersionId: 29, documentVersionRef: 'document-version:73:4' }],
     contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56,
     sequence: 2, createdAt: '2026-08-30T00:02:00.000Z',
   }
@@ -580,6 +580,7 @@ test('the V1 message GET adapter aggregates the legacy array and exposes explici
     { id: 11, sessionId: 41, role: 'user', content: '请解释这道题', attachments: firstMessage.attachments, sources: null, contentType: null, inputTokens: null, outputTokens: null, latencyMs: null, sequence: 1, createdAt: '2026-08-30T00:01:00.000Z', feedback: null },
     { id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z', feedback: null, feedbackUnavailable: true },
   ])
+  assert.equal((legacy[1].sources as any)[0].documentVersionRef, 'document-version:73:4')
   assert.equal(reads[0].limit, 100)
   assert.equal(reads[1].cursor, 'next-page')
 

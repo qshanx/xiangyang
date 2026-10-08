@@ -46,6 +46,8 @@ function createFixture(options?: {
     knowledgeBaseName: '七年级数学',
     documentId: 9,
     chunkId: 11,
+    documentVersionId: 19,
+    documentVersionRef: 'document-version:9:2',
     documentName: '数学七年级下册.pdf',
     fileType: 'pdf',
     fileHash: 'book-hash',
@@ -236,6 +238,20 @@ test('LearningUnit V1 stream uses the Gateway alias and completes after assistan
     return
   }
   assert.equal(outcome.answer.sources[0].documentRef, 'document:9')
+  assert.equal(outcome.answer.sources[0].documentVersionRef, 'document-version:9:2')
+  assert.deepEqual(fixture.messages.find(message => message.role === 'assistant')?.sources, [{
+    citationLabel: 'S1',
+    knowledgeBaseId: 6,
+    knowledgeBaseName: '七年级数学',
+    documentId: 9,
+    chunkId: 11,
+    documentVersionId: 19,
+    documentVersionRef: 'document-version:9:2',
+    documentName: '数学七年级下册.pdf',
+    fileType: 'pdf',
+    fileHash: 'book-hash',
+    snippet: '代入消元法可以把二元一次方程组转化为一元一次方程。',
+  }])
   assert.equal(outcome.stateVersion, 2)
   assert.deepEqual(fixture.order, [
     'claim-user-sequence',

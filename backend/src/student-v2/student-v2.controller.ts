@@ -157,6 +157,7 @@ export class StudentV2Controller {
       documentId: this.readNumericRef(source.documentRef, 'document'),
       chunkId: source.chunkRef ? this.readNumericRef(source.chunkRef, 'chunk') : 0,
       ...(source.documentVersionId ? { documentVersionId: source.documentVersionId } : {}),
+      ...(source.documentVersionRef ? { documentVersionRef: source.documentVersionRef } : {}),
       documentName: source.documentName,
       fileType: source.fileType,
       fileHash: source.fileHash,

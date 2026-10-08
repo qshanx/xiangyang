@@ -1,0 +1,10 @@
+# {"suite":"grade9-teacher-reviewable-sync","phase":"rollback","subject":"math","oldVersionRef":"document-version:701:1","candidateVersionRef":"document-version:701:2","oldStatus":"ready","candidateStatus":"building","activeOldBindings":30,"candidateBindings":0}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"retry","subject":"math","oldVersionRef":"document-version:701:1","candidateVersionRef":"document-version:701:2","rootCurrentReadyVersionId":2,"activeCandidateBindings":30,"retiredOldBindings":30}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"rollback","subject":"english","oldVersionRef":"document-version:731:1","candidateVersionRef":"document-version:731:2","oldStatus":"ready","candidateStatus":"building","activeOldBindings":20,"candidateBindings":0}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"retry","subject":"english","oldVersionRef":"document-version:731:1","candidateVersionRef":"document-version:731:2","rootCurrentReadyVersionId":4,"activeCandidateBindings":20,"retiredOldBindings":20}
+# Subtest: PostgreSQL: Grade 9 reviewed math and English promotion rolls back course synchronization atomically and switches only on retry
+ok 505 - PostgreSQL: Grade 9 reviewed math and English promotion rolls back course synchronization atomically and switches only on retry
+  ---
+  duration_ms: 1429.228917
+  type: 'test'
+  ...

@@ -71,6 +71,15 @@ if [[ "$selected_vocabulary" == 1 ]]; then
   export VOCABULARY_VERSION_PROTECTION_TEST_DATABASE_URL="$vocabulary_url"
   export VOCABULARY_ADAPTATION_DATABASE_URL="$vocabulary_url"
 fi
+# Grade 9 reviewable textbook synchronization mutates a fixed catalog profile.
+# Keep it isolated from the generic regression database and only create it when
+# its real PostgreSQL test is selected.
+selected_grade9_sync=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_grade9_sync" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression grade9_regression
+  grade9_url="postgresql://codex@127.0.0.1:$regression_port/grade9_regression"
+  export GRADE9_TEACHER_REVIEWABLE_SYNC_TEST_DATABASE_URL="$grade9_url"
+fi
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.
@@ -85,10 +94,23 @@ run_learning_report_tests_if_selected() {
   fi
 }
 if [[ "${1:-}" == "--database-only" && "$#" == 1 ]]; then
-  node --test --require ts-node/register \
-    test/document-versioning-postgres.integration.spec.ts \
-    test/five-step-completion-evidence.postgres.integration.spec.ts \
-    test/five-step-reflection-atomic.postgres.integration.spec.ts
+  database_tests=()
+  while IFS= read -r database_test; do
+    [[ -n "$database_test" ]] && database_tests+=("$database_test")
+  done < <(node -e '
+    const defaults = [
+      "test/document-versioning-postgres.integration.spec.ts",
+      "test/five-step-completion-evidence.postgres.integration.spec.ts",
+      "test/five-step-reflection-atomic.postgres.integration.spec.ts",
+      "test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts",
+    ];
+    const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null;
+    if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array");
+    for (const file of files === null ? defaults : defaults.filter(file => files.includes(file))) console.log(file);
+  ')
+  if [[ "${#database_tests[@]}" -gt 0 ]]; then
+    node --test --require ts-node/register "${database_tests[@]}"
+  fi
 elif [[ "${1:-}" == "--ci" ]]; then
   npm run test:ci
   run_learning_report_tests_if_selected

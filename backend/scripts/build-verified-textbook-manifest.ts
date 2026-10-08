@@ -6,7 +6,7 @@ type VisionCorrection = { pageNumber: number; appendText?: string; replaceText?:
 type Page = { pageNumber: number; text: string; title?: string; pageType?: 'blank' | 'body'; sectionPath?: string[] }
 type Section = { sectionNo: string; sectionTitle: string; pageNumber?: number; sectionCode?: string }
 type Outline = { chapterNo: number; chapterLabel: string; chapterTitle: string; pageStart: number; pageEnd: number; confidence: 'high' | 'medium' | 'low'; sourceText?: string; sections: Section[] }
-type Metadata = { grade: 3 | 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition: string }
+type Metadata = { grade: 3 | 7 | 8 | 9; subject: 'math' | 'english'; volume: 'upper' | 'lower' | 'all-in-one'; edition: string }
 
 function args(): Args {
   const result: Args = {}
@@ -65,11 +65,13 @@ function pagesFromOcr(text: string, expectedPages: number): Page[] {
 function normalizeMetadata(value: unknown): Metadata {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('教材元数据必须为 JSON object')
   const source = value as Partial<Metadata>
-  if (![3, 7, 8].includes(source.grade || 0) || !['math', 'english'].includes(source.subject || '') || !['upper', 'lower'].includes(source.volume || '') || typeof source.edition !== 'string' || !source.edition.trim()) {
+  const grade9AllInOneEnglish = source.grade === 9 && source.subject === 'english' && source.volume === 'all-in-one'
+  const establishedScope = [3, 7, 8].includes(source.grade || 0) && ['math', 'english'].includes(source.subject || '') && ['upper', 'lower'].includes(source.volume || '')
+  if ((!establishedScope && !grade9AllInOneEnglish) || typeof source.edition !== 'string' || !source.edition.trim()) {
     throw new Error('教材元数据必须包含 grade、subject、volume 和 edition')
   }
   if (source.grade === 3 && source.subject !== 'math') throw new Error('本次三年级教材仅支持数学')
-  return { grade: source.grade as 3 | 7 | 8, subject: source.subject as 'math' | 'english', volume: source.volume as 'upper' | 'lower', edition: source.edition.trim() }
+  return { grade: source.grade as 3 | 7 | 8 | 9, subject: source.subject as 'math' | 'english', volume: source.volume as 'upper' | 'lower' | 'all-in-one', edition: source.edition.trim() }
 }
 
 function normalizeReview(value: unknown, pageCount: number) {

@@ -6,6 +6,7 @@ export type ContentSourceIdentity = {
   contentTitle: string
   documentRef: string
   documentVersionId?: number
+  documentVersionRef?: string
   revisionRef: string
   title: string
   mediaType: string

@@ -8,6 +8,8 @@ type RunInput = {
   actorId: number
   /** Candidate textbooks remain review-only and never become student courses. */
   courseStatus?: 0 | 1
+  /** Only the locked Grade 9 reviewable importer may replace an active source binding. */
+  replaceActiveBindings?: boolean
 }
 
 type BindingPlan = {
@@ -29,7 +31,7 @@ export function isSupplementaryTextbookOutline(outline: { sourceText?: string | 
 export class Grade8MathCourseBootstrap {
   constructor(
     private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> },
-    private readonly contentBindings: Pick<CourseContentBindingService, 'create' | 'list'>,
+    private readonly contentBindings: Pick<CourseContentBindingService, 'create' | 'list' | 'replace'>,
   ) {}
 
   async run(raw: RunInput) {
@@ -105,16 +107,21 @@ export class Grade8MathCourseBootstrap {
 
     for (const plan of prepared.plans) {
       const existing = await this.contentBindings.list(plan.lessonId)
-      if (existing.some((binding: any) => binding.status === 'active'
-        && binding.documentVersionRef === plan.documentVersionRef
-        && binding.outlineVersionRef === plan.outlineVersionRef
-        && binding.sectionVersionRef === plan.sectionVersionRef)) continue
+      const activeBindings = existing.filter((binding: any) => binding.status === 'active')
+      if (activeBindings.length > 1) throw new Error('GRADE8_COURSE_ACTIVE_BINDING_AMBIGUOUS')
+      const active = activeBindings[0]
+      if (active?.documentVersionRef === plan.documentVersionRef
+        && active.outlineVersionRef === plan.outlineVersionRef
+        && active.sectionVersionRef === plan.sectionVersionRef) continue
       const fingerprint = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
-      await this.contentBindings.create({
+      const command = {
         ...plan,
         idempotencyKey: `grade8-bootstrap:${fingerprint}`,
         context: { requestId: `grade8-bootstrap-${prepared.courseId}`, correlationId: `grade8-course-${prepared.courseId}` },
-      }, input.actorId)
+      }
+      if (active && !input.replaceActiveBindings) throw new Error('GRADE8_COURSE_ACTIVE_BINDING_REPLACEMENT_REQUIRES_EXPLICIT_AUTHORIZATION')
+      if (active) await this.contentBindings.replace(active.bindingRef, { ...command, reason: '教材原书版本更新' }, input.actorId)
+      else await this.contentBindings.create(command, input.actorId)
     }
     await this.prisma.$transaction(async tx => {
       await tx.course.update({ where: { id: prepared.courseId }, data: { status: input.courseStatus } })
@@ -127,6 +134,7 @@ export class Grade8MathCourseBootstrap {
     if (!Array.isArray(value.documentVersionRefs) || value.documentVersionRefs.length < 1 || value.documentVersionRefs.length > 2 || new Set(value.documentVersionRefs).size !== value.documentVersionRefs.length || value.documentVersionRefs.some(ref => !/^document-version:[1-9]\d*:[1-9]\d*$/.test(ref))) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (typeof value.courseName !== 'string' || !value.courseName.trim() || value.courseName.trim().length > 200) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (value.courseStatus !== undefined && value.courseStatus !== 0 && value.courseStatus !== 1) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    if (value.replaceActiveBindings !== undefined && typeof value.replaceActiveBindings !== 'boolean') throw new Error('GRADE8_COURSE_INPUT_INVALID')
     return { ...value, courseName: value.courseName.trim(), courseStatus: value.courseStatus ?? 1 }
   }
 }

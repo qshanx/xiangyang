@@ -37,6 +37,7 @@ export function toLegacyContentSources(content: ContentSupplyReady): SourceCitat
       documentId,
       chunkId: readRetrievalRef(source.sourceRef, documentId),
       ...(source.documentVersionId ? { documentVersionId: source.documentVersionId } : {}),
+      ...(source.documentVersionRef ? { documentVersionRef: source.documentVersionRef } : {}),
       documentName: source.title,
       fileType: source.mediaType,
       fileHash: source.revisionRef.replace(/^sha256:/, ''),

@@ -92,6 +92,8 @@ test('structure candidates retain OCR evidence, correction notes, and one PDF pa
   assert.match(page, /sourceEditorialIssues\?: string\[\]/)
   assert.match(page, /stem\?: string/)
   assert.match(page, /候选状态：<\/strong>待人工复核 · 未入库 · 不可评分/)
+  assert.match(page, /isGrade9ReviewableTextbook/)
+  assert.match(page, /候选状态：<\/strong>待人工复核 · 教材可调用 · 不自动评分/)
   assert.match(page, /规范整理正文 · 待人工确认/)
   assert.match(page, /OCR 原文/)
   assert.match(page, /function blockHasSourceDifference/)

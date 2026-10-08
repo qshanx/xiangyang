@@ -94,9 +94,11 @@ type SectionLocationCandidate = {
   nextSectionPageStart?: number
   nextSectionTitle?: string
 }
-// Narrow production cutover: the page-reviewed Grade 8 upper Lu-Jiao math PDF.
+// Narrow textbook cutover: current page-reviewed Lu-Jiao math PDFs.
 const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
   'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7',
+  '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75',
+  '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81',
 ])
 
 function parseChineseNumeral(value: string): number | null {

@@ -263,7 +263,7 @@ export class KnowledgeAdminController {
     if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
     if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
     const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({ knowledgeBaseId: id, bundleRef, manifestPath: manifest.path })
-    const prepared = await this.verifiedTextbookImport.prepare({ knowledgeBaseId: id, actorId: req.user.id, source: source as Express.Multer.File, manifest }, false)
+    const prepared = await this.verifiedTextbookImport.prepare({ knowledgeBaseId: id, actorId: req.user.id, source: source as Express.Multer.File, manifest }, 'approved')
     void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => this.logger.error(`教材 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`))
     return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
   }
@@ -289,7 +289,15 @@ export class KnowledgeAdminController {
     const targetDocumentId = req.body?.targetDocumentId as string | undefined
     const targetId = targetDocumentId === undefined || targetDocumentId === '' ? undefined : Number(targetDocumentId)
     if (targetId !== undefined && (!Number.isSafeInteger(targetId) || targetId < 1)) throw new BadRequestException('targetDocumentId 必须是正整数')
-    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) })
+    const mode = req.body?.reviewMode
+    if (mode !== undefined && mode !== 'teacher_reviewable') throw new BadRequestException('reviewMode 不支持')
+    if (mode === 'teacher_reviewable' && !(req.user?.roles || []).includes('admin_super') && !(req.user?.permissions || []).includes('course:edit')) {
+      throw new ForbiddenException('待复核教材同步课程需要课程编辑权限')
+    }
+    const input = { knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) }
+    return mode === 'teacher_reviewable'
+      ? this.verifiedTextbookImport.importTeacherReviewable(input)
+      : this.verifiedTextbookImport.import(input)
   }
 
   @Post(':id/documents/verified-rag-import') @Permission('knowledge_base:edit')

@@ -5,13 +5,15 @@ import { extname } from 'node:path'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
 import type { OutlineEntry } from '../outline/outline.service'
 import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './document-version-write-cutover.service'
+import type { DocumentPromotionWork } from './document-versioning.service'
+import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile, type Grade9TeacherReviewableSource } from './grade9-teacher-reviewable-course-sync.service'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
 type FormulaReview = { checkedPageNumbers: number[]; failedPageNumbers: number[] }
 type VerifiedTextbookManifest = {
   schemaVersion: 1
-  source: { sha256: string; pageCount: number; grade: 3 | 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
+  source: { sha256: string; pageCount: number; grade: 3 | 7 | 8 | 9; subject: 'math' | 'english'; volume: 'upper' | 'lower' | 'all-in-one'; edition?: string }
   /** This review is physical-page/OCR validation, not knowledge-point completeness approval. */
   review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[]; formulaReview?: FormulaReview }
   knowledgePointReview?: { status: 'pending' }
@@ -19,7 +21,8 @@ type VerifiedTextbookManifest = {
   outline?: VerifiedOutline[]
 }
 
-type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate }
+type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate; source: VerifiedTextbookManifest['source'] }
+type ImportMode = 'approved' | 'candidate' | 'teacher_reviewable'
 
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
 @Injectable()
@@ -27,10 +30,31 @@ export class VerifiedTextbookImportService {
   constructor(
     @Optional() private readonly cutover?: DocumentVersionWriteCutover,
     @Optional() @Inject('PRISMA') private readonly prisma?: { knowledgeBase: { findUnique(input: unknown): Promise<{ isActive: number } | null> } },
+    @Optional() private readonly grade9CourseSync?: Grade9TeacherReviewableCourseSyncService,
   ) {}
 
   async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
-    return this.compilePrepared(await this.prepare(input, false))
+    return this.compilePrepared(await this.prepare(input, 'approved'))
+  }
+
+  /**
+   * This narrow path keeps a verified source usable in the published textbook
+   * and AI-coach catalog while its editorial/knowledge-point review remains
+   * visibly pending.  Its supported scope is explicitly enumerated in
+   * normalizeManifest; other pending manifests remain private candidates.
+   */
+  async importTeacherReviewable(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
+    const prepared = await this.prepare(input, 'teacher_reviewable')
+    const sync = this.grade9CourseSync!
+    let course: Awaited<ReturnType<Grade9TeacherReviewableCourseSyncService['sync']>> | undefined
+    const syncInput = { knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, source: prepared.source as Grade9TeacherReviewableSource }
+    const imported = await this.compilePrepared(prepared, async (tx, versionRef) => {
+      course = await sync.syncInTransaction(tx, { ...syncInput, versionRef })
+    })
+    if (imported.status !== 'ready' || !imported.versionRef) throw new ConflictException('待复核教材课程接入 capability 未装配')
+    // A replay of an already ready receipt has no new promotion to join.
+    course ??= await sync.sync({ ...syncInput, versionRef: imported.versionRef })
+    return { ...imported, course }
   }
 
   /** Candidate imports are restricted to inactive knowledge bases and can never be student-visible. */
@@ -38,33 +62,37 @@ export class VerifiedTextbookImportService {
     if (!this.prisma) throw new ConflictException('候选教材导入 capability 未装配')
     const knowledgeBase = await this.prisma.knowledgeBase.findUnique({ where: { id: input.knowledgeBaseId }, select: { isActive: true } })
     if (!knowledgeBase || knowledgeBase.isActive !== 0) throw new BadRequestException('候选教材只能导入未启用的知识库')
-    return this.importInternal(input, true)
+    return this.importInternal(input, 'candidate')
   }
 
-  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, candidate: boolean) {
-    return this.compilePrepared(await this.prepare(input, candidate))
+  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, mode: ImportMode) {
+    return this.compilePrepared(await this.prepare(input, mode))
   }
 
-  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, candidate: boolean): Promise<PreparedVerifiedTextbook> {
+  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, mode: ImportMode = 'approved'): Promise<PreparedVerifiedTextbook> {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
     let accepted = false
     try {
-      const parsed = await this.readCandidate(input.manifest.path, candidate)
+      const parsed = await this.readCandidate(input.manifest.path, mode)
+      if (mode === 'teacher_reviewable') {
+        if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
+        await this.grade9CourseSync.preflight(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource, parsed.candidate.reviewedOutline || [])
+      }
       const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId })
       accepted = true
-      return { receipt, candidate: parsed.candidate }
+      return { receipt, candidate: parsed.candidate, source: parsed.source }
     } finally {
       await unlink(input.manifest.path).catch(() => undefined)
       if (!accepted) await unlink(input.source.path).catch(() => undefined)
     }
   }
 
-  async compilePrepared(prepared: PreparedVerifiedTextbook) {
+  async compilePrepared(prepared: PreparedVerifiedTextbook, promotionWork?: DocumentPromotionWork) {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') return { ...prepared.receipt, reused: true }
-    return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate)), reused: prepared.receipt.duplicate }
+    return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate, promotionWork)), reused: prepared.receipt.duplicate }
   }
 
   /**
@@ -77,7 +105,7 @@ export class VerifiedTextbookImportService {
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
     let accepted = false
     try {
-      const parsed = await this.readCandidate(input.manifest.path, false)
+      const parsed = await this.readCandidate(input.manifest.path, 'approved')
       const receipt = await this.cutover.acceptVerifiedTextbook({
         knowledgeBaseId: input.knowledgeBaseId,
         actorId: input.actorId,
@@ -88,21 +116,21 @@ export class VerifiedTextbookImportService {
         reviewFingerprint: parsed.reviewFingerprint,
       })
       accepted = true
-      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate })
+      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate, source: parsed.source })
       return { ...completed, ragOnly: true }
     } finally {
       if (!accepted) await unlink(input.manifest.path).catch(() => undefined)
     }
   }
 
-  private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
+  private async readCandidate(path: string, mode: ImportMode): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
     let value: unknown
     let raw: Buffer
     try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
-    const manifest = this.normalizeManifest(value, candidate)
-    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
+    const manifest = this.normalizeManifest(value, mode)
+    const parser = mode === 'candidate' ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
     const contents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
-      .map(page => ({ ...page, metadata: { ...page.metadata, knowledgePointReviewStatus: 'pending' } }))
+      .map(page => ({ ...page, metadata: { ...page.metadata, knowledgePointReviewStatus: 'pending', sourceReviewStatus: manifest.review.status } }))
     // A candidate remains non-student-visible, but a reviewer-supplied directory
     // is still the authoritative structural boundary for its RAG compilation.
     const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
@@ -110,16 +138,18 @@ export class VerifiedTextbookImportService {
     return { sourceHash: manifest.source.sha256, manifestHash: createHash('sha256').update(raw).digest('hex'), source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
 
-  private normalizeManifest(value: unknown, candidate = false): VerifiedTextbookManifest {
+  private normalizeManifest(value: unknown, mode: ImportMode = 'approved'): VerifiedTextbookManifest {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('教材识别清单结构不合法')
     const manifest = value as Partial<VerifiedTextbookManifest>; const source = manifest.source
-    const expectedReviewStatus = candidate ? 'pending' : 'approved'
-    if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== expectedReviewStatus) throw new BadRequestException(candidate ? '候选教材识别清单必须为待复核的 schemaVersion=1' : '教材识别清单必须为已审核的 schemaVersion=1')
+    const expectedReviewStatus = mode === 'approved' ? 'approved' : 'pending'
+    if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== expectedReviewStatus) throw new BadRequestException(mode === 'approved' ? '教材识别清单必须为已审核的 schemaVersion=1' : '候选教材识别清单必须为待复核的 schemaVersion=1')
     if (manifest.knowledgePointReview && manifest.knowledgePointReview.status !== 'pending') throw new BadRequestException('页级识别验收不能替代知识点正文人工复核')
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
+    const grade9TeacherReviewable = mode === 'teacher_reviewable' && source.grade === 9
+      && grade9TeacherReviewableProfile(source as Grade9TeacherReviewableSource)
     const supported = (source.grade === 3 && source.subject === 'math')
       || ([7, 8].includes(source.grade as number) && ['math', 'english'].includes(source.subject || ''))
-    if (!supported || !['upper', 'lower'].includes(source.volume || '')) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
+    if ((mode === 'teacher_reviewable' && !grade9TeacherReviewable) || (mode !== 'teacher_reviewable' && (!supported || !['upper', 'lower'].includes(source.volume || '')))) throw new BadRequestException('教材识别清单的年级、学科、册别或原书身份不在本次范围内')
     if (!Array.isArray(manifest.pages) || manifest.pages.length !== source.pageCount) throw new BadRequestException('教材识别清单页数不连续')
     const review = manifest.review as Partial<VerifiedTextbookManifest['review']>
     if (!Array.isArray(review.checkedPageNumbers) || !Array.isArray(review.failedPageNumbers)
@@ -128,7 +158,7 @@ export class VerifiedTextbookImportService {
       throw new BadRequestException('教材识别清单缺少有效的全页复核记录')
     }
     const checked = new Set(review.checkedPageNumbers)
-    if (!candidate && (checked.size !== source.pageCount || review.checkedPageNumbers.length !== source.pageCount || review.failedPageNumbers.length > 0
+    if (mode === 'approved' && (checked.size !== source.pageCount || review.checkedPageNumbers.length !== source.pageCount || review.failedPageNumbers.length > 0
       || Array.from({ length: source.pageCount! }, (_, index) => !checked.has(index + 1)).some(Boolean))) {
       throw new BadRequestException('教材必须完成全部物理页复核且不存在失败页才可导入')
     }
@@ -138,9 +168,9 @@ export class VerifiedTextbookImportService {
       return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
     })
     if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
-    const formulaReview = this.normalizeFormulaReview(review.formulaReview, source, pages, candidate)
+    const formulaReview = this.normalizeFormulaReview(review.formulaReview, source, pages, mode !== 'approved')
     const outline = manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
-    if (!candidate && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
+    if (mode === 'approved' && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
     return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers, ...(formulaReview ? { formulaReview } : {}) }, pages, ...(outline ? { outline } : {}) }
   }
 

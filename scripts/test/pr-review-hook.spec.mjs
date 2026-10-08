@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { execFileSync, spawnSync } from 'node:child_process'
 
 test('native hook denies direct PR commands but permits read-only commands and formal entry', () => {
@@ -25,7 +26,7 @@ test('installation preserves other hooks and does not create native trust', () =
   try {
     const config = join(root, 'hooks.json')
     writeFileSync(config, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'existing' }, { type: 'command', command: 'old-pr', statusMessage: '检查向阳 PR 独立审查入口' }] }], PostToolUse: [{ matcher: 'Write', hooks: [] }] } }))
-    const install = () => execFileSync('node', [new URL('../install-pr-review-hook.mjs', import.meta.url).pathname, config])
+    const install = () => execFileSync('node', [fileURLToPath(new URL('../install-pr-review-hook.mjs', import.meta.url)), config])
     install(); install()
     const result = JSON.parse(readFileSync(config))
     assert.equal(result.hooks.PreToolUse.length, 2)

@@ -62,6 +62,103 @@ test('resolve uses block pages and outline range to build durable citations', as
   }])
 })
 
+test('resolve projects a ready document version ref without deriving it from the row id', async () => {
+  const versionQueries: any[] = []
+  const prisma: any = {
+    knowledgeDocumentVersion: {
+      findFirst: async (query: any) => {
+        versionQueries.push(query)
+        return {
+          id: 41,
+          versionRef: 'document-version:7:3',
+          documentId: 7,
+          sourceFileNameSnapshot: '数学七年级下册.pdf',
+          sourceFileType: 'pdf',
+          sourceFileHash: 'version-hash',
+          document: {
+            id: 7,
+            knowledgeBaseId: 3,
+            knowledgeBase: { id: 3, name: '七年级下册数学' },
+          },
+        }
+      },
+    },
+    documentVersionChunk: {
+      findMany: async () => [{
+        id: 11,
+        chunkIndex: 4,
+        content: '三角形任意两边之和大于第三边。',
+        metadata: {},
+        blockIdRange: { blockIndices: [] },
+      }],
+    },
+    documentOutlineVersion: { findMany: async () => [] },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 11,
+    documentId: 7,
+    documentVersionId: 41,
+    fileName: '数学七年级下册.pdf',
+    content: '三角形任意两边之和大于第三边。',
+    score: 0.9,
+    knowledgeBaseId: 3,
+  }])
+
+  assert.equal(source.documentVersionId, 41)
+  assert.equal(source.documentVersionRef, 'document-version:7:3')
+  assert.equal(source.fileHash, 'version-hash')
+  assert.deepEqual(versionQueries, [{
+    where: { id: 41, documentId: { in: [7] }, status: 'ready' },
+    include: { document: { include: { knowledgeBase: { select: { id: true, name: true } } } } },
+  }])
+})
+
+test('resolve omits documentVersionRef when a ready source row cannot prove one', async () => {
+  const prisma: any = {
+    knowledgeDocumentVersion: {
+      findFirst: async () => ({
+        id: 41,
+        documentId: 7,
+        sourceFileNameSnapshot: '数学七年级下册.pdf',
+        sourceFileType: 'pdf',
+        sourceFileHash: 'version-hash',
+        document: {
+          id: 7,
+          knowledgeBaseId: 3,
+          knowledgeBase: { id: 3, name: '七年级下册数学' },
+        },
+      }),
+    },
+    documentVersionChunk: {
+      findMany: async () => [{
+        id: 11,
+        chunkIndex: 4,
+        content: '三角形任意两边之和大于第三边。',
+        metadata: {},
+        blockIdRange: { blockIndices: [] },
+      }],
+    },
+    documentOutlineVersion: { findMany: async () => [] },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 11,
+    documentId: 7,
+    documentVersionId: 41,
+    fileName: '数学七年级下册.pdf',
+    content: '三角形任意两边之和大于第三边。',
+    score: 0.9,
+    knowledgeBaseId: 3,
+  }])
+
+  assert.equal(source.documentVersionId, 41)
+  assert.equal(source.documentVersionRef, undefined)
+  assert.equal(Object.prototype.hasOwnProperty.call(source, 'documentVersionRef'), false)
+})
+
 test('selectForAnswer only exposes sources explicitly cited by the answer', () => {
   const service = new SourceCitationService({} as any)
   const sources = [1, 2, 3, 4].map(i => ({

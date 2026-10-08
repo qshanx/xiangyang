@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
 import { DocumentImportService } from './document-import.service'
-import { DocumentVersioningService } from './document-versioning.service'
+import { DocumentVersioningService, type DocumentPromotionWork } from './document-versioning.service'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
 
 type EntryKind = 'upload' | 'confirm' | 'archive' | 'zip_member' | 'verified_import'
@@ -179,7 +179,7 @@ export class DocumentVersionWriteCutover {
   /** The candidate stays in-memory only for this synchronous authenticated
    * command; the immutable source and every published artifact are persisted
    * by the existing receipt-bound versioning flow. */
-  async compileVerifiedTextbook(commandRef: string, parsed: ParsedDocumentCandidate): Promise<AcceptedWriteCommand> {
+  async compileVerifiedTextbook(commandRef: string, parsed: ParsedDocumentCandidate, promotionWork?: DocumentPromotionWork): Promise<AcceptedWriteCommand> {
     if (!commandRef || !this.documentImport) throw new ConflictException('版本化在线编译 capability 未装配')
     const receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!receipt || receipt.entryKind !== 'verified_import') throw new ConflictException('已审核教材 receipt 不存在')
@@ -189,6 +189,7 @@ export class DocumentVersionWriteCutover {
       documentId: receipt.documentId,
       stagingObjectRef: receipt.stagingObjectRef,
       parsed,
+      promotionWork,
       receipt: { commandRef, expectedStateVersion: receipt.stateVersion, reclaim: receipt.status === 'building' },
     })
     if (compiled.status !== 'ready') throw new ConflictException(`已审核教材候选未通过: ${compiled.failureCode}`)

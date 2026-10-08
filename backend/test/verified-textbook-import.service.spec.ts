@@ -4,8 +4,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { BadRequestException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException } from '@nestjs/common'
+import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
+import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
 
 const source = { sha256: 'a'.repeat(64), pageCount: 2, grade: 7 as const, subject: 'math' as const, volume: 'upper' as const }
 const pages = [{ pageNumber: 1, text: '第一章' }, { pageNumber: 2, text: '第一节' }]
@@ -62,8 +64,302 @@ test('grade 3 math textbook requires a reviewed outline and preserves it for com
 
 test('candidate textbook accepts a pending manifest only in candidate mode', () => {
   const service = new VerifiedTextbookImportService()
-  assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), true))
+  assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), 'candidate'))
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] })), BadRequestException)
+})
+
+test('Grade 9 all-in-one English can remain teacher-reviewable while the textbook source is usable', () => {
+  const service = new VerifiedTextbookImportService()
+  const grade9English = {
+    ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
+    source: { ...source, sha256: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', grade: 9, subject: 'english', volume: 'all-in-one' },
+  }
+  assert.doesNotThrow(() => (service as any).normalizeManifest(grade9English, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, sha256: 'b'.repeat(64) } }, 'teacher_reviewable'), BadRequestException)
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, volume: 'upper' } }, 'teacher_reviewable'), BadRequestException)
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9English, source: { ...grade9English.source, subject: 'math' } }, 'teacher_reviewable'), BadRequestException)
+  assert.throws(() => (service as any).normalizeManifest(grade9English, 'approved'), BadRequestException)
+})
+
+test('Grade 9 upper math can remain teacher-reviewable while the textbook source is usable', () => {
+  const service = new VerifiedTextbookImportService()
+  const grade9Math = {
+    ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
+    source: { ...source, sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' },
+  }
+  assert.doesNotThrow(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest({ ...grade9Math, source: { ...grade9Math.source, volume: 'lower' } }, 'teacher_reviewable'), BadRequestException)
+})
+
+test('teacher-reviewable profile is locked to its approved knowledge base, course, and source hash', () => {
+  const math = grade9TeacherReviewableProfile({ sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' })
+  assert.deepEqual({ knowledgeBaseId: math?.knowledgeBaseId, courseId: math?.courseId, lessons: math?.lessons }, { knowledgeBaseId: 70, courseId: 78, lessons: 30 })
+  assert.equal(grade9TeacherReviewableProfile({ sha256: 'f'.repeat(64), grade: 9, subject: 'math', volume: 'upper' }), null)
+})
+
+function grade9MathOutline() {
+  return Array.from({ length: 5 }, (_, unitIndex) => ({
+    chapterLabel: `第${unitIndex + 1}章`, chapterTitle: `单元${unitIndex + 1}`,
+    pageStart: unitIndex * 6 + 1, pageEnd: unitIndex * 6 + 6,
+    sections: Array.from({ length: 6 }, (_, lessonIndex) => ({ sectionTitle: `${unitIndex + 1}-${lessonIndex + 1}`, pageNumber: unitIndex * 6 + lessonIndex + 1 })),
+  }))
+}
+
+function usePreflightFixtureProfile(service: Grade9TeacherReviewableCourseSyncService, outlines: ReturnType<typeof grade9MathOutline>) {
+  const profile = grade9TeacherReviewableProfile({ sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' })!
+  const outlineHash = createHash('sha256').update(JSON.stringify(outlines)).digest('hex')
+  service.assertTarget = async () => ({ ...profile, outlineHash })
+}
+
+test('teacher-reviewable HTTP import requires course editing before calling any importer', () => {
+  let writes = 0
+  const controller = new KnowledgeAdminController({} as any, {} as any, undefined, undefined, undefined, {
+    importTeacherReviewable: () => { writes += 1 }, import: () => { writes += 1 },
+  } as any)
+  const files = { source: [{} as Express.Multer.File], manifest: [{} as Express.Multer.File] }
+  assert.throws(() => controller.importVerifiedTextbook(70, files, { user: { id: 7, permissions: ['knowledge_base:edit'], roles: ['teacher'] }, body: { reviewMode: 'teacher_reviewable' } }), ForbiddenException)
+  assert.equal(writes, 0)
+  controller.importVerifiedTextbook(70, files, { user: { id: 7, permissions: ['knowledge_base:edit', 'course:edit'], roles: ['teacher'] }, body: { reviewMode: 'teacher_reviewable' } })
+  assert.equal(writes, 1)
+  controller.importVerifiedTextbook(70, files, { user: { id: 7, permissions: ['knowledge_base:edit'], roles: ['teacher'] }, body: {} })
+  assert.equal(writes, 2)
+})
+
+test('Grade 9 rejects a count-matching but altered source directory before reading the course', async () => {
+  let reads = 0
+  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => { reads += 1 } } } as any, {} as any)
+  service.assertTarget = async () => grade9TeacherReviewableProfile({ sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' })!
+  await assert.rejects(service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, grade9MathOutline()), /原书目录不符合/)
+  assert.equal(reads, 0)
+})
+
+test('Grade 9 preflight rejects an edited placeholder before a textbook version is promoted', async () => {
+  const outlines = grade9MathOutline()
+  const service = new Grade9TeacherReviewableCourseSyncService({
+    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1, grade: { code: 'grade_9' }, subject: { code: 'math' } }) },
+    course: { findUnique: async () => ({
+      defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
+        { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [] },
+        { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '教师已编辑', questions: [], textbookReview: null, children: [] }] },
+      ],
+    }) },
+  } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
+  await assert.rejects(
+    service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
+  )
+})
+
+test('Grade 9 preserves saved plain and structured placeholder lesson content', async () => {
+  for (const saved of [{ content: '教师保存的正文', lessonContent: null }, { content: null, lessonContent: { explanation: '教师保存的讲解' } }]) {
+    const outlines = grade9MathOutline()
+    const course = { defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
+      { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [], content: null, lessonContent: null },
+      { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '由教材目录生成的学习主题。', questions: [], textbookReview: null, children: [] }], ...saved },
+    ] }
+    const before = JSON.stringify(course)
+    const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => course } } as any, {} as any)
+    usePreflightFixtureProfile(service, outlines)
+    await assert.rejects(service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines), /课程目录不符合/)
+    assert.equal(JSON.stringify(course), before)
+  }
+})
+
+function grade9PreflightFixture() {
+  const outlines = grade9MathOutline()
+  const source = { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9 as const, subject: 'math' as const, volume: 'upper' as const }
+  const chapters: any[] = []
+  outlines.forEach((outline, unitIndex) => {
+    const unitId = unitIndex + 1
+    chapters.push({ id: unitId, type: 'unit', parentId: null, sortOrder: unitIndex, title: `${outline.chapterLabel} ${outline.chapterTitle}`, contentScopeBindings: [], knowledgePoints: [] })
+    outline.sections.forEach((section, index) => chapters.push({
+      id: 100 + unitIndex * 10 + index, type: 'lesson', parentId: unitId, sortOrder: index, title: section.sectionTitle, knowledgePoints: [],
+      contentScopeBindings: [{ id: 200 + unitIndex * 10 + index,
+        documentVersion: { versionRef: 'document-version:70:1', status: 'ready', sourceFileHash: source.sha256, document: { knowledgeBaseId: 70 } },
+        outlineVersion: { chapterLabel: outline.chapterLabel, chapterTitle: outline.chapterTitle, pageStart: outline.pageStart, pageEnd: outline.pageEnd, sortOrder: unitIndex },
+        sectionVersion: { sectionTitle: section.sectionTitle, pageNumber: section.pageNumber, sortOrder: index },
+      }],
+    }))
+  })
+  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters }) } } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
+  return { service, source, outlines, chapters }
+}
+
+test('Grade 9 refuses source page and chapter range drift with unchanged directory titles', async () => {
+  for (const change of [(outlines: any[]) => { outlines[0].sections[0].pageNumber += 1 }, (outlines: any[]) => { outlines[0].pageEnd += 1 }]) {
+    const { service, source, outlines } = grade9PreflightFixture()
+    change(outlines)
+    await assert.rejects(service.preflight(70, source, outlines), /原书目录不符合/)
+  }
+})
+
+test('Grade 9 verifies existing binding source and precise section even without knowledge points', async () => {
+  const valid = grade9PreflightFixture()
+  await valid.service.preflight(70, valid.source, valid.outlines)
+  for (const change of [
+    (binding: any) => { binding.documentVersion.sourceFileHash = 'f'.repeat(64) },
+    (binding: any) => { binding.documentVersion.document.knowledgeBaseId = 73 },
+    (binding: any) => { binding.documentVersion.status = 'building' },
+    (binding: any) => { binding.sectionVersion.sectionTitle = '另一小节' },
+    (binding: any) => { binding.sectionVersion.pageNumber += 1 },
+    (binding: any) => { binding.sectionVersion.sortOrder += 1 },
+    (binding: any) => { binding.outlineVersion.chapterTitle = '另一章节' },
+    (binding: any) => { binding.outlineVersion.pageEnd += 1 },
+  ]) {
+    const { service, source, outlines, chapters } = grade9PreflightFixture()
+    change(chapters.find(chapter => chapter.type === 'lesson').contentScopeBindings[0])
+    const before = JSON.stringify(chapters)
+    await assert.rejects(service.preflight(70, source, outlines), /现有绑定原书或小节范围不匹配/)
+    assert.equal(JSON.stringify(chapters), before)
+  }
+})
+
+test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge point', async () => {
+  const outlines = grade9MathOutline()
+  const chapters: any[] = []
+  for (const [unitIndex, outline] of outlines.entries()) {
+    const unitId = unitIndex + 1
+    chapters.push({ id: unitId, type: 'unit', parentId: null, sortOrder: unitIndex, title: `${outline.chapterLabel} ${outline.chapterTitle}`, contentScopeBindings: [], knowledgePoints: [] })
+    for (const [lessonIndex, section] of outline.sections.entries()) {
+      chapters.push({ id: 100 + unitIndex * 10 + lessonIndex, type: 'lesson', parentId: unitId, sortOrder: lessonIndex, title: section.sectionTitle, contentScopeBindings: [], knowledgePoints: [{
+        id: 200 + unitIndex * 10 + lessonIndex,
+        name: section.sectionTitle,
+        description: unitIndex === 0 && lessonIndex === 0 ? '教师编写的知识点' : '[教材来源锚点]\\n教材正文已接入 AI 教练',
+        questions: [], textbookReview: null, children: [],
+      }] })
+    }
+  }
+  const service = new Grade9TeacherReviewableCourseSyncService({
+    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1, grade: { code: 'grade_9' }, subject: { code: 'math' } }) },
+    course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters }) },
+  } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
+  await assert.rejects(
+    service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
+  )
+})
+
+test('teacher-reviewable import compiles then synchronizes only its locked Grade 9 course', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-grade9-sync-'))
+  const manifestPath = join(directory, 'manifest.json')
+  const sourcePath = join(directory, 'textbook.pdf')
+  const grade9English = {
+    schemaVersion: 1,
+    source: { sha256: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', pageCount: 2, grade: 9 as const, subject: 'english' as const, volume: 'all-in-one' as const },
+    review: { status: 'pending' as const, checkedPageNumbers: [], failedPageNumbers: [] },
+    pages,
+    outline: [{ chapterNo: 1, chapterLabel: 'Unit 1', chapterTitle: 'Here and Now', pageStart: 1, pageEnd: 2, confidence: 'high' as const,
+      sections: [{ sectionNo: '1-A', sectionTitle: 'Section A', pageNumber: 1 }] }],
+  }
+  const raw = JSON.stringify(grade9English)
+  await writeFile(manifestPath, raw)
+  await writeFile(sourcePath, '%PDF-fixture')
+  const calls: any[] = []
+  const service = new VerifiedTextbookImportService({
+    acceptVerifiedTextbook: async () => ({ commandRef: 'grade9-receipt', documentId: 73, status: 'accepted', duplicate: false, sourceHash: grade9English.source.sha256 }),
+    compileVerifiedTextbook: async (_ref: string, _parsed: any, promotionWork: any) => {
+      await promotionWork({}, 'document-version:73:4')
+      return { status: 'ready', versionRef: 'document-version:73:4' }
+    },
+  } as any, undefined, {
+    preflight: async (knowledgeBaseId: number, source: any, outlines: any[]) => calls.push({ type: 'preflight', knowledgeBaseId, source, outlines }),
+    sync: async (input: any) => { calls.push({ type: 'sync', input }); return { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } } },
+    syncInTransaction: async (_tx: any, input: any) => { calls.push({ type: 'syncInTransaction', input }); return { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } } },
+  } as any)
+
+  try {
+    const result = await service.importTeacherReviewable({
+      knowledgeBaseId: 73, actorId: 7,
+      source: { path: sourcePath, originalname: 'textbook.pdf' } as Express.Multer.File,
+      manifest: { path: manifestPath, originalname: 'manifest.json', size: Buffer.byteLength(raw) } as Express.Multer.File,
+    })
+    assert.equal(result.status, 'ready')
+    assert.deepEqual(result.course, { courseId: 81, units: 20, lessons: 20, bindings: 20, knowledgePoints: { total: 20 } })
+    assert.deepEqual(calls.map(call => call.type), ['preflight', 'syncInTransaction'])
+    assert.equal(calls[0].knowledgeBaseId, 73)
+    assert.equal(calls[1].input.versionRef, 'document-version:73:4')
+    assert.equal(calls[1].input.source.sha256, grade9English.source.sha256)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+function grade9AnchorFixture() {
+  const writes: any[] = []
+  const chapters = [
+    { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '第一章', knowledgePoints: [] },
+    { id: 2, type: 'unit', parentId: null, sortOrder: 1, title: '第二章', knowledgePoints: [] },
+    { id: 11, type: 'lesson', parentId: 1, sortOrder: 0, title: 'A', knowledgePoints: [] },
+    { id: 21, type: 'lesson', parentId: 2, sortOrder: 0, title: 'C', knowledgePoints: [] },
+    { id: 12, type: 'lesson', parentId: 1, sortOrder: 1, title: 'B', knowledgePoints: [] },
+    { id: 22, type: 'lesson', parentId: 2, sortOrder: 1, title: 'D', knowledgePoints: [] },
+  ]
+  for (const chapter of chapters.filter(row => row.type === 'lesson')) {
+    (chapter as any).contentScopeBindings = [{ documentVersionId: 70, outlineVersionId: chapter.parentId, sectionVersionId: chapter.id }]
+  }
+  const prisma = {
+    $transaction: async (callback: any) => callback({
+      knowledgeDocumentVersion: { findUnique: async () => ({ id: 70, outlines: [
+        { id: 1, chapterLabel: '第一章', chapterTitle: '甲', sections: [{ id: 11, sectionTitle: 'A', pageNumber: 1 }, { id: 12, sectionTitle: 'B', pageNumber: 2 }] },
+        { id: 2, chapterLabel: '第二章', chapterTitle: '乙', sections: [{ id: 21, sectionTitle: 'C', pageNumber: 3 }, { id: 22, sectionTitle: 'D', pageNumber: 4 }] },
+      ] }) },
+      course: { findUnique: async () => ({ chapters }) },
+      knowledgePoint: { create: async ({ data }: any) => { writes.push(data); return data } },
+    }),
+  }
+  const service = new Grade9TeacherReviewableCourseSyncService(prisma as any, {} as any)
+  return { service, chapters, writes }
+}
+
+test('Grade 9 math anchors follow unit order before each unit lesson order', async () => {
+  const { service, writes } = grade9AnchorFixture()
+  const result = await (service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' })
+  assert.deepEqual(result, { total: 4, created: 4, updated: 0 })
+  assert.deepEqual(writes.map(write => [write.chapterId, write.name]), [[11, 'A'], [12, 'B'], [21, 'C'], [22, 'D']])
+})
+
+test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {
+  for (const change of [
+    (lesson: any) => { lesson.contentScopeBindings = [] },
+    (lesson: any) => { lesson.contentScopeBindings.push({ ...lesson.contentScopeBindings[0] }) },
+    (lesson: any) => { lesson.contentScopeBindings[0].documentVersionId += 1 },
+    (lesson: any) => { lesson.contentScopeBindings[0].outlineVersionId += 1 },
+    (lesson: any) => { lesson.contentScopeBindings[0].sectionVersionId += 1 },
+  ]) {
+    const { service, chapters, writes } = grade9AnchorFixture()
+    change(chapters.find(chapter => chapter.type === 'lesson'))
+    await assert.rejects((service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' }), /唯一有效绑定/)
+    assert.equal(writes.length, 0)
+  }
+})
+
+test('Grade 9 validates both knowledge-base and course grade and subject codes', async () => {
+  for (const subject of ['math', 'english'] as const) {
+    const source = subject === 'math'
+      ? { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9 as const, subject, volume: 'upper' as const }
+      : { sha256: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', grade: 9 as const, subject, volume: 'all-in-one' as const }
+    const profile = grade9TeacherReviewableProfile(source)!
+    const kb = { id: profile.knowledgeBaseId, name: profile.knowledgeBaseName, isActive: 1, grade: { code: 'grade_9' }, subject: { code: subject as string } }
+    const service = new Grade9TeacherReviewableCourseSyncService({ knowledgeBase: { findUnique: async () => kb } } as any, {} as any)
+    assert.equal((await service.assertTarget(profile.knowledgeBaseId, source)).courseId, profile.courseId)
+    for (const field of ['grade', 'subject'] as const) {
+      const old = kb[field].code
+      kb[field].code = field === 'grade' ? 'grade_8' : 'chinese'
+      await assert.rejects(service.assertTarget(profile.knowledgeBaseId, source), /知识库身份不匹配/)
+      kb[field].code = old
+    }
+  }
+  for (const field of ['grade', 'subject'] as const) {
+    const { service, source, outlines } = grade9PreflightFixture()
+    const originalFind = (service as any).prisma.course.findUnique
+    ;(service as any).prisma.course.findUnique = async () => {
+      const course = await originalFind()
+      course[field].code = field === 'grade' ? 'grade_8' : 'english'
+      return course
+    }
+    await assert.rejects(service.preflight(70, source, outlines), /课程身份不匹配/)
+  }
 })
 
 test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {
@@ -75,7 +371,7 @@ test('candidate textbook keeps a reviewer-supplied outline for RAG compilation',
   }]
   await writeFile(path, JSON.stringify({ ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), outline }))
   try {
-    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, true)
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, 'candidate')
     assert.deepEqual(parsed.candidate.reviewedOutline, outline)
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -108,7 +404,7 @@ test('page-reviewed manifest stays knowledge-point-pending and supports an expli
       knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
       source: { path: sourcePath, originalname: 'book.pdf' } as Express.Multer.File,
       manifest: { path: manifestPath, originalname: 'manifest.json', size: Buffer.byteLength(raw) } as Express.Multer.File,
-    }, false)
+    }, 'approved')
     assert.equal(accepted.targetDocumentId, 392)
     assert.equal(prepared.receipt.documentId, 392)
     assert.equal(prepared.candidate.parserVersion, 'codex-page-reviewed-textbook/v1')
@@ -139,7 +435,7 @@ test('RAG-only import stores the reviewed manifest rather than the source PDF an
   } as any)
 
   try {
-    const parsed = await (service as any).readCandidate(path, false)
+    const parsed = await (service as any).readCandidate(path, 'approved')
     assert.equal(parsed.candidate.contents[0].metadata.sourceSha256, source.sha256)
     const result = await service.importRagOnly({ knowledgeBaseId: 51, actorId: 1, manifest: { path, size: Buffer.byteLength(raw) } as Express.Multer.File })
     assert.equal(result.ragOnly, true)
@@ -163,7 +459,7 @@ test('RAG-only import derives a reviewed outline from page section paths when on
   }
   await writeFile(path, JSON.stringify(manifest))
   try {
-    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, 'approved')
     assert.deepEqual(parsed.candidate.reviewedOutline, [{
       chapterNo: 1, chapterLabel: '第一章', chapterTitle: '三角形', pageStart: 1, pageEnd: 2,
       sourceText: '第一章 三角形', confidence: 'high',
@@ -192,7 +488,7 @@ test('reviewed manifest splits same-page sections before RAG compilation', async
   }
   await writeFile(path, JSON.stringify(manifest))
   try {
-    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, false)
+    const parsed = await (new VerifiedTextbookImportService() as any).readCandidate(path, 'approved')
     assert.equal(parsed.candidate.contents.length, 2)
     assert.deepEqual(parsed.candidate.contents.map((content: any) => ({
       pageNumber: content.pageNumber,

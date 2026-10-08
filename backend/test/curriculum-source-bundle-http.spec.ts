@@ -19,6 +19,16 @@ test('verified textbook HTTP import delegates uploaded source, manifest and auth
   assert.equal(calls.length, 1)
 })
 
+test('teacher-reviewable textbook HTTP import preserves the narrow import mode', async () => {
+  const calls: unknown[] = []
+  const verified = { importTeacherReviewable: async (input: unknown) => { calls.push(input); return { status: 'ready' } } }
+  const controller = new KnowledgeAdminController({} as any, {} as any, undefined, undefined, undefined, verified as any)
+  const source = { path: '/tmp/textbook.pdf', originalname: 'textbook.pdf', size: 1 } as Express.Multer.File
+  const manifest = { path: '/tmp/manifest.json', originalname: 'manifest.json', size: 1 } as Express.Multer.File
+  assert.deepEqual(await controller.importVerifiedTextbook(70, { source: [source], manifest: [manifest] }, { user: { id: 7, permissions: ['course:edit'] }, body: { reviewMode: 'teacher_reviewable' } }), { status: 'ready' })
+  assert.deepEqual(calls, [{ knowledgeBaseId: 70, actorId: 7, source, manifest }])
+})
+
 test('verified textbook RAG-only HTTP import delegates only the reviewed manifest and authenticated actor', async () => {
   const calls: unknown[] = []
   const verified = { importRagOnly: async (input: unknown) => { calls.push(input); return { status: 'ready', ragOnly: true } } }

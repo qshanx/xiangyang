@@ -27,9 +27,11 @@ import { DocumentVersionQualityReviewService } from './document-version-quality-
 import { DocumentVersionPilotService } from './document-version-pilot.service'
 import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 import { CurriculumSourceBundleService } from './curriculum-source-bundle.service'
+import { CoursesAdminModule } from '../courses-admin/courses-admin.module'
+import { Grade9TeacherReviewableCourseSyncService } from './grade9-teacher-reviewable-course-sync.service'
 
 @Module({
-  imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule],
+  imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule, CoursesAdminModule],
   controllers: [KnowledgeAdminController, RagRebuildOperatorController],
   providers: [
     KnowledgeAdminService,
@@ -39,6 +41,7 @@ import { CurriculumSourceBundleService } from './curriculum-source-bundle.servic
     DocumentVersionQualityReviewService,
     DocumentVersionPilotService,
     VerifiedTextbookImportService,
+    Grade9TeacherReviewableCourseSyncService,
     CurriculumSourceBundleService,
     DocumentVersionReaderService,
     DocumentVersioningService,

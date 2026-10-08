@@ -1,0 +1,310 @@
+{
+  "kind": "Code acceptance evidence, not release authorization or generated local-ci proof",
+  "issue": 984,
+  "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+  "executionTree": "12122a25020c3b8b1a3d2d3816d4fc520f282505",
+  "formalCommand": "bash scripts/local-ci.sh (default automatic partial planner)",
+  "formalScope": [
+    "backend",
+    "frontend"
+  ],
+  "formalBase": "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac",
+  "screenshotCaptureCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+  "screenshotCaptureTree": "12122a25020c3b8b1a3d2d3816d4fc520f282505",
+  "logs": [
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/backend.log",
+      "sourceSha256": "ccc0c3b5fba5fb0989ea8a12653e56bfcbe70d6afdbb2e539d9cf2b4061b97ef",
+      "originalLines": {
+        "start": 3282,
+        "end": 3291
+      },
+      "artifact": "logs/postgres-grade9-2091.tap.txt",
+      "artifactSha256": "1c2c47c9fca452771a546005d241a95a964014b1d0e1b51a806738e93937f34e",
+      "bytes": 1360,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/frontend.log",
+      "sourceSha256": "a6bd7b30f5edfac8959522f72e1802e591807af7f141fd8aa7f2029b1090931a",
+      "originalLines": {
+        "start": 1680,
+        "end": 1685
+      },
+      "artifact": "logs/vue-grade9-2091.tap.txt",
+      "artifactSha256": "5088239a9af447932733a0c2b8e3afa8041d52e69b5a778528aba5136e77ab4c",
+      "bytes": 255,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac",
+      "source": ".runtime/local-ci/20261008-124807-83899/frontend.log",
+      "sourceSha256": "761b3484dab6b9ff901c8f53ed6e0074e06ee606f35adf5bb2b35eb1b9d9a523",
+      "originalLines": {
+        "start": 1680,
+        "end": 1685
+      },
+      "artifact": "logs/vue-grade9-9202.tap.txt",
+      "artifactSha256": "e7ac7ee9c8d9c67f43087b2952a74f7b407fc5623370f3fc508393f3888dab83",
+      "bytes": 255,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/backend.log",
+      "sourceSha256": "ccc0c3b5fba5fb0989ea8a12653e56bfcbe70d6afdbb2e539d9cf2b4061b97ef",
+      "originalLines": {
+        "start": 19559,
+        "end": 19567
+      },
+      "artifact": "logs/backend-summary-1-2091.tap.txt",
+      "artifactSha256": "1c3d83aff0b00272dd1158a7e524fafc17ac0189729978e266ba677fc1fb4d74",
+      "bytes": 118,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/backend.log",
+      "sourceSha256": "ccc0c3b5fba5fb0989ea8a12653e56bfcbe70d6afdbb2e539d9cf2b4061b97ef",
+      "originalLines": {
+        "start": 19798,
+        "end": 19806
+      },
+      "artifact": "logs/backend-summary-2-2091.tap.txt",
+      "artifactSha256": "2c60de34988ad80cd309959c635d34923f65d56b7e534ce17d4030a55032a6f0",
+      "bytes": 109,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/frontend.log",
+      "sourceSha256": "a6bd7b30f5edfac8959522f72e1802e591807af7f141fd8aa7f2029b1090931a",
+      "originalLines": {
+        "start": 6084,
+        "end": 6092
+      },
+      "artifact": "logs/frontend-summary-1-2091.tap.txt",
+      "artifactSha256": "c909877368ee2c91459727b7f04e3449008d2d12518a9ca22bda9084de3e5a68",
+      "bytes": 116,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/browser.log",
+      "sourceSha256": "5ffe09ccd47a7dd1c7e43254cca8f3775998e00a22a707a18380f35b04d33ec2",
+      "originalLines": {
+        "start": 1814,
+        "end": 1823
+      },
+      "artifact": "logs/browser-summary-1-2091.tap.txt",
+      "artifactSha256": "8faf3642ac25f63a2c50ffd8ff1d7636dc21b2d50ec48eb6d7ff463b79f836b1",
+      "bytes": 275,
+      "transformation": "Exact contiguous UTF-8 line slice; no substitutions."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/summary.txt",
+      "sourceSha256": "b0c1fb5cf17dae45d5fc9178af3f3b7c70d708a07ea6629008be0fe44c4e0b8e",
+      "artifact": "logs/ci-summary-2091.txt",
+      "artifactSha256": "b0c1fb5cf17dae45d5fc9178af3f3b7c70d708a07ea6629008be0fe44c4e0b8e",
+      "bytes": 309,
+      "transformation": "Verbatim full summary only; not a CI certificate."
+    },
+    {
+      "executionCommit": "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac",
+      "source": ".runtime/local-ci/20261008-124807-83899/summary.txt",
+      "sourceSha256": "7d9bd879f773260c230ee34cb240a5b1f0ec160b05cc28cc6e389a2a93a43fff",
+      "artifact": "logs/ci-summary-9202.txt",
+      "artifactSha256": "7d9bd879f773260c230ee34cb240a5b1f0ec160b05cc28cc6e389a2a93a43fff",
+      "bytes": 349,
+      "transformation": "Verbatim full summary only; not a CI certificate."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/local-ci/20261008-131053-64133/plan.json",
+      "sourceSha256": "d4dc69f334c2902c13359dd1c664a60df55307642fb0e5cf9899d8e8b285d172",
+      "artifact": "logs/ci-plan-2091.json",
+      "artifactSha256": "d4dc69f334c2902c13359dd1c664a60df55307642fb0e5cf9899d8e8b285d172",
+      "bytes": 1091,
+      "transformation": "Verbatim automatic partial plan; not a CI certificate."
+    },
+    {
+      "executionCommit": "2091a1edfd9480ceabac7b25362e23c3ee93ea2e",
+      "source": ".runtime/grade9-ui-evidence-2091a1ed.log",
+      "sourceSha256": "b3684ba34677f259ff9fad2c267a2bab1fa72f3fdacff1d564fb7f11c9e8ef85",
+      "artifact": "logs/vue-grade9-standalone-2091.tap.txt",
+      "artifactSha256": "b3684ba34677f259ff9fad2c267a2bab1fa72f3fdacff1d564fb7f11c9e8ef85",
+      "bytes": 698,
+      "transformation": "Verbatim complete small log; no substitutions."
+    },
+    {
+      "executionCommit": "2091 + uncommitted three-file patch",
+      "source": "/private/tmp/grade9-stale-ready-replay-postgres.log",
+      "sourceSha256": "1cb4c37c0b783671652b3639614a2d2bff52bdd4ec10db496cd06ada3861a162",
+      "artifact": "logs/postgres-stale-ready-replay-2091-plus-patch.tap.txt",
+      "artifactSha256": "1cb4c37c0b783671652b3639614a2d2bff52bdd4ec10db496cd06ada3861a162",
+      "bytes": 2020,
+      "transformation": "Verbatim complete small log; no substitutions."
+    }
+  ],
+  "sourceIdentity": [
+    {
+      "path": "frontend/src/views/admin/KnowledgeBase.vue",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "8e5cac271017ce5c73d6cf83d5aab6b7f2dd2e2e",
+          "sha256": "0ebf347ceb0bfe18cee5efe1f273ab189afd2ac87e1a35c3ecf0317856965cd8",
+          "bytes": 85944
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "8e5cac271017ce5c73d6cf83d5aab6b7f2dd2e2e",
+          "sha256": "0ebf347ceb0bfe18cee5efe1f273ab189afd2ac87e1a35c3ecf0317856965cd8",
+          "bytes": 85944
+        }
+      }
+    },
+    {
+      "path": "frontend/src/views/admin/TextbookKnowledgeReview.vue",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "41824d082f49dd3a81817020016000f78b32ddb0",
+          "sha256": "61404882e11976291de7296b20192c70d06c03741f7459adfc1483dc17ec6cd3",
+          "bytes": 66529
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "41824d082f49dd3a81817020016000f78b32ddb0",
+          "sha256": "61404882e11976291de7296b20192c70d06c03741f7459adfc1483dc17ec6cd3",
+          "bytes": 66529
+        }
+      }
+    },
+    {
+      "path": "frontend/src/api/request.ts",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "d1cfb5ffc743bd593dbe4785098a4836e7199b4d",
+          "sha256": "77ea5d4ed6c271aa3dc2bc9250fc431548012be5853c33f82adc291237259362",
+          "bytes": 4005
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "d1cfb5ffc743bd593dbe4785098a4836e7199b4d",
+          "sha256": "77ea5d4ed6c271aa3dc2bc9250fc431548012be5853c33f82adc291237259362",
+          "bytes": 4005
+        }
+      }
+    },
+    {
+      "path": "frontend/src/utils/richMarkdown.ts",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "c9c70d101f56d48bcef6d7f92a8d5d56afc0ad12",
+          "sha256": "58138ff322bb5d86b3d8156d9b7846b2611b9a3db96782ba5276c822c89de7ad",
+          "bytes": 2889
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "c9c70d101f56d48bcef6d7f92a8d5d56afc0ad12",
+          "sha256": "58138ff322bb5d86b3d8156d9b7846b2611b9a3db96782ba5276c822c89de7ad",
+          "bytes": 2889
+        }
+      }
+    },
+    {
+      "path": "frontend/src/stores/auth.ts",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "ad6edee86495c0c2896e06359b7af4872fd14986",
+          "sha256": "f6d8efc2de4f86edcd3d40627c5a6da54e96116dfed14f8193b11aa16ce463b5",
+          "bytes": 5979
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "ad6edee86495c0c2896e06359b7af4872fd14986",
+          "sha256": "f6d8efc2de4f86edcd3d40627c5a6da54e96116dfed14f8193b11aa16ce463b5",
+          "bytes": 5979
+        }
+      }
+    },
+    {
+      "path": "frontend/test/grade9-textbook-review.browser.integration.spec.mjs",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "0e4e2cf768bbea2c9af58080c28c8e97874e9c44",
+          "sha256": "2e573e6aebb20a540db50a9fbd2455cf57d3d2788aaec62014150cad69f7e9e0",
+          "bytes": 18320
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "0e4e2cf768bbea2c9af58080c28c8e97874e9c44",
+          "sha256": "2e573e6aebb20a540db50a9fbd2455cf57d3d2788aaec62014150cad69f7e9e0",
+          "bytes": 18320
+        }
+      }
+    },
+    {
+      "path": "backend/test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "c3ca7c6679d02e09936b336e371f7f967395882a",
+          "sha256": "e865f086cb81d596fa257232f90ec2af469e25fc75160f8572a44aff57f3751e",
+          "bytes": 21746
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "c3ca7c6679d02e09936b336e371f7f967395882a",
+          "sha256": "e865f086cb81d596fa257232f90ec2af469e25fc75160f8572a44aff57f3751e",
+          "bytes": 21746
+        }
+      }
+    },
+    {
+      "path": "backend/src/knowledge-admin/grade9-teacher-reviewable-course-sync.service.ts",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "7a2ec01edb30cdae96ba09e3cd94d92d852328b7",
+          "sha256": "f08d1c39cd2e896d354be2e9d93d12731fbf6159e7032d81cf8f29d625311fb3",
+          "bytes": 18902
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "7a2ec01edb30cdae96ba09e3cd94d92d852328b7",
+          "sha256": "f08d1c39cd2e896d354be2e9d93d12731fbf6159e7032d81cf8f29d625311fb3",
+          "bytes": 18902
+        }
+      }
+    },
+    {
+      "path": "backend/src/knowledge-admin/document-versioning.service.ts",
+      "identicalAcrossCommits": true,
+      "commits": {
+        "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac": {
+          "gitBlob": "acacbdfc1f9ff2ba7d2f34748a1ba3cb6e5c52ff",
+          "sha256": "da71705f94c431a704f38a98009522f58ed746ccd3ae34e543d64ae8cf1de0e6",
+          "bytes": 72588
+        },
+        "2091a1edfd9480ceabac7b25362e23c3ee93ea2e": {
+          "gitBlob": "acacbdfc1f9ff2ba7d2f34748a1ba3cb6e5c52ff",
+          "sha256": "da71705f94c431a704f38a98009522f58ed746ccd3ae34e543d64ae8cf1de0e6",
+          "bytes": 72588
+        }
+      }
+    }
+  ],
+  "limitations": [
+    "Real isolated PostgreSQL uses synthetic body/storage/parser fixtures and actual fixed source identity/directory metadata, not actual PDF rendering or a production database.",
+    "Vue/browser checks use intercepted safe fixture APIs. English fixture display name says upper volume; actual deployment target is Grade 9 all-in-one English.",
+    "No production writes, real AI call, production readback, teacher fine-grained recognition acceptance, R-01/R-02/R-03 evidence or Issue closure is asserted.",
+    "Stale-ready-replay PostgreSQL log was executed on 2091 plus three uncommitted source files. It is a separate targeted diagnostic result, not part of the earlier 2091 formal CI proof."
+  ],
+  "historicalScreenshotReport": {
+    "executionCommit": "9202bb4605a5ba3f8d9044edc3fc74c8f500e4ac",
+    "includedInFinalVisuals": false,
+    "note": "Retained 9202 CI and Grade9 TAP excerpt are historical baseline evidence only. All final visuals now come from 2091 standalone capture."
+  },
+  "targetedPatchEvidence": "patch-source-identity.json"
+}
