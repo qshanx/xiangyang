@@ -80,3 +80,225 @@ ok 317 - reviewable import sends PDF and manifest bytes as multipart despite the
 ```
 
 该用例执行页面真实提交函数，真实 Axios 保留共享 JSON 默认配置，向临时回环 HTTP 服务发送真实 FormData，核对 multipart boundary、source.pdf 与 manifest.json 文件名及原始字节、teacher_reviewable 模式，并检查页面成功回执。修复前同一用例实际收到 application/json 而失败；清除本请求的 JSON Content-Type 后通过。使用 synthetic 文件，不证明生产原书上传、OCR 质量或真实 AI；R-01～R-03 仍待生产导入后执行。
+
+## 生产系统占位误判修复：实际执行证据
+
+生产部署 `2acc2765ba36cfd8ea88b44ee98f4600da9890bb` 后，KB70 原书导入实际返回 HTTP409「待复核教材课程目录不符合原书范围」。生产课程78只读返回 unit926/lesson927，其中 lesson.content 与 `staged-textbook-course-bootstrap.ts` 的系统 fallback 正文逐字相同，lessonContent 为 null。原保护要求所有 content 为空，误拒绝该系统占位。本补丁只识别 lesson 上这一段精确系统文字；教师改动、单元正文、结构化正文及原有题目/子知识点/复核/binding 限制继续拒绝覆盖。
+
+执行身份：基线 `2acc2765ba36cfd8ea88b44ee98f4600da9890bb` 上未提交的以下3个文件，未猜测后续提交 SHA。实际源码 SHA-256：
+
+- `backend/src/knowledge-admin/grade9-teacher-reviewable-course-sync.service.ts`：`1034ec69adbac4a9fa9b9c1de921251d70a843a6b1b158dd48cf7b970aa2c452`。
+- `backend/test/verified-textbook-import.service.spec.ts`：`c8836b6e359921194af938229318656dd8c489006eaea9d119e6a14a27e39622`。
+- `backend/test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts`：`7f1b7cca0e0be7d906a6e80e64dd6404c068720f1244edb1879e7710ec64ff79`。
+
+真实隔离 PostgreSQL 命令：
+
+```sh
+LOCAL_CI_TEST_FILES='["test/grade9-teacher-reviewable-sync.postgres.integration.spec.ts"]' bash scripts/test-with-isolated-postgres.sh --database-only
+```
+
+以下为完整原始 PG TAP，来源 `/private/tmp/grade9-placeholder-fix-20261008.tap.txt`，SHA-256 `49975ffe769f391ff1ba2b69d50471e6918f8da6ce1d3b41aea78c64f4035451`：
+
+```text
+TAP version 13
+# {"suite":"grade9-teacher-reviewable-sync","phase":"rollback","subject":"math","oldVersionRef":"document-version:701:1","candidateVersionRef":"document-version:701:2","oldStatus":"ready","candidateStatus":"building","activeOldBindings":30,"candidateBindings":0}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"retry","subject":"math","oldVersionRef":"document-version:701:1","candidateVersionRef":"document-version:701:2","rootCurrentReadyVersionId":2,"activeCandidateBindings":30,"retiredOldBindings":30}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"stale-ready-replay-rejected","subject":"math","replayVersionRef":"document-version:701:2","currentVersionRef":"document-version:701:3","replayStatus":"ready","activeBindingsUnchanged":30,"visibleStateUnchanged":true}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"rollback","subject":"english","oldVersionRef":"document-version:731:1","candidateVersionRef":"document-version:731:2","oldStatus":"ready","candidateStatus":"building","activeOldBindings":20,"candidateBindings":0}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"retry","subject":"english","oldVersionRef":"document-version:731:1","candidateVersionRef":"document-version:731:2","rootCurrentReadyVersionId":5,"activeCandidateBindings":20,"retiredOldBindings":20}
+# {"suite":"grade9-teacher-reviewable-sync","phase":"stale-ready-replay-rejected","subject":"english","replayVersionRef":"document-version:731:2","currentVersionRef":"document-version:731:3","replayStatus":"ready","activeBindingsUnchanged":20,"visibleStateUnchanged":true}
+# Subtest: PostgreSQL: Grade 9 reviewed math and English promotion rolls back course synchronization atomically and switches only on retry
+ok 1 - PostgreSQL: Grade 9 reviewed math and English promotion rolls back course synchronization atomically and switches only on retry
+  ---
+  duration_ms: 2334.894542
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6897.257083
+```
+
+该执行以实际系统 fallback 正文初始化数学/英语课程占位，验证真实晋升、异常回滚、重试及旧 ready 重放保护。1/1 PASS、0 skipped；固定合成正文与隔离数据库，不代表生产已入库或真实 OCR/AI 质量通过。正式受影响组件 CI 在提交后另行生成；R-01～R-03 仍未完成。
+
+同一源码的最小导入单测实际命令：`cd backend && node --test --require ts-node/register test/verified-textbook-import.service.spec.ts`。27/27 PASS、0 skipped。以下为完整原始输出，来源 `/private/tmp/grade9-placeholder-unit-20261008.tap.txt`，SHA-256 `729fd9a41a205a9ff7ec7587f18e214e58a1bfca3f3185c5607aa92ffa039b49`：
+
+```text
+TAP version 13
+# Subtest: verified textbook import requires every physical page to be reviewed
+ok 1 - verified textbook import requires every physical page to be reviewed
+  ---
+  duration_ms: 0.803292
+  type: 'test'
+  ...
+# Subtest: verified textbook import rejects a failed physical page
+ok 2 - verified textbook import rejects a failed physical page
+  ---
+  duration_ms: 0.129042
+  type: 'test'
+  ...
+# Subtest: verified math textbook requires an independent formula review for formula risk pages
+ok 3 - verified math textbook requires an independent formula review for formula risk pages
+  ---
+  duration_ms: 0.3245
+  type: 'test'
+  ...
+# Subtest: verified math textbook rejects a formula review with failures
+ok 4 - verified math textbook rejects a formula review with failures
+  ---
+  duration_ms: 0.059875
+  type: 'test'
+  ...
+# Subtest: grade 3 math textbook requires a reviewed outline and preserves it for compilation
+ok 5 - grade 3 math textbook requires a reviewed outline and preserves it for compilation
+  ---
+  duration_ms: 0.44075
+  type: 'test'
+  ...
+# Subtest: candidate textbook accepts a pending manifest only in candidate mode
+ok 6 - candidate textbook accepts a pending manifest only in candidate mode
+  ---
+  duration_ms: 0.056333
+  type: 'test'
+  ...
+# Subtest: Grade 9 all-in-one English can remain teacher-reviewable while the textbook source is usable
+ok 7 - Grade 9 all-in-one English can remain teacher-reviewable while the textbook source is usable
+  ---
+  duration_ms: 0.184875
+  type: 'test'
+  ...
+# Subtest: Grade 9 upper math can remain teacher-reviewable while the textbook source is usable
+ok 8 - Grade 9 upper math can remain teacher-reviewable while the textbook source is usable
+  ---
+  duration_ms: 0.19075
+  type: 'test'
+  ...
+# Subtest: teacher-reviewable profile is locked to its approved knowledge base, course, and source hash
+ok 9 - teacher-reviewable profile is locked to its approved knowledge base, course, and source hash
+  ---
+  duration_ms: 0.418042
+  type: 'test'
+  ...
+# Subtest: teacher-reviewable HTTP import requires course editing before calling any importer
+ok 10 - teacher-reviewable HTTP import requires course editing before calling any importer
+  ---
+  duration_ms: 0.339792
+  type: 'test'
+  ...
+# Subtest: Grade 9 rejects a count-matching but altered source directory before reading the course
+ok 11 - Grade 9 rejects a count-matching but altered source directory before reading the course
+  ---
+  duration_ms: 0.3665
+  type: 'test'
+  ...
+# Subtest: Grade 9 preflight rejects an edited placeholder before a textbook version is promoted
+ok 12 - Grade 9 preflight rejects an edited placeholder before a textbook version is promoted
+  ---
+  duration_ms: 0.198917
+  type: 'test'
+  ...
+# Subtest: Grade 9 accepts the exact system fallback lesson content before promotion
+ok 13 - Grade 9 accepts the exact system fallback lesson content before promotion
+  ---
+  duration_ms: 0.091208
+  type: 'test'
+  ...
+# Subtest: Grade 9 preserves changed or teacher-authored placeholder content
+ok 14 - Grade 9 preserves changed or teacher-authored placeholder content
+  ---
+  duration_ms: 0.313709
+  type: 'test'
+  ...
+# Subtest: Grade 9 refuses source page and chapter range drift with unchanged directory titles
+ok 15 - Grade 9 refuses source page and chapter range drift with unchanged directory titles
+  ---
+  duration_ms: 0.302625
+  type: 'test'
+  ...
+# Subtest: Grade 9 verifies existing binding source and precise section even without knowledge points
+ok 16 - Grade 9 verifies existing binding source and precise section even without knowledge points
+  ---
+  duration_ms: 0.851459
+  type: 'test'
+  ...
+# Subtest: Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge point
+ok 17 - Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge point
+  ---
+  duration_ms: 0.226
+  type: 'test'
+  ...
+# Subtest: teacher-reviewable import compiles then synchronizes only its locked Grade 9 course
+ok 18 - teacher-reviewable import compiles then synchronizes only its locked Grade 9 course
+  ---
+  duration_ms: 5.76425
+  type: 'test'
+  ...
+# Subtest: Grade 9 math anchors follow unit order before each unit lesson order
+ok 19 - Grade 9 math anchors follow unit order before each unit lesson order
+  ---
+  duration_ms: 0.350334
+  type: 'test'
+  ...
+# Subtest: Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors
+ok 20 - Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors
+  ---
+  duration_ms: 0.460708
+  type: 'test'
+  ...
+# Subtest: Grade 9 validates both knowledge-base and course grade and subject codes
+ok 21 - Grade 9 validates both knowledge-base and course grade and subject codes
+  ---
+  duration_ms: 0.223708
+  type: 'test'
+  ...
+# Subtest: candidate textbook keeps a reviewer-supplied outline for RAG compilation
+ok 22 - candidate textbook keeps a reviewer-supplied outline for RAG compilation
+  ---
+  duration_ms: 0.938083
+  type: 'test'
+  ...
+# Subtest: page-reviewed manifest stays knowledge-point-pending and supports an explicit in-place root target
+ok 23 - page-reviewed manifest stays knowledge-point-pending and supports an explicit in-place root target
+  ---
+  duration_ms: 1.18475
+  type: 'test'
+  ...
+# Subtest: candidate textbook rejects an active knowledge base before reading files
+ok 24 - candidate textbook rejects an active knowledge base before reading files
+  ---
+  duration_ms: 0.162583
+  type: 'test'
+  ...
+# Subtest: RAG-only import stores the reviewed manifest rather than the source PDF and keeps its SHA in page metadata
+ok 25 - RAG-only import stores the reviewed manifest rather than the source PDF and keeps its SHA in page metadata
+  ---
+  duration_ms: 1.070416
+  type: 'test'
+  ...
+# Subtest: RAG-only import derives a reviewed outline from page section paths when one is absent
+ok 26 - RAG-only import derives a reviewed outline from page section paths when one is absent
+  ---
+  duration_ms: 0.807166
+  type: 'test'
+  ...
+# Subtest: reviewed manifest splits same-page sections before RAG compilation
+ok 27 - reviewed manifest splits same-page sections before RAG compilation
+  ---
+  duration_ms: 0.770167
+  type: 'test'
+  ...
+1..27
+# tests 27
+# suites 0
+# pass 27
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3565.487292
+```

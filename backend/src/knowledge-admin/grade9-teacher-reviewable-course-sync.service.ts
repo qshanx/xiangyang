@@ -31,6 +31,7 @@ const profiles: Profile[] = [
 const sourceAnchorMarker = '<!-- textbook-source-anchor -->'
 const placeholderPointName = '教材导学'
 const placeholderPointDescription = '由教材目录生成的学习主题。'
+const placeholderLessonContent = '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。'
 
 function anchorDescription(page: number | null | undefined, versionRef: string, title: string) {
   return `${sourceAnchorMarker}\n教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：${page ?? '待确认'}\n来源版本：${versionRef}\n对应栏目：${title}`
@@ -49,7 +50,8 @@ function isPlaceholder(chapters: Array<any>) {
     && units[0].title === '教材知识库' && lessons[0].title === '教材导学'
     && units[0].sortOrder === 0 && lessons[0].sortOrder === 0 && lessons[0].parentId === units[0].id
     && chapters.every(chapter => chapter.contentScopeBindings.length === 0)
-    && chapters.every(chapter => !chapter.content && chapter.lessonContent == null)
+    && units[0].content == null && units[0].lessonContent == null
+    && lessons[0].content === placeholderLessonContent && lessons[0].lessonContent == null
     && units[0].knowledgePoints.length === 0 && lessons[0].knowledgePoints.length === 1
     && point?.name === placeholderPointName && point.description === placeholderPointDescription
     && point.questions.length === 0 && !point.textbookReview && point.children.length === 0

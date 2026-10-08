@@ -11,6 +11,7 @@ import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfil
 
 const source = { sha256: 'a'.repeat(64), pageCount: 2, grade: 7 as const, subject: 'math' as const, volume: 'upper' as const }
 const pages = [{ pageNumber: 1, text: '第一章' }, { pageNumber: 2, text: '第一节' }]
+const systemFallbackLessonContent = '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。'
 
 function approved(review: unknown) {
   return { schemaVersion: 1, source, review, pages }
@@ -139,8 +140,8 @@ test('Grade 9 preflight rejects an edited placeholder before a textbook version 
     knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1, grade: { code: 'grade_9' }, subject: { code: 'math' } }) },
     course: { findUnique: async () => ({
       defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
-        { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [] },
-        { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '教师已编辑', questions: [], textbookReview: null, children: [] }] },
+        { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', content: null, lessonContent: null, contentScopeBindings: [], knowledgePoints: [] },
+        { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', content: systemFallbackLessonContent, lessonContent: null, contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '教师已编辑', questions: [], textbookReview: null, children: [] }] },
       ],
     }) },
   } as any, {} as any)
@@ -150,12 +151,28 @@ test('Grade 9 preflight rejects an edited placeholder before a textbook version 
   )
 })
 
-test('Grade 9 preserves saved plain and structured placeholder lesson content', async () => {
-  for (const saved of [{ content: '教师保存的正文', lessonContent: null }, { content: null, lessonContent: { explanation: '教师保存的讲解' } }]) {
+test('Grade 9 accepts the exact system fallback lesson content before promotion', async () => {
+  const outlines = grade9MathOutline()
+  const course = { defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
+    { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', content: null, lessonContent: null, contentScopeBindings: [], knowledgePoints: [] },
+    { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', content: systemFallbackLessonContent, lessonContent: null, contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '由教材目录生成的学习主题。', questions: [], textbookReview: null, children: [] }] },
+  ] }
+  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => course } } as any, {} as any)
+  usePreflightFixtureProfile(service, outlines)
+  await assert.doesNotReject(service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines))
+})
+
+test('Grade 9 preserves changed or teacher-authored placeholder content', async () => {
+  for (const saved of [
+    { unitContent: null, content: systemFallbackLessonContent.replace('暂不', '暂且'), lessonContent: null },
+    { unitContent: null, content: `${systemFallbackLessonContent}教师补充。`, lessonContent: null },
+    { unitContent: '教师保存的单元正文', content: systemFallbackLessonContent, lessonContent: null },
+    { unitContent: null, content: systemFallbackLessonContent, lessonContent: { explanation: '教师保存的讲解' } },
+  ]) {
     const outlines = grade9MathOutline()
     const course = { defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
-      { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [], content: null, lessonContent: null },
-      { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '由教材目录生成的学习主题。', questions: [], textbookReview: null, children: [] }], ...saved },
+      { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [], content: saved.unitContent, lessonContent: null },
+      { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '由教材目录生成的学习主题。', questions: [], textbookReview: null, children: [] }], content: saved.content, lessonContent: saved.lessonContent },
     ] }
     const before = JSON.stringify(course)
     const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => course } } as any, {} as any)
