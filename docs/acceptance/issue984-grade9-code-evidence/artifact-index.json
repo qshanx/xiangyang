@@ -2,8 +2,8 @@
   "files": [
     {
       "path": "README.md",
-      "bytes": 9788,
-      "sha256": "815751ac719060ae91135023e1df3716f60b8a94b3c969182587f6099519a947"
+      "bytes": 20457,
+      "sha256": "db869d87903bee3d6ff3a48cdc8d3c989358adee55b70b7995a8960c52da9857"
     },
     {
       "path": "logs/backend-summary-1-2091.tap.txt",
@@ -181,6 +181,6 @@
       "sha256": "5af11bca3ae4a099753c60ce90c27e01cf0a5131a8722342ffc321d7e3f7cb3a"
     }
   ],
-  "indexedBytes": 1786976,
+  "indexedBytes": 1799360,
   "note": "This inventory is evidence integrity metadata, not a CI/release certificate."
 }

@@ -37,6 +37,7 @@ const actorId = 1
 const gradeId = 9
 const textbookId = 2
 const syntheticSizeBytes = 512
+const systemFallbackLessonContent = '本课程已接入教材知识库，可直接向 AI 学习教练提问教材内容。章节目录正在整理中，暂不以此入口展示未校验的章节名称。'
 
 type ReviewedOutline = Array<{
   chapterNo: number
@@ -265,7 +266,7 @@ async function seedFixture(prisma: PrismaClient, fixture: Fixture) {
     subjectId: fixture.subjectId, textbookId, defaultKnowledgeBaseId: fixture.knowledgeBaseId, status: 1,
   } })
   const unit = await prisma.chapter.create({ data: { courseId: fixture.courseId, title: '教材知识库', type: 'unit', sortOrder: 0 } })
-  const lesson = await prisma.chapter.create({ data: { courseId: fixture.courseId, parentId: unit.id, title: '教材导学', type: 'lesson', sortOrder: 0 } })
+  const lesson = await prisma.chapter.create({ data: { courseId: fixture.courseId, parentId: unit.id, title: '教材导学', type: 'lesson', sortOrder: 0, content: systemFallbackLessonContent } })
   await prisma.knowledgePoint.create({ data: { chapterId: lesson.id, name: '教材导学', description: '由教材目录生成的学习主题。', difficulty: 1, sortOrder: 0 } })
   return prisma.knowledgeDocument.create({ data: {
     id: fixture.documentId, knowledgeBaseId: fixture.knowledgeBaseId,
