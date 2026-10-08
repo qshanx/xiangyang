@@ -21,7 +21,7 @@ function hasStructuredBody(draft: Grade9MathStructureDraft) {
   return draft.knowledgePoints.length > 0 && draft.knowledgePoints.every(point => point.blockKeys.some(key => {
     const block = draft.blocks.find(item => item.key === key)
     if (!block || !['explanation', 'activity', 'example', 'solution', 'review', 'exercise'].includes(block.role)) return false
-    const titles = [draft.title, point.name, block.column].map(titleText)
+    const titles = [draft.title, point.name, block.column].flatMap(title => [titleText(title), titleText(`${draft.sectionCode} ${title}`)])
     return block.text.split('\n').some(line => {
       const text = titleText(line)
       return !!text && !titles.includes(text) && !/^(?:原书(?:PDF|物理)?页|来源版本|对应栏目)[:：]/u.test(line.trim())

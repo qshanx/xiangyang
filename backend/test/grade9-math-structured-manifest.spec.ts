@@ -69,6 +69,24 @@ test('short definitions and formulas remain valid supported body', () => {
   }
 })
 
+test('actual alphanumeric review, practice and total-review codes cannot turn titles into body', () => {
+  for (const [code, role] of [['1-review', 'review'], ['2-project', 'activity'], ['5-total-review', 'review']] as const) {
+    const changedOutline = structuredClone(outline)
+    changedOutline[0].sections[0].sectionCode = code
+    for (const text of [`${code} 合成小节1`, `## **${code}:合成小节1**`, `- \`${code}\` 合成小节1`, `[${code} 合成小节1](https://example.test/source)`, `${code}合成小节1\n### 合成定义`]) {
+      const changed = structuredClone(drafts)
+      const draft = changed[0]
+      draft.sectionCode = code
+      draft.blocks[0] = { ...draft.blocks[0], key: `${code}:block:definition`, role, text, sourceText: text }
+      draft.knowledgePoints[0] = { ...draft.knowledgePoints[0], key: `${code}:kp:definition`, blockKeys: [draft.blocks[0].key] }
+      assert.throws(() => readGrade9MathStructureDrafts(changed, source, changedOutline), /结构正文/, text)
+      assert.equal(grade9MathSourceBody({ textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft) }), null, text)
+      draft.blocks[0].text = `${code} 合成小节1：回顾定义，直角三角形的两个锐角互余。`
+      assert.equal(readGrade9MathStructureDrafts(changed, source, changedOutline).length, 30)
+    }
+  }
+})
+
 test('original OCR stays in immutable contents but only canonical semantic blocks supply RAG', () => {
   const service = new VerifiedTextbookImportService({} as never)
   const contents = (service as any).structuredContents({ source, outline, structureSections: drafts }, [{ type: 'PAGE', pageNumber: 1, content: 'raw OCR 993', metadata: {} }], 'b'.repeat(64))

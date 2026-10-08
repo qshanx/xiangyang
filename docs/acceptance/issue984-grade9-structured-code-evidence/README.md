@@ -23,3 +23,7 @@
 - `r7-review-findings.json.md`：18a065d后端部分CI通过，Spec发现编号/Markdown标题仍能被误当正文，停止发布。
 - `title-body-focused.tap.txt.md`：37/37，拒绝编号/Markdown/全角/章节标题、点名/栏目标题和来源占位；每点必须有实际语义支撑，短公式/定义仍可用。同步回归实际读取已哈希的标题草稿后拒绝写入，旧完整描述保持不变。
 - `r8-private-compile.json.md`：正文清单e4746dc未变化，同一完整包在标题门禁修复后仍为597RAG块/70chunks，30节和82候选主题支撑有效、零sourceOnly泄漏、零来源页错配。最终精确提交门禁与独立审查另行签发，尚未生产上传。
+
+- `r8-review-findings.json.md`：f909f409后端部分CI及Standards通过，Spec发现实际非纯数字小节编码标题未被拒绝。
+- `section-code-focused.tap.txt.md`：38/38；使用实际sectionCode+标题归一化精确匹配，覆盖回顾、综合实践和总复习的编码及Markdown/链接/列表形式；带编号的真实正文可导入，已哈希编码标题同步被拒绝且旧完整正文零写入。独立子Agent针对门禁只读复核亦无阻断问题。
+- `r9-private-compile.json.md`：冻结清单e4746dc在本次门禁修复后再编译，仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏和页错配。精确发布门禁及生产验收仍待执行。
