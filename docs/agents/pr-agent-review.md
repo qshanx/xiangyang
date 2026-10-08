@@ -1,6 +1,10 @@
 # 自动独立 PR 审查
 
-关联 #1012。正式入口为 `bash scripts/verified-pr.sh create "标题" 正文文件`；合并需阿磊独立授权，使用同入口 `merge 编号`。
+关联 #1012、#1044。正式入口为 `bash scripts/verified-pr.sh create "标题" 正文文件`；入口在审查和推送前预检签发环境，合并需阿磊独立授权，使用同入口 `merge 编号`。
+
+可在正式 CI 前执行 `node scripts/pr-agent-review.mjs run /absolute/path/pr-body.md`，提前解决审查问题；该只读命令仍要求干净的已提交树，不能替代 CI 或发布入口。
+
+同仓库、HEAD/tree、main/base、完整需求和审查运行配置完全相同时，自动复用 24 小时内的最新通过凭据。脚本自身 SHA256 为 `reviewPolicyHash`，策略变更也需重审。复用前重新读取全部输入，核对原始需求/差异及两个审查输出与回执；过期、损坏、不完整或最新同输入尝试失败/中断时重新执行，不回退旧通过结果。缓存仍是本机可信材料，不防本机写权限持有者重写全部文件；它不减少发布前漂移核验。
 
 正文必须含如下可定位字段，验收范围只列本 PR 交付项，其余明确未完成并保留 Issue：
 
@@ -10,7 +14,7 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 验收范围: AC-01, AC-02
 ```
 
-入口先核对已提交、干净代码树和 local-ci 证明，再以现有 Codex 登录态自动运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
+正式入口核对已提交、干净代码树、local-ci 证明和签发环境。没有可复用结果时，以现有 Codex 登录态运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
 
 完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
 
