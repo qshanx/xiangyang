@@ -8,6 +8,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common'
 import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
 import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile } from '../src/knowledge-admin/grade9-teacher-reviewable-course-sync.service'
+import { grade9MathSourceBody, structureDraftHash } from '../src/knowledge-admin/grade9-math-structured-manifest'
 
 const source = { sha256: 'a'.repeat(64), pageCount: 2, grade: 7 as const, subject: 'math' as const, volume: 'upper' as const }
 const pages = [{ pageNumber: 1, text: '第一章' }, { pageNumber: 2, text: '第一节' }]
@@ -255,6 +256,31 @@ test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge
   await assert.rejects(
     service.preflight(70, { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' }, outlines),
   )
+})
+
+test('Grade 9 updates its generated section body but preserves teacher edits and reviews', async () => {
+  const { service, source, outlines, chapters } = grade9PreflightFixture()
+  const lesson = chapters.find(chapter => chapter.type === 'lesson')
+  const binding = lesson.contentScopeBindings[0]
+  binding.documentVersionId = 70
+  binding.outlineVersion.chapterNo = 1
+  binding.sectionVersion.sectionNo = '1'
+  const draft: any = { schemaVersion: 1, batchId: 'synthetic', sectionCode: '1-1', title: lesson.title, status: 'pending_human_review',
+    blocks: [{ key: '1-1:block:definition', pageNumber: 1, role: 'explanation', column: '定义', text: '合成教材定义正文。', sourceText: '合成原文', figureKeys: [], state: 'needs_review' }],
+    figures: [], questions: [], issues: [], knowledgePoints: [{ key: '1-1:kp:definition', name: '合成概念', state: 'pending', blockKeys: ['1-1:block:definition'] }] }
+  const metadata = { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft) }
+  ;(service as any).prisma.documentVersionContent = { findFirst: async ({ where }: any) => {
+    assert.equal(where.documentVersionId, 70)
+    return { metadata }
+  } }
+  const point = { id: 500, name: lesson.title, description: grade9MathSourceBody(metadata)!, questions: [], children: [], textbookReview: null as any }
+  lesson.knowledgePoints.push(point)
+  await assert.doesNotReject(service.preflight(70, source, outlines))
+  point.description += '\n教师补充。'
+  await assert.rejects(service.preflight(70, source, outlines), /不可替换/)
+  point.description = grade9MathSourceBody(metadata)!
+  point.textbookReview = { status: 'pending', revision: 1 }
+  await assert.rejects(service.preflight(70, source, outlines), /不可替换/)
 })
 
 test('teacher-reviewable import compiles then synchronizes only its locked Grade 9 course', async () => {

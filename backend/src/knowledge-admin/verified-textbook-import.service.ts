@@ -7,6 +7,7 @@ import type { OutlineEntry } from '../outline/outline.service'
 import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './document-version-write-cutover.service'
 import type { DocumentPromotionWork } from './document-versioning.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile, type Grade9TeacherReviewableSource } from './grade9-teacher-reviewable-course-sync.service'
+import { readGrade9MathStructureDrafts, structureDraftHash, type Grade9MathStructureDraft } from './grade9-math-structured-manifest'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
@@ -19,6 +20,7 @@ type VerifiedTextbookManifest = {
   knowledgePointReview?: { status: 'pending' }
   pages: VerifiedPage[]
   outline?: VerifiedOutline[]
+  structureSections?: Grade9MathStructureDraft[]
 }
 
 type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate; source: VerifiedTextbookManifest['source'] }
@@ -129,13 +131,17 @@ export class VerifiedTextbookImportService {
     try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
     const manifest = this.normalizeManifest(value, mode)
     const parser = mode === 'candidate' ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
-    const contents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
+    const pageContents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
       .map(page => ({ ...page, metadata: { ...page.metadata, knowledgePointReviewStatus: 'pending', sourceReviewStatus: manifest.review.status } }))
+    const manifestHash = createHash('sha256').update(raw).digest('hex')
+    const contents = manifest.structureSections
+      ? this.structuredContents(manifest, pageContents, manifestHash)
+      : pageContents
     // A candidate remains non-student-visible, but a reviewer-supplied directory
     // is still the authoritative structural boundary for its RAG compilation.
     const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
     const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(reviewedOutline ? { reviewedOutline } : {}) }
-    return { sourceHash: manifest.source.sha256, manifestHash: createHash('sha256').update(raw).digest('hex'), source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
+    return { sourceHash: manifest.source.sha256, manifestHash, source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
   }
 
   private normalizeManifest(value: unknown, mode: ImportMode = 'approved'): VerifiedTextbookManifest {
@@ -171,7 +177,33 @@ export class VerifiedTextbookImportService {
     const formulaReview = this.normalizeFormulaReview(review.formulaReview, source, pages, mode !== 'approved')
     const outline = manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
     if (mode === 'approved' && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
-    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers, ...(formulaReview ? { formulaReview } : {}) }, pages, ...(outline ? { outline } : {}) }
+    let structureSections: Grade9MathStructureDraft[] | undefined
+    if (manifest.structureSections !== undefined) {
+      if (mode !== 'teacher_reviewable' || !outline) throw new BadRequestException('结构正文仅适用于本次待复核九上数学原书')
+      try { structureSections = readGrade9MathStructureDrafts(manifest.structureSections, source, outline) }
+      catch (error) { throw new BadRequestException(error instanceof Error ? error.message : '九上数学结构正文无效') }
+    }
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers, ...(formulaReview ? { formulaReview } : {}) }, pages, ...(outline ? { outline } : {}), ...(structureSections ? { structureSections } : {}) }
+  }
+
+  private structuredContents(manifest: VerifiedTextbookManifest, pages: ParsedDocumentCandidate['contents'], manifestHash: string): ParsedDocumentCandidate['contents'] {
+    const scopes = manifest.outline!.flatMap(outline => outline.sections.map(section => ({ chapterNo: outline.chapterNo, chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim(), ...section })))
+    const bodies = manifest.structureSections!.flatMap((draft, sectionIndex) => draft.blocks.map((block, blockIndex) => {
+      const scope = scopes[sectionIndex]
+      return {
+        type: 'PAGE', pageNumber: block.pageNumber, title: draft.title, content: block.text,
+        metadata: {
+          sectionCode: draft.sectionCode, sectionPath: `${scope.chapterPath} / ${draft.title}`, chapterPath: scope.chapterPath,
+          textbookChapterNo: scope.chapterNo, textbookSectionNo: scope.sectionNo,
+          textbookBlockKey: block.key, knowledgePointKeys: draft.knowledgePoints.filter(point => point.blockKeys.includes(block.key)).map(point => point.key), contentRole: block.role,
+          sourceSha256: manifest.source.sha256, sourceReviewStatus: 'pending', knowledgePointReviewStatus: 'pending',
+          ...(blockIndex === 0 ? { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft), structureManifestHash: manifestHash } : {}),
+        },
+      }
+    }))
+    // Preserve every original page for source comparison; the mapped editorial
+    // blocks alone enter RAG so raw OCR and normalised explanations do not mix.
+    return [...pages.map(page => ({ ...page, metadata: { ...page.metadata, sourceOnly: true } })), ...bodies]
   }
 
   /**

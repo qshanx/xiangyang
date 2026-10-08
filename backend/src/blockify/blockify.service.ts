@@ -19,7 +19,7 @@
  */
 import { Injectable, Logger, Inject } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions } from './blockify.types'
+import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions, readTextbookBlockSourceMetadata } from './blockify.types'
 
 // ─── 常量 ───
 
@@ -109,6 +109,7 @@ export class BlockifyService {
     // ★ Carry metadata through pipeline: store in source
     for (const seg of classified) {
       if (seg.metadata && Object.keys(seg.metadata).length > 0) {
+        const textbookSource = readTextbookBlockSourceMetadata(seg.metadata)
         seg.source = {
           ...seg.source,
           ...(seg.metadata.level ? { headingLevel: seg.metadata.level } : {}),
@@ -116,6 +117,7 @@ export class BlockifyService {
           ...(typeof seg.metadata.chapterPath === 'string' ? { chapterPath: seg.metadata.chapterPath } : {}),
           ...(typeof seg.metadata.sectionPath === 'string' ? { sectionPath: seg.metadata.sectionPath } : {}),
           ...(typeof seg.metadata.sectionCode === 'string' ? { sectionCode: seg.metadata.sectionCode } : {}),
+          ...textbookSource,
         };
       }
     }
@@ -198,7 +200,7 @@ export class BlockifyService {
   ): Array<{ content: string; metadata: Record<string, any>; blockIdRange: { blockIndices: number[] } }> {
     const MAX = options.maxChunkSize || 1200
     const MIN = options.minChunkSize || 200
-    const eligible = blocks.filter(b => b.isRagEligible)
+    const eligible = blocks.filter(b => b.isRagEligible && b.source.sourceOnly !== true)
     if (eligible.length === 0) return []
 
     let rawChunks: Array<{ content: string; blockIndices: number[] }> = []
@@ -676,8 +678,13 @@ export class BlockifyService {
         BlockType.FIGURE_CAPTION].includes(current.blockType)
       const sameSourcePage = current.source.pageNumber === next.source.pageNumber
       const sameSection = current.source.sectionCode === next.source.sectionCode
+      const sameTextbookBlockKey = current.source.textbookBlockKey === next.source.textbookBlockKey
+      const sameKnowledgePointKeys = this.sameStringList(current.source.knowledgePointKeys, next.source.knowledgePointKeys)
+      const sameContentRole = current.source.contentRole === next.source.contentRole
+      const sameSourceOnly = current.source.sourceOnly === next.source.sourceOnly
 
-      if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection) {
+      if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection
+        && sameTextbookBlockKey && sameKnowledgePointKeys && sameContentRole && sameSourceOnly) {
         current.content += '\n\n' + next.content
         current.source.rawEndOffset = next.source.rawEndOffset
       } else {
@@ -921,7 +928,11 @@ export class BlockifyService {
     return blocks.map(block => ({
       ...block,
       isPreviewVisible: PREVIEW_VISIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
-      isRagEligible: RAG_ELIGIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
+      isRagEligible: block.source.sourceOnly !== true && RAG_ELIGIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
     }))
+  }
+
+  private sameStringList(left: string[] | undefined, right: string[] | undefined): boolean {
+    return left === right || Boolean(left && right && left.length === right.length && left.every((value, index) => value === right[index]))
   }
 }

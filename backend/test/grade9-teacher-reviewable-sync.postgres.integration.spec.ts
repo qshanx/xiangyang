@@ -1,10 +1,11 @@
 import 'reflect-metadata'
+import { structureDraftHash } from '../src/knowledge-admin/grade9-math-structured-manifest'
 import * as assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { CourseContentBindingService } from '../src/courses-admin/course-content-binding.service'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
 import {
@@ -170,6 +171,18 @@ function compiler(fixture: Fixture, revision: string) {
     documentType: 'textbook',
     parserVersion: 'grade9-postgres-regression/v1',
     reviewedOutline: fixture.outline,
+  }
+  if (fixture.label === 'math' && revision === 'candidate') {
+    parsed.contents = fixture.outline.flatMap(outline => outline.sections.map(section => {
+      const code = section.sectionCode || `${outline.chapterNo}-${section.sectionNo}`
+      const key = `${code}:block:synthetic-definition`
+      const draft: any = { schemaVersion: 1, batchId: 'synthetic-postgres', sectionCode: code, title: section.sectionTitle, status: 'pending_human_review',
+        blocks: [{ key, pageNumber: section.pageNumber, role: 'explanation', column: '合成测试定义', text: body, sourceText: body, figureKeys: [], state: 'needs_review' }],
+        figures: [], questions: [], issues: [], knowledgePoints: [{ key: `${code}:kp:synthetic`, name: '合成知识点', state: 'pending', blockKeys: [key] }] }
+      return { type: 'PAGE', pageNumber: section.pageNumber, content: body, title: section.sectionTitle,
+        metadata: { textbookChapterNo: outline.chapterNo, textbookSectionNo: section.sectionNo, textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft), structureManifestHash: hash('synthetic-structured-manifest'),
+          textbookBlockKey: key, knowledgePointKeys: [`${code}:kp:synthetic`], contentRole: 'explanation' } }
+    }))
   }
   return new DocumentVersionArtifactCompiler({
     parser: { parse: async () => ({ kind: 'parsed' as const, candidate: parsed }) },
@@ -426,7 +439,16 @@ databaseTest('PostgreSQL: Grade 9 reviewed math and English promotion rolls back
         where: { chapter: { courseId: current.courseId } }, select: { description: true }, orderBy: { id: 'asc' },
       })
       assert.equal(anchors.length, lessonCount)
-      assert.ok(anchors.every(anchor => anchor.description?.includes(`来源版本：${candidate.attempt.versionRef}`)))
+      if (current.label === 'math') {
+        assert.ok(anchors.every(anchor => anchor.description === `### 合成测试定义\n\nSynthetic Grade 9 math regression body (candidate); no textbook body is persisted by this test.`))
+        const boundContents = await observer.documentVersionContent.count({ where: { documentVersionId: readyCandidate.id, metadata: { path: ['structureDraftHash'], not: Prisma.JsonNull } } })
+        assert.equal(boundContents, lessonCount)
+        const bodyBeforeReplay = await visibleState(observer, current)
+        await sync.sync({ knowledgeBaseId: current.knowledgeBaseId, actorId, source: current.source, versionRef: candidate.attempt.versionRef })
+        assert.deepEqual(await visibleState(observer, current), bodyBeforeReplay)
+      } else {
+        assert.ok(anchors.every(anchor => anchor.description?.includes(`来源版本：${candidate.attempt.versionRef}`)))
+      }
       console.log(JSON.stringify({
         suite: 'grade9-teacher-reviewable-sync', phase: 'retry', subject: current.label,
         oldVersionRef: old.attempt.versionRef, candidateVersionRef: candidate.attempt.versionRef,

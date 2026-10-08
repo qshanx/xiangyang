@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { CourseContentBindingService } from '../courses-admin/course-content-binding.service'
 import { Grade8MathCourseBootstrap } from '../courses-admin/grade8-math-course-bootstrap'
+import { grade9MathSourceBody } from './grade9-math-structured-manifest'
 
 export type Grade9TeacherReviewableSource = {
   sha256: string
@@ -96,7 +97,7 @@ export class Grade9TeacherReviewableCourseSyncService {
     const course = await (this.prisma as any).course.findUnique({
       where: { id: profile.courseId },
       select: { defaultKnowledgeBaseId: true, templateType: true, grade: { select: { code: true } }, subject: { select: { code: true } }, chapters: {
-        select: { id: true, type: true, parentId: true, sortOrder: true, title: true, content: true, lessonContent: true, contentScopeBindings: { where: { status: 'active' }, select: { id: true, documentVersion: { select: { versionRef: true, status: true, sourceFileHash: true, document: { select: { knowledgeBaseId: true } } } }, outlineVersion: { select: { chapterLabel: true, chapterTitle: true, pageStart: true, pageEnd: true, sortOrder: true } }, sectionVersion: { select: { sectionTitle: true, pageNumber: true, sortOrder: true } } } }, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } },
+        select: { id: true, type: true, parentId: true, sortOrder: true, title: true, content: true, lessonContent: true, contentScopeBindings: { where: { status: 'active' }, select: { id: true, documentVersionId: true, documentVersion: { select: { versionRef: true, status: true, sourceFileHash: true, document: { select: { knowledgeBaseId: true } } } }, outlineVersion: { select: { chapterNo: true, chapterLabel: true, chapterTitle: true, pageStart: true, pageEnd: true, sortOrder: true } }, sectionVersion: { select: { sectionNo: true, sectionTitle: true, pageNumber: true, sortOrder: true } } } }, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } },
       } },
     })
     if (!course || course.defaultKnowledgeBaseId !== profile.knowledgeBaseId || course.templateType !== 'whole_book' || course.grade?.code !== 'grade_9' || course.subject?.code !== profile.subjectCode) throw new ConflictException('待复核教材课程身份不匹配')
@@ -124,8 +125,10 @@ export class Grade9TeacherReviewableCourseSyncService {
           || binding.sectionVersion?.sectionTitle !== section.sectionTitle || binding.sectionVersion?.pageNumber !== section.pageNumber || binding.sectionVersion?.sortOrder !== index)) {
           throw new ConflictException('待复核教材现有绑定原书或小节范围不匹配')
         }
+        const sourceBody = binding && profile.subjectCode === 'math' && lesson.knowledgePoints.some((point: any) => !isSourceAnchor(point, name, section.sectionTitle, section.pageNumber, binding.documentVersion.versionRef)) ? await this.sourceBody(this.prisma, binding.documentVersionId, binding.outlineVersion.chapterNo, binding.sectionVersion.sectionNo) : null
         if (lesson.contentScopeBindings.length > 1 || lesson.knowledgePoints.length > 1 || lesson.knowledgePoints.some((point: any) => point.questions.length || point.textbookReview || point.children.length
-          || !lesson.contentScopeBindings[0] || !isSourceAnchor(point, name, section.sectionTitle, section.pageNumber, lesson.contentScopeBindings[0].documentVersion.versionRef))) {
+          || !binding || !(isSourceAnchor(point, name, section.sectionTitle, section.pageNumber, binding.documentVersion.versionRef)
+            || (sourceBody && point.name === name && point.description === sourceBody)))) {
           throw new ConflictException('待复核教材课程存在不可替换的绑定或知识点')
         }
       }
@@ -163,6 +166,10 @@ export class Grade9TeacherReviewableCourseSyncService {
     })
     if (!version || version.status !== 'ready' || version.sourceFileHash !== profile.sourceHash || version.document.knowledgeBaseId !== profile.knowledgeBaseId) throw new ConflictException('待复核教材版本原书身份不匹配')
     await this.preflight(profile.knowledgeBaseId, input.source, version?.outlines || [])
+    // Snapshot only descriptions accepted against the old immutable binding.
+    // Bootstrap can then replace bindings without weakening edit protection.
+    const previousPoints = await (this.prisma as any).knowledgePoint.findMany({ where: { chapter: { courseId: profile.courseId } }, select: { id: true, description: true } })
+    const replaceableDescriptions = new Map<number, string | null>(previousPoints.map((point: any) => [point.id, point.description]))
     await (this.prisma as any).$transaction(async (tx: any) => {
       const course = await tx.course.findUnique({
         where: { id: profile.courseId },
@@ -195,20 +202,31 @@ export class Grade9TeacherReviewableCourseSyncService {
     if (receipt.courseId !== profile.courseId || receipt.units !== profile.units || receipt.lessons !== profile.lessons || receipt.bindings !== profile.lessons) {
       throw new ConflictException('待复核教材课程目录或绑定数量不符合原书范围')
     }
-    const anchors = await this.syncAnchors(profile, input)
+    const anchors = await this.syncAnchors(profile, input, replaceableDescriptions)
     return { ...receipt, knowledgePoints: anchors }
   }
 
-  private async syncAnchors(profile: Profile, input: { actorId: number; versionRef: string }) {
+  private async sourceBody(tx: any, documentVersionId: number, chapterNo: number, sectionNo: string): Promise<string | null> {
+    if (!Number.isSafeInteger(chapterNo) || typeof sectionNo !== 'string') return null
+    const content = await tx.documentVersionContent.findFirst({
+      where: { documentVersionId, AND: [
+        { metadata: { path: ['textbookChapterNo'], equals: chapterNo } },
+        { metadata: { path: ['textbookSectionNo'], equals: sectionNo } },
+      ] }, orderBy: { sortOrder: 'asc' }, select: { metadata: true },
+    })
+    return grade9MathSourceBody(content?.metadata)
+  }
+
+  private async syncAnchors(profile: Profile, input: { actorId: number; versionRef: string }, replaceableDescriptions: Map<number, string | null>) {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const version = await tx.knowledgeDocumentVersion.findUnique({
-        where: { versionRef: input.versionRef }, select: { id: true, outlines: { orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }], select: { id: true, chapterLabel: true, chapterTitle: true, sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { id: true, sectionTitle: true, pageNumber: true } } } } },
+        where: { versionRef: input.versionRef }, select: { id: true, outlines: { orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }], select: { id: true, chapterNo: true, chapterLabel: true, chapterTitle: true, sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { id: true, sectionNo: true, sectionTitle: true, pageNumber: true } } } } },
       })
       const course = await tx.course.findUnique({
         where: { id: profile.courseId }, select: { chapters: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, type: true, parentId: true, sortOrder: true, title: true, contentScopeBindings: { where: { status: 'active' }, select: { documentVersionId: true, outlineVersionId: true, sectionVersionId: true } }, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } } } },
       })
       const sections = version?.outlines.flatMap((outline: any) => outline.sections.map((section: any) => ({
-        outlineId: outline.id, sectionId: section.id, title: section.sectionTitle, page: section.pageNumber, label: `${outline.chapterLabel} ${outline.chapterTitle}`.trim(),
+        outlineId: outline.id, chapterNo: outline.chapterNo, sectionId: section.id, sectionNo: section.sectionNo, title: section.sectionTitle, page: section.pageNumber, label: `${outline.chapterLabel} ${outline.chapterTitle}`.trim(),
       }))) || []
       const units = new Map<number, any>((course?.chapters || []).filter((chapter: any) => chapter.type === 'unit' && chapter.parentId === null).map((unit: any) => [unit.id, unit]))
       const lessons = (course?.chapters || []).filter((chapter: any) => chapter.type === 'lesson').sort((left: any, right: any) => {
@@ -229,9 +247,10 @@ export class Grade9TeacherReviewableCourseSyncService {
           throw new ConflictException('待复核教材课时缺少当前小节唯一有效绑定')
         }
         const name = profile.courseId === 81 ? `${section.label}｜教材内容待复核` : section.title
-        const description = anchorDescription(section.page, input.versionRef, section.title)
+        const description = (profile.subjectCode === 'math' ? await this.sourceBody(tx, version.id, section.chapterNo, section.sectionNo) : null)
+          || anchorDescription(section.page, input.versionRef, section.title)
         const existing = lesson.knowledgePoints
-        if (existing.length > 1 || existing.some((point: any) => point.questions.length || point.textbookReview || point.children.length || !isSourceAnchor(point, name, section.title, section.page))) throw new ConflictException('待复核教材课时已有不可替换的知识点')
+        if (existing.length > 1 || existing.some((point: any) => point.questions.length || point.textbookReview || point.children.length || !(isSourceAnchor(point, name, section.title, section.page) || (point.name === name && replaceableDescriptions.has(point.id) && point.description === replaceableDescriptions.get(point.id))))) throw new ConflictException('待复核教材课时已有不可替换的知识点')
         if (!existing.length) {
           await tx.knowledgePoint.create({ data: { chapterId: lesson.id, name, description, difficulty: 1, sortOrder: 0 } })
           created += 1

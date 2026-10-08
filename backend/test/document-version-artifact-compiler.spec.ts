@@ -151,6 +151,42 @@ test('reviewed textbook manifests retain page provenance while excluding known n
   assert.deepEqual((chunkInput as Array<{ blockIndex: number }>).map(block => block.blockIndex), [1])
 })
 
+test('compiler derives textbook semantic chunk metadata from trusted RAG contributors only', async () => {
+  let chunkInput: unknown[] = []
+  const result = await compiler({
+    blockify: {
+      blockify: async () => [
+        { blockIndex: 0, blockType: 'body', content: '原始页对照。', normalizedContent: '原始页对照。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'FAILED', issueReasons: [], stats: {}, source: { pageNumber: 2, textbookBlockKey: 'raw-page:2', knowledgePointKeys: ['kp:triangle'], contentRole: 'source_page', sourceOnly: true } },
+        { blockIndex: 1, blockType: 'body', content: '定义。', normalizedContent: '定义。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 2, textbookBlockKey: 'block:definition', knowledgePointKeys: ['kp:triangle', 'kp:angle'], contentRole: 'definition' } },
+        { blockIndex: 2, blockType: 'body', content: '例题。', normalizedContent: '例题。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { pageNumber: 2, textbookBlockKey: 'block:example', knowledgePointKeys: ['kp:angle', 'kp:example'], contentRole: 'example' } },
+      ],
+      buildChunksFromBlocks: blocks => {
+        chunkInput = blocks
+        return [{
+          content: '定义。\n例题。',
+          metadata: {
+            contentType: 'body',
+            textbookBlockKeys: ['client-forged'],
+            knowledgePointKeys: ['client-forged'],
+            contentRoles: ['client-forged'],
+            sourceOnly: true,
+          },
+          blockIdRange: { blockIndices: [1, 2] },
+        }]
+      },
+    },
+  }).compile(input)
+
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.deepEqual((chunkInput as Array<{ blockIndex: number }>).map(block => block.blockIndex), [1, 2])
+  assert.deepEqual(result.candidate.blocks.map(block => block.blockIndex), [1, 2])
+  assert.deepEqual(result.candidate.chunks[0].metadata.textbookBlockKeys, ['block:definition', 'block:example'])
+  assert.deepEqual(result.candidate.chunks[0].metadata.knowledgePointKeys, ['kp:triangle', 'kp:angle', 'kp:example'])
+  assert.deepEqual(result.candidate.chunks[0].metadata.contentRoles, ['definition', 'example'])
+  assert.equal(result.candidate.chunks[0].metadata.sourceOnly, undefined)
+})
+
 test('parser and OCR expose production-assemblable read-only candidate seams', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'issue107-compiler-'))
   const filePath = join(folder, 'material.txt')

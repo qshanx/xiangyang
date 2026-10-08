@@ -12,6 +12,7 @@ import {
   type PrivateOfflineStructureCandidate,
 } from './textbook-structure-candidate-storage'
 import type { PrismaClient } from '@prisma/client'
+import { bindGrade9MathStructureDraft, structureDraftHash } from '../knowledge-admin/grade9-math-structured-manifest'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, type DocumentVersionSourceStorage } from '../knowledge-admin/document-versioning.ports'
 
 export type ReviewDecision = 'pass' | 'problem' | 'pending'
@@ -132,7 +133,7 @@ export class TextbookKnowledgeReviewService {
       const bindings = await this.bindings(tx, point.sourceLessonId)
       const { source, reason } = this.sourceStatus(point, bindings)
       const candidateBinding = this.sourceStatus(point, bindings, true).source
-      let structure = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
+      let structure = await this.readVersionStructure(tx, candidateBinding) || await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, candidateBinding ? this.publicSource(candidateBinding) : null)
       if (structure && !await this.structureIdentity(tx, structure, candidateBinding.documentVersion.document.knowledgeBaseId)) structure = null
       if (source) await this.authorize(tx, actorId, activeRole, source.documentVersion.document.knowledgeBaseId, false)
       const current = await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId } })
@@ -212,7 +213,7 @@ export class TextbookKnowledgeReviewService {
       const point = await this.point(tx, knowledgePointId)
       await this.authorize(tx, actorId, activeRole, point.chapter.course.defaultKnowledgeBaseId, false)
       const binding = this.sourceStatus(point, await this.bindings(tx, point.sourceLessonId), true).source
-      const candidate = await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
+      const candidate = await this.readVersionStructure(tx, binding) || await readPrivateStructureCandidate(point.chapter.course.id, point.sourceLessonId, binding ? this.publicSource(binding) : null)
       if (!candidate) throw new NotFoundException('当前没有有效结构候选原书')
       if (!await this.structureIdentity(tx, candidate, binding.documentVersion.document.knowledgeBaseId)) throw new NotFoundException('候选原书与知识库登记不匹配')
       if (candidate.batchId !== expectedBatchId) throw new ConflictException('结构候选已变化，请刷新')
@@ -368,10 +369,33 @@ export class TextbookKnowledgeReviewService {
     return tx.courseContentScopeBinding.findMany({ where: { lessonId, status: 'active' }, take: 2, select: this.bindingSelect() })
   }
 
+  private async readVersionStructure(tx: any, binding: any): Promise<TextbookStructure | null> {
+    if (!binding || binding.documentVersion.sourceFileHash !== '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75'
+      || binding.documentVersion.document.knowledgeBaseId !== 70) return null
+    const content = await tx.documentVersionContent.findFirst({
+      where: { documentVersionId: binding.documentVersionId, AND: [
+        { metadata: { path: ['textbookChapterNo'], equals: binding.outlineVersion.chapterNo } },
+        { metadata: { path: ['textbookSectionNo'], equals: binding.sectionVersion.sectionNo } },
+      ] }, orderBy: { sortOrder: 'asc' }, select: { metadata: true },
+    })
+    const metadata = content?.metadata
+    const draft = metadata?.textbookStructureDraft
+    if (!draft || metadata.structureDraftHash !== structureDraftHash(draft)
+      || !/^[a-f0-9]{64}$/.test(metadata.structureManifestHash) || draft.title !== binding.sectionVersion.sectionTitle) return null
+    const versionRef = binding.documentVersion.versionRef
+    return bindGrade9MathStructureDraft(draft, {
+      pdfHash: binding.documentVersion.sourceFileHash, pdfDocumentId: binding.documentVersion.document.id,
+      manifestHash: metadata.structureManifestHash, sourceMode: 'registered_pdf',
+      contentDocumentVersionRef: versionRef, bindingDocumentVersionRef: versionRef,
+      bindingSectionVersionRef: binding.sectionVersion.sectionRef,
+    }, { documentVersionRef: versionRef, sectionVersionRef: binding.sectionVersion.sectionRef })
+  }
+
   private bindingSelect(): any {
     return {
       id: true, lessonId: true, status: true, sectionVersionId: true, documentVersionId: true,
-      sectionVersion: { select: { id: true, sectionRef: true, pageNumber: true } },
+      sectionVersion: { select: { id: true, sectionNo: true, sectionTitle: true, sectionRef: true, pageNumber: true } },
+      outlineVersion: { select: { chapterNo: true } },
       documentVersion: { select: { id: true, versionRef: true, status: true, sourceFileHash: true, source: { select: { storageObjectRef: true, fileNameSnapshot: true, mediaType: true, sizeBytes: true, sha256: true } }, document: { select: {
         id: true, knowledgeBaseId: true, currentReadyVersionId: true,
         knowledgeBase: { select: { gradeId: true, subjectId: true, textbookId: true } },
