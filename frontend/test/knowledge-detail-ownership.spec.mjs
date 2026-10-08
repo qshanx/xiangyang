@@ -7,18 +7,25 @@ function page() {
   const source = readFileSync(new URL('../src/views/admin/KnowledgeBase.vue', import.meta.url), 'utf8')
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const ast = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
-  const names = ['openDetail','closeDetail','refreshSourceBundles']
+  const names = ['openDetail','closeDetail','refreshSourceBundles','onReviewableSourceSelected','onReviewableManifestSelected','importReviewableTextbook']
   const nodes = ast.statements.filter(n => (ts.isFunctionDeclaration(n) && names.includes(n.name?.text)) ||
-    (ts.isVariableStatement(n) && n.declarationList.declarations.some(d => ['detailRun','detailController','detailDisposed'].includes(d.name.getText(ast)))) ||
+    (ts.isVariableStatement(n) && n.declarationList.declarations.some(d => ['detailRun','detailController','detailDisposed','reviewableSelectionRun'].includes(d.name.getText(ast)))) ||
     (ts.isExpressionStatement(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText(ast) === 'onBeforeUnmount'))
-  const state = Object.fromEntries(['loading','detail','sourceBundles','view','selectedOutlineDocId','selectedPromptId'].map(k => [k,{ value: k === 'view' ? 'list' : null }]))
-  const requests = [], errors = [], hooks = []
+  const state = Object.fromEntries(['loading','detail','sourceBundles','view','selectedOutlineDocId','selectedPromptId','reviewableSourceFile','reviewableManifestFile','reviewableImporting'].map(k => [k,{ value: k === 'view' ? 'list' : k === 'reviewableImporting' ? false : null }]))
+  const requests = [], posts = [], errors = [], successes = [], hooks = []
+  class FormDataStub {
+    values = new Map()
+    append(key, value) { this.values.set(key, value) }
+    get(key) { return this.values.get(key) }
+  }
   const bindings = { ...state, AbortController, request: { get: (url, options) => new Promise((resolve,reject) => requests.push({url,options,resolve,reject})) },
-    ElMessage: { error: e => errors.push(e) }, preferredOutlineDocument: docs => docs[0], refreshProcessing: async () => {},
-    closeOutlinePreview() {}, processingDisposed: false, stopProcessingPoll() {}, processingPollTimer: undefined, clearTimeout, onBeforeUnmount: fn => hooks.push(fn) }
+    ElMessage: { error: e => errors.push(e), success: s => successes.push(s) }, preferredOutlineDocument: docs => docs[0], refreshProcessing: async () => {},
+    closeOutlinePreview() {}, processingDisposed: false, stopProcessingPoll() {}, processingPollTimer: undefined, clearTimeout, onBeforeUnmount: fn => hooks.push(fn),
+    reviewableSourceInput: { value: { value: '' } }, reviewableManifestInput: { value: { value: '' } }, FormData: FormDataStub }
+  bindings.request.post = (url, body) => new Promise((resolve, reject) => posts.push({ url, body, resolve, reject }))
   const js = ts.transpileModule(nodes.map(n => n.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-  const handlers = new Function(...Object.keys(bindings), `${js}; return {openDetail,closeDetail,refreshSourceBundles}`)(...Object.values(bindings))
-  return { ...handlers, state, requests, errors, unmount: () => hooks.forEach(fn=>fn()) }
+  const handlers = new Function(...Object.keys(bindings), `${js}; return {openDetail,closeDetail,refreshSourceBundles,onReviewableSourceSelected,onReviewableManifestSelected,importReviewableTextbook}`)(...Object.values(bindings))
+  return { ...handlers, state, requests, posts, errors, successes, unmount: () => hooks.forEach(fn=>fn()) }
 }
 const tick = () => new Promise(resolve => setImmediate(resolve))
 async function finish(p, index, id) {
@@ -73,4 +80,65 @@ test('Grade 9 reviewable import requires both source and manifest and uses the n
     'documents/verified-import',
     '教材、教师复核页和 AI 教练可读取该版本',
   ]) assert.ok(source.includes(expected), `missing ${expected}`)
+})
+
+function selectReviewableFiles(p, sourceName, manifestName) {
+  p.onReviewableSourceSelected({ target: { files: [{ name: sourceName }] } })
+  p.onReviewableManifestSelected({ target: { files: [{ name: manifestName }] } })
+}
+
+test('late reviewable import preserves replacement files and does not refresh the current detail', async () => {
+  const p = page()
+  p.state.detail.value = { id: 9 }
+  p.state.view.value = 'detail'
+  selectReviewableFiles(p, 'old.pdf', 'old.json')
+  const importing = p.importReviewableTextbook()
+  assert.equal(p.posts[0].url, '/knowledge-admin/9/documents/verified-import')
+  assert.equal(p.posts[0].body.get('source').name, 'old.pdf')
+  assert.equal(p.posts[0].body.get('manifest').name, 'old.json')
+  selectReviewableFiles(p, 'new.pdf', 'new.json')
+  p.posts[0].resolve({ versionRef: 'old-version' })
+  await importing
+  assert.equal(p.state.reviewableSourceFile.value.name, 'new.pdf')
+  assert.equal(p.state.reviewableManifestFile.value.name, 'new.json')
+  assert.equal(p.state.reviewableImporting.value, false)
+  assert.deepEqual(p.errors, [])
+  assert.deepEqual(p.successes, [])
+  assert.equal(p.requests.length, 0)
+})
+
+test('current reviewable import clears its submitted files and refreshes its fixed detail target', async () => {
+  const p = page()
+  p.state.detail.value = { id: 9 }
+  p.state.view.value = 'detail'
+  selectReviewableFiles(p, 'source.pdf', 'manifest.json')
+  const importing = p.importReviewableTextbook()
+  p.posts[0].resolve({ versionRef: 'ready-version' })
+  await tick()
+  assert.equal(p.state.reviewableSourceFile.value, null)
+  assert.equal(p.state.reviewableManifestFile.value, null)
+  assert.deepEqual(p.successes, ['教材正文已导入：ready-version'])
+  assert.equal(p.requests[0].url, '/knowledge-admin/9')
+  await finish(p, 0, 9)
+  await importing
+  assert.equal(p.state.detail.value.id, 9)
+  assert.deepEqual(p.errors, [])
+})
+
+test('late reviewable import after leaving detail neither clears files nor reports a false failure', async () => {
+  const p = page()
+  p.state.detail.value = { id: 9 }
+  p.state.view.value = 'detail'
+  selectReviewableFiles(p, 'source.pdf', 'manifest.json')
+  const importing = p.importReviewableTextbook()
+  p.closeDetail()
+  p.posts[0].resolve({ versionRef: 'ready-version' })
+  await importing
+  assert.equal(p.state.view.value, 'list')
+  assert.equal(p.state.detail.value, null)
+  assert.equal(p.state.reviewableSourceFile.value.name, 'source.pdf')
+  assert.equal(p.state.reviewableManifestFile.value.name, 'manifest.json')
+  assert.equal(p.state.reviewableImporting.value, false)
+  assert.deepEqual(p.errors, [])
+  assert.deepEqual(p.successes, [])
 })

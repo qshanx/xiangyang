@@ -136,9 +136,9 @@ test('Grade 9 rejects a count-matching but altered source directory before readi
 test('Grade 9 preflight rejects an edited placeholder before a textbook version is promoted', async () => {
   const outlines = grade9MathOutline()
   const service = new Grade9TeacherReviewableCourseSyncService({
-    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1 }) },
+    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1, grade: { code: 'grade_9' }, subject: { code: 'math' } }) },
     course: { findUnique: async () => ({
-      defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters: [
+      defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
         { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [] },
         { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '教师已编辑', questions: [], textbookReview: null, children: [] }] },
       ],
@@ -153,7 +153,7 @@ test('Grade 9 preflight rejects an edited placeholder before a textbook version 
 test('Grade 9 preserves saved plain and structured placeholder lesson content', async () => {
   for (const saved of [{ content: '教师保存的正文', lessonContent: null }, { content: null, lessonContent: { explanation: '教师保存的讲解' } }]) {
     const outlines = grade9MathOutline()
-    const course = { defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters: [
+    const course = { defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters: [
       { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '教材知识库', contentScopeBindings: [], knowledgePoints: [], content: null, lessonContent: null },
       { id: 2, type: 'lesson', parentId: 1, sortOrder: 0, title: '教材导学', contentScopeBindings: [], knowledgePoints: [{ id: 3, name: '教材导学', description: '由教材目录生成的学习主题。', questions: [], textbookReview: null, children: [] }], ...saved },
     ] }
@@ -181,7 +181,7 @@ function grade9PreflightFixture() {
       }],
     }))
   })
-  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters }) } } as any, {} as any)
+  const service = new Grade9TeacherReviewableCourseSyncService({ course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters }) } } as any, {} as any)
   usePreflightFixtureProfile(service, outlines)
   return { service, source, outlines, chapters }
 }
@@ -231,8 +231,8 @@ test('Grade 9 preflight refuses to overwrite a teacher-authored lesson knowledge
     }
   }
   const service = new Grade9TeacherReviewableCourseSyncService({
-    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1 }) },
-    course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', chapters }) },
+    knowledgeBase: { findUnique: async () => ({ id: 70, name: '【教材】九年级上册数学鲁教版（五·四学制）', isActive: 1, grade: { code: 'grade_9' }, subject: { code: 'math' } }) },
+    course: { findUnique: async () => ({ defaultKnowledgeBaseId: 70, templateType: 'whole_book', grade: { code: 'grade_9' }, subject: { code: 'math' }, chapters }) },
   } as any, {} as any)
   usePreflightFixtureProfile(service, outlines)
   await assert.rejects(
@@ -285,7 +285,7 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
   }
 })
 
-test('Grade 9 math anchors follow unit order before each unit lesson order', async () => {
+function grade9AnchorFixture() {
   const writes: any[] = []
   const chapters = [
     { id: 1, type: 'unit', parentId: null, sortOrder: 0, title: '第一章', knowledgePoints: [] },
@@ -295,20 +295,71 @@ test('Grade 9 math anchors follow unit order before each unit lesson order', asy
     { id: 12, type: 'lesson', parentId: 1, sortOrder: 1, title: 'B', knowledgePoints: [] },
     { id: 22, type: 'lesson', parentId: 2, sortOrder: 1, title: 'D', knowledgePoints: [] },
   ]
+  for (const chapter of chapters.filter(row => row.type === 'lesson')) {
+    (chapter as any).contentScopeBindings = [{ documentVersionId: 70, outlineVersionId: chapter.parentId, sectionVersionId: chapter.id }]
+  }
   const prisma = {
     $transaction: async (callback: any) => callback({
-      knowledgeDocumentVersion: { findUnique: async () => ({ outlines: [
-        { chapterLabel: '第一章', chapterTitle: '甲', sections: [{ sectionTitle: 'A', pageNumber: 1 }, { sectionTitle: 'B', pageNumber: 2 }] },
-        { chapterLabel: '第二章', chapterTitle: '乙', sections: [{ sectionTitle: 'C', pageNumber: 3 }, { sectionTitle: 'D', pageNumber: 4 }] },
+      knowledgeDocumentVersion: { findUnique: async () => ({ id: 70, outlines: [
+        { id: 1, chapterLabel: '第一章', chapterTitle: '甲', sections: [{ id: 11, sectionTitle: 'A', pageNumber: 1 }, { id: 12, sectionTitle: 'B', pageNumber: 2 }] },
+        { id: 2, chapterLabel: '第二章', chapterTitle: '乙', sections: [{ id: 21, sectionTitle: 'C', pageNumber: 3 }, { id: 22, sectionTitle: 'D', pageNumber: 4 }] },
       ] }) },
       course: { findUnique: async () => ({ chapters }) },
       knowledgePoint: { create: async ({ data }: any) => { writes.push(data); return data } },
     }),
   }
   const service = new Grade9TeacherReviewableCourseSyncService(prisma as any, {} as any)
+  return { service, chapters, writes }
+}
+
+test('Grade 9 math anchors follow unit order before each unit lesson order', async () => {
+  const { service, writes } = grade9AnchorFixture()
   const result = await (service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' })
   assert.deepEqual(result, { total: 4, created: 4, updated: 0 })
   assert.deepEqual(writes.map(write => [write.chapterId, write.name]), [[11, 'A'], [12, 'B'], [21, 'C'], [22, 'D']])
+})
+
+test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {
+  for (const change of [
+    (lesson: any) => { lesson.contentScopeBindings = [] },
+    (lesson: any) => { lesson.contentScopeBindings.push({ ...lesson.contentScopeBindings[0] }) },
+    (lesson: any) => { lesson.contentScopeBindings[0].documentVersionId += 1 },
+    (lesson: any) => { lesson.contentScopeBindings[0].outlineVersionId += 1 },
+    (lesson: any) => { lesson.contentScopeBindings[0].sectionVersionId += 1 },
+  ]) {
+    const { service, chapters, writes } = grade9AnchorFixture()
+    change(chapters.find(chapter => chapter.type === 'lesson'))
+    await assert.rejects((service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' }), /唯一有效绑定/)
+    assert.equal(writes.length, 0)
+  }
+})
+
+test('Grade 9 validates both knowledge-base and course grade and subject codes', async () => {
+  for (const subject of ['math', 'english'] as const) {
+    const source = subject === 'math'
+      ? { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9 as const, subject, volume: 'upper' as const }
+      : { sha256: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', grade: 9 as const, subject, volume: 'all-in-one' as const }
+    const profile = grade9TeacherReviewableProfile(source)!
+    const kb = { id: profile.knowledgeBaseId, name: profile.knowledgeBaseName, isActive: 1, grade: { code: 'grade_9' }, subject: { code: subject as string } }
+    const service = new Grade9TeacherReviewableCourseSyncService({ knowledgeBase: { findUnique: async () => kb } } as any, {} as any)
+    assert.equal((await service.assertTarget(profile.knowledgeBaseId, source)).courseId, profile.courseId)
+    for (const field of ['grade', 'subject'] as const) {
+      const old = kb[field].code
+      kb[field].code = field === 'grade' ? 'grade_8' : 'chinese'
+      await assert.rejects(service.assertTarget(profile.knowledgeBaseId, source), /知识库身份不匹配/)
+      kb[field].code = old
+    }
+  }
+  for (const field of ['grade', 'subject'] as const) {
+    const { service, source, outlines } = grade9PreflightFixture()
+    const originalFind = (service as any).prisma.course.findUnique
+    ;(service as any).prisma.course.findUnique = async () => {
+      const course = await originalFind()
+      course[field].code = field === 'grade' ? 'grade_8' : 'english'
+      return course
+    }
+    await assert.rejects(service.preflight(70, source, outlines), /课程身份不匹配/)
+  }
 })
 
 test('candidate textbook keeps a reviewer-supplied outline for RAG compilation', async () => {

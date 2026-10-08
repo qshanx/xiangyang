@@ -17,14 +17,15 @@ type Profile = {
   courseId: number
   courseName: string
   sourceHash: string
+  subjectCode: 'math' | 'english'
   units: number
   lessons: number
   outlineHash: string
 }
 
 const profiles: Profile[] = [
-  { knowledgeBaseId: 70, knowledgeBaseName: '【教材】九年级上册数学鲁教版（五·四学制）', courseId: 78, courseName: '九年级上册数学鲁教版（五·四学制）', sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', units: 5, lessons: 30, outlineHash: 'e240500acff881eadbb263379b52d44b6c55ec142a602aa93a575aa142befdcf' },
-  { knowledgeBaseId: 73, knowledgeBaseName: '鲁教版 英语 九年级全一册高清电子课本', courseId: 81, courseName: '九年级全一册英语鲁教版（五·四学制）', sourceHash: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', units: 20, lessons: 20, outlineHash: 'aa0769e3953e4dd1298ac29aa23a0299b5d66356915cf129f1650afb9ddb6956' },
+  { subjectCode: 'math', knowledgeBaseId: 70, knowledgeBaseName: '【教材】九年级上册数学鲁教版（五·四学制）', courseId: 78, courseName: '九年级上册数学鲁教版（五·四学制）', sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', units: 5, lessons: 30, outlineHash: 'e240500acff881eadbb263379b52d44b6c55ec142a602aa93a575aa142befdcf' },
+  { subjectCode: 'english', knowledgeBaseId: 73, knowledgeBaseName: '鲁教版 英语 九年级全一册高清电子课本', courseId: 81, courseName: '九年级全一册英语鲁教版（五·四学制）', sourceHash: '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81', units: 20, lessons: 20, outlineHash: 'aa0769e3953e4dd1298ac29aa23a0299b5d66356915cf129f1650afb9ddb6956' },
 ]
 
 const sourceAnchorMarker = '<!-- textbook-source-anchor -->'
@@ -55,7 +56,7 @@ function isPlaceholder(chapters: Array<any>) {
 }
 
 export function grade9TeacherReviewableProfile(source: Grade9TeacherReviewableSource): Profile | null {
-  return profiles.find(profile => profile.sourceHash === source.sha256
+  return profiles.find(profile => source.grade === 9 && profile.sourceHash === source.sha256
     && ((source.subject === 'math' && source.volume === 'upper' && profile.courseId === 78)
       || (source.subject === 'english' && source.volume === 'all-in-one' && profile.courseId === 81))) || null
 }
@@ -71,9 +72,9 @@ export class Grade9TeacherReviewableCourseSyncService {
     const profile = grade9TeacherReviewableProfile(source)
     if (!profile || knowledgeBaseId !== profile.knowledgeBaseId) throw new BadRequestException('待复核教材仅允许导入已确认的九上数学或九年级全一册英语原书')
     const knowledgeBase = await (this.prisma as any).knowledgeBase.findUnique({
-      where: { id: knowledgeBaseId }, select: { id: true, name: true, isActive: true },
+      where: { id: knowledgeBaseId }, select: { id: true, name: true, isActive: true, grade: { select: { code: true } }, subject: { select: { code: true } } },
     })
-    if (!knowledgeBase || knowledgeBase.name !== profile.knowledgeBaseName || knowledgeBase.isActive !== 1) {
+    if (!knowledgeBase || knowledgeBase.name !== profile.knowledgeBaseName || knowledgeBase.isActive !== 1 || knowledgeBase.grade?.code !== 'grade_9' || knowledgeBase.subject?.code !== profile.subjectCode) {
       throw new ConflictException('待复核教材目标知识库身份不匹配或未启用')
     }
     return profile
@@ -92,11 +93,11 @@ export class Grade9TeacherReviewableCourseSyncService {
       || expectedTitles.some(title => !title)) throw new ConflictException('待复核教材原书目录不符合课程范围')
     const course = await (this.prisma as any).course.findUnique({
       where: { id: profile.courseId },
-      select: { defaultKnowledgeBaseId: true, templateType: true, chapters: {
+      select: { defaultKnowledgeBaseId: true, templateType: true, grade: { select: { code: true } }, subject: { select: { code: true } }, chapters: {
         select: { id: true, type: true, parentId: true, sortOrder: true, title: true, content: true, lessonContent: true, contentScopeBindings: { where: { status: 'active' }, select: { id: true, documentVersion: { select: { versionRef: true, status: true, sourceFileHash: true, document: { select: { knowledgeBaseId: true } } } }, outlineVersion: { select: { chapterLabel: true, chapterTitle: true, pageStart: true, pageEnd: true, sortOrder: true } }, sectionVersion: { select: { sectionTitle: true, pageNumber: true, sortOrder: true } } } }, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } },
       } },
     })
-    if (!course || course.defaultKnowledgeBaseId !== profile.knowledgeBaseId || course.templateType !== 'whole_book') throw new ConflictException('待复核教材课程身份不匹配')
+    if (!course || course.defaultKnowledgeBaseId !== profile.knowledgeBaseId || course.templateType !== 'whole_book' || course.grade?.code !== 'grade_9' || course.subject?.code !== profile.subjectCode) throw new ConflictException('待复核教材课程身份不匹配')
     const units = course.chapters.filter((chapter: any) => chapter.type === 'unit' && chapter.parentId === null)
     const lessons = course.chapters.filter((chapter: any) => chapter.type === 'lesson')
     if (isPlaceholder(course.chapters)) return profile
@@ -151,9 +152,9 @@ export class Grade9TeacherReviewableCourseSyncService {
     await (this.prisma as any).$transaction(async (tx: any) => {
       const course = await tx.course.findUnique({
         where: { id: profile.courseId },
-        include: { chapters: { include: { knowledgePoints: { include: { questions: true, textbookReview: true, children: true } }, contentScopeBindings: true } } },
+        include: { grade: { select: { code: true } }, subject: { select: { code: true } }, chapters: { include: { knowledgePoints: { include: { questions: true, textbookReview: true, children: true } }, contentScopeBindings: true } } },
       })
-      if (!course || course.defaultKnowledgeBaseId !== profile.knowledgeBaseId || course.templateType !== 'whole_book') {
+      if (!course || course.defaultKnowledgeBaseId !== profile.knowledgeBaseId || course.templateType !== 'whole_book' || course.grade?.code !== 'grade_9' || course.subject?.code !== profile.subjectCode) {
         throw new ConflictException('待复核教材课程身份不匹配')
       }
       const unit = course.chapters.find((chapter: any) => chapter.type === 'unit' && chapter.parentId === null)
@@ -187,13 +188,13 @@ export class Grade9TeacherReviewableCourseSyncService {
   private async syncAnchors(profile: Profile, input: { actorId: number; versionRef: string }) {
     return (this.prisma as any).$transaction(async (tx: any) => {
       const version = await tx.knowledgeDocumentVersion.findUnique({
-        where: { versionRef: input.versionRef }, select: { id: true, outlines: { orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }], select: { chapterLabel: true, chapterTitle: true, sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { sectionTitle: true, pageNumber: true } } } } },
+        where: { versionRef: input.versionRef }, select: { id: true, outlines: { orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }], select: { id: true, chapterLabel: true, chapterTitle: true, sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { id: true, sectionTitle: true, pageNumber: true } } } } },
       })
       const course = await tx.course.findUnique({
-        where: { id: profile.courseId }, select: { chapters: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, type: true, parentId: true, sortOrder: true, title: true, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } } } },
+        where: { id: profile.courseId }, select: { chapters: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, type: true, parentId: true, sortOrder: true, title: true, contentScopeBindings: { where: { status: 'active' }, select: { documentVersionId: true, outlineVersionId: true, sectionVersionId: true } }, knowledgePoints: { select: { id: true, name: true, description: true, questions: { select: { questionId: true } }, textbookReview: { select: { knowledgePointId: true } }, children: { select: { id: true } } } } } } },
       })
       const sections = version?.outlines.flatMap((outline: any) => outline.sections.map((section: any) => ({
-        title: section.sectionTitle, page: section.pageNumber, label: `${outline.chapterLabel} ${outline.chapterTitle}`.trim(),
+        outlineId: outline.id, sectionId: section.id, title: section.sectionTitle, page: section.pageNumber, label: `${outline.chapterLabel} ${outline.chapterTitle}`.trim(),
       }))) || []
       const units = new Map<number, any>((course?.chapters || []).filter((chapter: any) => chapter.type === 'unit' && chapter.parentId === null).map((unit: any) => [unit.id, unit]))
       const lessons = (course?.chapters || []).filter((chapter: any) => chapter.type === 'lesson').sort((left: any, right: any) => {
@@ -208,6 +209,11 @@ export class Grade9TeacherReviewableCourseSyncService {
       for (const [index, lesson] of lessons.entries()) {
         const section = sections[index]
         if (lesson.title !== section.title) throw new ConflictException('待复核教材课时与原书小节不匹配')
+        const bindings = lesson.contentScopeBindings
+        if (bindings.length !== 1 || bindings[0].documentVersionId !== version.id
+          || bindings[0].outlineVersionId !== section.outlineId || bindings[0].sectionVersionId !== section.sectionId) {
+          throw new ConflictException('待复核教材课时缺少当前小节唯一有效绑定')
+        }
         const name = profile.courseId === 81 ? `${section.label}｜教材内容待复核` : section.title
         const description = anchorDescription(section.page, input.versionRef, section.title)
         const existing = lesson.knowledgePoints

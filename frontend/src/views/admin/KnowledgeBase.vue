@@ -539,6 +539,7 @@ const reviewableManifestInput = ref<HTMLInputElement | null>(null)
 const reviewableSourceFile = ref<File | null>(null)
 const reviewableManifestFile = ref<File | null>(null)
 const reviewableImporting = ref(false)
+let reviewableSelectionRun = 0
 // ★ 新增：原始文本（全量，含封面/版权/噪音），与 previewText（过滤后格式化）分离
 const rawText = ref('')
 const previewBlocks = ref<any[]>([])
@@ -826,6 +827,7 @@ function onReviewableSourceSelected(event: Event) {
     ElMessage.error('请选择 PDF 格式的教材原书')
     return
   }
+  ++reviewableSelectionRun
   reviewableSourceFile.value = file
 }
 
@@ -837,25 +839,36 @@ function onReviewableManifestSelected(event: Event) {
     ElMessage.error('请选择 JSON 格式的教材识别清单')
     return
   }
+  ++reviewableSelectionRun
   reviewableManifestFile.value = file
 }
 
 async function importReviewableTextbook() {
   if (!detail.value || !reviewableSourceFile.value || !reviewableManifestFile.value || reviewableImporting.value) return
+  const knowledgeBaseId = detail.value.id
+  const importDetailRun = detailRun
+  const importSelectionRun = reviewableSelectionRun
+  const source = reviewableSourceFile.value
+  const manifest = reviewableManifestFile.value
+  const isCurrent = () => !detailDisposed
+    && detailRun === importDetailRun
+    && detail.value?.id === knowledgeBaseId
+    && reviewableSelectionRun === importSelectionRun
   reviewableImporting.value = true
   try {
     const formData = new FormData()
-    formData.append('source', reviewableSourceFile.value)
-    formData.append('manifest', reviewableManifestFile.value)
+    formData.append('source', source)
+    formData.append('manifest', manifest)
     formData.append('reviewMode', 'teacher_reviewable')
-    const response: any = await request.post(`/knowledge-admin/${detail.value.id}/documents/verified-import`, formData)
+    const response: any = await request.post(`/knowledge-admin/${knowledgeBaseId}/documents/verified-import`, formData)
     const result = response?.data || response
+    if (!isCurrent()) return
     ElMessage.success(`教材正文已导入：${result?.versionRef || '版本已就绪'}`)
     reviewableSourceFile.value = null
     reviewableManifestFile.value = null
-    await openDetail(detail.value.id)
+    await openDetail(knowledgeBaseId)
   } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '教材导入失败')
+    if (isCurrent()) ElMessage.error(error?.response?.data?.message || '教材导入失败')
   } finally {
     reviewableImporting.value = false
   }

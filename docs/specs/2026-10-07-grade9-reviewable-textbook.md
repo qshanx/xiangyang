@@ -18,7 +18,7 @@ AC-01～AC-03 按下述 PR Verification Contract 验证代码行为。审查与�
 
 | 验收项 | 自动检查 | 通过条件 |
 | --- | --- | --- |
-| AC-01 / AC-02 | `verified-textbook-import.service.spec.ts` 和 `grade8-math-course-bootstrap.spec.ts`，版本晋升 PostgreSQL 回归 | 严格原书 profile 与包含章节范围/小节页码的目录指纹、课程编辑权限、事务内课程同步、教师正文/知识点保护、同原书同小节的显式绑定替代均有回归；不匹配或同步失败时保留旧 ready/binding。 |
+| AC-01 / AC-02 | `verified-textbook-import.service.spec.ts` 和 `grade8-math-course-bootstrap.spec.ts`，版本晋升 PostgreSQL 回归 | 严格原书 profile、知识库/课程年级学科 code 与包含章节范围/小节页码的目录指纹、课程编辑权限、事务内课程同步、教师正文/知识点保护、同原书同小节的显式绑定替代，以及来源锚点写入前实际唯一活跃绑定核验均有回归；不匹配或同步失败时保留旧 ready/binding。 |
 | AC-03 | 课程读侧与教材导入定向测试，及前端教材复核静态测试 | 待复核状态文案保留；没有任何题目写入或自动评分路径。 |
 
 ## 生产上线验收（发布完成前必须执行）
