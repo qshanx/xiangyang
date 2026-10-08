@@ -107,7 +107,7 @@
                 <el-table-column label="归档时间" width="160"><template #default="{row}">{{ formatTime(row.createdAt) }}</template></el-table-column>
               </el-table>
             </div>
-            <div v-if="isGrade9ReviewableTextbook" class="source-bundle-row">
+            <div v-if="isGrade9ReviewableTextbook" class="source-bundle-row grade9-reviewable-import">
               <el-alert title="导入待复核教材正文" type="warning" :closable="false" show-icon>上传同一教材的 PDF 与识别清单后，教材、教师复核页和 AI 教练可读取该版本；内容仍待人工复核，系统不会生成题库题目或自动评分。</el-alert>
               <div class="source-bundle-actions">
                 <input ref="reviewableSourceInput" type="file" accept="application/pdf,.pdf" style="display:none" @change="onReviewableSourceSelected" />
@@ -1422,6 +1422,8 @@ async function copyPreviewText() {
 
 @media (max-width: 767px) {
   .teacher-page { padding: 12px; }
+  .kb-meta-grid { grid-template-columns: minmax(0, 1fr); }
+  .meta-item span { overflow-wrap: anywhere; }
   .outline-header { flex-direction: column; gap: 12px; }
   .outline-header :deep(.el-select) { width: 100% !important; }
   .textbook-reader-layout { grid-template-columns: 1fr; }
@@ -1692,6 +1694,8 @@ async function copyPreviewText() {
 .course-bootstrap-row :deep(.el-alert) { flex: 1; }
 .source-bundle-row { margin-top: 16px; }
 .source-bundle-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.grade9-reviewable-import .source-bundle-actions { flex-wrap: wrap; }
+.grade9-reviewable-import .source-bundle-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .source-bundle-summary { color: var(--el-text-color-secondary); font-size: 13px; }
 .source-bundle-table { width: 100%; margin-top: 12px; }
 </style>
