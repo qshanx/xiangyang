@@ -7,6 +7,7 @@
 - 协作流程、授权与 CI 门禁 → `AGENTS.md`；项目章程与架构规则 → `CLAUDE.md`；当前红线 → `PROJECT_STATUS.md`
 - 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
 - 当前产品架构基线 → `docs/PRD-学生家长教师协同学习平台V1.md`
+- 教材结构化产物 → 接口 → 阅读展示的共同规范（规范已写，适配与页面未据此验收）→ `docs/textbook-ingestion/2026-10-08-structured-reading-contract.md`
 - 教师端两入口首期规格（草稿、未实施）→ `docs/教师端首期实施规格.md`；访谈依据 → `docs/教师端学情设计讨论.md`
 - 错题上传至 AI 教练的单题辅导 Spec（主路径与验收范围已确认，技术前置待核对）→ `docs/specs/错题上传与AI教练单题辅导-Spec.md`；旧上传规格中“错题本内训练/五题即长期掌握”等冲突约定以新 Spec 为准，不代表已上线。
 - AI 模型与超级管理员入口 → `docs/AI模型与超级管理员配置.md`；New API 独立后台方案已废止（ADR-0017）
@@ -63,3 +64,5 @@
 错题四步自然对话（#597）：现有上传服务 `backend/src/student/student-uploaded-wrong-question.service.ts` 内组合私有 `wrong-question-conversation.ts`，前端仍为 `frontend/src/views/student/WrongQuestionCoach.vue`。验收合同/兼容边界/本地真实模型与故障模拟浏览器证据见 `docs/wrongbook-conversation/`；不进入课程五步或教师题组逻辑。
 
 - 拍题完整题面/后台参考（#1038）：`backend/src/student/photo-study/photo-reference.service.ts` 管任务、租约、预算和等待；`photo-recognition.service.ts` 同事务提交题面/任务；`photo-study.service.ts` 管核对/学习；`photo-collection.service.ts` 复用参考并保留收录门槛。入口与验收：`docs/specs/2026-10-07-photo-source-first-production.md`。
+
+教材服务器上传 CLI（#1051）：`scripts/textbook-upload.mjs`，四个入口 preflight/upload/status/verify；包契约、文件级续跑及验证边界见 `docs/textbook-ingestion/textbook-upload-cli.md`。仅封装现有服务器版本化服务，不启动应用或安装 MCP。
