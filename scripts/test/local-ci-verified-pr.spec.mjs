@@ -10,6 +10,9 @@ function run(mode, overrides = {}) {
   const root = mkdtempSync(join(tmpdir(), 'verified-pr-'))
   try {
     mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'bin'))
+    mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
+    writeFileSync(join(root, '.runtime/local-ci/scope'), 'config\n')
+    writeFileSync(join(root, 'scripts/local-ci-attestation.mjs'), `import {appendFileSync} from 'node:fs';appendFileSync(process.env.CALLS,'signing-preflight\\n');if(process.env.FAIL_STEP==='signing-preflight')process.exit(1);\n`)
     copyFileSync(new URL('../verified-pr.sh', import.meta.url), join(root, 'scripts/verified-pr.sh'))
     writeFileSync(join(root, 'scripts/pr-agent-review.mjs'), `import {appendFileSync,existsSync,writeFileSync} from 'node:fs';const step=process.argv[2]==='run'?'review':'review-verify';appendFileSync(process.env.CALLS,step+'\\n');if(process.env.FAIL_STEP===step)process.exit(1);if(step==='review'&&['main-during-review','head-during-review','proof-during-review'].includes(process.env.FAIL_STEP))writeFileSync(process.env.CALLS+'.'+process.env.FAIL_STEP,'changed');if(step==='review-verify'&&existsSync(process.env.CALLS+'.local-main-changed'))process.exit(1)\n`)
     for (const [file, step] of [['local-ci.sh', 'verify'], ['publish-local-ci.sh', 'publish'], ['require-successful-ci.sh', 'trust']]) {
@@ -21,6 +24,7 @@ echo "git $*" >> "$CALLS"
 case "$*" in
   'rev-parse HEAD') if [[ -f "$CALLS.head-during-review" ]]; then echo '${'b'.repeat(40)}'; else echo '${sha}'; fi ;;
   'branch --show-current') echo codex/fixture ;;
+  'rev-parse HEAD^{tree}') echo 'cccccccccccccccccccccccccccccccccccccccc' ;;
   'merge-base --is-ancestor origin/main '* ) [[ "$FAIL_STEP" != stale ]] ;;
   'push '* ) [[ "$FAIL_STEP" != push ]] ;;
   'fetch origin main') if [[ -f "$CALLS.main-during-review" ]]; then touch "$CALLS.local-main-changed"; fi; exit 0 ;;
@@ -57,6 +61,7 @@ test('PR creation publishes and verifies CI before creating the PR', () => {
   assert.ok(result.calls.indexOf('review\n') < result.calls.indexOf('git push'))
   assert.match(result.calls, /review\ngit fetch origin main\nverify\ngit rev-parse HEAD\nreview-verify\ngit push/)
   assert.equal(result.calls.match(/review-verify\n/g)?.length, 2)
+  assert.ok(result.calls.indexOf('signing-preflight') < result.calls.indexOf('review\n'))
   assert.ok(result.calls.indexOf('review-verify') < result.calls.indexOf('gh pr create'))
 })
 test('main, head or CI proof changes during review stop creation before push or publication', () => {
@@ -69,10 +74,11 @@ test('main, head or CI proof changes during review stop creation before push or 
 })
 test('failed CI, push, signing or verification cannot create or merge a PR', () => {
   for (const mode of ['create', 'merge']) {
-    for (const step of ['verify', 'review', 'review-verify', 'publish', 'trust', ...(mode === 'create' ? ['push', 'issue'] : ['stale', 'body-drift'])]) {
+    for (const step of ['verify', 'signing-preflight', 'review', 'review-verify', 'publish', 'trust', ...(mode === 'create' ? ['push', 'issue'] : ['stale', 'body-drift'])]) {
       const result = run(mode, { FAIL_STEP: step })
       assert.notEqual(result.status, 0, `${mode} ${step}`)
       assert.doesNotMatch(result.calls, /gh pr (create|merge) /)
+      if (step === 'signing-preflight') assert.doesNotMatch(result.calls, /review\n|git push|publish\n/)
     }
   }
 })

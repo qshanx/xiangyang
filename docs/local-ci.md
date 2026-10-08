@@ -106,7 +106,16 @@ bash scripts/verified-pr.sh create "PR 标题" /absolute/path/pr-body.md
 bash scripts/verified-pr.sh merge 123
 ```
 
-创建流程先验证本地证明，再推送当前分支、登记签名、读取并校验远端证明，最后创建 PR；正文须包含“关联 #编号”。合并流程额外要求 PR head 与当前已测提交一致、目标为 main、非草稿且来自本仓库，并包含刚获取的 main，最终以精确 head SHA 调用合并。它不会自动部署或替新合并提交签发证明。发布登记失败可在原提交修复签发环境后重试，无需反复运行相同提交的 CI。
+创建流程先验证本地证明并预检现有签发环境，再执行独立审查、推送当前分支、登记签名、校验远端证明，最后创建 PR；正文须包含“关联 #编号”。签发预检核验 runner、签发人、私钥/可信公钥匹配、仓库/范围和有效期，不输出密钥或可发布证明，不写远端状态；缺配置在审查与推送前停止。合并流程额外要求 PR head 与当前已测提交一致、目标为 main、非草稿且来自本仓库，并包含刚获取的 main，最终以精确 head SHA 调用合并。它不会自动部署或替新合并提交签发证明。发布登记失败可在原提交修复签发环境后重试，无需反复运行相同提交的 CI。
+
+需要提前发现问题时，加载现有签发配置后可在长检查前单独运行预检；scope 必须使用本次实际计划范围，例如 config。此命令不替代 CI：
+
+```bash
+node scripts/local-ci-attestation.mjs preflight --repository owner/repo \
+  --sha "$(git rev-parse HEAD)" --tree "$(git rev-parse HEAD^{tree})" --scope config
+```
+
+独立只读审查可在正式 CI 前先执行，verified-pr 会核验并复用相同输入的有效通过结果；命令、有效期和失效规则统一见 [独立 PR 审查](agents/pr-agent-review.md)。复用不替代 CI 证明或人工验收。
 
 `frontend/src/modules/chat-turn.ts` 是已审查的前端聊天生命周期模块，使用前端测试、构建及核心浏览器回归。其他 modules、路由与 API 按所属组件；鉴权与跨端公共契约按 backend、frontend。
 

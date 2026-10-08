@@ -67,10 +67,32 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     process.env.REVIEW_FIXTURE_MODE = 'fail'
     await assert.rejects(review(root, body), /spec 审查未通过/)
     process.env.REVIEW_FIXTURE_MODE = 'pass'
-    const receipt = await review(root, body)
+    let receipt = await review(root, body)
     assert.doesNotThrow(() => verify(root, body, receipt))
     assert.deepEqual(readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').sort(), ['spec', 'spec', 'spec', 'standards', 'standards', 'standards'])
     const runtime = JSON.parse(readFileSync(receipt, 'utf8')).runtime
+    // No formal CI fixture exists: a read-only review can precede that gate.
+    const calls = () => readFileSync(join(root, '.runtime/calls'), 'utf8').trim().split('\n').length
+    assert.equal(await review(root, body), receipt)
+    assert.equal(calls(), 6, 'identical input must reuse both reviewers')
+    const expired = JSON.parse(readFileSync(receipt, 'utf8'))
+    expired.reviewedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+    writeFileSync(receipt, JSON.stringify(expired))
+    assert.throws(() => verify(root, body, receipt), /过期/)
+    const renewed = await review(root, body)
+    assert.equal(calls(), 8, 'expired receipt must rerun')
+    writeFileSync(join(renewed, '../spec.json'), '{}')
+    const untampered = await review(root, body)
+    assert.equal(calls(), 10, 'tampered reviewer artifact must rerun')
+    const failedReport = JSON.parse(readFileSync(untampered, 'utf8'))
+    failedReport.spec.verdict = 'fail'
+    writeFileSync(untampered, JSON.stringify(failedReport))
+    process.env.REVIEW_FIXTURE_MODE = 'fail'
+    await assert.rejects(review(root, body), /spec 审查未通过/)
+    assert.equal(calls(), 12, 'newest failed input must not fall back to an older success')
+    process.env.REVIEW_FIXTURE_MODE = 'pass'
+    receipt = await review(root, body)
+    assert.equal(calls(), 14)
     for (const input of readFileSync(join(root, '.runtime/input-lengths'), 'utf8').trim().split('\n').map(JSON.parse)) {
       assert.ok(input.prompt < 1048576)
       assert.ok(input.requirements > 1048576)
@@ -106,6 +128,36 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING
     process.env.REVIEW_FIXTURE_ISSUE = 'changed'
     assert.throws(() => verify(root, body, receipt), /requirementsHash/)
+    let current = await review(root, body)
+    assert.equal(calls(), 18, 'Issue changes must rerun even at identical HEAD')
+    for (const [file, value] of [['requirements.json', '{}'], ['diff.patch', 'tampered'], ['identity.json', '{']]) {
+      writeFileSync(join(current, '..', file), value)
+      const before = calls()
+      current = await review(root, body)
+      assert.equal(calls(), before + 2, file + ' damage must not reuse an older success')
+    }
+    const policyReport = JSON.parse(readFileSync(current, 'utf8'))
+    policyReport.reviewPolicyHash = 'outdated'
+    writeFileSync(current, JSON.stringify(policyReport))
+    assert.throws(() => verify(root, body, current), /reviewPolicyHash/)
+    const beforePolicy = calls()
+    current = await review(root, body)
+    assert.equal(calls(), beforePolicy + 2)
+    writeFileSync(body, readFileSync(body, 'utf8') + '范围说明更新\n')
+    const beforeBody = calls()
+    current = await review(root, body)
+    assert.equal(calls(), beforeBody + 2, 'PR body changes must rerun')
+    writeFileSync(commentsFile, JSON.stringify([[...comments[0], { id: 102, body: 'new confirmed requirement' }]]))
+    const beforeComments = calls()
+    current = await review(root, body)
+    assert.equal(calls(), beforeComments + 2, 'new paginated Issue comments must rerun')
+    const main = git('rev-parse', 'origin/main')
+    const advanced = git('commit-tree', git('rev-parse', main + '^{tree}'), '-p', main, '-m', 'advance main fixture')
+    git('update-ref', 'refs/remotes/origin/main', advanced)
+    assert.throws(() => verify(root, body, current), /main 已变化/)
+    const beforeMain = calls()
+    await review(root, body)
+    assert.equal(calls(), beforeMain + 2, 'main changes must rerun even when merge base stays the same')
     delete process.env.REVIEW_FIXTURE_ISSUE
     writeFileSync(join(root, 'AGENTS.md'), 'modified after review')
     assert.throws(() => verify(root, body, receipt), /干净/)

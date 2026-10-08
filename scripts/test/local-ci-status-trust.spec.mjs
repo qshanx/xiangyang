@@ -28,8 +28,41 @@ function fixture(root) {
     repository, sha, tree, scope: 'config', runner: 'fixture-mac', keyId: 'fixture-2026',
     issuedAt: now - 60, expiresAt: now + 604_800, privateKey: privatePem, registry, ...overrides,
   })
-  return { registryPath, registry, issue }
+  return { registryPath, registry, issue, privatePem }
 }
+
+test('signing preflight validates existing configuration without emitting a proof or key', () => {
+  const root = mkdtempSync(join(tmpdir(), 'local-ci-preflight-'))
+  try {
+    const { registryPath, privatePem } = fixture(root)
+    const keyPath = join(root, 'key.pem')
+    writeFileSync(keyPath, privatePem)
+    const check = (extra = {}, scope = 'config') => spawnSync(process.execPath, [
+      resolve('scripts/local-ci-attestation.mjs'), 'preflight',
+      '--repository', repository, '--sha', sha, '--tree', tree, '--scope', scope,
+    ], { encoding: 'utf8', env: {
+      ...process.env, LOCAL_CI_TRUSTED_SIGNERS_FILE: registryPath,
+      LOCAL_CI_RUNNER_ID: 'fixture-mac', LOCAL_CI_SIGNER_ID: 'fixture-2026',
+      LOCAL_CI_SIGNING_KEY_FILE: keyPath, LOCAL_CI_PROOF_TTL_SECONDS: '604800', ...extra,
+    } })
+    const passed = check()
+    assert.equal(passed.status, 0, passed.stderr)
+    assert.match(passed.stdout, /预检通过/)
+    assert.doesNotMatch(passed.stdout + passed.stderr, /PRIVATE KEY|targetUrl|attest\/v1/)
+    for (const name of ['LOCAL_CI_RUNNER_ID', 'LOCAL_CI_SIGNER_ID', 'LOCAL_CI_SIGNING_KEY_FILE']) {
+      const missing = check({ [name]: '' })
+      assert.notEqual(missing.status, 0)
+      assert.ok(missing.stderr.includes(name))
+    }
+    assert.notEqual(check({ LOCAL_CI_RUNNER_ID: 'unknown' }).status, 0)
+    assert.notEqual(check({ LOCAL_CI_PROOF_TTL_SECONDS: '-1' }).status, 0)
+    assert.notEqual(check({}, 'backend').status, 0)
+    writeFileSync(keyPath, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }))
+    assert.match(check().stderr, /公钥不匹配/)
+    writeFileSync(keyPath, 'invalid fixture key')
+    assert.notEqual(check().status, 0)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 test('trusted proof is bound to repository, SHA, tree, scope, runner and expiry', () => {
   const root = mkdtempSync(join(tmpdir(), 'xiangyang-local-ci-proof-'))

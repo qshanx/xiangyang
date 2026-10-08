@@ -1,11 +1,12 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
+const reviewLifetimeMs = 24 * 60 * 60 * 1000
 function command(name, args, cwd) {
   return execFileSync(name, args, { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 }).trim()
 }
@@ -69,8 +70,8 @@ export function validateReview(report, identity, criteria) {
 const findingSchema = { type: 'object', additionalProperties: false, required: ['priority', 'message', 'evidence'], properties: {
   priority: { type: 'string', enum: ['P0', 'P1', 'P2', 'P3'] }, message: { type: 'string' }, evidence: { type: 'string' },
 } }
-const schema = { type: 'object', additionalProperties: false, required: ['head', 'tree', 'base', 'requirementsHash', 'verdict', 'findings', 'criteria', 'limitations'], properties: {
-  head: { type: 'string' }, tree: { type: 'string' }, base: { type: 'string' }, requirementsHash: { type: 'string' },
+const schema = { type: 'object', additionalProperties: false, required: ['head', 'tree', 'base', 'requirementsHash', 'reviewPolicyHash', 'verdict', 'findings', 'criteria', 'limitations'], properties: {
+  head: { type: 'string' }, tree: { type: 'string' }, base: { type: 'string' }, requirementsHash: { type: 'string' }, reviewPolicyHash: { type: 'string' },
   verdict: { type: 'string', enum: ['pass', 'fail', 'not_verified'] }, findings: { type: 'array', items: findingSchema },
   criteria: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'verdict', 'evidence'], properties: {
     id: { type: 'string' }, verdict: { type: 'string', enum: ['pass', 'fail', 'not_verified'] }, evidence: { type: 'string' },
@@ -101,7 +102,46 @@ function capture(cwd, bodyFile) {
     try { return { path, content: command('git', ['show', `${base}:${path}`], cwd) } } catch { return null }
   }).filter(Boolean)
   const requirements = { repo, body, specs, issues, standards, baselineStandards, criteria: sources.criteria, runtime }
-  return { identity: { head, tree, base, requirementsHash: digest(JSON.stringify(requirements)) }, repo, main, runtime, requirements, diff }
+  return { identity: { head, tree, base, requirementsHash: digest(JSON.stringify(requirements)), reviewPolicyHash: digest(readFileSync(new URL('./pr-agent-review.mjs', import.meta.url))) }, repo, main, runtime, requirements, diff }
+}
+
+function validateReceipt(state, report) {
+  if (report.repo !== state.repo || report.main !== state.main) throw new Error('仓库或 main 已变化，请重新审查。')
+  if (JSON.stringify(report.runtime) !== JSON.stringify(state.runtime)) throw new Error('审查运行配置已变化，请重新审查。')
+  const reviewedAt = Date.parse(report.reviewedAt)
+  if (!Number.isFinite(reviewedAt) || reviewedAt > Date.now() || Date.now() - reviewedAt >= reviewLifetimeMs) throw new Error('审查凭据已过期或时间无效，请重新审查。')
+  validateReview(report, state.identity, state.requirements.criteria)
+  for (const axis of ['standards', 'spec']) {
+    for (const [key, value] of Object.entries(state.identity)) if (report[axis][key] !== value) throw new Error('审查员输出版本不匹配。')
+  }
+  if (JSON.stringify(report.criteria) !== JSON.stringify(report.spec.criteria)) throw new Error('审查验收结果不匹配。')
+}
+
+function cachedReview(cwd, state) {
+  const root = join(cwd, '.runtime', 'pr-agent-review')
+  if (!existsSync(root) || lstatSync(root).isSymbolicLink()) return null
+  const names = readdirSync(root).filter(name => new RegExp(`^${state.identity.head}-[0-9]+$`).test(name)).sort().reverse()
+  for (const name of names) {
+    const directory = join(root, name)
+    if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) return null
+    const identityFile = join(directory, 'identity.json')
+    if (!existsSync(identityFile) || lstatSync(identityFile).isSymbolicLink()) return null
+    let captured
+    try { captured = JSON.parse(readFileSync(identityFile, 'utf8')) } catch { return null }
+    if (JSON.stringify(captured) !== JSON.stringify({ identity: state.identity, repo: state.repo, main: state.main, runtime: state.runtime })) continue
+    // The newest attempt for these exact inputs is authoritative, including failure.
+    try {
+      const files = ['receipt.json', 'requirements.json', 'diff.patch', 'standards.json', 'spec.json']
+      for (const file of files) if (!lstatSync(join(directory, file)).isFile() || lstatSync(join(directory, file)).isSymbolicLink()) return null
+      const receipt = join(directory, 'receipt.json'), report = JSON.parse(readFileSync(receipt, 'utf8'))
+      validateReceipt(state, report)
+      if (digest(readFileSync(join(directory, 'requirements.json'))) !== state.identity.requirementsHash
+        || readFileSync(join(directory, 'diff.patch'), 'utf8') !== state.diff) return null
+      for (const axis of ['standards', 'spec']) if (JSON.stringify(JSON.parse(readFileSync(join(directory, `${axis}.json`), 'utf8'))) !== JSON.stringify(report[axis])) return null
+      return receipt
+    } catch { return null }
+  }
+  return null
 }
 
 export function invokeCodex(snapshot, prompt, schemaFile, output, logFile, timeoutMs = 20 * 60 * 1000, runtime = reviewSelection()) {
@@ -147,9 +187,17 @@ export function invokeCodex(snapshot, prompt, schemaFile, output, logFile, timeo
 
 export async function review(cwd, bodyFile, receiptFile) {
   const state = capture(cwd, bodyFile)
+  const cached = cachedReview(cwd, state)
+  if (cached) {
+    verify(cwd, bodyFile, cached)
+    if (receiptFile) writeFileSync(receiptFile, readFileSync(cached), { mode: 0o600 })
+    console.log(`复用同一输入的独立审查通过凭据：${cached}`)
+    return cached
+  }
   const snapshot = mkdtempSync(join(tmpdir(), 'xiangyang-review-'))
   const directory = join(cwd, '.runtime', 'pr-agent-review', `${state.identity.head}-${Date.now()}`)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
+  writeFileSync(join(directory, 'identity.json'), JSON.stringify({ identity: state.identity, repo: state.repo, main: state.main, runtime: state.runtime }), { flag: 'wx', mode: 0o600 })
   try {
     const archive = join(directory, 'source.tar')
     execFileSync('git', ['archive', '--format=tar', '-o', archive, state.identity.head], { cwd })
@@ -188,9 +236,7 @@ export async function review(cwd, bodyFile, receiptFile) {
 export function verify(cwd, bodyFile, receipt) {
   const state = capture(cwd, bodyFile)
   const report = JSON.parse(readFileSync(receipt, 'utf8'))
-  if (report.repo !== state.repo || report.main !== state.main) throw new Error('仓库或 main 已变化，请重新审查。')
-  if (JSON.stringify(report.runtime) !== JSON.stringify(state.runtime)) throw new Error('审查运行配置已变化，请重新审查。')
-  validateReview(report, state.identity, state.requirements.criteria)
+  validateReceipt(state, report)
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
