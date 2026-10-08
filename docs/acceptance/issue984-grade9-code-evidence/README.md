@@ -58,3 +58,25 @@ LOCAL_CI_TEST_FILES='["test/grade9-teacher-reviewable-sync.postgres.integration.
 [默认部分计划](logs/ci-plan-2091.json) 与 [完整阶段结果摘要](logs/ci-summary-2091.txt) 均原样保存：各计划阶段 PASS。后端主 TAP 2863 tests、2797 pass、0 fail、66 skipped；独立数据库补充 TAP 38 pass、0 fail、0 skipped。前端 TAP 1005 tests、663 pass、0 fail、342 skipped。单独 core-learning browser TAP 301 pass、0 fail、0 skipped。各汇总为原日志连续摘录，见 `logs/*summary*.tap.txt`；跳过数保留，不把它们计作通过。
 
 本包没有凭据、环境变量值、原书、识别清单正文或学生数据。生产教材上传、真实教师页面/PDF、AI 教练问答引用、生产绑定和题库读回尚需另附 R-01～R-03 证据。普通正文锚点与 fixture 截图不构成整本知识点/公式/图片识别质量验收。
+
+## 生产上传 multipart 修复的实际执行输出
+
+执行提交 `d44df26d5bc37e77cf08971263a15ee78a595498`；命令 `bash scripts/local-ci.sh`，默认自动前端部分 CI，基线 `1daaf097c737a48226db7c0993c2ab2bc6c92a17`。运行目录 `.runtime/local-ci/20261008-154448-8350`。frontend、frontend-build、browser 均 PASS，前端 664 pass、0 fail、342 skipped；独立 browser 301/301、0 skipped。后续证据文件改动不改变该执行源码。
+
+实际执行源码 SHA-256：
+
+- `frontend/src/views/admin/KnowledgeBase.vue`：`68d6abfcd2b005dce9ca0045e632c22cfb8b58cdcd297f932279e1ba3ef3b1d9`。
+- `frontend/test/knowledge-detail-ownership.spec.mjs`：`a92d14d8a6ff4347cb829c93e83b472652c4d62433ffaf50451e203dae69109c`。
+
+下列 TAP 为上述正式执行 `frontend.log` 第 1908–1913 行的逐字节连续摘录，完整日志 SHA-256 `2082956f824f90aeb4989cd79c7e72bf665ccbb50b7e307eff953d41db1dba54`：
+
+```text
+# Subtest: reviewable import sends PDF and manifest bytes as multipart despite the shared JSON default
+ok 317 - reviewable import sends PDF and manifest bytes as multipart despite the shared JSON default
+  ---
+  duration_ms: 61.095542
+  type: 'test'
+  ...
+```
+
+该用例执行页面真实提交函数，真实 Axios 保留共享 JSON 默认配置，向临时回环 HTTP 服务发送真实 FormData，核对 multipart boundary、source.pdf 与 manifest.json 文件名及原始字节、teacher_reviewable 模式，并检查页面成功回执。修复前同一用例实际收到 application/json 而失败；清除本请求的 JSON Content-Type 后通过。使用 synthetic 文件，不证明生产原书上传、OCR 质量或真实 AI；R-01～R-03 仍待生产导入后执行。
