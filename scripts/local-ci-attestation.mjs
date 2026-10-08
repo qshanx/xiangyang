@@ -115,16 +115,19 @@ function option(name) {
 function main() {
   const command = process.argv[2]
   const registry = loadSignerRegistry(process.env.LOCAL_CI_TRUSTED_SIGNERS_FILE || '.github/local-ci-trusted-signers.json')
-  if (command === 'issue') {
+  if (command === 'issue' || command === 'preflight') {
+    for (const name of ['LOCAL_CI_RUNNER_ID', 'LOCAL_CI_SIGNER_ID', 'LOCAL_CI_SIGNING_KEY_FILE']) {
+      if (!process.env[name]) throw new Error(`缺少签发环境变量 ${name}；请加载现有签发配置后重试。`)
+    }
     const issuedAt = Math.floor(Date.now() / 1000)
     const lifetime = Number(process.env.LOCAL_CI_PROOF_TTL_SECONDS || 604800)
     const result = issueAttestation({
       repository: option('--repository'), sha: option('--sha'), tree: option('--tree'), scope: option('--scope'),
       runner: process.env.LOCAL_CI_RUNNER_ID, keyId: process.env.LOCAL_CI_SIGNER_ID,
       issuedAt, expiresAt: issuedAt + lifetime,
-      privateKey: readFileSync(process.env.LOCAL_CI_SIGNING_KEY_FILE || '', 'utf8'), registry,
+      privateKey: readFileSync(process.env.LOCAL_CI_SIGNING_KEY_FILE, 'utf8'), registry,
     })
-    process.stdout.write(`${JSON.stringify(result)}\n`)
+    process.stdout.write(command === 'preflight' ? 'local-ci 签发环境预检通过（未登记远端状态）。\n' : `${JSON.stringify(result)}\n`)
     return
   }
   if (command === 'verify') {
@@ -135,7 +138,7 @@ function main() {
     process.stdout.write(`已确认可信本地 CI：SHA ${proof.sha}，范围 ${proof.scope}，签发人 ${proof.keyId}\n`)
     return
   }
-  throw new Error('用法: node scripts/local-ci-attestation.mjs issue|verify ...')
+  throw new Error('用法: node scripts/local-ci-attestation.mjs preflight|issue|verify ...')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
