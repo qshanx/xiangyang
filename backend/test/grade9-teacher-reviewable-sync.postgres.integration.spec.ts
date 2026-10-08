@@ -172,7 +172,7 @@ function compiler(fixture: Fixture, revision: string) {
     parserVersion: 'grade9-postgres-regression/v1',
     reviewedOutline: fixture.outline,
   }
-  if (fixture.label === 'math' && revision === 'candidate') {
+  if (fixture.label === 'math') {
     parsed.contents = fixture.outline.flatMap(outline => outline.sections.map(section => {
       const code = section.sectionCode || `${outline.chapterNo}-${section.sectionNo}`
       const key = `${code}:block:synthetic-definition`

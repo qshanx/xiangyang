@@ -25,6 +25,7 @@ export function readGrade9MathStructureDrafts(value: unknown, source: { sha256: 
     const candidate = readTextbookStructure({ textbookStructure: { ...entry, source: draftSource } }, draftBinding)
     const section = sections[index]
     if (!candidate || candidate.sectionCode !== section.code || candidate.title !== section.title || !candidate.knowledgePoints.length
+      || !candidate.blocks.some(block => block.text.trim() !== candidate.title.trim())
       || Buffer.byteLength(JSON.stringify(entry)) > 10 * 1024 * 1024
       || candidate.blocks.some(block => block.pageNumber < section.start || block.pageNumber > section.end || !block.text.trim() || typeof block.sourceText !== 'string' || !block.sourceText.trim() || !block.key.startsWith(`${section.code}:block:`)
         || !['source_checked', 'needs_review'].includes(block.state) || block.sourcePages?.some(page => page < section.start || page > section.end))

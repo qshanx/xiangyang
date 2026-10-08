@@ -24,9 +24,21 @@ test('structured manifest is source-locked, complete, pending and cannot supply 
   const wrongPage = structuredClone(drafts)
   wrongPage[0].blocks[0].pageNumber = 155
   assert.throws(() => readGrade9MathStructureDrafts(wrongPage, source, outline))
+  const locatorOnly = structuredClone(drafts)
+  locatorOnly[0].blocks[0].text = locatorOnly[0].title
+  assert.throws(() => readGrade9MathStructureDrafts(locatorOnly, source, outline))
   const scoring = structuredClone(drafts)
   scoring[0].questions = [{ key: 'q', originalNumber: '1', column: '练习', blockKeys: [drafts[0].blocks[0].key], knowledgePointKeys: [], relationState: 'needs_review', answerState: 'missing', scoreable: true as never }]
   assert.throws(() => readGrade9MathStructureDrafts(scoring, source, outline))
+})
+
+test('pending math requires all structured sections and cannot downgrade to a page-only manifest', () => {
+  const service = new VerifiedTextbookImportService({} as never)
+  const manifest = { schemaVersion: 1, source, review: { status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] },
+    pages: Array.from({ length: 157 }, (_, index) => ({ pageNumber: index + 1, text: 'Synthetic original comparison page.' })),
+    outline: outline.map(item => ({ ...item, confidence: 'high' })), structureSections: drafts }
+  assert.equal((service as any).normalizeManifest(manifest, 'teacher_reviewable').structureSections.length, 30)
+  assert.throws(() => (service as any).normalizeManifest({ ...manifest, structureSections: undefined }, 'teacher_reviewable'), /必须提供完整结构正文/)
 })
 
 test('original OCR stays in immutable contents but only canonical semantic blocks supply RAG', () => {

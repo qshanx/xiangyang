@@ -248,13 +248,23 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
     const reviewPage = await reviewContext.newPage()
     await reviewPage.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'grade9-review-test-token'))
     await reviewPage.setRequestInterception(true)
+    let structuredMath = false
     reviewPage.on('request', request => {
       const url = new URL(request.url())
       if (!url.pathname.startsWith('/api/')) return request.continue()
       let body = {}
       if (url.pathname === '/api/auth/me') body = { activeRole: 'teacher', availableRoles: ['teacher'], permissions: ['course:view', 'knowledge_base:view'] }
       else if (url.pathname === '/api/courses-admin/textbook-reviews') body = { page: 1, pageSize: 20, total: 2, hasMore: false, items: [mathBook, englishBook] }
-      else if (url.pathname === '/api/courses-admin/textbook-reviews/points/7801') body = reviewDetail(78, '数学', 7801)
+      else if (url.pathname === '/api/courses-admin/textbook-reviews/points/7801') {
+        body = reviewDetail(78, '数学', 7801)
+        if (structuredMath) body.structure = {
+          source: { bindingDocumentVersionRef: 'grade9-78', contentDocumentVersionRef: 'grade9-78', manifestHash: 'a'.repeat(64), pdfHash: 'b'.repeat(64) },
+          batchId: 'synthetic-structured-grade9',
+          knowledgePoints: [{ key: '1-1:kp:definition', name: '合成知识点', blockKeys: ['1-1:block:definition'] }],
+          blocks: [{ key: '1-1:block:definition', pageNumber: 4, role: 'explanation', column: '定义', text: '合成教材结构正文，用于验证九上数学可调用提示。', sourceText: '合成教材结构正文，用于验证九上数学可调用提示。', figureKeys: [], state: 'needs_review' }],
+          figures: [], questions: [], issues: [],
+        }
+      }
       else if (url.pathname === '/api/courses-admin/textbook-reviews/points/8101') body = reviewDetail(81, '英语', 8101)
       return request.respond({ status: 200, contentType: 'application/json', body: response(body) })
     })
@@ -288,6 +298,22 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       await closeMobileNavigation(reviewPage, width, 'textbook-review')
       await assertReviewCourse(78, '数学', width)
       await assertReviewCourse(81, '英语', width)
+    }
+
+    structuredMath = true
+    for (const width of viewports) {
+      await reviewPage.setViewport({ width, height: width < 600 ? 844 : 900, isMobile: width < 769 })
+      await reviewPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review?reviewCourse=78&reviewPoint=7801`)
+      await reviewPage.waitForSelector('.structured-content')
+      await closeMobileNavigation(reviewPage, width, 'structured-textbook-review')
+      const state = await reviewPage.$eval('.candidate-state', node => node.textContent || '')
+      assert.match(state, /待人工复核\s*·\s*教材可调用\s*·\s*不自动评分/)
+      assert.doesNotMatch(state, /未入库/)
+      assert.match(await reviewPage.$eval('.structure-block', node => node.textContent || ''), /合成教材结构正文/)
+      await assertViewportFits(reviewPage, `结构课程78 @ ${width}px`)
+      await reviewPage.$eval('.candidate-state', node => node.scrollIntoView({ block: 'center' }))
+      checks.push({ surface: 'course78-structured', width, structuredBody: true, candidateState: state, noHorizontalOverflow: true })
+      await capture(reviewPage, `course-78-structured-${width}.png`)
     }
 
     if (evidencePath) {

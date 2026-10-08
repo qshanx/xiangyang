@@ -178,6 +178,9 @@ export class VerifiedTextbookImportService {
     const outline = manifest.outline === undefined ? undefined : this.normalizeOutline(manifest.outline, source.pageCount!)
     if (mode === 'approved' && source.grade === 3 && !outline) throw new BadRequestException('三年级教材必须提供已审核的章节目录')
     let structureSections: Grade9MathStructureDraft[] | undefined
+    if (mode === 'teacher_reviewable' && source.subject === 'math' && manifest.structureSections === undefined) {
+      throw new BadRequestException('九上数学必须提供完整结构正文，不能仅导入来源占位')
+    }
     if (manifest.structureSections !== undefined) {
       if (mode !== 'teacher_reviewable' || !outline) throw new BadRequestException('结构正文仅适用于本次待复核九上数学原书')
       try { structureSections = readGrade9MathStructureDrafts(manifest.structureSections, source, outline) }

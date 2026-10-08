@@ -167,8 +167,10 @@ test('compiler derives textbook semantic chunk metadata from trusted RAG contrib
           metadata: {
             contentType: 'body',
             textbookBlockKeys: ['client-forged'],
+            textbookBlockKey: 'client-forged-singular',
             knowledgePointKeys: ['client-forged'],
             contentRoles: ['client-forged'],
+            contentRole: 'client-forged-singular',
             sourceOnly: true,
           },
           blockIdRange: { blockIndices: [1, 2] },
@@ -185,6 +187,8 @@ test('compiler derives textbook semantic chunk metadata from trusted RAG contrib
   assert.deepEqual(result.candidate.chunks[0].metadata.knowledgePointKeys, ['kp:triangle', 'kp:angle', 'kp:example'])
   assert.deepEqual(result.candidate.chunks[0].metadata.contentRoles, ['definition', 'example'])
   assert.equal(result.candidate.chunks[0].metadata.sourceOnly, undefined)
+  assert.equal(result.candidate.chunks[0].metadata.textbookBlockKey, undefined)
+  assert.equal(result.candidate.chunks[0].metadata.contentRole, undefined)
 })
 
 test('parser and OCR expose production-assemblable read-only candidate seams', async () => {

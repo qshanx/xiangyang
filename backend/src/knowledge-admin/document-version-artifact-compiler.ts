@@ -306,8 +306,8 @@ export class DocumentVersionArtifactCompiler {
     const metadata = value && typeof value === 'object' && !Array.isArray(value)
       ? value as Record<string, unknown>
       : {}
-    const { textbookBlockKeys: _textbookBlockKeys, knowledgePointKeys: _knowledgePointKeys,
-      contentRoles: _contentRoles, sourceOnly: _sourceOnly, ...rest } = metadata
+    const { textbookBlockKeys: _textbookBlockKeys, textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
+      contentRoles: _contentRoles, contentRole: _contentRole, sourceOnly: _sourceOnly, ...rest } = metadata
     return rest
   }
 

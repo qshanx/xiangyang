@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { BlockifyService } from '../src/blockify/blockify.service'
+import { DocumentVersionArtifactCompiler } from '../src/knowledge-admin/document-version-artifact-compiler'
 
 test('PDF body blocks keep separate physical-page sources while chunks may span adjacent pages', async () => {
   const service = new BlockifyService({} as any)
@@ -97,4 +98,107 @@ test('reviewed textbook source metadata rejects non-whitelisted field types', as
   assert.equal(block.source.contentRole, undefined)
   assert.equal(block.source.sourceOnly, undefined)
   assert.equal(block.isRagEligible, true)
+})
+
+test('overlap keeps every actual textbook-block contributor through the artifact compiler', async () => {
+  const service = new BlockifyService({} as any)
+  const contents = [
+    { type: 'PAGE', pageNumber: 10, content: '甲'.repeat(1200), metadata: { sectionCode: '9-1', textbookBlockKey: '9-1:block:a', knowledgePointKeys: ['9-1:kp:a'], contentRole: 'definition' } },
+    { type: 'PAGE', pageNumber: 10, content: '乙'.repeat(50), metadata: { sectionCode: '9-1', textbookBlockKey: '9-1:block:b', knowledgePointKeys: ['9-1:kp:b'], contentRole: 'example' } },
+    { type: 'PAGE', pageNumber: 10, content: '丙'.repeat(1200), metadata: { sectionCode: '9-1', textbookBlockKey: '9-1:block:c', knowledgePointKeys: ['9-1:kp:c'], contentRole: 'exercise' } },
+  ]
+  const parsed = {
+    fullText: contents.map(item => item.content).join('\n\n'), contents, pageCount: 10,
+    parserVersion: 'reviewed-manifest', documentType: 'textbook',
+    reviewedOutline: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '测试', pageStart: 10, pageEnd: 10, sourceText: '第一章 测试', confidence: 'high' as const, sections: [{ sectionNo: '1', sectionCode: '9-1', sectionTitle: '测试小节', pageNumber: 10 }] }],
+  }
+  const blocks = await service.blockify({ contents, formatInfo: { parserVersion: 'reviewed-manifest' } }, {
+    docType: 'textbook', fileName: '测试教材.pdf', parser: 'reviewed-manifest', parseVersion: 'v5', pageCount: 10,
+  })
+  const chunks = service.buildChunksFromBlocks(blocks, { docType: 'textbook', maxChunkSize: 1200, minChunkSize: 200 })
+  assert.equal(chunks.length, 3)
+  assert.match(chunks[2].content, /甲/)
+  assert.match(chunks[2].content, /乙/)
+  assert.match(chunks[2].content, /丙/)
+  assert.deepEqual(chunks.map(chunk => chunk.blockIdRange.blockIndices), [[0], [0, 1], [0, 1, 2]])
+
+  const compiler = new DocumentVersionArtifactCompiler({
+    parser: { parse: async () => ({ kind: 'parsed' as const, candidate: parsed }) },
+    blockify: {
+      blockify: ((value: any, options: any) => service.blockify(value, options)) as any,
+      buildChunksFromBlocks: ((value: any, options: any) => service.buildChunksFromBlocks(value, options)) as any,
+    },
+    outline: { extractOutlineFromPages: () => [] },
+    now: () => new Date('2026-10-08T00:00:00.000Z'),
+  })
+  const result = await compiler.compile({
+    documentId: 1, documentKind: 'textbook',
+    source: { filePath: '/staging/test.pdf', storageObjectRef: 'sha256/aa/' + 'a'.repeat(64), fileName: 'test.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: 'a'.repeat(64) },
+  })
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.deepEqual(result.candidate.chunks.map(chunk => ({
+    textbookBlockKeys: chunk.metadata.textbookBlockKeys,
+    knowledgePointKeys: chunk.metadata.knowledgePointKeys,
+    contentRoles: chunk.metadata.contentRoles,
+    pageStart: chunk.metadata.pageStart,
+    pageEnd: chunk.metadata.pageEnd,
+  })), [
+    { textbookBlockKeys: ['9-1:block:a'], knowledgePointKeys: ['9-1:kp:a'], contentRoles: ['definition'], pageStart: 10, pageEnd: 10 },
+    { textbookBlockKeys: ['9-1:block:a', '9-1:block:b'], knowledgePointKeys: ['9-1:kp:a', '9-1:kp:b'], contentRoles: ['definition', 'example'], pageStart: 10, pageEnd: 10 },
+    { textbookBlockKeys: ['9-1:block:a', '9-1:block:b', '9-1:block:c'], knowledgePointKeys: ['9-1:kp:a', '9-1:kp:b', '9-1:kp:c'], contentRoles: ['definition', 'example', 'exercise'], pageStart: 10, pageEnd: 10 },
+  ])
+})
+
+test('forced chunk splits keep only sources whose spans occur in each child', async () => {
+  const service = new BlockifyService({} as any)
+  const blocks = await service.blockify({
+    contents: [
+      { type: 'PAGE', pageNumber: 20, content: '甲'.repeat(50), metadata: { sectionCode: '9-2', textbookBlockKey: '9-2:block:intro', knowledgePointKeys: ['9-2:kp:intro'], contentRole: 'activity' } },
+      { type: 'PAGE', pageNumber: 21, content: ['乙'.repeat(800) + '。', '丙'.repeat(800) + '。', '丁'.repeat(800) + '。'].join(' '), metadata: { sectionCode: '9-2', textbookBlockKey: '9-2:block:body', knowledgePointKeys: ['9-2:kp:body'], contentRole: 'explanation' } },
+    ],
+    formatInfo: { parserVersion: 'reviewed-manifest' },
+  }, {
+    docType: 'textbook', fileName: '测试教材.pdf', parser: 'reviewed-manifest', parseVersion: 'v5', pageCount: 21,
+  })
+
+  const chunks = service.buildChunksFromBlocks(blocks, { docType: 'textbook', maxChunkSize: 1000, minChunkSize: 200 })
+  assert.equal(chunks.length, 3)
+  assert.deepEqual(chunks.map(chunk => chunk.blockIdRange.blockIndices), [[0, 1], [1], [1]])
+  assert.match(chunks[0].content, /甲/)
+  assert.doesNotMatch(chunks[1].content, /甲/)
+  assert.doesNotMatch(chunks[2].content, /甲/)
+
+  const compiler = new DocumentVersionArtifactCompiler({
+    parser: { parse: async () => ({ kind: 'parsed' as const, candidate: {
+      fullText: blocks.map(block => block.content).join('\n\n'), contents: [
+        { type: 'PAGE', pageNumber: 20, content: '甲'.repeat(50), metadata: { sectionCode: '9-2', textbookBlockKey: '9-2:block:intro', knowledgePointKeys: ['9-2:kp:intro'], contentRole: 'activity' } },
+        { type: 'PAGE', pageNumber: 21, content: ['乙'.repeat(800) + '。', '丙'.repeat(800) + '。', '丁'.repeat(800) + '。'].join(' '), metadata: { sectionCode: '9-2', textbookBlockKey: '9-2:block:body', knowledgePointKeys: ['9-2:kp:body'], contentRole: 'explanation' } },
+      ], pageCount: 21, parserVersion: 'reviewed-manifest', documentType: 'textbook',
+      reviewedOutline: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '测试', pageStart: 20, pageEnd: 21, sourceText: '第一章 测试', confidence: 'high' as const, sections: [{ sectionNo: '2', sectionCode: '9-2', sectionTitle: '测试小节', pageNumber: 20 }] }],
+    } }) },
+    blockify: {
+      blockify: ((value: any, options: any) => service.blockify(value, options)) as any,
+      buildChunksFromBlocks: ((value: any, options: any) => service.buildChunksFromBlocks(value, options)) as any,
+    },
+    outline: { extractOutlineFromPages: () => [] },
+    now: () => new Date('2026-10-08T00:00:00.000Z'),
+  })
+  const result = await compiler.compile({
+    documentId: 2, documentKind: 'textbook',
+    source: { filePath: '/staging/test.pdf', storageObjectRef: 'sha256/bb/' + 'b'.repeat(64), fileName: 'test.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: 'b'.repeat(64) },
+  })
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.deepEqual(result.candidate.chunks.map(chunk => ({
+    textbookBlockKeys: chunk.metadata.textbookBlockKeys,
+    knowledgePointKeys: chunk.metadata.knowledgePointKeys,
+    contentRoles: chunk.metadata.contentRoles,
+    pageStart: chunk.metadata.pageStart,
+    pageEnd: chunk.metadata.pageEnd,
+  })), [
+    { textbookBlockKeys: ['9-2:block:intro', '9-2:block:body'], knowledgePointKeys: ['9-2:kp:intro', '9-2:kp:body'], contentRoles: ['activity', 'explanation'], pageStart: 20, pageEnd: 21 },
+    { textbookBlockKeys: ['9-2:block:body'], knowledgePointKeys: ['9-2:kp:body'], contentRoles: ['explanation'], pageStart: 21, pageEnd: 21 },
+    { textbookBlockKeys: ['9-2:block:body'], knowledgePointKeys: ['9-2:kp:body'], contentRoles: ['explanation'], pageStart: 21, pageEnd: 21 },
+  ])
 })

@@ -83,13 +83,13 @@ test('Grade 9 all-in-one English can remain teacher-reviewable while the textboo
   assert.throws(() => (service as any).normalizeManifest(grade9English, 'approved'), BadRequestException)
 })
 
-test('Grade 9 upper math can remain teacher-reviewable while the textbook source is usable', () => {
+test('Grade 9 upper math rejects a page-only upgrade instead of recreating source anchors', () => {
   const service = new VerifiedTextbookImportService()
   const grade9Math = {
     ...approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }),
     source: { ...source, sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', grade: 9, subject: 'math', volume: 'upper' },
   }
-  assert.doesNotThrow(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'))
+  assert.throws(() => (service as any).normalizeManifest(grade9Math, 'teacher_reviewable'), /必须提供完整结构正文/)
   assert.throws(() => (service as any).normalizeManifest({ ...grade9Math, source: { ...grade9Math.source, volume: 'lower' } }, 'teacher_reviewable'), BadRequestException)
 })
 
@@ -360,6 +360,13 @@ test('Grade 9 math anchors follow unit order before each unit lesson order', asy
   const result = await (service as any).syncAnchors({ courseId: 78, lessons: 4 }, { actorId: 7, versionRef: 'document-version:70:2' })
   assert.deepEqual(result, { total: 4, created: 4, updated: 0 })
   assert.deepEqual(writes.map(write => [write.chapterId, write.name]), [[11, 'A'], [12, 'B'], [21, 'C'], [22, 'D']])
+})
+
+test('Grade 9 math synchronization cannot report success or replace points without structured bodies', async () => {
+  const { service, writes } = grade9AnchorFixture()
+  await assert.rejects((service as any).syncAnchors({ courseId: 78, subjectCode: 'math', lessons: 4 },
+    { actorId: 7, versionRef: 'document-version:70:2' }, new Map()), /缺少有效结构正文/)
+  assert.equal(writes.length, 0)
 })
 
 test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {

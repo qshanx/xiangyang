@@ -247,8 +247,9 @@ export class Grade9TeacherReviewableCourseSyncService {
           throw new ConflictException('待复核教材课时缺少当前小节唯一有效绑定')
         }
         const name = profile.courseId === 81 ? `${section.label}｜教材内容待复核` : section.title
-        const description = (profile.subjectCode === 'math' ? await this.sourceBody(tx, version.id, section.chapterNo, section.sectionNo) : null)
-          || anchorDescription(section.page, input.versionRef, section.title)
+        const sourceBody = profile.subjectCode === 'math' ? await this.sourceBody(tx, version.id, section.chapterNo, section.sectionNo) : null
+        if (profile.subjectCode === 'math' && !sourceBody) throw new ConflictException('九上数学小节缺少有效结构正文，不能覆盖为来源占位')
+        const description = sourceBody || anchorDescription(section.page, input.versionRef, section.title)
         const existing = lesson.knowledgePoints
         if (existing.length > 1 || existing.some((point: any) => point.questions.length || point.textbookReview || point.children.length || !(isSourceAnchor(point, name, section.title, section.page) || (point.name === name && replaceableDescriptions.has(point.id) && point.description === replaceableDescriptions.get(point.id))))) throw new ConflictException('待复核教材课时已有不可替换的知识点')
         if (!existing.length) {
