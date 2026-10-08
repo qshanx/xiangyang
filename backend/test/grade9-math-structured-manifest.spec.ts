@@ -44,6 +44,8 @@ test('pending math requires all structured sections and cannot downgrade to a pa
 test('formatted section or point titles and source anchors cannot masquerade as supported body', () => {
   for (const text of ['1-1 合成小节1', '1-1合成小节1', '## **1-1 合成小节1**', '- `合成小节1`', '第一节 合成小节1', '１－１ 合成小节１', '### 合成定义', '### 定义',
     '（1）合成小节1', '## [合成小节1](https://example.test/source)', '## 合成小节1\n### 合成定义\n原书物理页：1',
+    '合成小节1\n===', '合成小节1\n---', '## 合成小节1\n\n---', '## 任意标题', '合成小节1\n\n合成定义',
+    '![合成定义](https://example.test/figure.png)', '```markdown\n合成小节1\n===\n```',
     '<!-- textbook-source-anchor -->\n教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：1']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
@@ -61,7 +63,7 @@ test('formatted section or point titles and source anchors cannot masquerade as 
 })
 
 test('short definitions and formulas remain valid supported body', () => {
-  for (const text of ['y=k/x', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。']) {
+  for (const text of ['y=k/x', '0.5', '1.2', '0.5x', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。', '合成小节1\n===\n\n三角形内角和为180°。', '```math\ny=k/x\n```']) {
     const changed = structuredClone(drafts)
     changed[0].blocks[0].text = text
     assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)

@@ -27,3 +27,9 @@
 - `r8-review-findings.json.md`：f909f409后端部分CI及Standards通过，Spec发现实际非纯数字小节编码标题未被拒绝。
 - `section-code-focused.tap.txt.md`：38/38；使用实际sectionCode+标题归一化精确匹配，覆盖回顾、综合实践和总复习的编码及Markdown/链接/列表形式；带编号的真实正文可导入，已哈希编码标题同步被拒绝且旧完整正文零写入。独立子Agent针对门禁只读复核亦无阻断问题。
 - `r9-private-compile.json.md`：冻结清单e4746dc在本次门禁修复后再编译，仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏和页错配。精确发布门禁及生产验收仍待执行。
+
+- `r9-review-findings.json.md`：62ecbf44后端部分CI及Standards通过，Spec发现Setext标题下划线会被当正文，发布停止。
+- `markdown-body-focused.tap.txt.md`：38/38；使用与页面相同版本markdown-it解析标题与正文，标题/分隔线/纯图片不充当正文，保留短数学公式、标题后正文和数学代码块；Setext及多种编码标题的实际同步零写入、旧完整描述保持。
+- `r10-private-compile.json.md`：新增锁定依赖并按Markdown结构门禁复验冻结e4746dc包，仍30节/82候选主题/597RAG块/70chunks，零sourceOnly泄漏和页错配；同时记录backend package/lock哈希。未上传生产。
+
+- 子Agent发现纯小数可能被通用编号剥空，已只在有后续文本和分隔符时剥编号，同时保留实际code无空格形式的标题比较；`markdown-decimal-intermediate-failure.tap.txt.md`保留修复迭代中37/38的无空格编号回归失败，最终`markdown-body-focused.tap.txt.md`38/38同时覆盖0.5/1.2/0.5x有效及无空格标题拒绝。

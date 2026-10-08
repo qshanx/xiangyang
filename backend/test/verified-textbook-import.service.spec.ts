@@ -393,9 +393,11 @@ test('Grade 9 synchronization preserves the previous complete description agains
     documentVersionContent: { findFirst: async () => { sourceReads += 1; return { metadata: { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft) } } } },
     knowledgePoint: { ...tx.knowledgePoint, update: async (input: any) => { writes.push(input); point.description = input.data.description } },
   }))
-  for (const [code, role] of [['1-1', 'explanation'], ['1-review', 'review'], ['2-project', 'activity'], ['5-total-review', 'review']]) {
+  for (const [code, role, text] of [['1-1', 'explanation', `## **1-1 ${lesson.title}**`], ['1-review', 'review', `1-review ${lesson.title}`],
+    ['2-project', 'activity', `2-project ${lesson.title}`], ['5-total-review', 'review', `5-total-review ${lesson.title}`],
+    ['1-1', 'explanation', `${lesson.title}\n===`], ['1-review', 'review', `1-review ${lesson.title}\n---`]]) {
     draft.sectionCode = code
-    draft.blocks[0] = { ...draft.blocks[0], key: `${code}:block:definition`, role, text: `## **${code} ${lesson.title}**`, sourceText: `${code} ${lesson.title}` }
+    draft.blocks[0] = { ...draft.blocks[0], key: `${code}:block:definition`, role, text, sourceText: text }
     draft.knowledgePoints[0].key = `${code}:kp:definition`
     draft.knowledgePoints[0].blockKeys = [draft.blocks[0].key]
     await assert.rejects((service as any).syncAnchors({ courseId: 78, subjectCode: 'math', lessons: 4 },
@@ -403,7 +405,7 @@ test('Grade 9 synchronization preserves the previous complete description agains
     assert.equal(writes.length, 0)
     assert.equal(point.description, previousBody)
   }
-  assert.equal(sourceReads, 4)
+  assert.equal(sourceReads, 6)
 })
 
 test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {

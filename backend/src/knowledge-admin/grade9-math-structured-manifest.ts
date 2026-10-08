@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import MarkdownIt = require('markdown-it')
 import { readTextbookStructure, type TextbookStructure } from '../courses-admin/textbook-structured-content'
 
 export type Grade9MathStructureDraft = Omit<TextbookStructure, 'source'>
@@ -7,12 +8,23 @@ const pdfHash = '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef7
 const draftSource = { pdfHash, pdfDocumentId: 1, manifestHash: '0'.repeat(64), contentDocumentVersionRef: 'draft', bindingDocumentVersionRef: 'draft', bindingSectionVersionRef: 'draft', sourceMode: 'registered_pdf' as const }
 const draftBinding = { documentVersionRef: 'draft', sectionVersionRef: 'draft' }
 const keys = new Set(['schemaVersion', 'batchId', 'sectionCode', 'title', 'status', 'blocks', 'figures', 'knowledgePoints', 'questions', 'issues', 'teachingThemes', 'exampleSolutions', 'pagePreviews', 'reviewReferences'])
+const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true })
+
+function bodyTexts(text: string): string[] {
+  const tokens = markdown.parse(text, {})
+  return tokens.flatMap((token, index) => {
+    if (token.type === 'fence' || token.type === 'code_block') return [token.content]
+    if (token.type !== 'inline' || tokens[index - 1]?.type === 'heading_open') return []
+    return [(token.children || []).map(child => ['text', 'code_inline'].includes(child.type) ? child.content
+      : ['softbreak', 'hardbreak'].includes(child.type) ? '\n' : '').join('')]
+  })
+}
 
 function titleText(text: string) {
   return text.normalize('NFKC').replace(/<!--[^]*?-->/gu, '').replace(/^[\s#>*+\-]+/u, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/[*_`]/gu, '').replace(/^\(\d+(?:[.\-–—]\d+)*\)\s*/u, '')
-    .replace(/^\d+(?:[.\-–—]\d+)+(?:[.)、:：]|\s)*/u, '')
-    .replace(/^\d+(?:[.)、:：]|\s)+/u, '')
+    .replace(/^\d+(?:[.\-–—]\d+)+(?:[.)、:：]|\s)+(?=\S)/u, '')
+    .replace(/^\d+(?:[.)、:：]|\s)+(?=\S)/u, '')
     .replace(/^第[一二三四五六七八九十百\d]+[章节]\s*/u, '').replace(/[\s:：。.!！]+/gu, '')
 }
 
@@ -21,10 +33,10 @@ function hasStructuredBody(draft: Grade9MathStructureDraft) {
   return draft.knowledgePoints.length > 0 && draft.knowledgePoints.every(point => point.blockKeys.some(key => {
     const block = draft.blocks.find(item => item.key === key)
     if (!block || !['explanation', 'activity', 'example', 'solution', 'review', 'exercise'].includes(block.role)) return false
-    const titles = [draft.title, point.name, block.column].flatMap(title => [titleText(title), titleText(`${draft.sectionCode} ${title}`)])
-    return block.text.split('\n').some(line => {
+    const titles = [draft.title, point.name, block.column].flatMap(title => [titleText(title), titleText(`${draft.sectionCode} ${title}`), titleText(`${draft.sectionCode}${title}`)])
+    return bodyTexts(block.text).flatMap(text => text.split('\n')).some(line => {
       const text = titleText(line)
-      return !!text && !titles.includes(text) && !/^(?:原书(?:PDF|物理)?页|来源版本|对应栏目)[:：]/u.test(line.trim())
+      return !!text && !/^[=\-*_~`#>\s]+$/u.test(text) && !titles.includes(text) && !/^(?:原书(?:PDF|物理)?页|来源版本|对应栏目)[:：]/u.test(line.trim())
     }) && !/textbook-source-anchor|由教材目录生成的学习主题|教材正文已接入\s*AI\s*教练[；;]|知识点细化待教师复核/u.test(block.text)
       && typeof block.sourceText === 'string' && !!block.sourceText.trim()
   }))
