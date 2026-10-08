@@ -25,7 +25,7 @@ test('teacher-reviewable textbook HTTP import preserves the narrow import mode',
   const controller = new KnowledgeAdminController({} as any, {} as any, undefined, undefined, undefined, verified as any)
   const source = { path: '/tmp/textbook.pdf', originalname: 'textbook.pdf', size: 1 } as Express.Multer.File
   const manifest = { path: '/tmp/manifest.json', originalname: 'manifest.json', size: 1 } as Express.Multer.File
-  assert.deepEqual(await controller.importVerifiedTextbook(70, { source: [source], manifest: [manifest] }, { user: { id: 7 }, body: { reviewMode: 'teacher_reviewable' } }), { status: 'ready' })
+  assert.deepEqual(await controller.importVerifiedTextbook(70, { source: [source], manifest: [manifest] }, { user: { id: 7, permissions: ['course:edit'] }, body: { reviewMode: 'teacher_reviewable' } }), { status: 'ready' })
   assert.deepEqual(calls, [{ knowledgeBaseId: 70, actorId: 7, source, manifest }])
 })
 
