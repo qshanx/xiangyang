@@ -19,7 +19,7 @@
  */
 import { Injectable, Logger, Inject } from '@nestjs/common'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions, readTextbookBlockSourceMetadata } from './blockify.types'
+import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions, readTextbookBlockSourceMetadata, readBlockSourcePages } from './blockify.types'
 
 // ─── 常量 ───
 
@@ -348,8 +348,7 @@ export class BlockifyService {
     return rawChunks.map((chunk, idx) => {
       const blockIndices = blockIndicesFor(chunk)
       const pages = blockIndices
-        .map(blockIndex => blocks.find(block => block.blockIndex === blockIndex)?.source.pageNumber)
-        .filter((page): page is number => Number.isInteger(page))
+        .flatMap(blockIndex => readBlockSourcePages(blocks.find(block => block.blockIndex === blockIndex)?.source))
       const pageStart = pages.length > 0 ? Math.min(...pages) : undefined
       const pageEnd = pages.length > 0 ? Math.max(...pages) : undefined
 
@@ -743,9 +742,10 @@ export class BlockifyService {
       const sameKnowledgePointKeys = this.sameStringList(current.source.knowledgePointKeys, next.source.knowledgePointKeys)
       const sameContentRole = current.source.contentRole === next.source.contentRole
       const sameSourceOnly = current.source.sourceOnly === next.source.sourceOnly
+      const sameSourcePages = JSON.stringify(current.source.sourcePages) === JSON.stringify(next.source.sourcePages)
 
       if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection
-        && sameTextbookBlockKey && sameKnowledgePointKeys && sameContentRole && sameSourceOnly) {
+        && sameTextbookBlockKey && sameKnowledgePointKeys && sameContentRole && sameSourceOnly && sameSourcePages) {
         current.content += '\n\n' + next.content
         current.source.rawEndOffset = next.source.rawEndOffset
       } else {

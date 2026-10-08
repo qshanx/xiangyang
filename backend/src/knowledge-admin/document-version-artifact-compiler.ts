@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { BlockifyService } from '../blockify/blockify.service'
-import { readTextbookBlockSourceMetadata } from '../blockify/blockify.types'
+import { readTextbookBlockSourceMetadata, readBlockSourcePages } from '../blockify/blockify.types'
 import { OutlineService, type OutlineEntry } from '../outline/outline.service'
 import { OcrService } from '../ocr/ocr.service'
 
@@ -250,8 +250,8 @@ export class DocumentVersionArtifactCompiler {
     if (!Number.isInteger(pageStart) && !Number.isInteger(pageEnd)) return {}
     const byIndex = new Map(blocks.map(block => [block.blockIndex, block]))
     const matched = chunks.filter(chunk => chunk.blockIdRange.blockIndices.some(index => {
-      const page = byIndex.get(index)?.source.pageNumber
-      return typeof page === 'number' && page >= (pageStart ?? page) && page <= (pageEnd ?? page)
+      return readBlockSourcePages(byIndex.get(index)?.source)
+        .some(page => page >= (pageStart ?? page) && page <= (pageEnd ?? page))
     }))
     return matched.length ? { chunkStartIndex: matched[0].chunkIndex, chunkEndIndex: matched[matched.length - 1].chunkIndex } : {}
   }
@@ -262,8 +262,7 @@ export class DocumentVersionArtifactCompiler {
       const chunkMetadata = this.withoutClientTextbookMetadata(chunk.metadata)
       const textbookMetadata = this.textbookMetadataForChunk(chunk.blockIdRange.blockIndices, blocksByIndex)
       const pages = chunk.blockIdRange.blockIndices
-        .map(index => blocksByIndex.get(index)?.source.pageNumber)
-        .filter((page: unknown): page is number => typeof page === 'number' && Number.isInteger(page) && page > 0)
+        .flatMap(index => readBlockSourcePages(blocksByIndex.get(index)?.source))
       if (pages.length === 0) return { ...chunk, metadata: { ...chunkMetadata, ...textbookMetadata } }
       const pageStart = Math.min(...pages)
       const pageEnd = Math.max(...pages)
@@ -284,6 +283,8 @@ export class DocumentVersionArtifactCompiler {
           ...textbookMetadata,
           pageStart,
           pageEnd,
+          ...(chunk.blockIdRange.blockIndices.some(index => readTextbookBlockSourceMetadata(blocksByIndex.get(index)?.source).sourcePages)
+            ? { sourcePages: [...new Set(pages)].sort((a, b) => a - b) } : {}),
           ...(sectionSource && typeof sectionSource.chapterPath === 'string' ? { chapterPath: sectionSource.chapterPath } : outline ? { chapterPath: `${outline.chapterLabel} ${outline.chapterTitle}`.trim() } : {}),
           ...(sectionSource && typeof sectionSource.sectionPath === 'string'
             ? { sectionPath: sectionSource.sectionPath, sectionCode: sectionCodes[0] }
@@ -298,7 +299,7 @@ export class DocumentVersionArtifactCompiler {
       ? block.source
       : {}
     const { textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
-      contentRole: _contentRole, sourceOnly: _sourceOnly, ...baseSource } = source
+      contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages, ...baseSource } = source
     return { ...block, source: { ...baseSource, ...readTextbookBlockSourceMetadata(source) } }
   }
 
@@ -307,7 +308,7 @@ export class DocumentVersionArtifactCompiler {
       ? value as Record<string, unknown>
       : {}
     const { textbookBlockKeys: _textbookBlockKeys, textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
-      contentRoles: _contentRoles, contentRole: _contentRole, sourceOnly: _sourceOnly, ...rest } = metadata
+      contentRoles: _contentRoles, contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages, ...rest } = metadata
     return rest
   }
 

@@ -199,6 +199,7 @@ export class VerifiedTextbookImportService {
           sectionCode: draft.sectionCode, sectionPath: `${scope.chapterPath} / ${draft.title}`, chapterPath: scope.chapterPath,
           textbookChapterNo: scope.chapterNo, textbookSectionNo: scope.sectionNo,
           textbookBlockKey: block.key, knowledgePointKeys: draft.knowledgePoints.filter(point => point.blockKeys.includes(block.key)).map(point => point.key), contentRole: block.role,
+          ...(block.sourcePages ? { sourcePages: block.sourcePages } : {}),
           sourceSha256: manifest.source.sha256, sourceReviewStatus: 'pending', knowledgePointReviewStatus: 'pending',
           ...(blockIndex === 0 ? { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft), structureManifestHash: manifestHash } : {}),
         },

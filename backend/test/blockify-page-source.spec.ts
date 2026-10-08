@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { BlockifyService } from '../src/blockify/blockify.service'
 import { DocumentVersionArtifactCompiler } from '../src/knowledge-admin/document-version-artifact-compiler'
+import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
 
 test('PDF body blocks keep separate physical-page sources while chunks may span adjacent pages', async () => {
   const service = new BlockifyService({} as any)
@@ -29,6 +30,38 @@ test('PDF body blocks keep separate physical-page sources while chunks may span 
     { pageStart: chunks[0].metadata.pageStart, pageEnd: chunks[0].metadata.pageEnd },
     { pageStart: 8, pageEnd: 9 },
   )
+})
+
+test('structured import retains all contributing PDF pages through real blockification and chunk compilation', async () => {
+  const importer = new VerifiedTextbookImportService({} as never)
+  const draft = { sectionCode: '1-1', title: '合成跨页小节', blocks: [
+    { key: '1-1:block:definition', role: 'explanation', pageNumber: 10, sourcePages: [10, 11], text: '跨页定义正文。'.repeat(30) },
+  ], knowledgePoints: [{ key: '1-1:kp:definition', blockKeys: ['1-1:block:definition'] }] }
+  const contents = (importer as any).structuredContents({ source: { sha256: 'a'.repeat(64) },
+    outline: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '合成', sections: [{ sectionNo: '1' }] }], structureSections: [draft] },
+    [{ type: 'PAGE', pageNumber: 99, content: '原页对照不属于实际贡献。'.repeat(30) }], 'b'.repeat(64))
+  assert.deepEqual(contents[1].metadata.sourcePages, [10, 11])
+  const blockify = new BlockifyService({} as any)
+  const compiler = new DocumentVersionArtifactCompiler({
+    parser: { parse: async () => ({ kind: 'parsed' as const, candidate: { contents, fullText: draft.blocks[0].text, pageCount: 99, documentType: 'textbook',
+      reviewedOutline: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '合成', pageStart: 10, pageEnd: 11, sourceText: '合成目录', confidence: 'high' as const,
+        sections: [{ sectionNo: '1', sectionTitle: draft.title, pageNumber: 10 }] }] } }) },
+    blockify: { blockify: ((value: any, options: any) => blockify.blockify(value, options)) as any,
+      buildChunksFromBlocks: ((value: any, options: any) => blockify.buildChunksFromBlocks(value, options)) as any },
+    outline: { extractOutlineFromPages: () => [] },
+  })
+  const result = await compiler.compile({ documentId: 2, documentKind: 'textbook',
+    source: { filePath: '/synthetic/test.pdf', storageObjectRef: 'sha256/aa/' + 'a'.repeat(64), fileName: 'synthetic.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: 'a'.repeat(64) } })
+  assert.equal(result.ok, true, result.ok ? undefined : JSON.stringify(result))
+  if (!result.ok) return
+  assert.equal(result.candidate.chunks.length, 1)
+  const chunk = result.candidate.chunks[0]
+  assert.deepEqual(chunk.metadata.sourcePages, [10, 11])
+  assert.equal(chunk.metadata.pageStart, 10)
+  assert.equal(chunk.metadata.pageEnd, 11)
+  assert.deepEqual(chunk.metadata.textbookBlockKeys, ['1-1:block:definition'])
+  assert.ok(chunk.blockIdRange.blockIndices.every(index => result.candidate.blocks.some(block => block.blockIndex === index && !block.source.sourceOnly)))
+  assert.deepEqual(result.candidate.blocks.find(block => block.source.textbookBlockKey === '1-1:block:definition')?.source.sourcePages, [10, 11])
 })
 
 test('same-page reviewed sections never merge into one RAG chunk', async () => {

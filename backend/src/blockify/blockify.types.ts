@@ -41,6 +41,8 @@ export interface BlockSource {
   knowledgePointKeys?: string[];
   /** Reviewed textbook content role, such as definition or example. */
   contentRole?: string;
+  /** Original PDF pages contributing to this reviewed body block. */
+  sourcePages?: number[];
   /** Immutable raw-page comparison material; never eligible for RAG. */
   sourceOnly?: true;
   rawStartOffset: number;
@@ -55,7 +57,7 @@ export interface BlockSource {
 
 export type TextbookBlockSourceMetadata = Pick<
   BlockSource,
-  'textbookBlockKey' | 'knowledgePointKeys' | 'contentRole' | 'sourceOnly'
+  'textbookBlockKey' | 'knowledgePointKeys' | 'contentRole' | 'sourceOnly' | 'sourcePages'
 >;
 
 /**
@@ -77,12 +79,23 @@ export function readTextbookBlockSourceMetadata(value: unknown): TextbookBlockSo
   const textbookBlockKey = text(metadata.textbookBlockKey);
   const knowledgePointKeys = strings(metadata.knowledgePointKeys);
   const contentRole = text(metadata.contentRole);
+  const sourcePages = Array.isArray(metadata.sourcePages) && metadata.sourcePages.length > 0
+    && metadata.sourcePages.every(page => Number.isSafeInteger(page) && page > 0)
+    ? [...new Set(metadata.sourcePages as number[])].sort((a, b) => a - b) : undefined;
   return {
     ...(textbookBlockKey ? { textbookBlockKey } : {}),
     ...(knowledgePointKeys ? { knowledgePointKeys } : {}),
     ...(contentRole ? { contentRole } : {}),
+    ...(sourcePages ? { sourcePages } : {}),
     ...(metadata.sourceOnly === true ? { sourceOnly: true } : {}),
   };
+}
+
+export function readBlockSourcePages(value: unknown): number[] {
+  const pages = readTextbookBlockSourceMetadata(value).sourcePages;
+  if (pages) return pages;
+  const page = value && typeof value === 'object' ? (value as Record<string, unknown>).pageNumber : undefined;
+  return Number.isSafeInteger(page) && Number(page) > 0 ? [Number(page)] : [];
 }
 
 export interface DocumentBlockData {

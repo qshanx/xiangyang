@@ -6,8 +6,12 @@
 - `private-compile-redacted.json.md`：历史137块结构候选，后续逐节正文验收发现摘要不足，已停用并补全，禁止上传或作为全文通过证据。
 - `targeted.tap.txt.md`：48/48，含数学结构必填、占位降级拒绝、JSONB canonical哈希及真实切片贡献块反例。
 - `postgres-sync.tap.txt.md`：真实隔离PostgreSQL1/1；独立连接读取数学30/英语20绑定，失败回滚、续跑晋升、旧ready重放拒绝。最终同步源码在r3部分CI亦通过；新证明仍须最后完整部分门禁通过。
-- `vue-structured-cwd-fixed.tap.txt.md`、`vue-structured.json.md`：真实Vue与合成API数据，在320/390/430/1024/1440px检查结构正文可调用状态、手机菜单及溢出。截图保留私有执行目录，JSON记录哈希，不是生产截图。错误cwd造成404的初始失败保存于`vue-structured.tap.txt.md`。
+- `vue-structured-cwd-fixed.tap.txt.md`、`vue-structured.json.md`：真实Vue与合成API数据，在320/390/430/1024/1440px检查结构正文可调用状态、手机菜单及溢出。五宽合成内容截图在 `visuals/course-78-structured-*.png`，与JSON记录哈希对应，不含真实教材原文，不是生产截图。错误cwd造成404的初始失败保存于`vue-structured.tap.txt.md`。
 - `ci-r3-failure.md`、`photo-path-diagnosis.json.md`：r3部分CI被既有测试的中文URL路径错误阻断，保留真实失败与单例只读诊断；`photo-path-focused.tap.txt.md`为修正路径后实际10/10通过，不删除或跳过失败用例。首次单组件监听被sandbox阻断保留于`photo-path-sandbox-failure.txt.md`。
 - `execution-identity.json.md`：执行入口、源码及产物哈希、各版本时间边界。
+- `r4-review-findings.json.md`：8c3c59a 的正式审查失败原件；发现版本内结构误依赖已删除清单对象、跨页正文丢失来源页、合成截图缺失，发布因此停止。
+- `source-pages-focused.tap.txt.md`：34/34，真实导入转换→Blockify→Compiler 保留 `[10,11]`，引用覆盖实际贡献页，排除附近无关页与 sourceOnly 原页。
+- `version-public-read-focused.tap.txt.md`：公开教师详情及原书读取定向回归；仅持久化同版本 PDF 时返回结构，缺失、篡改、非 PDF 和旧版本拒绝；七/八侧车仍要求两个源对象。
+- `r5-private-compile.json.md`：读取冻结完整教材包重新编译，清单哈希仍为 e4746dc，589 RAG块、70chunks、sourceOnly零泄漏；历史完整编译证据保留，最新源码状态以此复验和最终CI为准。
 
 生产正文、同版PDF与实际AI引用须在部署和上传后另外验收，尚未通过。不能把可读内容包、CI或ready回执称为生产已可用。

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { ChunkResult } from './retrieval.service'
+import { readBlockSourcePages } from '../blockify/blockify.types'
 
 export interface SourceCitation {
   citationLabel: string
@@ -139,8 +140,11 @@ export class SourceCitationService {
       const matchedBlocks = (blocksByDocument.get(result.documentId) || [])
         .filter((block: any) => blockIndices.includes(block.blockIndex))
       const blockPages = matchedBlocks
-        .map((block: any) => this.readPageNumber(block.source))
-        .filter((page): page is number => page !== undefined)
+        .flatMap((block: any) => {
+          const pages = readBlockSourcePages(block.source)
+          const legacyPage = this.readPageNumber(block.source)
+          return pages.length ? pages : legacyPage ? [legacyPage] : []
+        })
       const metadataPageStart = this.readPageNumber(chunk?.metadata)
       const metadataPageEnd = this.readPositiveInteger(chunk?.metadata?.pageEnd)
       const pages = blockPages.length > 0 ? blockPages : (metadataPageStart ? [metadataPageStart] : [])
