@@ -8,6 +8,28 @@ const draftSource = { pdfHash, pdfDocumentId: 1, manifestHash: '0'.repeat(64), c
 const draftBinding = { documentVersionRef: 'draft', sectionVersionRef: 'draft' }
 const keys = new Set(['schemaVersion', 'batchId', 'sectionCode', 'title', 'status', 'blocks', 'figures', 'knowledgePoints', 'questions', 'issues', 'teachingThemes', 'exampleSolutions', 'pagePreviews', 'reviewReferences'])
 
+function titleText(text: string) {
+  return text.normalize('NFKC').replace(/<!--[^]*?-->/gu, '').replace(/^[\s#>*+\-]+/u, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/[*_`]/gu, '').replace(/^\(\d+(?:[.\-–—]\d+)*\)\s*/u, '')
+    .replace(/^\d+(?:[.\-–—]\d+)+(?:[.)、:：]|\s)*/u, '')
+    .replace(/^\d+(?:[.)、:：]|\s)+/u, '')
+    .replace(/^第[一二三四五六七八九十百\d]+[章节]\s*/u, '').replace(/[\s:：。.!！]+/gu, '')
+}
+
+/** A declared role is not evidence of body text. Check every point's actual support. */
+function hasStructuredBody(draft: Grade9MathStructureDraft) {
+  return draft.knowledgePoints.length > 0 && draft.knowledgePoints.every(point => point.blockKeys.some(key => {
+    const block = draft.blocks.find(item => item.key === key)
+    if (!block || !['explanation', 'activity', 'example', 'solution', 'review', 'exercise'].includes(block.role)) return false
+    const titles = [draft.title, point.name, block.column].map(titleText)
+    return block.text.split('\n').some(line => {
+      const text = titleText(line)
+      return !!text && !titles.includes(text) && !/^(?:原书(?:PDF|物理)?页|来源版本|对应栏目)[:：]/u.test(line.trim())
+    }) && !/textbook-source-anchor|由教材目录生成的学习主题|教材正文已接入\s*AI\s*教练[；;]|知识点细化待教师复核/u.test(block.text)
+      && typeof block.sourceText === 'string' && !!block.sourceText.trim()
+  }))
+}
+
 /** Optional editorial data for the already authorised Grade 9 math source. No client version refs or chunks. */
 export function readGrade9MathStructureDrafts(value: unknown, source: { sha256: string; grade: number; subject: string; volume: string; pageCount: number }, outlines: Outline[]): Grade9MathStructureDraft[] {
   if (source.sha256 !== pdfHash || source.grade !== 9 || source.subject !== 'math' || source.volume !== 'upper' || source.pageCount !== 157
@@ -25,17 +47,13 @@ export function readGrade9MathStructureDrafts(value: unknown, source: { sha256: 
     const candidate = readTextbookStructure({ textbookStructure: { ...entry, source: draftSource } }, draftBinding)
     const section = sections[index]
     if (!candidate || candidate.sectionCode !== section.code || candidate.title !== section.title || !candidate.knowledgePoints.length
-      || !candidate.blocks.some(block => block.text.trim() !== candidate.title.trim())
+      || !hasStructuredBody(candidate)
       || Buffer.byteLength(JSON.stringify(entry)) > 10 * 1024 * 1024
       || candidate.blocks.some(block => block.pageNumber < section.start || block.pageNumber > section.end || !block.text.trim() || typeof block.sourceText !== 'string' || !block.sourceText.trim() || !block.key.startsWith(`${section.code}:block:`)
         || !['source_checked', 'needs_review'].includes(block.state) || block.sourcePages?.some(page => page < section.start || page > section.end))
       || candidate.knowledgePoints.some(point => !point.key.startsWith(`${section.code}:kp:`))
       || candidate.questions.some(question => question.sourcePages?.some(page => page < section.start || page > section.end))
       || [...candidate.figures, ...(candidate.pagePreviews || [])].some(figure => figure.pageNumber < section.start || figure.pageNumber > section.end)) throw new Error(`九上数学结构正文、知识点或原页无效：${section.code}`)
-    for (const point of candidate.knowledgePoints) {
-      const meaningful = point.blockKeys.map(key => candidate.blocks.find(block => block.key === key)!).filter(block => ['explanation', 'activity', 'example', 'solution', 'review', 'exercise'].includes(block.role))
-      if (!meaningful.length) throw new Error(`知识点缺少真实正文块：${point.key}`)
-    }
     const { source: _source, ...draft } = candidate
     return draft
   })
@@ -55,12 +73,13 @@ export function grade9MathSourceBody(metadata: unknown): string | null {
   const value = metadata as Record<string, unknown>
   const draft = value.textbookStructureDraft as Grade9MathStructureDraft | undefined
   if (!draft || value.structureDraftHash !== structureDraftHash(draft)
-    || !readTextbookStructure({ textbookStructure: { ...draft, source: draftSource } }, draftBinding)) return null
+    || !readTextbookStructure({ textbookStructure: { ...draft, source: draftSource } }, draftBinding) || !hasStructuredBody(draft)) return null
   return draft.blocks.map(block => `${block.column ? `### ${block.column}\n\n` : ''}${block.text}`).join('\n\n').trim() || null
 }
 
 /** Construct source refs from the actual active binding; metadata never supplies authority. */
 export function bindGrade9MathStructureDraft(draft: unknown, source: TextbookStructure['source'], binding: { documentVersionRef: string; sectionVersionRef: string }): TextbookStructure | null {
   if (source.pdfHash !== pdfHash || source.sourceMode !== 'registered_pdf') return null
-  return readTextbookStructure({ textbookStructure: { ...(draft as Grade9MathStructureDraft), source } }, binding)
+  const structure = readTextbookStructure({ textbookStructure: { ...(draft as Grade9MathStructureDraft), source } }, binding)
+  return structure && hasStructuredBody(structure) ? structure : null
 }

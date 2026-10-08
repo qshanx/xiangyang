@@ -41,6 +41,34 @@ test('pending math requires all structured sections and cannot downgrade to a pa
   assert.throws(() => (service as any).normalizeManifest({ ...manifest, structureSections: undefined }, 'teacher_reviewable'), /必须提供完整结构正文/)
 })
 
+test('formatted section or point titles and source anchors cannot masquerade as supported body', () => {
+  for (const text of ['1-1 合成小节1', '1-1合成小节1', '## **1-1 合成小节1**', '- `合成小节1`', '第一节 合成小节1', '１－１ 合成小节１', '### 合成定义', '### 定义',
+    '（1）合成小节1', '## [合成小节1](https://example.test/source)', '## 合成小节1\n### 合成定义\n原书物理页：1',
+    '<!-- textbook-source-anchor -->\n教材正文已接入 AI 教练；知识点细化待教师复核。\n原书物理页：1']) {
+    const changed = structuredClone(drafts)
+    changed[0].blocks[0].text = text
+    changed[0].blocks[0].sourceText = text
+    assert.throws(() => readGrade9MathStructureDrafts(changed, source, outline), /结构正文/, text)
+    const metadata = { textbookStructureDraft: changed[0], structureDraftHash: structureDraftHash(changed[0]) }
+    assert.equal(grade9MathSourceBody(metadata), null, text)
+    assert.equal(bindGrade9MathStructureDraft(changed[0], { pdfHash: hash, pdfDocumentId: 519, manifestHash: 'b'.repeat(64), sourceMode: 'registered_pdf',
+      contentDocumentVersionRef: 'actual', bindingDocumentVersionRef: 'actual', bindingSectionVersionRef: 'section' }, { documentVersionRef: 'actual', sectionVersionRef: 'section' }), null)
+  }
+  const partlyEmpty = structuredClone(drafts)
+  partlyEmpty[0].blocks.push({ ...partlyEmpty[0].blocks[0], key: '1-1:block:title', text: '## 未展开概念' })
+  partlyEmpty[0].knowledgePoints.push({ key: '1-1:kp:title', name: '未展开概念', blockKeys: ['1-1:block:title'], state: 'pending' })
+  assert.throws(() => readGrade9MathStructureDrafts(partlyEmpty, source, outline), /结构正文/)
+})
+
+test('short definitions and formulas remain valid supported body', () => {
+  for (const text of ['y=k/x', '三角形内角和为180°。', '图2-22中，直角三角形的两锐角互余。']) {
+    const changed = structuredClone(drafts)
+    changed[0].blocks[0].text = text
+    assert.equal(readGrade9MathStructureDrafts(changed, source, outline).length, 30)
+    assert.equal(grade9MathSourceBody({ textbookStructureDraft: changed[0], structureDraftHash: structureDraftHash(changed[0]) }), `### 定义\n\n${text}`)
+  }
+})
+
 test('original OCR stays in immutable contents but only canonical semantic blocks supply RAG', () => {
   const service = new VerifiedTextbookImportService({} as never)
   const contents = (service as any).structuredContents({ source, outline, structureSections: drafts }, [{ type: 'PAGE', pageNumber: 1, content: 'raw OCR 993', metadata: {} }], 'b'.repeat(64))

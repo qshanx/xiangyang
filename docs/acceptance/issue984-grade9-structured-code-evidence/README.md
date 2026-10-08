@@ -19,3 +19,7 @@
 - `r6-review-findings.json.md`：6470295部分CI全通过，Spec仍发现短语义正文误判图注；记录失败，不作为最终发布通过。
 - `semantic-roles-focused.tap.txt.md`：70/70，明确角色优先于图注/噪声启发式；编译拒绝支撑块被过滤或未进入chunk的全局假成功。
 - `r7-private-compile.json.md`：同一e4746dc完整包在修复后全部597规范正文进入RAG、70chunks，恢复原先漏掉的8块；0来源页错配、0sourceOnly泄漏、0可评分题。该记录替代历史589块计数，正文原件不变，最终CI和审查仍按精确提交签发。
+
+- `r7-review-findings.json.md`：18a065d后端部分CI通过，Spec发现编号/Markdown标题仍能被误当正文，停止发布。
+- `title-body-focused.tap.txt.md`：37/37，拒绝编号/Markdown/全角/章节标题、点名/栏目标题和来源占位；每点必须有实际语义支撑，短公式/定义仍可用。同步回归实际读取已哈希的标题草稿后拒绝写入，旧完整描述保持不变。
+- `r8-private-compile.json.md`：正文清单e4746dc未变化，同一完整包在标题门禁修复后仍为597RAG块/70chunks，30节和82候选主题支撑有效、零sourceOnly泄漏、零来源页错配。最终精确提交门禁与独立审查另行签发，尚未生产上传。

@@ -369,6 +369,37 @@ test('Grade 9 math synchronization cannot report success or replace points witho
   assert.equal(writes.length, 0)
 })
 
+test('Grade 9 synchronization preserves the previous complete description against a hashed formatted-title draft', async () => {
+  const { service, chapters, writes } = grade9AnchorFixture()
+  const previousBody = '已有完整正文：三角函数的定义、公式、探究和例题解答。'
+  const lesson = chapters.find(chapter => chapter.type === 'lesson')!
+  const point: any = { id: 500, name: lesson.title, description: previousBody, questions: [], children: [], textbookReview: null }
+  ;(lesson.knowledgePoints as any[]).push(point)
+  const draft: any = { schemaVersion: 1, batchId: 'synthetic', sectionCode: '1-1', title: lesson.title, status: 'pending_human_review',
+    blocks: [{ key: '1-1:block:definition', pageNumber: 1, role: 'explanation', column: '定义', text: `## **1-1 ${lesson.title}**`, sourceText: `1-1 ${lesson.title}`, figureKeys: [], state: 'needs_review' }],
+    figures: [], questions: [], issues: [], knowledgePoints: [{ key: '1-1:kp:definition', name: '合成概念', state: 'pending', blockKeys: ['1-1:block:definition'] }] }
+  const prisma = (service as any).prisma
+  const transaction = prisma.$transaction
+  let sourceReads = 0
+  prisma.$transaction = (callback: any) => transaction((tx: any) => callback({ ...tx,
+    knowledgeDocumentVersion: { findUnique: async (input: any) => {
+      const version = await tx.knowledgeDocumentVersion.findUnique(input)
+      version.outlines.forEach((outline: any, index: number) => {
+        outline.chapterNo = index + 1
+        outline.sections.forEach((section: any, sectionIndex: number) => { section.sectionNo = String(sectionIndex + 1) })
+      })
+      return version
+    } },
+    documentVersionContent: { findFirst: async () => { sourceReads += 1; return { metadata: { textbookStructureDraft: draft, structureDraftHash: structureDraftHash(draft) } } } },
+    knowledgePoint: { ...tx.knowledgePoint, update: async (input: any) => { writes.push(input); point.description = input.data.description } },
+  }))
+  await assert.rejects((service as any).syncAnchors({ courseId: 78, subjectCode: 'math', lessons: 4 },
+    { actorId: 7, versionRef: 'document-version:70:2' }, new Map([[point.id, previousBody]])), /缺少有效结构正文/)
+  assert.equal(writes.length, 0)
+  assert.equal(sourceReads, 1)
+  assert.equal(point.description, previousBody)
+})
+
 test('Grade 9 refuses retired replay, duplicate or wrong-version bindings before rebuilding anchors', async () => {
   for (const change of [
     (lesson: any) => { lesson.contentScopeBindings = [] },
