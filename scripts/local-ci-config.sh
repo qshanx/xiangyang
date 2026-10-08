@@ -7,7 +7,7 @@ node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs 
 node --test tests/e2e/evals/*.test.mjs tests/e2e/helpers/*.test.mjs
 node --test scripts/test/core-learning-runner.spec.mjs scripts/test/local-staging-provenance.spec.mjs
 node --test scripts/test/pr-agent-review*.spec.mjs scripts/test/pr-review-hook.spec.mjs scripts/test/local-staging-lease.spec.mjs scripts/test/product-usage-review.spec.mjs scripts/wrongbook-eval/teaching-replay*.test.mjs
-node --test scripts/test/textbook-deployment-verify.spec.mjs
+node --test scripts/test/textbook-deployment-verify.spec.mjs scripts/test/textbook-upload.spec.mjs scripts/test/textbook-upload.postgres.spec.mjs
 node --test deploy/scripts/pi-report-release.spec.mjs
 node --test deploy/scripts/rag-release-maintenance.spec.cjs
 node --test deploy/scripts/read-ai-gateway-env.spec.mjs deploy/scripts/gateway-build-context.spec.mjs deploy/scripts/frontend-build-context.spec.mjs

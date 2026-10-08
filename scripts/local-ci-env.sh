@@ -6,7 +6,7 @@ for candidate in /opt/homebrew/opt/postgresql@16/bin /opt/homebrew/opt/postgresq
 done
 binaries="node npm git curl"
 components=",${LOCAL_CI_COMPONENTS:-${LOCAL_CI_SCOPE:-full}},"
-if [[ "$components" == *,full,* || "$components" == *,backend,* || "$components" == *,coach-prompts,* ]]; then binaries="$binaries pg_ctl initdb createdb psql"; fi
+if [[ "$components" == *,full,* || "$components" == *,backend,* || "$components" == *,coach-prompts,* || "$components" == *,config,* ]]; then binaries="$binaries pg_ctl initdb createdb psql"; fi
 for binary in $binaries; do
   command -v "$binary" >/dev/null || { echo "缺少 $binary；请安装 Node 22 / PostgreSQL 后重试。" >&2; exit 1; }
 done
