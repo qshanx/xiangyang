@@ -94,8 +94,10 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     assert.equal((await page.$$('.structure-block figure')).length, 0, 'a whole page is not a teaching diagram')
     if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) assert.match(await page.$eval('.point-figure', el => el.textContent), /定义配图/)
     if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+      await assertThemeFocus(page, '.point-figure .el-button')
       await page.click('.point-figure button')
       await page.waitForSelector('.source-frame')
+      await assertThemeFocus(page, '.source-close')
       await page.click('.source-close')
       await page.waitForFunction(() => document.activeElement?.classList.contains('source-trigger'))
       assert.equal((await page.$$('.structure-source-panel')).length, 0, 'missing-image PDF fallback restores focus even with the comparison panel unmounted')
@@ -136,6 +138,9 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     assert.equal((await page.$$('.original-solution')).length, 1, 'a multi-block question gets one answer')
     assert.match(await page.$eval('.original-solution', el => el.textContent), /[−-]12/)
     if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+      await assertThemeFocus(page, '.structure-block > figure .el-button')
+      await assertThemeFocus(page, '.question-relation figure .el-button')
+      await assertThemeFocus(page, '.original-solution figure .el-button')
       assert.ok(await page.$eval('.original-solution .katex-mathml', el => el.getBoundingClientRect().width <= 1), 'accessible MathML must not duplicate the visible formula')
       assert.ok(await page.$eval('.original-solution .katex-html', el => el.getBoundingClientRect().width > 1), 'the typeset original formula remains visible')
       assert.match(await page.$eval('.original-solution figure', el => el.textContent), /解答配图/)

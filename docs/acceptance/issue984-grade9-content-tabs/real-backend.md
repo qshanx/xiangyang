@@ -53,7 +53,7 @@ Raw safe command outputs follow.
 
 ```json
 {
-  "checkedAt": "2026-10-09T06:40:42.047Z",
+  "checkedAt": "2026-10-09T06:54:14.124Z",
   "environment": "isolated local staging",
   "businessApiInterception": false,
   "actualBrowserLogin": true,
@@ -89,3 +89,5 @@ Raw safe command outputs follow.
 Follow-up to 94527a74 independent review: first 320px screenshots were captured during the shared navigation closing transition. The final real browser run explicitly waits for `.sidebar.getBoundingClientRect().right <= 1` on mobile, waits for select popup dismissal, and hit-tests visible reading actions and tabs against elementFromPoint. Horizontally scrollable desktop tabs are sampled inside the tablist clipping rectangle; offscreen portions are not reported as covered UI. Final command exit0, all five widths pass. Stable masked screenshots replace the transitional images. No application code or imported data changed. Original failed reports remain private. The 94527a74 partial CI was cancelled with exit143 during review evidence correction; it issued no proof.
 
 Final follow-up to b9e22e03: Spec passed, Standards required theme focus for the new chapter control. A scoped token override now covers chapter, source entry, PDF and source-page actions; the text page button selector wins Element Plus focus styling. Browser regression checks actual keyboard focus-visible, solid outline, width and resolved theme color. The minimal regression and actual-backend five-width replay both exit0; final screenshots/hashes reflect this code. The intermediate text-button specificity failure remains private. b9e22e03 partial CI was cancelled exit143 before issuing proof; it is not a successful baseline.
+
+Final follow-up to a7ee0b49: Spec passed; Standards found missing-figure branches outside the per-action focus selector list. This page now replaces the legacy native-control hardcoded focus color with the theme token and applies one page-local Element Plus focus rule. It is not a site-wide change. The regression now exercises absent point/block/question/solution figures and the native PDF close action, in addition to source, PDF, page and mobile chapter actions. Minimal browser1/1 with zero skips and actual-backend five-width replay both exit0. No code CI was started while this final correction was in progress.
