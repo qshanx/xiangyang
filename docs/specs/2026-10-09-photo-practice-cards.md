@@ -50,3 +50,5 @@
 可随PR复核的[原始日志与截图](../acceptance/issue1055/manifest.json)记录了受测源码/测试SHA256；[失败复现](../acceptance/issue1055/before.log)、[61项服务回归](../acceptance/issue1055/dialogue.log)、[十组浏览器组合](../acceptance/issue1055/browser.log)、[真实PG浏览器](../acceptance/issue1055/pg-browser.log)。
 
 独立审查发现并修复了同文草稿被误清空的边界：修复前失败追加在 before.log，修复后十组浏览器组合及会话/语音58项通过。最终源码哈希已更新；尚待的模块CI与审查结果以Issue证据为准。CI仅对本次七个已核查合成证据文件登记文档范围，未知相邻文件仍阻断，相关规划器31/31通过。
+
+最终业务源码 `566bfbeb` 的[部分CI证据](../acceptance/issue1055/ci.md)：后端697通过/16环境跳过，前端277/277，Chromium274/274零跳过及构建均通过，含语音回填/发送/取消、导航和输入遮挡回归。新增题卡专项已独立通过并登记固定浏览器清单，后续相关学习模块CI自动执行；不改业务源码。

@@ -1,8 +1,8 @@
 {
-  "base": "112f0c3a220dc556a12007ca193c07ec74a4a850",
+  "base": "eb87cd44a5027c7d6d8862557ce6d0d5739cf2a6",
   "model": "controlled fixture; no actual model inference",
   "files": {
-    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "e62acd5e09066147325a4d9a7ced804dc7de0ed6cc58e616f1f5333925180074",
+    "backend/src/student/student-wrong-question-ai-analysis.service.ts": "5a6fbdf56199b4cb002bb1094a1a47e5037167a332cf4afdaab9bdd3a7dec1ee",
     "backend/src/student/wrong-question-dialogue-practice.ts": "a07f1b62b2c8d17f02c5004611118bc249f7342217515f3bda7ac2add398da92",
     "frontend/src/views/student/PhotoSessionCoach.vue": "d5354c2bddfdfff1ed0a2fcc0619f1c11a91189efa1d3df5434e538ea11cf9a7",
     "backend/test/wrong-question-dialogue-practice.spec.ts": "ae16ef1c693adc20ddec1538554a99bf169fbe8bffa229775ec38947d16e92cd",
@@ -16,7 +16,8 @@
     "browser.log": "97f1de206f2c030d8b44cee0cf6fa19416b853aa33ca645e118fb54a7b5c7a7b",
     "cards-1440.png": "66d3c091b808e5a829d345fe72c899468f376d9cac664239505488285de671cc",
     "cards-390.png": "dab6b3811e61fef802fb0b03920baa78620d40b7194c6b16dcaa6c8d7a6ea9cd",
-    "dialogue.log": "6b47fabe51fe8b717591aefcb4569cb72721da1a02bc553485893fc9dd39f554",
-    "pg-browser.log": "9085203f5649aa234908a4910c4679cc6459645e5d4150be23803555503afcfa"
+    "ci.md": "66b4d51163fe98dd16c389fb0f573e6468d912334517deea6d4c7ca1442bf065",
+    "dialogue.log": "d03411a46c555eceeedfabf2f3bc27356ff32200a040f1ec1be2306db5868644",
+    "pg-browser.log": "910397d78fcca995c2c1cc0cadbf0183d022f05f724b0541cd37e931980c7244"
   }
 }

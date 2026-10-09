@@ -89,6 +89,7 @@ test('photo and wrongbook UI changes always retain the voice browser regression 
     assert.equal(component, 'frontend-student-learning', file)
     assert.ok(moduleTests(component).includes('test/wrong-question-coach-entry.browser.integration.spec.mjs'), `${file} must run recording, transcription and manual-send browser cases`)
     assert.ok(moduleTests(component).includes('test/photo-session-math.browser.integration.spec.mjs'), `${file} must retain photo-session input layout coverage`)
+    assert.ok(moduleTests(component).includes('test/photo-practice-cards.browser.integration.spec.mjs'), `${file} must retain card input, submit and restore coverage`)
   }
 })
 

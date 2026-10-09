@@ -1,369 +1,369 @@
 TAP version 13
-# [Nest] 16521  - 10/09/2026, 3:43:23 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 15582  - 10/09/2026, 4:15:01 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
 # Subtest: 按需题卡随机建议单选或填空，不跟随原题类型；普通追问不出题
 ok 1 - 按需题卡随机建议单选或填空，不跟随原题类型；普通追问不出题
   ---
-  duration_ms: 2.084875
+  duration_ms: 2.23125
   type: 'test'
   ...
 # Subtest: 错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步
 ok 2 - 错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步
   ---
-  duration_ms: 0.670291
+  duration_ms: 0.711541
   type: 'test'
   ...
 # Subtest: 提交答案最后一条数据绑定当前题号题干与原话，不从相似历史题猜测当前题
 ok 3 - 提交答案最后一条数据绑定当前题号题干与原话，不从相似历史题猜测当前题
   ---
-  duration_ms: 0.308459
+  duration_ms: 0.316083
   type: 'test'
   ...
 # Subtest: 生产评估 explain 附带旧题不应让有效评估整体失败，也不能覆盖当前题
 ok 4 - 生产评估 explain 附带旧题不应让有效评估整体失败，也不能覆盖当前题
   ---
-  duration_ms: 0.229709
+  duration_ms: 0.227583
   type: 'test'
   ...
 # Subtest: 开放题评估从题干独立判断，不把生成时可能错误的答案当作判分依据
 ok 5 - 开放题评估从题干独立判断，不把生成时可能错误的答案当作判分依据
   ---
-  duration_ms: 0.166667
+  duration_ms: 0.174084
   type: 'test'
   ...
 # Subtest: 生产首题含 options 数组时保留完整协议对象（fenced=false）
 ok 6 - 生产首题含 options 数组时保留完整协议对象（fenced=false）
   ---
-  duration_ms: 0.429417
+  duration_ms: 0.43725
   type: 'test'
   ...
 # Subtest: 生产首题含 options 数组时保留完整协议对象（fenced=true）
 ok 7 - 生产首题含 options 数组时保留完整协议对象（fenced=true）
   ---
-  duration_ms: 0.18225
+  duration_ms: 0.18375
   type: 'test'
   ...
 # Subtest: 几何图校验失败时修复请求指出图形问题，而不是重复要求 JSON 字段
 ok 8 - 几何图校验失败时修复请求指出图形问题，而不是重复要求 JSON 字段
   ---
-  duration_ms: 0.341208
+  duration_ms: 0.347166
   type: 'test'
   ...
 # Subtest: 开始动作收到合法 JSON 但只有解释时必须修复出题
 ok 9 - 开始动作收到合法 JSON 但只有解释时必须修复出题
   ---
-  duration_ms: 0.170583
+  duration_ms: 0.167166
   type: 'test'
   ...
 # Subtest: 换题重复历史题干时给模型明确反馈并修复成新题，保留历史
 ok 10 - 换题重复历史题干时给模型明确反馈并修复成新题，保留历史
   ---
-  duration_ms: 0.383917
+  duration_ms: 0.412375
   type: 'test'
   ...
 # Subtest: 已有一次独立正确时换题返回选择题必须修复为开放题
 ok 11 - 已有一次独立正确时换题返回选择题必须修复为开放题
   ---
-  duration_ms: 0.183833
+  duration_ms: 0.189667
   type: 'test'
   ...
 # Subtest: 换题连续重复时有界失败，不返回重复题或改变历史
 ok 12 - 换题连续重复时有界失败，不返回重复题或改变历史
   ---
-  duration_ms: 0.256459
+  duration_ms: 0.272208
   type: 'test'
   ...
 # Subtest: 对话变式保存有效几何图，拒绝缺图和引用不存在的点
 ok 13 - 对话变式保存有效几何图，拒绝缺图和引用不存在的点
   ---
-  duration_ms: 0.265
+  duration_ms: 0.413708
   type: 'test'
   ...
 # Subtest: 进入变式时合法 JSON 漏题目会按当前练习协议修复一次
 ok 14 - 进入变式时合法 JSON 漏题目会按当前练习协议修复一次
   ---
-  duration_ms: 0.392
+  duration_ms: 0.27825
   type: 'test'
   ...
 # Subtest: 练习协议连续两次不完整时只修复一次且不写入题目
 ok 15 - 练习协议连续两次不完整时只修复一次且不写入题目
   ---
-  duration_ms: 0.296542
+  duration_ms: 0.241209
   type: 'test'
   ...
 # Subtest: 字段校验原因进入一次有界修复，正确修复稿保持完整约束
 ok 16 - 字段校验原因进入一次有界修复，正确修复稿保持完整约束
   ---
-  duration_ms: 0.572791
+  duration_ms: 0.163625
   type: 'test'
   ...
 # Subtest: 两稿不同字段失败保留安全原因码、503与待处理请求，不增加进度或再换模型
 ok 17 - 两稿不同字段失败保留安全原因码、503与待处理请求，不增加进度或再换模型
   ---
-  duration_ms: 1.580125
+  duration_ms: 1.441458
   type: 'test'
   ...
 # Subtest: 两稿评估引文不匹配时保留原题和学生待处理作答，不累计评估
 ok 18 - 两稿评估引文不匹配时保留原题和学生待处理作答，不累计评估
   ---
-  duration_ms: 0.427333
+  duration_ms: 0.601959
   type: 'test'
   ...
 # Subtest: 选项答案与选项编号约束提供固定原因码且继续拒绝无效值
 ok 19 - 选项答案与选项编号约束提供固定原因码且继续拒绝无效值
   ---
-  duration_ms: 0.10525
+  duration_ms: 0.125917
   type: 'test'
   ...
 # Subtest: 截断 JSON 修复原因区分语法失败，修复后仍需完整练习校验
 ok 20 - 截断 JSON 修复原因区分语法失败，修复后仍需完整练习校验
   ---
-  duration_ms: 0.225916
+  duration_ms: 0.811292
   type: 'test'
   ...
 # Subtest: 严格练习整包：初稿嵌套截断且修复稿同坏保留待处理原答案和阶段进度
 ok 21 - 严格练习整包：初稿嵌套截断且修复稿同坏保留待处理原答案和阶段进度
   ---
-  duration_ms: 0.319708
+  duration_ms: 0.764833
   type: 'test'
   ...
 # Subtest: 严格练习整包：修复稿嵌套截断不能抽取内部评估保留待处理原答案和阶段进度
 ok 22 - 严格练习整包：修复稿嵌套截断不能抽取内部评估保留待处理原答案和阶段进度
   ---
-  duration_ms: 0.194667
+  duration_ms: 0.271958
   type: 'test'
   ...
 # Subtest: 严格练习整包：完整外层包装不能替代练习整包协议保留待处理原答案和阶段进度
 ok 23 - 严格练习整包：完整外层包装不能替代练习整包协议保留待处理原答案和阶段进度
   ---
-  duration_ms: 0.373417
+  duration_ms: 0.719333
   type: 'test'
   ...
 # Subtest: 严格练习整包：JSON围栏内部嵌套截断保留待处理原答案和阶段进度
 ok 24 - 严格练习整包：JSON围栏内部嵌套截断保留待处理原答案和阶段进度
   ---
-  duration_ms: 0.177875
+  duration_ms: 0.318084
   type: 'test'
   ...
 # Subtest: 严格练习整包：完整JSON围栏外仍有额外解释保留待处理原答案和阶段进度
 ok 25 - 严格练习整包：完整JSON围栏外仍有额外解释保留待处理原答案和阶段进度
   ---
-  duration_ms: 0.26275
+  duration_ms: 0.240125
   type: 'test'
   ...
 # Subtest: 严格练习整包：初稿嵌套截断只经一次完整合法修复后才写评估
 ok 26 - 严格练习整包：初稿嵌套截断只经一次完整合法修复后才写评估
   ---
-  duration_ms: 1.042875
+  duration_ms: 1.050417
   type: 'test'
   ...
 # Subtest: 变式判分及费曼实际请求复用反馈核验规则，纯图片转录不混入教学规则
 ok 27 - 变式判分及费曼实际请求复用反馈核验规则，纯图片转录不混入教学规则
   ---
-  duration_ms: 0.548041
+  duration_ms: 0.653042
   type: 'test'
   ...
 # Subtest: 流式教学请求只附加一次反馈核验规则（mode=guide）
 ok 28 - 流式教学请求只附加一次反馈核验规则（mode=guide）
   ---
-  duration_ms: 0.318958
+  duration_ms: 0.374166
   type: 'test'
   ...
 # Subtest: 流式教学请求只附加一次反馈核验规则（mode=explain）
 ok 29 - 流式教学请求只附加一次反馈核验规则（mode=explain）
   ---
-  duration_ms: 0.185667
+  duration_ms: 0.234
   type: 'test'
   ...
 # Subtest: 本题作答完整性：绑定原题和本轮原话，缺步骤及检验使用 unclear 保留同题
 ok 30 - 本题作答完整性：绑定原题和本轮原话，缺步骤及检验使用 unclear 保留同题
   ---
-  duration_ms: 0.544833
+  duration_ms: 0.6525
   type: 'test'
   ...
 # Subtest: 本题作答完整性：unclear ask 必须有界修复为 explain，不能换题或结束
 ok 31 - 本题作答完整性：unclear ask 必须有界修复为 explain，不能换题或结束
   ---
-  duration_ms: 0.303042
+  duration_ms: 0.357542
   type: 'test'
   ...
 # Subtest: 本题作答完整性：unclear finish 必须有界修复为 explain，不能换题或结束
 ok 32 - 本题作答完整性：unclear finish 必须有界修复为 explain，不能换题或结束
   ---
-  duration_ms: 0.217375
+  duration_ms: 0.280417
   type: 'test'
   ...
 # Subtest: 本题作答完整性：unclear 连续违规只修复一次并保留 pending 原话与原题
 ok 33 - 本题作答完整性：unclear 连续违规只修复一次并保留 pending 原话与原题
   ---
-  duration_ms: 0.223
+  duration_ms: 0.3345
   type: 'test'
   ...
 # Subtest: 本题作答完整性：unclear 同键幂等，暂停追问后补齐不追溯首答独立正确（hint=false）
 ok 34 - 本题作答完整性：unclear 同键幂等，暂停追问后补齐不追溯首答独立正确（hint=false）
   ---
-  duration_ms: 1.574541
+  duration_ms: 4.509459
   type: 'test'
   ...
 # Subtest: 本题作答完整性：unclear 同键幂等，暂停追问后补齐不追溯首答独立正确（hint=true）
 ok 35 - 本题作答完整性：unclear 同键幂等，暂停追问后补齐不追溯首答独立正确（hint=true）
   ---
-  duration_ms: 1.092917
+  duration_ms: 1.424792
   type: 'test'
   ...
 # Subtest: 本题作答完整性：unclear 后显式调题保留原反馈且不增加已评估不同题数
 ok 36 - 本题作答完整性：unclear 后显式调题保留原反馈且不增加已评估不同题数
   ---
-  duration_ms: 0.474167
+  duration_ms: 0.528375
   type: 'test'
   ...
 # Subtest: 本题作答完整性：只要求数值的 correct 仍关闭原题并保持既有计数
 ok 37 - 本题作答完整性：只要求数值的 correct 仍关闭原题并保持既有计数
   ---
-  duration_ms: 0.230791
+  duration_ms: 0.304708
   type: 'test'
   ...
 # Subtest: 本题作答完整性：只要求数值的 incorrect 仍关闭原题并保持既有计数
 ok 38 - 本题作答完整性：只要求数值的 incorrect 仍关闭原题并保持既有计数
   ---
-  duration_ms: 0.158083
+  duration_ms: 0.170042
   type: 'test'
   ...
 # Subtest: 暂停未提交的答案会保存草稿，恢复不调用模型也不增加评估
 ok 39 - 暂停未提交的答案会保存草稿，恢复不调用模型也不增加评估
   ---
-  duration_ms: 0.455333
+  duration_ms: 0.380834
   type: 'test'
   ...
 # Subtest: 用此前原话出题，答案私有，刷新暂停继续不改变变式
 ok 40 - 用此前原话出题，答案私有，刷新暂停继续不改变变式
   ---
-  duration_ms: 0.41275
+  duration_ms: 0.435541
   type: 'test'
   ...
 # Subtest: 失败保留回答且可重试，同键幂等，旧版本和改写请求拒绝
 ok 41 - 失败保留回答且可重试，同键幂等，旧版本和改写请求拒绝
   ---
-  duration_ms: 0.613083
+  duration_ms: 0.705416
   type: 'test'
   ...
 # Subtest: 一次答对不能提前结束，连续两题独立答对由后端结束并丢弃下一题
 ok 42 - 一次答对不能提前结束，连续两题独立答对由后端结束并丢弃下一题
   ---
-  duration_ms: 0.492667
+  duration_ms: 0.728083
   type: 'test'
   ...
 # Subtest: 错误引用及无当前题评估拒绝
 ok 43 - 错误引用及无当前题评估拒绝
   ---
-  duration_ms: 0.052791
+  duration_ms: 0.075166
   type: 'test'
   ...
 # Subtest: 取消不提交题目，保留可恢复请求
 ok 44 - 取消不提交题目，保留可恢复请求
   ---
-  duration_ms: 0.086667
+  duration_ms: 0.119209
   type: 'test'
   ...
 # Subtest: 评估失败后可暂停，保留未评估回答，恢复后能重新提交
 ok 45 - 评估失败后可暂停，保留未评估回答，恢复后能重新提交
   ---
-  duration_ms: 0.393166
+  duration_ms: 0.518333
   type: 'test'
   ...
 # Subtest: 停止规则按不同题计数：三错、五题上限、提示/追问及重试
 ok 46 - 停止规则按不同题计数：三错、五题上限、提示/追问及重试
   ---
-  duration_ms: 0.077209
+  duration_ms: 0.119083
   type: 'test'
   ...
 # Subtest: 第五题满足两连对优先记通过
 ok 47 - 第五题满足两连对优先记通过
   ---
-  duration_ms: 0.027875
+  duration_ms: 0.033875
   type: 'test'
   ...
 # Subtest: 模型提前建议结束不能代替后端标准，暂停恢复保留一次正确
 ok 48 - 模型提前建议结束不能代替后端标准，暂停恢复保留一次正确
   ---
-  duration_ms: 2.991917
+  duration_ms: 0.526458
   type: 'test'
   ...
 # Subtest: 三错或五题后丢弃模型的新题，再开一轮重置计数并保留历史
 ok 49 - 三错或五题后丢弃模型的新题，再开一轮重置计数并保留历史
   ---
-  duration_ms: 2.606333
+  duration_ms: 2.714042
   type: 'test'
   ...
 # Subtest: 正确作答后的讲解不反向算提示，第一题正确后禁止继续猜选项
 ok 50 - 正确作答后的讲解不反向算提示，第一题正确后禁止继续猜选项
   ---
-  duration_ms: 0.368416
+  duration_ms: 0.364166
   type: 'test'
   ...
 # Subtest: 同次关键提示后给出的新题答对不算独立正确
 ok 51 - 同次关键提示后给出的新题答对不算独立正确
   ---
-  duration_ms: 0.2405
+  duration_ms: 0.255792
   type: 'test'
   ...
 # Subtest: 模型漏报首题方法提示时服务端仍不把答对算独立正确
 ok 52 - 模型漏报首题方法提示时服务端仍不把答对算独立正确
   ---
-  duration_ms: 0.222041
+  duration_ms: 0.232083
   type: 'test'
   ...
 # Subtest: 进入反思调用阶段提示词，保存对话且不修改掌握事实，重试不重复提问
 ok 53 - 进入反思调用阶段提示词，保存对话且不修改掌握事实，重试不重复提问
   ---
-  duration_ms: 0.205209
+  duration_ms: 0.209917
   type: 'test'
   ...
 # Subtest: 进入变式自动出题，离开暂停，返回恢复同题
 ok 54 - 进入变式自动出题，离开暂停，返回恢复同题
   ---
-  duration_ms: 0.320792
+  duration_ms: 0.33825
   type: 'test'
   ...
 # Subtest: 费曼切入变式生成失败后可留在当前阶段，不创建空练习
 ok 55 - 费曼切入变式生成失败后可留在当前阶段，不创建空练习
   ---
-  duration_ms: 0.297
+  duration_ms: 0.307958
   type: 'test'
   ...
 # Subtest: 调题保留旧题但不评估，失败重试保留原题
 ok 56 - 调题保留旧题但不评估，失败重试保留原题
   ---
-  duration_ms: 0.27975
+  duration_ms: 0.301583
   type: 'test'
   ...
 # Subtest: 选择题提供结构化选项，答案不泄露，拒绝过期题目提交
 ok 57 - 选择题提供结构化选项，答案不泄露，拒绝过期题目提交
   ---
-  duration_ms: 0.214833
+  duration_ms: 0.237458
   type: 'test'
   ...
 # Subtest: 新选择题不能缺选项或重复编号，多选可超过四项
 ok 58 - 新选择题不能缺选项或重复编号，多选可超过四项
   ---
-  duration_ms: 0.072208
+  duration_ms: 0.078667
   type: 'test'
   ...
 # Subtest: 客观题按已保存答案核验，重复提交不重复计数
 ok 59 - 客观题按已保存答案核验，重复提交不重复计数
   ---
-  duration_ms: 0.542375
+  duration_ms: 0.549167
   type: 'test'
   ...
 # Subtest: 解题图片保存后能恢复且不作为独立作答，重复请求幂等
 ok 60 - 解题图片保存后能恢复且不作为独立作答，重复请求幂等
   ---
-  duration_ms: 8.071125
+  duration_ms: 11.42
   type: 'test'
   ...
 # Subtest: 新版普通对话不作为提交，即使模型给评估也不累计作答
 ok 61 - 新版普通对话不作为提交，即使模型给评估也不累计作答
   ---
-  duration_ms: 0.371417
+  duration_ms: 0.532292
   type: 'test'
   ...
 1..61
@@ -374,4 +374,4 @@ ok 61 - 新版普通对话不作为提交，即使模型给评估也不累计作
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 2668.286375
+# duration_ms 3103.234417
