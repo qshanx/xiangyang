@@ -12,8 +12,14 @@ Spec: docs/specs/2026-10-09-textbook-artifact-transaction-budget.md
 - AC-01：显式60000ms预算完成同一写入；1正文/1block/1chunk原子保存，状态只前进一次，current pointer保持null。默认预算的故障分支保持0正文，stateVersion不前进。
 - AC-02：过期attempt拒绝；receipt/attempt单侧CAS失败回滚，终态回执失败回滚root/pointer，过期lease原子reclaim与重启续跑通过。
 
-原始测试日志在任务私有.runtime/content-tabs目录保存（artifact-budget-before-fix.log、artifact-budget-after-fix.log、artifact-receipt-postgres.log），不提交原始环境/日志。前期夹具准备失败留证，不作为服务回归通过证据。
+脱敏原始输出已附于[专项日志目录](issue984-artifact-budget-logs/artifact-budget-frozen-verification.log.md)，同时保留默认预算失败、首次6项跳过和补齐回执结果。仅替换本机工作区路径，未删测试输出。前期夹具准备失败在私有运行目录留证，不作为服务通过证据。
 
 ## 边界
 
 只设置writeArtifacts私有产物事务的有限预算，不修改全局Prisma超时、Schema、认证、pointer或教材内容；不拆分事务。正式部分CI结果与发布/生产版本读回单独记录到Issue。生产浏览器限制尚在，真实AI模型路径未因此完成验收。
+
+## 审查补证与版本绑定
+
+首次Standards失败、Spec为not_verified，原因是AC-02验证合同和快照内原始证据不足；[原审查](issue984-artifact-budget-logs/initial-standards-review.json.md)及[Spec结果](issue984-artifact-budget-logs/initial-spec-review.json.md)保留。已补明确前置/操作/回读/失败/恢复合同；未修改后端实现或测试。
+
+在已提交代码5b11e8ad6f0327f73c5f453937c1e8767e986bbb上（仅本证据文档待提交）正式再次封存33/33零跳过；记录四个实现/测试SHA256，并检查执行前后未变化，时间和退出0见[完整输出](issue984-artifact-budget-logs/artifact-budget-frozen-verification.log.md)。历史日志没有Git SHA，不据此伪造版本绑定；以此次明确封存及该代码提交成功backend CI为实际版本证据。后续文档提交不改变这些源码哈希。生产尚未发布或续跑，不宣称线上通过。
