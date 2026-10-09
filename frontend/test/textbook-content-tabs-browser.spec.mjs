@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, mkdtemp, rm } from 'node:fs/promises'
+import { readFile, mkdtemp, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -8,16 +8,18 @@ const block = (key, role, text, figureKeys = []) => ({ key, role, text, figureKe
 const fixture = {
   knowledgePoints: [
     { key: 'definition', name: '反比例函数的定义', blockKeys: ['definition', 'activity', 'exercise'], figureKeys: ['point-diagram'] },
-    { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['example'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
+    { key: 'domain', name: '自变量取值范围', blockKeys: ['domain'], figureKeys: [] },
+    { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['example-start'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
   ],
-  blocks: [block('definition', 'explanation', '形如 $y=\\frac{k}{x}$（$k\\ne0$）的函数叫反比例函数。', ['whole-page']), block('activity', 'activity', '讨论自变量的范围。'), block('exercise', 'exercise', '判断函数是否为反比例函数。'), block('example', 'example', '已知 x=-3 时 y=4，求函数表达式。'), block('solution', 'solution', '解：k=-12，故 $y=\\frac{-12}{x}$。', ['solution-diagram'])],
-  questions: [{ key: 'q', kind: 'example', type: 'calculation', blockKeys: ['example'], knowledgePointKeys: ['expression'], solutionBlockKeys: ['solution'], answerState: 'original_solution' }],
+  blocks: [block('definition', 'explanation', '形如 $y=\\frac{k}{x}$（$k\\ne0$）的函数叫反比例函数。', ['whole-page']), block('activity', 'activity', '讨论自变量的范围。'), block('exercise', 'exercise', '判断函数是否为反比例函数。'), block('domain', 'explanation', '自变量不能为零。'), block('example-start', 'example', '题目条件（合成多段题干）：设 y 与 x 满足反比例关系。', ['shared-diagram']), block('example', 'example', '已知 x=-3 时 y=4，求函数表达式。', ['shared-diagram']), block('solution', 'solution', '解：k=-12，故 $y=\\frac{-12}{x}$。', ['shared-diagram', 'solution-diagram'])],
+  questions: [{ key: 'q', kind: 'example', type: 'calculation', blockKeys: ['example-start', 'example'], parts: [{ key: 'q:1', label: '1', text: '写出函数表达式。' }, { key: 'q:2', label: '2', text: '求给定自变量时的函数值。' }], knowledgePointKeys: ['expression'], solutionBlockKeys: ['solution'], answerState: 'original_solution' }],
   figures: [
-    { key: 'whole-page', caption: 'PDF第10页（整页对照，非精裁图）', pageNumber: 10, labels: [] },
-    { key: 'point-diagram', caption: '定义配图', pageNumber: 10, labels: [] },
+    { key: 'whole-page', kind: 'page_preview', caption: 'PDF第10页（整页对照，非精裁图）', pageNumber: 10, labels: [] },
+    { key: 'shared-diagram', kind: 'crop', caption: '共享配图', pageNumber: 10, labels: [] },
+    { key: 'point-diagram', kind: 'crop', caption: '整页中裁出的定义配图', pageNumber: 10, labels: [] },
     { key: 'solution-diagram', caption: '解答配图', pageNumber: 10, labels: [] },
   ],
-  teachingThemes: [{ key: 'theme', order: 1, name: '反比例函数', knowledgePointKeys: ['definition', 'expression'] }],
+  teachingThemes: [{ key: 'theme', order: 1, name: '反比例函数', knowledgePointKeys: ['definition', 'domain', 'expression'] }],
   pagePreviews: [], issues: [],
 }
 
@@ -33,8 +35,16 @@ test('content tabs isolate each point, keep original solutions and figures, and 
   const cacheDir = await mkdtemp(join(tmpdir(), 'xiangyang-tabs-vite-'))
   let server, browser
   const errors = []
+  async function chooseMobilePoint(page, key) {
+    const label = key ? structure.knowledgePoints.find(point => point.key === key).name : '本节全部知识点'
+    await page.click('.mobile-point-select .el-select')
+    await page.waitForSelector('.el-select-dropdown__item', { visible: true })
+    await page.evaluate(label => [...document.querySelectorAll('.el-select-dropdown__item')].find(item => item.getBoundingClientRect().width && item.textContent.trim() === label).click(), label)
+    await page.waitForFunction(label => document.querySelector('.structured-head h3')?.textContent.trim() === (label === '本节全部知识点' ? '教材内容结构' : label), {}, label)
+    await page.waitForFunction(() => [...document.querySelectorAll('.el-select-dropdown')].every(dropdown => dropdown.getBoundingClientRect().width === 0))
+  }
   try {
-    server = await createServer({ cacheDir, server: { host: '127.0.0.1', port: 0, open: false } })
+    server = await createServer({ cacheDir, server: { host: '127.0.0.1', port: 0, open: false, fs: { allow: [process.cwd(), await realpath(new URL('../node_modules', import.meta.url))] } } })
     await server.listen()
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage()
@@ -71,9 +81,22 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     assert.match(await page.$eval('[role="tabpanel"]', el => el.textContent), /AI整理/)
     await page.click('#content-tab-example')
     await page.waitForSelector('.original-solution')
-    assert.equal((await page.$$('.structure-block')).length, 1, 'solution is paired, not a second standalone example')
+    assert.equal((await page.$$('.structure-block')).length, process.env.TEXTBOOK_PREVIEW_MANIFEST ? 1 : 2, 'solution is paired after the whole question, not rendered as a standalone example')
+    assert.equal((await page.$$('.original-solution')).length, 1, 'a multi-block question gets one answer')
     assert.match(await page.$eval('.original-solution', el => el.textContent), /[−-]12/)
-    if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) assert.match(await page.$eval('.original-solution figure', el => el.textContent), /解答配图/)
+    if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+      assert.ok(await page.$eval('.original-solution .katex-mathml', el => el.getBoundingClientRect().width <= 1), 'accessible MathML must not duplicate the visible formula')
+      assert.ok(await page.$eval('.original-solution .katex-html', el => el.getBoundingClientRect().width > 1), 'the typeset original formula remains visible')
+      assert.match(await page.$eval('.original-solution figure', el => el.textContent), /解答配图/)
+      assert.equal(await page.$$eval('.structure-block figure', elements => elements.filter(el => el.textContent.includes('共享配图')).length), 1)
+      assert.equal(await page.$eval('.structure-block:last-child .original-solution', el => Boolean(el)), true)
+    }
+    const example = structure.questions.find(question => question.kind === 'example' && question.answerState === 'original_solution')
+    assert.ok(example?.parts?.length, 'original example subquestions are declared')
+    if (example?.parts?.length) {
+      await page.click('.question-relation details > summary')
+      for (const part of example.parts) assert.ok((await page.$eval('.question-relation', el => el.textContent)).replace(/\s/g, '').includes(part.text.replace(/\s/g, '')), 'every original subquestion remains readable')
+    }
     if (process.env.TEXTBOOK_PREVIEW_SCREENSHOT) await page.screenshot({ path: `${process.env.TEXTBOOK_PREVIEW_SCREENSHOT}-example.png`, fullPage: true })
     await page.click('#content-tab-original')
     assert.equal((await page.$$('.original-solution')).length, 0, 'original order does not duplicate paired solutions')
@@ -93,12 +116,24 @@ test('content tabs isolate each point, keep original solutions and figures, and 
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${width}px page must not overflow`)
       assert.ok(await page.$eval('.normalized-body', el => el.getBoundingClientRect().width) > (width <= 430 ? width - 140 : 300), `${width}px readable content column`)
+      if (process.env.TEXTBOOK_UI_VISUALS_DIR) {
+        await page.evaluate(() => { const root = document.querySelector('.content-body'); if (root) root.scrollTop = 0; else window.scrollTo(0, 0) })
+        const masked = Boolean(process.env.TEXTBOOK_PREVIEW_MANIFEST)
+        const maskStyle = masked ? await page.addStyleTag({ content: '.rich-body, .question-relation, .structure-block img, .point-figure img, .original-solution img { position:relative !important; } .rich-body::after, .question-relation::after { content:"教材内容已遮蔽"; position:absolute; inset:0; background:#e5e7eb; color:#475569; font:12px sans-serif; padding:4px; z-index:5; } .structure-block img, .point-figure img, .original-solution img { visibility:hidden !important; }' }) : null
+        await page.screenshot({ path: join(process.env.TEXTBOOK_UI_VISUALS_DIR, `${masked ? 'masked' : 'mock'}-tabs-${width}.png`), fullPage: true })
+        await page.$eval('.original-solution', el => el.scrollIntoView({ block: 'center' }))
+        const tabs = await page.$eval('[role="tablist"]', el => { const rect = el.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom } })
+        assert.ok(tabs.top >= 0 && tabs.bottom <= 844, 'module tabs remain available while reading the original solution')
+        await page.screenshot({ path: join(process.env.TEXTBOOK_UI_VISUALS_DIR, `${masked ? 'masked' : 'mock'}-tabs-${width}-scrolled.png`) })
+        await page.evaluate(() => { const root = document.querySelector('.content-body'); if (root) root.scrollTop = 0; else window.scrollTo(0, 0) })
+        if (maskStyle) await maskStyle.evaluate(style => style.remove())
+      }
       if (width <= 430) {
         assert.equal(await page.$eval('.mobile-point-select', el => getComputedStyle(el).display), 'flex')
-        await page.select('#content-point', structure.knowledgePoints[0].key)
+        await chooseMobilePoint(page, structure.knowledgePoints[0].key)
         await page.waitForFunction(() => document.querySelector('#content-tab-explanation')?.getAttribute('aria-selected') === 'true')
         assert.equal((await page.$$('.original-solution')).length, 0, 'switching the point does not leak the old example')
-        await page.select('#content-point', structure.knowledgePoints.find(point => point.name === '确定反比例函数表达式').key)
+        await chooseMobilePoint(page, structure.knowledgePoints.find(point => point.name === '确定反比例函数表达式').key)
         await page.click('#content-tab-example')
         await page.waitForSelector('.original-solution')
         await page.click('.mobile-tree-toggle')
@@ -106,9 +141,29 @@ test('content tabs isolate each point, keep original solutions and figures, and 
         await page.click('.tree .point-button')
         await page.waitForFunction(() => document.querySelector('.mobile-tree-toggle')?.getAttribute('aria-expanded') === 'false')
         await page.waitForSelector('[role="tabpanel"]')
-        await page.select('#content-point', structure.knowledgePoints.find(point => point.name === '确定反比例函数表达式').key)
+        await chooseMobilePoint(page, structure.knowledgePoints.find(point => point.name === '确定反比例函数表达式').key)
         await page.click('#content-tab-example')
         await page.waitForSelector('.original-solution')
+      }
+    }
+    if (process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+      assert.deepEqual(structure.pagePreviews.map(page => page.pageNumber), [9, 10, 11, 12])
+      assert.ok(structure.pagePreviews.every(page => page.imageData?.startsWith('data:image/png;base64,')))
+      await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('自变量取值范围')).click())
+      await page.waitForFunction(() => document.querySelector('#content-tab-explanation')?.getAttribute('aria-selected') === 'true')
+      assert.match(await page.$eval('[role="tabpanel"]', el => el.textContent), /不能为零/)
+      assert.equal((await page.$$('.original-solution')).length, 0)
+      await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('反比例函数的定义')).click())
+      await page.click('#content-tab-exercise')
+      await page.waitForSelector('.structure-block')
+      const expectedExercises = structure.blocks.filter(block => block.role === 'exercise' && structure.knowledgePoints[0].blockKeys.includes(block.key))
+      assert.equal((await page.$$('.structure-block')).length, expectedExercises.length)
+      const visibleText = await page.$eval('[role="tabpanel"]', el => el.textContent.replace(/\s/g, ''))
+      for (const block of expectedExercises) {
+        const firstLine = block.text.split('\n').find(line => line.trim() && !line.startsWith('|')).replace(/^(?:#+|\d+[.、])\s*/, '').replace(/\s/g, '')
+        assert.ok(visibleText.includes(firstLine), 'exercise beginning remains readable without summarizing it away')
+        const lastLine = block.text.split('\n').filter(line => line.trim() && !line.startsWith('|')).at(-1).replace(/^(?:#+|\d+[.、])\s*/, '').replace(/\s/g, '')
+        assert.ok(visibleText.includes(lastLine), 'exercise ending is retained')
       }
     }
     await page.evaluate(() => [...document.querySelectorAll('.content-actions button')].find(el => el.textContent.includes('原书对照')).click())

@@ -40,4 +40,21 @@ test('missing parents, missing solutions and unclassified blocks remain visible 
 test('whole-page reference images are distinguished from actual teaching diagrams', () => {
   assert.equal(isWholePageTextbookFigure({ caption: 'PDF第9页原书图形（整页对照，非精裁图）' }), true)
   assert.equal(isWholePageTextbookFigure({ caption: '图2-22：仰角与俯角' }), false)
+  assert.equal(isWholePageTextbookFigure({ kind: 'page_preview', caption: '原书参考' }), true)
+  assert.equal(isWholePageTextbookFigure({ kind: 'crop', caption: '整页中裁出的图2-22' }), false)
+})
+
+test('a multi-block question finishes before each original solution appears exactly once', () => {
+  const blocks = [{ key: 'start', role: 'example' }, { key: 'end', role: 'example' }, { key: 'answer-1', role: 'solution' }, { key: 'answer-2', role: 'solution' }]
+  const links = ['answer-2', 'answer-1'].flatMap(solutionBlockKey => ['end', 'start', 'start'].map(exampleBlockKey => ({ exampleBlockKey, solutionBlockKey })))
+  const module = textbookContentModules(blocks, links).find(module => module.id === 'example')
+  assert.equal(module.solutions.has('start'), false)
+  assert.deepEqual(module.solutions.get('end').map(block => block.key), ['answer-1', 'answer-2'])
+})
+
+test('shared diagrams have one owner across original question blocks and attached solutions', () => {
+  const blocks = [{ key: 'start', role: 'example', figureKeys: ['shared'] }, { key: 'end', role: 'example', figureKeys: ['shared'] }, { key: 'answer', role: 'solution', figureKeys: ['shared', 'answer-only'] }]
+  const modules = textbookContentModules(blocks, [{ exampleBlockKey: 'end', solutionBlockKey: 'answer' }])
+  assert.deepEqual([...modules.find(module => module.id === 'example').figureOwners], [['shared', 'start'], ['answer-only', 'answer']])
+  assert.deepEqual([...modules.find(module => module.id === 'original').figureOwners], [['shared', 'start'], ['answer-only', 'answer']])
 })

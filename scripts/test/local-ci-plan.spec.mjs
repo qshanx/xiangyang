@@ -10,6 +10,15 @@ const readAloudPath = 'backend/src/student/student-read-aloud.service.ts'
 const oldSource = "const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1'\nfunction authorize() { return true }\n"
 const newSource = oldSource.replace('voice-v1', 'emily-gb-v2')
 
+test('only the registered textbook tab visual evidence is documentation', () => {
+  for (const kind of ['mock', 'masked']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const phase of ['', '-scrolled']) assert.equal(classify([`docs/acceptance/issue984-grade9-content-tabs/visuals/${kind}-tabs-${width}${phase}.png`]), 'docs')
+  }
+  assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/unregistered.json']), 'full')
+  assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/mock-tabs-unknown.png']), 'full')
+  assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/run.mjs']), 'full')
+})
+
 test('core learning runner and its regression tests belong to config CI', () => {
   assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
 })

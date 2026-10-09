@@ -1,4 +1,4 @@
-export type TextbookContentBlock = { key: string; role: string }
+export type TextbookContentBlock = { key: string; role: string; figureKeys?: string[] }
 export type TextbookSolutionLink = { exampleBlockKey: string; solutionBlockKey: string }
 export type TextbookContentModuleId = 'explanation' | 'activity' | 'example' | 'exercise' | 'unclassified' | 'original'
 
@@ -12,13 +12,22 @@ export function textbookContentModules<T extends TextbookContentBlock>(blocks: T
   const byKey = new Map(blocks.map(block => [block.key, block]))
   const solutions = new Map<string, T[]>()
   const paired = new Set<string>()
+  const order = new Map(blocks.map((block, index) => [block.key, index]))
+  const endingParents = new Map<string, string>()
   for (const link of links) {
     const parent = byKey.get(link.exampleBlockKey)
     const solution = byKey.get(link.solutionBlockKey)
     if (!parent || !solution || parent.role === 'solution' || solution.role !== 'solution') continue
-    const attached = solutions.get(parent.key) || []
-    if (!attached.some(block => block.key === solution.key)) attached.push(solution)
-    solutions.set(parent.key, attached)
+    const previous = endingParents.get(solution.key)
+    // A multi-block original question must finish before its answer appears once.
+    if (!previous || order.get(parent.key)! > order.get(previous)!) endingParents.set(solution.key, parent.key)
+  }
+  for (const solution of blocks) {
+    const parent = endingParents.get(solution.key)
+    if (!parent) continue
+    const attached = solutions.get(parent) || []
+    attached.push(solution)
+    solutions.set(parent, attached)
     paired.add(solution.key)
   }
   const roleModule = (role: string): TextbookContentModuleId => {
@@ -31,13 +40,20 @@ export function textbookContentModules<T extends TextbookContentBlock>(blocks: T
   const ids: TextbookContentModuleId[] = ['explanation', 'activity', 'example', 'exercise']
   if (blocks.some(block => roleModule(block.role) === 'unclassified')) ids.push('unclassified')
   ids.push('original')
-  return ids.map(id => ({
-    id, label: textbookContentModuleLabels[id],
-    blocks: blocks.filter(block => id === 'original' || (!paired.has(block.key) && roleModule(block.role) === id)),
-    solutions: id === 'original' ? new Map<string, T[]>() : solutions,
-  }))
+  return ids.map(id => {
+    const visible = blocks.filter(block => id === 'original' || (!paired.has(block.key) && roleModule(block.role) === id))
+    const attached = id === 'original' ? new Map<string, T[]>() : solutions
+    const figureOwners = new Map<string, string>()
+    for (const block of visible) for (const owner of [block, ...(attached.get(block.key) || [])]) {
+      for (const key of owner.figureKeys || []) if (!figureOwners.has(key)) figureOwners.set(key, owner.key)
+    }
+    return { id, label: textbookContentModuleLabels[id], blocks: visible, solutions: attached, figureOwners }
+  })
 }
 
-export function isWholePageTextbookFigure(figure: { caption: string }) {
+export function isWholePageTextbookFigure(figure: { caption: string; kind?: string }) {
+  if (figure.kind === 'page_preview') return true
+  if (figure.kind === 'crop') return false
+  // Legacy responses may lack kind; explicit type always takes precedence.
   return /整页|非精裁|whole[_ -]?page/i.test(figure.caption)
 }
