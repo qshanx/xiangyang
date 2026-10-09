@@ -1,3 +1,4 @@
+```text
 TAP version 13
 # Subtest: write cutover is disabled unless its environment value is exactly enabled
 ok 1 - write cutover is disabled unless its environment value is exactly enabled
@@ -80,3 +81,4 @@ ok 12 - PostgreSQL restart reclaims the persisted receipt, continues receipt-bou
 # skipped 0
 # todo 0
 # duration_ms 2713.92075
+```

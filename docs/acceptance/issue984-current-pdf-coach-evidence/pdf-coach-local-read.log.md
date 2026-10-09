@@ -1,3 +1,4 @@
+```text
 [Nest] 76354  - 10/09/2026, 11:06:02 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=17
 [Nest] 76354  - 10/09/2026, 11:06:02 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
 [Nest] 76354  - 10/09/2026, 11:06:02 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=57
@@ -19,3 +20,4 @@
 [Nest] 76354  - 10/09/2026, 11:06:02 PM     LOG [RetrievalService] [RAG_CHUNK_5] chunkId=2537 documentId=519 score=106.0000
 {"round":2,"documentId":519,"versionId":18,"backgroundChars":6776,"chunks":5,"sourceExclusive":true,"legacyRowsRead":0}
 PASS actual isolated PostgreSQL retrieval, first and follow-up; read only; no model call
+```

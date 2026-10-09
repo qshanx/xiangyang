@@ -1,3 +1,4 @@
+```text
 TAP version 13
 # Subtest: resolve uses block pages and outline range to build durable citations
 ok 1 - resolve uses block pages and outline range to build durable citations
@@ -146,3 +147,4 @@ ok 23 - V1 direct and ticket source downloads resolve, verify, and read the immu
 # skipped 0
 # todo 0
 # duration_ms 3808.951208
+```

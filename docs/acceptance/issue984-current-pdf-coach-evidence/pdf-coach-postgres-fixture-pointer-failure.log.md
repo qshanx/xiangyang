@@ -1,3 +1,4 @@
+```text
 TAP version 13
 # Subtest: PostgreSQL current ready import projection repair preserves artifacts and receipts and rolls back a fault
 not ok 1 - PostgreSQL current ready import projection repair preserves artifacts and receipts and rolls back a fault
@@ -28,3 +29,4 @@ not ok 1 - PostgreSQL current ready import projection repair preserves artifacts
 # skipped 0
 # todo 0
 # duration_ms 1852.356916
+```

@@ -1,3 +1,4 @@
+```text
 TAP version 13
 # Subtest: write cutover is disabled unless its environment value is exactly enabled
 ok 1 - write cutover is disabled unless its environment value is exactly enabled
@@ -410,3 +411,4 @@ ok 67 - reviewed manifest splits same-page sections before RAG compilation
 # skipped 6
 # todo 0
 # duration_ms 3786.702542
+```
