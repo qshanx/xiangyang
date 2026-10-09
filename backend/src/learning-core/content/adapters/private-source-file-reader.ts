@@ -26,7 +26,7 @@ type SourceFileType = OpenedSourceFile['fileType']
  * after the catalog has authorized the document; no HTTP value reaches it.
  */
 export class PrivateSourceFileReader {
-  constructor(private readonly configuredRoot = process.env.LEARNING_SOURCE_FILE_ROOT ?? '') {}
+  constructor(private readonly configuredRoot = process.env.LEARNING_SOURCE_FILE_ROOT ?? process.env.DOCUMENT_VERSION_SOURCE_ROOT ?? '') {}
 
   async open(input: {
     locator: string
