@@ -319,6 +319,7 @@ test('partial generic artifact manifest cannot promote or move the current point
     $executeRawUnsafe: async () => undefined,
     knowledgeDocumentVersion: {
       findUnique: async ({ include }: any) => include ? version : version,
+      findMany: async () => version.status === 'ready' ? [version] : [],
       aggregate: async () => ({ _sum: { sourceFileSizeBytes: 2 } }),
       updateMany: async ({ where, data }: any) => {
         if (where.id !== version.id || where.status !== version.status || where.stateVersion !== version.stateVersion || where.attemptTokenHash !== version.attemptTokenHash) return { count: 0 }
@@ -466,7 +467,7 @@ test('knowledge-base projection ignores failed roots and marks a ready versioned
       assert.deepEqual(where, { documentVersionId: { in: [9001, 9002] } })
       return 241
     } },
-    knowledgeDocumentVersion: { aggregate: async () => ({ _sum: { sourceFileSizeBytes: 21 } }) },
+    knowledgeDocumentVersion: { aggregate: async () => ({ _sum: { sourceFileSizeBytes: 21 } }), findMany: async () => [{ id: 9001, documentId: 398 }, { id: 9002, documentId: 515 }] },
     knowledgeBase: { update: async ({ data }: any) => { update = data } },
   }
   const service = new DocumentVersioningService({} as any)
@@ -480,4 +481,53 @@ test('knowledge-base projection ignores failed roots and marks a ready versioned
     parseStatus: 2,
     embeddingStatus: 2,
   })
+})
+
+test('mixed ready PDF and completed legacy source reconcile parsing without inventing vector readiness', async () => {
+  let update: any
+  const legacy = { id: 421, currentReadyVersionId: null, totalChunks: 2, chunkStatus: 2, fileSizeBytes: 4, _count: { versions: 0, chunks: 2 } }
+  const tx: any = {
+    knowledgeDocument: { findMany: async () => [{ id: 519, currentReadyVersionId: 18, totalChunks: 3, fileSizeBytes: 8 }, legacy] },
+    knowledgeDocumentVersion: { findMany: async () => [{ id: 18, documentId: 519 }], aggregate: async () => ({ _sum: { sourceFileSizeBytes: 8 } }) },
+    documentVersionChunk: { count: async () => 3 },
+    knowledgeBase: { update: async ({ data }: any) => { update = data } },
+  }
+  const service = new DocumentVersioningService({} as any)
+  await (service as any).refreshKnowledgeBaseProjection(tx, 70, 519, 18)
+  assert.deepEqual(update, { totalChunks: 5, totalSizeBytes: 12n, parseStatus: 2 })
+  for (const change of [{ chunkStatus: 1 }, { _count: { versions: 1, chunks: 2 } }, { _count: { versions: 0, chunks: 1 } }]) {
+    const before = { ...legacy }
+    Object.assign(legacy, change)
+    await (service as any).refreshKnowledgeBaseProjection(tx, 70, 519, 18)
+    assert.equal(update.parseStatus, 1)
+    assert.equal('embeddingStatus' in update, false)
+    Object.assign(legacy, before)
+  }
+  tx.knowledgeDocumentVersion.findMany = async () => [{ id: 18, documentId: 999 }]
+  await (service as any).refreshKnowledgeBaseProjection(tx, 70, 519, 18)
+  assert.equal(update.parseStatus, 1)
+})
+
+test('ready receipt projection repair rejects superseded pointers and identity mismatches before mutation', async () => {
+  const input = { commandRef: 'receipt', knowledgeBaseId: 70, actorId: 7, documentId: 519, versionRef: 'document-version:519:4', sourceHash: 'a'.repeat(64) }
+  const root = { id: 519, knowledgeBaseId: 70, currentReadyVersionId: 18, fileHash: input.sourceHash }
+  const receipt = { ...input, entryKind: 'verified_import', status: 'ready', sourceSha256: input.sourceHash }
+  const version = { id: 18, documentId: 519, status: 'ready', sourceFileHash: input.sourceHash }
+  let writes = 0
+  const tx: any = {
+    $executeRawUnsafe: async () => undefined,
+    documentVersionWriteReceipt: { findUnique: async () => receipt },
+    knowledgeDocument: { findUnique: async () => root, findMany: async () => [{ ...root, totalChunks: 1, fileSizeBytes: 2 }] },
+    knowledgeDocumentVersion: { findUnique: async () => version, findMany: async () => [version], aggregate: async () => ({ _sum: { sourceFileSizeBytes: 2 } }) },
+    documentVersionChunk: { count: async () => 1 },
+    knowledgeBase: { update: async () => { writes++ } },
+  }
+  const service = new DocumentVersioningService({ $transaction: async (work: any, options: any) => { assert.equal(options.isolationLevel, 'Serializable'); return work(tx) } } as any)
+  await service.reconcileReadyImport(input)
+  assert.equal(writes, 1)
+  root.currentReadyVersionId = 19
+  await assert.rejects(service.reconcileReadyImport(input), /匹配的当前 ready/)
+  root.currentReadyVersionId = 18
+  await assert.rejects(service.reconcileReadyImport({ ...input, actorId: 8 }), /匹配的当前 ready/)
+  assert.equal(writes, 1)
 })

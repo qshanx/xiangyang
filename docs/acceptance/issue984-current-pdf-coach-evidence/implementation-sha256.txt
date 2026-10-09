@@ -1,0 +1,4 @@
+42e7768a10120d3ef70ca994f59f73d13f72370a200f37db6938ede8e88d15f1  backend/src/knowledge-admin/document-versioning.service.ts
+fabf2920e95a9d8f0af7767d8424b29558cd91f8dda54cd06cdefc1367e41718  backend/src/knowledge-admin/verified-textbook-import.service.ts
+6c320e3def098f7fe8eb358f8965582b5d7605670bdcb1af85cec7633d3ea723  backend/src/knowledge-admin/document-version-write-cutover.service.ts
+1827a976bcfa2df07e7583e24044d110577470d39c2f3713e772c8a25fef7818  backend/src/rag/retrieval.service.ts

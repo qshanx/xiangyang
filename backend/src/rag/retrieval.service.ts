@@ -100,6 +100,9 @@ const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
   '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75',
   '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81',
 ])
+// 阿磊 confirmed this textbook's new learning uses its current PDF only.
+// Historical citation/file reads remain in their existing source adapters.
+const GRADE9_MATH_PDF = { knowledgeBaseId: 70, documentId: 519, sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75' }
 
 function parseChineseNumeral(value: string): number | null {
   if (/^\d+$/.test(value)) return Number(value)
@@ -234,7 +237,7 @@ export class RetrievalService {
       try {
         const kb = await this.prisma.knowledgeBase.findUnique({ where: { id }, select: { name: true } })
         const documents = await this.prisma.knowledgeDocument.findMany({
-          where: { knowledgeBaseId: id, qualityStatus: { not: 3 } },
+          where: { knowledgeBaseId: id, qualityStatus: { not: 3 }, ...(snapshot ? { id: { in: [...snapshot.keys()] } } : {}) },
           orderBy: { id: 'asc' }, take: 13,
           select: { id: true, fileName: true, _count: { select: { chunks: true } } },
         })
@@ -936,11 +939,19 @@ export class RetrievalService {
         },
       },
     })
-    const hasSelectedVersion = documents.some(document => document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
+    if (kbIds.includes(GRADE9_MATH_PDF.knowledgeBaseId)) {
+      const source = documents.find(document => document.knowledgeBaseId === GRADE9_MATH_PDF.knowledgeBaseId && document.id === GRADE9_MATH_PDF.documentId)
+      const version = source?.currentReadyVersion
+      if (!source || source.fileType !== 'pdf' || source.fileHash !== GRADE9_MATH_PDF.sourceHash
+        || !version || version.id !== source.currentReadyVersionId || version.status !== 'ready'
+        || version.sourceFileHash !== source.fileHash || version.parserVersion !== 'codex-page-reviewed-textbook/v1') throw new ServiceUnavailableException('九上数学当前 PDF 来源暂不可用')
+    }
+    const selectedDocuments = documents.filter(document => document.knowledgeBaseId !== GRADE9_MATH_PDF.knowledgeBaseId || document.id === GRADE9_MATH_PDF.documentId)
+    const hasSelectedVersion = selectedDocuments.some(document => document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
       && document.currentReadyVersion.sourceFileHash === document.fileHash
       && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
     if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion) return undefined
-    return new Map(documents.map(document => {
+    return new Map(selectedDocuments.map(document => {
       const version = document.currentReadyVersion
       const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
         || (version?.parserVersion === 'codex-page-reviewed-textbook/v1' && version.sourceFileHash === document.fileHash && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))

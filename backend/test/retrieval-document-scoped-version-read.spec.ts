@@ -3,6 +3,55 @@ import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+function grade9Pdf() {
+  const fileHash = '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75'
+  return { id: 519, knowledgeBaseId: 70, fileName: 'current.pdf', fileType: 'pdf', fileHash, currentReadyVersionId: 18, _count: { chunks: 0 },
+    currentReadyVersion: { id: 18, status: 'ready', parserVersion: 'codex-page-reviewed-textbook/v1', sourceFileHash: fileHash, sourceFileNameSnapshot: 'current.pdf', sourceFileType: 'pdf', _count: { chunks: 1 }, retrievalPointer: null } }
+}
+
+test('九上数学的新检索快照只保留current PDF，其他教材不扩大切流', async () => {
+  const pdf = grade9Pdf()
+  const legacy = { id: 421, knowledgeBaseId: 70, fileName: 'old.md', fileType: 'md', fileHash: 'b'.repeat(64), currentReadyVersionId: null, _count: { chunks: 1 } }
+  const other = { ...legacy, id: 390, knowledgeBaseId: 55 }
+  const service = new RetrievalService({ knowledgeDocument: { findMany: async () => [legacy, pdf, other] } } as any, {} as any, {} as any)
+  const snapshot = await (service as any).captureSnapshot([70, 55])
+  assert.deepEqual([...snapshot.keys()], [519, 390])
+  assert.equal(snapshot.get(519).versionId, 18)
+  assert.equal(snapshot.get(390).versionId, null)
+  for (const change of [{ status: 'building' }, { id: 19 }, { sourceFileHash: 'b'.repeat(64) }, { parserVersion: 'other' }]) {
+    const before = { ...pdf.currentReadyVersion }
+    Object.assign(pdf.currentReadyVersion, change)
+    await assert.rejects((service as any).captureSnapshot([70]), /当前 PDF 来源暂不可用/)
+    Object.assign(pdf.currentReadyVersion, before)
+  }
+  const missing = new RetrievalService({ knowledgeDocument: { findMany: async () => [legacy] } } as any, {} as any, {} as any)
+  await assert.rejects((missing as any).captureSnapshot([70]), /当前 PDF 来源暂不可用/)
+})
+
+test('九上数学首问与续问的每轮背景和检索不混入旧Markdown', async () => {
+  const pdf = grade9Pdf()
+  const documents = [{ id: 421, knowledgeBaseId: 70, fileName: 'old.md', _count: { chunks: 1 } }, pdf]
+  const reads: number[] = []
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: 'fixture' }) },
+    knowledgeDocument: { findMany: async ({ where }: any) => where.id?.in ? documents.filter(d => where.id.in.includes(d.id)) : documents },
+    documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async ({ where }: any) => { reads.push(where.documentVersionId); return [{ content: 'new PDF fixture' }] } },
+    documentOutline: { findMany: async () => { throw Error('legacy outline must not be read') } },
+    knowledgeChunk: { findMany: async () => { throw Error('legacy content must not be read') } },
+  } as any, { areKnowledgeBasesReady: async () => true } as any, {} as any)
+  const scopes: number[][] = []
+  ;(service as any).retrieve = async (_query: string, _kbIds: number[], _limit: number, docIds: number[]) => { scopes.push(docIds); return [{ documentId: 519, documentVersionId: 18, content: 'new PDF fixture' }] }
+  for (const question of ['解释定义', '继续说明为什么']) {
+    const context = await service.readConversationContext(question, [70], [{ role: 'user', content: '解释定义' }])
+    assert.match(context.background, /new PDF fixture/)
+    assert.doesNotMatch(context.background, /old\.md/)
+    assert.equal(context.chunks[0].documentId, 519)
+  }
+  assert.deepEqual(scopes, [[519], [519]])
+  assert.ok(reads.length > 0 && reads.every(id => id === 18))
+})
+
 test('逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG', async () => {
   const previousGlobal = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
   const previousIds = process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS
