@@ -138,6 +138,12 @@ remote_config() {
 }
 ssh_capture() {
   local command="$1"
+  if [[ "${SSH_ASKPASS_REQUIRE:-}" == force && -x "${SSH_ASKPASS:-}" ]]; then
+    /usr/bin/ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o NumberOfPasswordPrompts=1 \
+      -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no \
+      -p "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER@$DOMESTIC_SSH_HOST" "$command"
+    return
+  fi
   expect -f - "$DOMESTIC_SSH_HOST" "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER" "$DOMESTIC_SSH_PASSWORD_KEYCHAIN_SERVICE" "$command" <<'EXPECT'
 set timeout 1800
 log_user 0
@@ -156,6 +162,12 @@ EXPECT
 }
 scp_snapshot() {
   local remote_path="$1" local_path="$2"
+  if [[ "${SSH_ASKPASS_REQUIRE:-}" == force && -x "${SSH_ASKPASS:-}" ]]; then
+    /usr/bin/scp -P "$DOMESTIC_SSH_PORT" -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+      -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no \
+      "$DOMESTIC_SSH_USER@$DOMESTIC_SSH_HOST:$remote_path" "$local_path"
+    return
+  fi
   expect -f - "$DOMESTIC_SSH_HOST" "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER" "$DOMESTIC_SSH_PASSWORD_KEYCHAIN_SERVICE" "$remote_path" "$local_path" <<'EXPECT'
 set timeout 1800
 log_user 0
@@ -177,6 +189,11 @@ sync() {
   remote_helper="/data/xiangyang-maintenance/local-staging-snapshot-$stamp.sh"
   remote_output=$(ssh_capture "mkdir -p /data/xiangyang-maintenance && chmod 700 /data/xiangyang-maintenance")
   [[ -z "$(printf '%s' "$remote_output" | tr -d '[:space:]')" ]] || fail '远端快照目录初始化失败'
+  if [[ "${SSH_ASKPASS_REQUIRE:-}" == force && -x "${SSH_ASKPASS:-}" ]]; then
+    /usr/bin/scp -P "$DOMESTIC_SSH_PORT" -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+      -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no \
+      "$staging/create-remote-snapshot.sh" "$DOMESTIC_SSH_USER@$DOMESTIC_SSH_HOST:$remote_helper"
+  else
   expect -f - "$DOMESTIC_SSH_HOST" "$DOMESTIC_SSH_PORT" "$DOMESTIC_SSH_USER" "$DOMESTIC_SSH_PASSWORD_KEYCHAIN_SERVICE" "$staging/create-remote-snapshot.sh" "$remote_helper" <<'EXPECT'
 set timeout 120
 log_user 0
@@ -189,6 +206,7 @@ expect {
   timeout { puts stderr "上传远端快照脚本超时"; exit 1 }
 }
 EXPECT
+  fi
   remote_output=$(ssh_capture "if docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then export PG_BACKUP_DOCKER_CONTAINER=xiangyang-postgres-recovery-20260901; fi; chmod 700 '$remote_helper' && '$remote_helper'; status=\$?; rm -f '$remote_helper'; exit \$status" | tr -d '\r')
   remote_dump=$(printf '%s\n' "$remote_output" | sed -n 's/^LOCAL_STAGING_SNAPSHOT=//p' | tail -n 1)
   remote_hash=$(printf '%s\n' "$remote_output" | awk '/^[0-9a-f]{64} / { print $1 }' | tail -n 1)

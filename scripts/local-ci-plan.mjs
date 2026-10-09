@@ -286,6 +286,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
   if (issue984TextbookReviewEvidenceFiles.has(file)) return []
+  if (/^docs\/acceptance\/issue984-grade9-content-tabs\/visuals\/(?:mock|masked)-tabs-(?:320|390|430|1024|1440)(?:-scrolled|-source)?\.png$/.test(file)) return []
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file)) return []
