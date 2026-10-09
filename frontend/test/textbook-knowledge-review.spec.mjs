@@ -292,6 +292,9 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(sourceQuery, 'v1')
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true)
     await page.waitForFunction(() => !document.querySelector('.source-confirm input')?.disabled)
+    // Native PDF initialization can move focus after the modal's initial focus check.
+    // Start the navigation check from its declared Close anchor once the PDF is ready.
+    await page.$eval('.source-close', el => el.focus())
     await page.keyboard.press('Tab')
     assert.equal(await page.$eval('.source-frame', el => el.tabIndex), 0, 'PDF 阅读区应进入键盘顺序')
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-frame')), true, 'Tab 应从关闭按钮进入 PDF 阅读区')
