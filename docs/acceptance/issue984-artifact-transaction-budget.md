@@ -25,3 +25,5 @@ Spec: docs/specs/2026-10-09-textbook-artifact-transaction-budget.md
 在已提交代码5b11e8ad6f0327f73c5f453937c1e8767e986bbb上（仅本证据文档待提交）正式再次封存33/33零跳过；记录四个实现/测试SHA256，并检查执行前后未变化，时间和退出0见[完整输出](issue984-artifact-budget-logs/artifact-budget-frozen-verification.log.md)。历史日志没有Git SHA，不据此伪造版本绑定；以此次明确封存及该代码提交成功backend CI为实际版本证据。该次仅文档提交不改变这些源码哈希；随后为补齐旧worker实际写入拒绝证据，另修改回执测试并重新封存，旧日志继续保留作为历史结果。生产尚未发布或续跑，不宣称线上通过。
 
 补证轮Standards通过、Spec确认AC-01通过，但发现原reclaim测试仅重试reclaim而未用旧token写入，AC-02仍not_verified。保留[完整结果](issue984-artifact-budget-logs/evidence-spec-review.json.md)。本轮仅在该真实PG测试中用最新stateVersion和旧token实际writeArtifacts，明确要求409 worker-attempt错误，并回读receipt/version未变、三类产物零条及pointer为null；服务实现不变。新的源码哈希/33项执行结果另行封存，未伪造旧证据符合新测试。
+
+最终执行版本fff17851（含旧worker实际写入断言），两个数据库变量均启用：33/33、0失败/0跳过、退出0；[原始封存输出](issue984-artifact-budget-logs/artifact-budget-late-worker-verification.log.md)记录四个源码/测试哈希及执行前后不变。服务实现与5b11保持相同，回执测试hash按新版本记录，不用旧证据冒充新测试。后续本条纯文档提交未改变这些代码。AC-01/02据此完成专项验证，独立重审及正式CI仍按实际结果登记。
