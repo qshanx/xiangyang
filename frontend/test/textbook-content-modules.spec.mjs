@@ -75,3 +75,9 @@ test('question-only and shared figures retain a unique owner after the complete 
   assert.deepEqual(module.figureOwners.get('shared'), { kind: 'block', key: 'start' })
   assert.deepEqual(module.figureOwners.get('question-only'), { kind: 'question', key: 'q' })
 })
+
+test('entering through an original answer or analysis recovers the whole declared question family', () => {
+  const blocks = [{ key: 'start', role: 'example' }, { key: 'end', role: 'example' }, { key: 'analysis', role: 'explanation' }, { key: 'answer', role: 'solution' }, { key: 'unrelated', role: 'exercise' }]
+  const questions = [{ key: 'q', blockKeys: ['start', 'end'], knowledgePointKeys: [], analysisBlockKeys: ['analysis'], solutionBlockKeys: ['answer'], figureKeys: ['question-only'] }]
+  for (const entry of ['answer', 'analysis']) assert.deepEqual(textbookPointBlocks(blocks, { key: 'point', blockKeys: [entry] }, questions, []).map(block => block.key), ['start', 'end', 'analysis', 'answer'])
+})

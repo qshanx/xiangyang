@@ -19,8 +19,8 @@
   ],
   "sourceFileHashes": {
     "frontend/src/views/admin/TextbookKnowledgeReview.vue": "3d08f134816497409c604397f6f8462460fc377059c66212f7a06d50d1dd0320",
-    "frontend/src/utils/textbookContentModules.ts": "5d15a7093382253dc1f0257595ad090123a8971852757e37333d4fbe96c2b133",
-    "frontend/test/textbook-content-tabs-browser.spec.mjs": "d99ded5aa76e4ec7064201e835b514f258c18e69443b8fc3ca61159c5f85d0a3"
+    "frontend/src/utils/textbookContentModules.ts": "51db007ad8cf5d35c15bff1f5424b5895a1ea4d0a9f2337e6b588f3179c50ae6",
+    "frontend/test/textbook-content-tabs-browser.spec.mjs": "c39f9b0272952ebaed3099b7fac0c798f05053e627b4e3817c25e62ffcce03b5"
   },
   "privateScreenshotHashes": {
     "definition": "de2a0f29e3299bda22a87f8801f7538fd54981da38c1c41ff8474fa496d978b7",
@@ -38,16 +38,16 @@
     "visuals/masked-tabs-390.png": "88a71a215a1d248681a658003cb29119c91f6e38b00187805b97db4d722b17a0",
     "visuals/masked-tabs-430-scrolled.png": "446044eaa5acbb84cc352ec5d1e65f70f54d8cf77c1316fc93460a063eb81009",
     "visuals/masked-tabs-430.png": "c19e786effec7e209bdd709867ea58552ae01d8d5ac2147cd9c831c219d71015",
-    "visuals/mock-tabs-1024-scrolled.png": "208c25ecb8ccc21602dd10159e189ea722cdbbd040c934d40a350f1606944087",
+    "visuals/mock-tabs-1024-scrolled.png": "d6ff4d1c7590532c9ad65c2b2996fdb770f13d8feb1a5cc50671f17509d5f169",
     "visuals/mock-tabs-1024.png": "b3f62daa08163baecef60e07d03ea82d959ec48caed95ff7a69e0d769e346eef",
-    "visuals/mock-tabs-1440-scrolled.png": "6ef8a17e0d8b79845912f326c196029d282faddefc98c1c72fe08165a366e020",
-    "visuals/mock-tabs-1440.png": "2f451a4e61c12bf6b2078374a79353683eaa4a7a0b3c3b35e4745acf5dc27bbd",
+    "visuals/mock-tabs-1440-scrolled.png": "f3c6d2880d2a4578beb9d808d2e90ecefa8be3eff04ae52bd33d387179732387",
+    "visuals/mock-tabs-1440.png": "54940cb8314a4674975c9c7df73a106ffd54a9d90c2abcb4c18df216e6ea0a17",
     "visuals/mock-tabs-320-scrolled.png": "ec2d5c0c2e3af1f0b2b5f9a1183a5fa4eab36968207ac615a6338f8bd93abd92",
     "visuals/mock-tabs-320.png": "8c5f4f8a8687387448185dd332ef5914349559d19acbd9071543aeb630849450",
     "visuals/mock-tabs-390-scrolled.png": "f6eee82b2fb307be9fe5b8098df656297b1f839db42ec957b7b94429a225ec58",
     "visuals/mock-tabs-390.png": "1b4d504a1897c455cc31f0b9eb92975b5c7f62ee27d2c01d5d5010924e391391",
     "visuals/mock-tabs-430-scrolled.png": "12f04d26dc558b75d21eb62d8913ed557ec5c43c916c21a6435d601beccfed24",
-    "visuals/mock-tabs-430.png": "39dbe535821500f03ca62afd57b95d66ea15d98ce52807070093627b009f49ff"
+    "visuals/mock-tabs-430.png": "ebcb565ccdff4695919f070ac477ca763d6bb74eb5fce7b4514e822301066e91"
   }
 }
 ```

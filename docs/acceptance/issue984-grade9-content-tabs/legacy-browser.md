@@ -5,73 +5,73 @@ TAP version 13
 # Subtest: textbook review route and menu admit read-authorized teachers but exclude regular administrators
 ok 1 - textbook review route and menu admit read-authorized teachers but exclude regular administrators
   ---
-  duration_ms: 0.724666
+  duration_ms: 0.814
   type: 'test'
   ...
 # Subtest: teachers can read the review page without legacy approval controls
 ok 2 - teachers can read the review page without legacy approval controls
   ---
-  duration_ms: 0.278875
+  duration_ms: 0.263459
   type: 'test'
   ...
 # Subtest: page renders the exact description safely and explains missing content and source
 ok 3 - page renders the exact description safely and explains missing content and source
   ---
-  duration_ms: 0.285583
+  duration_ms: 0.308541
   type: 'test'
   ...
 # Subtest: all textbook pages and recursive chapter points are available
 ok 4 - all textbook pages and recursive chapter points are available
   ---
-  duration_ms: 0.169875
+  duration_ms: 0.188584
   type: 'test'
   ...
 # Subtest: structured lessons use pending teaching themes before knowledge points and keep textbook figures beside the source text
 ok 5 - structured lessons use pending teaching themes before knowledge points and keep textbook figures beside the source text
   ---
-  duration_ms: 0.309875
+  duration_ms: 0.327917
   type: 'test'
   ...
 # Subtest: structure candidates retain OCR evidence, correction notes, and one PDF page panel for manual review
 ok 6 - structure candidates retain OCR evidence, correction notes, and one PDF page panel for manual review
   ---
-  duration_ms: 0.201708
+  duration_ms: 0.261125
   type: 'test'
   ...
 # Subtest: narrow structure review keeps the source preview beside the active OCR review and opens its current page
 ok 7 - narrow structure review keeps the source preview beside the active OCR review and opens its current page
   ---
-  duration_ms: 0.25375
+  duration_ms: 0.284083
   type: 'test'
   ...
 # Subtest: intermediate review width follows the actual content area before narrowing OCR and source panels
 ok 8 - intermediate review width follows the actual content area before narrowing OCR and source panels
   ---
-  duration_ms: 0.240625
+  duration_ms: 0.252875
   type: 'test'
   ...
 # Subtest: paper clips rounded content without becoming the source sidebar scroll container
 ok 9 - paper clips rounded content without becoming the source sidebar scroll container
   ---
-  duration_ms: 0.768292
+  duration_ms: 0.717417
   type: 'test'
   ...
 # Subtest: structure candidate panels inherit the teacher and administrator semantic color tokens
 ok 10 - structure candidate panels inherit the teacher and administrator semantic color tokens
   ---
-  duration_ms: 0.477416
+  duration_ms: 0.457708
   type: 'test'
   ...
 # Subtest: review selection is canonicalized in the route and source actions use formal controls
 ok 11 - review selection is canonicalized in the route and source actions use formal controls
   ---
-  duration_ms: 0.263792
+  duration_ms: 0.231042
   type: 'test'
   ...
 # Subtest: source confirmation, review revision, and stale request guards are explicit
 ok 12 - source confirmation, review revision, and stale request guards are explicit
   ---
-  duration_ms: 0.273417
+  duration_ms: 0.264709
   type: 'test'
   ...
 # DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
@@ -81,7 +81,7 @@ ok 12 - source confirmation, review revision, and stale request guards are expli
 # Subtest: browser reads every book page and full body, then confirms the current source before saving
 ok 13 - browser reads every book page and full body, then confirms the current source before saving
   ---
-  duration_ms: 10153.4225
+  duration_ms: 9100.334292
   type: 'test'
   ...
 1..13
@@ -92,5 +92,5 @@ ok 13 - browser reads every book page and full body, then confirms the current s
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 10257.673917
+# duration_ms 9208.586292
 ```

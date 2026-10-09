@@ -6,7 +6,7 @@
 
 ## 实际执行
 
-- `node --experimental-strip-types --test frontend/test/textbook-content-modules.spec.mjs`：8/8 通过，涵盖角色、解答配对、未知角色、缺引用、整页图与独立图。
+- `node --experimental-strip-types --test frontend/test/textbook-content-modules.spec.mjs`：9/9 通过，涵盖角色、解答配对、未知角色、缺引用、整页图与独立图。
 - 前端目录运行 `CHROME_EXECUTABLE_PATH=... node --experimental-strip-types --test test/textbook-knowledge-review.spec.mjs`：13/13 通过，原始最终日志见legacy-browser.md；包括原书确认、保存与失效保护、独立回顾页、窄屏打开对照。最终控件和手机紧凑选择由下面五宽专项覆盖，正式部分 CI 核验最终树。
 - 前端目录运行 `CHROME_EXECUTABLE_PATH=... TEXTBOOK_PREVIEW_MANIFEST=<私有修订清单> TEXTBOOK_PREVIEW_SCREENSHOT=<私有截图前缀> node --experimental-strip-types --test test/textbook-content-tabs-browser.spec.mjs`：真实首节专项 1/1 通过，零跳过；原始成功日志为 `real-first-section.md`。覆盖 320/390/430/1024/1440px、内容隔离、键盘切换、原解与图保留、原书顺序不重复解答、手机知识点及章节选择、原书对照可打开。
 - `vue-tsc -b --pretty false`：通过。实际清单经当前 `readGrade9MathStructureDrafts` 校验，30节有效；这只是导入格式校验。
@@ -22,3 +22,5 @@
 b9a9cfc8的Standards/Spec未通过：截图只有哈希、手机控件/焦点令牌、跨块解答与共享配图重复、图片类型判断。已改用正式控件/焦点令牌；原解按原题最后一个来源块挂一次、共享图按模块阅读序只展示一次；显式crop/page_preview类型优先，旧无类型数据才回退图注。回归及原始输出在modules.md、mock-browser.md、real-first-section.md。补充的精确静态PNG范围注册31/31回归见evidence-scope.md；未知JSON/脚本/宽度仍阻断。另补本页KaTeX样式并检查公式只显示一次。旧树前端门禁已通过测试、构建和浏览器，但修改期间树变更，未签发证明；不将其当作最终树通过。失败报告与完整日志保留在私有.runtime/pr-agent-review/，最终正式审查和CI另行记录。
 
 第二轮2310300e的Standards通过、Spec未通过：题目自身图引用未读、仅以部分题干关联时未补全同题其余正文。新增声明关系闭包，完整保留同题题干/分析/原解；图拥有者区分题目/正文块，题目专属图一次挂在完整题干后，并同步来源页和段落计数。8/8纯函数与五宽真实/模拟专项及13/13旧路径回归原始输出已刷新到本目录；两轮失败私有报告不删除。2310300e配置、前端、构建及浏览器门禁全部通过并签发其证明，但不能替代本轮新提交。
+
+第三轮ed06f7e7的Standards通过、Spec未通过：知识点仅从原解或分析引用问题时，同题题干和题图未补齐。闭包现从题干、分析、原解的任一声明引用双向补齐整个原题；新增无知识点直连、无exampleSolutions的原解/分析入口回归，9/9通过，并在模拟浏览器以仅引用原解的知识点验证完整题干、专属题图及解答。真实首节五宽专项及13/13旧路径已刷新。ed06f7e7前端正式CI通过，但其证明不覆盖此修订；保留三轮失败审查报告。

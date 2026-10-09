@@ -9,7 +9,7 @@ TAP version 13
 # Subtest: content tabs isolate each point, keep original solutions and figures, and support keyboard and mobile reading
 ok 1 - content tabs isolate each point, keep original solutions and figures, and support keyboard and mobile reading
   ---
-  duration_ms: 5550.064416
+  duration_ms: 4600.102333
   type: 'test'
   ...
 1..1
@@ -20,5 +20,5 @@ ok 1 - content tabs isolate each point, keep original solutions and figures, and
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 5662.494667
+# duration_ms 4700.319208
 ```

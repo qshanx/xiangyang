@@ -9,7 +9,7 @@ const fixture = {
   knowledgePoints: [
     { key: 'definition', name: '反比例函数的定义', blockKeys: ['definition', 'activity', 'exercise'], figureKeys: ['point-diagram'] },
     { key: 'domain', name: '自变量取值范围', blockKeys: ['domain'], figureKeys: [] },
-    { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['example-start'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
+    { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['solution'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
   ],
   blocks: [block('definition', 'explanation', '形如 $y=\\frac{k}{x}$（$k\\ne0$）的函数叫反比例函数。', ['whole-page']), block('activity', 'activity', '讨论自变量的范围。'), block('exercise', 'exercise', '判断函数是否为反比例函数。'), block('domain', 'explanation', '自变量不能为零。'), block('example-start', 'example', '题目条件（合成多段题干）：设 y 与 x 满足反比例关系。', ['shared-diagram']), block('example', 'example', '已知 x=-3 时 y=4，求函数表达式。', ['shared-diagram']), block('solution', 'solution', '解：k=-12，故 $y=\\frac{-12}{x}$。', ['shared-diagram', 'solution-diagram'])],
   questions: [{ key: 'q', kind: 'example', type: 'calculation', blockKeys: ['example-start', 'example'], parts: [{ key: 'q:1', label: '1', text: '写出函数表达式。' }, { key: 'q:2', label: '2', text: '求给定自变量时的函数值。' }], knowledgePointKeys: [], figureKeys: ['question-only', 'shared-diagram'], solutionBlockKeys: ['solution'], answerState: 'original_solution' }],

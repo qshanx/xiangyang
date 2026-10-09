@@ -17,8 +17,9 @@ export function textbookPointBlocks<T extends TextbookContentBlock>(blocks: T[],
   while (previousSize !== keys.size) {
     previousSize = keys.size
     for (const question of questions) {
-      if (!question.knowledgePointKeys?.includes(point.key) && !question.blockKeys.some(key => keys.has(key))) continue
-      for (const key of [...question.blockKeys, ...(question.analysisBlockKeys || []), ...(question.solutionBlockKeys || [])]) keys.add(key)
+      const materialKeys = [...question.blockKeys, ...(question.analysisBlockKeys || []), ...(question.solutionBlockKeys || [])]
+      if (!question.knowledgePointKeys?.includes(point.key) && !materialKeys.some(key => keys.has(key))) continue
+      for (const key of materialKeys) keys.add(key)
     }
     for (const link of links) if (keys.has(link.exampleBlockKey) || keys.has(link.solutionBlockKey)) {
       keys.add(link.exampleBlockKey); keys.add(link.solutionBlockKey)
