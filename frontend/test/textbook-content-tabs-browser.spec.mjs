@@ -115,6 +115,10 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     await assertThemeFocus(page, '.source-trigger')
     await assertThemeFocus(page, '.source-pdf-trigger')
     await assertThemeFocus(page, '.source-page-list button')
+    await assertThemeFocus(page, '.source-record > summary')
+    await assertThemeFocus(page, '[role="tabpanel"]')
+    await assertThemeFocus(page, '.source-block-select [role="combobox"]')
+    await page.keyboard.press('Escape')
     if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
       assert.match(await page.$eval('.source-location', el => el.textContent), /原书物理页：13/, 'knowledge explanation must not default to the example answer on page 12')
       await page.click('.source-block-select .el-select')

@@ -887,7 +887,7 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .point-figure img, .original-solution img { max-width:100%; max-height:320px; object-fit:contain; }
 .normalized-body { line-height:1.8; }
 .mobile-tree-toggle, .mobile-point-select { display:none; }
-.textbook-review .el-button:not(:disabled):focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:2px; }
+.textbook-review :deep(:focus-visible), .textbook-review .el-button:not(:disabled):focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:2px; }
 @media(max-width:850px) {
   .content-module-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; overflow:visible; }
   .content-module-tabs button { padding:9px 3px; font-size:12px; white-space:nowrap; }

@@ -53,13 +53,14 @@ Raw safe command outputs follow.
 
 ```json
 {
-  "checkedAt": "2026-10-09T06:54:14.124Z",
+  "checkedAt": "2026-10-09T07:09:42.830Z",
   "environment": "isolated local staging",
   "businessApiInterception": false,
   "actualBrowserLogin": true,
   "checks": [
     "actual admin login and course 78 reader, no API interception",
     "real imported activities, exercises, original example solution",
+    "theme focus on source actions, summary, reading panel and internal combobox",
     "actual PDF source response and selected solution page, unified OCR record",
     "real backend UI and current-theme keyboard focus width 320 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
     "real backend UI and current-theme keyboard focus width 390 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
@@ -91,3 +92,5 @@ Follow-up to 94527a74 independent review: first 320px screenshots were captured 
 Final follow-up to b9e22e03: Spec passed, Standards required theme focus for the new chapter control. A scoped token override now covers chapter, source entry, PDF and source-page actions; the text page button selector wins Element Plus focus styling. Browser regression checks actual keyboard focus-visible, solid outline, width and resolved theme color. The minimal regression and actual-backend five-width replay both exit0; final screenshots/hashes reflect this code. The intermediate text-button specificity failure remains private. b9e22e03 partial CI was cancelled exit143 before issuing proof; it is not a successful baseline.
 
 Final follow-up to a7ee0b49: Spec passed; Standards found missing-figure branches outside the per-action focus selector list. This page now replaces the legacy native-control hardcoded focus color with the theme token and applies one page-local Element Plus focus rule. It is not a site-wide change. The regression now exercises absent point/block/question/solution figures and the native PDF close action, in addition to source, PDF, page and mobile chapter actions. Minimal browser1/1 with zero skips and actual-backend five-width replay both exit0. No code CI was started while this final correction was in progress.
+
+Final follow-up to 8fc65e2b: Spec passed; Standards identified the native record summary and focusable tabpanel. The fallback now covers every focus-visible descendant within this page using Vue deep scoping, including component internals and rich-text links. The local Element Plus priority rule remains; existing inset tab styling is retained. Keyboard style regression explicitly covers summary, tabpanel and the internal combobox alongside all image/action branches. Minimal1/1 zero skips and final actual-backend five-width replay both exit0; final source and stable screenshot hashes updated. No long CI was started before this correction.
