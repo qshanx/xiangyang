@@ -37,3 +37,5 @@ PR #1062 合并 SHA `47a35527c4e8d7434ea4c8b01f88c2a8b10e175a` 已通过生产�
 只读定位：持久locator为相对 `sha256/28/<PDF哈希>`；生产正式版本根已配置而显式学习根缺失。候选修复只在显式学习根未配置时复用正式版本根。真实合成文件、显式优先、空/缺失配置拒绝及原有文件Owner保护7/7通过、0跳过，Nest build通过。此为AC-04代码证据；正式部分CI、审查、发布和生产文件复验仍待执行。生产浏览器受策略限制未验收，不关闭Issue。
 
 来源读取候选 `1afa606f` 默认后端部分CI已通过；原始执行与源码绑定见 [来源根补证](issue984-current-pdf-coach-evidence/source-root-validation.md)，[首次失败审查](issue984-current-pdf-coach-evidence/source-root-first-review-failed.md)保留。完整AC-04生产文件要求恢复，新增AC-05仅拆出发布前代码门禁，正式发布后必须继续V-04，本轮交付不延期。
+
+第二次审查Standards通过，Spec的AC-05因范围/撤权/版本变化保护只有Mock证据而not_verified，原报告见 [第二次审查](issue984-current-pdf-coach-evidence/source-root-second-review-not-verified.md)。已补 [实际描述符与Owner保护原始记录](issue984-current-pdf-coach-evidence/source-root-real-protection.md)：实际绝对/后缀范围、不可满足范围、类型、哈希及首字节前撤权/版本变化7/7通过。仅文件/Owner集成，不称真实数据库或生产；服务源码不变，代码提交9789ead1及指纹已绑定。
