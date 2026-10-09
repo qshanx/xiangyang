@@ -94,3 +94,42 @@ Final follow-up to b9e22e03: Spec passed, Standards required theme focus for the
 Final follow-up to a7ee0b49: Spec passed; Standards found missing-figure branches outside the per-action focus selector list. This page now replaces the legacy native-control hardcoded focus color with the theme token and applies one page-local Element Plus focus rule. It is not a site-wide change. The regression now exercises absent point/block/question/solution figures and the native PDF close action, in addition to source, PDF, page and mobile chapter actions. Minimal browser1/1 with zero skips and actual-backend five-width replay both exit0. No code CI was started while this final correction was in progress.
 
 Final follow-up to 8fc65e2b: Spec passed; Standards identified the native record summary and focusable tabpanel. The fallback now covers every focus-visible descendant within this page using Vue deep scoping, including component internals and rich-text links. The local Element Plus priority rule remains; existing inset tab styling is retained. Keyboard style regression explicitly covers summary, tabpanel and the internal combobox alongside all image/action branches. Minimal1/1 zero skips and final actual-backend five-width replay both exit0; final source and stable screenshot hashes updated. No long CI was started before this correction.
+
+Post-review main drift: both 990a941a axes passed, but the entry rejected the receipt because main changed. Merged main eb87cd44 (unrelated photo image transfer) at df6fcfb2 without conflicts. Restarted the owned staging through the same hook, retaining snapshot/data. Real auth/detail/PDF readback repeated successfully against this rebuilt backend; existing import519:4 was reused, not repeated. UI and ingestion handler code are unchanged; existing five-width visuals remain valid.
+
+```json
+{
+  "checkedAt": "2026-10-09T08:21:55.022Z",
+  "environment": "isolated local staging",
+  "database": "xiangyang_staging",
+  "ports": {
+    "database": 55497,
+    "backend": 3047,
+    "frontend": 5247
+  },
+  "pointId": 1464,
+  "courseId": 78,
+  "documentId": 519,
+  "versionRef": "document-version:519:4",
+  "manifestHash": "5fd1d01061e4baf053f02616db080255e177ef88217089223c2b2006ed84513f",
+  "pdfHash": "28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75",
+  "pdfBytes": 56137394,
+  "counts": {
+    "knowledgePoints": 3,
+    "blocks": 20,
+    "questions": 16
+  },
+  "sourceBatchId": "grade9-upper-math-structured-v2-20261008",
+  "canPass": true,
+  "reviewStatus": "pending",
+  "steps": [
+    "real staging authentication",
+    "official local versioned verified-import",
+    "real point detail returns revised structured content",
+    "real PDF HTTP bytes match fixed original",
+    "stale source batch refused"
+  ],
+  "productionWritten": false,
+  "modelTested": false
+}
+```
