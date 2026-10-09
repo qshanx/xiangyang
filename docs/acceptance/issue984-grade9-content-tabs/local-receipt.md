@@ -1,3 +1,6 @@
+# local-receipt
+
+```json
 {
   "scope": "local real-book first-section preview, not production or AI acceptance",
   "sourcePdfSha256": "28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75",
@@ -25,3 +28,4 @@
     "mobile": "55d9f722384ec7ad640177436bd8b184289604a9078d38b9bfe91e6170c327a7"
   }
 }
+```
