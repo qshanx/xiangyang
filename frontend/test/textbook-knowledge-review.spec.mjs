@@ -379,15 +379,40 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.evaluate(() => [...document.querySelectorAll('.teaching-theme-item')].find(el => el.textContent.includes('三角形的基本概念')).click())
     await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的基本概念'))
     await openComparison()
+    const readingGeometry = () => page.evaluate(() => {
+      const reading = document.querySelector('.normalized-body')
+      const body = document.querySelector('.structured-body')
+      const gaps = []
+      let child = reading
+      while (child && child !== body) {
+        const parent = child.parentElement
+        const parentStyle = getComputedStyle(parent)
+        const childStyle = getComputedStyle(child)
+        const inset = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
+          .reduce((sum, key) => sum + parseFloat(parentStyle[key]), 0)
+        const margin = parseFloat(childStyle.marginLeft) + parseFloat(childStyle.marginRight)
+        gaps.push(parent.getBoundingClientRect().width - inset - margin - child.getBoundingClientRect().width)
+        child = parent
+      }
+      return { readingWidth: reading.getBoundingClientRect().width, reachesBody: child === body, gaps }
+    })
     for (const width of [320, 430, 1024]) {
       await page.setViewport({ width, height: 844 })
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await page.waitForFunction(() => [...document.querySelectorAll('.sidebar,.main-area')]
+        .every(el => el.getAnimations().every(animation => animation.playState !== 'running')))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${width}px 页面不能横向溢出`)
       assert.equal((await page.$$('.structure-source-panel > figure')).length, 1, '打开对照时仅有一张当前页预览')
       assert.equal(await page.$eval('.structure-source-panel', el => getComputedStyle(el).position), 'sticky')
-      const readingWidth = await page.$eval('.normalized-body', el => el.getBoundingClientRect().width)
+      const { readingWidth, reachesBody, gaps } = await readingGeometry()
       assert.ok(readingWidth > (width <= 430 ? width - 140 : 300), `${width}px 规范正文保留可读宽度，实际 ${readingWidth}`)
-      assert.ok(readingWidth >= await page.$eval('.structured-body', el => el.getBoundingClientRect().width) - 1, '正文不再被空的配图区压缩')
+      assert.ok(reachesBody && gaps.every(gap => gap <= 1), '同帧正文逐层占满可用内容区，不能被空配图区压缩')
+      if (width === 320) {
+        const emptyColumn = await page.addStyleTag({ content: '.structure-block-copy { width:50% !important; }' })
+        assert.ok((await readingGeometry()).gaps.some(gap => gap > 1), '故意压缩正文一半时，几何检查必须发现空白列')
+        await emptyColumn.evaluate(el => el.remove())
+        assert.ok((await readingGeometry()).gaps.every(gap => gap <= 1), '撤去空白列后恢复全宽')
+      }
     }
     await page.setViewport({ width: 1440, height: 900 })
 

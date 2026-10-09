@@ -21,7 +21,7 @@
     "frontend/src/views/admin/TextbookKnowledgeReview.vue": "cdfa01c91a3282978d862c86fd16c8246ea0b2819310416b9cd2c148601ed04b",
     "frontend/src/utils/textbookContentModules.ts": "890e2192aa6330691dc0119bcf5ec6310e24a431d4bba33ad74fc784f83a58e7",
     "frontend/test/textbook-content-tabs-browser.spec.mjs": "87ef7831867c89ec3a46ffb132cffd8dc0e4799ef3a54dd28c83612e875ff828",
-    "frontend/test/textbook-knowledge-review.spec.mjs": "b8486d15d8050eaf99525ae480dbb437f3e46eb4b6ac067526ce15298f2c44e9",
+    "frontend/test/textbook-knowledge-review.spec.mjs": "2563e31f0b86449b2846b17b79e65e9353ac18b5c25edb5366e38fe19be93c83",
     "scripts/local-staging.sh": "99021c290b1909afa8153c7d5c3e6fe04cc3de510612a7dbc65f540881044dea"
   },
   "privateScreenshotHashes": {
