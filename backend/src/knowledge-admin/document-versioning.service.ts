@@ -391,7 +391,7 @@ export class DocumentVersioningService {
       if (updated.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       if (receipt) await this.advanceReceipt(tx, receipt, input.receiptGuard!, {})
       return { stateVersion: input.expectedStateVersion + 1 }
-    })
+    }, { timeout: 60_000 })
   }
 
   async promoteDocument(input: PromoteDocumentVersionInput, promotionWork?: DocumentPromotionWork) {

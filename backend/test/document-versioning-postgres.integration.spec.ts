@@ -1,11 +1,72 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PrismaClient } from '@prisma/client'
+import { ConflictException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
 
 const databaseUrl = process.env.ISSUE107_DATABASE_URL
 const databaseTest = databaseUrl ? test : test.skip
+
+databaseTest('PostgreSQL artifact writes exceeding five seconds remain atomic with a bounded transaction budget', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = `${process.pid}-${Date.now()}`
+  const h = (value: string) => createHash('sha256').update(value).digest('hex')
+  const sourceHash = h('x')
+  const storage: any = {
+    stageImmutable: async () => ({ storageObjectRef: `sha256/${sourceHash.slice(0, 2)}/${sourceHash}`, sha256: sourceHash, sizeBytes: 1 }),
+    authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'synthetic-fixture' }),
+    cleanupUnbound: async () => undefined,
+  }
+  let userId: number | undefined, kbId: number | undefined, rootId: number | undefined
+  const delayedDatabase = (useDefaultBudget: boolean) => new Proxy(prisma as any, { get(target, property) {
+    if (property !== '$transaction') return target[property]
+    return (work: any, options: any) => target.$transaction((tx: any) => work(new Proxy(tx, { get(transaction, key) {
+      if (key !== 'documentVersionBlock') return transaction[key]
+      return { createMany: async (input: any) => {
+        // Delay after content insertion to verify timeout rolls back partial rows.
+        await transaction.$queryRawUnsafe('SELECT 1 AS slept FROM pg_sleep(6)')
+        return transaction.documentVersionBlock.createMany(input)
+      } }
+    } })), useDefaultBudget ? undefined : options)
+  } })
+  try {
+    const user = await prisma.user.create({ data: { username: `artifact-budget-${suffix}`, password: 'synthetic-unused', name: 'Artifact budget fixture' } }); userId = user.id
+    const kb = await prisma.knowledgeBase.create({ data: { name: `artifact-budget-${suffix}`, createdById: user.id } }); kbId = kb.id
+    const root = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'synthetic.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/synthetic.pdf', fileHash: sourceHash, uploadedById: user.id } }); rootId = root.id
+    const lifecycle = new DocumentVersioningService(prisma as any, storage)
+    const attempt = await lifecycle.begin({ documentId: root.id, createdById: user.id, idempotencyKey: `artifact-budget-${suffix}`, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/synthetic.pdf', fileName: 'synthetic.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: sourceHash } })
+    const input = {
+      versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: attempt.stateVersion,
+      contents: [{ contentRef: `document-content-version:${attempt.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash: sourceHash }],
+      blocks: [{ blockRef: `document-block-version:${attempt.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', contentHash: sourceHash }],
+      chunks: [{ chunkRef: `document-chunk-version:${attempt.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: sourceHash, tokenCount: 1 }], outlines: [], sections: [],
+      manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
+      structureContentHash: h(JSON.stringify({ blocks: [{ hash: sourceHash, index: 0 }], chunks: [{ hash: sourceHash, index: 0 }], contents: [{ hash: sourceHash, index: 0 }], outlines: [], sections: [] })),
+      rootProjection: { fileName: 'synthetic.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/synthetic.pdf', fileHash: sourceHash, chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() },
+    }
+    await assert.rejects(new DocumentVersioningService(delayedDatabase(true), storage).writeArtifacts(input as any), (error: any) => error.code === 'P2028')
+    const version = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: attempt.versionRef } })
+    assert.equal(await prisma.documentVersionContent.count({ where: { documentVersionId: version.id } }), 0)
+    assert.equal(version.stateVersion, attempt.stateVersion)
+    const written = await new DocumentVersioningService(delayedDatabase(false), storage).writeArtifacts(input as any)
+    assert.equal(written.stateVersion, attempt.stateVersion + 1)
+    for (const model of [prisma.documentVersionContent, prisma.documentVersionBlock, prisma.documentVersionChunk] as any[]) assert.equal(await model.count({ where: { documentVersionId: version.id } }), 1)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: root.id } })).currentReadyVersionId, null)
+    await assert.rejects(lifecycle.writeArtifacts(input as any), ConflictException)
+  } finally {
+    if (rootId) {
+      const versions = await prisma.knowledgeDocumentVersion.findMany({ where: { documentId: rootId }, select: { id: true } })
+      const where = { documentVersionId: { in: versions.map(version => version.id) } }
+      for (const model of [prisma.documentSectionVersion, prisma.documentOutlineVersion, prisma.documentVersionChunk, prisma.documentVersionBlock, prisma.documentVersionContent, prisma.documentVersionSource] as any[]) await model.deleteMany({ where })
+      await prisma.knowledgeDocumentVersion.deleteMany({ where: { documentId: rootId } })
+      await prisma.knowledgeDocument.delete({ where: { id: rootId } })
+    }
+    if (kbId) await prisma.knowledgeBase.delete({ where: { id: kbId } })
+    if (userId) await prisma.user.delete({ where: { id: userId } })
+    await prisma.$disconnect()
+  }
+})
 
 let savepointSequence = 0
 async function assertPgReject(tx: any, operation: () => Promise<unknown>) {

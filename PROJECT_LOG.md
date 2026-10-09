@@ -1008,3 +1008,6 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 正式候选在服务器两轮十图交错实测 40/40 成功，完整识题 P50 3559.0→1642.5ms，P95 4255.55→2196.85ms，均超过30%目标；36份单题与12份多题实际裁剪识别保留题设。定向回归19/19。完整证据：`docs/acceptance/photo-study-latency/image-transfer-20261009.md`。模块门禁与发布状态另记。
 
 `e19cfa3a` 默认后端学习CI通过（700 pass/0 fail/16条件skip，PG专项36/36、构建通过）；同版本补充前端学习诊断276/276、浏览器含语音274/274通过。两次执行均退出0；完整日志见 `docs/acceptance/photo-study-latency/image-transfer-20261009-ci.md`。未上线、未关闭总Issue。
+## [2026-10-09] fix | #984 限定教材产物原子事务预算
+
+正式认证导入在默认5000ms事务预算后返回P2028，旧ready版本未切换；只将writeArtifacts预算设为60000ms，保留回执/attempt/CAS及完整事务。真实隔离PostgreSQL在插入正文后延迟6秒，默认预算回滚，修复预算成功且pointer不提前切换；过期attempt仍拒绝。相关定向两批测试去重33项全部通过，其中6项真实回执原子性/reclaim检查补齐，零跳过。正式部分CI、独立审查、发布和同回执续跑结果继续记Issue #984，不以测试代替生产或AI验收。
