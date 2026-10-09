@@ -1,6 +1,6 @@
 # 历史：默认预算失败（当时未记录Git SHA，保留失败原始输出）
 
-仅将本机工作区绝对路径替换为`<workspace>`；其余执行输出保留。全部输入为合成夹具，无教材/生产数据/凭据。
+仅将本机工作区绝对路径替换为`<workspace>`并去掉空白行的尾随空格；非空执行输出保留。全部输入为合成夹具，无教材/生产数据/凭据。
 
 ```text
 TAP version 13
@@ -12,10 +12,10 @@ not ok 1 - PostgreSQL artifact writes exceeding five seconds remain atomic with 
   location: '<workspace>/backend/test/document-versioning-postgres.integration.spec.ts:11:1'
   failureType: 'testCodeFailure'
   error: |-
-    
+
     Invalid `prisma.$queryRawUnsafe()` invocation:
-    
-    
+
+
     Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 6005 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction.
   code: 'ERR_TEST_FAILURE'
   stack: |-

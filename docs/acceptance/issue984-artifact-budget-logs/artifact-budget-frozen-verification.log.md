@@ -1,6 +1,6 @@
 # 正式专项封存：提交5b11e8ad，源码哈希及前后不变，33通过／0跳过
 
-仅将本机工作区绝对路径替换为`<workspace>`；其余执行输出保留。全部输入为合成夹具，无教材/生产数据/凭据。
+仅将本机工作区绝对路径替换为`<workspace>`并去掉空白行的尾随空格；非空执行输出保留。全部输入为合成夹具，无教材/生产数据/凭据。
 
 ```text
 {"startedAt": "2026-10-09T13:05:42.296621+00:00", "codeCommit": "5b11e8ad6f0327f73c5f453937c1e8767e986bbb", "sourceHashes": {"backend/src/knowledge-admin/document-versioning.service.ts": "7c939e33bf49ef3e1ec55b1891bb26ad4f146f196b60c882b65baab775f69f02", "backend/test/document-versioning-postgres.integration.spec.ts": "de9bed0051ac34cf29be2b2171c462784a6d2ec11e2e280edff80566addf385b", "backend/test/document-versioning.service.spec.ts": "a1a95fc23a601f119bb5299bd657b152a5e92326c991371b859a311834b157d1", "backend/test/document-version-write-cutover.spec.ts": "8cf9c1876dd0393aae6da1b3cab71e60585feda3ce653b8e0718c2ea30e8b1ab"}, "database": "isolated xiangyang_staging", "bothDatabaseContractsEnabled": true}

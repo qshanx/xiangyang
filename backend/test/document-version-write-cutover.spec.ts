@@ -333,6 +333,16 @@ test('PostgreSQL reclaim atomically replaces an expired receipt/version lease an
     assert.equal(afterReceipt?.stateVersion, receipt.stateVersion + 1)
     assert.equal(afterVersion?.stateVersion, version.stateVersion + 1)
     assert.equal(afterReceipt?.leaseTokenHash, afterVersion?.attemptTokenHash)
+    // Use current state versions so only the old lease token can cause rejection.
+    await assert.rejects(service.writeArtifacts(artifactInput({ user, kb, document: doc, reservation,
+      version, receipt, sourceHash, attemptToken: oldToken }, reclaimed.stateVersion, afterReceipt!.stateVersion)),
+    (error: any) => error.getStatus?.() === 409 && error.message === '版本 worker attempt 已过期或状态已变化')
+    assert.deepEqual(await prisma.documentVersionWriteReceipt.findUnique({ where: { id: receipt.id } }), afterReceipt)
+    assert.deepEqual(await prisma.knowledgeDocumentVersion.findUnique({ where: { id: version.id } }), afterVersion)
+    for (const model of [prisma.documentVersionContent, prisma.documentVersionBlock, prisma.documentVersionChunk] as any[]) {
+      assert.equal(await model.count({ where: { documentVersionId: version.id } }), 0)
+    }
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: doc.id } })).currentReadyVersionId, null)
     await prisma.documentVersionWriteReceipt.deleteMany({ where: { id: receipt.id } }); await prisma.knowledgeDocumentVersion.deleteMany({ where: { id: version.id } })
     await prisma.documentVersionSourceReservation.deleteMany({ where: { id: reservation.id } }); await prisma.knowledgeDocument.delete({ where: { id: doc.id } })
     await prisma.knowledgeBase.delete({ where: { id: kb.id } }); kbId = undefined; await prisma.user.delete({ where: { id: user.id } }); userId = undefined
