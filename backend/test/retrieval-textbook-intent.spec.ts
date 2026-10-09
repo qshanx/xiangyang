@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+// Synthetic non-grade9 books must not impersonate production KB70.
+const fixtureKnowledgeBaseId = 90070
+
 test('列出某章目录时，编号示例不能误路由为单节定位', () => {
   const service = new RetrievalService({} as any, {} as any, {} as any)
   const question = '请按教材顺序完整列出第四章“实数”的直属目录项，使用 4-1、4-2 这样的编号标记并给出每项 PDF 物理页码。'
@@ -556,7 +559,7 @@ test('阿拉伯数字章号能匹配中文数字目录，只返回所在分册',
     outlineService,
   )
 
-  const results = await service.retrieve('第8章有几个小章节？请按教材顺序完整列出。', [70], 8, [449, 450])
+  const results = await service.retrieve('第8章有几个小章节？请按教材顺序完整列出。', [fixtureKnowledgeBaseId], 8, [449, 450])
 
   assert.equal(results[0].documentId, 450)
   assert.match(results[0].content, /第八章 整式的乘除/)
@@ -569,7 +572,7 @@ test('点名小节并询问 8-几时使用目录精确定位，不调用向量',
   let embeddingCalls = 0
   const prisma: any = {
     knowledgeDocument: {
-      findMany: async () => [{ id: 450, fileName: '【教材】六年级下册数学.pdf', knowledgeBaseId: 70 }],
+      findMany: async () => [{ id: 450, fileName: '【教材】六年级下册数学.pdf', knowledgeBaseId: fixtureKnowledgeBaseId }],
     },
     knowledgeChunk: { findMany: async () => [] },
   }
@@ -590,7 +593,7 @@ test('点名小节并询问 8-几时使用目录精确定位，不调用向量',
     },
   } as any, outlineService)
 
-  const results = await service.retrieve('其中“整式的乘法”属于8-几？', [70], 8, [450])
+  const results = await service.retrieve('其中“整式的乘法”属于8-几？', [fixtureKnowledgeBaseId], 8, [450])
 
   assert.equal(embeddingCalls, 0)
   assert.equal(results[0].documentId, 450)
@@ -705,8 +708,8 @@ test('教材内容问题按书名和 sectionCode 锁定正文，不被 OCR 噪�
 
 test('点名当前知识库不存在的教材 PDF 时必须明确拒答，不能回退命中已选其他教材', async () => {
   const documents = [
-    { id: 449, fileName: '【教材】六年级上册数学鲁教版（五·四学制）.pdf', knowledgeBaseId: 70 },
-    { id: 450, fileName: '【教材】六年级下册数学鲁教版（五·四学制）.pdf', knowledgeBaseId: 70 },
+    { id: 449, fileName: '【教材】六年级上册数学鲁教版（五·四学制）.pdf', knowledgeBaseId: fixtureKnowledgeBaseId },
+    { id: 450, fileName: '【教材】六年级下册数学鲁教版（五·四学制）.pdf', knowledgeBaseId: fixtureKnowledgeBaseId },
   ]
   const prisma: any = {
     knowledgeDocument: { findMany: async () => documents },
@@ -724,7 +727,7 @@ test('点名当前知识库不存在的教材 PDF 时必须明确拒答，不能
 
   const results = await service.retrieve(
     '在《【教材】四年级下册数学青岛版.pdf》中，“一 泰山古树”下的“1 计算器”属于哪个大章节？请回答章节编号、PDF 物理起始页，并给出可点击的教材来源。',
-    [70],
+    [fixtureKnowledgeBaseId],
     8,
     [449, 450],
   )
@@ -899,7 +902,7 @@ test('章节定位无唯一目录匹配时确定性拒答，不回退语义检�
   let embeddingCalls = 0
   const prisma: any = {
     knowledgeDocument: {
-      findMany: async () => [{ id: 450, fileName: '【教材】六年级下册数学.pdf', knowledgeBaseId: 70 }],
+      findMany: async () => [{ id: 450, fileName: '【教材】六年级下册数学.pdf', knowledgeBaseId: fixtureKnowledgeBaseId }],
     },
     knowledgeChunk: { findMany: async () => [] },
     knowledgeEmbedding: { findMany: async () => [] },
@@ -920,7 +923,7 @@ test('章节定位无唯一目录匹配时确定性拒答，不回退语义检�
     },
   } as any, outlineService)
 
-  const results = await service.retrieve('其中“不存在的小节”属于8-几？', [70], 8, [450])
+  const results = await service.retrieve('其中“不存在的小节”属于8-几？', [fixtureKnowledgeBaseId], 8, [450])
 
   assert.equal(embeddingCalls, 0)
   assert.equal(results.length, 1)

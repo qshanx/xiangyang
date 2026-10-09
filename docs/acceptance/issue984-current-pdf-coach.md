@@ -26,3 +26,5 @@
 旧内容留存可继续历史引用；本次只为新问答限定新版 PDF，未迁移历史会话事实。生产浏览器被工具政策禁止，不能绕过；API及本地截图不得称生产浏览器验收。Issue不关闭、教师pending不变、题库/评分不在本次范围。
 
 发布检查首次被规划器阻断：新证据.txt扩展名未登记，未执行业务CI或发证明。仅将相同原始输出以 fenced text 保存为受支持的.md 文档，不更改规划器或缩减业务范围；源码及受测行为不变。
+
+后端部分CI首次实际执行：2900项，2818通过、16失败、66跳过；16项均为旧通用/六八年级合成夹具误用生产KB70，受新的本册缺源保护拒绝，见 [完整失败输出](issue984-current-pdf-coach-evidence/first-backend-ci-failures.md)。为这些非九上数学夹具使用独立90070编号，问句、页码和行为断言不变，九上数学缺源负例保持。首次修正漏掉fixtureCase动态kbId，留下 [失败记录](issue984-current-pdf-coach-evidence/fixture-repair-first-failure.md)，随后5个相关检索测试文件73/73通过、0跳过，见 [修复输出](issue984-current-pdf-coach-evidence/fixture-repair-pass.md)。四份服务实现字节与fd1a0d47已通过审查的源码完全相同。正式部分CI与独立审查仍需对最新补证提交完成，不复用失败CI证明。
