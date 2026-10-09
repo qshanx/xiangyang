@@ -110,6 +110,21 @@ test('write cutover is disabled unless its environment value is exactly enabled'
   assert.equal(DocumentVersionWriteCutover.isEnabled('enabled'), true)
 })
 
+test('ready verified replay classification rejects changed actor, manifest and target without writes', async () => {
+  let receipt: any
+  const service = new DocumentVersionWriteCutover({ documentVersionWriteReceipt: { findUnique: async () => receipt } } as any, {} as any)
+  const input = { knowledgeBaseId: 70, actorId: 7, incomingPath: 'fixture.pdf', fileName: 'fixture.pdf', fileType: 'pdf', expectedSourceHash: 'a'.repeat(64), reviewFingerprint: 'b'.repeat(64), targetDocumentId: 519, sourceSizeBytes: 7 }
+  const command = { ...input, entryKind: 'verified_import' }
+  const canonicalIdentity = await (service as any).canonicalIdentity(command, input.expectedSourceHash)
+  receipt = { status: 'ready', documentId: 519, canonicalFingerprint: (service as any).fingerprint({ ...command, canonicalIdentity }, input.expectedSourceHash, 7) }
+  assert.equal(await service.hasReadyVerifiedTextbookReplay(input), true)
+  for (const change of [{ actorId: 8 }, { reviewFingerprint: 'c'.repeat(64) }, { targetDocumentId: 520 }, { sourceSizeBytes: 8 }]) {
+    await assert.rejects(service.hasReadyVerifiedTextbookReplay({ ...input, ...change }), /idempotency_conflict/)
+  }
+  receipt.status = 'building'
+  assert.equal(await service.hasReadyVerifiedTextbookReplay(input), false)
+})
+
 test('cutover creates one reservation/root then distinct command receipts for a duplicate source', async () => {
   const { DocumentVersionWriteCutover } = await import('../src/knowledge-admin/document-version-write-cutover.service')
   const receipts: any[] = []

@@ -301,6 +301,7 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
   const calls: any[] = []
   const service = new VerifiedTextbookImportService({
     acceptVerifiedTextbook: async () => ({ commandRef: 'grade9-receipt', documentId: 73, status: 'accepted', duplicate: false, sourceHash: grade9English.source.sha256 }),
+    hasReadyVerifiedTextbookReplay: async () => false,
     compileVerifiedTextbook: async (_ref: string, _parsed: any, promotionWork: any) => {
       await promotionWork({}, 'document-version:73:4')
       return { status: 'ready', versionRef: 'document-version:73:4' }
@@ -326,6 +327,32 @@ test('teacher-reviewable import compiles then synchronizes only its locked Grade
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('current ready teacher-reviewable replay reconciles projection without course preflight, sync or compilation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'verified-textbook-current-replay-'))
+  const manifestPath = join(directory, 'manifest.json'), sourcePath = join(directory, 'textbook.pdf')
+  await writeFile(manifestPath, '{}'); await writeFile(sourcePath, 'fixture')
+  const source = { sha256: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75', pageCount: 1, grade: 9 as const, subject: 'math' as const, volume: 'upper' as const }
+  const receipt = { commandRef: 'ready-receipt', documentId: 519, status: 'ready', duplicate: true, sourceHash: source.sha256, versionRef: 'document-version:519:4' }
+  const calls: string[] = []
+  const service = new VerifiedTextbookImportService({
+    hasReadyVerifiedTextbookReplay: async () => { calls.push('classify'); return true },
+    acceptVerifiedTextbook: async (input: any) => { assert.equal(input.targetDocumentId, 519); calls.push('verify-bytes-and-receipt'); return receipt },
+    reconcileReadyVerifiedTextbook: async (accepted: any, context: any) => { assert.deepEqual(accepted, receipt); assert.deepEqual(context, { knowledgeBaseId: 70, actorId: 7 }); calls.push('reconcile') },
+    compileVerifiedTextbook: async () => { throw Error('ready replay must not compile') },
+  } as any, undefined, {
+    assertTarget: async () => { calls.push('target') },
+    preflight: async () => { throw Error('ready replay must not inspect replaceability') },
+    sync: async () => { throw Error('ready replay must not resynchronise teacher records') },
+  } as any)
+  ;(service as any).readCandidate = async () => ({ source, sourceHash: source.sha256, reviewFingerprint: 'a'.repeat(64), candidate: {} })
+  try {
+    const result = await service.importTeacherReviewable({ knowledgeBaseId: 70, actorId: 7, targetDocumentId: 519, source: { path: sourcePath, originalname: 'fixture.pdf', size: 7 } as any, manifest: { path: manifestPath, size: 2 } as any })
+    assert.deepEqual(calls, ['classify', 'target', 'verify-bytes-and-receipt', 'reconcile'])
+    assert.deepEqual(result.course, { courseId: 78, reused: true })
+    assert.equal(result.versionRef, receipt.versionRef)
+  } finally { await rm(directory, { recursive: true, force: true }) }
 })
 
 function grade9AnchorFixture() {
@@ -524,6 +551,7 @@ test('RAG-only import stores the reviewed manifest rather than the source PDF an
       accepted = input
       return { commandRef: 'receipt', documentId: 7, status: 'ready', duplicate: true, sourceHash: input.expectedSourceHash }
     },
+    reconcileReadyVerifiedTextbook: async () => undefined,
   } as any)
 
   try {

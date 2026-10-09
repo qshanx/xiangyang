@@ -59,6 +59,23 @@ export class DocumentVersionWriteCutover {
     return this.accept({ ...input, entryKind: 'verified_import' })
   }
 
+  /** Read-only replay classification; accept() still verifies the actual source bytes. */
+  async hasReadyVerifiedTextbookReplay(input: Omit<OnlineWriteInput, 'entryKind'> & { expectedSourceHash: string; reviewFingerprint: string; sourceSizeBytes: number }) {
+    const command = { ...input, entryKind: 'verified_import' as const }
+    this.assertInput(command)
+    const canonicalIdentity = await this.canonicalIdentity(command, input.expectedSourceHash)
+    const receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { entryKind_canonicalIdentity: { entryKind: 'verified_import', canonicalIdentity } } })
+    if (!receipt) return false
+    if (receipt.canonicalFingerprint !== this.fingerprint({ ...command, canonicalIdentity }, input.expectedSourceHash, input.sourceSizeBytes)
+      || (input.targetDocumentId !== undefined && receipt.documentId !== input.targetDocumentId)) throw new ConflictException('idempotency_conflict')
+    return receipt.status === 'ready'
+  }
+
+  async reconcileReadyVerifiedTextbook(receipt: AcceptedWriteCommand, context: { knowledgeBaseId: number; actorId: number }) {
+    if (!this.versioning || !receipt.versionRef || receipt.status !== 'ready' || !receipt.duplicate) throw new ConflictException('当前 ready 导入投影修复 capability 未装配')
+    await this.versioning.reconcileReadyImport({ ...context, commandRef: receipt.commandRef, documentId: receipt.documentId, versionRef: receipt.versionRef, sourceHash: receipt.sourceHash })
+  }
+
   async accept(input: OnlineWriteInput): Promise<AcceptedWriteCommand> {
     this.assertInput(input)
     if (!this.sourceStorage.acceptStaging) throw new ConflictException('版本化 staging capability 未装配')
@@ -81,6 +98,7 @@ export class DocumentVersionWriteCutover {
         })
         if (existing) {
           if (existing.canonicalFingerprint !== fingerprint) throw new ConflictException('idempotency_conflict')
+          if (input.targetDocumentId !== undefined && existing.documentId !== input.targetDocumentId) throw new ConflictException('idempotency_conflict')
           return this.summary(existing, true)
         }
         if (input.entryKind === 'archive') {

@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+// Synthetic non-grade9 books must not impersonate production KB70.
+const fixtureKnowledgeBaseId = 90070
+
 type MockSection = {
   sectionNo: string
   sectionTitle: string
@@ -30,7 +33,7 @@ function createHarness(documents: MockDocument[], chunks: any[] = []) {
   const chunkQueries: any[] = []
   const prisma: any = {
     knowledgeDocument: {
-      findMany: async () => documents.map(({ id, fileName }) => ({ id, fileName, knowledgeBaseId: 70 })),
+      findMany: async () => documents.map(({ id, fileName }) => ({ id, fileName, knowledgeBaseId: fixtureKnowledgeBaseId })),
       findUnique: async ({ where }: any) => {
         const document = byId.get(where.id)
         return document ? { fileName: document.fileName } : null
@@ -93,14 +96,14 @@ test('目录确有同号小节时，数量和算术问题仍走普通检索', as
     documentId: 901,
     content: '长度单位换算：3.1米是310厘米；把3.1保留一位小数仍是3.1。',
     metadata: { sectionCode: '2-1' },
-    document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 },
+    document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId },
   }
   const unrelatedSection = {
     ...chunk, id: 556, content: '3.1 平均数一节介绍数字 3.1。', metadata: { sectionCode: '3-1' },
   }
   for (const question of ['3.1 米是多少厘米', '3.1米是多少厘米', '3.1米是什么意思', '把 3.1 保留一位小数', '教材里的3.1米是多少厘米', '讲解3.1米的换算', '讲解第3.1节\n追问：3.1米是什么意思']) {
     const { service } = createHarness([mathDocument], [chunk, unrelatedSection])
-    const results = await service.retrieve(question, [70], 1, [901])
+    const results = await service.retrieve(question, [fixtureKnowledgeBaseId], 1, [901])
     assert.ok(results.length > 0, question)
     assert.equal(results[0].chunkId, 555, question)
     assert.notEqual(results[0].retrievalKind, 'section_location', question)
@@ -110,11 +113,11 @@ test('目录确有同号小节时，数量和算术问题仍走普通检索', as
 
 test('明确第3.1节的讲解请求经目录确认后聚焦节正文', async () => {
   const chunks = [
-    { id: 555, documentId: 901, chunkIndex: 41, content: '3.1 平均数正文', metadata: { sectionCode: '3-1', pageStart: 100, pageEnd: 101 }, document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 } },
-    { id: 556, documentId: 901, chunkIndex: 45, content: '3.2 中位数正文', metadata: { sectionCode: '3-2', pageStart: 108, pageEnd: 109 }, document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 } },
+    { id: 555, documentId: 901, chunkIndex: 41, content: '3.1 平均数正文', metadata: { sectionCode: '3-1', pageStart: 100, pageEnd: 101 }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } },
+    { id: 556, documentId: 901, chunkIndex: 45, content: '3.2 中位数正文', metadata: { sectionCode: '3-2', pageStart: 108, pageEnd: 109 }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } },
   ]
   const { service } = createHarness([mathDocument], chunks)
-  const results = await service.retrieve('讲解第3.1节', [70], 5, [901])
+  const results = await service.retrieve('讲解第3.1节', [fixtureKnowledgeBaseId], 5, [901])
   assert.deepEqual(results.map(result => result.chunkId), [555])
   assert.equal(results[0].sectionCode, '3-1')
 })
@@ -124,11 +127,11 @@ test('小数问题经 outline 对照未确认后回退语义检索，不再拒�
     id: 555,
     documentId: 901,
     content: '小数0.5是什么意思：把1平均分成10份，每份是0.1。',
-    document: { fileName: mathDocument.fileName, knowledgeBaseId: 70 },
+    document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId },
   }
   const { service } = createHarness([mathDocument], [chunk])
 
-  const results = await service.retrieve('0.5 是什么意思', [70], 5, [901])
+  const results = await service.retrieve('0.5 是什么意思', [fixtureKnowledgeBaseId], 5, [901])
 
   // 未确认的点分隔候选只是普通小数：返回语义命中而不是 -98 拒答
   assert.ok(results.length > 0)
@@ -139,7 +142,7 @@ test('小数问题经 outline 对照未确认后回退语义检索，不再拒�
 test('点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符', async () => {
   const { service } = createHarness([mathDocument])
 
-  const results = await service.retrieve('教材 3.1 平均数在哪一页', [70], 5, [901])
+  const results = await service.retrieve('教材 3.1 平均数在哪一页', [fixtureKnowledgeBaseId], 5, [901])
 
   assert.equal(results.length, 1)
   assert.equal(results[0].sectionCode, '3-1')
@@ -163,7 +166,7 @@ test('点分隔 3.1.2 多级形态同样支持归一对照', async () => {
   }
   const { service } = createHarness([document])
 
-  const results = await service.retrieve('教材 3.1.2 速度在哪一页', [70], 5, [902])
+  const results = await service.retrieve('教材 3.1.2 速度在哪一页', [fixtureKnowledgeBaseId], 5, [902])
 
   assert.equal(results.length, 1)
   assert.equal(results[0].sectionCode, '3-1-2')
@@ -173,7 +176,7 @@ test('点分隔 3.1.2 多级形态同样支持归一对照', async () => {
 test('不存在对应小节的点分隔码（3.9）对照失败时回退语义检索', async () => {
   const { service } = createHarness([mathDocument])
 
-  const results = await service.retrieve('教材 3.9 不存在的小节在哪一页', [70], 5, [901])
+  const results = await service.retrieve('教材 3.9 不存在的小节在哪一页', [fixtureKnowledgeBaseId], 5, [901])
 
   // 3.9 归一为 3-9 后与 outline 的 3-1/3-2 都对不上；意图已触发但候选未获
   // outline 确认，按普通小数回退语义检索（chunks 为空 → 无结果而不是拒答）

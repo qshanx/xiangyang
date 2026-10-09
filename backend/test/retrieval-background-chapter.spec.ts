@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+// Synthetic non-grade9 books must not impersonate production KB70.
+const fixtureKnowledgeBaseId = 90070
+
 type MockOutlineRow = {
   chapterLabel: string
   chapterTitle: string
@@ -52,7 +55,7 @@ test('问句指向第三章且 outline 有 chunk 区间时，背景取章区间�
   }))
   const { service, chunkQueries } = createHarness([chapterOutline], chunks)
 
-  const background = await service.readConversationBackground([70], undefined, '第三章 平均数讲的是什么')
+  const background = await service.readConversationBackground([fixtureKnowledgeBaseId], undefined, '第三章 平均数讲的是什么')
 
   assert.equal(chunkQueries().length, 1)
   assert.deepEqual(chunkQueries()[0].where, { documentId: 901, chunkIndex: { gte: 6, lte: 11 } })
@@ -77,7 +80,7 @@ test('outline 区间缺失时按章标题定位：目录页被点线规则排除
   }]
   const { service, chunkQueries } = createHarness(outline, chunks)
 
-  const background = await service.readConversationBackground([70], undefined, '第三章 平均数讲的是什么')
+  const background = await service.readConversationBackground([fixtureKnowledgeBaseId], undefined, '第三章 平均数讲的是什么')
 
   // 兜底路径：一次性取前 500 块再在内存里定位章首
   assert.equal(chunkQueries().length, 1)
@@ -113,8 +116,8 @@ test('无问句或章不匹配时维持旧行为：书头前 8 块、不做章�
   }
   const service = new RetrievalService(prisma, {} as any, {} as any)
 
-  const noQuestion = await service.readConversationBackground([70], undefined, '')
-  const unmatchedChapter = await service.readConversationBackground([70], undefined, '第五章 没有这一章')
+  const noQuestion = await service.readConversationBackground([fixtureKnowledgeBaseId], undefined, '')
+  const unmatchedChapter = await service.readConversationBackground([fixtureKnowledgeBaseId], undefined, '第五章 没有这一章')
 
   for (const background of [noQuestion, unmatchedChapter]) {
     assert.doesNotMatch(background, /章内区间/)
@@ -133,7 +136,7 @@ test('区间缺失且章标题无法定位时保留书头回退，但明确未�
     { chunkIndex: 0, content: '目录\n第三章数据分析…………12' },
     { chunkIndex: 1, content: '前言与使用说明' },
   ])
-  const background = await service.readConversationBackground([70], undefined, '第三章 平均数讲的是什么')
+  const background = await service.readConversationBackground([fixtureKnowledgeBaseId], undefined, '第三章 平均数讲的是什么')
   assert.match(background, /前言与使用说明/)
   assert.doesNotMatch(background, /章内区间/)
   assert.match(background, /目标章正文未定位/)
@@ -159,9 +162,9 @@ test('章节背景的区间与正文都读取 snapshot 固定版本', async () =
       },
     },
   }
-  const snapshot = new Map([[901, { versionId: 71, embeddingGenerationId: null, fileName: '固定版本教材.pdf', fileType: 'pdf', fileHash: 'fixed-hash', knowledgeBaseId: 70, chunkCount: 40 }]])
+  const snapshot = new Map([[901, { versionId: 71, embeddingGenerationId: null, fileName: '固定版本教材.pdf', fileType: 'pdf', fileHash: 'fixed-hash', knowledgeBaseId: fixtureKnowledgeBaseId, chunkCount: 40 }]])
   const service = new RetrievalService(prisma, {} as any, {} as any)
-  const background = await service.readConversationBackground([70], snapshot, '第三章讲什么')
+  const background = await service.readConversationBackground([fixtureKnowledgeBaseId], snapshot, '第三章讲什么')
   assert.match(background, /固定版本教材.pdf/)
   assert.match(background, /固定版本正文/)
   assert.deepEqual(chunkQueries[0].where, { documentVersionId: 71, chunkIndex: { gte: 6, lte: 11 } })

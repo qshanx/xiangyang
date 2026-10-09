@@ -766,17 +766,39 @@ export class DocumentVersioningService {
     }
   }
 
+  /** Reconcile derived state only for an authenticated replay of the current ready import. */
+  async reconcileReadyImport(input: { commandRef: string; knowledgeBaseId: number; actorId: number; documentId: number; versionRef: string; sourceHash: string }) {
+    return (this.prisma as any).$transaction(async (tx: any) => {
+      await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock($1)', input.documentId)
+      await tx.$executeRawUnsafe('SELECT "id" FROM rag."knowledge_documents" WHERE "id" = $1 FOR UPDATE', input.documentId)
+      const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef: input.commandRef } })
+      const root = await tx.knowledgeDocument.findUnique({ where: { id: input.documentId } })
+      const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef } })
+      if (!receipt || receipt.entryKind !== 'verified_import' || receipt.status !== 'ready'
+        || receipt.actorId !== input.actorId || receipt.knowledgeBaseId !== input.knowledgeBaseId
+        || receipt.documentId !== input.documentId || receipt.versionRef !== input.versionRef || receipt.sourceSha256 !== input.sourceHash
+        || !root || root.knowledgeBaseId !== input.knowledgeBaseId || root.fileHash !== input.sourceHash
+        || !version || version.status !== 'ready' || version.documentId !== root.id || version.sourceFileHash !== input.sourceHash
+        || root.currentReadyVersionId !== version.id) throw new ConflictException('导入回执不是匹配的当前 ready 版本')
+      await this.refreshKnowledgeBaseProjection(tx, input.knowledgeBaseId, root.id, version.id)
+    }, { isolationLevel: 'Serializable', timeout: 60_000 })
+  }
+
   private async refreshKnowledgeBaseProjection(tx: any, knowledgeBaseId: number, promotedDocumentId: number, promotedVersionId: number) {
     // A failed historical root is not an active source. Counting it here leaves
     // an otherwise ready textbook permanently unavailable in the student UI.
-    const roots = await tx.knowledgeDocument.findMany({ where: { knowledgeBaseId, qualityStatus: { not: 3 } }, select: { id: true, currentReadyVersionId: true, totalChunks: true, fileSizeBytes: true } })
+    const roots = await tx.knowledgeDocument.findMany({ where: { knowledgeBaseId, qualityStatus: { not: 3 } }, select: { id: true, currentReadyVersionId: true, chunkStatus: true, totalChunks: true, fileSizeBytes: true, _count: { select: { versions: true, chunks: true } } } })
     const ids = roots.map((root: any) => root.id === promotedDocumentId ? promotedVersionId : root.currentReadyVersionId).filter((id: unknown): id is number => Number.isInteger(id))
+    const versions = ids.length ? await tx.knowledgeDocumentVersion.findMany({ where: { id: { in: ids }, status: 'ready' }, select: { id: true, documentId: true } }) : []
+    const readyRoots = roots.filter((root: any) => versions.some((version: any) => version.documentId === root.id && version.id === (root.id === promotedDocumentId ? promotedVersionId : root.currentReadyVersionId)))
     const chunks = ids.length ? await tx.documentVersionChunk.count({ where: { documentVersionId: { in: ids } } }) : 0
     const sizes = ids.length ? await tx.knowledgeDocumentVersion.aggregate({ where: { id: { in: ids } }, _sum: { sourceFileSizeBytes: true } }) : { _sum: { sourceFileSizeBytes: 0 } }
     const legacyRoots = roots.filter((root: any) => root.id !== promotedDocumentId && !Number.isInteger(root.currentReadyVersionId))
     const legacyChunks = legacyRoots.reduce((sum: number, root: any) => sum + root.totalChunks, 0)
     const legacySize = legacyRoots.reduce((sum: bigint, root: any) => sum + BigInt(root.fileSizeBytes), 0n)
-    const allReady = roots.length > 0 && ids.length === roots.length
+    const allVersionedReady = roots.length > 0 && readyRoots.length === roots.length
+    const legacyReady = legacyRoots.filter((root: any) => root._count.versions === 0 && root.chunkStatus === 2 && root._count.chunks > 0 && root._count.chunks === root.totalChunks)
+    const allReady = roots.length > 0 && readyRoots.length + legacyReady.length === roots.length
     await tx.knowledgeBase.update({
       where: { id: knowledgeBaseId },
       data: {
@@ -785,7 +807,7 @@ export class DocumentVersioningService {
         parseStatus: roots.length === 0 ? 0 : allReady ? 2 : 1,
         // Versioned lexical imports have already passed their retrieval gate;
         // retain the compatibility status consumed by the course catalog.
-        ...(allReady ? { embeddingStatus: 2 } : {}),
+        ...(allVersionedReady ? { embeddingStatus: 2 } : {}),
       },
     })
   }
