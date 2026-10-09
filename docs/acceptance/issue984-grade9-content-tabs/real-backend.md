@@ -53,7 +53,7 @@ Raw safe command outputs follow.
 
 ```json
 {
-  "checkedAt": "2026-10-09T06:24:20.687Z",
+  "checkedAt": "2026-10-09T06:40:42.047Z",
   "environment": "isolated local staging",
   "businessApiInterception": false,
   "actualBrowserLogin": true,
@@ -61,11 +61,11 @@ Raw safe command outputs follow.
     "actual admin login and course 78 reader, no API interception",
     "real imported activities, exercises, original example solution",
     "actual PDF source response and selected solution page, unified OCR record",
-    "real backend UI width 320 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
-    "real backend UI width 390 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
-    "real backend UI width 430 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
-    "real backend UI width 1024 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
-    "real backend UI width 1440 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested"
+    "real backend UI and current-theme keyboard focus width 320 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
+    "real backend UI and current-theme keyboard focus width 390 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
+    "real backend UI and current-theme keyboard focus width 430 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
+    "real backend UI and current-theme keyboard focus width 1024 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested",
+    "real backend UI and current-theme keyboard focus width 1440 closed/scrolled/source, no overflow; sidebar fully closed and visible controls hit-tested"
   ],
   "pageErrors": [],
   "actualResponses": [
@@ -87,3 +87,5 @@ Raw safe command outputs follow.
 ```
 
 Follow-up to 94527a74 independent review: first 320px screenshots were captured during the shared navigation closing transition. The final real browser run explicitly waits for `.sidebar.getBoundingClientRect().right <= 1` on mobile, waits for select popup dismissal, and hit-tests visible reading actions and tabs against elementFromPoint. Horizontally scrollable desktop tabs are sampled inside the tablist clipping rectangle; offscreen portions are not reported as covered UI. Final command exit0, all five widths pass. Stable masked screenshots replace the transitional images. No application code or imported data changed. Original failed reports remain private. The 94527a74 partial CI was cancelled with exit143 during review evidence correction; it issued no proof.
+
+Final follow-up to b9e22e03: Spec passed, Standards required theme focus for the new chapter control. A scoped token override now covers chapter, source entry, PDF and source-page actions; the text page button selector wins Element Plus focus styling. Browser regression checks actual keyboard focus-visible, solid outline, width and resolved theme color. The minimal regression and actual-backend five-width replay both exit0; final screenshots/hashes reflect this code. The intermediate text-button specificity failure remains private. b9e22e03 partial CI was cancelled exit143 before issuing proof; it is not a successful baseline.

@@ -43,6 +43,20 @@ test('content tabs isolate each point, keep original solutions and figures, and 
   const cacheDir = await mkdtemp(join(tmpdir(), 'xiangyang-tabs-vite-'))
   let server, browser
   const errors = []
+  async function assertThemeFocus(page, selector) {
+    await page.keyboard.press('Tab')
+    await page.focus(selector)
+    assert.ok(await page.$eval(selector, el => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--color-focus-ring)'
+      el.parentElement.append(probe)
+      const style = getComputedStyle(el)
+      const valid = el.matches(':focus-visible') && style.outlineStyle === 'solid'
+        && parseFloat(style.outlineWidth) >= 2 && style.outlineColor === getComputedStyle(probe).color
+      probe.remove()
+      return valid
+    }), 'keyboard reading actions use the current theme focus ring')
+  }
   async function chooseMobilePoint(page, key) {
     const label = key ? structure.knowledgePoints.find(point => point.key === key).name : '本节全部知识点'
     await page.click('.mobile-point-select .el-select')
@@ -96,6 +110,9 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     await page.waitForFunction(() => document.querySelector('#content-tab-explanation')?.getAttribute('aria-selected') === 'true')
     assert.match(await page.$eval('[role="tabpanel"]', el => el.textContent), /AI整理/)
     await page.click('.source-trigger')
+    await assertThemeFocus(page, '.source-trigger')
+    await assertThemeFocus(page, '.source-pdf-trigger')
+    await assertThemeFocus(page, '.source-page-list button')
     if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
       assert.match(await page.$eval('.source-location', el => el.textContent), /原书物理页：13/, 'knowledge explanation must not default to the example answer on page 12')
       await page.click('.source-block-select .el-select')
@@ -165,6 +182,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
       }
       if (width <= 430) {
         assert.equal(await page.$eval('.mobile-point-select', el => getComputedStyle(el).display), 'flex')
+        await assertThemeFocus(page, '.mobile-tree-toggle')
         await chooseMobilePoint(page, structure.knowledgePoints[0].key)
         await page.waitForFunction(() => document.querySelector('#content-tab-explanation')?.getAttribute('aria-selected') === 'true')
         assert.equal((await page.$$('.original-solution')).length, 0, 'switching the point does not leak the old example')
