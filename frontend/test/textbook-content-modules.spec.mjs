@@ -15,6 +15,7 @@ test('declared roles form separate modules and keep example solutions with the c
   assert.deepEqual(get('activity').blocks.map(block => block.key), ['think'])
   assert.deepEqual(get('example').blocks.map(block => block.key), ['example'])
   assert.deepEqual(get('example').solutions.get('example').map(block => block.key), ['answer'])
+  for (const id of ['explanation', 'activity', 'exercise', 'unclassified']) assert.equal(get(id).solutions.size, 0, 'a content module cannot expose another module\'s paired answer')
   assert.deepEqual(get('exercise').blocks.map(block => block.key), ['exercise', 'recap'])
   assert.deepEqual(get('unclassified').blocks.map(block => block.key), ['unknown'])
   assert.deepEqual(get('original').blocks, blocks)
@@ -27,6 +28,7 @@ test('a worked activity stays an activity and does not become an invented textbo
     { exampleBlockKey: 'activity', solutionBlockKey: 'answer' },
   ])
   assert.equal(modules.find(module => module.id === 'example').blocks.length, 0)
+  assert.equal(modules.find(module => module.id === 'example').solutions.size, 0)
   assert.deepEqual(modules.find(module => module.id === 'activity').solutions.get('activity'), [{ key: 'answer', role: 'solution' }])
 })
 

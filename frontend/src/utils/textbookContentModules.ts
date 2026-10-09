@@ -67,7 +67,7 @@ export function textbookContentModules<T extends TextbookContentBlock>(blocks: T
   ids.push('original')
   return ids.map(id => {
     const visible = blocks.filter(block => id === 'original' || (!paired.has(block.key) && roleModule(block.role) === id))
-    const attached = id === 'original' ? new Map<string, T[]>() : solutions
+    const attached = new Map<string, T[]>(id === 'original' ? [] : [...solutions].filter(([parent]) => visible.some(block => block.key === parent)))
     const figureOwners = new Map<string, FigureOwner>()
     const register = (keys: string[], owner: FigureOwner) => { for (const key of keys) if (!figureOwners.has(key)) figureOwners.set(key, owner) }
     for (const block of visible) {

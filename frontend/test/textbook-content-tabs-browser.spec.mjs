@@ -9,7 +9,7 @@ const fixture = {
   knowledgePoints: [
     { key: 'definition', name: '反比例函数的定义', blockKeys: ['definition', 'activity', 'exercise'], figureKeys: ['point-diagram'] },
     { key: 'domain', name: '自变量取值范围', blockKeys: ['domain'], figureKeys: [] },
-    { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['solution'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
+    { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['solution', 'expression-note'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
   ],
   blocks: [block('definition', 'explanation', '形如 $y=\\frac{k}{x}$（$k\\ne0$）的函数叫反比例函数。', ['whole-page']), block('activity', 'activity', '讨论自变量的范围。'), block('exercise', 'exercise', '判断函数是否为反比例函数。'), block('domain', 'explanation', '自变量不能为零。'), block('example-start', 'example', '题目条件（合成多段题干）：设 y 与 x 满足反比例关系。', ['shared-diagram']), block('example', 'example', '已知 x=-3 时 y=4，求函数表达式。', ['shared-diagram']), block('solution', 'solution', '解：k=-12，故 $y=\\frac{-12}{x}$。', ['shared-diagram', 'solution-diagram'])],
   questions: [{ key: 'q', kind: 'example', type: 'calculation', blockKeys: ['example-start', 'example'], parts: [{ key: 'q:1', label: '1', text: '写出函数表达式。' }, { key: 'q:2', label: '2', text: '求给定自变量时的函数值。' }], knowledgePointKeys: [], figureKeys: ['question-only', 'shared-diagram'], solutionBlockKeys: ['solution'], answerState: 'original_solution' }],
@@ -28,7 +28,8 @@ fixture.blocks.find(block => block.key === 'example').sourcePages = [11, 12]
 fixture.blocks.find(block => block.key === 'solution').pageNumber = 12
 fixture.blocks.find(block => block.key === 'solution').sourceText = 'Synthetic original solution OCR record.'
 fixture.blocks.find(block => block.key === 'solution').sourceEditorialIssues = ['Synthetic editorial correction retained.']
-fixture.pagePreviews = [10, 11, 12].map(pageNumber => ({ pageNumber, imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }))
+fixture.blocks.push({ ...block('expression-note', 'explanation', 'Synthetic expression knowledge explanation.'), pageNumber: 13 })
+fixture.pagePreviews = [10, 11, 12, 13].map(pageNumber => ({ pageNumber, imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }))
 
 test('content tabs isolate each point, keep original solutions and figures, and support keyboard and mobile reading', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { createServer } = await import('vite')
@@ -45,7 +46,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
   async function chooseMobilePoint(page, key) {
     const label = key ? structure.knowledgePoints.find(point => point.key === key).name : '本节全部知识点'
     await page.click('.mobile-point-select .el-select')
-    await page.waitForSelector('.el-select-dropdown__item', { visible: true })
+    await page.waitForFunction(label => [...document.querySelectorAll('.el-select-dropdown__item')].some(item => item.getBoundingClientRect().width && item.textContent.trim() === label), {}, label)
     await page.evaluate(label => [...document.querySelectorAll('.el-select-dropdown__item')].find(item => item.getBoundingClientRect().width && item.textContent.trim() === label).click(), label)
     await page.waitForFunction(label => document.querySelector('.structured-head h3')?.textContent.trim() === (label === '本节全部知识点' ? '教材内容结构' : label), {}, label)
     await page.waitForFunction(() => [...document.querySelectorAll('.el-select-dropdown')].every(dropdown => dropdown.getBoundingClientRect().width === 0))
@@ -64,6 +65,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
       if (!url.pathname.startsWith('/api/')) return request.continue()
       let data
       if (url.pathname === '/api/auth/me') data = { activeRole: 'admin_authorized', availableRoles: ['admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] }
+      else if (url.pathname.endsWith('/structured-source-file')) return request.respond({ status: 200, contentType: 'application/pdf', body: '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF' })
       else if (url.pathname === '/api/courses-admin/textbook-reviews') data = { items: [book], page: 1, total: 1, hasMore: false }
       else if (url.pathname.endsWith('/points/1464')) data = { id: 1464, name: '反比例函数', courseId: 78, chapterId: 2, bodyState: 'present', description: null, sourcePrecision: 'lesson_candidate', path: [], canPass: false, source: { documentVersionRef: 'local-preview', pageNumber: 9 }, review: { status: 'pending', revision: 0 }, structure: { ...structure, source } }
       else return request.respond({ status: 404, body: 'No fixture for this endpoint' })
@@ -77,6 +79,13 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     assert.equal(await page.$eval('#content-tab-explanation', el => el.getAttribute('aria-selected')), 'true')
     assert.equal((await page.$$('.structure-block figure')).length, 0, 'a whole page is not a teaching diagram')
     if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) assert.match(await page.$eval('.point-figure', el => el.textContent), /定义配图/)
+    if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+      await page.click('.point-figure button')
+      await page.waitForSelector('.source-frame')
+      await page.click('.source-close')
+      await page.waitForFunction(() => document.activeElement?.classList.contains('source-trigger'))
+      assert.equal((await page.$$('.structure-source-panel')).length, 0, 'missing-image PDF fallback restores focus even with the comparison panel unmounted')
+    }
     if (process.env.TEXTBOOK_PREVIEW_SCREENSHOT) await page.screenshot({ path: `${process.env.TEXTBOOK_PREVIEW_SCREENSHOT}-definition.png`, fullPage: true })
     await page.focus('#content-tab-explanation')
     await page.keyboard.press('ArrowRight')
@@ -86,6 +95,24 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('确定反比例函数表达式')).click())
     await page.waitForFunction(() => document.querySelector('#content-tab-explanation')?.getAttribute('aria-selected') === 'true')
     assert.match(await page.$eval('[role="tabpanel"]', el => el.textContent), /AI整理/)
+    await page.click('.source-trigger')
+    if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+      assert.match(await page.$eval('.source-location', el => el.textContent), /原书物理页：13/, 'knowledge explanation must not default to the example answer on page 12')
+      await page.click('.source-block-select .el-select')
+      await page.waitForFunction(() => [...document.querySelectorAll('.el-select-dropdown__item')].some(item => item.getBoundingClientRect().width))
+      const options = await page.$$eval('.el-select-dropdown__item', items => items.filter(item => item.getBoundingClientRect().width).map(item => item.textContent))
+      assert.equal(options.length, 1)
+      assert.ok(options.every(text => text.includes('知识讲解') && text.includes('13')), 'other module answers cannot leak into the source selector')
+      await page.keyboard.press('Escape')
+    } else {
+      await page.click('.source-block-select .el-select')
+      await page.waitForFunction(() => [...document.querySelectorAll('.el-select-dropdown__item')].some(item => item.getBoundingClientRect().width))
+      const options = await page.$$eval('.el-select-dropdown__item', items => items.filter(item => item.getBoundingClientRect().width).map(item => item.textContent))
+      assert.equal(options.length, 2, 'an AI-only explanation exposes its two declared original basis blocks')
+      assert.ok(options.every(text => !text.includes('探究活动') && !text.includes('练习')))
+      await page.keyboard.press('Escape')
+    }
+    await page.click('.source-trigger')
     await page.click('#content-tab-example')
     await page.waitForSelector('.original-solution')
     assert.equal((await page.$$('.structure-block')).length, process.env.TEXTBOOK_PREVIEW_MANIFEST ? 1 : 2, 'solution is paired after the whole question, not rendered as a standalone example')

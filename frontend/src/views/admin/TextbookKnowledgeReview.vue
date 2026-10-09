@@ -291,7 +291,8 @@ const activeContentModule = computed(() => contentModules.value.find(module => m
 const sourceComparisonBlocks = computed(() => {
   const module = activeContentModule.value
   const keys = new Set([...(module?.blocks.map(block => block.key) || []), ...[...(module?.solutions.values() || [])].flat().map(block => block.key)])
-  return keys.size ? visibleStructureBlocks.value.filter(block => keys.has(block.key)) : visibleStructureBlocks.value
+  if (!keys.size && moduleHasPointExplanation.value) for (const point of visibleSemanticPoints.value) for (const key of point.blockKeys) keys.add(key)
+  return visibleStructureBlocks.value.filter(block => keys.has(block.key))
 })
 const currentSourceBlock = computed(() => sourceComparisonBlocks.value.find(block => block.key === selectedSourceBlockKey.value) ?? sourceComparisonBlocks.value[0])
 const sourceBlockQuestions = computed(() => detail.value?.structure?.questions.filter(question => [...question.blockKeys, ...(question.analysisBlockKeys || []), ...(question.solutionBlockKeys || [])].includes(currentSourceBlock.value?.key || '')) || [])
@@ -658,7 +659,7 @@ function closeSource(restoreFocus = true) {
   sourceLoading.value = false
   sourceError.value = ''
   releaseSourceUrl()
-  if (wasOpen && restoreFocus) void nextTick(() => (detail.value?.structure ? sourcePdfTriggerButton.value : sourceTriggerButton.value)?.$el?.focus())
+  if (wasOpen && restoreFocus) void nextTick(() => (sourcePdfTriggerButton.value ?? sourceTriggerButton.value)?.$el?.focus())
 }
 
 function trapSourceFocus(event: KeyboardEvent) {
