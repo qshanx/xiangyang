@@ -28,3 +28,14 @@
 发布检查首次被规划器阻断：新证据.txt扩展名未登记，未执行业务CI或发证明。仅将相同原始输出以 fenced text 保存为受支持的.md 文档，不更改规划器或缩减业务范围；源码及受测行为不变。
 
 后端部分CI首次实际执行：2900项，2818通过、16失败、66跳过；16项均为旧通用/六八年级合成夹具误用生产KB70，受新的本册缺源保护拒绝，见 [完整失败输出](issue984-current-pdf-coach-evidence/first-backend-ci-failures.md)。为这些非九上数学夹具使用独立90070编号，问句、页码和行为断言不变，九上数学缺源负例保持。首次修正漏掉fixtureCase动态kbId，留下 [失败记录](issue984-current-pdf-coach-evidence/fixture-repair-first-failure.md)，随后5个相关检索测试文件73/73通过、0跳过，见 [修复输出](issue984-current-pdf-coach-evidence/fixture-repair-pass.md)。四份服务实现字节与fd1a0d47已通过审查的源码完全相同。正式部分CI与独立审查仍需对最新补证提交完成，不复用失败CI证明。
+# 2026-10-10 来源文件续验
+
+PR #1062 合并 SHA `47a35527c4e8d7434ea4c8b01f88c2a8b10e175a` 已通过生产发布 run `37954835420` attempt 2。首次 Pi 合成报告返回 `report_content_invalid`，失败保留；第二次通过备份及报告门禁。恢复点 `/data/xiangyang-backups/20261009T160326Z-pre-47a35527c4e8d7434ea4c8b01f88c2a8b10e175a`。
+
+正式认证 API 重放当前 ready 回执复用 `document-version:519:4`；教师首节3点/20块/16题和56137394字节原书完整哈希通过，复核pending未改。学生目录可选，课程30点；真实模型两轮1127/1286字符，3条引用均为Doc519/version18及原书哈希。验收脚本首次误把合法SSE201当失败，已读回自己的会话并用原幂等键恢复，不重复生成首问。学生preview正文非空；原书文件仍503，因此来源访问未通过。
+
+只读定位：持久locator为相对 `sha256/28/<PDF哈希>`；生产正式版本根已配置而显式学习根缺失。候选修复只在显式学习根未配置时复用正式版本根。真实合成文件、显式优先、空/缺失配置拒绝及原有文件Owner保护7/7通过、0跳过，Nest build通过。此为AC-04代码证据；正式部分CI、审查、发布和生产文件复验仍待执行。生产浏览器受策略限制未验收，不关闭Issue。
+
+来源读取候选 `1afa606f` 默认后端部分CI已通过；原始执行与源码绑定见 [来源根补证](issue984-current-pdf-coach-evidence/source-root-validation.md)，[首次失败审查](issue984-current-pdf-coach-evidence/source-root-first-review-failed.md)保留。完整AC-04生产文件要求恢复，新增AC-05仅拆出发布前代码门禁，正式发布后必须继续V-04，本轮交付不延期。
+
+第二次审查Standards通过，Spec的AC-05因范围/撤权/版本变化保护只有Mock证据而not_verified，原报告见 [第二次审查](issue984-current-pdf-coach-evidence/source-root-second-review-not-verified.md)。已补 [实际描述符与Owner保护原始记录](issue984-current-pdf-coach-evidence/source-root-real-protection.md)：实际绝对/后缀范围、不可满足范围、类型、哈希及首字节前撤权/版本变化7/7通过。仅文件/Owner集成，不称真实数据库或生产；服务源码不变，代码提交9789ead1及指纹已绑定。
