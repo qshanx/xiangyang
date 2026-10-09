@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { test } from 'node:test'
+import { test, mock } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { validateRegions } from '../src/student/photo-study/photo-regions'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
@@ -262,4 +262,77 @@ test('photo cards reject persisted control characters instead of corrupting math
   await assert.rejects(read(), /无法可靠读取的字符/)
   response = { ...completePhotoCard, title: '第一行\n第二行' }
   assert.equal((await read()).title, '第一行\n第二行')
+})
+
+// Exercise the public intake path and inspect the actual provider payload.
+async function intakeImageRequest(data: Buffer, mimeType = 'image/png', regions = false, signal?: AbortSignal) {
+  const metadata = await sharp(data).metadata()
+  const model = { id: 17, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let sent = ''
+  ;(service as any).requests.complete = async ({ messages }: any) => {
+    sent = messages[1].content[1].image_url.url
+    return regions ? JSON.stringify({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: metadata.width, pageHeight: metadata.height,
+      questions: [{ rect: { x: 100, y: 200, width: 500, height: 600 }, materialRects: [] }] })
+      : JSON.stringify({ kind: 'single', questionCount: 1, question: completePhotoCard })
+  }
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType, data }, signal)
+  return { sent, result }
+}
+
+async function largeOpaquePng() {
+  // Fixed textured paper makes a realistic large PNG without a network or random test seed.
+  const pixels = Buffer.alloc(1024 * 768 * 3)
+  let seed = 7
+  for (let i = 0; i < pixels.length; i += 3) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const value = 220 + seed % 36
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = value
+  }
+  return sharp(pixels, { raw: { width: 1024, height: 768, channels: 3 } }).png().toBuffer()
+}
+
+test('large opaque PNG intake sends a smaller same-size JPEG while retaining source bytes and region coordinates', async () => {
+  const data = await largeOpaquePng(), original = Buffer.from(data)
+  assert.ok(data.length > 256 * 1024)
+  const { sent, result } = await intakeImageRequest(data, 'image/png', true)
+  assert.ok(sent.startsWith('data:image/jpeg;base64,'), 'large PNG must not be transferred unchanged')
+  const transmitted = Buffer.from(sent.split(',')[1], 'base64')
+  assert.ok(transmitted.length < data.length)
+  const metadata = await sharp(transmitted).metadata()
+  assert.deepEqual([metadata.width, metadata.height], [1024, 768])
+  assert.deepEqual(data, original)
+  assert.deepEqual(result[0].rect, { x: 102, y: 153, width: 513, height: 462 })
+})
+
+test('intake preserves small PNG, transparent PNG and existing JPEG bytes', async () => {
+  const large = await largeOpaquePng()
+  const inputs = [
+    { mimeType: 'image/png', data: await sharp({ create: { width: 10, height: 10, channels: 3, background: '#fff' } }).png().toBuffer() },
+    { mimeType: 'image/png', data: await sharp(large).ensureAlpha(0.5).png().toBuffer() },
+    { mimeType: 'image/jpeg', data: await sharp(large).jpeg().toBuffer() },
+  ]
+  for (const input of inputs) {
+    const { sent } = await intakeImageRequest(input.data, input.mimeType)
+    assert.equal(sent, `data:${input.mimeType};base64,${input.data.toString('base64')}`)
+  }
+})
+
+test('optional JPEG encoding failure retains original intake payload', async () => {
+  const data = await largeOpaquePng()
+  const encoder = mock.method(sharp.prototype, 'jpeg', () => { throw new Error('synthetic encoder failure') })
+  try {
+    const { sent } = await intakeImageRequest(data)
+    assert.equal(sent, `data:image/png;base64,${data.toString('base64')}`)
+  } finally { encoder.mock.restore() }
+})
+
+test('cancelled page intake does not encode or dispatch another image', async () => {
+  const data = await largeOpaquePng()
+  const encoder = mock.method(sharp.prototype, 'jpeg', () => { throw new Error('encoder must not run') })
+  try {
+    await assert.rejects(intakeImageRequest(data, 'image/png', false, AbortSignal.abort(new Error('cancelled by learner'))), /cancelled by learner/)
+    assert.equal(encoder.mock.callCount(), 0)
+  } finally { encoder.mock.restore() }
 })

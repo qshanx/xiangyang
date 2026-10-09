@@ -300,11 +300,21 @@ export class StudentWrongQuestionAiAnalysisService {
     const instruction = independentReference ? PHOTO_STUDY_SOURCE_RECOGNITION : PHOTO_STUDY_RECOGNITION
     const locationPrompt = '【定位分支】定位图片内各道独立题目和相关共用材料。坐标统一使用归一化千分坐标，不是原图像素：左上角为(0,0)，右下角为(1000,1000)，x、y、width、height 均为整数。完整题干、条件、选项、学生作答及关联图表必须被题框或材料框覆盖；框可适当留白，不能截断文字。每道题的材料框按阅读顺序列出，不要解题、评分或猜测缺失文字。只输出 JSON：{"coordinateSpace":"normalized_1000","pageWidth":原图宽度,"pageHeight":原图高度,"questions":[{"rect":{"x":0,"y":0,"width":100,"height":100},"materialRects":[]}]}。无法可靠定位时 questions 为 []。'
     return this.measureAttempt(recognizeSingle ? 'photo_page_intake' : 'photo_question_locate', randomUUID(), 1, model, async () => {
+      signal?.throwIfAborted()
+      let requestImage = image
+      // Keep the stored source and its pixel coordinates; only reduce the inference payload.
+      if (image.mimeType === 'image/png' && image.data.length > 256 * 1024 && !dimensions.hasAlpha) {
+        try {
+          const jpeg = await sharp(image.data).jpeg({ quality: 90, chromaSubsampling: '4:4:4' }).toBuffer()
+          if (jpeg.length < image.data.length) requestImage = { mimeType: 'image/jpeg', data: jpeg }
+        } catch { /* Optional encoding must not block an otherwise valid original request. */ }
+      }
+      signal?.throwIfAborted()
       const content = await this.requests.complete({ model, purpose: 'recognition', signal, maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, messages: [
         { role: 'system', content: (recognizeSingle ? `${instruction.systemPrompt}\n【整页首次判读协议，替代上方根对象格式】先检查整张图片的独立题目数量，不把多道独立题合并成一道。仅能明确确认整张图片只有一道独立题时，直接识别整张原图并输出 {"kind":"single","questionCount":1,"question":上述完整题卡对象}，包含该题全部小问、图表及完整性依据；题干不完整仍在question中如实标记，不猜造。若有多道独立题，或不能确认只有一道，则仅定位各独立题及共用材料，输出下述坐标对象并加上 "kind":"regions"；此分支不识别或求解，不包含question字段。\n` : '') + locationPrompt.replace('{"coordinateSpace"', recognizeSingle ? '{"kind":"regions","coordinateSpace"' : '{"coordinateSpace"') },
         { role: 'user', content: [
           { type: 'text', text: `本次归一化图片的自然像素尺寸是宽 ${pageWidth}、高 ${pageHeight}。${recognizeSingle ? '明确确认只有一道独立题时同次返回single完整题卡；多题或不能确认时返回regions。' : ''}定位分支只输出 normalized_1000 千分坐标，并在 pageWidth/pageHeight 原样回填这两个尺寸；不要输出像素坐标。` },
-          { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
+          { type: 'image_url', image_url: { url: `data:${requestImage.mimeType};base64,${requestImage.data.toString('base64')}` } },
         ] },
       ] })
       const parsed = parseJson(content) as any
