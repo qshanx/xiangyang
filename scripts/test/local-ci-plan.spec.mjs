@@ -12,7 +12,7 @@ const newSource = oldSource.replace('voice-v1', 'emily-gb-v2')
 
 test('only the registered textbook tab visual evidence is documentation', () => {
   for (const kind of ['mock', 'masked']) for (const width of [320, 390, 430, 1024, 1440]) {
-    for (const phase of ['', '-scrolled']) assert.equal(classify([`docs/acceptance/issue984-grade9-content-tabs/visuals/${kind}-tabs-${width}${phase}.png`]), 'docs')
+    for (const phase of ['', '-scrolled', '-source']) assert.equal(classify([`docs/acceptance/issue984-grade9-content-tabs/visuals/${kind}-tabs-${width}${phase}.png`]), 'docs')
   }
   assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/unregistered.json']), 'full')
   assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/mock-tabs-unknown.png']), 'full')

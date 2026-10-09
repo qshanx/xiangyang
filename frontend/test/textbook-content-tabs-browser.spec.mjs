@@ -23,6 +23,12 @@ const fixture = {
   teachingThemes: [{ key: 'theme', order: 1, name: '反比例函数', knowledgePointKeys: ['definition', 'domain', 'expression'] }],
   pagePreviews: [], issues: [],
 }
+fixture.blocks.find(block => block.key === 'example').pageNumber = 11
+fixture.blocks.find(block => block.key === 'example').sourcePages = [11, 12]
+fixture.blocks.find(block => block.key === 'solution').pageNumber = 12
+fixture.blocks.find(block => block.key === 'solution').sourceText = 'Synthetic original solution OCR record.'
+fixture.blocks.find(block => block.key === 'solution').sourceEditorialIssues = ['Synthetic editorial correction retained.']
+fixture.pagePreviews = [10, 11, 12].map(pageNumber => ({ pageNumber, imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }))
 
 test('content tabs isolate each point, keep original solutions and figures, and support keyboard and mobile reading', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { createServer } = await import('vite')
@@ -76,7 +82,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     await page.keyboard.press('ArrowRight')
     await page.waitForFunction(() => document.activeElement?.id === 'content-tab-activity')
     assert.equal(await page.$eval('#content-tab-activity', el => el.getAttribute('aria-selected')), 'true')
-    assert.equal((await page.$$('.structure-block header')).length, structure.blocks.filter(b => b.role === 'activity' && structure.knowledgePoints[0].blockKeys.includes(b.key)).length)
+    assert.equal((await page.$$('.structure-block header')).length, process.env.TEXTBOOK_PREVIEW_MANIFEST ? 6 : 1, 'activities remain reachable through declared question relations with only two core point references')
     await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('确定反比例函数表达式')).click())
     await page.waitForFunction(() => document.querySelector('#content-tab-explanation')?.getAttribute('aria-selected') === 'true')
     assert.match(await page.$eval('[role="tabpanel"]', el => el.textContent), /AI整理/)
@@ -158,7 +164,9 @@ test('content tabs isolate each point, keep original solutions and figures, and 
       await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('反比例函数的定义')).click())
       await page.click('#content-tab-exercise')
       await page.waitForSelector('.structure-block')
-      const expectedExercises = structure.blocks.filter(block => block.role === 'exercise' && structure.knowledgePoints[0].blockKeys.includes(block.key))
+      const expectedKeys = new Set(structure.questions.filter(question => question.knowledgePointKeys.includes(structure.knowledgePoints[0].key)).flatMap(question => question.blockKeys))
+      const expectedExercises = structure.blocks.filter(block => block.role === 'exercise' && expectedKeys.has(block.key))
+      assert.equal(expectedExercises.length, 6, 'the fixed first-section manifest keeps all six definition exercises')
       assert.equal((await page.$$('.structure-block')).length, expectedExercises.length)
       const visibleText = await page.$eval('[role="tabpanel"]', el => el.textContent.replace(/\s/g, ''))
       for (const block of expectedExercises) {
@@ -168,8 +176,48 @@ test('content tabs isolate each point, keep original solutions and figures, and 
         assert.ok(visibleText.includes(lastLine), 'exercise ending is retained')
       }
     }
-    await page.evaluate(() => [...document.querySelectorAll('.content-actions button')].find(el => el.textContent.includes('原书对照')).click())
-    await page.waitForSelector('.structure-source-panel')
+    await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('确定反比例函数表达式')).click())
+    await page.click('#content-tab-example')
+    for (const width of [320, 390, 430, 1024, 1440]) {
+      await page.setViewport({ width, height: 844 })
+      assert.equal((await page.$$('.block-provenance')).length, 0, 'each source/solution must not introduce its own provenance toggle')
+      assert.equal((await page.$$('.candidate-state')).length, 1, 'candidate state is shown once')
+      assert.equal((await page.$$('.source-trigger')).length, 1, 'one source-comparison entry serves the reader')
+      assert.doesNotMatch(await page.$eval('[role="tabpanel"]', el => el.textContent), /AI答案未生成|关系待人工确认|规范清单/)
+      await page.$eval('.original-solution', el => el.click())
+      await page.click('.source-trigger')
+      await page.waitForSelector('.source-record')
+      const solution = structure.blocks.find(block => block.role === 'solution')
+      assert.ok((await page.$eval('.source-location', el => el.textContent)).includes(String(solution.pageNumber)), 'source comparison follows the currently selected original solution')
+      await page.$eval('.source-record', el => { el.open = true })
+      if (!process.env.TEXTBOOK_PREVIEW_MANIFEST) {
+        assert.match(await page.$eval('.ocr-source', el => el.textContent), /Synthetic original solution OCR/)
+        assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /Synthetic editorial correction/)
+      }
+      await page.click('.source-block-select .el-select')
+      await page.waitForFunction(() => [...document.querySelectorAll('.el-select-dropdown__item')].some(item => item.getBoundingClientRect().width && item.textContent.includes('· 例题 ·')))
+      const exampleBlock = structure.blocks.filter(block => block.role === 'example').at(-1)
+      const expectedPages = exampleBlock.sourcePages || [exampleBlock.pageNumber]
+      await page.evaluate(pages => [...document.querySelectorAll('.el-select-dropdown__item')].find(item => item.getBoundingClientRect().width && item.textContent.includes('· 例题 ·') && item.textContent.replace(/\s/g, '').includes(`第${pages.join('、')}页`)).click(), expectedPages)
+      await page.waitForFunction(() => [...document.querySelectorAll('.el-select-dropdown')].every(dropdown => dropdown.getBoundingClientRect().width === 0))
+      const pageButtons = await page.$$eval('.source-page-list button', elements => elements.map(el => el.textContent.trim()))
+      assert.deepEqual(pageButtons, expectedPages.map(pageNumber => `第 ${pageNumber} 页`), 'all cross-page source locations are preserved')
+      const lastPage = expectedPages.at(-1)
+      await page.evaluate(lastPage => [...document.querySelectorAll('.source-page-list button')].find(el => el.textContent.trim() === `第 ${lastPage} 页`).click(), lastPage)
+      assert.match(await page.$eval('.structure-source-panel img', el => el.alt), new RegExp(`第 ${lastPage} 页`))
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${width}px open comparison must not overflow`)
+      assert.ok(await page.$eval('.normalized-body', el => el.getBoundingClientRect().width) > (width <= 430 ? width - 140 : 300), 'source comparison leaves a readable body')
+      if (process.env.TEXTBOOK_UI_VISUALS_DIR) {
+        const masked = Boolean(process.env.TEXTBOOK_PREVIEW_MANIFEST)
+        const style = masked ? await page.addStyleTag({ content: '.rich-body, .question-relation { position:relative !important; } .rich-body::after, .question-relation::after { content:"教材内容已遮蔽"; position:absolute; inset:0; background:#e5e7eb; color:#475569; font:12px sans-serif; padding:4px; z-index:5; } .structured-content img { visibility:hidden !important; } .source-record { position:relative !important; } .source-record::after { content:"Source records masked"; position:absolute; inset:20px 0 0; background:#e5e7eb; color:#475569; font:12px sans-serif; z-index:6; }' }) : null
+        await page.screenshot({ path: join(process.env.TEXTBOOK_UI_VISUALS_DIR, `${masked ? 'masked' : 'mock'}-tabs-${width}-source.png`), fullPage: true })
+        if (style) await style.evaluate(el => el.remove())
+      }
+      if (process.env.TEXTBOOK_PREVIEW_SCREENSHOT && [390, 1440].includes(width)) await page.screenshot({ path: `${process.env.TEXTBOOK_PREVIEW_SCREENSHOT}-source-${width}.png`, fullPage: true })
+      await page.click('.source-trigger')
+      await page.waitForFunction(() => !document.querySelector('.structure-source-panel'))
+      assert.equal(await page.$eval('#content-tab-example', el => el.getAttribute('aria-selected')), 'true', 'closing comparison keeps the current content tab')
+    }
     assert.deepEqual(errors, [])
   } finally {
     await browser?.close()

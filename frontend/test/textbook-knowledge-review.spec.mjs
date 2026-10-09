@@ -93,11 +93,12 @@ test('structure candidates retain OCR evidence, correction notes, and one PDF pa
   assert.match(page, /候选状态：<\/strong>待人工复核 · 未入库 · 不可评分/)
   assert.match(page, /isGrade9ReviewableTextbook/)
   assert.match(page, /候选状态：<\/strong>待人工复核 · 教材可调用 · 不自动评分/)
-  assert.match(page, /查看出处与识别依据/)
+  assert.doesNotMatch(page, /查看出处与识别依据|查看解答出处与识别依据/)
+  assert.match(page, /识别记录与来源版本/)
   assert.match(page, /OCR 原文/)
   assert.match(page, /function blockHasSourceDifference/)
-  assert.match(page, /v-if="blockHasEditorialIssues\(block\)"/)
-  assert.match(page, /OCR 原文与规范整理差异 · 待人工复核/)
+  assert.match(page, /v-if="blockHasEditorialIssues\(currentSourceBlock\)"/)
+  assert.match(page, /规范整理记录/)
   assert.match(page, /question\.stem && !questionStemMatchesBlock\(question, block\)/)
   assert.match(page, /复用既有知识点，逐题关联待核/)
   assert.match(page, /v-else-if="!detail\.structure\.reviewReferences\?\.length"/)
@@ -155,8 +156,8 @@ test('review selection is canonicalized in the route and source actions use form
   assert.match(page, /if \(!routeSelectionRestored\)/)
   assert.match(page, /function syncReviewSelection\(\)/)
   assert.match(page, /<el-button v-if="selectedStructurePoint \|\| selectedTeachingThemeKey" type="primary" link @click="showWholeStructure"/)
-  assert.match(page, /<el-button type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource"/)
-  assert.match(page, /<el-button v-for="page in visiblePagePreviews"/)
+  assert.match(page, /<el-button[^>]*class="source-pdf-trigger" type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource"/)
+  assert.match(page, /<el-button v-for="pageNumber in currentSourceBlock.sourcePages \|\| \[currentSourceBlock.pageNumber\]"/)
 })
 
 test('source confirmation, review revision, and stale request guards are explicit', () => {
@@ -342,12 +343,11 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的基本概念'))
     await page.waitForFunction(() => document.querySelector('.knowledge-outline-item.active')?.textContent.includes('三角形的定义'))
     assert.match(await page.$eval('.candidate-state', el => el.textContent), /待人工复核\s*·\s*未入库\s*·\s*不可评分/)
-    assert.match(await page.$eval('.ocr-source', el => el.textContent), /OCR 原文[\s\S]*所组威/)
-    assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /OCR 识别“组威”已按原书更正为“组成”/)
     assert.equal((await page.$$('.structure-source-panel')).length, 0, '原书对照默认收起，主阅读区保持宽敞')
+    assert.equal((await page.$$('.block-provenance')).length, 0, '正文与原解不重复展示出处入口')
     async function openComparison() {
       if (!await page.$('.structure-source-panel')) {
-        await page.evaluate(() => [...document.querySelectorAll('.content-actions button')].find(el => el.textContent.includes('原书对照')).click())
+        await page.click('.source-trigger')
         await page.waitForSelector('.structure-source-panel')
       }
     }
@@ -355,12 +355,14 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '桌面端应以单一 PDF 原书页预览与 OCR/正文同屏对照')
     assert.equal((await page.$$('.structure-source-panel')).length, 1, '结构内容只能有一个 PDF 原书页对照侧栏')
 
-    await page.evaluate(() => { document.querySelector('.block-provenance').open = true })
-    assert.match(await page.$eval('.block-provenance', el => el.textContent), /PDF 第 9 页/)
+    await page.evaluate(() => { document.querySelector('.source-record').open = true })
+    assert.match(await page.$eval('.source-location', el => el.textContent), /原书物理页：9/)
+    assert.match(await page.$eval('.ocr-source', el => el.textContent), /OCR 原文[\s\S]*所组威/)
+    assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /OCR 识别“组威”已按原书更正为“组成”/)
 
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /教学主题\s*\(2\)/)
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /原书第 9 页/)
-    assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /待人工复核/)
+    assert.equal((await page.$$('.teaching-theme-state,.knowledge-state')).length, 0, '候选复核状态统一提示，不在每个目录项重复')
     assert.match(await page.$eval('.knowledge-outline', el => el.textContent), /本节知识点\s*\(1\)/)
     assert.equal((await page.$$('.knowledge-outline-item')).length, 1, '选中教学主题后只展示其知识点')
     assert.equal(await page.$eval('.structure-block figure img', el => el.getAttribute('src')), pointCropImage, '知识点栏只显示关联的独立裁图')
@@ -398,7 +400,9 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(new URL(page.url()).searchParams.get('reviewOffline'), '1-6', '刷新后应保留当前回顾候选')
     assert.match(await page.$eval('.candidate-state', el => el.textContent), /待人工复核\s*·\s*未入库\s*·\s*不可评分/, '原书独立回顾内容必须保持候选状态')
     assert.match(await page.$eval('.review-reference-point', el => el.textContent), /复用已学知识点\s*·\s*关联待核[\s\S]*1-1\s*·\s*三角形的定义与组成\s*·\s*待人工复核/, '回顾内容只复用已学知识点，关联仍待核')
-    assert.match(await page.$eval('.question-relation', el => el.textContent), /复用既有知识点，逐题关联待核[\s\S]*不可评分/, '每道回顾题都必须保留逐题关联待核且不可评分')
+    await openComparison()
+    await page.evaluate(() => { document.querySelector('.source-record').open = true })
+    assert.match(await page.$eval('.question-source-record', el => el.textContent), /复用既有知识点，逐题关联待核[\s\S]*不可评分/, '回顾题逐题关联待核且不可评分的元数据保留在统一对照中')
     assert.equal(await page.$('.structure-warning'), null, '已有复用知识点时不得误报为未结构化')
     assert.equal(await page.$('.review'), null, '原书独立内容不得出现旧知识点审核面板')
 
@@ -406,7 +410,7 @@ test('browser reads every book page and full body, then confirms the current sou
       await openComparison()
       assert.match(await page.$eval('.structure-source-panel', el => el.textContent), new RegExp(`PDF 原书页对照[\\s\\S]*原书第 ${candidate.pageNumber} 页`), `${candidate.sectionCode} 顶部原书对照必须保持候选物理页`)
       const sourceRequest = page.waitForRequest(request => request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/source-file'), { timeout: 5000 })
-      await page.click('.source-trigger')
+      await page.click('.source-pdf-trigger')
       await sourceRequest
       await page.waitForSelector('.source-frame')
       assert.match(await page.$eval('.source-frame', frame => frame.getAttribute('src') || ''), new RegExp(`#page=${candidate.pageNumber}$`), `${candidate.sectionCode} 顶部“对照教材原书”不能回退到第 1 页`)

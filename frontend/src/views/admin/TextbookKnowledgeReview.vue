@@ -48,7 +48,7 @@
           <template v-else-if="detail">
             <div class="paper-head">
               <div><h2>{{ detail.name }}</h2></div>
-              <div class="head-actions"><el-button :loading="loadingDetail" @click="refreshDetail">刷新详情</el-button><el-button ref="sourceTriggerButton" class="source-trigger" plain :disabled="!detail.source && !detail.structure" @click="openCurrentSource">对照教材原书 ↗</el-button></div>
+              <div class="head-actions"><el-button :loading="loadingDetail" @click="refreshDetail">刷新详情</el-button><el-button ref="sourceTriggerButton" class="source-trigger" plain :disabled="!detail.source && !detail.structure" :aria-expanded="detail.structure ? showSourceComparison : sourceOpen" @click="toggleSourceComparison">{{ detail.structure ? (showSourceComparison ? '收起原书对照' : '原书对照') : '对照教材原书 ↗' }}</el-button></div>
             </div>
             <section v-if="detail.structure" class="structured-content" aria-label="教材结构候选">
               <div class="structured-layout" :class="{ 'with-source': showSourceComparison }">
@@ -57,27 +57,38 @@
                   <h4>PDF 原书页对照</h4>
                   <p>已保存的整页预览用于和当前正文、OCR 原文同屏复核；预览不替代清晰原 PDF。</p>
                   <p v-if="!currentStructurePagePreview">当前正文对应页尚无已保存的整页预览，请打开清晰 PDF 原书进行人工核对。</p>
-                  <el-button type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource">打开清晰 PDF 原书</el-button>
+                  <div v-if="sourceComparisonBlocks.length" class="source-block-select"><label for="source-block">对照内容</label><el-select id="source-block" :model-value="currentSourceBlock?.key" @change="selectSourceBlock"><el-option v-for="(block, index) in sourceComparisonBlocks" :key="block.key" :value="block.key" :label="`${index + 1}. ${block.column} · ${roleLabel(block.role)} · 第 ${(block.sourcePages || [block.pageNumber]).join('、')} 页`" /></el-select></div>
+                  <p v-if="currentSourceBlock" class="source-location">原书物理页：{{ (currentSourceBlock.sourcePages || [currentSourceBlock.pageNumber]).join('、') }}</p>
+                  <el-button ref="sourcePdfTriggerButton" class="source-pdf-trigger" type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource">打开清晰 PDF 原书</el-button>
                 </div>
+                <details class="source-record">
+                  <summary>识别记录与来源版本</summary>
+                  <template v-if="currentSourceBlock">
+                    <p>{{ currentSourceBlock.column }} · {{ roleLabel(currentSourceBlock.role) }} · {{ currentSourceBlock.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</p>
+                    <div class="ocr-source" :class="{ changed: blockHasSourceDifference(currentSourceBlock) }"><h5>OCR 原文<span v-if="blockHasSourceDifference(currentSourceBlock)"> · 与规范正文有差异</span></h5><div v-if="currentSourceBlock.sourceText" class="rich-body" v-html="renderRichMarkdown(currentSourceBlock.sourceText)"></div><p v-else class="muted">本候选未保存独立 OCR 原文；请对照原 PDF。</p></div>
+                    <aside v-if="blockHasEditorialIssues(currentSourceBlock)" class="source-editorial-issues"><strong>规范整理记录</strong><ul><li v-for="issue in currentSourceBlock.sourceEditorialIssues || []" :key="issue">{{ issue }}</li></ul></aside>
+                    <div v-for="question in sourceBlockQuestions" :key="question.key" class="question-source-record"><p>{{ question.kind === 'example' ? '原例题' : question.kind === 'worked_activity' ? '原书活动与推理' : '练习' }} · 类型：{{ questionTypeLabel(question.type) }}</p><p>对应知识点：{{ question.knowledgePointKeys.length ? question.knowledgePointKeys.map(pointName).join('；') : detail.structure.reviewReferences?.length ? '复用既有知识点，逐题关联待核' : '尚未归属' }} · 关系待人工确认</p><p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p></div>
+                  </template>
+                  <ul><li v-for="issue in detail.structure.issues" :key="issue">{{ issue }}</li></ul><p>{{ detail.structure.source.bindingScope === 'course_source_anchor' ? '原书身份锚（本节点无课时绑定）' : '课程绑定' }}：{{ detail.structure.source.bindingDocumentVersionRef }}；候选OCR版本：{{ detail.structure.source.contentDocumentVersionRef }}；候选规范清单：{{ detail.structure.source.manifestHash }}；原PDF：{{ detail.structure.source.pdfHash }}</p>
+                </details>
                 <figure v-if="currentStructurePagePreview">
                   <img :src="currentStructurePagePreview.imageData" :alt="`原书第 ${currentStructurePagePreview.pageNumber} 页预览`" loading="lazy" />
                   <figcaption>原书第 {{ currentStructurePagePreview.pageNumber }} 页</figcaption>
                 </figure>
-                <details v-if="visiblePagePreviews.length" class="source-page-list">
-                  <summary>已保存原书页 · {{ visiblePagePreviews.length }} 页</summary>
-                  <div><el-button v-for="page in visiblePagePreviews" :key="page.pageNumber" type="primary" text size="small" :class="{ active: currentStructurePage === page.pageNumber }" @click="selectStructurePage(page.pageNumber)">第 {{ page.pageNumber }} 页</el-button></div>
-                </details>
+                <div v-if="currentSourceBlock" class="source-page-list">
+                  <el-button v-for="pageNumber in currentSourceBlock.sourcePages || [currentSourceBlock.pageNumber]" :key="pageNumber" type="primary" text size="small" :class="{ active: currentStructurePage === pageNumber }" @click="selectStructurePage(pageNumber)">第 {{ pageNumber }} 页</el-button>
+                </div>
               </aside>
               <div class="structured-body">
               <div class="structured-head">
                 <div><h3>{{ selectedContentPoint?.name || '教材内容结构' }}</h3><p v-if="isGrade9ReviewableTextbook" class="candidate-state"><strong>候选状态：</strong>待人工复核 · 教材可调用 · 不自动评分</p><p v-else class="candidate-state"><strong>候选状态：</strong>待人工复核 · 未入库 · 不可评分</p></div>
-                <div class="content-actions"><el-button v-if="selectedStructurePoint || selectedTeachingThemeKey" type="primary" link @click="showWholeStructure">查看本节全部内容</el-button><el-button link :aria-expanded="showSourceComparison" @click="showSourceComparison = !showSourceComparison">{{ showSourceComparison ? '收起原书对照' : '原书对照' }}</el-button></div>
+                <div class="content-actions"><el-button v-if="selectedStructurePoint || selectedTeachingThemeKey" type="primary" link @click="showWholeStructure">查看本节全部内容</el-button></div>
               </div>
               <section v-if="teachingThemes.length > 1" class="teaching-theme-selector" aria-label="教学主题目录">
                 <div class="teaching-theme-head"><h4>教学主题 <span>({{ teachingThemes.length }})</span></h4><p>先选择教学主题，再核对其知识点、原书正文、教材图和题目。全部仍待人工复核。</p></div>
                 <div class="teaching-theme-list">
                   <button v-for="theme in teachingThemes" :key="theme.key" type="button" class="teaching-theme-item" :class="{ active: selectedTeachingThemeKey === theme.key }" :aria-pressed="selectedTeachingThemeKey === theme.key" @click="selectTeachingTheme(theme)">
-                    <span class="teaching-theme-order">{{ theme.order }}</span><span class="teaching-theme-name"><strong>{{ theme.name }}</strong><small>原书第 {{ sourcePageSpan(teachingThemeSourcePages(theme)) }} 页 · {{ teachingThemePoints(theme).length }} 个知识点</small></span><span class="teaching-theme-state">待人工复核</span>
+                    <span class="teaching-theme-order">{{ theme.order }}</span><span class="teaching-theme-name"><strong>{{ theme.name }}</strong><small>原书第 {{ sourcePageSpan(teachingThemeSourcePages(theme)) }} 页 · {{ teachingThemePoints(theme).length }} 个知识点</small></span>
                   </button>
                 </div>
               </section>
@@ -86,7 +97,7 @@
                 <div class="knowledge-outline-head"><h4>本节知识点 <span>({{ visibleStructurePoints.length }})</span></h4><p v-if="selectedTeachingTheme">当前主题：{{ selectedTeachingTheme.name }} · 原书第 {{ sourcePageSpan(teachingThemeSourcePages(selectedTeachingTheme)) }} 页。点击一个知识点，只查看它关联的原书内容、插图和题目。</p><p v-else>点击一个知识点，只查看它关联的原书内容、插图和题目。</p></div>
                 <div class="knowledge-outline-list">
                   <button v-for="(point, index) in visibleStructurePoints" :key="point.key" type="button" class="knowledge-outline-item" :class="{ active: selectedStructurePoint === point.key }" :aria-pressed="selectedStructurePoint === point.key" @click="selectStructurePoint(point)">
-                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>{{ pointBlocks(point).length }} 个内容段落</small></span><span class="knowledge-state">待复核</span>
+                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>{{ pointBlocks(point).length }} 个内容段落</small></span>
                   </button>
                 </div>
               </section>
@@ -107,24 +118,10 @@
                 <el-button v-if="!figure.imageData" link @click="openSource(figure.pageNumber, true)">查看配图原页</el-button>
               </figure>
               <p v-if="!activeContentModule?.blocks.length && !moduleHasPointExplanation" class="module-empty">当前知识点尚无{{ activeContentModule?.label }}内容，可切换其他选项卡或查看本节全部内容。</p>
-              <article v-for="block in activeContentModule?.blocks || []" :key="block.key" class="structure-block">
+              <article v-for="block in activeContentModule?.blocks || []" :key="block.key" class="structure-block" :data-source-key="block.key" @click="selectSourceBlock(block.key)">
                 <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }}</span></header>
                 <div class="structure-block-copy">
                     <div class="normalized-body rich-body" v-html="renderRichMarkdown(block.text)"></div>
-                    <details class="block-provenance">
-                      <summary>查看出处与识别依据</summary>
-                      <p>PDF 第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</p>
-                      <el-button link type="primary" size="small" @click="showSourceComparison = true; selectStructurePage(block.pageNumber)">对照本页</el-button><el-button link type="primary" size="small" @click="openSource(block.pageNumber, true)">打开清晰 PDF 原书</el-button>
-                    <details class="ocr-source" :class="{ changed: blockHasSourceDifference(block) }" :open="blockHasEditorialIssues(block)">
-                      <summary>OCR 原文 <span v-if="blockHasSourceDifference(block)">· 与规范正文有差异</span></summary>
-                      <div v-if="block.sourceText" class="rich-body" v-html="renderRichMarkdown(block.sourceText)"></div>
-                      <p v-else class="muted">本候选未保存独立 OCR 原文；请打开原书页核对规范整理正文。</p>
-                    </details>
-                    <aside v-if="blockHasEditorialIssues(block)" class="source-editorial-issues" aria-label="OCR 原文与规范整理差异">
-                      <strong>OCR 原文与规范整理差异 · 待人工复核</strong>
-                      <ul><li v-for="issue in block.sourceEditorialIssues || []" :key="issue">{{ issue }}</li></ul>
-                    </aside>
-                    </details>
                 </div>
                 <figure v-for="figure in blockFigures(block.figureKeys, block.key)" :key="figure.key">
                   <img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" />
@@ -132,20 +129,17 @@
                   <el-button v-if="!figure.imageData" link type="primary" size="small" @click="openSource(figure.pageNumber, true)">配图区域待核，查看原页</el-button>
                 </figure>
                 <section v-for="question in blockQuestions(block.key)" :key="question.key" class="question-relation" aria-label="题目结构候选">
-                  <p>{{ question.kind === 'example' ? '原例题' : question.kind === 'worked_activity' ? '原书活动与推理' : '练习' }} · 类型：{{ questionTypeLabel(question.type) }} · 对应知识点：<template v-if="question.knowledgePointKeys.length">{{ question.knowledgePointKeys.map(pointName).join('；') }}</template><template v-else-if="detail.structure.reviewReferences?.length">复用既有知识点，逐题关联待核</template><template v-else>尚未归属</template> · 关系待人工确认<span v-if="question.optional"> · {{ question.sourceMarker }}原书选做</span></p>
+                  <p v-if="question.optional">{{ question.sourceMarker }}原书选做</p>
                   <div v-if="question.stem && !questionStemMatchesBlock(question, block)" class="question-stem rich-body"><strong>题干：</strong><span v-html="renderRichMarkdown(question.stem)"></span></div>
-                  <p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p>
                   <details v-if="question.parts?.length"><summary>子问结构 · {{ question.parts.length }} 项</summary><div v-for="part in question.parts" :key="part.key" :style="{ marginLeft: part.parentKey ? '20px' : '0' }"><strong>{{ part.label }}<span v-if="part.optional">{{ part.sourceMarker }}选做</span>：</strong><span v-html="renderRichMarkdown(part.text)"></span></div></details><ul v-if="question.options?.length"><li v-for="option in question.options" :key="option.key">{{ option.key }}. {{ option.text }}</li></ul><details v-if="question.originalSolutionText"><summary>原书部分解答</summary><div v-html="renderRichMarkdown(question.originalSolutionText)"></div></details><details v-if="question.procedureSteps?.length"><summary>原书操作步骤（属于同一道题）</summary><ol><li v-for="step in question.procedureSteps" :key="step">{{ step }}</li></ol></details>
                   <figure v-for="figure in questionFigures(question, block.key)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption><el-button v-if="!figure.imageData" link @click="openSource(figure.pageNumber, true)">查看题目配图原页</el-button></figure>
                 </section>
-                <section v-for="solution in activeContentModule?.solutions.get(block.key) || []" :key="solution.key" class="original-solution" aria-label="本题原书解答">
+                <section v-for="solution in activeContentModule?.solutions.get(block.key) || []" :key="solution.key" class="original-solution" :data-source-key="solution.key" aria-label="本题原书解答" @click.stop="selectSourceBlock(solution.key)">
                   <h5>原书解答</h5><div class="rich-body" v-html="renderRichMarkdown(solution.text)"></div>
                   <figure v-for="figure in blockFigures(solution.figureKeys, solution.key)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}</figcaption><el-button v-if="!figure.imageData" link @click="openSource(figure.pageNumber, true)">查看配图原页</el-button></figure>
-                  <details class="block-provenance"><summary>查看解答出处与识别依据</summary><p>PDF 第 {{ (solution.sourcePages || [solution.pageNumber]).join('、') }} 页</p><el-button link size="small" @click="openSource(solution.pageNumber, true)">查看解答出处</el-button><p v-if="solution.sourceText">OCR 原文</p><div v-if="solution.sourceText" class="rich-body" v-html="renderRichMarkdown(solution.sourceText)"></div><ul v-if="solution.sourceEditorialIssues?.length"><li v-for="issue in solution.sourceEditorialIssues" :key="issue">{{ issue }}</li></ul></details>
                 </section>
               </article>
               </section>
-              <details><summary>本节未核项与来源版本</summary><ul><li v-for="issue in detail.structure.issues" :key="issue">{{ issue }}</li></ul><p>{{ detail.structure.source.bindingScope === 'course_source_anchor' ? '原书身份锚（本节点无课时绑定）' : '课程绑定' }}：{{ detail.structure.source.bindingDocumentVersionRef }}；候选OCR版本：{{ detail.structure.source.contentDocumentVersionRef }}；候选规范清单：{{ detail.structure.source.manifestHash }}；原PDF：{{ detail.structure.source.pdfHash }}</p></details>
               </div>
               </div>
             </section>
@@ -228,6 +222,7 @@ const selectedStructurePoint = ref('')
 const mobileChapterTreeOpen = ref(false)
 const selectedTeachingThemeKey = ref('')
 const selectedStructurePage = ref<number | null>(null)
+const selectedSourceBlockKey = ref('')
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
@@ -254,6 +249,7 @@ const detailError = ref('')
 const saveError = ref('')
 const saveSuccess = ref(false)
 const sourceTriggerButton = ref<{ $el?: HTMLElement } | null>(null)
+const sourcePdfTriggerButton = ref<{ $el?: HTMLElement } | null>(null)
 const sourceCloseButton = ref<HTMLButtonElement | null>(null)
 const sourceFrame = ref<HTMLIFrameElement | null>(null)
 let listRequestId = 0
@@ -292,6 +288,13 @@ const contentModules = computed(() => {
   return textbookContentModules(visibleStructureBlocks.value, links, structure?.questions || [])
 })
 const activeContentModule = computed(() => contentModules.value.find(module => module.id === selectedContentModule.value))
+const sourceComparisonBlocks = computed(() => {
+  const module = activeContentModule.value
+  const keys = new Set([...(module?.blocks.map(block => block.key) || []), ...[...(module?.solutions.values() || [])].flat().map(block => block.key)])
+  return keys.size ? visibleStructureBlocks.value.filter(block => keys.has(block.key)) : visibleStructureBlocks.value
+})
+const currentSourceBlock = computed(() => sourceComparisonBlocks.value.find(block => block.key === selectedSourceBlockKey.value) ?? sourceComparisonBlocks.value[0])
+const sourceBlockQuestions = computed(() => detail.value?.structure?.questions.filter(question => [...question.blockKeys, ...(question.analysisBlockKeys || []), ...(question.solutionBlockKeys || [])].includes(currentSourceBlock.value?.key || '')) || [])
 const unboundPointFigures = computed(() => {
   const firstReadingModule = contentModules.value.find(module => (module.id === 'explanation' && pointExplanationCount.value > 0) || module.blocks.length)?.id || 'explanation'
   if (![firstReadingModule, 'original'].includes(selectedContentModule.value)) return []
@@ -304,8 +307,11 @@ const moduleHasPointExplanation = computed(() => ['explanation', 'original'].inc
 watch([selectedStructurePoint, () => detail.value?.structure], () => {
   selectedContentModule.value = 'explanation'
   showSourceComparison.value = false
+  selectedSourceBlockKey.value = ''
+  selectedStructurePage.value = null
   if (!contentModules.value.find(module => module.id === 'explanation')?.blocks.length && !moduleHasPointExplanation.value) selectedContentModule.value = contentModules.value.find(module => module.blocks.length)?.id || 'explanation'
 })
+watch(selectedContentModule, () => { selectedSourceBlockKey.value = ''; selectedStructurePage.value = null })
 function moveContentTab(event: KeyboardEvent, id: TextbookContentModuleId) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
@@ -316,7 +322,7 @@ function moveContentTab(event: KeyboardEvent, id: TextbookContentModuleId) {
   nextTick(() => document.getElementById(`content-tab-${ids[next]}`)?.focus())
 }
 const visiblePagePreviews = computed(() => { const point = selectedContentPoint.value; const pages = new Set(point ? pointSourcePages(point) : []); return detail.value?.structure?.pagePreviews?.filter(page=>!point || pages.has(page.pageNumber)) || [] })
-const currentStructurePage = computed(() => selectedStructurePage.value ?? visiblePagePreviews.value[0]?.pageNumber ?? visibleStructureBlocks.value[0]?.pageNumber ?? null)
+const currentStructurePage = computed(() => selectedStructurePage.value ?? currentSourceBlock.value?.pageNumber ?? visiblePagePreviews.value[0]?.pageNumber ?? null)
 const currentStructurePagePreview = computed(() => currentStructurePage.value === null ? null : visiblePagePreviews.value.find(page => page.pageNumber === currentStructurePage.value) ?? null)
 const visibleSemanticPoints = computed(() => detail.value?.structure?.knowledgePoints.filter(point=>!selectedStructurePoint.value || point.key === selectedStructurePoint.value) || [])
 function availableTeachingThemes(structure: Structure) {
@@ -403,6 +409,16 @@ function chooseStructurePoint() {
 }
 function selectStructurePage(pageNumber: number | null) {
   selectedStructurePage.value = pageNumber
+}
+function selectSourceBlock(key: string) {
+  const block = sourceComparisonBlocks.value.find(block => block.key === key)
+  if (!block) return
+  selectedSourceBlockKey.value = key
+  selectedStructurePage.value = block.pageNumber
+}
+function toggleSourceComparison() {
+  if (detail.value?.structure) showSourceComparison.value = !showSourceComparison.value
+  else openCurrentSource()
 }
 function resetStructurePage(structure?: Structure | null) {
   selectedStructurePage.value = structure?.pagePreviews?.[0]?.pageNumber ?? structure?.blocks?.[0]?.pageNumber ?? null
@@ -642,7 +658,7 @@ function closeSource(restoreFocus = true) {
   sourceLoading.value = false
   sourceError.value = ''
   releaseSourceUrl()
-  if (wasOpen && restoreFocus) void nextTick(() => sourceTriggerButton.value?.$el?.focus())
+  if (wasOpen && restoreFocus) void nextTick(() => (detail.value?.structure ? sourcePdfTriggerButton.value : sourceTriggerButton.value)?.$el?.focus())
 }
 
 function trapSourceFocus(event: KeyboardEvent) {
@@ -749,13 +765,19 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .structured-head p { margin:5px 0 0; color:var(--color-text-secondary); font-size:13px; line-height:1.65; }
 .structured-head .candidate-state { margin-top:8px; color:var(--color-warning); font-weight:650; }
 .structured-head :deep(.el-button) { flex:none; white-space:nowrap; }
-.structure-source-panel { grid-area:source; position:sticky; top:12px; padding:13px; border:1px solid var(--color-border-light); border-radius:8px; background:var(--color-bg-secondary); min-width:0; }
+.structure-source-panel { grid-area:source; position:sticky; top:12px; padding:13px; border:1px solid var(--color-border-light); border-radius:8px; background:var(--color-bg-secondary); min-width:0; max-height:calc(100vh - 96px); overflow:auto; }
 .source-panel-copy h4 { margin:0 0 6px; color:var(--color-brand-ink); font-size:15px; }
 .source-panel-copy > p { margin:0 0 10px; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
 .structure-source-panel figure { margin:0 0 10px; }
 .structure-source-panel img { display:block; width:100%; max-height:56vh; object-fit:contain; border:1px solid var(--color-border-light); border-radius:4px; background:var(--color-bg-card); }
 .structure-source-panel figcaption { margin-top:5px; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
 .source-panel-copy :deep(.el-button) { width:100%; margin:0; }
+.source-block-select { display:grid; gap:5px; margin-bottom:8px; color:var(--color-text-secondary); font-size:12px; }
+.source-block-select :deep(.el-select) { width:100%; min-width:0; }
+.source-record { grid-area:records; margin-top:10px; max-height:34vh; overflow:auto; overflow-wrap:anywhere; font-size:12px; line-height:1.6; }
+.source-record summary { cursor:pointer; color:var(--color-text-regular); }
+.source-record h5 { margin:8px 0 4px; font-size:12px; }
+.source-record ul { padding-left:18px; }
 .source-page-list { margin-top:10px; border-top:1px solid var(--color-border-light); padding-top:9px; }
 .source-page-list summary { color:var(--color-text-regular); font-size:12px; cursor:pointer; }
 .source-page-list > div { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
@@ -776,7 +798,6 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .teaching-theme-name { display:grid; min-width:0; gap:2px; flex:1; }
 .teaching-theme-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
 .teaching-theme-name small { color:var(--color-text-secondary); font-size:11px; line-height:1.35; }
-.teaching-theme-state { flex:none; color:var(--color-warning); font-size:11px; white-space:nowrap; }
 .knowledge-outline { border:1px solid var(--color-border-light); border-radius:8px; background:var(--color-bg-card); margin:0 0 16px; overflow:hidden; }
 .knowledge-outline-head { padding:13px 15px 10px; border-bottom:1px solid var(--color-border-light); }
 .knowledge-outline-head h4 { margin:0; font-size:15px; }
@@ -791,7 +812,6 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .knowledge-name { display:grid; min-width:0; gap:2px; flex:1; }
 .knowledge-name strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
 .knowledge-name small { color:var(--color-text-secondary); font-size:11px; line-height:1.4; }
-.knowledge-state { flex:none; color:var(--color-warning); font-size:11px; white-space:nowrap; }
 .structure-warning { margin:0 0 16px; border-left:3px solid var(--color-warning); }
 .page-previews figure { display:inline-block; width:min(100%,340px); margin:12px; vertical-align:top; }
 .page-previews img { width:100%; height:auto; display:block; margin-top:8px; }
@@ -802,12 +822,8 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .structure-block header { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
 .structure-block header span,.question-relation { color:var(--color-text-secondary); font-size:14px; }
 .structure-block header :deep(.el-button) { margin:0; }
-.structure-block-copy details { border:1px solid var(--color-border-light); border-radius:6px; background:var(--color-bg-card); padding:9px 11px; }
-.structure-block-copy details + details { margin-top:8px; }
-.structure-block-copy summary { color:var(--color-brand-ink); cursor:pointer; font-size:13px; font-weight:650; }
-.structure-block-copy details .rich-body { margin-top:8px; line-height:1.75; }
 .ocr-source.changed { border-color:var(--color-warning); background:color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-card)); }
-.ocr-source.changed summary { color:var(--color-warning); }
+.ocr-source.changed h5 { color:var(--color-warning); }
 .source-editorial-issues { margin-top:8px; border-left:3px solid var(--color-warning); border-radius:4px; background:color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-card)); padding:9px 11px; color:var(--color-text-regular); font-size:13px; line-height:1.6; }
 .source-editorial-issues ul { margin:5px 0 0; padding-left:18px; }
 .structure-block figure { display:inline-block; margin:12px 18px 12px 0; max-width:100%; }
@@ -823,10 +839,10 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 }
 @container (max-width:740px) {
   .structured-layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"source" "body"; gap:12px; }
-  .structure-source-panel { position:sticky; top:8px; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 92px; grid-template-areas:"copy preview" "pages pages"; gap:8px 10px; padding:10px; }
+  .structure-source-panel { position:sticky; top:8px; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 92px; grid-template-areas:"copy preview" "pages pages" "records records"; gap:8px 10px; padding:10px; }
   .source-panel-copy { grid-area:copy; min-width:0; }
   .source-panel-copy h4 { margin:0 0 5px; }
-  .source-panel-copy > p { display:none; }
+  .source-panel-copy > p:not(.source-location) { display:none; }
   .source-panel-copy :deep(.el-button) { width:100%; }
   .structure-source-panel figure { grid-area:preview; margin:0; }
   .structure-source-panel img { height:100px; max-height:100px; object-fit:contain; }
@@ -837,10 +853,10 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
   .paper { overflow:clip; }
   .structured-content { padding:16px; }
   .structured-layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"source" "body"; gap:12px; }
-  .structure-source-panel { position:sticky; top:8px; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 92px; grid-template-areas:"copy preview" "pages pages"; gap:8px 10px; padding:10px; }
+  .structure-source-panel { position:sticky; top:8px; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) 92px; grid-template-areas:"copy preview" "pages pages" "records records"; gap:8px 10px; padding:10px; }
   .source-panel-copy { grid-area:copy; min-width:0; }
   .source-panel-copy h4 { margin:0 0 5px; }
-  .source-panel-copy > p { display:none; }
+  .source-panel-copy > p:not(.source-location) { display:none; }
   .source-panel-copy :deep(.el-button) { width:100%; }
   .structure-source-panel figure { grid-area:preview; margin:0; }
   .structure-source-panel img { height:100px; max-height:100px; object-fit:contain; }
@@ -869,7 +885,6 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .point-figure { margin:12px 0; }
 .point-figure img, .original-solution img { max-width:100%; max-height:320px; object-fit:contain; }
 .normalized-body { line-height:1.8; }
-.block-provenance { margin-top:12px; color:var(--color-text-secondary); font-size:12px; }
 .mobile-tree-toggle, .mobile-point-select { display:none; }
 @media(max-width:850px) {
   .content-module-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; overflow:visible; }
