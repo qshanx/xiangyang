@@ -25,7 +25,8 @@
 
     <div v-if="!loadingBooks && !filteredBooks.length && !listError" class="notice">{{ books.length ? '当前筛选条件下没有教材。' : '当前权限范围内暂无已建课程教材。' }}</div>
     <div v-else-if="filteredBooks.length" class="workspace">
-      <aside class="tree" aria-label="教材章节与知识点">
+      <aside class="tree" :class="{ 'mobile-tree-collapsed': !mobileChapterTreeOpen }" aria-label="教材章节与知识点">
+        <button class="mobile-tree-toggle" type="button" :aria-expanded="mobileChapterTreeOpen" @click="mobileChapterTreeOpen = !mobileChapterTreeOpen">章节：{{ detail?.name || selectedBook?.courseName || '选择教材小节' }} <span>{{ mobileChapterTreeOpen ? '收起' : '选择' }}</span></button>
         <h2>章节 → 知识点</h2>
         <p v-if="selectedBook && !pointOrder.length" class="muted">这本教材的课程暂无知识点。</p>
         <div v-if="selectedBook" class="book-root">{{ selectedBook.textbookName }}</div>
@@ -50,8 +51,8 @@
               <div class="head-actions"><el-button :loading="loadingDetail" @click="refreshDetail">刷新详情</el-button><el-button ref="sourceTriggerButton" class="source-trigger" plain :disabled="!detail.source && !detail.structure" @click="openCurrentSource">对照教材原书 ↗</el-button></div>
             </div>
             <section v-if="detail.structure" class="structured-content" aria-label="教材结构候选">
-              <div class="structured-layout">
-              <aside class="structure-source-panel" aria-label="PDF 原书页对照">
+              <div class="structured-layout" :class="{ 'with-source': showSourceComparison }">
+              <aside v-if="showSourceComparison" class="structure-source-panel" aria-label="PDF 原书页对照">
                 <div class="source-panel-copy">
                   <h4>PDF 原书页对照</h4>
                   <p>已保存的整页预览用于和当前正文、OCR 原文同屏复核；预览不替代清晰原 PDF。</p>
@@ -69,10 +70,10 @@
               </aside>
               <div class="structured-body">
               <div class="structured-head">
-                <div><h3>教材内容结构</h3><p v-if="isGrade9ReviewableTextbook" class="candidate-state"><strong>候选状态：</strong>待人工复核 · 教材可调用 · 不自动评分</p><p v-else class="candidate-state"><strong>候选状态：</strong>待人工复核 · 未入库 · 不可评分</p><p>按“教学主题 → 知识点 → 原书正文 → 教材图 → 例题/练习”复核。全部内容仍待人工确认。</p></div>
-                <el-button v-if="selectedStructurePoint || selectedTeachingThemeKey" type="primary" link @click="showWholeStructure">查看本节全部内容</el-button>
+                <div><h3>{{ selectedContentPoint?.name || '教材内容结构' }}</h3><p v-if="isGrade9ReviewableTextbook" class="candidate-state"><strong>候选状态：</strong>待人工复核 · 教材可调用 · 不自动评分</p><p v-else class="candidate-state"><strong>候选状态：</strong>待人工复核 · 未入库 · 不可评分</p></div>
+                <div class="content-actions"><el-button v-if="selectedStructurePoint || selectedTeachingThemeKey" type="primary" link @click="showWholeStructure">查看本节全部内容</el-button><el-button link :aria-expanded="showSourceComparison" @click="showSourceComparison = !showSourceComparison">{{ showSourceComparison ? '收起原书对照' : '原书对照' }}</el-button></div>
               </div>
-              <section v-if="teachingThemes.length" class="teaching-theme-selector" aria-label="教学主题目录">
+              <section v-if="teachingThemes.length > 1" class="teaching-theme-selector" aria-label="教学主题目录">
                 <div class="teaching-theme-head"><h4>教学主题 <span>({{ teachingThemes.length }})</span></h4><p>先选择教学主题，再核对其知识点、原书正文、教材图和题目。全部仍待人工复核。</p></div>
                 <div class="teaching-theme-list">
                   <button v-for="theme in teachingThemes" :key="theme.key" type="button" class="teaching-theme-item" :class="{ active: selectedTeachingThemeKey === theme.key }" :aria-pressed="selectedTeachingThemeKey === theme.key" @click="selectTeachingTheme(theme)">
@@ -81,37 +82,39 @@
                 </div>
               </section>
               <section v-if="detail.structure.knowledgePoints.length" class="knowledge-outline" aria-label="本节知识点目录">
+                <label class="mobile-point-select" for="content-point">知识点 <select id="content-point" v-model="selectedStructurePoint" @change="chooseStructurePoint"><option value="">本节全部知识点</option><option v-for="point in visibleStructurePoints" :key="point.key" :value="point.key">{{ point.name }}</option></select></label>
                 <div class="knowledge-outline-head"><h4>本节知识点 <span>({{ visibleStructurePoints.length }})</span></h4><p v-if="selectedTeachingTheme">当前主题：{{ selectedTeachingTheme.name }} · 原书第 {{ sourcePageSpan(teachingThemeSourcePages(selectedTeachingTheme)) }} 页。点击一个知识点，只查看它关联的原书内容、插图和题目。</p><p v-else>点击一个知识点，只查看它关联的原书内容、插图和题目。</p></div>
                 <div class="knowledge-outline-list">
                   <button v-for="(point, index) in visibleStructurePoints" :key="point.key" type="button" class="knowledge-outline-item" :class="{ active: selectedStructurePoint === point.key }" :aria-pressed="selectedStructurePoint === point.key" @click="selectStructurePoint(point)">
-                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>原书第 {{ pointSourcePages(point).join('、') || '待定位' }} 页 · {{ pointFigures(point).length }} 张关联图</small></span><span class="knowledge-state">待复核</span>
+                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>{{ point.blockKeys.length }} 个内容段落</small></span><span class="knowledge-state">待复核</span>
                   </button>
                 </div>
               </section>
               <p v-else-if="!detail.structure.reviewReferences?.length" class="notice structure-warning">本节尚未形成可复核的知识点关系；当前只显示原书栏目，不能据此视为结构化完成。</p>
               <section v-if="detail.structure.reviewReferences?.length" class="semantic-point review-reference-point"><h4>复用已学知识点 · 关联待核</h4><p>本节点是复习或实践，以下引用对应教学小节的知识点候选，不另造定义。每道题都保留“复用知识点，逐题关联待核”的状态，不把这种引用当作已入库关系；完整讲解请从左侧打开所列小节。</p><ul><li v-for="reference in detail.structure.reviewReferences" :key="reference.knowledgePointKey">{{ reference.sectionCode }} · {{ reference.name }} · 待人工复核</li></ul></section>
-              <section v-for="point in visibleSemanticPoints" :key="point.key" class="semantic-point" aria-label="知识点AI整理">
-                <h4>{{ point.name }} <small>{{ point.aiExplanation ? 'AI整理 · 待人工确认' : '原书归纳 · 待人工确认' }}</small></h4>
-                <div class="semantic-point-grid">
-                  <div class="semantic-copy">
-                    <template v-if="point.aiExplanation"><p><strong>学习目标：</strong>{{ point.aiExplanation.goal }}</p><div class="rich-body" v-html="renderRichMarkdown(point.aiExplanation.text)"></div></template>
-                    <details v-if="point.definition"><summary>{{ point.sourceReview === 'source_checked' ? '教材依据 · 已对照原页，待人工确认' : '教材依据 · OCR待校对' }}</summary><div class="rich-body" v-html="renderRichMarkdown(point.definition)"></div><p>精确原页与完整上下文见下方引用正文。</p></details>
-                  </div>
-                  <aside v-if="selectedStructurePoint" class="point-figures" :class="{ empty: !pointFigures(point).length }" aria-label="知识点教材原图">
-                    <h5>教材原图</h5>
-                    <p v-if="!pointFigures(point).length">该知识点没有独立裁图；原书第 {{ pointSourcePages(point).join('、') || '对应' }} 页已在“PDF 原书页对照”中显示，请据此核对图文关系。</p>
-                    <figure v-for="figure in pointFigures(point)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption><el-button type="primary" link size="small" @click="openSource(figure.pageNumber, true)">打开原书第 {{ figure.pageNumber }} 页</el-button></figure>
-                    <el-button v-if="!pointFigures(point).length" type="primary" link size="small" @click="openSource(pointSourcePages(point)[0], true)">打开教材原书</el-button>
-                  </aside>
-                </div>
+              <nav class="content-module-tabs" role="tablist" aria-label="知识点内容模块">
+                <button v-for="module in contentModules" :id="`content-tab-${module.id}`" :key="module.id" type="button" role="tab" :aria-selected="selectedContentModule === module.id" aria-controls="content-module-panel" :tabindex="selectedContentModule === module.id ? 0 : -1" @click="selectedContentModule = module.id" @keydown="moveContentTab($event, module.id)">{{ module.label }} <span>{{ module.blocks.length + (module.id === 'explanation' ? pointExplanationCount : 0) }}</span></button>
+              </nav>
+              <section id="content-module-panel" role="tabpanel" :aria-labelledby="`content-tab-${selectedContentModule}`" tabindex="0">
+              <section v-for="point in visibleSemanticPoints" v-if="selectedContentModule === 'explanation' || selectedContentModule === 'original'" :key="point.key" class="semantic-point" aria-label="知识讲解摘要" v-show="point.aiExplanation || (point.definition && !visibleStructureBlocks.some(block => block.role === 'explanation'))">
+                <h4 v-if="!selectedStructurePoint">{{ point.name }}</h4>
+                <template v-if="point.aiExplanation"><p class="muted">AI整理 · 待人工确认</p><p><strong>学习目标：</strong>{{ point.aiExplanation.goal }}</p><div class="rich-body" v-html="renderRichMarkdown(point.aiExplanation.text)"></div></template>
+                <div v-else-if="point.definition" class="rich-body" v-html="renderRichMarkdown(point.definition)"></div>
               </section>
-              <article v-for="block in visibleStructureBlocks" :key="block.key" class="structure-block">
-                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }} · PDF 第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</span><el-button link type="primary" size="small" @click="selectStructurePage(block.pageNumber)">右侧对照本页</el-button><el-button link type="primary" size="small" @click="openSource(block.pageNumber, true)">打开清晰 PDF 原书</el-button></header>
+              <figure v-for="figure in unboundPointFigures" :key="figure.key" class="point-figure">
+                <img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" />
+                <figcaption>{{ figure.caption }}</figcaption>
+                <el-button v-if="!figure.imageData" link @click="openSource(figure.pageNumber, true)">查看配图原页</el-button>
+              </figure>
+              <p v-if="!activeContentModule?.blocks.length && !moduleHasPointExplanation" class="module-empty">当前知识点尚无{{ activeContentModule?.label }}内容，可切换其他选项卡或查看本节全部内容。</p>
+              <article v-for="block in activeContentModule?.blocks || []" :key="block.key" class="structure-block">
+                <header><strong>{{ block.column }}</strong><span>{{ roleLabel(block.role) }}</span></header>
                 <div class="structure-block-copy">
-                    <details class="normalized-body" open>
-                      <summary>规范整理正文 · 待人工确认</summary>
-                      <div class="rich-body" v-html="renderRichMarkdown(block.text)"></div>
-                    </details>
+                    <div class="normalized-body rich-body" v-html="renderRichMarkdown(block.text)"></div>
+                    <details class="block-provenance">
+                      <summary>查看出处与识别依据</summary>
+                      <p>PDF 第 {{ (block.sourcePages || [block.pageNumber]).join('、') }} 页 · {{ block.state === 'source_checked' ? '已对照原页，待人工确认' : '自动候选，未校对' }}</p>
+                      <el-button link type="primary" size="small" @click="showSourceComparison = true; selectStructurePage(block.pageNumber)">对照本页</el-button><el-button link type="primary" size="small" @click="openSource(block.pageNumber, true)">打开清晰 PDF 原书</el-button>
                     <details class="ocr-source" :class="{ changed: blockHasSourceDifference(block) }" :open="blockHasEditorialIssues(block)">
                       <summary>OCR 原文 <span v-if="blockHasSourceDifference(block)">· 与规范正文有差异</span></summary>
                       <div v-if="block.sourceText" class="rich-body" v-html="renderRichMarkdown(block.sourceText)"></div>
@@ -121,6 +124,7 @@
                       <strong>OCR 原文与规范整理差异 · 待人工复核</strong>
                       <ul><li v-for="issue in block.sourceEditorialIssues || []" :key="issue">{{ issue }}</li></ul>
                     </aside>
+                    </details>
                 </div>
                 <figure v-for="figure in blockFigures(block.figureKeys)" :key="figure.key">
                   <img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" />
@@ -133,8 +137,13 @@
                   <p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p>
                   <details v-if="question.parts?.length"><summary>子问结构 · {{ question.parts.length }} 项</summary><div v-for="part in question.parts" :key="part.key" :style="{ marginLeft: part.parentKey ? '20px' : '0' }"><strong>{{ part.label }}<span v-if="part.optional">{{ part.sourceMarker }}选做</span>：</strong><span v-html="renderRichMarkdown(part.text)"></span></div></details><ul v-if="question.options?.length"><li v-for="option in question.options" :key="option.key">{{ option.key }}. {{ option.text }}</li></ul><details v-if="question.originalSolutionText"><summary>原书部分解答</summary><div v-html="renderRichMarkdown(question.originalSolutionText)"></div></details><details v-if="question.procedureSteps?.length"><summary>原书操作步骤（属于同一道题）</summary><ol><li v-for="step in question.procedureSteps" :key="step">{{ step }}</li></ol></details>
                 </section>
-                <p v-if="exampleSolution(block.key)" class="question-relation">{{ block.role !== 'solution' ? '本例/活动的原书解答已保存，见对应解答段落' : '对应原书例题已保存；此段为原书解答，不是AI补写答案' }}</p>
+                <section v-for="solution in activeContentModule?.solutions.get(block.key) || []" :key="solution.key" class="original-solution" aria-label="本题原书解答">
+                  <h5>原书解答</h5><div class="rich-body" v-html="renderRichMarkdown(solution.text)"></div>
+                  <figure v-for="figure in blockFigures(solution.figureKeys)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}</figcaption><el-button v-if="!figure.imageData" link @click="openSource(figure.pageNumber, true)">查看配图原页</el-button></figure>
+                  <details class="block-provenance"><summary>查看解答出处与识别依据</summary><p>PDF 第 {{ (solution.sourcePages || [solution.pageNumber]).join('、') }} 页</p><el-button link size="small" @click="openSource(solution.pageNumber, true)">查看解答出处</el-button><p v-if="solution.sourceText">OCR 原文</p><div v-if="solution.sourceText" class="rich-body" v-html="renderRichMarkdown(solution.sourceText)"></div><ul v-if="solution.sourceEditorialIssues?.length"><li v-for="issue in solution.sourceEditorialIssues" :key="issue">{{ issue }}</li></ul></details>
+                </section>
               </article>
+              </section>
               <details><summary>本节未核项与来源版本</summary><ul><li v-for="issue in detail.structure.issues" :key="issue">{{ issue }}</li></ul><p>{{ detail.structure.source.bindingScope === 'course_source_anchor' ? '原书身份锚（本节点无课时绑定）' : '课程绑定' }}：{{ detail.structure.source.bindingDocumentVersionRef }}；候选OCR版本：{{ detail.structure.source.contentDocumentVersionRef }}；候选规范清单：{{ detail.structure.source.manifestHash }}；原PDF：{{ detail.structure.source.pdfHash }}</p></details>
               </div>
               </div>
@@ -191,11 +200,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { useAuthStore } from '@/stores/auth'
+import { textbookContentModules, isWholePageTextbookFigure, type TextbookContentModuleId } from '@/utils/textbookContentModules'
 
 type ReviewStatus = 'pass' | 'problem' | 'pending' | 'needs_re_review'
 type Point = { id: number; parentId: number; name: string; sortOrder: number; status: ReviewStatus; bodyState: 'present' | 'missing' }
@@ -205,12 +215,15 @@ type Book = { courseId: number; courseName: string; gradeId: number; gradeName: 
 type BookPage = { page: number; pageSize: number; total: number; hasMore: boolean; items: Book[] }
 type SourceReason = null | 'no_binding' | 'multiple_bindings' | 'stale_version' | 'wrong_knowledge_base' | 'no_section' | 'source_file_missing'
 type TeachingTheme = { key: string; order: number; name: string; knowledgePointKeys: string[]; state: 'pending_human_review' }
-type Structure = { source: { bindingDocumentVersionRef: string; bindingScope?: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; figureKeys?: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; sourceText?: string; sourceEditorialIssues?: string[]; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; stem?: string; answerState?: string; analysisBlockKeys?:string[]; optional?:boolean;sourceMarker?:string; parts?: {key:string;label:string;text:string;parentKey?:string;optional?:boolean;sourceMarker?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[]; teachingThemes?: TeachingTheme[] }
+type Structure = { source: { bindingDocumentVersionRef: string; bindingScope?: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; figureKeys?: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; sourceText?: string; sourceEditorialIssues?: string[]; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; stem?: string; answerState?: string; solutionBlockKeys?: string[]; analysisBlockKeys?:string[]; optional?:boolean;sourceMarker?:string; parts?: {key:string;label:string;text:string;parentKey?:string;optional?:boolean;sourceMarker?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[]; teachingThemes?: TeachingTheme[] }
 type StructurePoint = Structure['knowledgePoints'][number]
 type Detail = { structure?: Structure | null; id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]; description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason; source: null | { bindingId: number; documentId: number; documentVersionId: number; documentVersionRef: string; sectionVersionRef: string; pageNumber: number | null }; canPass: boolean; review: { status: ReviewStatus; revision: number; reviewedAt: string | null } }
 type TreeRow = { key: string; depth: number; chapter?: Chapter; point?: Point }
 
+const selectedContentModule = ref<TextbookContentModuleId>('explanation')
+const showSourceComparison = ref(false)
 const selectedStructurePoint = ref('')
+const mobileChapterTreeOpen = ref(false)
 const selectedTeachingThemeKey = ref('')
 const selectedStructurePage = ref<number | null>(null)
 const route = useRoute()
@@ -265,19 +278,46 @@ const visibleStructureBlocks = computed(() => {
   if (!structure) return []
   if (!selectedStructurePoint.value) return structure.blocks
   const point=structure.knowledgePoints.find(point=>point.key===selectedStructurePoint.value)
-  const keys=new Set([...(point?.blockKeys || []),...structure.questions.filter(question=>question.knowledgePointKeys.includes(selectedStructurePoint.value)).flatMap(question=>[...question.blockKeys,...(question.analysisBlockKeys || [])])])
+  const keys=new Set([...(point?.blockKeys || []),...structure.questions.filter(question=>question.knowledgePointKeys.includes(selectedStructurePoint.value)).flatMap(question=>[...question.blockKeys,...(question.analysisBlockKeys || []),...(question.solutionBlockKeys || [])])])
   for(const link of structure.exampleSolutions || []){ if(keys.has(link.exampleBlockKey) || keys.has(link.solutionBlockKey)){ keys.add(link.exampleBlockKey); keys.add(link.solutionBlockKey) } }
-  for(const question of structure.questions){if(question.blockKeys.some(key=>keys.has(key)))for(const key of question.analysisBlockKeys || [])keys.add(key)}
+  for(const question of structure.questions){if(question.blockKeys.some(key=>keys.has(key)))for(const key of [...(question.analysisBlockKeys || []),...(question.solutionBlockKeys || [])])keys.add(key)}
   return structure.blocks.filter(block=>keys.has(block.key))
 })
+const selectedContentPoint = computed(() => detail.value?.structure?.knowledgePoints.find(point => point.key === selectedStructurePoint.value))
+const contentModules = computed(() => {
+  const structure = detail.value?.structure
+  const links = [...(structure?.exampleSolutions || [])]
+  for (const question of structure?.questions || []) {
+    for (const parent of question.blockKeys) for (const solution of question.solutionBlockKeys || []) links.push({ exampleBlockKey: parent, solutionBlockKey: solution })
+  }
+  return textbookContentModules(visibleStructureBlocks.value, links)
+})
+const activeContentModule = computed(() => contentModules.value.find(module => module.id === selectedContentModule.value))
+const unboundPointFigures = computed(() => {
+  if (!['explanation', 'original'].includes(selectedContentModule.value)) return []
+  const blockKeys = new Set(visibleStructureBlocks.value.flatMap(block => block.figureKeys))
+  return visibleSemanticPoints.value.flatMap(point => pointFigures(point)).filter((figure, index, all) => !blockKeys.has(figure.key) && !isWholePageTextbookFigure(figure) && all.findIndex(item => item.key === figure.key) === index)
+})
+const pointExplanationCount = computed(() => visibleSemanticPoints.value.filter(point => point.aiExplanation || (point.definition && !visibleStructureBlocks.value.some(block => block.role === 'explanation'))).length)
+const moduleHasPointExplanation = computed(() => ['explanation', 'original'].includes(selectedContentModule.value) && pointExplanationCount.value > 0)
+watch([selectedStructurePoint, () => detail.value?.structure], () => {
+  selectedContentModule.value = 'explanation'
+  showSourceComparison.value = false
+  if (!contentModules.value.find(module => module.id === 'explanation')?.blocks.length && !moduleHasPointExplanation.value) selectedContentModule.value = contentModules.value.find(module => module.blocks.length)?.id || 'explanation'
+})
+function moveContentTab(event: KeyboardEvent, id: TextbookContentModuleId) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const ids = contentModules.value.map(module => module.id)
+  const index = ids.indexOf(id)
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? ids.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length
+  selectedContentModule.value = ids[next]
+  nextTick(() => document.getElementById(`content-tab-${ids[next]}`)?.focus())
+}
 const visiblePagePreviews = computed(() => { const pages=new Set(visibleStructureBlocks.value.flatMap(block=>block.sourcePages || [block.pageNumber])); return detail.value?.structure?.pagePreviews?.filter(page=>!selectedStructurePoint.value || pages.has(page.pageNumber)) || [] })
 const currentStructurePage = computed(() => selectedStructurePage.value ?? visiblePagePreviews.value[0]?.pageNumber ?? visibleStructureBlocks.value[0]?.pageNumber ?? null)
 const currentStructurePagePreview = computed(() => currentStructurePage.value === null ? null : visiblePagePreviews.value.find(page => page.pageNumber === currentStructurePage.value) ?? null)
 const visibleSemanticPoints = computed(() => detail.value?.structure?.knowledgePoints.filter(point=>!selectedStructurePoint.value || point.key === selectedStructurePoint.value) || [])
-const selectedStructureFigureKeys = computed(() => {
-  const point = detail.value?.structure?.knowledgePoints.find(item => item.key === selectedStructurePoint.value)
-  return new Set(point?.figureKeys || [])
-})
 function availableTeachingThemes(structure: Structure) {
   const availablePointKeys = new Set(structure.knowledgePoints.map(point => point.key))
   return [...(structure.teachingThemes || [])]
@@ -328,7 +368,6 @@ function showWholeStructure() {
   selectedStructurePoint.value = ''
   resetStructurePage(detail.value?.structure)
 }
-function exampleSolution(key: string) { return detail.value?.structure?.exampleSolutions?.find(link=>link.exampleBlockKey === key || link.solutionBlockKey === key) }
 function pointFigures(point: StructurePoint) { return detail.value?.structure?.figures.filter(figure => (point.figureKeys || []).includes(figure.key)) || [] }
 function pointSourcePages(point: StructurePoint) {
   const structure = detail.value?.structure
@@ -351,13 +390,17 @@ function selectStructurePoint(point: StructurePoint) {
   selectedStructurePoint.value = point.key
   selectStructurePage(pointSourcePages(point)[0] ?? null)
 }
+function chooseStructurePoint() {
+  const point = visibleStructurePoints.value.find(point => point.key === selectedStructurePoint.value)
+  selectStructurePage(point ? pointSourcePages(point)[0] ?? null : null)
+}
 function selectStructurePage(pageNumber: number | null) {
   selectedStructurePage.value = pageNumber
 }
 function resetStructurePage(structure?: Structure | null) {
   selectedStructurePage.value = structure?.pagePreviews?.[0]?.pageNumber ?? structure?.blocks?.[0]?.pageNumber ?? null
 }
-function blockFigures(keys: string[]) { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key) && !selectedStructureFigureKeys.value.has(figure.key)) || [] }
+function blockFigures(keys: string[]) { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key) && !isWholePageTextbookFigure(figure)) || [] }
 function blockQuestions(key: string) { return detail.value?.structure?.questions.filter(question=>question.blockKeys.includes(key)) || [] }
 function roleLabel(role: string) { return ({ explanation:'知识讲解', activity:'探究活动', example:'例题', solution:'解答', exercise:'练习', review:'回顾/复习', unclassified:'内容角色待核' } as Record<string,string>)[role] || '待核' }
 const renderedDescription = computed(() => detail.value?.description ? renderRichMarkdown(detail.value.description) : '')
@@ -513,6 +556,7 @@ function chooseBook() {
 }
 
 function selectPoint(pointId: number | null, sync = true) {
+  mobileChapterTreeOpen.value = false
   selectedOfflineCode.value = ''
   selectedTeachingThemeKey.value = ''
   selectedStructurePoint.value = ''
@@ -545,6 +589,7 @@ function pointName(key: string) { return detail.value?.structure?.knowledgePoint
 function questionTypeLabel(type?: string) { return ({calculation:'计算',proof:'证明',construction:'作图',choice:'选择',single_choice:'单项选择',fill:'填空',fill_blank:'填空',true_false:'判断',matching:'匹配',application:'应用',exploration:'探究',classification:'分类',modeling:'建模',short_answer:'解答',unclassified:'原题，类型待人工确认'} as Record<string,string>)[type || 'unclassified'] || type }
 function refreshDetail() { if(selectedOfflineCode.value)void selectOffline(selectedOfflineCode.value);else if(selectedPointId.value)void loadDetail(selectedPointId.value) }
 async function selectOffline(code: string, sync = true) {
+  mobileChapterTreeOpen.value = false
   selectPoint(null, false);selectedOfflineCode.value=code;selectedPointId.value=-1;selectedTeachingThemeKey.value='';selectedStructurePoint.value='';selectedStructurePage.value=null;loadingDetail.value=true
   if (sync) syncReviewSelection()
   const requestId=++detailRequestId
@@ -684,6 +729,7 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 <style scoped>
 .textbook-review{color:#263b33;background:#f4f6f4;min-height:100%;padding:12px 16px;box-sizing:border-box;font-size:14px}.textbook-review *{box-sizing:border-box}.page-topbar{display:flex;align-items:center;gap:20px;max-width:1500px;margin:0 auto 10px;flex-wrap:wrap}.page-topbar h1{font-size:20px;line-height:1.3;margin:0;white-space:nowrap}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.toolbar label{font-size:13px;color:#52675a}.toolbar select{width:150px;min-width:0;max-width:100%;height:36px;padding:7px 9px;border:1px solid #d6e0d9;border-radius:6px;background:#fff;color:inherit}.toolbar #review-book{width:240px}.textbook-review > .notice{max-width:1500px;margin:0 auto 10px;padding:10px 12px;border-radius:6px}.workspace{display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;max-width:1500px;margin:auto}.tree,.paper{background:#fff;border:1px solid #e0e7e1;border-radius:9px}.tree{align-self:start;position:sticky;top:15px;max-height:calc(100vh - 30px);overflow:auto;padding:18px 13px}.tree h2{font-size:14px;margin:0 8px 14px}.book-root{font-weight:700;color:#426049;margin:16px 8px}.tree-row{min-width:0}.chapter-label{font-size:13px;font-weight:650;color:#647a6a;padding:12px 8px 7px}.point-button{display:flex;align-items:start;gap:9px;width:100%;text-align:left;border:0;background:transparent;padding:9px 8px;line-height:1.6;font-size:13px}.point-button.active{background:#e9f3ed;color:#1d6b47;font-weight:650}.dot{width:7px;height:7px;border-radius:50%;background:#c9d2ca;flex:none;margin-top:7px}.dot.pass{background:#31845c}.dot.problem{background:#c4813c}.dot.needs_re_review{background:#bb7333}.main{min-width:0}.paper{overflow:clip}.paper-head{padding:16px 26px;border-bottom:1px solid #e8ece8;display:flex;justify-content:space-between;align-items:start;gap:15px}.head-actions{display:flex;gap:8px;flex-wrap:wrap}.paper-head h2{font-size:22px;margin:0}.muted{color:#839087;font-size:12px;line-height:1.6}.reading{max-width:980px;margin:0;padding:16px 26px 28px;font-size:16px;line-height:1.95;overflow-x:auto}.rich-body{white-space:normal;overflow-wrap:anywhere}.rich-body :deep(pre),.rich-body :deep(.katex-display),.rich-body :deep(table){max-width:100%;overflow-x:auto}.rich-body :deep(p){margin:10px 0}.rich-body :deep(h2),.rich-body :deep(h3){line-height:1.5;color:#233e2d}.body-end{text-align:center;color:#9aa598;font-size:12px;margin:30px 0 0}.review{padding:20px 26px;background:#fafcf9;border-top:1px solid #e1e8e0}.review-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}.review-heading h3{font-size:15px;margin:0 0 12px}.source-status{border:1px solid #dce7dd;background:#f5f9f5;border-radius:6px;padding:12px 15px;line-height:1.6;margin-bottom:14px}.source-status.warning{border-color:#ead7bf;background:#fff9f1}.source-status p{margin:5px 0 0;color:#647a6a}.source-confirm{display:flex;align-items:start;gap:9px;line-height:1.6;margin-bottom:10px}.source-confirm input{margin-top:4px}.note-label{display:block;font-weight:600;margin:15px 0 7px}.review textarea{display:block;width:100%;resize:vertical;border:1px solid #dce4dc;border-radius:6px;padding:10px 12px;background:#fff;color:inherit}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.next{margin-left:auto}button{font:inherit;cursor:pointer;border:1px solid #d6e0d9;border-radius:6px;background:#fff;color:inherit;padding:9px 13px}button:hover{background:#edf4ee}button.primary{background:#28734f;border-color:#28734f;color:#fff}button.primary:hover{background:#205f42}button:disabled{opacity:.48;cursor:default}button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #9bbfa9;outline-offset:2px}.notice{padding:15px;background:#f6f8f5;line-height:1.7}.error{color:#a1512d}.feedback{margin:12px 0 0;color:#28734f}.source-mask{position:fixed;inset:0;z-index:100;background:#17291f60;display:flex;justify-content:flex-end}.source-drawer{width:min(720px,96vw);height:100%;background:#fff;padding:22px;box-shadow:-8px 0 40px #11251c20;overflow:auto;display:flex;flex-direction:column}.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:15px}.drawer-head h2{font-size:19px}.source-frame{width:100%;min-height:65vh;flex:1;border:1px solid #e1e5dd;margin-top:14px}@media(max-width:850px){.textbook-review{padding:12px}.page-topbar{align-items:stretch;gap:9px}.toolbar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 8px}.toolbar select,.toolbar #review-book{width:100%;max-width:none}.toolbar .muted{grid-column:1 / -1}.workspace{grid-template-columns:minmax(0,1fr)}.tree{position:static;max-height:260px}.paper-head{padding:16px 20px;flex-direction:column}.reading{padding:16px 20px 24px;font-size:16px}.review{padding:20px}.next{margin-left:0}.source-drawer{width:100vw}}
 .focus-return { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+
 </style>
 
 <style scoped>
@@ -744,17 +790,6 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
 .semantic-point { border:1px solid var(--color-border-light); border-radius:6px; padding:14px; margin:14px 0; line-height:1.8; }
 .semantic-point h4 { margin:0 0 8px; }
 .semantic-point small { color:var(--color-text-secondary); font-weight:normal; }
-.semantic-point-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,34%); gap:16px; align-items:start; }
-.semantic-copy { min-width:0; }
-.semantic-copy > :first-child { margin-top:0; }
-.point-figures { border-left:1px solid var(--color-border-light); padding-left:16px; min-width:0; }
-.point-figures h5 { margin:0 0 7px; color:var(--color-brand-ink); font-size:13px; }
-.point-figures > p { margin:0 0 9px; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
-.point-figures figure { margin:0 0 14px; }
-.point-figures img { display:block; width:100%; max-height:300px; object-fit:contain; border:1px solid var(--color-border-light); border-radius:4px; background:var(--color-bg-card); }
-.point-figures figcaption { margin:5px 0; color:var(--color-text-secondary); font-size:12px; line-height:1.5; }
-.point-figures :deep(.el-button) { margin:0; }
-.point-figures.empty { background:var(--color-bg-secondary); border-radius:5px; padding:11px 12px; border-left:0; }
 .structure-block { border-top: 1px solid var(--color-border-light); padding: 20px 0; }
 .structure-block header { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
 .structure-block header span,.question-relation { color:var(--color-text-secondary); font-size:14px; }
@@ -789,8 +824,6 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
   .structure-source-panel img { height:100px; max-height:100px; object-fit:contain; }
   .structure-source-panel figcaption { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .source-page-list { grid-area:pages; margin:0; padding-top:7px; }
-  .semantic-point-grid { grid-template-columns:minmax(0,1fr); }
-  .point-figures { border-left:0; border-top:1px solid var(--color-border-light); padding:13px 0 0; }
 }
 @media(max-width:850px) {
   .paper { overflow:clip; }
@@ -812,7 +845,31 @@ onUnmounted(() => { ++listRequestId; ++detailRequestId; closeSource(false) })
   .teaching-theme-head p { margin-top:4px; }
   .teaching-theme-item { flex-basis:100%; }
   .knowledge-outline-list { grid-template-columns:minmax(0,1fr); }
-  .semantic-point-grid { grid-template-columns:minmax(0,1fr); }
-  .point-figures { border-left:0; border-top:1px solid var(--color-border-light); padding:13px 0 0; }
+}
+
+.structured-layout:not(.with-source) { grid-template-columns:minmax(0,1fr); grid-template-areas:"body"; }
+.content-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.content-module-tabs { display:flex; gap:4px; overflow-x:auto; border-bottom:1px solid var(--color-border-light); margin:14px 0 0; }
+.content-module-tabs button { flex:none; border:0; border-bottom:2px solid transparent; border-radius:0; padding:10px 12px; background:transparent; color:var(--color-text-secondary); font-size:14px; }
+.content-module-tabs button[aria-selected="true"] { color:var(--color-primary); border-bottom-color:var(--color-primary); font-weight:650; }
+.content-module-tabs button:focus-visible { outline:2px solid var(--color-primary); outline-offset:-3px; }
+.content-module-tabs span { font-size:11px; margin-left:4px; }
+.module-empty { padding:22px 0; color:var(--color-text-secondary); }
+.original-solution { margin-top:12px; padding:12px 16px; border-left:3px solid var(--color-primary); background:var(--color-bg-secondary); }
+.original-solution h5 { margin:0 0 8px; font-size:14px; }
+.point-figure { margin:12px 0; }
+.point-figure img, .original-solution img { max-width:100%; max-height:320px; object-fit:contain; }
+.normalized-body { line-height:1.8; }
+.block-provenance { margin-top:12px; color:var(--color-text-secondary); font-size:12px; }
+.mobile-tree-toggle, .mobile-point-select { display:none; }
+@media(max-width:850px) {
+  .mobile-tree-toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; border:0; padding:0; background:transparent; color:inherit; text-align:left; }
+  .mobile-tree-toggle span { flex:none; color:var(--color-primary); }
+  .tree > h2 { display:none; }
+  .mobile-tree-collapsed > :not(.mobile-tree-toggle) { display:none; }
+  .mobile-point-select { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .mobile-point-select select { min-width:0; flex:1; height:36px; padding:4px 8px; border:1px solid var(--color-border-light); border-radius:5px; background:var(--color-bg-card); color:var(--color-text-regular); }
+  .knowledge-outline { padding:10px; }
+  .knowledge-outline-head, .knowledge-outline-list { display:none; }
 }
 </style>
