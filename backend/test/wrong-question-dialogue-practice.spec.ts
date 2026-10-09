@@ -6,6 +6,28 @@ import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wr
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('按需题卡随机建议单选或填空，不跟随原题类型；普通追问不出题', async t => {
+ const requests:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{
+   requests.push(r)
+   const reference=JSON.parse(r.messages.find((item:any)=>item.role==='user').content)
+   const choice=reference.suggestedQuestionFormat==='single_choice'
+   return {content:JSON.stringify({...ask,question:choice?{responseMode:'choice',prompt:'2+3=（ ）',answer:'A',rubric:'加法',multiple:false,options:[{label:'A',content:'5'},{label:'B',content:'6'}]}:{responseMode:'open',prompt:'2+3=（ ）',answer:'5',rubric:'加法',options:[]}})}
+  }} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const random=t.mock.method(Math,'random',()=>0.1)
+ const context={intent:'start_practice',message:'开始练习',question:{type:'single_choice'},practice:{status:'active' as const,target:'',rounds:[]}}
+ assert.equal((await service.dialoguePracticeTurn(context)).question?.responseMode,'choice')
+ random.mock.mockImplementation(()=>0.9)
+ assert.equal((await service.dialoguePracticeTurn(context)).question?.responseMode,'open')
+ random.mock.mockImplementation(()=>0.1)
+ assert.equal((await service.dialoguePracticeTurn({...context,progress:{correctStreak:1}})).question?.responseMode,'open')
+ const followup=await service.dialoguePracticeTurn({...context,intent:'conversation',message:'为什么中间项是正号？'})
+ assert.equal(followup.question,null);assert.equal(followup.assessment,null)
+ assert.deepEqual(requests.map(request=>JSON.parse(request.messages.find((item:any)=>item.role==='user').content).suggestedQuestionFormat),['single_choice','fill_blank','fill_blank',undefined])
+})
 test('错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步', async () => {
  let request:any
  const message='x=63。两边除以3得x-2=61，再两边减去-2。'

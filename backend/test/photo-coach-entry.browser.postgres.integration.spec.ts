@@ -40,6 +40,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
   const prisma = new PrismaClient({ datasources: { db: { url: database } } })
   const requests: any[] = []
+  let choiceCard=false
   let holdStream=false, failPractice=false, holdPractice=false, releasePractice:(()=>void)|undefined
   // Only the model HTTP destination is substituted; all application services,
   // ownership checks, persistence and browser calls run unchanged.
@@ -54,7 +55,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
       if(holdPractice)await new Promise<void>(resolve=>{releasePractice=resolve})
       const context=JSON.parse(body.messages.find((item:any)=>item.role==='user').content)
       const answer=context.intent==='submit_answer'?JSON.parse(body.messages.at(-1).content).studentAnswer:null
-      const turn={hintProvided:false,target:'加法',reply:'请继续独立作答。',reason:'检查计算',decision:answer?'explain':'ask',assessment:answer?{verdict:'incorrect',quote:answer,feedback:'这次还需要检查计算。'}:null,question:answer?null:{prompt:`合成变式 ${context.practice.rounds.length+1}：3+4=?`,answer:'7',rubric:'3+4=7',responseMode:'open',options:[],multiple:false}}
+      const turn={hintProvided:false,target:'加法',reply:'请继续独立作答。',reason:'检查计算',decision:answer?'explain':'ask',assessment:answer?{verdict:'incorrect',quote:answer,feedback:'这次还需要检查计算。'}:null,question:answer?null:{prompt:`合成变式 ${context.practice.rounds.length+1}：3+4=（ ）`,answer:choiceCard?'A':'7',rubric:'3+4=7',responseMode:choiceCard?'choice':'open',options:choiceCard?[{label:'A',content:'7'},{label:'B',content:'8'}]:[],multiple:false}}
       return Response.json({choices:[{message:{content:JSON.stringify(turn)}}]})
     }
     return Response.json({ choices: [{ message: { content: JSON.stringify({ reply: '请解释第二步。', transcription: '合成演算过程' }) } }] })
@@ -242,8 +243,14 @@ test('collected photo session opens from the actual notebook and keeps its exist
     await clickText('同步进度')
     await page.waitForFunction(()=>!(document.querySelector('textarea[aria-label="给教练的消息"]') as HTMLTextAreaElement)?.readOnly)
     assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).messages.filter((item:any)=>item.content==='停止中的练习追问').length,1)
-    await page.type('textarea[aria-label="给教练的消息"]','8')
+    await page.type('.question-card textarea[aria-label="本题答案"]','8')
+    await page.reload();await page.waitForSelector('.question-card textarea');await idle()
+    assert.equal(await page.$eval('.question-card textarea',(input:HTMLTextAreaElement)=>input.value),'8')
     await clickText('提交答案');await idle()
+    const savedFill=await read(`wrong-questions/${wrong.id}/coaching`)
+    assert.equal(savedFill.dialoguePractice.rounds[0].responses[0].answer,'8')
+    await page.reload();await page.waitForSelector('.question-card textarea:disabled');await idle()
+    assert.equal(await page.$eval('.question-card textarea',(input:HTMLTextAreaElement)=>input.value),'8')
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent?.trim()==='继续练习'&&!button.disabled))
     await clickText('继续练习');await idle()
     await page.waitForFunction(()=>document.querySelectorAll('[aria-label="练习题卡"]').length===2)
@@ -355,6 +362,19 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.equal(failedMapReports, 1)
     assert.match((await read(`wrong-questions/${wrong.id}/coaching`)).learningMap.content, /2\+3=5/)
     page.off('request', failMapLatency); await page.setRequestInterception(false)
+    // The same collected-photo owner must persist clickable choice cards as well.
+    choiceCard=true
+    await clickText('变式练习');await idle()
+    if((await read(`wrong-questions/${wrong.id}/coaching`)).dialoguePractice.status==='paused'){await clickText('继续练习');await idle()}
+    await clickText('再练一道');await idle()
+    await page.waitForSelector('.question-card:last-of-type input[type="radio"]')
+    await page.click('.question-card:last-of-type input[type="radio"]')
+    await page.reload();await page.waitForSelector('.question-card:last-of-type input:checked');await idle()
+    await page.$eval('.question-card:last-of-type button.primary',(button:HTMLButtonElement)=>button.click());await idle()
+    const savedChoice=await read(`wrong-questions/${wrong.id}/coaching`)
+    assert.equal(savedChoice.dialoguePractice.rounds.at(-1).responses[0].answer,'A')
+    await page.reload();await page.waitForSelector('.question-card:last-of-type fieldset:disabled input:checked')
+    console.log('PHOTO_CARD_PERSISTENCE',JSON.stringify({fill:savedFill.dialoguePractice.rounds[0].responses[0].answer,choice:savedChoice.dialoguePractice.rounds.at(-1).responses[0].answer,owner:savedChoice.sessionId===session.id}))
     await page.type('textarea[aria-label="给教练的消息"]','退出时的私有草稿')
     await page.evaluate("(async()=>{const auth=await import('/src/modules/auth-session.ts');localStorage.removeItem('xy-token');auth.invalidateSessionEpoch()})()")
     assert.equal(await page.evaluate((id:string)=>sessionStorage.getItem(`photo-coach-draft:${id}`),session.id),null)

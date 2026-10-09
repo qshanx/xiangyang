@@ -9,7 +9,7 @@
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="snapshot.learningMap" class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /><template v-else-if="mapGenerating"><div v-if="streamed" class="rich-copy map-stream" aria-busy="true" v-html="renderStreamingMarkdown(streamed)" /><p v-else role="status">正在生成学习地图…</p></template><button v-else-if="canPrepareMap" type="button" @click="prepareMap">{{ mapAttempted ? '重试讲解' : '开始讲解' }}</button><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /></article>
           <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role"><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.content)" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
-          <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" /><CoachAnswerOptions v-if="round.options.length" v-model="answers[round.id]" :options="round.options" :multiple="round.multiple" :disabled="snapshot?.historicalVersion || busy || round.closed || phase !== 'practice'" /><p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p><template v-else-if="phase === 'practice'"><p v-if="!round.options.length">在下方输入答案或证明过程。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || !(round.options.length ? answers[round.id] : input.trim())" @click="answerRound(round)">提交答案</button></template></section>
+          <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡"><div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" /><CoachAnswerOptions v-if="round.options.length" v-model="answers[round.id]" :options="round.options" :multiple="round.multiple" :disabled="snapshot?.historicalVersion || busy || round.closed || phase !== 'practice'" /><label v-else class="card-answer">本题答案<textarea v-model="answers[round.id]" aria-label="本题答案" rows="2" maxlength="4000" placeholder="填写答案，也可以补充解题过程" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" /></label><p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p><template v-else-if="phase === 'practice'"><p v-if="!round.options.length">也可在下方输入或语音作答，再点本题的“提交答案”。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || !roundAnswer(round) || roundAnswer(round).length > 4000" @click="answerRound(round)">提交答案</button></template></section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(streamed)" /></article>
         </div>
@@ -69,7 +69,7 @@ const mapGenerating = ref(false), mapAttempted = ref(false)
 const phase = computed(() => snapshot.value?.viewPhase || snapshot.value?.phase || 'guide')
 const visibleMessages = computed(() => (snapshot.value?.messages || []).map((message,index) => ({message,index})).filter(({message,index}) => !(index === 0 && message.role === 'assistant' && !message.imageId && !message.requestId && !message.roundId && message.content === '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。')))
 const nextStep = computed(() => steps[steps.findIndex(step => step.id === phase.value) + 1])
-const answers = ref<Record<string,string>>({}), image = ref<File|null>(null), imageInput = ref<HTMLInputElement|null>(null), conversation = ref<HTMLElement|null>(null)
+const answers = ref<Record<string,string>>(session.readCards()), image = ref<File|null>(null), imageInput = ref<HTMLInputElement|null>(null), conversation = ref<HTMLElement|null>(null)
 type Intent = LearningIntent
 const pending = ref<Intent|null>(null)
 const canPrepareMap = computed(() => !!snapshot.value && !snapshot.value.historicalVersion && phase.value === 'guide' && !snapshot.value.learningMap && !pending.value && !snapshot.value.dialoguePending && !busy.value)
@@ -111,7 +111,7 @@ function canSwitch() {
   if(voiceInputState.value !== 'idle') { error.value='请先结束语音输入。';return false }
   if(busy.value || pending.value || snapshot.value?.dialoguePending) { error.value='请先完成或暂停当前请求。';return false }
   if(image.value) { error.value='请先发送或移除解题图片。';return false }
-  if(snapshot.value?.dialoguePractice?.rounds.some(round => !round.closed && !!answers.value[round.id]?.trim())) { error.value='请先提交当前选项。';return false }
+  if(snapshot.value?.dialoguePractice?.rounds.some(round => !round.closed && !!answers.value[round.id]?.trim())) { error.value='请先提交当前答案。';return false }
   remember()
   return true
 }
@@ -120,11 +120,12 @@ function clearPending(){pending.value=null;conflicted.value=false;try{session.cl
 const persistIntent=session.persistIntent
 function restoreIntent(){const value=session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
 watch(input,()=>{voiceDraftRevision.value++;remember()},{flush:'sync'})
+watch(answers,()=>{if(authorized&&!disposed)session.saveCards(answers.value)},{deep:true,flush:'sync'})
 function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
   snapshot.value = accepted
-  for(const round of value.dialoguePractice?.rounds || []) if(round.responses.length) answers.value[round.id] = round.responses[0].answer
+  for(const round of value.dialoguePractice?.rounds || []) if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1).answer
 }
 async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
@@ -164,8 +165,12 @@ async function run(intent:Intent) {
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
     async complete(value) {
       apply(value); clearPending()
+      if(intent.body.action==='dialogue_answer' && snapshot.value?.dialoguePractice?.rounds.some(round=>round.id===intent.body.questionId&&!round.closed))delete answers.value[intent.body.questionId]
       if(phase.value!==previousPhase) input.value=session.draft(phase.value)
-      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){input.value='';image.value=null}
+      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){
+        if(intent.body.action!=='dialogue_answer'||input.value.trim()===intent.body.message)input.value=''
+        image.value=null
+      }
       remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
     },
     failed(e) { const status=e?.response?.status || e?.status;if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
@@ -206,7 +211,8 @@ function act(action:LearningAction,message:string,extra:{targetStage?:Phase;ques
 }
 function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','',{targetStage:viewPhase})}
 function retryDialogue(){const value=snapshot.value?.dialoguePending;if(value)void execute('/action',{...value,version:snapshot.value!.version,...(value.action==='navigate'?{viewPhase:'practice'}:{})})}
-function answerRound(round:Round){if(voiceInputState.value!=='idle'||input.value.length>4000)return;void act('answer',round.options.length?answers.value[round.id]||'':input.value.trim(),{questionId:round.id})}
+function roundAnswer(round:Round){return answers.value[round.id]?.trim() || (round.options.length?'':input.value.trim())}
+function answerRound(round:Round){const answer=roundAnswer(round);if(voiceInputState.value!=='idle'||!answer||answer.length>4000)return;void act('answer',answer,{questionId:round.id})}
 function acceptImage(file?:File) {
   if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || voiceInputState.value !== 'idle')return
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024){error.value='请选择 2MB 以内的 JPEG、PNG 或 WebP 图片';return}
@@ -253,6 +259,9 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .rich-copy :deep(.katex-display) { max-width:100%; overflow:auto; }
 .question-card { padding:20px; border:1px solid var(--color-border); border-radius:12px; }
 .question-card > .primary { margin-top:12px; }
+.card-answer { display:grid; gap:8px; margin-top:14px; }
+.card-answer textarea { box-sizing:border-box; width:100%; min-width:0; min-height:64px; padding:10px 12px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-bg-card); resize:vertical; }
+.card-answer textarea:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
 .composer { padding:12px 20px; }
 .learning-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
 .practice-actions { display:flex; flex-wrap:wrap; gap:6px; }

@@ -1,0 +1,27 @@
+TAP version 13
+# Subtest: 拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留
+not ok 1 - 拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留
+  ---
+  duration_ms: 6343.260833
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/test/photo-practice-cards.browser.integration.spec.mjs:7:1'
+  failureType: 'testCodeFailure'
+  error: 'Waiting for selector `.question-card textarea[aria-label="本题答案"]` failed'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CSSQueryHandler.waitFor (file:///Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/common/QueryHandler.js:211:46)
+    async CdpFrame.waitForSelector (file:///Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:541:21)
+    async CdpPage.waitForSelector (file:///Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1387:20)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/test/photo-practice-cards.browser.integration.spec.mjs:36:4)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6449.829709

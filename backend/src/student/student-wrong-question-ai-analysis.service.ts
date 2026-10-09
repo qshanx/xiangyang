@@ -563,6 +563,9 @@ export class StudentWrongQuestionAiAnalysisService {
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; observation?: Record<string, unknown>; [key: string]: unknown }, photoStudyOfficialOnly = false) {
     const current = context.practice.rounds.at(-1)
     const { messages, message, observation, ...reference } = context
+    // Suggest a fresh format for an on-demand card, independent of the source
+    // question. Explicit requests and the existing independent-check rule win.
+    if (context.intent !== 'conversation') reference.suggestedQuestionFormat = (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
     const independentAssessment = context.intent === 'submit_answer' && current?.question.responseMode === 'open'
     if (independentAssessment) {
       reference.practice = { ...context.practice, rounds: context.practice.rounds.map(round => {
