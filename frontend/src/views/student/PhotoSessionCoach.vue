@@ -146,11 +146,11 @@ async function load() {
   if(loaded && snapshot.value && !autoMapChecked){autoMapChecked=true;if(canPrepareMap.value)void prepareMap()}
   return loaded
 }
-async function execute(path:string,body:any,stream=false) {
+async function execute(path:string,body:any,stream=false,preserveComposer=false) {
   if (snapshot.value?.historicalVersion) return
   if(busy.value || pending.value)return
   voiceInput.cancel()
-  const intent={path,body,stream}; pending.value=intent
+  const intent={path,body,stream,...(preserveComposer?{preserveComposer:true}:{})}; pending.value=intent
   try{if(await persistIntent(intent))await run(intent)}catch{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}
 }
 async function run(intent:Intent) {
@@ -168,7 +168,7 @@ async function run(intent:Intent) {
       if(intent.body.action==='dialogue_answer' && snapshot.value?.dialoguePractice?.rounds.some(round=>round.id===intent.body.questionId&&!round.closed))delete answers.value[intent.body.questionId]
       if(phase.value!==previousPhase) input.value=session.draft(phase.value)
       else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){
-        if(intent.body.action!=='dialogue_answer'||input.value.trim()===intent.body.message)input.value=''
+        if(!intent.preserveComposer)input.value=''
         image.value=null
       }
       remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
@@ -212,7 +212,7 @@ function act(action:LearningAction,message:string,extra:{targetStage?:Phase;ques
 function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','',{targetStage:viewPhase})}
 function retryDialogue(){const value=snapshot.value?.dialoguePending;if(value)void execute('/action',{...value,version:snapshot.value!.version,...(value.action==='navigate'?{viewPhase:'practice'}:{})})}
 function roundAnswer(round:Round){return answers.value[round.id]?.trim() || (round.options.length?'':input.value.trim())}
-function answerRound(round:Round){const answer=roundAnswer(round);if(voiceInputState.value!=='idle'||!answer||answer.length>4000)return;void act('answer',answer,{questionId:round.id})}
+function answerRound(round:Round){const answer=roundAnswer(round);if(!snapshot.value||voiceInputState.value!=='idle'||!answer||answer.length>4000)return;void execute('/action',session.command('answer',answer,{questionId:round.id}),false,!!answers.value[round.id]?.trim())}
 function acceptImage(file?:File) {
   if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || voiceInputState.value !== 'idle')return
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>2*1024*1024){error.value='请选择 2MB 以内的 JPEG、PNG 或 WebP 图片';return}

@@ -2,7 +2,7 @@ TAP version 13
 # Subtest: 拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留
 ok 1 - 拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留
   ---
-  duration_ms: 11081.591417
+  duration_ms: 10678.082416
   type: 'test'
   ...
 1..1
@@ -13,4 +13,364 @@ ok 1 - 拍题来源错题：选择和填写题卡按题保存、提交、重载�
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 11210.149375
+# duration_ms 10804.070917
+
+# Source persistence and voice regressions
+TAP version 13
+# Subtest: recording reaches HTTP server as an audio file with the real request defaults
+ok 1 - recording reaches HTTP server as an audio file with the real request defaults
+  ---
+  duration_ms: 59.172625
+  type: 'test'
+  ...
+# Subtest: voice capability feedback: missing microphone API
+ok 2 - voice capability feedback: missing microphone API
+  ---
+  duration_ms: 12.398958
+  type: 'test'
+  ...
+# Subtest: voice capability feedback: missing recorder API
+ok 3 - voice capability feedback: missing recorder API
+  ---
+  duration_ms: 8.881458
+  type: 'test'
+  ...
+# Subtest: voice capability feedback: insecure page
+ok 4 - voice capability feedback: insecure page
+  ---
+  duration_ms: 11.620291
+  type: 'test'
+  ...
+# Subtest: microphone error explains recovery for NotAllowedError
+ok 5 - microphone error explains recovery for NotAllowedError
+  ---
+  duration_ms: 6.3255
+  type: 'test'
+  ...
+# Subtest: microphone error explains recovery for NotFoundError
+ok 6 - microphone error explains recovery for NotFoundError
+  ---
+  duration_ms: 7.031083
+  type: 'test'
+  ...
+# Subtest: microphone error explains recovery for NotReadableError
+ok 7 - microphone error explains recovery for NotReadableError
+  ---
+  duration_ms: 6.498542
+  type: 'test'
+  ...
+# Subtest: cancelled or switched voice input ignores late transcription results
+ok 8 - cancelled or switched voice input ignores late transcription results
+  ---
+  duration_ms: 8.203542
+  type: 'test'
+  ...
+# Subtest: late microphone permission releases its own stream and cannot start a newer operation
+ok 9 - late microphone permission releases its own stream and cannot start a newer operation
+  ---
+  duration_ms: 6.764583
+  type: 'test'
+  ...
+# Subtest: a new coach conversation is created only after the long press threshold
+ok 10 - a new coach conversation is created only after the long press threshold
+  ---
+  duration_ms: 4.689667
+  type: 'test'
+  ...
+# Subtest: a late transcript cannot overwrite a programmatically updated draft
+ok 11 - a late transcript cannot overwrite a programmatically updated draft
+  ---
+  duration_ms: 5.149791
+  type: 'test'
+  ...
+# Subtest: hiding the page cancels an active microphone operation
+ok 12 - hiding the page cancels an active microphone operation
+  ---
+  duration_ms: 8.324292
+  type: 'test'
+  ...
+# Subtest: switching the conversation target cancels the active microphone operation
+ok 13 - switching the conversation target cancels the active microphone operation
+  ---
+  duration_ms: 4.008667
+  type: 'test'
+  ...
+# Subtest: transcription timeout restores text input and ignores the late result
+ok 14 - transcription timeout restores text input and ignores the late result
+  ---
+  duration_ms: 4.1515
+  type: 'test'
+  ...
+# Subtest: holding Space waits for threshold; repeats and pointer release do not interrupt; keyup transcribes once
+ok 15 - holding Space waits for threshold; repeats and pointer release do not interrupt; keyup transcribes once
+  ---
+  duration_ms: 4.821084
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"isComposing":true}
+ok 16 - Space leaves normal typing untouched: {"isComposing":true}
+  ---
+  duration_ms: 3.534208
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"keyCode":229}
+ok 17 - Space leaves normal typing untouched: {"keyCode":229}
+  ---
+  duration_ms: 7.252375
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"ctrlKey":true}
+ok 18 - Space leaves normal typing untouched: {"ctrlKey":true}
+  ---
+  duration_ms: 4.113
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"altKey":true}
+ok 19 - Space leaves normal typing untouched: {"altKey":true}
+  ---
+  duration_ms: 4.397542
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"metaKey":true}
+ok 20 - Space leaves normal typing untouched: {"metaKey":true}
+  ---
+  duration_ms: 3.337208
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"shiftKey":true}
+ok 21 - Space leaves normal typing untouched: {"shiftKey":true}
+  ---
+  duration_ms: 5.028958
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"repeat":true}
+ok 22 - Space leaves normal typing untouched: {"repeat":true}
+  ---
+  duration_ms: 3.823583
+  type: 'test'
+  ...
+# Subtest: Space leaves normal typing untouched: {"key":"Enter","code":"Enter"}
+ok 23 - Space leaves normal typing untouched: {"key":"Enter","code":"Enter"}
+  ---
+  duration_ms: 3.563709
+  type: 'test'
+  ...
+# Subtest: disabled or busy voice does not consume Space
+ok 24 - disabled or busy voice does not consume Space
+  ---
+  duration_ms: 3.158291
+  type: 'test'
+  ...
+# Subtest: release while permission is pending cannot leave a late microphone running
+ok 25 - release while permission is pending cannot leave a late microphone running
+  ---
+  duration_ms: 4.753333
+  type: 'test'
+  ...
+# Subtest: blur while permission is pending cannot leave a late microphone running
+ok 26 - blur while permission is pending cannot leave a late microphone running
+  ---
+  duration_ms: 3.302875
+  type: 'test'
+  ...
+# Subtest: keyboard blur cancels a recording without uploading and permits a new hold
+ok 27 - keyboard blur cancels a recording without uploading and permits a new hold
+  ---
+  duration_ms: 3.53725
+  type: 'test'
+  ...
+# Subtest: Space keyup and keyboard blur do not stop mouse-held recording
+ok 28 - Space keyup and keyboard blur do not stop mouse-held recording
+  ---
+  duration_ms: 3.717625
+  type: 'test'
+  ...
+# Subtest: releasing Space while a new conversation is being created must not ask for the microphone later
+ok 29 - releasing Space while a new conversation is being created must not ask for the microphone later
+  ---
+  duration_ms: 4.592208
+  type: 'test'
+  ...
+# Subtest: nonempty draft can start another voice hold: "第一段文字"
+ok 30 - nonempty draft can start another voice hold: "第一段文字"
+  ---
+  duration_ms: 2.997916
+  type: 'test'
+  ...
+# Subtest: nonempty draft can start another voice hold: "   "
+ok 31 - nonempty draft can start another voice hold: "   "
+  ---
+  duration_ms: 3.266625
+  type: 'test'
+  ...
+# Subtest: short Space is native text input, and a different key cancels the pending hold
+ok 32 - short Space is native text input, and a different key cancels the pending hold
+  ---
+  duration_ms: 3.770458
+  type: 'test'
+  ...
+# Subtest: transcript inserts at the original caret without replacing the original selection
+ok 33 - transcript inserts at the original caret without replacing the original selection
+  ---
+  duration_ms: 3.576958
+  type: 'test'
+  ...
+# Subtest: cancel while waiting for an old microphone resolve must not acquire again
+ok 34 - cancel while waiting for an old microphone resolve must not acquire again
+  ---
+  duration_ms: 5.109083
+  type: 'test'
+  ...
+# Subtest: cancel while waiting for an old microphone reject must not acquire again
+ok 35 - cancel while waiting for an old microphone reject must not acquire again
+  ---
+  duration_ms: 3.679667
+  type: 'test'
+  ...
+# Subtest: old microphone rejection allows the currently held retry to start
+ok 36 - old microphone rejection allows the currently held retry to start
+  ---
+  duration_ms: 3.827875
+  type: 'test'
+  ...
+# Subtest: recording failure identifies 创建录音器 and releases microphone
+ok 37 - recording failure identifies 创建录音器 and releases microphone
+  ---
+  duration_ms: 3.382167
+  type: 'test'
+  ...
+# Subtest: recording failure identifies 启动录音器 and releases microphone
+ok 38 - recording failure identifies 启动录音器 and releases microphone
+  ---
+  duration_ms: 4.820709
+  type: 'test'
+  ...
+# Subtest: a remounted coach waits for the unmounted coach microphone request
+ok 39 - a remounted coach waits for the unmounted coach microphone request
+  ---
+  duration_ms: 4.33575
+  type: 'test'
+  ...
+# Subtest: context failure reports its own stage without exposing raw exception details
+ok 40 - context failure reports its own stage without exposing raw exception details
+  ---
+  duration_ms: 4.386958
+  type: 'test'
+  ...
+# Subtest: active microphone AbortError is shown rather than silently ignored
+ok 41 - active microphone AbortError is shown rather than silently ignored
+  ---
+  duration_ms: 3.158958
+  type: 'test'
+  ...
+# Subtest: availability distinguishes a temporary connection failure, retry and configured disablement
+ok 42 - availability distinguishes a temporary connection failure, retry and configured disablement
+  ---
+  duration_ms: 4.731834
+  type: 'test'
+  ...
+# Subtest: an older availability response cannot hide a recovered connection
+ok 43 - an older availability response cannot hide a recovered connection
+  ---
+  duration_ms: 3.231584
+  type: 'test'
+  ...
+# Subtest: a configured gateway outage exposes retry instead of a disabled feature
+ok 44 - a configured gateway outage exposes retry instead of a disabled feature
+  ---
+  duration_ms: 3.7315
+  type: 'test'
+  ...
+# Subtest: uncollected photo session passes its UUID context to transcription
+ok 45 - uncollected photo session passes its UUID context to transcription
+  ---
+  duration_ms: 3.575041
+  type: 'test'
+  ...
+# Subtest: wrong-question: stage drafts survive remount and old replies cannot replace newer history
+ok 46 - wrong-question: stage drafts survive remount and old replies cannot replace newer history
+  ---
+  duration_ms: 1.350042
+  type: 'test'
+  ...
+# Subtest: wrong-question: the same enter/send intent crosses its production protocol Adapter
+ok 47 - wrong-question: the same enter/send intent crosses its production protocol Adapter
+  ---
+  duration_ms: 0.150083
+  type: 'test'
+  ...
+# Subtest: photo-session: stage drafts survive remount and old replies cannot replace newer history
+ok 48 - photo-session: stage drafts survive remount and old replies cannot replace newer history
+  ---
+  duration_ms: 0.091
+  type: 'test'
+  ...
+# Subtest: photo-session: the same enter/send intent crosses its production protocol Adapter
+ok 49 - photo-session: the same enter/send intent crosses its production protocol Adapter
+  ---
+  duration_ms: 0.113958
+  type: 'test'
+  ...
+# Subtest: failed legacy send retains the original request and submitted card data across reload
+ok 50 - failed legacy send retains the original request and submitted card data across reload
+  ---
+  duration_ms: 0.347709
+  type: 'test'
+  ...
+# Subtest: photo retries retain the original version and intent
+ok 51 - photo retries retain the original version and intent
+  ---
+  duration_ms: 6.797166
+  type: 'test'
+  ...
+# Subtest: card answer retries preserve the separate composer by source even after remount
+ok 52 - card answer retries preserve the separate composer by source even after remount
+  ---
+  duration_ms: 0.131041
+  type: 'test'
+  ...
+# Subtest: multipart persistence restores the same image and cannot write after stop or identity change
+ok 53 - multipart persistence restores the same image and cannot write after stop or identity change
+  ---
+  duration_ms: 0.829666
+  type: 'test'
+  ...
+# Subtest: wrong-question: request cancellation hides late progress and responses, retry retains draft
+ok 54 - wrong-question: request cancellation hides late progress and responses, retry retains draft
+  ---
+  duration_ms: 0.352042
+  type: 'test'
+  ...
+# Subtest: wrong-question: identity change suppresses failure UI and later requests can retry
+ok 55 - wrong-question: identity change suppresses failure UI and later requests can retry
+  ---
+  duration_ms: 0.268833
+  type: 'test'
+  ...
+# Subtest: photo-session: request cancellation hides late progress and responses, retry retains draft
+ok 56 - photo-session: request cancellation hides late progress and responses, retry retains draft
+  ---
+  duration_ms: 0.128958
+  type: 'test'
+  ...
+# Subtest: photo-session: identity change suppresses failure UI and later requests can retry
+ok 57 - photo-session: identity change suppresses failure UI and later requests can retry
+  ---
+  duration_ms: 0.55325
+  type: 'test'
+  ...
+# Subtest: uncollected photo session retains its identity when explicitly collected
+ok 58 - uncollected photo session retains its identity when explicitly collected
+  ---
+  duration_ms: 0.109417
+  type: 'test'
+  ...
+1..58
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 519.77

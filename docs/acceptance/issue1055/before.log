@@ -25,3 +25,37 @@ not ok 1 - 拍题来源错题：选择和填写题卡按题保存、提交、重
 # skipped 0
 # todo 0
 # duration_ms 6449.829709
+
+# Independent review regression: same text in separate composer
+TAP version 13
+# Subtest: 拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留
+not ok 1 - 拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留
+  ---
+  duration_ms: 1144.531708
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/test/photo-practice-cards.browser.integration.spec.mjs:7:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    相同文字也必须按输入来源保留独立聊天草稿
+    
+    '' !== '(x+5)^2'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '(x+5)^2'
+  actual: ''
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/wrong-question-choice-format/xiangyang/frontend/test/photo-practice-cards.browser.integration.spec.mjs:51:11)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1254.972167

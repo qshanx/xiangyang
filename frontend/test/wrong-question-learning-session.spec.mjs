@@ -54,6 +54,17 @@ test('photo retries retain the original version and intent',async()=>{
 
 })
 
+test('card answer retries preserve the separate composer by source even after remount',async()=>{
+ const storage=memory(),target=targets[1],session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',6));session.remember('practice','A')
+ const intent={path:'/action',body:session.command('answer','A',{questionId:'round-1'}),stream:false,preserveComposer:true}
+ await session.persistIntent(intent)
+ const restored=createQuestionLearningSession(target,storage)
+ assert.deepEqual(restored.restoreIntent(),intent)
+ assert.equal(restored.draft('practice'),'A')
+ assert.equal('preserveComposer' in restored.restoreIntent().body,false,'本地来源信息不改变业务请求协议')
+})
+
 test('multipart persistence restores the same image and cannot write after stop or identity change',async()=>{
  const originalReader=globalThis.FileReader
  const readers=[]

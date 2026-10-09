@@ -4,7 +4,7 @@ export { questionLearningSteps } from './wrong-question-session-adapters.ts'
 export type { LearningPhase, LearningAction } from './wrong-question-session-adapters.ts'
 
 type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number }
-export type LearningIntent = { path: string; body: any; stream: boolean }
+export type LearningIntent = { path: string; body: any; stream: boolean; preserveComposer?: boolean }
 
 /** Durable local intent and wire protocol are owned here, not by the two layouts. */
 export function createQuestionLearningSession(target: SessionTarget, storage: Storage = sessionStorage, uuid = () => crypto.randomUUID()) {
@@ -53,7 +53,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       }
       value.body = form
     }
-    return { path: value.path, body: value.body, stream: value.stream === true }
+    return { path: value.path, body: value.body, stream: value.stream === true, ...(value.preserveComposer === true ? { preserveComposer: true } : {}) }
   }
   function capture() { return { epoch: captureSessionEpoch(), generation } }
   function current(ticket: ReturnType<typeof capture>) { return !disposed && ticket.generation === generation && isSessionEpochCurrent(ticket.epoch) }

@@ -2,20 +2,20 @@ npm notice run xiangyang-backend@1.0.0 test:ci
 npm notice run node scripts/run-ci-tests.js
 CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
 TAP version 13
-# [Nest] 62989  - 10/09/2026, 3:50:37 PM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
-# PHOTO_CHAT_METRICS [{"operation":"teachback","traceId":"1dd5716e-6456-4480-8880-90177cc80453","outcome":"success","elapsedMs":12,"firstContentMs":1},{"operation":"photo_server_chat","traceId":"1dd5716e-6456-4480-8880-90177cc80453","outcome":"success","elapsedMs":25,"firstContentMs":8},{"operation":"photo_client_chat","traceId":"1dd5716e-6456-4480-8880-90177cc80453","outcome":"success","elapsedMs":35,"firstContentMs":29}]
+# [Nest] 18540  - 10/09/2026, 3:59:27 PM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# PHOTO_CHAT_METRICS [{"operation":"teachback","traceId":"d42c0b40-8248-4c97-b533-8ca0f1208819","outcome":"success","elapsedMs":11,"firstContentMs":2},{"operation":"photo_server_chat","traceId":"d42c0b40-8248-4c97-b533-8ca0f1208819","outcome":"success","elapsedMs":20,"firstContentMs":6},{"operation":"photo_client_chat","traceId":"d42c0b40-8248-4c97-b533-8ca0f1208819","outcome":"success","elapsedMs":24,"firstContentMs":20}]
 # PHOTO_REPORT_VALIDATION {"duplicateStatus":201,"invalidStatus":400,"duplicateRows":1}
-# PHOTO_PRACTICE_METRICS [{"operation":"dialogue_practice","traceId":"5b0e64a9-5208-4b95-96d9-22607262d145","streaming":false,"outcome":"success","elapsedMs":0,"firstContentMs":null,"headersMs":null},{"operation":"photo_server_chat","traceId":"5b0e64a9-5208-4b95-96d9-22607262d145","streaming":false,"outcome":"success","elapsedMs":11,"firstContentMs":11,"headersMs":null},{"operation":"photo_client_chat","traceId":"5b0e64a9-5208-4b95-96d9-22607262d145","streaming":false,"outcome":"success","elapsedMs":17,"firstContentMs":17,"headersMs":16}]
-# PHOTO_PRACTICE_STOP_METRICS [{"operation":"dialogue_practice","outcome":"success","traceId":"c9935cda-c1d5-4c3e-a948-58fc7ff6040d"},{"operation":"photo_client_chat","outcome":"cancelled","traceId":"c9935cda-c1d5-4c3e-a948-58fc7ff6040d"},{"operation":"photo_server_chat","outcome":"success","traceId":"c9935cda-c1d5-4c3e-a948-58fc7ff6040d"}]
-# PHOTO_STOP_METRICS [{"operation":"photo_server_chat","outcome":"cancelled","traceId":"a2cf809a-6db5-4569-bec3-6920ef1d0317"},{"operation":"photo_client_chat","outcome":"cancelled","traceId":"a2cf809a-6db5-4569-bec3-6920ef1d0317"},{"operation":"guidance","outcome":"cancelled","traceId":"a2cf809a-6db5-4569-bec3-6920ef1d0317"}]
-# Browser evidence: /var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/photo-coach-entry-EveY8J
+# PHOTO_PRACTICE_METRICS [{"operation":"dialogue_practice","traceId":"7e05072c-8fa1-4ef1-935e-865d0d2b0f45","streaming":false,"outcome":"success","elapsedMs":0,"firstContentMs":null,"headersMs":null},{"operation":"photo_server_chat","traceId":"7e05072c-8fa1-4ef1-935e-865d0d2b0f45","streaming":false,"outcome":"success","elapsedMs":8,"firstContentMs":8,"headersMs":null},{"operation":"photo_client_chat","traceId":"7e05072c-8fa1-4ef1-935e-865d0d2b0f45","streaming":false,"outcome":"success","elapsedMs":13,"firstContentMs":13,"headersMs":13}]
+# PHOTO_PRACTICE_STOP_METRICS [{"operation":"photo_client_chat","outcome":"cancelled","traceId":"8e0f05d1-fbac-4266-ab0a-ba03fda424f4"},{"operation":"photo_server_chat","outcome":"success","traceId":"8e0f05d1-fbac-4266-ab0a-ba03fda424f4"},{"operation":"dialogue_practice","outcome":"success","traceId":"8e0f05d1-fbac-4266-ab0a-ba03fda424f4"}]
+# PHOTO_STOP_METRICS [{"operation":"photo_server_chat","outcome":"cancelled","traceId":"744a0f2f-c35b-4a99-b448-4bb08e5ddf74"},{"operation":"photo_client_chat","outcome":"cancelled","traceId":"744a0f2f-c35b-4a99-b448-4bb08e5ddf74"},{"operation":"guidance","outcome":"cancelled","traceId":"744a0f2f-c35b-4a99-b448-4bb08e5ddf74"}]
+# Browser evidence: /var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/photo-coach-entry-vgeDOG
 # PHOTO_FOREIGN_REPORT {"status":404}
-# PHOTO_MAP_METRICS [{"operation":"photo_server_map","traceId":"57f79591-8a0d-4cf0-883b-d252bded3cc5","outcome":"success","elapsedMs":11,"firstContentMs":4},{"operation":"photo_client_map","traceId":"57f79591-8a0d-4cf0-883b-d252bded3cc5","outcome":"success","elapsedMs":31,"firstContentMs":25},{"operation":"learning_map","traceId":"57f79591-8a0d-4cf0-883b-d252bded3cc5","outcome":"success","elapsedMs":7,"firstContentMs":0}]
+# PHOTO_MAP_METRICS [{"operation":"learning_map","traceId":"ceb2ce98-6855-43ae-926a-9fd654416be8","outcome":"success","elapsedMs":5,"firstContentMs":0},{"operation":"photo_server_map","traceId":"ceb2ce98-6855-43ae-926a-9fd654416be8","outcome":"success","elapsedMs":10,"firstContentMs":5},{"operation":"photo_client_map","traceId":"ceb2ce98-6855-43ae-926a-9fd654416be8","outcome":"success","elapsedMs":34,"firstContentMs":24}]
 # PHOTO_CARD_PERSISTENCE {"fill":"8","choice":"A","owner":true}
 # Subtest: collected photo session opens from the actual notebook and keeps its existing transcript
 ok 1 - collected photo session opens from the actual notebook and keeps its existing transcript
   ---
-  duration_ms: 7882.73525
+  duration_ms: 6140.288125
   type: 'test'
   ...
 1..1
@@ -26,4 +26,4 @@ ok 1 - collected photo session opens from the actual notebook and keeps its exis
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 12419.472792
+# duration_ms 10020.95025
