@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { textbookContentModules, isWholePageTextbookFigure } from '../src/utils/textbookContentModules.ts'
+import { textbookContentModules, textbookPointBlocks, isWholePageTextbookFigure } from '../src/utils/textbookContentModules.ts'
 
 test('declared roles form separate modules and keep example solutions with the correct parent', () => {
   const blocks = [
@@ -55,6 +55,23 @@ test('a multi-block question finishes before each original solution appears exac
 test('shared diagrams have one owner across original question blocks and attached solutions', () => {
   const blocks = [{ key: 'start', role: 'example', figureKeys: ['shared'] }, { key: 'end', role: 'example', figureKeys: ['shared'] }, { key: 'answer', role: 'solution', figureKeys: ['shared', 'answer-only'] }]
   const modules = textbookContentModules(blocks, [{ exampleBlockKey: 'end', solutionBlockKey: 'answer' }])
-  assert.deepEqual([...modules.find(module => module.id === 'example').figureOwners], [['shared', 'start'], ['answer-only', 'answer']])
-  assert.deepEqual([...modules.find(module => module.id === 'original').figureOwners], [['shared', 'start'], ['answer-only', 'answer']])
+  assert.deepEqual([...modules.find(module => module.id === 'example').figureOwners], [['shared', { kind: 'block', key: 'start' }], ['answer-only', { kind: 'block', key: 'answer' }]])
+  assert.deepEqual([...modules.find(module => module.id === 'original').figureOwners], [['shared', { kind: 'block', key: 'start' }], ['answer-only', { kind: 'block', key: 'answer' }]])
+})
+
+
+test('a point linked through part of a question retains the whole question and its answer', () => {
+  const blocks = [{ key: 'start', role: 'example' }, { key: 'end', role: 'example' }, { key: 'answer', role: 'solution' }, { key: 'unrelated', role: 'exercise' }]
+  const questions = [{ key: 'q', blockKeys: ['end', 'start'], knowledgePointKeys: [], solutionBlockKeys: ['answer'] }]
+  const visible = textbookPointBlocks(blocks, { key: 'point', blockKeys: ['start'] }, questions, [])
+  assert.deepEqual(visible.map(block => block.key), ['start', 'end', 'answer'])
+})
+
+test('question-only and shared figures retain a unique owner after the complete original stem', () => {
+  const blocks = [{ key: 'start', role: 'example', figureKeys: ['shared'] }, { key: 'end', role: 'example' }, { key: 'answer', role: 'solution', figureKeys: ['question-only'] }]
+  const questions = [{ key: 'q', blockKeys: ['end', 'start'], figureKeys: ['question-only', 'shared'] }]
+  const module = textbookContentModules(blocks, [{ exampleBlockKey: 'end', solutionBlockKey: 'answer' }], questions).find(module => module.id === 'example')
+  assert.equal(module.questionOwners.get('q'), 'end')
+  assert.deepEqual(module.figureOwners.get('shared'), { kind: 'block', key: 'start' })
+  assert.deepEqual(module.figureOwners.get('question-only'), { kind: 'question', key: 'q' })
 })

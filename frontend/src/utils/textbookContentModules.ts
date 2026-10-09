@@ -1,5 +1,7 @@
 export type TextbookContentBlock = { key: string; role: string; figureKeys?: string[] }
 export type TextbookSolutionLink = { exampleBlockKey: string; solutionBlockKey: string }
+export type TextbookContentQuestion = { key: string; blockKeys: string[]; knowledgePointKeys?: string[]; analysisBlockKeys?: string[]; solutionBlockKeys?: string[]; figureKeys?: string[] }
+type FigureOwner = { kind: 'block' | 'question'; key: string }
 export type TextbookContentModuleId = 'explanation' | 'activity' | 'example' | 'exercise' | 'unclassified' | 'original'
 
 export const textbookContentModuleLabels: Record<TextbookContentModuleId, string> = {
@@ -8,12 +10,34 @@ export const textbookContentModuleLabels: Record<TextbookContentModuleId, string
 }
 
 /** Group only declared content roles; a question mark or heading never invents a role. */
-export function textbookContentModules<T extends TextbookContentBlock>(blocks: T[], links: TextbookSolutionLink[]) {
+export function textbookPointBlocks<T extends TextbookContentBlock>(blocks: T[], point: { key: string; blockKeys: string[] } | undefined, questions: TextbookContentQuestion[], links: TextbookSolutionLink[]) {
+  if (!point) return []
+  const keys = new Set(point.blockKeys)
+  let previousSize = -1
+  while (previousSize !== keys.size) {
+    previousSize = keys.size
+    for (const question of questions) {
+      if (!question.knowledgePointKeys?.includes(point.key) && !question.blockKeys.some(key => keys.has(key))) continue
+      for (const key of [...question.blockKeys, ...(question.analysisBlockKeys || []), ...(question.solutionBlockKeys || [])]) keys.add(key)
+    }
+    for (const link of links) if (keys.has(link.exampleBlockKey) || keys.has(link.solutionBlockKey)) {
+      keys.add(link.exampleBlockKey); keys.add(link.solutionBlockKey)
+    }
+  }
+  return blocks.filter(block => keys.has(block.key))
+}
+
+export function textbookContentModules<T extends TextbookContentBlock>(blocks: T[], links: TextbookSolutionLink[], questions: TextbookContentQuestion[] = []) {
   const byKey = new Map(blocks.map(block => [block.key, block]))
   const solutions = new Map<string, T[]>()
   const paired = new Set<string>()
   const order = new Map(blocks.map((block, index) => [block.key, index]))
   const endingParents = new Map<string, string>()
+  const questionOwners = new Map<string, string>()
+  for (const question of questions) {
+    const last = blocks.filter(block => question.blockKeys.includes(block.key)).at(-1)
+    if (last) questionOwners.set(question.key, last.key)
+  }
   for (const link of links) {
     const parent = byKey.get(link.exampleBlockKey)
     const solution = byKey.get(link.solutionBlockKey)
@@ -43,11 +67,14 @@ export function textbookContentModules<T extends TextbookContentBlock>(blocks: T
   return ids.map(id => {
     const visible = blocks.filter(block => id === 'original' || (!paired.has(block.key) && roleModule(block.role) === id))
     const attached = id === 'original' ? new Map<string, T[]>() : solutions
-    const figureOwners = new Map<string, string>()
-    for (const block of visible) for (const owner of [block, ...(attached.get(block.key) || [])]) {
-      for (const key of owner.figureKeys || []) if (!figureOwners.has(key)) figureOwners.set(key, owner.key)
+    const figureOwners = new Map<string, FigureOwner>()
+    const register = (keys: string[], owner: FigureOwner) => { for (const key of keys) if (!figureOwners.has(key)) figureOwners.set(key, owner) }
+    for (const block of visible) {
+      register(block.figureKeys || [], { kind: 'block', key: block.key })
+      for (const question of questions) if (questionOwners.get(question.key) === block.key) register(question.figureKeys || [], { kind: 'question', key: question.key })
+      for (const solution of attached.get(block.key) || []) register(solution.figureKeys || [], { kind: 'block', key: solution.key })
     }
-    return { id, label: textbookContentModuleLabels[id], blocks: visible, solutions: attached, figureOwners }
+    return { id, label: textbookContentModuleLabels[id], blocks: visible, solutions: attached, figureOwners, questionOwners }
   })
 }
 

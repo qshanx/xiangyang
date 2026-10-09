@@ -12,9 +12,10 @@ const fixture = {
     { key: 'expression', name: '确定反比例函数表达式', blockKeys: ['example-start'], figureKeys: [], aiExplanation: { label: 'AI整理', goal: '求函数表达式', text: '设式、代入、求系数。' } },
   ],
   blocks: [block('definition', 'explanation', '形如 $y=\\frac{k}{x}$（$k\\ne0$）的函数叫反比例函数。', ['whole-page']), block('activity', 'activity', '讨论自变量的范围。'), block('exercise', 'exercise', '判断函数是否为反比例函数。'), block('domain', 'explanation', '自变量不能为零。'), block('example-start', 'example', '题目条件（合成多段题干）：设 y 与 x 满足反比例关系。', ['shared-diagram']), block('example', 'example', '已知 x=-3 时 y=4，求函数表达式。', ['shared-diagram']), block('solution', 'solution', '解：k=-12，故 $y=\\frac{-12}{x}$。', ['shared-diagram', 'solution-diagram'])],
-  questions: [{ key: 'q', kind: 'example', type: 'calculation', blockKeys: ['example-start', 'example'], parts: [{ key: 'q:1', label: '1', text: '写出函数表达式。' }, { key: 'q:2', label: '2', text: '求给定自变量时的函数值。' }], knowledgePointKeys: ['expression'], solutionBlockKeys: ['solution'], answerState: 'original_solution' }],
+  questions: [{ key: 'q', kind: 'example', type: 'calculation', blockKeys: ['example-start', 'example'], parts: [{ key: 'q:1', label: '1', text: '写出函数表达式。' }, { key: 'q:2', label: '2', text: '求给定自变量时的函数值。' }], knowledgePointKeys: [], figureKeys: ['question-only', 'shared-diagram'], solutionBlockKeys: ['solution'], answerState: 'original_solution' }],
   figures: [
     { key: 'whole-page', kind: 'page_preview', caption: 'PDF第10页（整页对照，非精裁图）', pageNumber: 10, labels: [] },
+    { key: 'question-only', kind: 'crop', caption: '题目专属配图', pageNumber: 10, labels: [] },
     { key: 'shared-diagram', kind: 'crop', caption: '共享配图', pageNumber: 10, labels: [] },
     { key: 'point-diagram', kind: 'crop', caption: '整页中裁出的定义配图', pageNumber: 10, labels: [] },
     { key: 'solution-diagram', caption: '解答配图', pageNumber: 10, labels: [] },
@@ -89,6 +90,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
       assert.ok(await page.$eval('.original-solution .katex-html', el => el.getBoundingClientRect().width > 1), 'the typeset original formula remains visible')
       assert.match(await page.$eval('.original-solution figure', el => el.textContent), /解答配图/)
       assert.equal(await page.$$eval('.structure-block figure', elements => elements.filter(el => el.textContent.includes('共享配图')).length), 1)
+      assert.equal(await page.$$eval('.question-relation figure', elements => elements.filter(el => el.textContent.includes('题目专属配图')).length), 1)
       assert.equal(await page.$eval('.structure-block:last-child .original-solution', el => Boolean(el)), true)
     }
     const example = structure.questions.find(question => question.kind === 'example' && question.answerState === 'original_solution')

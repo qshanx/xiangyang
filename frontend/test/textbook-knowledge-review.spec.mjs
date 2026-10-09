@@ -82,7 +82,7 @@ test('structured lessons use pending teaching themes before knowledge points and
   assert.match(page, /unboundPointFigures/)
   assert.match(page, /!isWholePageTextbookFigure\(figure\)/)
   assert.match(page, /本节尚未形成可复核的知识点关系/)
-  assert.match(page, /textbookContentModules\(visibleStructureBlocks\.value, links\)/)
+  assert.match(page, /textbookContentModules\(visibleStructureBlocks\.value, links, structure\?\.questions/)
 })
 
 test('structure candidates retain OCR evidence, correction notes, and one PDF page panel for manual review', () => {

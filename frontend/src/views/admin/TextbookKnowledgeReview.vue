@@ -86,7 +86,7 @@
                 <div class="knowledge-outline-head"><h4>本节知识点 <span>({{ visibleStructurePoints.length }})</span></h4><p v-if="selectedTeachingTheme">当前主题：{{ selectedTeachingTheme.name }} · 原书第 {{ sourcePageSpan(teachingThemeSourcePages(selectedTeachingTheme)) }} 页。点击一个知识点，只查看它关联的原书内容、插图和题目。</p><p v-else>点击一个知识点，只查看它关联的原书内容、插图和题目。</p></div>
                 <div class="knowledge-outline-list">
                   <button v-for="(point, index) in visibleStructurePoints" :key="point.key" type="button" class="knowledge-outline-item" :class="{ active: selectedStructurePoint === point.key }" :aria-pressed="selectedStructurePoint === point.key" @click="selectStructurePoint(point)">
-                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>{{ point.blockKeys.length }} 个内容段落</small></span><span class="knowledge-state">待复核</span>
+                    <span class="knowledge-index">{{ index + 1 }}</span><span class="knowledge-name"><strong>{{ point.name }}</strong><small>{{ pointBlocks(point).length }} 个内容段落</small></span><span class="knowledge-state">待复核</span>
                   </button>
                 </div>
               </section>
@@ -136,6 +136,7 @@
                   <div v-if="question.stem && !questionStemMatchesBlock(question, block)" class="question-stem rich-body"><strong>题干：</strong><span v-html="renderRichMarkdown(question.stem)"></span></div>
                   <p>{{ question.answerState === 'original_solution' ? '原书完整解答已关联' : question.answerState === 'original_partial' ? '原书提供部分思考/解答，完整答案缺失' : '原书未提供解答' }} · AI答案未生成 · 不可评分</p>
                   <details v-if="question.parts?.length"><summary>子问结构 · {{ question.parts.length }} 项</summary><div v-for="part in question.parts" :key="part.key" :style="{ marginLeft: part.parentKey ? '20px' : '0' }"><strong>{{ part.label }}<span v-if="part.optional">{{ part.sourceMarker }}选做</span>：</strong><span v-html="renderRichMarkdown(part.text)"></span></div></details><ul v-if="question.options?.length"><li v-for="option in question.options" :key="option.key">{{ option.key }}. {{ option.text }}</li></ul><details v-if="question.originalSolutionText"><summary>原书部分解答</summary><div v-html="renderRichMarkdown(question.originalSolutionText)"></div></details><details v-if="question.procedureSteps?.length"><summary>原书操作步骤（属于同一道题）</summary><ol><li v-for="step in question.procedureSteps" :key="step">{{ step }}</li></ol></details>
+                  <figure v-for="figure in questionFigures(question, block.key)" :key="figure.key"><img v-if="figure.imageData" :src="figure.imageData" :alt="figure.caption" /><figcaption>{{ figure.caption }}{{ figure.labels.length ? ` · 图内标注：${figure.labels.join('、')}` : '' }}</figcaption><el-button v-if="!figure.imageData" link @click="openSource(figure.pageNumber, true)">查看题目配图原页</el-button></figure>
                 </section>
                 <section v-for="solution in activeContentModule?.solutions.get(block.key) || []" :key="solution.key" class="original-solution" aria-label="本题原书解答">
                   <h5>原书解答</h5><div class="rich-body" v-html="renderRichMarkdown(solution.text)"></div>
@@ -205,7 +206,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { useAuthStore } from '@/stores/auth'
-import { textbookContentModules, isWholePageTextbookFigure, type TextbookContentModuleId } from '@/utils/textbookContentModules'
+import { textbookContentModules, textbookPointBlocks, isWholePageTextbookFigure, type TextbookContentModuleId } from '@/utils/textbookContentModules'
 import 'katex/dist/katex.min.css'
 
 type ReviewStatus = 'pass' | 'problem' | 'pending' | 'needs_re_review'
@@ -216,7 +217,7 @@ type Book = { courseId: number; courseName: string; gradeId: number; gradeName: 
 type BookPage = { page: number; pageSize: number; total: number; hasMore: boolean; items: Book[] }
 type SourceReason = null | 'no_binding' | 'multiple_bindings' | 'stale_version' | 'wrong_knowledge_base' | 'no_section' | 'source_file_missing'
 type TeachingTheme = { key: string; order: number; name: string; knowledgePointKeys: string[]; state: 'pending_human_review' }
-type Structure = { source: { bindingDocumentVersionRef: string; bindingScope?: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; figureKeys?: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; sourceText?: string; sourceEditorialIssues?: string[]; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; kind?: 'crop' | 'page_preview'; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; stem?: string; answerState?: string; solutionBlockKeys?: string[]; analysisBlockKeys?:string[]; optional?:boolean;sourceMarker?:string; parts?: {key:string;label:string;text:string;parentKey?:string;optional?:boolean;sourceMarker?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[]; teachingThemes?: TeachingTheme[] }
+type Structure = { source: { bindingDocumentVersionRef: string; bindingScope?: string; contentDocumentVersionRef: string; manifestHash: string; pdfHash: string }; batchId: string; knowledgePoints: { key: string; name: string; blockKeys: string[]; figureKeys?: string[]; definition?: string; sourceReview?: string; aiExplanation?: { label: string; text: string; goal: string } }[]; blocks: { key: string; pageNumber: number; role: string; column: string; text: string; sourceText?: string; sourceEditorialIssues?: string[]; figureKeys: string[]; state: string; sourcePages?: number[] }[]; figures: { key: string; kind?: 'crop' | 'page_preview'; caption: string; pageNumber: number; labels: string[]; imageData?: string }[]; questions: { key: string; blockKeys: string[]; knowledgePointKeys: string[]; kind?: string; type?: string; stem?: string; answerState?: string; solutionBlockKeys?: string[]; figureKeys?: string[]; analysisBlockKeys?:string[]; optional?:boolean;sourceMarker?:string; parts?: {key:string;label:string;text:string;parentKey?:string;optional?:boolean;sourceMarker?:string}[]; options?: {key:string;text:string}[]; originalSolutionText?:string; procedureSteps?:string[] }[]; issues: string[]; exampleSolutions?: { exampleBlockKey: string; solutionBlockKey: string }[]; pagePreviews?: { pageNumber: number; imageData: string }[]; reviewReferences?: { sectionCode: string; knowledgePointKey: string; name: string }[]; teachingThemes?: TeachingTheme[] }
 type StructurePoint = Structure['knowledgePoints'][number]
 type Detail = { structure?: Structure | null; id: number; name: string; courseId: number; chapterId: number; path: { id: number; title: string; type: string }[]; description: string | null; bodyState: 'present' | 'missing'; sourcePrecision: 'lesson_candidate' | 'ambiguous' | 'missing'; sourceReason: SourceReason; source: null | { bindingId: number; documentId: number; documentVersionId: number; documentVersionRef: string; sectionVersionRef: string; pageNumber: number | null }; canPass: boolean; review: { status: ReviewStatus; revision: number; reviewedAt: string | null } }
 type TreeRow = { key: string; depth: number; chapter?: Chapter; point?: Point }
@@ -279,10 +280,7 @@ const visibleStructureBlocks = computed(() => {
   if (!structure) return []
   if (!selectedStructurePoint.value) return structure.blocks
   const point=structure.knowledgePoints.find(point=>point.key===selectedStructurePoint.value)
-  const keys=new Set([...(point?.blockKeys || []),...structure.questions.filter(question=>question.knowledgePointKeys.includes(selectedStructurePoint.value)).flatMap(question=>[...question.blockKeys,...(question.analysisBlockKeys || []),...(question.solutionBlockKeys || [])])])
-  for(const link of structure.exampleSolutions || []){ if(keys.has(link.exampleBlockKey) || keys.has(link.solutionBlockKey)){ keys.add(link.exampleBlockKey); keys.add(link.solutionBlockKey) } }
-  for(const question of structure.questions){if(question.blockKeys.some(key=>keys.has(key)))for(const key of [...(question.analysisBlockKeys || []),...(question.solutionBlockKeys || [])])keys.add(key)}
-  return structure.blocks.filter(block=>keys.has(block.key))
+  return point ? pointBlocks(point) : []
 })
 const selectedContentPoint = computed(() => detail.value?.structure?.knowledgePoints.find(point => point.key === selectedStructurePoint.value))
 const contentModules = computed(() => {
@@ -291,13 +289,14 @@ const contentModules = computed(() => {
   for (const question of structure?.questions || []) {
     for (const parent of question.blockKeys) for (const solution of question.solutionBlockKeys || []) links.push({ exampleBlockKey: parent, solutionBlockKey: solution })
   }
-  return textbookContentModules(visibleStructureBlocks.value, links)
+  return textbookContentModules(visibleStructureBlocks.value, links, structure?.questions || [])
 })
 const activeContentModule = computed(() => contentModules.value.find(module => module.id === selectedContentModule.value))
 const unboundPointFigures = computed(() => {
   const firstReadingModule = contentModules.value.find(module => (module.id === 'explanation' && pointExplanationCount.value > 0) || module.blocks.length)?.id || 'explanation'
   if (![firstReadingModule, 'original'].includes(selectedContentModule.value)) return []
-  const blockKeys = new Set(visibleStructureBlocks.value.flatMap(block => block.figureKeys))
+  const visibleKeys = new Set(visibleStructureBlocks.value.map(block => block.key))
+  const blockKeys = new Set([...visibleStructureBlocks.value.flatMap(block => block.figureKeys), ...(detail.value?.structure?.questions || []).filter(question => question.blockKeys.some(key => visibleKeys.has(key))).flatMap(question => question.figureKeys || [])])
   return visibleSemanticPoints.value.flatMap(point => pointFigures(point)).filter((figure, index, all) => !blockKeys.has(figure.key) && !isWholePageTextbookFigure(figure) && all.findIndex(item => item.key === figure.key) === index)
 })
 const pointExplanationCount = computed(() => visibleSemanticPoints.value.filter(point => point.aiExplanation || (point.definition && !visibleStructureBlocks.value.some(block => block.role === 'explanation'))).length)
@@ -316,7 +315,7 @@ function moveContentTab(event: KeyboardEvent, id: TextbookContentModuleId) {
   selectedContentModule.value = ids[next]
   nextTick(() => document.getElementById(`content-tab-${ids[next]}`)?.focus())
 }
-const visiblePagePreviews = computed(() => { const pages=new Set(visibleStructureBlocks.value.flatMap(block=>block.sourcePages || [block.pageNumber])); return detail.value?.structure?.pagePreviews?.filter(page=>!selectedStructurePoint.value || pages.has(page.pageNumber)) || [] })
+const visiblePagePreviews = computed(() => { const point = selectedContentPoint.value; const pages = new Set(point ? pointSourcePages(point) : []); return detail.value?.structure?.pagePreviews?.filter(page=>!point || pages.has(page.pageNumber)) || [] })
 const currentStructurePage = computed(() => selectedStructurePage.value ?? visiblePagePreviews.value[0]?.pageNumber ?? visibleStructureBlocks.value[0]?.pageNumber ?? null)
 const currentStructurePagePreview = computed(() => currentStructurePage.value === null ? null : visiblePagePreviews.value.find(page => page.pageNumber === currentStructurePage.value) ?? null)
 const visibleSemanticPoints = computed(() => detail.value?.structure?.knowledgePoints.filter(point=>!selectedStructurePoint.value || point.key === selectedStructurePoint.value) || [])
@@ -371,15 +370,20 @@ function showWholeStructure() {
   resetStructurePage(detail.value?.structure)
 }
 function pointFigures(point: StructurePoint) { return detail.value?.structure?.figures.filter(figure => (point.figureKeys || []).includes(figure.key)) || [] }
+function pointBlocks(point: StructurePoint) {
+  const structure = detail.value?.structure
+  return structure ? textbookPointBlocks(structure.blocks, point, structure.questions, structure.exampleSolutions || []) : []
+}
 function pointSourcePages(point: StructurePoint) {
   const structure = detail.value?.structure
   if (!structure) return []
-  const pages = new Set<number>([
-    ...structure.blocks.filter(block => point.blockKeys.includes(block.key)).flatMap(block => block.sourcePages || [block.pageNumber]),
-    ...pointFigures(point).map(figure => figure.pageNumber),
-  ])
+  const blocks = pointBlocks(point)
+  const keys = new Set(blocks.map(block => block.key))
+  const figures = new Set([...(point.figureKeys || []), ...blocks.flatMap(block => block.figureKeys), ...structure.questions.filter(question => question.blockKeys.some(key => keys.has(key))).flatMap(question => question.figureKeys || [])])
+  const pages = new Set([...blocks.flatMap(block => block.sourcePages || [block.pageNumber]), ...structure.figures.filter(figure => figures.has(figure.key)).map(figure => figure.pageNumber)])
   return [...pages].sort((left, right) => left - right)
 }
+
 function normalizedCandidateText(value?: string) { return (value || '').replace(/\s/g, '') }
 function blockHasSourceDifference(block: Structure['blocks'][number]) {
   return Boolean(block.sourceText && normalizedCandidateText(block.sourceText) !== normalizedCandidateText(block.text))
@@ -403,7 +407,8 @@ function selectStructurePage(pageNumber: number | null) {
 function resetStructurePage(structure?: Structure | null) {
   selectedStructurePage.value = structure?.pagePreviews?.[0]?.pageNumber ?? structure?.blocks?.[0]?.pageNumber ?? null
 }
-function blockFigures(keys: string[], ownerKey: string) { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key) && !isWholePageTextbookFigure(figure) && activeContentModule.value?.figureOwners.get(figure.key) === ownerKey) || [] }
+function blockFigures(keys: string[], ownerKey: string, ownerKind: 'block' | 'question' = 'block') { return detail.value?.structure?.figures.filter(figure=>keys.includes(figure.key) && !isWholePageTextbookFigure(figure) && activeContentModule.value?.figureOwners.get(figure.key)?.kind === ownerKind && activeContentModule.value.figureOwners.get(figure.key)?.key === ownerKey) || [] }
+function questionFigures(question: Structure['questions'][number], blockKey: string) { return activeContentModule.value?.questionOwners.get(question.key) === blockKey ? blockFigures(question.figureKeys || [], question.key, 'question') : [] }
 function blockQuestions(key: string) { return detail.value?.structure?.questions.filter(question=>question.blockKeys.includes(key)) || [] }
 function roleLabel(role: string) { return ({ explanation:'知识讲解', activity:'探究活动', example:'例题', solution:'解答', exercise:'练习', review:'回顾/复习', unclassified:'内容角色待核' } as Record<string,string>)[role] || '待核' }
 const renderedDescription = computed(() => detail.value?.description ? renderRichMarkdown(detail.value.description) : '')
