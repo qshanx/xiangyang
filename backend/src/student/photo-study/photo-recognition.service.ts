@@ -111,7 +111,12 @@ export class PhotoRecognitionService {
         regions, pages: candidate.batch.pages.map(page => ({ id: page.id, width: page.width, height: page.height, data: Buffer.from(page.data) })) }
     })
     let card: UploadedWrongQuestionCard
-    let editableRecovery: EditableCard | undefined
+    // Keep only student-editable fields so a failed retry cannot replace them with image output
+    // or make a later retry mistake the saved draft for a completed reference card.
+    let editableRecovery: EditableCard | undefined = claimed.editedCard ? {
+      title: claimed.editedCard.title, type: claimed.editedCard.type, subject: claimed.editedCard.subject,
+      options: claimed.editedCard.options, userAnswer: claimed.editedCard.userAnswer,
+    } : undefined
     let rawCard: UploadedWrongQuestionCard | undefined
     let reviewedAfterEdit = false
     try {

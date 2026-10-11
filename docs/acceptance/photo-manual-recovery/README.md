@@ -1,0 +1,12 @@
+# #998 人工补录失败恢复：本地专项证据
+
+基线c2f3373b；运行代码SHA256见source.sha256。关联验收合同 `docs/specs/2026-10-11-photo-manual-recovery.md`，V01～V04。本目录只含合成题与测试身份，无学生数据、令牌或模型密钥。
+
+- 正式回归 `backend/test/photo-source-first.postgres.integration.spec.ts`，顶层 `manual source edits survive reference and provider failures through retry and collection`。命令：在专用PHOTO_STUDY_TEST_DATABASE_URL下，`node --test --require ts-node/register --test-name-pattern="manual source edits" test/photo-source-first.postgres.integration.spec.ts`；正式模块门禁自动创建独立PG并执行该文件。修复前两种缺陷均失败，修复后两条场景通过（TAP包括父项共3pass）。补录读回、原图分离、solver输入、禁止失败收录及幂等落库均有断言。
+- `regression-before.log.md` / `regression-after.log.md` 为原始红/绿输出。正式默认CI随后执行新增rawCard保护断言并通过，不把较早绿日志冒称最新源码全部检查。
+- `real-browser-after.log.md`：正式Vue→Vite代理→正式PhotoStudyController/Service→真实PG，无业务API响应替身；仅外部模型fetch与合成登录态受控。两种失败×390/1440px=4/4，均刷新后保留补录、重试后“已加入1题”并读回权威错题。代表截图为原始文件。验收驱动原样归档为 `real-browser-driver.ts.md` 和 `run-real-browser.sh.md`。复跑时将驱动复制到 `backend/.runtime/photo-recovery-real-browser.spec.ts`，脚本中的工作区绝对路径调整为当前检出路径；该脚本创建并清理独立PG，模型fetch可控。未接入产品或CI。
+- `real-browser-first-attempt.log.md` 保留最初三条导航load等待超时；改为等待DOM及业务元素后四条通过，无产品代码修改。
+- `backend-ci.log.md`：默认自动规划backend-student-learning，700pass/0fail/17条件skip，拍题数据库专项及后端构建通过。source-first PG套件14/14（含父项），零跳过。完整本机报告 `.runtime/local-ci/20261011-102203-55584/`。
+- `frontend-ci.log.md` / `browser-gate.json`：前端学习模块诊断276/276、构建及274/274真实浏览器零失败/跳过/取消。语音门禁使用确定性ASR接收器，验证入口、真实录音multipart上传、回填、手动发送及取消/切阶段/离页草稿保护；未验真实ASR质量。完整本机报告 `.runtime/local-ci/20261011-102505-87879/`。
+
+以上为10月11日未提交修复树的验证；不是提交发布证明、线上或真实模型质量验收。提交后的正式部分CI、独立审查、PR、合并、部署及线上专项结果继续写入Issue #998。

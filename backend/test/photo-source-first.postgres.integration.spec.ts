@@ -79,13 +79,14 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const book = await notebooks.create(user.id, { name: '参考任务测试' })
   const sourceRequests: any[] = [], referenceRequests: Array<{ body: any; signal: AbortSignal }> = []
   const responses = new Map<string, Array<ReturnType<typeof deferred<unknown>>>>()
-  let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0
+  let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0, sourceFailure = false
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
     assert.equal(destination, endpoint)
     assert.ok(options?.signal)
     const body = JSON.parse(options!.body as string)
     let result: unknown
     if (body.messages.some((message: any) => Array.isArray(message.content))) {
+      if (sourceFailure) { sourceFailure = false; throw new Error('synthetic provider connection interrupted') }
       const card = structuredClone(nextSource), hold = sourceHold
       sourceRequests.push(body)
       if (hold) await hold
@@ -136,7 +137,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const verify = async (batch: BatchView) => photos.verifyCandidate(user.id, batch.candidates[0].id, verification, batch.candidates[0].revision, batch.revision, `verify-${randomUUID()}`)
   const command = (batch: BatchView) => ({ expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.map(candidate => ({ id: candidate.id, expectedRevision: candidate.revision })) })
   const restart = () => { const worker = new PhotoReferenceService(prisma, ai); workers.push(worker); return worker }
-  return { prisma, user, other, book, ai, refs, photos, recognition, collection, sourceRequests, referenceRequests, responses, stage, task, budget, verify, command, restart,
+  return { prisma, user, other, book, ai, refs, photos, recognition, collection, sourceRequests, referenceRequests, responses, stage, task, budget, verify, command, restart, failSource: () => { sourceFailure = true },
     async close() {
       await Promise.all(workers.map(worker => worker.onModuleDestroy()))
       await prisma.photoStudyReceipt.deleteMany({ where: { userId: user.id } })
@@ -149,6 +150,56 @@ type Fixture = Awaited<ReturnType<typeof fixture>>
 async function scenario(t: TestContext, name: string, run: (f: Fixture) => Promise<void>, provider: 'deepseek' | 'zhipu' = 'deepseek') {
   await t.test(name, async () => { const f = await fixture(provider); try { await run(f) } finally { await f.close() } })
 }
+
+test('manual source edits survive reference and provider failures through retry and collection', { skip: !url, timeout: 30_000 }, async t => {
+  for (const failure of ['unsolvable', 'connection'] as const) await scenario(t, failure, async f => {
+    const staged = await f.stage()
+    staged.response.resolve({ solvable: false })
+    await eventually(async () => (await f.task(staged.candidate.id)).status === 'unsolvable', 'initial reference did not fail')
+    let batch = await f.photos.readBatch(f.user.id, staged.batch.id)
+    const edited = { ...batch.candidates[0].card!, title: '补录完整条件：解方程组 2x+y=7，x-y=2。', subject: '数学', userAnswer: '人工补录原作答：x=1，y=3' }
+    batch = await f.photos.saveCandidate(f.user.id, batch.id, staged.candidate.id, batch.candidates[0].revision, { card: edited }, 'supplement')
+    const respond = (title: string, result: unknown) => { const response = deferred<unknown>(); response.resolve(result); f.responses.set(title, [response]) }
+    if (failure === 'connection') f.failSource()
+    else {
+      respond(staged.rawTitle, { solvable: false })
+      respond(edited.title, { solvable: false })
+    }
+    const failed = await f.recognition.recognize(f.user.id, staged.candidate.id, batch.candidates[0].revision)
+    assert.equal(failed.status, 'failed')
+    // Read from PostgreSQL, rather than relying on the request's in-memory card.
+    batch = await f.photos.readBatch(f.user.id, staged.batch.id)
+    assert.deepEqual(batch.candidates[0].card, edited)
+    const stored = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: staged.candidate.id } })
+    assert.equal((stored.rawCard as any).title, staged.rawTitle)
+    const blocked = await f.collection.collect(f.user.id, batch.id, f.command(batch), 'blocked-collection')
+    assert.equal(blocked[0].wrongQuestionId, null)
+    assert.ok(blocked[0].error)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+
+    respond(staged.rawTitle, reference)
+    respond(edited.title, reference)
+    const restartedRecognition = new PhotoRecognitionService(f.prisma, f.ai, f.photos, f.refs)
+    const recovered = await restartedRecognition.recognize(f.user.id, staged.candidate.id, batch.candidates[0].revision)
+    assert.deepEqual(recovered.card, edited)
+    assert.equal(recovered.status, 'ready')
+    const input = JSON.parse(f.referenceRequests.at(-1)!.body.messages[1].content)
+    assert.equal(input.title, edited.title)
+    assert.equal(Object.prototype.hasOwnProperty.call(input, 'userAnswer'), false)
+    batch = await f.verify(await f.photos.readBatch(f.user.id, batch.id))
+    const command = f.command(batch)
+    const collected = await f.collection.collect(f.user.id, batch.id, command, 'recovered-collection')
+    assert.ok(collected[0].wrongQuestionId)
+    assert.deepEqual(await f.collection.collect(f.user.id, batch.id, command, 'recovered-collection'), collected)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 1)
+    const saved = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: collected[0].wrongQuestionId! } })
+    assert.equal((saved.uploadCoachCard as any).title, edited.title)
+    assert.equal(saved.userAnswer, edited.userAnswer)
+    assert.equal(saved.correctAnswer, reference.correctAnswer)
+    assert.equal((saved.uploadCoachCard as any).analysis, reference.analysis)
+    assert.equal(saved.notebookId, f.book.id)
+  })
+})
 
 test('durable source-first services preserve PostgreSQL state, ownership and concurrent commands', { skip: !url, timeout: 90_000 }, async t => {
   await scenario(t, 'non-Flash empty-analysis crop and page sources wait for one durable reference before teaching and collection', async f => {

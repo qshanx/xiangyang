@@ -1,0 +1,3 @@
+a4671fa7dfffb78949a349907c651e14664218ab780a9afd5c6ed04f0373f7e0  PROJECT_LOG.md
+ba49bebd468eb4a0371afa9011ed1634d8516697a9187240bf1b2afbd33157fe  backend/src/student/photo-study/photo-recognition.service.ts
+a5b372cd276f333be3520510ce0d14ad19e5f2a9a89fa4a76cb763042b685f43  backend/test/photo-source-first.postgres.integration.spec.ts
