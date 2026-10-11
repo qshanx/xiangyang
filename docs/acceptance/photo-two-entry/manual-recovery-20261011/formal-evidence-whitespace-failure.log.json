@@ -1,0 +1,29 @@
+{
+  "encoding": "utf-8",
+  "sha256": "21b714ecd130b96df018f73ab5a99a78e88b4951aace3b9d4cfb16c6f3cfbc17",
+  "lines": [
+    "检查范围：docs；计划：.runtime/local-ci/20261011-134940-42790/plan.json\n",
+    "▶ repository-safety（日志：.runtime/local-ci/20261011-134940-42790/repository-safety.log）\n",
+    "PASS repository-safety\n",
+    "▶ whitespace（日志：.runtime/local-ci/20261011-134940-42790/whitespace.log）\n",
+    "FAIL whitespace\n",
+    "+# Subtest: single variant preserves safe failure category: HTTP 401 \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-backend-student-learning.log.md:5522: trailing whitespace.\n",
+    "+ok 690 - single variant preserves safe failure category: HTTP 401 \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-backend-student-learning.log.md:5527: trailing whitespace.\n",
+    "+# Subtest: single variant preserves safe failure category: HTTP 429 \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-backend-student-learning.log.md:5528: trailing whitespace.\n",
+    "+ok 691 - single variant preserves safe failure category: HTTP 429 \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-backend-student-learning.log.md:5533: trailing whitespace.\n",
+    "+# Subtest: single variant preserves safe failure category: HTTP 502 \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-backend-student-learning.log.md:5534: trailing whitespace.\n",
+    "+ok 692 - single variant preserves safe failure category: HTTP 502 \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-frontend-student-learning.log.md:1294: trailing whitespace.\n",
+    "+# [Vue warn]: Property \"sourcesOpen\" was accessed during render but is not defined on instance. \n",
+    "docs/acceptance/photo-two-entry/manual-recovery-20261011/formal-frontend-student-learning.log.md:1296: trailing whitespace.\n",
+    "+# [Vue warn]: Property \"toggleSources\" was accessed during render but is not defined on instance. \n",
+    "PASS repository-safety\n",
+    "FAIL whitespace\n",
+    "CI 失败，禁止推送。报告：.runtime/local-ci/20261011-134940-42790\n"
+  ]
+}
