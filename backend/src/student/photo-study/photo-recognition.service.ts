@@ -106,7 +106,8 @@ export class PhotoRecognitionService {
       if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.references?.cancel(tx, [candidateId])
       const storedCard = candidate.card && typeof candidate.card === 'object' && !Array.isArray(candidate.card) ? candidate.card as Record<string, unknown> : null
-      const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || reference && candidate.status === 'located') ? storedCard as EditableCard : null
+      // Source-first cards remain the saved student draft even when only the answer or subject changed.
+      const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || reference) ? storedCard as EditableCard : null
       return { batchId: candidate.batchId, contractVersion: candidate.batch.contractVersion, batchRevision: candidate.batch.revision + 1, candidateRevision: candidate.revision + 1, editedCard,
         regions, pages: candidate.batch.pages.map(page => ({ id: page.id, width: page.width, height: page.height, data: Buffer.from(page.data) })) }
     })

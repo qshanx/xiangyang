@@ -1,3 +1,8 @@
 a4671fa7dfffb78949a349907c651e14664218ab780a9afd5c6ed04f0373f7e0  PROJECT_LOG.md
 ba49bebd468eb4a0371afa9011ed1634d8516697a9187240bf1b2afbd33157fe  backend/src/student/photo-study/photo-recognition.service.ts
 a5b372cd276f333be3520510ce0d14ad19e5f2a9a89fa4a76cb763042b685f43  backend/test/photo-source-first.postgres.integration.spec.ts
+
+独立审查补齐后，六场景PG回归及四条实际浏览器路径的源码：
+b28ee8ca8a0e7dfddcf23e2f949308b7ab9cc16f828f1791e3c836b67e074578  backend/src/student/photo-study/photo-recognition.service.ts
+fb8bc6e904686bd43b41cac123292419c48232385eb9631d72dc7c2b2e1d54e7  backend/test/photo-source-first.postgres.integration.spec.ts
+7aa62f03638a04705cc4780e5886a768f7929ccab0f2eccd3169c687c4b7ab0a  backend/.runtime/photo-recovery-real-browser.spec.ts

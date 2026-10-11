@@ -10,3 +10,7 @@
 - `frontend-ci.log.md` / `browser-gate.json`：前端学习模块诊断276/276、构建及274/274真实浏览器零失败/跳过/取消。语音门禁使用确定性ASR接收器，验证入口、真实录音multipart上传、回填、手动发送及取消/切阶段/离页草稿保护；未验真实ASR质量。完整本机报告 `.runtime/local-ci/20261011-102505-87879/`。
 
 以上为10月11日未提交修复树的验证；不是提交发布证明、线上或真实模型质量验收。提交后的正式部分CI、独立审查、PR、合并、部署及线上专项结果继续写入Issue #998。
+
+独立审查后补齐仅原作答和仅学科的保存分支。`review-regression-before.log.md` 在旧恢复判定下复现新增四条失败；`review-regression-after.log.md` 六条组合通过（含父项7pass），继续核对失败阻断、原图分离和最终幂等收录。`review-regression-format-attempt.log.md` 保留中间一轮四条断言失败：源题公式展示分隔符与原始solver输入不同，未发生字段丢失；最终用同一无展示格式变换的合成题分别核对六条分支，未放宽字段保留断言。
+
+`review-browser-first-attempt.log.md` 保留三次立即刷新时的导航等待超时；`review-browser-status-attempt.log.md` 保留验收驱动错误等待不可见状态文字的两次超时。驱动随后等待正式页面失败提示、重试按钮启用及请求结束，再刷新；本轮原始结果见 `review-browser-after.log.md`，无需产品页面改动。原始驱动和源码hash会随本轮记录更新。正式提交门禁结果由PR正文和Issue记录绑定精确SHA，历史未提交树证据仍按原范围解释。

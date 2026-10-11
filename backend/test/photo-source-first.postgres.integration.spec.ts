@@ -152,18 +152,21 @@ async function scenario(t: TestContext, name: string, run: (f: Fixture) => Promi
 }
 
 test('manual source edits survive reference and provider failures through retry and collection', { skip: !url, timeout: 30_000 }, async t => {
-  for (const failure of ['unsolvable', 'connection'] as const) await scenario(t, failure, async f => {
-    const staged = await f.stage()
+  for (const edit of ['question', 'answer', 'subject'] as const) for (const failure of ['unsolvable', 'connection'] as const) await scenario(t, `${edit}-${failure}`, async f => {
+    const staged = await f.stage('crop', false, { title: '源题：解方程组 2x+y=7，x-y=2。' })
     staged.response.resolve({ solvable: false })
     await eventually(async () => (await f.task(staged.candidate.id)).status === 'unsolvable', 'initial reference did not fail')
     let batch = await f.photos.readBatch(f.user.id, staged.batch.id)
-    const edited = { ...batch.candidates[0].card!, title: '补录完整条件：解方程组 2x+y=7，x-y=2。', subject: '数学', userAnswer: '人工补录原作答：x=1，y=3' }
+    const edited = { ...batch.candidates[0].card!,
+      ...(edit === 'question' ? { title: '补录完整条件：解方程组 2x+y=7，x-y=2。' } : {}),
+      ...(edit === 'subject' ? { subject: '人工补录学科' } : { userAnswer: '人工补录原作答：x=1，y=3' }),
+    }
     batch = await f.photos.saveCandidate(f.user.id, batch.id, staged.candidate.id, batch.candidates[0].revision, { card: edited }, 'supplement')
     const respond = (title: string, result: unknown) => { const response = deferred<unknown>(); response.resolve(result); f.responses.set(title, [response]) }
     if (failure === 'connection') f.failSource()
     else {
       respond(staged.rawTitle, { solvable: false })
-      respond(edited.title, { solvable: false })
+      if (edited.title !== staged.rawTitle) respond(edited.title, { solvable: false })
     }
     const failed = await f.recognition.recognize(f.user.id, staged.candidate.id, batch.candidates[0].revision)
     assert.equal(failed.status, 'failed')
@@ -178,7 +181,7 @@ test('manual source edits survive reference and provider failures through retry 
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
 
     respond(staged.rawTitle, reference)
-    respond(edited.title, reference)
+    if (edited.title !== staged.rawTitle) respond(edited.title, reference)
     const restartedRecognition = new PhotoRecognitionService(f.prisma, f.ai, f.photos, f.refs)
     const recovered = await restartedRecognition.recognize(f.user.id, staged.candidate.id, batch.candidates[0].revision)
     assert.deepEqual(recovered.card, edited)
@@ -195,6 +198,7 @@ test('manual source edits survive reference and provider failures through retry 
     const saved = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: collected[0].wrongQuestionId! } })
     assert.equal((saved.uploadCoachCard as any).title, edited.title)
     assert.equal(saved.userAnswer, edited.userAnswer)
+    assert.equal((saved.uploadCoachCard as any).subject, edited.subject)
     assert.equal(saved.correctAnswer, reference.correctAnswer)
     assert.equal((saved.uploadCoachCard as any).analysis, reference.analysis)
     assert.equal(saved.notebookId, f.book.id)

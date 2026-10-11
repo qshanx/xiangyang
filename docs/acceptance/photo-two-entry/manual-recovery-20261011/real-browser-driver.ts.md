@@ -191,12 +191,12 @@ for (const width of [390, 1440]) for (const failure of ['unsolvable', 'connectio
     vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: '../frontend', env: { ...process.env, VITE_API_PROXY_TARGET: api }, stdio: 'ignore' })
     await eventually(async () => { try { return (await fetch(base)).ok } catch { return false } }, 'Vite not ready')
     browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
-    const page = await browser.newPage(); page.setDefaultTimeout(8000)
+    const page = await browser.newPage(); page.setDefaultTimeout(15000)
     await page.setViewport({ width, height: 900 })
     await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'synthetic-session'); localStorage.setItem('xy-role', 'student') })
     const failures: string[] = []
     page.on('pageerror', (error: Error) => failures.push(error.message))
-    await page.goto(`${base}/student/photo-study?mode=collect&batch=${staged.batch.id}&candidate=${staged.candidate.id}`)
+    await page.goto(`${base}/student/photo-study?mode=collect&batch=${staged.batch.id}&candidate=${staged.candidate.id}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.collection-primary')
     assert.equal(await page.$eval('.collection-primary', (el: any) => el.disabled), true)
     await clickControl(page, '.correction-toggle:not(:disabled)')
@@ -209,6 +209,8 @@ for (const width of [390, 1440]) for (const failure of ['unsolvable', 'connectio
     const firstAttempt = page.waitForResponse((response: any) => response.url().endsWith('/recognize'))
     await clickControl(page, '.collection-primary:not(:disabled)'); await firstAttempt
     await eventually(async () => (await f.photos.readBatch(f.user.id, staged.batch.id)).candidates[0].status === 'failed', 'supplement failure missing')
+    await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.collection-primary')?.disabled === true && !!document.querySelector('.candidate-card.active .item-error') && document.querySelector<HTMLButtonElement>('.candidate-card.active .card-actions button')?.disabled === false)
+    await page.waitForNetworkIdle({ idleTime: 500 })
     await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.candidate-card.active')
     assert.equal((await f.photos.readBatch(f.user.id, staged.batch.id)).candidates[0].card!.title, title)
     assert.match(await page.$eval('.manual-question', (el: any) => el.textContent), /人工补录完整条件/)
