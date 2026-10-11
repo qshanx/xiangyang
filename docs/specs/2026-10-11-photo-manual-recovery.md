@@ -37,4 +37,4 @@
 
 不新增人工参考答案输入、不调整模型/提示词/收录规则、不改变其他学生数据，不承诺任意题面都能生成答案，不新增全量CI。代码故障分支用受控异常确定性验证；线上不全局断网、停服务或修改共享模型配置以制造故障。故障注入与实际模型结果须分别说明，不能把模拟故障写成自然线上故障。
 
-证据与命令映射：[专项本地记录](../acceptance/photo-manual-recovery/README.md)。更广的source-first合同仍见[既有规格](2026-10-07-photo-source-first-production.md)。
+证据与命令映射：[专项本地记录](../acceptance/photo-two-entry/manual-recovery-20261011/README.md)。更广的source-first合同仍见[既有规格](2026-10-07-photo-source-first-production.md)。

@@ -1,6 +1,6 @@
 # #998 人工补录失败恢复：本地专项证据
 
-基线c2f3373b；运行代码SHA256见source.sha256。关联验收合同 `docs/specs/2026-10-11-photo-manual-recovery.md`，V01～V04。本目录只含合成题与测试身份，无学生数据、令牌或模型密钥。
+基线c2f3373b；运行代码SHA256见source.sha256.md。关联验收合同 `docs/specs/2026-10-11-photo-manual-recovery.md`，V01～V04。本目录只含合成题与测试身份，无学生数据、令牌或模型密钥。
 
 - 正式回归 `backend/test/photo-source-first.postgres.integration.spec.ts`，顶层 `manual source edits survive reference and provider failures through retry and collection`。命令：在专用PHOTO_STUDY_TEST_DATABASE_URL下，`node --test --require ts-node/register --test-name-pattern="manual source edits" test/photo-source-first.postgres.integration.spec.ts`；正式模块门禁自动创建独立PG并执行该文件。修复前两种缺陷均失败，修复后两条场景通过（TAP包括父项共3pass）。补录读回、原图分离、solver输入、禁止失败收录及幂等落库均有断言。
 - `regression-before.log.md` / `regression-after.log.md` 为原始红/绿输出。正式默认CI随后执行新增rawCard保护断言并通过，不把较早绿日志冒称最新源码全部检查。
