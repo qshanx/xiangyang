@@ -24,3 +24,5 @@
 strict-browser-input-attempt.log.json保留初轮12条驱动失败：题干编辑漏填原作答，以及高级编辑模式下错误等待简化收录按钮；strict-browser-dialog-attempt.log.json为修正输入/模式切换后4通过、8次刷新超时，页面beforeunload草稿/视图状态保护弹窗未处理。最终驱动按真实浏览器用户确认刷新，并等待视图保存，产品离页保护未修改。
 
 最终严格真实页面结果：strict-browser-after.log.json为三种补录×两类失败×390/1440px的12/12，零失败/跳过/取消。strict-browser-driver.ts.md为实际驱动，复用run-real-browser.sh.md；四张strict截图显示仅原作答/仅学科失败刷新保留及最终“已加入1题”，每条均由真实PG核对题面、原作答、学科、参考答案解析和原目标错题本。仅外部模型及合成认证受控，不是线上实际模型。最新后端源码的正式模块门禁将在提交后执行；695facd前端276/276及语音274/274只用于前端源码未变的保护范围，旧后端证据不冒充新两行修复的验证。
+
+最终后端正式部分CI：受测提交3dfbe00e6280fdb1b62069111ac8a0626d527142、tree 2c7079890d08208616cc0ed0364af6eb07c55a2d，默认自动选择backend-student-learning，相对可信本地基线a763d1aad1c2db04000d0206cb5842b02a5e0f1c，不检查无关组件、不执行全量。strict-formal-*含完整原始入口/各步骤日志、coverage和计划；后端700pass/17条件skip，source-first PG18/18，数据库专项和构建通过。strict-formal-source-identity.json绑定最新两个后端文件、实际12场景驱动及逐文件一致的前端源码，前端276/276与274/274语音浏览器证据仍绑定695facd。最新head精确证明由统一发布入口校验。
