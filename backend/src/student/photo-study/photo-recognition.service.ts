@@ -141,8 +141,8 @@ export class PhotoRecognitionService {
       if (card.type === 'multiple_choice' && typeof card.correctAnswer === 'string' && /^[A-Z]{2,}$/i.test(card.correctAnswer.trim()) && card.options.every(option => /^[A-Z]$/i.test(option.label))) {
         card = { ...card, correctAnswer: card.correctAnswer.trim().toUpperCase().split('').join(',') }
       }
-      if (claimed.editedCard) {
-        const edited = claimed.editedCard
+      if (editableRecovery) {
+        const edited = editableRecovery
         const type = ({ single: 'single_choice', fill: 'fill_blank', essay: 'short_answer' } as Record<string, string>)[edited.type] || edited.type
         if (!['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'short_answer'].includes(type)) throw new BadRequestException('题型无效，请检查题卡')
         const needsReview = edited.title !== card.title || type !== card.type || JSON.stringify(edited.options) !== JSON.stringify(card.options)

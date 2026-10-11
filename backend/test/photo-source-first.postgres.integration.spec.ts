@@ -79,6 +79,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const book = await notebooks.create(user.id, { name: '参考任务测试' })
   const sourceRequests: any[] = [], referenceRequests: Array<{ body: any; signal: AbortSignal }> = []
   const responses = new Map<string, Array<ReturnType<typeof deferred<unknown>>>>()
+  const unexpectedReferenceRequests: string[] = []
   let nextSource: any, sourceHold: Promise<void> | undefined, sequence = 0, sourceFailure = false
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
     assert.equal(destination, endpoint)
@@ -95,6 +96,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
       const input = JSON.parse(body.messages[1].content)
       referenceRequests.push({ body, signal: options!.signal! })
       const response = responses.get(input.title)?.shift()
+      if (!response) unexpectedReferenceRequests.push(input.title)
       assert.ok(response, 'every reference dispatch must correspond to an explicitly released provider response')
       result = await response.promise
     }
@@ -137,7 +139,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const verify = async (batch: BatchView) => photos.verifyCandidate(user.id, batch.candidates[0].id, verification, batch.candidates[0].revision, batch.revision, `verify-${randomUUID()}`)
   const command = (batch: BatchView) => ({ expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.map(candidate => ({ id: candidate.id, expectedRevision: candidate.revision })) })
   const restart = () => { const worker = new PhotoReferenceService(prisma, ai); workers.push(worker); return worker }
-  return { prisma, user, other, book, ai, refs, photos, recognition, collection, sourceRequests, referenceRequests, responses, stage, task, budget, verify, command, restart, failSource: () => { sourceFailure = true },
+  return { prisma, user, other, book, ai, refs, photos, recognition, collection, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, failSource: () => { sourceFailure = true },
     async close() {
       await Promise.all(workers.map(worker => worker.onModuleDestroy()))
       await prisma.photoStudyReceipt.deleteMany({ where: { userId: user.id } })
@@ -162,14 +164,15 @@ test('manual source edits survive reference and provider failures through retry 
       ...(edit === 'subject' ? { subject: '人工补录学科' } : { userAnswer: '人工补录原作答：x=1，y=3' }),
     }
     batch = await f.photos.saveCandidate(f.user.id, batch.id, staged.candidate.id, batch.candidates[0].revision, { card: edited }, 'supplement')
-    const respond = (title: string, result: unknown) => { const response = deferred<unknown>(); response.resolve(result); f.responses.set(title, [response]) }
+    const respond = (title: string, result: unknown, count = 1) => { f.responses.set(title, Array.from({ length: count }, () => { const response = deferred<unknown>(); response.resolve(result); return response })) }
     if (failure === 'connection') f.failSource()
     else {
-      respond(staged.rawTitle, { solvable: false })
+      respond(staged.rawTitle, { solvable: false }, edited.title === staged.rawTitle ? 2 : 1)
       if (edited.title !== staged.rawTitle) respond(edited.title, { solvable: false })
     }
     const failed = await f.recognition.recognize(f.user.id, staged.candidate.id, batch.candidates[0].revision)
-    assert.equal(failed.status, 'failed')
+    assert.deepEqual(f.unexpectedReferenceRequests, [])
+    assert.equal(failed.status, failure === 'unsolvable' && edit !== 'question' ? 'needs_review' : 'failed')
     // Read from PostgreSQL, rather than relying on the request's in-memory card.
     batch = await f.photos.readBatch(f.user.id, staged.batch.id)
     assert.deepEqual(batch.candidates[0].card, edited)
@@ -180,10 +183,12 @@ test('manual source edits survive reference and provider failures through retry 
     assert.ok(blocked[0].error)
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
 
+    f.responses.clear()
     respond(staged.rawTitle, reference)
     if (edited.title !== staged.rawTitle) respond(edited.title, reference)
     const restartedRecognition = new PhotoRecognitionService(f.prisma, f.ai, f.photos, f.refs)
     const recovered = await restartedRecognition.recognize(f.user.id, staged.candidate.id, batch.candidates[0].revision)
+    assert.deepEqual(f.unexpectedReferenceRequests, [])
     assert.deepEqual(recovered.card, edited)
     assert.equal(recovered.status, 'ready')
     const input = JSON.parse(f.referenceRequests.at(-1)!.body.messages[1].content)

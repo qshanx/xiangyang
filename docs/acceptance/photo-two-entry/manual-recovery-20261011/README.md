@@ -18,3 +18,9 @@
 正式模块门禁完整证据（受测提交695facd938c3e86551c4786878f4c6ac3fc11710）：`formal-ci-coverage.json`与`formal-ci-summary.log.json`绑定实际范围；`formal-*.log.json`为本轮完整原始输出，包括数据库18/18、后端700pass/17条件skip、前端276/276、构建及真实浏览器274/274。`formal-student-learning-browser.log.json`含语音入口、录音上传、回填、手动发送、取消与阶段保护的实际用例输出；`formal-browser-gate.json`为机器判据。`formal-source-identity.json`保存运行修复、回归和全部前端源码/测试的SHA256，可直接与当前固定快照逐文件核对。仅追加本段证据不会改变这些运行源码；最新head的发布证明仍由统一入口在创建、合并前强制校验，证据提交不自引用自身SHA。
 
 正式原始日志的尾随空格会触发仓库diff格式门禁，原失败完整记录为formal-evidence-whitespace-failure.log.json。正式日志改用JSON的lines数组逐行保留原始文本（含换行、尾随空格），sha256对应还原后的原始UTF-8字节；不是删减或清洗日志。读取方式：`python3 -c 'import json,sys;sys.stdout.write("".join(json.load(open(sys.argv[1]))["lines"]))' 文件.log.json`。所有文件均已逐字节还原比对。
+
+最终严格回归纠偏：独立Spec审查发现旧补录题卡中的recognitionEvidence.complete=false会污染成功重试；此前同题干unsolvable测试仅配置一次provider回复，第二次请求落入测试替身缺回复异常，掩盖了这个分支。因此review-regression-after及695facd的“六条恢复/18条PG”不能证明仅原作答、仅学科的unsolvable成功恢复，保留作历史记录，不作为最终保证。当前成功/失败均只覆盖五个人工字段；fixture额外记录未配置请求并断言为零。strict-regression-before/after.log.json分别保留真实失败和修复后的六条恢复通过（含父项7/7）。
+
+strict-browser-input-attempt.log.json保留初轮12条驱动失败：题干编辑漏填原作答，以及高级编辑模式下错误等待简化收录按钮；strict-browser-dialog-attempt.log.json为修正输入/模式切换后4通过、8次刷新超时，页面beforeunload草稿/视图状态保护弹窗未处理。最终驱动按真实浏览器用户确认刷新，并等待视图保存，产品离页保护未修改。
+
+最终严格真实页面结果：strict-browser-after.log.json为三种补录×两类失败×390/1440px的12/12，零失败/跳过/取消。strict-browser-driver.ts.md为实际驱动，复用run-real-browser.sh.md；四张strict截图显示仅原作答/仅学科失败刷新保留及最终“已加入1题”，每条均由真实PG核对题面、原作答、学科、参考答案解析和原目标错题本。仅外部模型及合成认证受控，不是线上实际模型。最新后端源码的正式模块门禁将在提交后执行；695facd前端276/276及语音274/274只用于前端源码未变的保护范围，旧后端证据不冒充新两行修复的验证。
