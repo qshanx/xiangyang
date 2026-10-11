@@ -14,3 +14,5 @@
 独立审查后补齐仅原作答和仅学科的保存分支。`review-regression-before.log.md` 在旧恢复判定下复现新增四条失败；`review-regression-after.log.md` 六条组合通过（含父项7pass），继续核对失败阻断、原图分离和最终幂等收录。`review-regression-format-attempt.log.md` 保留中间一轮四条断言失败：源题公式展示分隔符与原始solver输入不同，未发生字段丢失；最终用同一无展示格式变换的合成题分别核对六条分支，未放宽字段保留断言。
 
 `review-browser-first-attempt.log.md` 保留三次立即刷新时的导航等待超时；`review-browser-status-attempt.log.md` 保留验收驱动错误等待不可见状态文字的两次超时。驱动随后等待正式页面失败提示、重试按钮启用及请求结束，再刷新；本轮原始结果见 `review-browser-after.log.md`，无需产品页面改动。原始驱动和源码hash会随本轮记录更新。正式提交门禁结果由PR正文和Issue记录绑定精确SHA，历史未提交树证据仍按原范围解释。
+
+正式模块门禁完整证据（受测提交695facd938c3e86551c4786878f4c6ac3fc11710）：`formal-ci-coverage.json`与`formal-ci-summary.log.md`绑定实际范围；`formal-*.log.md`为本轮完整原始输出，包括数据库18/18、后端700pass/17条件skip、前端276/276、构建及真实浏览器274/274。`formal-student-learning-browser.log.md`含语音入口、录音上传、回填、手动发送、取消与阶段保护的实际用例输出；`formal-browser-gate.json`为机器判据。`formal-source-identity.json`保存运行修复、回归和全部前端源码/测试的SHA256，可直接与当前固定快照逐文件核对。仅追加本段证据不会改变这些运行源码；最新head的发布证明仍由统一入口在创建、合并前强制校验，证据提交不自引用自身SHA。

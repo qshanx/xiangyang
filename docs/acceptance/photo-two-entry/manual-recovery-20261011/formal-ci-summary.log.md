@@ -1,0 +1,11 @@
+PASS repository-safety
+PASS install-backend
+PASS install-frontend
+PASS prisma
+PASS photo-study-migration
+PASS backend-student-learning
+PASS backend-build
+PASS install-frontend
+PASS frontend-student-learning
+PASS frontend-build
+PASS student-learning-browser
