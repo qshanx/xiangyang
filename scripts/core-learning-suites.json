@@ -50,6 +50,8 @@
     "test/ai-coach-formula-layout.browser.integration.spec.mjs",
     "test/mobile-release.browser.integration.spec.mjs",
     "test/wrongbook-notebooks.browser.integration.spec.mjs",
+    "test/wrongbook-subject-archive.browser.integration.spec.mjs",
+    "test/coach-card-types.browser.integration.spec.mjs",
     "test/mobile-account-navigation.browser.integration.spec.mjs",
     "test/mobile-practice-focus.browser.integration.spec.mjs",
     "test/ai-teacher-read-aloud.browser.integration.spec.mjs",

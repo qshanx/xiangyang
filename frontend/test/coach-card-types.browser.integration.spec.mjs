@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
-test('真实题卡组件：多选、判断理由、多空、草稿刷新与提交锁定', { skip: process.env.COACH_CARD_COMPONENT_ACCEPTANCE !== '1', timeout: 60000 }, async () => {
+test('真实题卡组件：多选、判断理由、多空、草稿刷新与提交锁定', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.COACH_CARD_COMPONENT_ACCEPTANCE !== '1', timeout: 60000 }, async () => {
   const { createServer } = await import('vite')
   const { default: vue } = await import('@vitejs/plugin-vue')
   const { default: puppeteer } = await import('puppeteer-core')
@@ -27,7 +27,7 @@ return ()=>h('main',[...questions.map(q=>h('section',{id:q.id},[
   let browser
   try {
     await server.listen()
-    browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
+    browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); page.setDefaultTimeout(10000); await page.setViewport({ width: 390, height: 844 })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__cards`)

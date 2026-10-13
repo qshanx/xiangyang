@@ -80,7 +80,7 @@ test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
   assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
   assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
-  for (const path of ['ARCHITECTURE.md', 'PROJECT_LOG.md']) {
+  for (const path of ['ARCHITECTURE.md', 'CONTEXT.md', 'CONTRACT.md', 'PROJECT_LOG.md']) {
     assert.equal(classify([path]), 'docs', path)
     assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
     assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
