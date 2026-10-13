@@ -32,6 +32,13 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
     const requestId = options.requestId || (action === 'send' && pending?.stage === stage && pending.message === message ? pending.requestId : uuid())
     return adapter.command(action, { ...options, stage, requestId, message }, snapshot)
   }
+  function completionCommand() {
+    const saved = read(':completion')
+    if (saved?.action === (target.kind === 'wrong-question' ? 'conversation_complete' : 'complete')) return saved
+    const body = command('complete', '')
+    write(':completion', body)
+    return body
+  }
   async function persistIntent(intent: LearningIntent) {
     const ticket = capture(), fields: Record<string, unknown> = {}
     const multipart = intent.body instanceof FormData
@@ -81,9 +88,9 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       if (current(ticket) && !controller.signal.aborted) await hooks.settled?.()
     }
   }
-  function clear() { stop(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':cards']) { try { storage.removeItem(key + suffix) } catch {} } }
+  function clear() { stop(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':cards', ':completion']) { try { storage.removeItem(key + suffix) } catch {} } }
   return {
-    key, accept, command, perform, capture, current, stop,
+    key, accept, command, completionCommand, clearCompletion: () => write(':completion', null), perform, capture, current, stop,
     begin: () => { stop(); return capture() },
     draft: (phase: LearningPhase, fallback = '') => drafts[phase] ?? fallback, remember,
     pending: () => pending, keepPending,

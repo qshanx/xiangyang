@@ -10,6 +10,7 @@ export type WrongQuestionOption = { label: string; content: string }
 export type WrongQuestionItem = {
   notebookId?: number | null
   coachingStarted?: boolean
+  coachingCompletedAt?: string
   id: number
   questionId: number
   title: string
@@ -140,6 +141,7 @@ export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {  
       id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
       notebookId: view.notebookId == null ? null : positiveId(view.notebookId),
       coachingStarted: view.coachingStarted === true,
+      ...(typeof view.coachingCompletedAt === 'string' && Number.isFinite(Date.parse(view.coachingCompletedAt)) ? { coachingCompletedAt: view.coachingCompletedAt } : {}),
       title: optionalText(view.title), questionType: optionalText(view.questionType),
       subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),
       sourceLessonTitle: optionalText(view.sourceLessonTitle), knowledgePoints: [...knowledgePoints],

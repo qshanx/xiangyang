@@ -35,9 +35,11 @@ test('错题页区分空集与损坏的列表响应，并保留可读题面和�
     id: 7, questionId: 9, resolved: false, title: '例题', subject: '数学', wrongCount: 2,
     knowledgePoints: ['因式分解'], knowledgePointStatus: 'pending', options: [{ label: 'A', content: '(x+3)²' }],
     userAnswer: 'A', correctAnswer: 'B', sourceCourseName: '八上', sourceLessonTitle: '因式分解',
+    coachingCompletedAt: '2026-10-13T00:00:00.000Z',
   }])
   assert.equal(item.title, '例题')
   assert.equal(item.isResolved, false)
+  assert.equal(item.coachingCompletedAt, '2026-10-13T00:00:00.000Z')
   assert.equal(item.knowledgePointStatus, 'pending')
   assert.equal(formatWrongQuestionAnswer(item.userAnswer, item.options), 'A. (x+3)²')
   assert.equal(wrongQuestionTypeLabel('single_choice'), '单选题')

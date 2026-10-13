@@ -1,12 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createQuestionLearningSession } from '../src/modules/wrong-question-learning-session.ts'
+import { createQuestionLearningSession, questionLearningSteps } from '../src/modules/wrong-question-learning-session.ts'
 import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 const memory=()=>{const entries=new Map();return {getItem:key=>entries.get(key)||null,setItem:(key,value)=>entries.set(key,value),removeItem:key=>entries.delete(key)}}
 const targets=[{kind:'wrong-question',id:7},{kind:'photo-session',id:'original-photo',wrongQuestionId:7}]
 const snapshot=(target,stage='guide',version=0)=>target.kind==='wrong-question'
  ?{wrongQuestionId:7,conversation:{revision:version,stage,messages:[]}}
  :{wrongQuestionId:7,sessionId:target.id,version,phase:'guide',viewPhase:stage,messages:[]}
+test('错题学生目录结束于变式，历史review状态可恢复',()=>{
+ assert.deepEqual(questionLearningSteps.map(step=>step.phase),['guide','explain','practice'])
+ for(const target of targets)assert.ok(createQuestionLearningSession(target,memory()).accept(snapshot(target,'review')))
+})
+for(const target of targets)test(`${target.kind}: completion command replays the same request after reload`,()=>{
+ const storage=memory(),session=createQuestionLearningSession(target,storage,()=> 'completion-receipt')
+ session.accept(snapshot(target,'practice',6))
+ const body=session.completionCommand()
+ assert.equal(body.action,target.kind==='wrong-question'?'conversation_complete':'complete')
+ const restored=createQuestionLearningSession(target,storage,()=> 'another-receipt')
+ restored.accept(snapshot(target,'practice',7))
+ assert.deepEqual(restored.completionCommand(),body)
+ restored.clearCompletion()
+ assert.equal(restored.completionCommand().requestId,'another-receipt')
+})
 for(const target of targets){
  test(`${target.kind}: stage drafts survive remount and old replies cannot replace newer history`,()=>{
   const storage=memory(),session=createQuestionLearningSession(target,storage,()=> 'stable-request')

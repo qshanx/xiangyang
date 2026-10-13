@@ -3,9 +3,9 @@
   <main v-else class="coach-page wrong-coach question-learning-page" :style="{ height: viewportHeight + 'px' }" @keydown.esc="closeMobilePanels">
     <div class="coach-topbar" :inert="mobileSourceOpen">
       <header class="coach-header"><button class="secondary coach-back mobile-back-icon" aria-label="返回错题本" @click="back">← 错题本</button></header>
-      <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/4⌄</button>
+      <button v-if="snapshot" ref="mobileStepButton" class="mobile-step-button quiet" type="button" :aria-expanded="mobileStepsOpen" aria-controls="wrong-coach-steps" @click="mobileStepsOpen=!mobileStepsOpen">{{currentStep.label}} · {{stepIndex+1}}/{{steps.length}}⌄</button>
       <button v-if="snapshot" ref="mobileSourceButton" class="mobile-source-button quiet" type="button" @click="openMobileSource">原题</button>
-      <nav v-if="snapshot" id="wrong-coach-steps" class="phase-steps" :class="{'mobile-open':mobileStepsOpen}" aria-label="四步学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:chat.stage===step.phase}" :aria-current="chat.stage===step.phase?'step':undefined" :disabled="controlling" @click="chooseMobileStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
+      <nav v-if="snapshot" id="wrong-coach-steps" class="phase-steps" :class="{'mobile-open':mobileStepsOpen}" aria-label="错题学习目录"><button v-for="(step,index) in steps" :key="step.phase" :class="{active:displayStage===step.phase}" :aria-current="displayStage===step.phase?'step':undefined" :disabled="controlling" @click="chooseMobileStage(step.phase)"><b>{{ index+1 }}</b>{{ step.label }}</button></nav>
     </div>
     <p v-if="loading" class="page-status" role="status">正在恢复学习记录…</p>
     <div v-else-if="!snapshot" class="page-status" role="alert">{{ error }} <button v-if="recoveryBatchId" class="primary" @click="router.push({path:'/student/photo-study',query:{batch:recoveryBatchId}})">返回本次上传，核对新版题目</button><button v-else class="primary" @click="load()">重新加载</button></div>
@@ -32,11 +32,13 @@
 <WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>
-          <div class="mobile-stage-continue"><button v-if="chat.stage!=='review'" type="button" class="secondary" :disabled="controlling" @click="navigateStage(steps[stepIndex+1]!.phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
+          <p v-if="chat.completion" class="coaching-completed" role="status">本次辅导已结束</p>
+          <p v-else-if="!nextStep&&!chat.canComplete" class="completion-hint" role="status">先完成并答对一道变式题</p>
+          <div class="mobile-stage-continue"><button v-if="nextStep" type="button" class="secondary" :disabled="controlling" @click="navigateStage(nextStep.phase)">继续下一步 →</button><button v-else type="button" class="secondary" :disabled="busy||controlling||waitingForSavedReply||(!chat.completion&&!chat.canComplete)" @click="completeQuestion">{{ chat.completion ? '返回错题本' : '完成本题' }}</button></div>
         </div>
         <p v-if="error" class="error-bar" role="alert">{{ error }} <button :disabled="busy" @click="load()">同步记录</button></p>
         <form class="composer" :class="{practice:chat.stage==='practice', 'voice-recording': voiceInputState === 'recording'}" @submit.prevent="send()" @paste="pasteImage" @dragover.prevent @drop.prevent="dropImage">
-          <div class="stage-continue"><button v-if="chat.stage!=='review'" type="button" class="secondary" @click="navigateStage(steps[stepIndex+1]!.phase)">{{chat.stage==='practice'?'我做对了，去反思回顾 →':'继续下一步 →'}}</button><button v-else class="secondary" type="button"  :disabled="busy||controlling||waitingForSavedReply" @click="finish(true)">保存并退出</button></div>
+          <div class="stage-continue"><button v-if="nextStep" type="button" class="secondary" :disabled="controlling" @click="navigateStage(nextStep.phase)">继续下一步 →</button><button v-else class="secondary" type="button" :disabled="busy||controlling||waitingForSavedReply||(!chat.completion&&!chat.canComplete)" @click="completeQuestion">{{ chat.completion ? '返回错题本' : '完成本题' }}</button></div>
           <div v-if="isMobile||chat.stage==='practice'||hasReadAloudContent" id="wrong-coach-actions" class="quick-actions" :class="{'mobile-open':mobileMoreOpen,'mobile-read-aloud':chat.stage!=='practice'&&hasReadAloudContent}">
             <button class="mobile-upload quiet" type="button" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">上传解题过程</button>
             <span v-if="isMobile && mobileMoreOpen && voiceInputAvailable" class="voice-input-hint">按住输入框说话</span>
@@ -88,7 +90,7 @@ function compactOptions(content:string){
 }
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Message = { id:string; role:'user'|'assistant'; content:string; stage:Phase; status:'complete'|'streaming'|'stopped'|'failed'; requestId?:string; replyTo?:string; imageId?:number }
-type Chat = { sessionId:string; revision:number; stage:Phase; messages:Message[]; drafts:Partial<Record<Phase,string>>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
+type Chat = { sessionId:string; revision:number; stage:Phase; canComplete?:boolean; completion?:{completedAt:string}; messages:Message[]; drafts:Partial<Record<Phase,string>>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
 type Snapshot = {wrongQuestionId:number; conversation:Chat; messages:Array<{role:string;content:string}>; learningMap?:{content:string;diagram?:GeometryDiagram}; question:{subject?:string;type?:string;title:string;userAnswer:string;hasSourceImage?:boolean;diagram?:GeometryDiagram;options:Array<{label:string;content:string}>}}
 let analyticsOpened = false
 const steps = questionLearningSteps
@@ -156,7 +158,7 @@ function beginVoiceInput(event: PointerEvent) {
 function finishVoiceInput(event: PointerEvent) { voiceInput.finish(event) }
 function cancelVoiceInput(event: PointerEvent) { voiceInput.cancel(event) }
 const drawingMapDiagram=ref(false)
-const chat=computed(()=>snapshot.value!.conversation),stepIndex=computed(()=>steps.findIndex(s=>s.phase===chat.value.stage)),currentStep=computed(()=>steps[stepIndex.value]!)
+const chat=computed(()=>snapshot.value!.conversation),displayStage=computed(()=>chat.value.stage==='review'?'practice':chat.value.stage),stepIndex=computed(()=>steps.findIndex(s=>s.phase===displayStage.value)),currentStep=computed(()=>steps[stepIndex.value]!),nextStep=computed(()=>steps[stepIndex.value+1])
 const mapReadAloud = computed(() => ({
   id: snapshot.value?.learningMap?.content ? 'learning-map' : 'message:' + (mapReply.value?.id || ''),
   content: mapContent.value, role: 'assistant' as const,
@@ -222,7 +224,14 @@ async function navigateStage(stage:Phase){
 }
 async function stop(){remember();abort();await control('stop')}
 function bookReturnPath(){const value=route.query.returnTo;return typeof value==='string'&&/^\/student\/wrong-book(?:\?[^#]*)?$/.test(value)?value:'/student/wrong-book'}
-async function finish(saveReflection=false){if(saveReflection&&(busy.value||controlling.value||waitingForSavedReply.value))return;if(saveReflection&&(input.value.trim()||pendingImage.value||hasPendingImage.value)){await send();if(error.value||busy.value)return}remember();abort();if(await control('end'))await router.push(bookReturnPath())}
+async function completeQuestion(){
+ if(!snapshot.value||busy.value||controlling.value||waitingForSavedReply.value||voiceInputState.value!=='idle')return
+ if(chat.value.completion){await router.push(bookReturnPath());return}
+ if(!chat.value.canComplete){error.value='先完成并答对一道变式题';return}
+ remember();controlling.value=true;error.value=''
+ await session.perform(signal=>request.post(base+'/action',session.completionCommand(),{signal}),{async complete(value){apply(value);if(!chat.value.completion)throw new Error('完成状态尚未确认，请同步记录后重试。');session.clearCompletion();await router.push(bookReturnPath())},failed(e){if([400,409].includes(e?.response?.status))session.clearCompletion();error.value=e?.response?.data?.message||e?.message||'完成状态未保存，请重试。'},settled(){controlling.value=false}})
+}
+async function finish(){remember();abort();if(await control('end'))await router.push(bookReturnPath())}
 async function back(){if(snapshot.value)await finish();else await router.push(bookReturnPath())}
 function acceptImage(file?:File){if(!file||busy.value||waitingForSavedReply.value)return;if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){error.value='请选择 10MB 以内的 JPEG、PNG 或 WebP 图片';return}clearImage();keepPending(null);pendingImage.value=file;imagePreview.value=URL.createObjectURL(file);uploadRequestId=crypto.randomUUID()}
 function chooseImage(event:Event){acceptImage((event.target as HTMLInputElement).files?.[0])}

@@ -51,6 +51,7 @@
             </template>
           </div>
           <div class="card-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePoints.length && question.knowledgePointStatus === 'pending'">待确认</small></div>
+          <small v-if="question.coachingCompletedAt" class="coaching-summary">本次辅导已结束</small>
         </button>
       </aside>
 
@@ -132,6 +133,7 @@
     </template>
     <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
+      <p v-if="viewedQuestion.coachingCompletedAt" class="coaching-summary">本次辅导已结束</p>
       <p v-if="!mobileViewport" data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
       <div v-if="!mobileViewport || !viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
