@@ -116,8 +116,20 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     }
     await page.click('.question-row'); await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+    await page.waitForFunction(() => {
+      const drawer = document.querySelector('.notebook-detail-drawer')
+      return drawer && drawer.getBoundingClientRect().left >= -1 && drawer.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')
+    })
     await page.click('[data-testid=move-question-menu]')
-    await page.$$eval('#notebook-detail-more button', es => es.find(e => e.textContent.includes('新建错题本并归档')).click())
+    const createArchive = '#notebook-detail-more button:last-of-type'
+    await page.waitForSelector(createArchive, { visible: true })
+    assert.equal(await page.$eval(createArchive, element => element.textContent.trim()), '新建错题本并归档')
+    assert.equal(await page.$eval(createArchive, element => {
+      const rect = element.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && !!hit && (hit === element || element.contains(hit))
+    }), true, '手机归档菜单必须实际可见且可由鼠标命中，不能被抽屉标题栏裁切')
+    await page.click(createArchive)
     await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
     await page.type('[aria-label="错题本名称"]', '第二次月考')
     await page.click('[data-testid=create-notebook-submit]')

@@ -77,3 +77,19 @@
 - 两个明确synthetic的新PNG经正常实际识别/solve/未收录teacher/map/按需steps：英语 `My brother and I` 原答is、正确are、6步骤；直角图AB3/BC4/ABC90、原答7、正确AC5、5步骤。根负责人逐段核对原始输出和全部步骤，公式与条件完整；源图鉴权回读，错题本列表IDs前后不变。无mock/题面编辑/直接DB写入，不能冒充用户原始英语、三上原题或Chrome渲染实样验收。
 - 运行来源独立记录确认后端构建和前端来自f92干净tree `e9dcf6e6b4bee5013c607e7166471cb6eeb37dc8`、时间04:42:39.306Z。早期prepare报告的expected7ab/runtimeVersionVerified=false原样保留，由此独立记录补证；不手工改成功标志。
 - 真实归档页面、浏览器语音传输及最终统一CI的后续结果在 #1066 记录；本文件不提前标记尚未执行的路径通过。Issue保持开放，不部署、不代写人工验收。
+
+## 手机归档真实点击补修
+
+- 真实390px页面的前两次归档验收均失败，未发新建/归档写请求。菜单的DOM存在、展开状态为true，但“新建错题本并归档”中心命中正文；不能用DOM程序调用click冒充用户可点。
+- 单变量探针确认ElementPlus抽屉标题栏默认overflow:hidden裁切绝对定位菜单：只改该标题栏overflow:visible即可实际命中并打开空的新建对话框；恢复即失败。单独提高z-index或调整遮罩不解决。探针不提交、不写业务数据。
+- 先把现有浏览器专项改为等待抽屉入场结束、检查完整可见及中心命中并真实page.click；旧样式下确定失败。仅在错题详情移动端标题栏增加overflow:visible后，同文件2/2通过、无跳过。未改服务端、业务状态、超时或既有归档不变量断言。
+- 实际Chrome attempt3无接口拦截、真实本地API/数据库，56项通过：新建“归档浏览器验收554530”得notebook39并归档wrong272，刷新保持，再移回已有数学notebook35并刷新。写入严格为1次POST新本和2次PATCH归档；新本题数1→0、数学本恢复原数。独立重读全部其余canonical字段、candidate/pages/question/coaching/history/sessionHistory、两张来源图SHA均不变；学生原答24、原会话、非空历史、完成时间2026-10-13T04:47:59.426Z及待订正状态保持。
+- 原失败、探针和实际通过证据均保留。实际前端由既有Vite读取当前工作树，bootstrap来源仍f92，不冒称整个新HEAD已重建：当时HEAD10d64fb9，两个本任务文件dirty，WrongBook.vue实际blob07532c59dbede1366f47f31512bf655c8dece285、SHA2567cb4d187526583950dc34765c8ea4965c3db01c4c186c67b9e33c0d97233afdb，backend差异为空，实际DOM overflowX/Y均visible。提交后核对同一blob；统一CI仍必须在最终干净提交重跑。
+- 证据 `/private/tmp/issue1066-real-browser-archive-evidence-attempt3/evidence.json` 及三张实际截图；根负责人已查看菜单截图。Chrome正常关闭。该通过不覆盖整页识别、模型错判、原始11MB/三上资料或真人麦克风的未验/失败。
+
+## 浏览器原生录音、真实ASR与讨论恢复
+
+- 使用上述未收录合成英语session7c5b60c6-1374-43c7-9f9e-1667ffea2c07、实际前端/API，无请求拦截。Chrome原生getUserMedia/MediaRecorder在安全上下文可用，设备源明确为4.984563秒Tingting合成WAV，不是真人麦克风。
+- 首次普通讨论真实录制5503ms，ASR201原文“我的答案是24。先算除法和乘法，再做减法。我的答”；只回填草稿，主动发送chat request adb770eb-4560-4468-a6d9-2aa1761f8a8e后真实模型指出英语be题应are。临时脚本强取流式响应body失败，原失败JSON/截图保留。仅GET补查确认该用户消息唯一、模型完整回复已保存；修正临时取证脚本改用实际UI及独立session/history回读，不改产品或超时，不重发该普通消息。
+- 最后一次有界续验24项通过：普通已发送消息实际Chrome刷新后唯一恢复；正常进入变式，唯一一次原生录制5501ms、真实ASR201同原文→草稿→主动dialogue_chat request9a44b0cd-2f4d-4753-a12f-a339fcbbd554→反馈保存→浏览器刷新唯一恢复。两条普通讨论均practice responses0、canCompletefalse、completionnull；未发dialogue_answer/complete，不制造正确收据。该验收不能代替前述真实显式答对与完成验收。
+- 续验 `/private/tmp/issue1066-real-voice-final-20261013-resume/evidence.private.json`；原失败及仅GET补查位于同名前缀不带resume目录。实际ASR请求transport91403.335/body可见118184字节，但multipart的surface/context无法恢复，明确未验证，不从UI预期补造。口音/噪声、真人设备及英语作答质量均未由此验证。Chrome正常关闭后，根负责人通过唯一local-staging入口停止本任务隔离服务；不影响其他任务，不删除私有证据/快照。

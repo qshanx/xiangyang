@@ -566,7 +566,7 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-analysis h2 { margin:0 0 12px; font-size:18px; }
 .notebook-learn { width:100%; min-height:48px; border-radius:12px; }
 @media(max-width:768px) {
-  :global(.notebook-detail-drawer .el-drawer__header) { padding:8px 16px; margin-bottom:0; border-bottom:1px solid var(--color-border); }
+  :global(.notebook-detail-drawer .el-drawer__header) { padding:8px 16px; margin-bottom:0; border-bottom:1px solid var(--color-border); overflow:visible; }
   :global(.notebook-detail-drawer .el-drawer__body) { padding:16px; min-height:0; }
   :global(.notebook-detail-drawer .el-drawer__footer) { padding:12px 16px max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--color-border); }
   .notebook-detail-header { grid-template-columns:44px 1fr 44px; }
