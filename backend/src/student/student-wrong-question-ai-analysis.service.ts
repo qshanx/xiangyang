@@ -1,7 +1,7 @@
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
+import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { readCoachCard, type CoachTask } from './wrong-question-card-protocol'
 import { callIdentity, recordAiCall, measureAiCall } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
@@ -605,7 +605,16 @@ export class StudentWrongQuestionAiAnalysisService {
           throw new WrongQuestionDialogueValidationError('start_practice.question_required', '开始练习需要一道完整新题，不能只返回讲解')
         }
         if (result.question) {
-          if (['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1 && result.question.responseMode !== 'open') {
+          let needsOpenQuestion = ['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1
+          if (context.intent === 'submit_answer' && result.assessment && current) {
+            // Validate the proposed next task against this assessment, before
+            // saving it. Reuse the distinct-round progress rules without mutating history.
+            const projected = structuredClone(context.practice)
+            projected.rounds.at(-1)!.responses.push({ ...result.assessment, independent: !current.hinted, answer: message, requestId: 'pending-assessment' })
+            const progress = dialogueProgress(projected)
+            needsOpenQuestion = !progress.stop && progress.correctStreak === 1
+          }
+          if (needsOpenQuestion && result.question.responseMode !== 'open') {
             throw new WrongQuestionDialogueValidationError('question.responseMode.open_required', '已有一道独立答对，下一题必须检验独立解释或运用，使用开放作答 responseMode=open，不能用选择或判断题')
           }
           const prompt = result.question.prompt.replace(/\s+/g, '').toUpperCase()

@@ -150,6 +150,7 @@ async function openMapFixture(browser, changes = {}, options = {}) {
   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
   if (path === '/api/student/voice-input/availability') return reply({ enabled: !!options.setupVoice })
   if (path.endsWith('/map/stream')) { requests.push(request.method()); return request.continue({ url: `http://127.0.0.1:${port}/map` }) }
+  if (path.endsWith('/action/stream')) { actionRequests.push({ path, body: JSON.parse(request.postData()) }); return request.continue({ url: `http://127.0.0.1:${port}/action` }) }
   if (path.endsWith(`/sessions/${sid}/coaching`)) {
    if (loadFailures-- > 0) return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '读取暂不可用' }) })
    return reply(snapshot)
@@ -344,6 +345,62 @@ test('只隐藏首条准确默认介绍，真实历史与朗读原消息编号�
   try { await preserved.settled(); assert.match(await preserved.page.$eval('.conversation', node => node.innerText), /这道题的讲解与对话会保存在这里/) }
   finally { await preserved.close() }
  }
+}))
+
+test('拍题普通聊天只读展示题卡正文，隐藏完整损坏半截协议且保留原朗读编号', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const block = question => '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]'
+ const messages = [
+  { role: 'assistant', content: '**教学说明保留**\n\n' + block({ id: 'chat-single', type: 'single_choice', stem: '选择 $2+2$ 的结果。', options: [{ label: 'A', text: '$4$' }, { label: 'B', text: '$5$' }], answer: 'private-reference', rubric: 'private-rubric' }) },
+  { role: 'assistant', content: block({ id: 'chat-multiple', type: 'multiple_choice', stem: '选出偶数（多选）。', options: [{ label: 'A', text: '六' }, { label: 'B', text: '八' }] }) },
+  { role: 'assistant', content: block({ id: 'chat-judgment', type: 'true_false', stem: '判断这个说法是否正确。' }) },
+  { role: 'assistant', content: block({ id: 'chat-fill', type: 'fill_blank', stem: '填入计算结果。' }) },
+  { role: 'assistant', content: block({ id: 'chat-open', type: 'irregular', stem: '将同结果的表达式连线。', answer: 'private-reference', rubric: 'private-rubric' }) },
+  { role: 'assistant', content: '损坏题卡前的解释保留。\n[AI_COACH_QUESTION]{not-json}[/AI_COACH_QUESTION]' },
+  { role: 'assistant', content: '半截题卡前的解释保留。\n[AI_COACH_QUESTION]{"id":"unfinished"' },
+ ]
+ const fixture = await openMapFixture(browser, { phase: 'explain', messages })
+ try {
+  const { page } = fixture
+  await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('教学说明保留'))
+  const text = await page.$eval('.conversation', node => node.innerText)
+  assert.doesNotMatch(text, /AI_COACH_QUESTION|private-reference|private-rubric|not-json|unfinished|"options"/)
+  for (const visible of ['选择', '选出偶数', '六', '八', '判断这个说法', '填入计算结果', '将同结果的表达式连线', '损坏题卡前的解释保留', '半截题卡前的解释保留']) assert.ok(text.includes(visible), visible)
+  assert.equal(await page.$eval('.conversation strong', node => node.textContent), '教学说明保留')
+  assert.ok(await page.$('.conversation .katex'), '题干与选项仍使用安全数学渲染')
+  assert.equal(await page.$('.conversation input, .conversation textarea, .conversation button, .question-card'), null, '聊天题卡仅供阅读，不新增提交目标')
+  await fixture.settled()
+  assert.ok(fixture.readAloudRefs.includes(`photo:${fixture.sid}:message:0`))
+  assert.ok(fixture.readAloudRefs.includes(`photo:${fixture.sid}:message:6`))
+  await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.workspace')
+  assert.doesNotMatch(await page.$eval('.conversation', node => node.innerText), /AI_COACH_QUESTION|private-reference|private-rubric|not-json|unfinished/)
+  assert.deepEqual(fixture.snapshot().messages, messages, '展示层不重写保存消息')
+  assert.equal(fixture.actionRequests.length, 0)
+ } finally { await fixture.close() }
+}))
+
+test('拍题普通聊天流式题卡隐藏协议前缀，收齐后只读显示题干选项', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
+ const fixture = await openMapFixture(browser, { phase: 'explain' })
+ try {
+  const { page } = fixture
+  await page.type('[aria-label="给教练的消息"]', '请举个例子')
+  await page.click('.composer button[type="submit"]')
+  const stream = await fixture.stream()
+  stream.send('delta', { content: '先检查加法。\n[AI_COACH_QUE' })
+  await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('先检查加法'))
+  assert.doesNotMatch(await page.$eval('.conversation', node => node.innerText), /AI_COACH_QUE/)
+  const content = '先检查加法。\n[AI_COACH_QUESTION]' + JSON.stringify({ id: 'stream-chat', type: 'single_choice', stem: '选择 $1+1$ 的结果。', options: [{ label: 'A', text: '二' }, { label: 'B', text: '三' }], answer: 'private-reference' }) + '[/AI_COACH_QUESTION]'
+  stream.send('delta', { content: content.slice('先检查加法。\n[AI_COACH_QUE'.length) })
+  await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('选择'))
+  assert.doesNotMatch(await page.$eval('.conversation', node => node.innerText), /AI_COACH_QUESTION|private-reference|"options"/)
+  assert.match(await page.$eval('.conversation', node => node.innerText), /二/)
+  assert.equal(await page.$('.question-card'), null)
+  stream.done({ ...fixture.snapshot(), version: 2, messages: [{ role: 'assistant', content }] })
+  await page.waitForSelector('.composer button[type="submit"]')
+  assert.equal(fixture.snapshot().messages[0].content, content)
+  assert.doesNotMatch(await page.$eval('.conversation', node => node.innerText), /AI_COACH_QUESTION|private-reference/)
+  assert.equal(fixture.actionRequests.length, 1)
+  assert.equal(fixture.actionRequests[0].body.action, 'chat')
+ } finally { await fixture.close() }
 }))
 
 test('登录失效清除持久化会话并取消地图，不接受旧账号流结果', { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {

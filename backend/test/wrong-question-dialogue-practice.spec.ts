@@ -5,6 +5,7 @@ import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
+import { canCompleteCoaching } from '../src/student/question-coaching/question-coaching.service'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
 test('photo card reason protocol gives every structured type an explicit flag and consistent judgment examples', async () => {
  let request:any
@@ -148,6 +149,73 @@ test('已有一次独立正确时换题返回选择题必须修复为开放题',
  assert.equal(requests.length,2)
  assert.equal(result.question?.responseMode,'open')
  assert.match(requests[1].messages.at(-1).content,/开放作答/)
+})
+for (const responseMode of ['choice','judgment'] as const) for (const repairFails of [false,true]) test(`提交后下一题：首次独立正确后 ${responseMode} ${repairFails?'连续无效最多修复一次':'修复为开放题'}`, async () => {
+ const requests:any[]=[]
+ const message=JSON.stringify({answers:[{id:'answer',value:'正确'}],reason:'1加1等于2。'})
+ const practice:any={status:'active',target:'加法',rounds:[{id:'current',closed:false,hinted:false,responses:[],question:{responseMode:'judgment',questionType:'true_false',requireReason:true,prompt:'判断 $1+1=2$ 并说明理由。',answer:'正确',rubric:'判断及加法依据',options:[{label:'正确',content:'正确'},{label:'错误',content:'错误'}]}}]}
+ const before=structuredClone(practice)
+ const invalid={...ask,assessment:{verdict:'correct',quote:'1加1等于2。',feedback:'判断及理由正确。'},question:responseMode==='choice'
+  ?{responseMode,prompt:'选择 $2+2$ 的结果。',answer:'A',rubric:'加法',options:[{label:'A',content:'4'},{label:'B',content:'5'}]}
+  :{responseMode,prompt:'判断 $2+2=4$ 是否正确。',answer:'正确',rubric:'加法',options:[{label:'正确',content:'正确'},{label:'错误',content:'错误'}]}}
+ const repaired={...invalid,question:{responseMode:'open',prompt:'请计算 $2+2$ 并解释计算过程。',answer:'4',rubric:'解释计算过程'}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1||repairFails?invalid:repaired)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const run=()=>service.dialoguePracticeTurn({intent:'submit_answer',message,progress:dialogueProgress(practice),practice})
+ if(repairFails)await assert.rejects(run,(error:any)=>{
+  assert.deepEqual(error.validationDiagnostic,{initial:'question.responseMode.open_required',repair:'question.responseMode.open_required'})
+  return true
+ })
+ else {
+  const result=await run()
+  assert.equal(result.question?.responseMode,'open')
+  assert.equal(result.assessment?.verdict,'correct')
+ }
+ assert.equal(requests.length,2,'同一提交仅初稿及一次内部修复')
+ assert.match(requests[1].messages.at(-1).content,/question.responseMode.open_required/)
+ assert.deepEqual(practice,before,'进度投影不修改待保存的真实作答')
+})
+for(const outcome of ['hinted','incorrect','second_correct'] as const)test(`提交后下一题：${outcome} 不误触发首次正确的开放题修复`,async()=>{
+ let calls=0
+ const practice:any={status:'active',target:'加法',rounds:[...(outcome==='second_correct'?[{id:'previous',closed:true,hinted:false,responses:[{verdict:'correct',quote:'2',feedback:'正确',independent:true,answer:'2',requestId:'previous-answer'}],question:{...ask.question,prompt:'计算 $1+1$。'}}]:[]),{id:'current',closed:false,hinted:outcome==='hinted',responses:[],question:{...ask.question,prompt:'计算 $2+2$。'}}]}
+ const before=structuredClone(practice)
+ const payload={...ask,assessment:{verdict:outcome==='incorrect'?'incorrect':'correct',quote:'4',feedback:'已核对。'},question:{responseMode:'choice',prompt:'选择 $3+3$ 的结果。',answer:'A',rubric:'加法',options:[{label:'A',content:'6'},{label:'B',content:'7'}]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(payload)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'submit_answer',message:'4',progress:dialogueProgress(practice),practice})
+ assert.equal(result.question?.responseMode,'choice')
+ assert.equal(calls,1)
+ assert.deepEqual(practice,before)
+})
+test('提交后下一题：内部修复成功后保存完整判断理由收据，重放不再评估',async()=>{
+ let calls=0
+ const message=JSON.stringify({answers:[{id:'answer',value:'正确'}],reason:'1加1等于2。'})
+ const question:any={responseMode:'judgment',questionType:'true_false',requireReason:true,prompt:'判断 $1+1=2$ 并说明理由。',answer:'正确',rubric:'判断及加法依据',options:[{label:'正确',content:'正确'},{label:'错误',content:'错误'}]}
+ const invalid={...ask,assessment:{verdict:'correct',quote:'1加1等于2。',feedback:'判断及理由正确。'},question:{...question,prompt:'判断 $2+2=4$ 并说明理由。'}}
+ const repaired={...invalid,question:{responseMode:'open',prompt:'请计算 $2+2$ 并解释计算过程。',answer:'4',rubric:'解释计算过程'}}
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>({content:JSON.stringify(++calls===1?invalid:repaired)})} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const f=fixture(coach)
+ f.row.coachingState.version=1
+ f.row.coachingState.dialoguePractice={status:'active',target:'加法',rounds:[{id:'current',closed:false,hinted:false,responses:[],question}]}
+ const body={action:'dialogue_answer',questionId:'current',message,version:1,requestId:'submit-open-repair-0001'}
+ const result=await f.service.learningAction(8,7,body)
+ assert.equal(calls,2)
+ assert.equal(canCompleteCoaching(f.row.coachingState),true,'结构化练习收据满足拍题完成门槛；本夹具的legacy自然会话投影不属于拍题页面')
+ assert.equal(result.dialoguePractice?.rounds[0].closed,true)
+ assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:message,verdict:'correct',feedback:'判断及理由正确。'}])
+ assert.equal(result.dialoguePractice?.rounds[1].responseMode,'open')
+ assert.equal(f.row.coachingState.dialoguePending,undefined)
+ assert.equal(f.row.coachingState.learningRequests.filter((receipt:any)=>receipt.requestId===body.requestId).length,1)
+ assert.deepEqual(await f.service.learningAction(8,7,body),result)
+ assert.equal(calls,2,'同request重放不重新调用模型或追加作答')
+ assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,1)
 })
 test('换题连续重复时有界失败，不返回重复题或改变历史', async () => {
  let calls=0
