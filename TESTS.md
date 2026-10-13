@@ -228,6 +228,10 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 ## 2026-08-24 P2-C Intervention 任务完成实跑证据
 
+<a id="TEST-INTERVENTION-001"></a>
+
+`TEST-INTERVENTION-001`：Intervention 完成任务的 Interface、HTTP 兼容、Prisma 事务/幂等与回滚检查。下表为原始历史证据；对应 `backend/test/intervention-interface.spec.ts`、`backend/test/intervention-http-adapter.spec.ts`、`backend/test/learning-evidence-task-completion.spec.ts`。2026-10-13 仅补登记以承接 REGRESSION 引用，未重新执行业务测试，不把下表历史通过视为当前版本通过。
+
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
 | 未来 Module 直接调用 | `intervention-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 未来 Module 只依赖 `public/v1` 的 `Intervention.dispatch`；In-memory Adapter 可完成任务和跨请求重放，公开 Interface 不暴露 Prisma、Nest 或内部 Processor |

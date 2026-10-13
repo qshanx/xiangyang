@@ -2,6 +2,8 @@
 
 审查日期：2026-09-05。对象：向阳当前工作区，Git HEAD `2e144703`，分支 `codex/bootstrap-notification-cursor-secrets`，包含未提交改动。
 
+> 历史记录，非当前整改清单。2026-10-13 仅修正引用：以下源码链接固定到首次收录本报告的归档提交 `906857f9`，原行号作为历史线索保留，不作为归档或当前源码的精确行号。原审查含未提交改动，归档提交不能完整重建当时工作区；本轮没有复跑数据库实验或认定问题仍存在。当前边界查根 [ARCHITECTURE](../../ARCHITECTURE.md)，执行前重核版本与 Issue。
+
 **结论：保留 PostgreSQL 模块化单体架构，优先修复迁移与异步消费可靠性。当前代码体现了较好的领域一致性设计，但还不能证明数据库能在新环境被完整重建、在持续故障下继续推进、或在整机损失后完整恢复。**
 
 本次读取源码、Prisma schema、74 个迁移的相关定义、部署与备份脚本；在独立临时 PostgreSQL 16 中使用合成数据做故障实验。没有读取真实环境变量、学生数据、教材原文或生产备份，没有连接线上数据库，也没有修改业务代码。下述优先级针对整改顺序，不表示线上已经发生事故。
@@ -30,8 +32,8 @@ flowchart TD
 
 值得保留的设计：
 
-- 学习事实与 Outbox 在同一事务写入；幂等键配合载荷指纹，避免重试悄悄改写原请求。见 [Evidence adapter](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/learning-core/evidence/adapters/prisma-learning-evidence.ts:174>)。
-- 每个学生的 Evidence 流有顺序号和行锁；Insight 消费使用学生级 advisory lock，并把消费凭证与快照同事务提交。不能把事件重复投递直接推导为画像重复累计。见 [Insight store](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/learning-core/insight/adapters/prisma/prisma-learner-insight-store.ts:58>)。
+- 学习事实与 Outbox 在同一事务写入；幂等键配合载荷指纹，避免重试悄悄改写原请求。见 [Evidence adapter（原行 174）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/learning-core/evidence/adapters/prisma-learning-evidence.ts)。
+- 每个学生的 Evidence 流有顺序号和行锁；Insight 消费使用学生级 advisory lock，并把消费凭证与快照同事务提交。不能把事件重复投递直接推导为画像重复累计。见 [Insight store（原行 58）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/learning-core/insight/adapters/prisma/prisma-learner-insight-store.ts)。
 - 文档版本、检索代次、当前指针分离，并在迁移中用触发器保护 ready 版本。历史引用、重建和回退有合理基础。
 - 三端通过授权后投影共享学习事实，比每个端各自维护一套成绩与任务状态更容易保持一致。
 
@@ -45,7 +47,7 @@ flowchart TD
 
 当前 schema 新增 `ChatSession.instructionVersionId`，映射 `chat_sessions.instruction_version_id`；`StudentChatSessionService` 的会话读取和 CAS 更新已使用它。扫描当前迁移目录，没有创建该列的 SQL。部署执行的是 `prisma migrate deploy`，不会根据 schema 自动补列。因此会话读取可能直接因缺列失败，影响范围不局限于指令切换。
 
-证据：[schema](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/prisma/schema.prisma:1593>)、[会话读取与更新](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/student/student-chat-session.service.ts:30>)、[部署迁移](</Users/daoer/D 盘/PythonProject/电商/xiangyang/deploy/scripts/deploy-domestic.sh:145>)。这是当前未提交工作区的发布缺口，未确认线上缺列。
+证据：[schema（原行 1593）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/prisma/schema.prisma)、[会话读取与更新（原行 30）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/student/student-chat-session.service.ts)、[部署迁移（原行 145）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/deploy/scripts/deploy-domestic.sh)。这是当前未提交工作区的发布缺口，未确认线上缺列。
 
 建议：补增量迁移及外键，先迁移再发布应用。验收必须从旧版本结构升级后执行会话创建、列表、指令绑定，不能用当前 schema 建出的新库代替升级验证。
 
@@ -62,7 +64,7 @@ CREATE INDEX
 ERROR: relation "users" does not exist
 ```
 
-证据：[首个迁移的外键](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/prisma/migrations/20260702010009_add_study_tasks_daily/migration.sql:31>)。
+证据：[首个迁移的外键（原行 31）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/prisma/migrations/20260702010009_add_study_tasks_daily/migration.sql)。
 
 这意味着环境重建依赖额外旧库结构或未固化步骤。它不证明已有生产库升级一定失败，但说明仅靠现有迁移链不能重建系统。
 
@@ -74,7 +76,7 @@ ERROR: relation "users" does not exist
 
 开发文档第 83 行要求 `db push`，但文档版本不可变、课程范围校验、部分唯一索引等保护写在手工 migration SQL 中，不在 Prisma schema 中。临时库按当前 Prisma schema 生成 SQL 并建库成功，共有 175 个模型对应的表结构，但查询非内部触发器数量为 **0**。该实验没有执行迁移，正是用来验证 schema-only 路径的保护缺失。
 
-证据：[开发初始化](</Users/daoer/D 盘/PythonProject/电商/xiangyang/docs/README-dev.md:80>)、[ready 版本不可变触发器](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/prisma/migrations/20260828110000_add_document_versioning_b1/migration.sql:157>)、[课程范围保护](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/prisma/migrations/20260829120000_add_course_content_scope_bindings/migration.sql:39>)。Prisma 官方也要求将 schema 不支持的数据库功能纳入自定义迁移：[官方说明](https://docs.prisma.io/docs/orm/prisma-migrate/workflows/unsupported-database-features)。
+证据：[开发初始化（原行 80）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/docs/README-dev.md)、[ready 版本不可变触发器（原行 157）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/prisma/migrations/20260828110000_add_document_versioning_b1/migration.sql)、[课程范围保护（原行 39）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/prisma/migrations/20260829120000_add_course_content_scope_bindings/migration.sql)。Prisma 官方也要求将 schema 不支持的数据库功能纳入自定义迁移：[官方说明](https://docs.prisma.io/docs/orm/prisma-migrate/workflows/unsupported-database-features)。
 
 建议：集成测试库和预发布环境统一走完整迁移，`db push` 仅用于明确标记的临时原型。CI 除结构差异外，还需检查 `pg_trigger`、关键 CHECK、部分唯一索引，并实际尝试修改 ready 文档、写入非法范围和重复 active scope，确认数据库拒绝。
 
@@ -93,7 +95,7 @@ selected=100, published=0, failed=100
 
 只要这一失败条件持续，最旧批次会反复占满候选，后面的正常事件无法推进；画像或通知可能长期停留在旧状态，业务写入本身仍成功。
 
-证据：[候选排序](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/learning-core/events/adapters/prisma/prisma-learning-event-outbox.ts:39>)、[失败重试](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/learning-core/events/implementation/learning-event-outbox-dispatcher.ts:38>)、[Pump 参数](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/learning-core/events/adapters/nest/learning-event-outbox-pump.ts:13>)。
+证据：[候选排序（原行 39）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/learning-core/events/adapters/prisma/prisma-learning-event-outbox.ts)、[失败重试（原行 38）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/learning-core/events/implementation/learning-event-outbox-dispatcher.ts)、[Pump 参数（原行 13）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/learning-core/events/adapters/nest/learning-event-outbox-pump.ts)。
 
 建议：加入退避、失败预算、隔离与人工重放；调度需要让新事件得到处理机会。隔离后，依赖顺序的消费者仍须检测缺口，不能跳过必要前置事实后宣称投影完整。监控 pending 最长等待时间、parked 数量及投影新鲜度。验收使用同一故障场景，要求正常事件在约定时间内处理，故障事件保留且可重放。
 
@@ -103,7 +105,7 @@ selected=100, published=0, failed=100
 
 旧向量保存在 JSON metadata，新向量也使用 Json 字段。检索通过 `findMany` 读取候选向量及正文，在 Node 中计算相似度并排序。新版本路径在 SQL 中筛选 ready 状态，拉回结果后才按 current-ready pointer 和 retrieval pointer 过滤；历史 ready 数据也可能先传输到应用再被丢弃。词法检索同样拉回候选正文计算。
 
-证据：[旧向量读取与应用内计算](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/rag/retrieval.service.ts:349>)、[版本向量读取后过滤](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/src/rag/retrieval.service.ts:603>)、[向量 Json 字段](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/prisma/schema.prisma:1045>)。
+证据：[旧向量读取与应用内计算（原行 349）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/rag/retrieval.service.ts)、[版本向量读取后过滤（原行 603）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/src/rag/retrieval.service.ts)、[向量 Json 字段（原行 1045）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/prisma/schema.prisma)。
 
 判断限度：这是源码可确认的扩展性风险，未测生产数据量、执行计划或延迟，不能据此宣称线上已慢或必须立即迁移向量数据库。
 
@@ -119,7 +121,7 @@ selected=100, published=0, failed=100
 | 大量 JSON 与软引用 | 快照、命令回执使用 JSON 有合理原因；175 张模型和 85 个 JSON 字段不自动代表设计错误 | 区分不可变快照与需要查询约束的业务字段；例如学习流程的 learner/lesson/course 引用，应逐项确认是否需要 FK、同属关系约束或受控历史保留 |
 | 线上恢复到故障前状态 | 仓库证明发布前有逻辑 dump、大小与哈希校验及 `pg_restore --list`，另有恢复脚本；这些不能证明完整恢复演练、异机备份或数据库与附件一致恢复已经完成 | P1 待核验：验证异机保存、附件/不可变文档对象清单、隔离恢复、恢复后用户路径，并量出允许丢失时间与恢复耗时 |
 
-备份证据：[备份生成与校验](</Users/daoer/D 盘/PythonProject/电商/xiangyang/backend/scripts/backup-postgres.ts:121>)、[发布前备份](</Users/daoer/D 盘/PythonProject/电商/xiangyang/deploy/scripts/deploy-domestic.sh:143>)。发布失败脚本主要恢复应用文件；数据库变更须按各迁移的兼容方案处理，不能默认恢复旧应用就等于数据库回滚。**不要为回滚应用而直接恢复旧 dump 覆盖发布期间的新写入。** 若业务需要时间点恢复，应另建物理基础备份与连续 WAL 归档，现有逻辑 dump 不能替代它：[PostgreSQL 16 官方说明](https://www.postgresql.org/docs/16/continuous-archiving.html)。
+备份证据：[备份生成与校验（原行 121）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/backend/scripts/backup-postgres.ts)、[发布前备份（原行 143）](https://github.com/qshanx/xiangyang/blob/906857f9edcbd524eebd6175111b9a44797bd41d/deploy/scripts/deploy-domestic.sh)。发布失败脚本主要恢复应用文件；数据库变更须按各迁移的兼容方案处理，不能默认恢复旧应用就等于数据库回滚。**不要为回滚应用而直接恢复旧 dump 覆盖发布期间的新写入。** 若业务需要时间点恢复，应另建物理基础备份与连续 WAL 归档，现有逻辑 dump 不能替代它：[PostgreSQL 16 官方说明](https://www.postgresql.org/docs/16/continuous-archiving.html)。
 
 ## 4. 建议整改顺序与通过条件
 
