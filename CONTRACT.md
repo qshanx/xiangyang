@@ -923,3 +923,7 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 - `POST .../coaching/image` multipart 新增 `mode=conversation,requestId`：只保存私有解题图片返回 `{imageId}`，随后通过 conversation_send 引用。同一个请求换图片返回 409。
 
 原始消息和图片先保存；后台错误不回滚前台已保存回复。自然对话候选不转换成固定题组结果，不更新 isMastered、学习画像或正式评分。前端轮询读取后台进度不触发模型请求。
+
+## #1066 拍题可选错题本归档（2026-10-13）
+
+既有批次收录请求中的 `targetNotebookId` 接受正整数或 null：null 表示先进入总错题本、暂不归档；具体 ID 仍须为当前学生本人拥有的本，并与批次的目标及 expectedBatchRevision 一致。undefined、0、负数或越权 ID 不能被当作 null 兜底。服务端幂等重放保留原收录结果；后续通过既有 notebook questions PATCH 只改变本内归属。此为 additive 请求兼容，原传具体本的客户端继续有效，无数据库迁移。

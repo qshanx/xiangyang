@@ -1,5 +1,9 @@
 # ARCHITECTURE.md —— 当前架构契约
 
+## 错题学科与可选归档（#1066，2026-10-13，集成中）
+
+拍题识别与收录复用私有 `photo-subject.ts` 的固定学科归一化；不可靠或目录不存在的学科落为可空 `Question.subjectId`，不默认数学。`CollectionCommand.targetNotebookId` 与 `PhotoCollectionOwner.create.notebookId` 接受 null，表示先收录到总错题本；非 null 仍复核本人本归属，批次版本和目标同一事务 fencing。后续归档仍只由现有 notebook owner 修改归属，不能修改题目身份、作答或学习事实。沿用已有可空列，无 Schema 迁移；旧客户端传具体本的行为兼容。
+
 ## 原生单选题作答核对（#938，2026-10-04，修复候选）
 
 StudentService / ConversationContext 从同会话、当前轮之前的已完成助手消息解析题卡，私有 BoundCoachAnswer 保留题目来源与本次选择。LlmService 对原生单选作答只把绑定的题干与选项传给现有模型 Adapter 或 ChatCompletionPort 独立求参考标签，不传学生答案、历史评语、教师提示或 RAG 节选；再由服务端比较标签并输出一个固定结论。求解协议不合格、答案不唯一或调用失败保留待核对，取消保持取消。待核对回复通过现有题卡协议追加同题的新尝试，ID 由服务端生成；仅用户显式提交后重新绑定保存来源并核对，不自动重试或覆盖历史结果。该路径不新增成绩、掌握、题库或数据库状态；填空及自由过程仍走原有对话，真实模型语义验收单独记录，不能把标签协议回归称为数学真值证明。
