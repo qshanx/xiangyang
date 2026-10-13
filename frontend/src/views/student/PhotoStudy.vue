@@ -49,6 +49,7 @@
       <p v-if="collectionFailedCount" role="alert">{{ collectionFailedCount }}题未加入<template v-if="!collectionReceipt?.pendingRead && error">：{{ error }}</template></p>
       <p v-else-if="collectionUnconfirmedCount" role="alert">{{ collectionUnconfirmedCount }}题收录结果尚未确认</p>
       <p v-if="collectionReceipt?.pendingRead" role="status">收录结果已保留，列表暂未同步。</p>
+      <PhotoCollectionArchive :wrong-question-ids="collectedWrongQuestionIds" :notebooks="notebooks" :busy="busy" @created="rememberNotebook" @updated="loadNotebooks" />
       <div class="collection-result-actions"><button type="button" :disabled="busy" @click="goNotebook">查看错题本</button><button v-if="collectionReceipt?.pendingRead" class="collection-retry-read" type="button" :disabled="busy" @click="retryReadCollection">重试读取收录结果</button><button v-else-if="remainingCollectionCandidates.length" class="collection-continue" type="button" :disabled="busy || !!pending.length || !!saveError" @click="continueCollectionReview">{{ collectionFailedCount || collectionUnconfirmedCount ? `继续核对并重试${remainingCollectionCandidates.length}题` : `继续核对剩余${remainingCollectionCandidates.length}题` }}</button></div>
     </section>
     <section v-if="stage === 'review' && !showCollectionResult && !manualSingle && !inlineTeacher && batch && batch.pages.length" class="photo-workspace">
@@ -74,6 +75,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import PhotoCamera from '@/components/photo-study/PhotoCamera.vue'
 import PhotoRegionPicker from '@/components/photo-study/PhotoRegionPicker.vue'
 import PhotoBatchReview from '@/components/photo-study/PhotoBatchReview.vue'
+import PhotoCollectionArchive from '@/components/photo-study/PhotoCollectionArchive.vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import { photoStudyApi } from '@/api/photo-study'
 import { createPhotoSaveQueue } from '@/modules/photo-study-save'
@@ -151,6 +153,8 @@ const showInlineStudy = computed(() => stage.value === 'review' && !!currentCand
 const collectedCount = computed(() => batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).length || 0)
 const collectionSavedIds = computed(() => new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).map(item => item.id) || []), ...(collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.candidateId) : [])]))
 const collectionSavedCount = computed(() => collectionSavedIds.value.size)
+const collectedWrongQuestionIds = computed(() => [...new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).map(item => item.wrongQuestionId!) || []), ...(collectionReceipt.value?.batchId === batch.value?.id ? collectionReceipt.value!.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.wrongQuestionId!) : [])])])
+function rememberNotebook(book: WrongQuestionNotebook) { notebooks.value = [...notebooks.value.filter(item => item.id !== book.id), book] }
 const collectionFailedCount = computed(() => collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.error).length : 0)
 const collectionUnconfirmedCount = computed(() => collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.candidateIds.filter(id => !collectionReceipt.value!.results.some(item => item.candidateId === id && (item.wrongQuestionId || item.error))).length : 0)
 const remainingCollectionCandidates = computed(() => batch.value?.candidates.filter(item => !collectionSavedIds.value.has(item.id)) || [])

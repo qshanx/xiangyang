@@ -96,7 +96,7 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     await page.waitForSelector('.mobile-capture-button')
     await page.click('.mobile-capture-button')
     await page.waitForFunction(() => location.pathname === '/student/photo-study')
-    assert.equal(new URL(page.url()).searchParams.get('notebook'), null, '从未分类录入时要求学生明确选择错题本')
+    assert.equal(new URL(page.url()).searchParams.get('notebook'), null, '从未归档录入时保留总错题本入口')
     await page.goBack()
     await page.waitForSelector('.mobile-capture-button')
     if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook-home.png') }) }
@@ -105,13 +105,12 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     assert.equal(await page.$$('.question-row').then(es => es.length), 1)
     await page.goBack()
     await page.waitForSelector('.mobile-book-overview', { visible:true })
-    const books = await page.$$('.mobile-subject-book')
-    await books[3].click()
+    await page.click('.mobile-subject-book[data-notebook-id="4"]')
     await page.waitForSelector('.question-row', { visible:true })
     assert.equal(await page.$$('.question-row').then(es => es.length), 1)
     await page.click('.mobile-list-heading button')
     await page.waitForSelector('.mobile-book-overview', { visible:true })
-    await page.click('.mobile-subject-book:nth-child(2)')
+    await page.click('.mobile-subject-book[data-notebook-id="2"]')
     await page.waitForSelector('.list-empty', { visible:true })
     await page.click('.mobile-list-heading button')
     await page.waitForSelector('.mobile-book-overview', { visible:true })
@@ -126,7 +125,7 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     assert.equal(await page.$('.header-actions .subject-filter'), null)
     await page.click('.notebook-picker input')
     await page.type('.notebook-picker input', '数学')
-    await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 1)
+    await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 2)
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await page.click('.question-row')
@@ -359,7 +358,7 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
           assert.deepEqual(body.verification,{complete:true,structureConfirmed:true,missing:[],answerStatus:'blank',source:'image'})
           batch={...batch,revision:batch.revision+1,candidates:batch.candidates.map(item=>item.id===id ? {...item,revision:item.revision+1,verification:body.verification} : item)};data=batch
         }else if(photoPath===`/batches/${batchId}/collect` && r.method()==='POST'){
-          const body=JSON.parse(r.postData());assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.targetNotebookId,7);assert.ok(body.requestId)
+          const body=JSON.parse(r.postData());assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.targetNotebookId,null);assert.ok(body.requestId)
           assert.deepEqual(body.candidates,batch.candidates.map(item=>({id:item.id,expectedRevision:item.revision})));assert.ok(batch.candidates.every(item=>item.verification?.complete&&item.verification.structureConfirmed&&!item.verification.missing.length))
           batch={...batch,revision:batch.revision+1,status:'completed',candidates:batch.candidates.map((item,index)=>({...item,revision:item.revision+1,status:'collected',wrongQuestionId:71+index}))};data=batch.candidates.map(item=>({candidateId:item.id,wrongQuestionId:item.wrongQuestionId,error:null}))
         }else if(photoPath===`/batches/${batchId}` && r.method()==='PATCH'){
@@ -466,16 +465,15 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     assert.equal(await page.$('.capture-next'),null,'识别完成直接在原图旁核对，不再要求额外开始按钮')
     assert.deepEqual(await page.$$eval('.candidate-summary-text',els=>els.map(el=>el.textContent.trim())),[card.title,card.title],'两页识别结果均可在题目列表核对')
     for(const index of [1,2]){
+      await page.$eval(`.candidate-card:nth-child(${index}) .candidate-summary`,button=>button.scrollIntoView({block:'center'}))
       await page.click(`.candidate-card:nth-child(${index}) .candidate-summary`)
       await page.waitForSelector(`.candidate-card:nth-child(${index}) .candidate-summary[aria-pressed="true"]:not(:disabled)`)
       assert.equal(await page.$eval('.manual-question .manual-title-preview',el=>el.textContent.trim()),card.title,'点题显示当前题目的完整识别结果')
       assert.equal(await page.$$eval('.manual-question',els=>els.length),1,'逐题核对时保留当前原图和题面')
     }
     assert.equal(writes.filter(item=>item.path.endsWith('/verify')||item.path.endsWith('/collect')).length,0,'完整结果仍等待用户明确确认收录')
-    await page.waitForSelector('.target-row select:not(:disabled)')
-    assert.equal(await page.$eval('.review-footer button.primary',el=>el.disabled),true,'未选错题本时禁止收录，不提前写核对事实')
-    const targetSaved=page.waitForResponse(response=>response.url().endsWith(`/batches/${batchId}`)&&response.request().method()==='PATCH')
-    await page.select('.target-row select','7');await targetSaved
+    assert.equal(await page.$('.target-row'),null,'先进入总错题本，收录后再归档')
+    assert.equal(batch.targetNotebookId,null)
     await page.waitForFunction(()=>document.querySelector('.review-footer button.primary')?.textContent.trim()==='加入错题本（2道）'&&!document.querySelector('.review-footer button.primary').disabled)
     const collectionResponse=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/collect'))
     await page.click('.review-footer button.primary')

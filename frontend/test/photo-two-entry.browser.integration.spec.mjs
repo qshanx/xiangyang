@@ -30,7 +30,7 @@ test('new WrongBook capture defaults to solving before and after choosing a note
       if (chooseNotebook) {
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-        await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 1)
+        await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 2)
         await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
         await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
         assert.match(await page.$eval('.notebook-picker', node => node.textContent), /数学/)
@@ -81,7 +81,7 @@ for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives te
     if (path.endsWith('/intention')) { const body = JSON.parse(request.postData()); assert.equal(body.mode, 'collect'); assert.equal(body.expectedRevision, batch.revision); calls.push('intention:collect'); batch.mode = body.mode; batch.revision++; return reply(batch) }
     if (path.endsWith(`/${batch.id}`) && request.method() === 'PATCH') { assert.equal(chooseNotebook, false, 'an inherited notebook needs no corrective PATCH'); const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, 7); assert.equal(body.expectedRevision, batch.revision); calls.push('target:7'); batch.targetNotebookId = body.targetNotebookId; batch.revision++; return reply(batch) }
     if (path.endsWith('/verify')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'image' }); calls.push('verify'); candidate.verification = body.verification; candidate.revision++; batch.revision++; return reply(batch) }
-    if (path.endsWith('/collect')) { const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, 7); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }]); assert.ok(body.requestId); assert.ok(candidate.verification?.structureConfirmed); assert.equal(manifests.length, 0, 'one explicit final action writes one collection'); manifests.push(body); calls.push('collect'); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.status = 'completed'; batch.revision++; return reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }]) }
+    if (path.endsWith('/collect')) { const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, chooseNotebook ? 7 : null); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }]); assert.ok(body.requestId); assert.ok(candidate.verification?.structureConfirmed); assert.equal(manifests.length, 0, 'one explicit final action writes one collection'); manifests.push(body); calls.push('collect'); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.status = 'completed'; batch.revision++; return reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }]) }
     if (path.endsWith(`/${batch.id}`) && request.method() === 'GET') return reply(batch)
     if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, batch.revision); batch.viewState = body.viewState; batch.revision++; return reply(batch) }
     if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
@@ -93,7 +93,7 @@ for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives te
   if (chooseNotebook) {
    const picker = '.notebook-picker input[role=combobox]'
    await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-   await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 1)
+   await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 2)
    await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
    await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
   }
@@ -113,20 +113,20 @@ for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives te
   assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize']); assert.deepEqual(handlerErrors, [])
   const retained = structuredClone({ id: batch.id, pages: batch.pages, candidates: batch.candidates })
   await page.waitForSelector('.capture-intent button:last-child:not(:disabled)', { visible: true }); await page.click('.capture-intent button:last-child')
-  await page.waitForFunction(target => document.querySelector('.target-row select')?.value === (target === null ? '' : String(target)) && document.querySelector('.capture-intent button:last-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.capture-intent button:last-child')?.disabled === false, {}, target)
+  await page.waitForFunction(() => document.querySelector('.capture-intent button:last-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.capture-intent button:last-child')?.disabled === false)
   assert.equal(batch.mode, 'collect'); assert.equal(batch.targetNotebookId, target); assert.deepEqual({ id: batch.id, pages: batch.pages, candidates: batch.candidates }, retained, 'changing intent retains the same uploaded image and recognized candidate')
   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), chooseNotebook ? '7' : null)
   assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize', 'intention:collect', 'end'], 'switching intent never confirms, teaches, collects or repeats recognition')
   assert.equal(await page.$('.learning-map'), null); assert.equal(await page.$$eval('.region-box', nodes => nodes.length), 1); assert.equal(await page.$$eval('.candidate-summary', nodes => nodes.length), 1)
-  if (!chooseNotebook) { assert.equal(await page.$eval('.collection-primary', button => button.disabled), true, 'uploading and recognizing require no notebook; only collection does'); await page.select('.target-row select', '7') }
+  assert.equal(await page.$('.target-row'), null, '收录前不要求选择归档容器')
   await page.waitForSelector('.collection-primary:not(:disabled)', { visible: true })
-  assert.equal(await page.$eval('.target-row select', select => select.value), '7'); assert.equal(calls.some(call => ['verify', 'teacher', 'collect'].includes(call)), false)
+  assert.equal(calls.some(call => ['verify', 'teacher', 'collect'].includes(call)), false)
   const collectionUrl = page.url()
   await page.click('.collection-primary')
   async function assertReceipt() {
    await page.waitForFunction(() => document.querySelector('.collection-result[aria-label="收录结果"]')?.textContent.replace(/\s/g, '').includes('已加入1题') && document.querySelector('.collection-result-actions button:first-child')?.disabled === false)
    assert.equal(await page.$('.candidate-list,.collection-primary,.capture-intent'), null); assert.equal(await page.$eval('.collection-result-actions button:first-child', button => button.textContent.trim()), '查看错题本')
-   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), '7'); assert.equal(batch.candidates[0].wrongQuestionId, 42); assert.equal(batch.targetNotebookId, 7); assert.deepEqual(handlerErrors, [])
+   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), chooseNotebook ? '7' : null); assert.equal(batch.candidates[0].wrongQuestionId, 42); assert.equal(batch.targetNotebookId, target); assert.ok(await page.$('[aria-label="归档已收录错题"]')); assert.deepEqual(handlerErrors, [])
   }
   await assertReceipt(); assert.equal(manifests.length, 1); assert.deepEqual(calls.slice(-2), ['verify', 'collect'])
   const refreshDialogs = [], acceptRefresh = dialog => { refreshDialogs.push(dialog.type()); void dialog.accept() }
@@ -249,7 +249,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    return
   }
   assert.equal(batch.mode, 'collect'); assert.equal(await page.$('.source-filter, .region-tools, .verification'), null, 'ordinary collection keeps advanced checks collapsed and one final confirmation')
-  assert.ok(await page.$('.target-row select'), 'the notebook can be chosen before final collection')
+  assert.equal(await page.$('.target-row select'), null, '错题本归档在收录后进行')
   assert.equal(await page.$$eval('.candidate-summary', nodes => nodes.length), 2, 'both recognized questions remain in the compact list'); assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1, 'only the current recognition result expands')
   assert.equal(calls.includes('verify'), false); assert.equal(calls.includes('teacher'), false)
   await page.click('.correction-toggle'); await page.waitForSelector('.card-fields'); await page.click('.advanced-toggle'); await page.waitForSelector('.structure-choices')
@@ -810,7 +810,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
  const calls=[],manifests=[],savedWrites=[],handlerErrors=[],hasUnselected=outcome==='selected'||outcome==='read-failed',height=width===320?700:width<769?844:width===1024?768:900
  const candidates=[1,2,3,4].map(n=>({id:`compact-c${n}`,revision:1,regions:[{pageId:'compact-p1',rect:{x:80,y:100+n*250,width:860,height:200}}],selected:true,status:'ready',wrongQuestionId:null,sessionId:null,error:null,verification:null,recognitionEvidence:{complete:true,missing:[],answerStatus:'readable',source:'image'},card:{title:`第 ${n} 题：解方程 $x+${n}=8$，写出解题过程。`,type:'short_answer',subject:'数学',options:[],userAnswer:String(8-n)}}))
  const pausedBudget=width===390&&outcome==='selected'?{startedAt:'2026-10-05T00:00:00.000Z',deadlineAt:'2026-10-05T00:10:00.000Z',paused:true,busy:false}:null
- const batch={id:'compact-batch',revision:1,contractVersion:2,acquisitionStatus:'ended',decisionRevision:1,mode:'collect',collectionStyle:'batch',targetNotebookId:null,status:'draft',pages:[{id:'compact-p1',order:0,width:1024,height:1536}],candidates,...(pausedBudget?{modelBudget:pausedBudget}:{})}
+ const batch={id:'compact-batch',revision:1,contractVersion:2,acquisitionStatus:'ended',decisionRevision:1,mode:'collect',collectionStyle:'batch',targetNotebookId:7,status:'draft',pages:[{id:'compact-p1',order:0,width:1024,height:1536}],candidates,...(pausedBudget?{modelBudget:pausedBudget}:{})}
  let readsBlocked=false
  try{
   const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setViewport({width,height,hasTouch:width<769})
@@ -861,16 +861,16 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
    assert.equal(new URL(page.url()).pathname,'/student/photo-study');assert.deepEqual(handlerErrors,[])
   }
   await page.goto(`${base}/student/photo-study?mode=collect&batch=compact-batch`,{waitUntil:'domcontentloaded'})
-  await page.waitForSelector('.target-row select',{visible:true});await page.waitForFunction(()=>document.querySelectorAll('.candidate-summary').length===4)
+  await page.waitForFunction(()=>document.querySelectorAll('.candidate-summary').length===4)
   assert.equal(await page.$$eval('.candidate-card',nodes=>nodes.length),4);assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1,'only the current question expands while the list keeps four summaries')
   if(pausedBudget){await page.waitForSelector('[aria-label="识别已暂停"]');assert.ok(await page.$('.capture-intent'));assert.equal(batch.modelBudget.paused,true)}
-  await wheelTo('.target-row select');await page.select('.target-row select','7');await page.waitForFunction(()=>document.querySelector('.target-row select')?.value==='7'&&!document.querySelector('.target-row select')?.disabled)
+  assert.equal(await page.$('.target-row'), null);assert.equal(batch.targetNotebookId,7,'恢复批次保留既有归档目标')
   if(hasUnselected){const deselected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith('/candidates/compact-c3'));const checkbox=await wheelTo('.candidate-card:nth-child(3) .candidate-top input');await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);await deselected;await page.waitForFunction(()=>document.querySelector('.candidate-card:nth-child(3) .candidate-top input')?.checked===false&&!document.querySelector('.collection-primary')?.disabled)}
   assert.equal(await page.$eval('.collection-primary',button=>button.textContent.replace(/\s/g,'')),`加入错题本（${hasUnselected?3:4}道）`)
   const lastSummary=await wheelTo('.candidate-card:last-child .candidate-summary');assert.equal(lastSummary.unobscured,true,'the fourth summary remains reachable above the fixed action')
   const primary=await wheelTo('.collection-primary'),layout=await page.$eval('.collection-primary',button=>{const rect=button.getBoundingClientRect(),owner=button.closest('.review-footer');return{visible:rect.top>=0&&rect.bottom<=innerHeight,width:rect.width,height:rect.height,fixed:getComputedStyle(owner).position,unobscured:button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)),overflow:document.documentElement.scrollWidth>innerWidth+1||document.querySelector('.content-body').scrollWidth>document.querySelector('.content-body').clientWidth+1}})
   assert.ok(layout.width>=44&&layout.height>=44);assert.equal(layout.overflow,false);if(width<769){assert.equal(layout.fixed,'fixed');assert.equal(layout.visible,true);assert.equal(layout.unobscured,true)}else assert.notEqual(layout.fixed,'fixed','desktop collection retains natural page scrolling')
-  assert.deepEqual(calls,hasUnselected?['target:7','select:compact-c3:false']:['target:7'],'selection and notebook choice cannot imply verification or collection')
+  assert.deepEqual(calls,hasUnselected?['select:compact-c3:false']:[],'selection and inherited notebook cannot imply verification or collection')
   await screenshot('review');await page.mouse.click(primary.x+primary.width/2,primary.y+primary.height/2)
   await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed')
   const firstIds=hasUnselected?['compact-c1','compact-c2','compact-c4']:candidates.map(item=>item.id)
@@ -891,7 +891,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
    const remainingIndex=outcome==='partial'?1:2,remaining=candidates[remainingIndex]
    await page.click('.collection-continue');await page.waitForFunction(()=>document.querySelectorAll('.candidate-card').length===1&&!!document.querySelector('.candidate-summary'))
    assert.match(await page.$eval('.candidate-summary',button=>button.textContent.replace(/\s/g,'')),new RegExp(`第${remainingIndex+1}题`));assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1)
-   assert.equal(await page.$eval('.target-row select',select=>select.value),'7');assert.equal(await page.$eval('.target-row select',select=>select.disabled),true,'the notebook remains locked after the first receipt')
+   assert.equal(await page.$('.target-row'),null);assert.equal(batch.targetNotebookId,7,'继续收录仍使用既有目标，不再要求选本')
    if(pausedBudget){assert.ok(await page.$('.capture-intent'));assert.ok(await page.$('[aria-label="识别已暂停"]'));assert.deepEqual(batch.modelBudget,pausedBudget,'continuing review restores budget guidance without resetting its authority')}
    if(hasUnselected){assert.equal(remaining.selected,false,'continuing preserves the explicitly unselected remaining question');assert.equal(await page.$eval('.collection-primary',button=>button.disabled),true);const selected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith(`/candidates/${remaining.id}`));const checkbox=await wheelTo('.candidate-top input');await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);await selected}
    else{assert.equal(remaining.selected,true);assert.equal(remaining.wrongQuestionId,null);assert.match(await page.$eval('.candidate-card [role=alert]',node=>node.textContent),/第2题收录失败/)}
