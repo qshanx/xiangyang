@@ -20,7 +20,7 @@ export type AiCoachQuestion = QuestionBase & (
 export type AiCoachAnswer = {
   questionId: string
   questionMessageId?: string
-  questionType: AiCoachQuestion['type']
+  questionType: AiCoachQuestion['type'] | 'open'
   answer: string
 }
 
@@ -188,6 +188,17 @@ export function splitAiCoachMessage(content: string): { markdown: string; questi
   return { markdown: question ? withoutDuplicateChoice(markdown, question) : markdown, ...(question ? { question } : {}) }
 }
 
+/** A private open-task submit target; it does not turn prose into a fill card. */
+export function parseAiCoachOpenTask(content: string): { id: string; stem: string } | undefined {
+  const match = content.match(/\[AI_COACH_QUESTION\]([\s\S]*?)\[\/AI_COACH_QUESTION\]\s*$/)
+  if (!match || (content.match(/\[AI_COACH_QUESTION\]/g) || []).length !== 1) return
+  try {
+    const value = JSON.parse(match[1])
+    const id = text(value?.id, 100), stem = text(value?.stem, 6000)
+    if (id && ID_PATTERN.test(id) && stem && ['short_answer', 'essay', 'open', 'open_ended', 'written_response', 'matching', 'irregular'].includes(value.type)) return { id, stem }
+  } catch { /* No reliable target: ordinary conversation remains available. */ }
+}
+
 export function parseAiCoachAnswer(content: string): AiCoachAnswer | undefined {
   const match = content.match(ANSWER_PATTERN)
   if (!match) return undefined
@@ -196,10 +207,10 @@ export function parseAiCoachAnswer(content: string): AiCoachAnswer | undefined {
     const questionId = text(value.questionId, 100)
     const answer = text(value.answer, 2000)
     if (!questionId || !ID_PATTERN.test(questionId) || !answer) return undefined
-    if (!['single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(String(value.questionType))) return undefined
+    if (!['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'open'].includes(String(value.questionType))) return undefined
     const questionMessageId = value.questionMessageId === undefined ? undefined : text(value.questionMessageId, 100)
     if (value.questionMessageId !== undefined && (!questionMessageId || !ID_PATTERN.test(questionMessageId))) return undefined
-    return { questionId, questionType: value.questionType as AiCoachQuestion['type'], answer, ...(questionMessageId ? { questionMessageId } : {}) }
+    return { questionId, questionType: value.questionType as AiCoachAnswer['questionType'], answer, ...(questionMessageId ? { questionMessageId } : {}) }
   } catch {
     return undefined
   }
@@ -264,10 +275,17 @@ export function displayAiCoachAnswer(question: AiCoachQuestion, answer: string):
 export function findAiCoachSubmission(
   messages: ReadonlyArray<{ id?: string | number; role: string; content: string }>,
   message: { id?: string | number; role: string; content: string },
+  receipts?: ReadonlyArray<{ questionId: string; questionMessageId?: string; questionType: string; answer: string; verdict: 'correct' | 'incorrect' | 'unclear' }>,
 ): AiCoachAnswer | undefined {
   const question = splitAiCoachMessage(message.content).question
   if (!question) return undefined
   const messageId = message.id === undefined ? undefined : String(message.id)
+  // The wrong-question conversation owner confirms durable assessment with a
+  // receipt. A saved user message alone may still be streaming or have failed.
+  if (receipts !== undefined) {
+    const receipt = receipts.find(answer => answer.questionMessageId === messageId && answer.questionId === question.id && answer.questionType === question.type)
+    return receipt ? { questionId: receipt.questionId, questionMessageId: receipt.questionMessageId, questionType: question.type, answer: receipt.answer } : undefined
+  }
   const index = messages.findIndex(item => item === message || (messageId !== undefined && String(item.id) === messageId))
   if (index < 0) return undefined
   const following = messages.slice(index + 1)
