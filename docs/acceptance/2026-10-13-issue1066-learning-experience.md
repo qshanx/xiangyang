@@ -130,3 +130,10 @@
 - 上述实际历史暴露普通assistant协议标记。新增完整/损坏/半截历史及SSE最小浏览器红回归2/2失败；Photo显示层复用splitAiCoachMessage，保留合法题干/只读选项、原始messages/朗读编号/练习提交身份，修复后2/2通过、0skip（27.7秒）。无新增第二提交入口、无模型调用，日志 `/private/tmp/issue1066-photo-protocol-{red,green}.log`。实际只读刷新无内部标记，frontend当时为55+两个授权dirty文件，PhotoSessionCoach.vue blob6c1c3b4d82b638a61234410662208b34edd329f0，后端仍55；不冒称整套服务已从后续提交重建。
 - 首次503进一步表明提交当次0→1正确后的下一题类型规则漏过AI有界校验、落在保存前防线。本轮按既有规则补同一有界修复，不降低开放下一题、判分、完成或幂等门槛；实际保存成功来自55的一次同请求恢复，不冒充后续修复的真实模型效果。最终版本仍须统一默认CI及独立重审。
 - 此修复的最小red为4失败/3对照通过；复用dialogueProgress投影当前已校验assessment后，新7项+原换题/重复防线3项10/10通过。补收据保存/同request重放fixture初次12/13，错误在legacy目标顶层canComplete投影断言；修正测试seam为权威state及canCompleteCoaching，不改生产或弱化保存断言后，最终13/13、0skip（20325ms）。命令为backend目录 `node --test --require ts-node/register --test-name-pattern='提交后下一题|已有一次独立正确|换题重复历史|换题连续重复|正确作答后的讲解|客观题按已保存答案' test/wrong-question-dialogue-practice.spec.ts`。客观题service后置字符校验若纠正模型verdict仍保留原guard，本切片不复制第二评分规则；不是完整模型质量修复。
+
+## bafce7c2 统一门禁的无序数据库断言修复
+
+- 干净bafce7c2/tree6331e838的默认计划为partial backend/coach-prompts/config/frontend，basee31504c3、baselineVerified=false。报告 `.runtime/local-ci/20261013-143833-68970` 的photo-study-migration失败；已完成仓库安全/安装/pi-report/Prisma，backend尚在执行。准确失败为既有photo-study-revision用例238行：前查`[{id:28,wrongCount:1,errorOccurrenceCount:1},{id:29,...}]`，后查同字段仅顺序`29,28`互换，两次findMany均无orderBy。该失败不写成业务字段变化或通过。
+- 为避免失败轮继续消耗，向已核对属于本任务的串行器50479发送TERM，由入口回收自身进程并释放锁；退出143、无成功证明。失败TAP/后端未完日志保留；未执行的后续阶段不补写通过。
+- 最小隔离PG准备沿用原升级脚本，仅实际运行该单文件：原样1/1通过，说明此无序断言并非每次复现，不声称确定重现；此前一次process-substitution诊断空执行没有TAP，不计结果。只给前后findMany同加`orderBy:{id:'asc'}`，字段、数量、身份/历史/权限断言及业务源码完全不变，修后原单文件真实PG1/1通过、0skip（3682ms）。用例仍比较每个原ID的wrongCount/errorOccurrenceCount，没有删断言、增超时或豁免。
+- 此为测试确定性修复，不宣称模型或产品逻辑改变。全部收齐提交后重跑默认统一CI，固定对象及实际结果记入#1066；baf失败/取消和旧版本通过都不能作为新提交证明。

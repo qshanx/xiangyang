@@ -200,7 +200,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const resumedStart = await post(`/photo-study/candidates/${oldCandidate.id}/teacher`, { expectedRevision: oldCandidate.revision, expectedBatchRevision: batch.revision, requestId: 'resume-enrolled' })
     assert.equal(resumedStart.sessionId, oldStart.sessionId)
     batch = await read()
-    const originalRows = await prisma.wrongQuestion.findMany({ where: { userId: user.id }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } })
+    const originalRows = await prisma.wrongQuestion.findMany({ where: { userId: user.id }, orderBy: { id: 'asc' }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } })
     const attemptCount = await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } })
     const command = { allowProtectedRevision: true, expectedRevision: batch.revision, requestId: 'merge-revision', candidates: batch.candidates.map((candidate: any) => ({ id: candidate.id, expectedRevision: candidate.revision })), groups: [{ regions: batch.candidates.flatMap((candidate: any) => candidate.regions) }] }
     batch = await post(`/photo-study/batches/${batch.id}/structure`, command)
@@ -235,7 +235,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.equal(effectiveList[0].id, currentEnrollment[0].wrongQuestionId)
     assert.equal((await (await send('/wrong-questions/summary')).json() as any).pendingCount, 1)
     assert.equal((await (await send('/wrong-question-notebooks')).json() as any[]).find(item => item.id === book.id).count, 1)
-    assert.deepEqual(await prisma.wrongQuestion.findMany({ where: { id: { in: originalRows.map(row => row.id) } }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } }), originalRows)
+    assert.deepEqual(await prisma.wrongQuestion.findMany({ where: { id: { in: originalRows.map(row => row.id) } }, orderBy: { id: 'asc' }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } }), originalRows)
     assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attemptCount)
     batch = await read(); const current = batch.candidates[0]
     const currentStart = await post(`/photo-study/candidates/${current.id}/teacher`, { expectedRevision: current.revision, expectedBatchRevision: batch.revision, requestId: 'current-start' })
