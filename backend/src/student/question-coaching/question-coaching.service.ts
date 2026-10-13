@@ -8,6 +8,7 @@ import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type Upload
 import { TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from '../wrong-question-teachback-assessment'
 import type { UploadedWrongQuestionLearningMapStreamEvent } from '../student-uploaded-wrong-question.service'
 import type { WrongQuestionLatency } from '../wrong-question-latency'
+import { readLearningMapSteps, type LearningMapStep } from '../wrong-question-map-steps'
 
 type UploadedImage = { path: string; mimetype: string; buffer?: Buffer }
 
@@ -18,7 +19,7 @@ export type CoachingEvaluation = {
   evidence: Partial<Record<typeof TEACH_BACK_QUOTE_KEYS[number], { messageIndex: number; start: number; end: number }>>
 }
 export type CoachingModelMessage = { role: 'user' | 'assistant'; content: string }
-type CoachingLearningMap = { content: string; recordedAt: string; diagram?: UploadedWrongQuestionGeometryDiagram }
+type CoachingLearningMap = { content: string; recordedAt: string; diagram?: UploadedWrongQuestionGeometryDiagram; steps?: LearningMapStep[] }
 export type CoachingState = { learningMapContext?: string; learningMapHistory?: CoachingLearningMap[]; imageUploads?: Array<{ requestId: string; imageId: number; sha256: string }>; conversation?: WrongQuestionConversation; viewPhase?: 'guide' | 'explain' | 'practice' | 'review'; dialoguePractice?: DialoguePractice; dialoguePending?: { questionId?: string; requestId: string; fingerprint: string; message: string; action: string }; learningMap?: CoachingLearningMap; learningRequests?: Array<{ requestId: string; fingerprint: string }>; modelMessages?: CoachingModelMessage[]; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; imageId?: number; roundId?: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number; evaluations?: CoachingEvaluation[] }
 export const newCoaching = (modelMessages: CoachingModelMessage[] = []): CoachingState => ({ version: 0, phase: 'guide', modelMessages, messages: [{ role: 'assistant', content: '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。' }] })
 
@@ -52,11 +53,29 @@ export class QuestionCoachingService {
 
   async prepareLearningMap(userId: number, id: CoachTarget) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
-    if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) return this.coaching(userId, id)
+    if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) {
+      if (!state.learningMap.steps) {
+        const steps = await this.mapSteps(row, state.learningMap.content)
+        if (steps) await this.saveCoaching(row, { ...state, version: state.version + 1, learningMap: { ...state.learningMap, steps } })
+      }
+      return this.coaching(userId, id)
+    }
     const reference = this.learningReference(row)
-    const content = await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session')
-    await this.saveCoaching(row, nextLearningMap(row, state, content))
+    const conversation = await row.readConversation()
+    const completedMap = [...(conversation?.messages || [])].reverse().find(message => message.role === 'assistant' && message.stage === 'guide' && message.status === 'complete' && message.content.trim()
+      && conversation?.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
+    const content = completedMap?.content || await this.coach.learningMap(reference, row.photoStudyOrigin || row.target.kind === 'photo-session')
+    const next = nextLearningMap(row, state, content)
+    const steps = await this.mapSteps(row, content)
+    if (steps) next.learningMap!.steps = steps
+    await this.saveCoaching(row, next)
     return this.coaching(userId, id)
+  }
+
+  private async mapSteps(row: any, content: string) {
+    try {
+      return await this.coach.learningMapSteps?.(this.learningReference(row), content, row.photoStudyOrigin || row.target.kind === 'photo-session')
+    } catch { return undefined } // Optional reading aid must never invalidate the original map.
   }
 
   async *prepareLearningMapStream(userId: number, id: CoachTarget, signal?: AbortSignal, observation?: WrongQuestionLatency): AsyncIterable<UploadedWrongQuestionLearningMapStreamEvent> {
@@ -82,7 +101,11 @@ export class QuestionCoachingService {
         yield event
         continue
       }
-      await this.saveCoaching(row, nextLearningMap(row, state, event.content))
+      const next = nextLearningMap(row, state, event.content)
+      const steps = await this.mapSteps(row, event.content)
+      signal?.throwIfAborted()
+      if (steps) next.learningMap!.steps = steps
+      await this.saveCoaching(row, next)
       yield { type: 'completed', result: await this.coaching(userId, id) }
     }
   }
@@ -334,6 +357,7 @@ export function readCoaching(value: any): CoachingState {
   if (value.modelMessages !== undefined && (!Array.isArray(value.modelMessages) || value.modelMessages.some((message: any) => !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string'))) throw new BadRequestException('学习记录格式不完整，请联系老师')
   const state = structuredClone(value)
   if (state.learningMap?.content) state.learningMap.content = learningDisplayText(state.learningMap.content)
+  if (state.learningMap) state.learningMap.steps = readLearningMapSteps(state.learningMap.steps)
   return state
 }
 
