@@ -9,7 +9,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import sharp = require('sharp')
-import { sourceImageData } from './wrong-question-source-image'
+import { sourceImageData, validatedSourceImageData } from './wrong-question-source-image'
 import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
@@ -125,7 +125,7 @@ export class StudentUploadedWrongQuestionService {
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId) || typeof body.userAnswer !== 'string' || body.userAnswer.length > 4000) throw new BadRequestException('上传请求格式不正确')
     const notebookId = body.notebookId === undefined ? undefined : Number(body.notebookId)
     if (notebookId !== undefined && (!/^[1-9]\d*$/.test(String(body.notebookId)) || !Number.isSafeInteger(notebookId) || notebookId > 2147483647)) throw new BadRequestException('错题本格式不正确')
-    const source = sourceImageData(image.mimeType, image.data)
+    const source = await validatedSourceImageData(image.mimeType, image.data)
     const ref = `conversation-upload:${body.requestId}`
     // Keep the original target immutable even after the learner moves the question.
     const targetRef = notebookId === undefined ? ref : `${ref}:n${notebookId}`
@@ -146,7 +146,7 @@ export class StudentUploadedWrongQuestionService {
   async saveConversationImage(userId: number, id: number, image: UploadedImage, body: any) {
     await this.conversations.requireTarget(userId, id)
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId)) throw new BadRequestException('图片请求格式不正确')
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     return this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`conversation-image:${userId}:${id}`}))`
       const row = await tx.wrongQuestion.findFirst({ where: { id, userId } })
@@ -162,14 +162,14 @@ export class StudentUploadedWrongQuestionService {
   }
 
   async recognize(userId: number, image: UploadedImage) {
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     const recognized = await this.coach.recognizeUploadedQuestionImage({ mimeType: source.mimeType, data: source.data })
     return this.createRecognizedDraft(userId, recognized, source)
   }
 
   /** Buffers model output in the coach and writes the private draft only after it validates. */
   async *recognizeStream(userId: number, image: UploadedImage, signal?: AbortSignal): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
-    const uploaded = sourceImageData(image.mimetype, await readFile(image.path))
+    const uploaded = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded, signal)) {
       if (signal?.aborted) return
       if (event.type === 'first_content' || event.type === 'preview') {
@@ -376,7 +376,7 @@ export class StudentUploadedWrongQuestionService {
   async supplementSourceImage(userId: number, id: number, image: UploadedImage) {
     await this.requireLegacyTarget(userId, id)
     await this.ownedQuestion(userId, id)
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     try {
       await (this.prisma as any).studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: id } })
     } catch (error: any) {

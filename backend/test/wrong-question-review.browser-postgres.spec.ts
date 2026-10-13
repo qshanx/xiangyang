@@ -14,7 +14,7 @@ test('核对卡编辑、补齐、保存和失败恢复经过真实 PostgreSQL', 
   const puppeteer = require('../../frontend/node_modules/puppeteer-core')
   const directory = await mkdtemp(join(tmpdir(), 'review563-browser-'))
   const imagePath = join(directory, 'question.png')
-  await writeFile(imagePath, process.env.REVIEW_SOURCE_IMAGE ? await readFile(process.env.REVIEW_SOURCE_IMAGE) : Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64'))
+  await writeFile(imagePath, process.env.REVIEW_SOURCE_IMAGE ? await readFile(process.env.REVIEW_SOURCE_IMAGE) : Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=', 'base64'))
   const user = await prisma.user.create({ data: { username: `review563-${Date.now()}`, password: 'test-only-no-login', name: '交互测试' } })
   let failRecognition = false, failReview = false, failCoaching = false, confirms = 0, multiple = false
   const recognition = () => ({ title: '分解因式：$x^2-6x+9=（ ）$', type: multiple ? 'multiple_choice' : 'single_choice', difficulty: 1, subject: null, knowledgePoints: [], userAnswer: 'B', correctAnswer: 'A', analysis: '', errorReason: '待确认', remediation: '', stepHints: [], pitfalls: [], variants: [], options: multiple ? [] : [{ label: 'A', content: '$(x+3)^2$' }, { label: 'B', content: '$(x+3)^2$' }] })

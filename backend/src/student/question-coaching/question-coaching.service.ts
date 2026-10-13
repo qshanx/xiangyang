@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { CoachTarget, QuestionCoachingStore } from './question-coaching.store'
 import type { ConversationStream, WrongQuestionConversation } from '../wrong-question-conversation'
 import { dialogueProgress, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
-import { sourceImageData } from '../wrong-question-source-image'
+import { validatedSourceImageData } from '../wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
 import { TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from '../wrong-question-teachback-assessment'
 import type { UploadedWrongQuestionLearningMapStreamEvent } from '../student-uploaded-wrong-question.service'
@@ -117,8 +117,7 @@ export class QuestionCoachingService {
     const version = Number(body.version)
     learningCommand({ ...body, version })
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
-    const image = sourceImageData(file.mimetype, file.buffer || await readFile(file.path))
-    if (image.data.length > 2 * 1024 * 1024) throw new BadRequestException('解题图片请控制在 2MB 以内')
+    const image = await validatedSourceImageData(file.mimetype, file.buffer || await readFile(file.path))
     const caption = typeof body.message === 'string' ? body.message.trim() : ''
     if (caption.length > 4000) throw new BadRequestException('文字不能超过 4000 字')
     const fingerprint = JSON.stringify(['image', version, image.sha256, caption])

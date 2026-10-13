@@ -75,7 +75,7 @@ test('先收录的拍题从旧错题入口继续时图文、地图、练习、�
     () => common.learningAction(8, target, body, stream),
     () => common.prepareLearningMap(8, target),
     async () => { for await (const event of common.prepareLearningMapStream(8, target)) void event },
-    () => common.coachingImage(8, target, { path: '', mimetype: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64') }, { version: '0', requestId: 'legacy-photo-image' }),
+    () => common.coachingImage(8, target, { path: '', mimetype: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=', 'base64') }, { version: '0', requestId: 'legacy-photo-image' }),
     () => common.learningAction(8, target, { ...body, action: 'dialogue_start' }),
   ]
   for (const method of methods) await assert.rejects(method(), /官方接口/)
