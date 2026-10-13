@@ -924,6 +924,12 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 原始消息和图片先保存；后台错误不回滚前台已保存回复。自然对话候选不转换成固定题组结果，不更新 isMastered、学习画像或正式评分。前端轮询读取后台进度不触发模型请求。
 
-## #1066 拍题可选错题本归档（2026-10-13）
+## #1066 错题学习体验增量（2026-10-13）
 
 既有批次收录请求中的 `targetNotebookId` 接受正整数或 null：null 表示先进入总错题本、暂不归档；具体 ID 仍须为当前学生本人拥有的本，并与批次的目标及 expectedBatchRevision 一致。undefined、0、负数或越权 ID 不能被当作 null 兜底。服务端幂等重放保留原收录结果；后续通过既有 notebook questions PATCH 只改变本内归属。此为 additive 请求兼容，原传具体本的客户端继续有效，无数据库迁移。
+
+- 交互题卡支持 single_choice、multiple_choice、true_false、fill_blank。选择题2至8个连续A-H选项；多空提供唯一 id 的 blanks，题目明确要求时 requireReason=true。可见协议不携带答案/rubric。answer 沿用字符串，多空/理由编码为 `{answers:[{id,value}],reason?}`；原始提交整体保存，不截成首空。
+- 自然会话显式提交仍走 conversation_send，绑定 questionMessageId/questionId/questionType；开放任务使用 private open 身份与现有对话输入。只有当前已完成的 practice 题目可被核对。practiceSubmissions 持久保存后派生 canComplete；普通发送与模型自然语言“答对”不能赋予完成资格。同键不同内容冲突；失败保留原答案，同键恢复不重复保存或判分。
+- 自然会话新增 conversation_complete，拍题辅导新增 complete，均复用现有 coaching action。至少一条真实显式提交已保存且正确才能完成；保存确认后返回错题本。公开 completion 仅含 completedAt，不暴露内部完成请求键；列表追加可选 coachingCompletedAt。该事实不是 isMastered、原题订正或正式成绩。旧 review 记录可读，课程反思流程不变。
+- 学习地图追加可选 steps 数组（短 title 与 Markdown content）；既有 POST map 可为旧图补顺序步骤，并绑定当前题面/地图版本。普通地图持续保留；步骤生成失败不覆盖正文、不暴露协议错误，也不创建新学习阶段。
+- 拍题与辅导图片上传统一接受真实 JPEG/PNG/WebP、单帧、完整可解码且不超过10MiB的文件；超像素/尺寸或损坏图片以明确4xx拒绝，不能进入模型。客户端超过8MiB或长边4096像素时先优化至不超过8MiB；重试复用已准备字节与原请求身份。原辅导2MiB限制同步统一为10MiB，不新增上传接口。

@@ -375,14 +375,8 @@
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
               <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
-              <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
-                <CoachAnswerOptions :model-value="coachAnswerDraft(i, msg)" :options="coachChoiceOptions(msg).map(option => ({ label: option.label, content: option.text }))" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" />
-                <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(msg) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
-              </template>
-              <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
-                <input aria-label="题卡答案" maxlength="2000" :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
-                <button type="submit" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(msg) || isLoading">提交答案</button>
-              </form>
+              <CoachQuestionAnswer :question="coachQuestionForMessage(msg)!" :class="{ 'ai-coach-fill': coachQuestionForMessage(msg)?.type === 'fill_blank' }" :model-value="coachAnswerDraft(i, msg)" :disabled="isAiCoachQuestionAnswered(msg) || isLoading" @update:model-value="setCoachAnswerDraft(i, msg, $event)" @submit="submitAiCoachAnswer(i, coachQuestionForMessage(msg))" />
+              <button type="button" class="ai-coach-submit" :disabled="!isAiCoachAnswerComplete(coachQuestionForMessage(msg)!, coachAnswerDraft(i, msg)) || isAiCoachQuestionAnswered(msg) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               <small v-if="isAiCoachQuestionAnswered(msg)">已作答，Seven 老师的批改见下方对话。</small>
             </section>
             <AssessmentAnswerCard
@@ -722,13 +716,13 @@ import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/mo
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
-import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
+import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
 import { decodeLearningCourse, decodeLearningCourseBrowsePage, decodeLearningLesson, type LearningCourseBrowseItem, type LearningCourseDetail, type LearningLesson } from '@/modules/learner-course-journey'
-import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
+import { buildAiCoachAnswerMessage, findAiCoachSubmission, parseAiCoachAnswer, splitAiCoachMessage, isAiCoachAnswerComplete, isAiCoachAnswerTooLong, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
@@ -1575,16 +1569,6 @@ function coachQuestionForMessage(message: any): AiCoachQuestion | undefined {
   return splitAiCoachMessage(typeof message?.content === 'string' ? message.content : '').question
 }
 
-function coachChoiceOptions(message: any) {
-  const question = coachQuestionForMessage(message)
-  return question?.type === 'single_choice' ? question.options : []
-}
-
-function coachFillPlaceholder(message: any) {
-  const question = coachQuestionForMessage(message)
-  return question?.type === 'fill_blank' ? question.placeholder || '请输入答案' : '请输入答案'
-}
-
 function coachAnswerDraft(index: number, message: any) {
   return findAiCoachSubmission(messages.value, message)?.answer || coachAnswerDrafts.get(message) || ''
 }
@@ -1598,9 +1582,11 @@ function isAiCoachQuestionAnswered(message: any) {
 }
 
 async function submitAiCoachAnswer(index: number, question?: AiCoachQuestion) {
-  if (!question || isAiCoachQuestionAnswered(messages.value[index])) return
-  const answer = coachAnswerDrafts.get(messages.value[index])?.trim()
+  if (!question || isLoading.value || isAiCoachQuestionAnswered(messages.value[index])) return
+  const answer = coachAnswerDraft(index, messages.value[index]).trim()
   if (!answer) return
+  if (isAiCoachAnswerTooLong(question, answer)) { ElMessage.warning('题卡答案过长，请缩短答案，详细过程可以在对话框补充。'); return }
+  if (!isAiCoachAnswerComplete(question, answer)) return
   userInput.value = buildAiCoachAnswerMessage(question, answer, messages.value[index]?.id === undefined ? undefined : String(messages.value[index].id))
   await sendMessage()
 }
