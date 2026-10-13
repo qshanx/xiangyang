@@ -484,7 +484,11 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     assert.equal(writes.filter(item=>item.path.endsWith('/verify')).length,2,'最终明确动作核对两个当前题面版本')
     assert.equal(writes.filter(item=>item.path.endsWith('/collect')).length,1);assert.equal(batch.status,'completed');assert.equal(batch.pages.length,2)
     assert.equal(new URL(page.url()).pathname,'/student/photo-study');assert.equal(new URL(page.url()).searchParams.get('batch'),batchId,'收录结束保留原批次结果')
-    await page.reload()
+    const restoredBatch=page.waitForResponse(response=>response.request().method()==='GET'&&response.url().endsWith(`/batches/${batchId}`))
+    await page.reload({waitUntil:'domcontentloaded'})
+    const restored=(await (await restoredBatch).json()).data
+    assert.equal(restored.status,'completed','刷新读取服务端已完成批次')
+    assert.deepEqual(restored.candidates.map(item=>item.wrongQuestionId),[71,72],'刷新恢复两个已收录身份')
     await page.waitForFunction(()=>document.querySelector('[aria-label="收录结果"] [role=status]')?.textContent.trim()==='已加入2题')
     assert.equal(await page.$('.photo-workspace,.batch-review'),null,'刷新恢复完成结果，不重新展开已锁定题目')
     assert.equal(writes.filter(item=>item.path.endsWith('/verify')).length,2,'刷新不重复核对')
