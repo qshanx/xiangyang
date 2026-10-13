@@ -1,0 +1,158 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+
+test('真实浏览器图片策略：11MiB、大像素、方向、清晰符号、失败与稳定重试', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 90000 }, async () => {
+  const { createServer } = await import('vite')
+  const { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const cacheDir = await mkdtemp(tmpdir() + '/xiangyang-image-vite-')
+  const server = await createServer({ root, cacheDir, configFile: false, optimizeDeps: { noDiscovery: true, entries: [] }, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'image-policy-harness', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__image') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<script type="module">import * as policy from "/src/modules/photo-upload-image.ts";window.policy=policy</script>') }) } }] })
+  let browser
+  try {
+    await server.listen()
+    browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
+    const page = await browser.newPage()
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__image`)
+    await page.waitForFunction(() => !!window.policy)
+    const result = await page.evaluate(async () => {
+      const { preparePhotoUpload, PHOTO_IMAGE_TARGET_BYTES } = window.policy
+      const canvasFile = async (width, height, noise = false) => {
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
+        const context = canvas.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, width, height)
+        if (noise) {
+          const pixels = context.createImageData(width, height); let seed = 17
+          for (let index = 0; index < pixels.data.length; index += 4) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; pixels.data[index] = seed & 255; pixels.data[index + 1] = (seed >>> 8) & 255; pixels.data[index + 2] = (seed >>> 16) & 255; pixels.data[index + 3] = 255 }
+          context.putImageData(pixels, 0, 0)
+        }
+        // Synthetic question markings, not a real student's work.
+        context.fillStyle = '#fff'; context.fillRect(0, 0, Math.min(width, 800), Math.min(height, 220))
+        context.fillStyle = '#000'; context.font = '48px serif'; context.fillText('(-48) ÷ 8 - (-5) × (-6)', 30, 70); context.fillText('3/4 + √9 = 15/4', 30, 145)
+        context.fillStyle = '#e00'; context.fillRect(0, 0, 24, 24)
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+        return new File([blob], 'synthetic-question.png', { type: 'image/png', lastModified: 1700000000000 })
+      }
+      const decoded = async file => { const bitmap = await createImageBitmap(file); const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height; const context = canvas.getContext('2d'); context.drawImage(bitmap, 0, 0); const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data; const result = { width: bitmap.width, height: bitmap.height, pixels }; bitmap.close(); return result }
+      let creates = 0, revokes = 0, notices = 0
+      const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL)
+      URL.createObjectURL = (...args) => { creates++; return create(...args) }
+      URL.revokeObjectURL = (...args) => { revokes++; return revoke(...args) }
+      try {
+        const small = await canvasFile(800, 600)
+        const unchanged = await preparePhotoUpload(small, () => notices++)
+        const large = await canvasFile(2300, 1700, true)
+        const prepared = await preparePhotoUpload(large, () => notices++)
+        const replay = await preparePhotoUpload(large)
+        const image = await decoded(prepared), original = await decoded(large)
+        // The formula region should retain >95% of black/white contrast pixels.
+        let preserved = 0, compared = 0
+        for (let y = 30; y < 180; y++) for (let x = 30; x < 760; x++) {
+          const index = (y * image.width + x) * 4, before = original.pixels[index], after = image.pixels[index]
+          if (before < 25 || before > 230) { compared++; if ((before < 25 && after < 65) || (before > 230 && after > 190)) preserved++ }
+        }
+        const tall = await canvasFile(1000, 6000)
+        const resized = await preparePhotoUpload(tall, () => notices++)
+        const dimensions = await decoded(resized)
+        const badFiles = [new File(['not an image'], 'fake.jpg', { type: 'image/jpeg' }), new File([new Uint8Array([137,80,78,71,13,10,26,10])], 'broken.png', { type: 'image/png' }), new File([small], 'mismatch.jpg', { type: 'image/jpeg' })]
+        let rejected = 0
+        for (const file of badFiles) { try { await preparePhotoUpload(file) } catch { rejected++ } }
+        const unoptimizable = new File([small, new Uint8Array(PHOTO_IMAGE_TARGET_BYTES)], 'retained.png', { type: 'image/png' })
+        const encode = HTMLCanvasElement.prototype.toBlob
+        let failedSafely = false
+        HTMLCanvasElement.prototype.toBlob = function(callback) { callback(new Blob([new Uint8Array(PHOTO_IMAGE_TARGET_BYTES + 1)], { type: 'image/jpeg' })) }
+        try { await preparePhotoUpload(unoptimizable) } catch (cause) { failedSafely = /原始选择已保留.*裁剪.*分图/.test(cause.message) }
+        finally { HTMLCanvasElement.prototype.toBlob = encode }
+        const recovered = await preparePhotoUpload(unoptimizable)
+        // JPEG APP1 EXIF, orientation 6 (90° clockwise), forces the >8MiB path
+        // with harmless trailing bytes so orientation can be tested independently.
+        const source = document.createElement('canvas'); source.width = 120; source.height = 80
+        const context = source.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, 120, 80); context.fillStyle = '#e00'; context.fillRect(0, 0, 30, 30)
+        const jpeg = new Uint8Array(await (await new Promise(resolve => source.toBlob(resolve, 'image/jpeg', .95))).arrayBuffer())
+        const exif = new Uint8Array([255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,1,0,18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0])
+        const rotated = new File([jpeg.slice(0,2), exif, jpeg.slice(2), new Uint8Array(PHOTO_IMAGE_TARGET_BYTES)], 'rotated.jpg', { type: 'image/jpeg' })
+        const upright = await decoded(await preparePhotoUpload(rotated))
+        const smallRotated = new File([jpeg.slice(0,2), exif, jpeg.slice(2)], 'small-rotated.jpg', { type: 'image/jpeg' })
+        const smallUprightFile = await preparePhotoUpload(smallRotated), smallUpright = await decoded(smallUprightFile)
+        const corner = (x, y) => [...upright.pixels.slice((y * upright.width + x) * 4, (y * upright.width + x) * 4 + 3)]
+        return { smallSame: unchanged === small, largeBytes: large.size, preparedBytes: prepared.size, preparedType: prepared.type, replaySame: replay === prepared, dimensions: [image.width, image.height], contrast: preserved / compared, tallBytes: tall.size, resizedDimensions: [dimensions.width, dimensions.height], rejected, notices, urlsBalanced: creates === revokes, failedSafely, recovered: recovered.size <= PHOTO_IMAGE_TARGET_BYTES, retainedOriginal: unoptimizable.size > PHOTO_IMAGE_TARGET_BYTES, upright: [upright.width, upright.height], smallUpright: [smallUpright.width, smallUpright.height], smallOrientationEncoded: smallUprightFile !== smallRotated, topRight: corner(70,10), topLeft: corner(10,10) }
+      } finally { URL.createObjectURL = create; URL.revokeObjectURL = revoke }
+    })
+    assert.equal(result.smallSame, true)
+    assert.ok(result.largeBytes > 11 * 1024 * 1024)
+    assert.ok(result.preparedBytes <= 8 * 1024 * 1024)
+    assert.equal(result.preparedType, 'image/jpeg'); assert.equal(result.replaySame, true)
+    assert.deepEqual(result.dimensions, [2300, 1700]); assert.ok(result.contrast > .95)
+    assert.ok(result.tallBytes < 8 * 1024 * 1024); assert.deepEqual(result.resizedDimensions, [683, 4096])
+    assert.equal(result.rejected, 3); assert.equal(result.notices, 2); assert.equal(result.urlsBalanced, true)
+    assert.equal(result.failedSafely, true); assert.equal(result.recovered, true); assert.equal(result.retainedOriginal, true)
+    assert.deepEqual(result.upright, [80, 120]); assert.ok(result.topRight[0] > 180 && result.topRight[1] < 70); assert.ok(result.topLeft.every(value => value > 200))
+    assert.deepEqual(result.smallUpright, [80, 120]); assert.equal(result.smallOrientationEncoded, true)
+  } finally { await browser?.close(); await server.close() }
+})
+
+test('真实拍题页面选择大图后优化，上传失败保留并以相同图片和请求重试', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 90000 }, async () => {
+  const { createServer } = await import('vite')
+  const { default: vue } = await import('@vitejs/plugin-vue')
+  const { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-image-page-')
+  const source = `import { createApp, h } from 'vue';import { createRouter, createMemoryHistory, RouterView } from 'vue-router';import PhotoStudy from '/src/views/student/PhotoStudy.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/photo-study',component:PhotoStudy},{path:'/student/wrong-book',component:{render:()=>h('p','错题本')}}]});await router.push('/student/photo-study?mode=collect');createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
+  const server = await createServer({ root, cacheDir, configFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), { name: 'image-page-harness', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__image-page') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:image-page"></script>') }) }, resolveId(id) { if (id === 'virtual:image-page') return '\0virtual:image-page' }, load(id) { if (id === '\0virtual:image-page') return source } }], server: { host: '127.0.0.1', port: 0 } })
+  let browser
+  try {
+    await server.listen()
+    browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
+    const page = await browser.newPage(); page.setDefaultTimeout(15000); await page.setViewport({ width: 1440, height: 900 })
+    const pageErrors = []; page.on('pageerror', error => pageErrors.push(error.message))
+    await page.evaluateOnNewDocument(() => {
+      localStorage.setItem('xy-token', 'synthetic-image-page'); localStorage.setItem('xy-role', 'student'); window.__uploads = []
+      const send = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function(body) { if (body instanceof FormData && body.get('file') instanceof File) window.__uploads.push({ file: body.get('file'), requestId: body.get('requestId') }); return send.call(this, body) }
+    })
+    let attempts = 0, storedImage
+    const batch = { id: 'synthetic-image-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
+    await page.setRequestInterception(true)
+    page.on('request', async request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/student/wrong-question-notebooks') return void reply([])
+      if (path.endsWith('/drafts')) return void reply({ items: [], nextOffset: null })
+      if (path.endsWith('/draft')) return void reply(null)
+      if (path.endsWith('/batches') && request.method() === 'POST') return void reply(batch)
+      if (path.endsWith('/batches/synthetic-image-batch/pages')) {
+        attempts++
+        if (attempts === 1) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成网络中断' }) })
+        storedImage = Buffer.from(await page.evaluate(async () => [...new Uint8Array(await window.__uploads.at(-1).file.arrayBuffer())]))
+        batch.pages = [{ id: 'synthetic-image-page', order: 1, width: 2300, height: 1700 }]; batch.revision++
+        return void reply(batch)
+      }
+      if (path.endsWith('/pages/synthetic-image-page/image')) return void request.respond({ status: 200, contentType: 'image/jpeg', body: storedImage })
+      if (path.endsWith('/pages/synthetic-image-page/locate') || path.endsWith('/batches/synthetic-image-batch')) return void reply(batch)
+      return void reply([])
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__image-page`)
+    try { await page.waitForSelector('.desktop-upload button:not(:disabled)') }
+    catch (cause) { throw new Error(`${cause.message}; ${JSON.stringify(pageErrors)}; ${await page.$eval('body', body => body.textContent.slice(0, 1200))}`) }
+    const originalBytes = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 2300; canvas.height = 1700
+      const context = canvas.getContext('2d'), pixels = context.createImageData(2300, 1700); let seed = 17
+      for (let index = 0; index < pixels.data.length; index += 4) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; pixels.data[index] = seed & 255; pixels.data[index + 1] = (seed >>> 8) & 255; pixels.data[index + 2] = (seed >>> 16) & 255; pixels.data[index + 3] = 255 }
+      context.putImageData(pixels, 0, 0)
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')), transfer = new DataTransfer()
+      transfer.items.add(new File([blob], 'large-synthetic.png', { type: 'image/png' }))
+      const input = document.querySelector('input[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); return blob.size
+    })
+    assert.ok(originalBytes > 11 * 1024 * 1024)
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '重试未完成图片' && !button.disabled))
+    const first = await page.evaluate(() => ({ size: window.__uploads[0].file.size, type: window.__uploads[0].file.type, requestId: window.__uploads[0].requestId }))
+    assert.ok(first.size <= 8 * 1024 * 1024); assert.equal(first.type, 'image/jpeg')
+    await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent === '重试未完成图片').click())
+    await page.waitForFunction(() => document.querySelector('.capture-pages img')?.naturalWidth === 2300)
+    const uploaded = await page.evaluate(async () => Promise.all(window.__uploads.map(async item => ({ requestId: item.requestId, digest: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await item.file.arrayBuffer()))].join(',') }))))
+    assert.equal(attempts, 2); assert.equal(uploaded.length, 2); assert.deepEqual(uploaded[0], uploaded[1])
+    assert.equal(await page.$eval('.capture-pages img', image => image.naturalHeight), 1700)
+    assert.deepEqual(pageErrors, [])
+  } finally { await browser?.close(); await server.close() }
+})
