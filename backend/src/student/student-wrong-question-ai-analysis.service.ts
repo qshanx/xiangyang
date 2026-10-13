@@ -17,6 +17,7 @@ import { repairWrongQuestionTeachingJson, repairWrongQuestionTeachingResponse } 
 import { recognitionPreview, type RecognitionPreview } from './wrong-question-recognition-preview'
 import type { Rect } from './photo-study/photo-study.types'
 import { normalizedRectToPixels } from './photo-study/photo-regions'
+import { photoSubject } from './photo-study/photo-subject'
 import sharp = require('sharp')
 import {
   ChatGatewayRouting,
@@ -1151,7 +1152,7 @@ function uploadCardBase(value: unknown): Omit<UploadedWrongQuestionCard, 'varian
   const base = uploadVariant(item, true)
   if (item.diagramDescription !== undefined && (typeof item.diagramDescription !== 'string' || item.diagramDescription.length > 2000)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的图形说明格式不正确')
   const diagram = geometryDiagram(item.diagram)
-  return { ...base, ...(diagram ? { diagram } : {}), ...(item.diagramDescription ? { diagramDescription: item.diagramDescription as string } : {}), subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
+  return { ...base, ...(diagram ? { diagram } : {}), ...(item.diagramDescription ? { diagramDescription: item.diagramDescription as string } : {}), subject: photoSubject(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
 }
 function geometryDiagram(value: unknown): UploadedWrongQuestionGeometryDiagram | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
