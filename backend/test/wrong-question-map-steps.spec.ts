@@ -12,6 +12,7 @@ function fixture(target: CoachTarget) {
   let conversation: any = null
   const ai: any = {
     learningMap: async () => { maps++; return '已知 $x=2$，代入得到 $x+3=5$。' },
+    learningMapStream: async function* () { maps++; yield { type: 'completed', content: '已知 $x=2$，代入得到 $x+3=5$。' } },
     learningMapSteps: async (_question: unknown, content: string) => {
       calls++; assert.match(content, /x/)
       if (race) state = { ...state, version: state.version + 1, messages: [...state.messages, { role: 'user', content: '新消息' }] }
@@ -51,15 +52,26 @@ test('步骤生成校验拒绝损坏公式和丢失原图，不能发布残缺�
   await assert.rejects(() => ai.learningMapSteps({}, '```geometry\nA=point(0,1)\n```'), /缺少原有图形/)
   result = { steps: null }; assert.equal(await ai.learningMapSteps({}, '无可靠顺序'), undefined)
 })
-test('错题与拍题地图保存有序步骤，重复读取不重新生成、不改变学习阶段', async () => {
+test('错题与拍题地图先保存正文，点击分步才生成步骤，重复读取不重新生成', async () => {
   for (const target of [{ kind: 'wrong-question', id: 7 }, { kind: 'photo-session', id: 'p-1' }] as CoachTarget[]) {
-    const f = fixture(target), result = await f.common.prepareLearningMap(8, target)
+    const f = fixture(target), initial = await f.common.prepareLearningMap(8, target)
+    assert.equal(initial.learningMap?.steps, undefined); assert.equal(f.calls(), 0)
+    const result = await f.common.prepareLearningMap(8, target)
     assert.deepEqual(result.learningMap?.steps, steps)
     assert.equal(result.phase, 'guide'); assert.equal(f.state().conversation, undefined)
     await f.common.prepareLearningMap(8, target)
     assert.equal(f.calls(), 1); assert.equal(f.maps(), 1)
     await assert.rejects(() => f.common.prepareLearningMap(9, target), /not found/)
   }
+})
+test('流式地图完成不等待步骤模型，点击分步后才额外生成并保存', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'p-1' }, f = fixture(target), events: any[] = []
+  for await (const event of f.common.prepareLearningMapStream(8, target)) events.push(event)
+  const completed = events.at(-1)
+  assert.equal(completed.type, 'completed'); assert.ok(completed.result.learningMap.content)
+  assert.equal(completed.result.learningMap.steps, undefined); assert.equal(f.calls(), 0); assert.equal(f.maps(), 1)
+  await f.common.prepareLearningMap(8, target)
+  assert.deepEqual(f.state().learningMap.steps, steps); assert.equal(f.calls(), 1); assert.equal(f.maps(), 1)
 })
 test('旧地图按原文补步骤，生成失败保留完整地图、不暴露内部错误', async () => {
   const target: CoachTarget = { kind: 'wrong-question', id: 7 }, f = fixture(target)
@@ -77,7 +89,8 @@ test('普通对话已完成地图只重组原文，不重新解题', async () =>
 })
 test('旧步骤生成异步回包不能覆盖新的学习记录', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'p-1' }, f = fixture(target)
-  f.legacy(); f.race()
+  await f.common.prepareLearningMap(8, target)
+  f.race()
   await assert.rejects(() => f.common.prepareLearningMap(8, target), /stale map/)
   assert.equal(f.state().messages.at(-1).content, '新消息'); assert.equal(f.state().learningMap.steps, undefined)
 })

@@ -44,6 +44,15 @@ test('correct receipt is saved with the exact answer before canComplete; respons
   assert.equal(snapshot.messages.at(-1)?.status, 'complete')
   assert.equal(f.row.isMastered, undefined)
   await assert.rejects(f.service.action(8, 7, { ...f.body, message: f.body.message.replace('按题意', '偷换') }), /同一请求/)
+  const complete = { action: 'conversation_complete', stage: 'practice', requestId: 'complete-submitted-card', message: '' }
+  await f.service.action(8, 7, complete)
+  const completed = await f.service.read(8, 7)
+  assert.ok(completed.completion?.completedAt)
+  assert.equal((completed.completion as any).requestId, undefined)
+  await f.service.action(8, 7, complete)
+  assert.deepEqual((await f.service.read(8, 7)).completion, completed.completion)
+  assert.equal(f.calls(), 1)
+  assert.equal(f.row.isMastered, undefined)
 })
 
 test('judge failure keeps submitted answer; exact retry recovers without a second user submission', async () => {
@@ -148,6 +157,9 @@ test('open/irregular tasks need an explicit bound submission; plain conversation
   await f.service.action(8, 7, body)
   assert.equal((await f.service.read(8, 7)).canComplete, true)
   assert.deepEqual(actual, { task: { id: 'irregular-1', type: 'open', stem: '将两组表达式按相同结果连线，并说明理由。' }, response: openAnswer })
+  await f.service.action(8, 7, { action: 'conversation_complete', stage: 'practice', requestId: 'complete-open-submission', message: '' })
+  assert.ok((await f.service.read(8, 7)).completion?.completedAt)
+  assert.equal(f.row.isMastered, undefined)
   f.row.coachingState.conversation.messages.push({ ...f.row.coachingState.conversation.messages[0], id: 'replacement-message' })
   await assert.rejects(f.service.action(8, 7, { ...body, requestId: 'stale-open-attempt' }), /题目已变化/)
 })

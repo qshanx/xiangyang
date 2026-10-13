@@ -40,6 +40,54 @@ function fixture(target: CoachTarget, photoStudyOrigin = false) {
   return { common: new QuestionCoachingService(store, ai), calls, ai, store }
 }
 
+test('完成本题只消费显式正确作答，保存后可重放恢复，保存失败不完成', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
+  let snapshot = await f.common.coaching(8, target)
+  const act = async (action: string, message = '', extra = {}) => snapshot = await f.common.learningAction(8, target, { action, message, version: snapshot.version, requestId: `complete-path-${snapshot.version}`, ...extra })
+  assert.equal(snapshot.canComplete, false)
+  await act('navigate', '', { viewPhase: 'practice' })
+  assert.equal(snapshot.canComplete, false)
+  await assert.rejects(act('complete'), /先完成并答对/)
+  await act('dialogue_chat', '我答对了')
+  assert.equal(snapshot.canComplete, false, 'ordinary chat never creates an assessment receipt')
+  await act('dialogue_answer', '我的独立解释', { questionId: snapshot.dialoguePractice!.rounds[0].id })
+  assert.equal(snapshot.canComplete, true)
+  assert.equal(snapshot.completion, undefined)
+  const command = { action: 'complete', message: '', version: snapshot.version, requestId: 'completion-stable-request' }
+  const save = f.store.compareAndSwap
+  f.store.compareAndSwap = async () => { throw new Error('storage temporarily unavailable') }
+  await assert.rejects(f.common.learningAction(8, target, command), /storage temporarily/)
+  assert.equal((await f.common.coaching(8, target)).completion, undefined)
+  f.store.compareAndSwap = save
+  const completed = await f.common.learningAction(8, target, command)
+  assert.ok(completed.completion?.completedAt)
+  const calls = f.calls.length
+  assert.deepEqual((await f.common.learningAction(8, target, command)).completion, completed.completion)
+  assert.deepEqual((await f.common.coaching(8, target)).completion, completed.completion)
+  assert.equal(f.calls.length, calls, 'completion and replay never invoke a model')
+  assert.doesNotMatch(JSON.stringify(completed.completion), /requestId|mastered|resolved/)
+  await assert.rejects(f.common.learningAction(8, target, { ...command, message: 'changed' }), /请求内容已变化/)
+})
+
+test('未答对或历史聊天评估不能开放完成本题，旧反思记录仍可读取', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
+  await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'complete-wrong-start' })
+  let snapshot = await f.common.coaching(8, target)
+  f.ai.dialoguePracticeTurn = async (input: any) => ({ target: '平方公式', hintProvided: false, reply: '再检查。', decision: 'explain', reason: '', question: null, assessment: { verdict: 'incorrect', quote: input.message, feedback: '还需要检查。' } })
+  snapshot = await f.common.learningAction(8, target, { action: 'dialogue_answer', message: '错误作答', questionId: snapshot.dialoguePractice!.rounds[0].id, version: snapshot.version, requestId: 'complete-wrong-answer' })
+  assert.equal(snapshot.canComplete, false)
+  await assert.rejects(f.common.learningAction(8, target, { action: 'complete', message: '', version: snapshot.version, requestId: 'complete-wrong-attempt' }), /先完成并答对/)
+  const row = await f.store.load(8, target)
+  const state = structuredClone(row.coachingState!)
+  state.viewPhase = 'review'; state.reflection = '以前保存的反思'
+  state.dialoguePractice!.rounds[0].responses[0].verdict = 'correct'
+  state.learningRequests = [{ requestId: 'complete-wrong-answer', fingerprint: JSON.stringify([1, 'dialogue_chat', '错误作答', null, state.dialoguePractice!.rounds[0].id]) }]
+  await f.store.compareAndSwap(8, target, row.coachingState, state)
+  const restored = await f.common.coaching(8, target)
+  assert.equal(restored.reflection, '以前保存的反思')
+  assert.equal(restored.canComplete, false)
+})
+
 test('同一四步规则适用于错题及独立拍题：阶段提示、消息、两道独立正确停止和反思一致', async () => {
   const results: any[] = []
   for (const target of [{ kind: 'wrong-question', id: 7 }, { kind: 'photo-session', id: 'session-1' }] as CoachTarget[]) {

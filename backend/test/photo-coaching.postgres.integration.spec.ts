@@ -15,12 +15,21 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
+import { createPrismaWrongQuestionBookStore, PrismaWrongQuestionBookReader } from '../src/learning-core/correction/adapters/prisma-wrong-question-book-reader'
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
 test('photo four-step private state, concurrent start/edit, attachments and linked legacy refresh', { skip: !url }, async () => {
   assert.equal(new URL(url!).hostname, '127.0.0.1'); assert.equal(new URL(url!).pathname, '/photo_study_test')
   const prisma = new PrismaClient({ datasources: { db: { url } } })
-  const ai: any = { discussLearning: async (_input: unknown, official: boolean) => { assert.equal(official, true); return { reply: '请解释你使用的关系。' } }, readCoachingImage: async (_image: unknown, _input: unknown, official: boolean) => { assert.equal(official, true); return { transcription: '学生演算', reply: '请核对识别文字。' } } }
+  const ai: any = { discussLearning: async (_input: unknown, official: boolean) => { assert.equal(official, true); return { reply: '请解释你使用的关系。' } }, readCoachingImage: async (_image: unknown, _input: unknown, official: boolean) => { assert.equal(official, true); return { transcription: '学生演算', reply: '请核对识别文字。' } },
+    dialoguePracticeTurn: async (input: any, official: boolean) => {
+      assert.equal(official, true)
+      const submitting = input.intent === 'submit_answer'
+      return { target: '平方展开', hintProvided: false, reply: '请作答。', decision: submitting ? 'explain' : 'ask', reason: '本题练习',
+        assessment: submitting ? { verdict: 'correct', quote: input.message, feedback: '正确。' } : null,
+        question: submitting ? null : { responseMode: 'open', prompt: '展开 $(x+1)^2$。', answer: 'x²+2x+1', rubric: '平方公式展开' } }
+    },
+  }
   const photos = new PhotoStudyService(prisma, {} as any, createPrismaPhotoCollectionOwner(prisma))
   const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma))
   const common = new QuestionCoachingService(store, ai)
@@ -120,6 +129,39 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     assert.equal(action.status, 201); assert.equal((await action.json() as any).viewPhase, 'guide')
     assert.equal((await legacy.coaching(userId, wrong.id)).viewPhase, 'guide')
     assert.equal((await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })).coachingState, null)
+    const actionPath = `sessions/${target.id}/coaching/action`
+    const beforeComplete = await common.coaching(userId, target)
+    assert.equal(beforeComplete.canComplete, false)
+    assert.equal((await post(userId, actionPath, { action: 'complete', message: '', version: beforeComplete.version, requestId: 'http-early-complete' })).status, 400)
+    const enter = await post(userId, actionPath, { action: 'navigate', viewPhase: 'practice', message: '', version: beforeComplete.version, requestId: 'http-complete-practice' })
+    assert.equal(enter.status, 201)
+    const practice = await enter.json() as any
+    assert.equal(practice.canComplete, false)
+    const answer = await post(userId, actionPath, { action: 'dialogue_answer', questionId: practice.dialoguePractice.rounds[0].id, message: 'x²+2x+1', version: practice.version, requestId: 'http-complete-answer' })
+    assert.equal(answer.status, 201)
+    const assessed = await answer.json() as any
+    assert.equal(assessed.canComplete, true)
+    const completeBody = { action: 'complete', message: '', version: assessed.version, requestId: 'http-complete-saved' }
+    assert.equal((await post(other.id, actionPath, completeBody)).status, 404)
+    const completion = await post(userId, actionPath, completeBody)
+    assert.equal(completion.status, 201)
+    const completed = await completion.json() as any
+    assert.ok(completed.completion.completedAt)
+    const replay = await post(userId, actionPath, completeBody)
+    assert.equal(replay.status, 201)
+    assert.deepEqual((await replay.json() as any).completion, completed.completion)
+    const restarted = new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma)), ai)
+    assert.deepEqual((await restarted.coaching(userId, target)).completion, completed.completion)
+    assert.deepEqual((await legacy.coaching(userId, wrong.id)).completion, completed.completion)
+    const persisted = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: target.id } })
+    assert.equal((persisted.coachingState as any).completion.requestId, completeBody.requestId)
+    const unchangedWrong = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })
+    assert.equal(unchangedWrong.coachingState, null)
+    assert.equal(unchangedWrong.isMastered, 0)
+    assert.equal(unchangedWrong.wrongCount, wrong.wrongCount)
+    assert.equal(unchangedWrong.correctionStatus, wrong.correctionStatus)
+    const listed = await new PrismaWrongQuestionBookReader(createPrismaWrongQuestionBookStore(prisma)).list(`student:${userId}`)
+    assert.equal(listed.find(item => item.wrongQuestionRef === `wrong-question:${wrong.id}`)?.coachingCompletedAt, completed.completion.completedAt)
     assert.equal((await fetch(`${base}/student/photo-study/sessions/${target.id}/coaching`)).status, 401)
   } finally { await app.close(); await prisma.$disconnect() }
 })

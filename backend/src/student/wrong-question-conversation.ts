@@ -13,11 +13,13 @@ export type ConversationStage = 'guide' | 'explain' | 'practice' | 'review'
 export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number }
 export type WrongQuestionConversation = {
   sessionId: string; stage: ConversationStage; messages: ConversationMessage[]; drafts: Partial<Record<ConversationStage, string>>
+  completion?: { requestId: string; completedAt: string }
   controls: Array<{ requestId: string; fingerprint: string }>; revision: number
   practiceSubmissions?: Array<DialogueAssessment & { requestId: string; questionId: string; questionMessageId: string; questionType: CoachTask['type']; answer: string }>
   collection: { status: 'pending' | 'running' | 'complete' | 'failed'; dueAt: number; through: number; attempts: number; summary?: string; items?: any[]; transcripts?: Record<string, string>; sourceText?: string; token?: string }
 }
-export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: WrongQuestionConversation) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
+export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion'> & { completion?: { completedAt: string } }
+export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 
@@ -168,12 +170,12 @@ export class WrongQuestionConversationSession {
   private publicState(state: WrongQuestionConversation) {
     // Job tokens and internal receipts never leave the backend.
     const { token: _token, transcripts: _transcripts, ...collection } = state.collection
-    return { ...state, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
+    return { ...state, completion: state.completion ? { completedAt: state.completion.completedAt } : undefined, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
   }
 
   async action(userId: number, id: number, body: any, stream?: ConversationStream) {
     if (!body || typeof body.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId) || !stages.includes(body.stage) || typeof body.message !== 'string' || body.message.length > 4000) throw new BadRequestException('学习请求格式不正确')
-    if (['conversation_stage', 'conversation_stop', 'conversation_end', 'conversation_collect'].includes(body.action)) {
+    if (['conversation_stage', 'conversation_stop', 'conversation_end', 'conversation_collect', 'conversation_complete'].includes(body.action)) {
       await this.change(userId, id, s => {
         const fingerprint = JSON.stringify([body.action, body.stage, body.targetStage || null, body.message])
         const old = s.controls.find(item => item.requestId === body.requestId)
@@ -182,6 +184,12 @@ export class WrongQuestionConversationSession {
         else {
           // Stage is the stage the command was issued from; do not redirect stale tabs.
           if (s.stage !== body.stage) throw new ConflictException('学习步骤已在其他页面更新，请同步后继续')
+          if (body.action === 'conversation_complete') {
+            const submissions = (s as WrongQuestionConversation & { practiceSubmissions?: Array<{ verdict: string }> }).practiceSubmissions
+            if (!['practice', 'review'].includes(s.stage) || !submissions?.some(item => item.verdict === 'correct')) throw new BadRequestException('先完成并答对一道变式题')
+            if (s.messages.some(message => message.status === 'streaming')) throw new ConflictException('请先等待当前回答保存完成')
+            s.completion ||= { requestId: body.requestId, completedAt: new Date().toISOString() }
+          }
           for (const m of s.messages) if (m.status === 'streaming') m.status = 'stopped'
           s.drafts[s.stage] = body.message
           if (body.action === 'conversation_stage') {

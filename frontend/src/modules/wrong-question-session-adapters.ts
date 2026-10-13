@@ -5,7 +5,6 @@ export const questionLearningSteps = [
   { phase: 'guide', label: '学习地图', description: '看懂题目和思路', prompt: '这道题，哪里让你卡住了？' },
   { phase: 'explain', label: '费曼（可选）', description: '用自己的话讲一讲', prompt: '试着把思路讲给教练听' },
   { phase: 'practice', label: '变式练习', description: '换一道题试一试', prompt: '换个角度，看看是否理解了' },
-  { phase: 'review', label: '反思回顾', description: '留下自己的收获', prompt: '这次，你发现了什么？' },
 ] as const
 export type SessionSnapshot = {
   wrongQuestionId: number | null; sessionId?: string; version?: number; phase?: LearningPhase; viewPhase?: LearningPhase
@@ -13,9 +12,10 @@ export type SessionSnapshot = {
   messages?: Array<{ role: string; content: string }>; dialoguePractice?: { status: string }
 }
 export type SessionTarget = { kind: 'wrong-question'; id: number } | { kind: 'photo-session'; id: string; wrongQuestionId?: number | null }
-export type LearningAction = 'enter' | 'send' | 'stop' | 'end' | 'start' | 'pause' | 'resume' | 'next' | 'hint' | 'easier' | 'harder' | 'answer' | 'chat'
+export type LearningAction = 'enter' | 'send' | 'stop' | 'end' | 'complete' | 'start' | 'pause' | 'resume' | 'next' | 'hint' | 'easier' | 'harder' | 'answer' | 'chat'
 export type CommandOptions = { requestId: string; message: string; stage: LearningPhase; targetStage?: LearningPhase; imageId?: number; questionId?: string }
-const isPhase = (value: unknown): value is LearningPhase => questionLearningSteps.some(step => step.phase === value)
+// Saved review history stays readable even though the student flow ends at practice.
+const isPhase = (value: unknown): value is LearningPhase => ['guide', 'explain', 'practice', 'review'].includes(String(value))
 
 /** The two live wire formats stay private; neither adapter migrates saved history. */
 export function questionSessionAdapter(target: SessionTarget) {
@@ -26,7 +26,7 @@ export function questionSessionAdapter(target: SessionTarget) {
     revision: (value: SessionSnapshot) => value.conversation!.revision,
     phase: (value: SessionSnapshot) => value.conversation!.stage,
     command(action: LearningAction, options: CommandOptions, _snapshot?: SessionSnapshot) {
-      const names = { enter: 'conversation_stage', send: 'conversation_send', stop: 'conversation_stop', end: 'conversation_end' }
+      const names = { enter: 'conversation_stage', send: 'conversation_send', stop: 'conversation_stop', end: 'conversation_end', complete: 'conversation_complete' }
       if (!(action in names)) throw new Error('当前错题不支持此操作')
       return { action: names[action as keyof typeof names], ...options }
     },
@@ -48,7 +48,7 @@ export function questionSessionAdapter(target: SessionTarget) {
     phase: (value: SessionSnapshot) => value.viewPhase || value.phase!,
     command(action: LearningAction, options: CommandOptions, value?: SessionSnapshot) {
       if (!value) throw new Error('请先恢复学习记录')
-      const names = { enter: 'navigate', send: value.dialoguePractice?.status === 'active' ? 'dialogue_chat' : 'chat', start: 'dialogue_start', pause: 'dialogue_pause', resume: 'dialogue_resume', next: 'dialogue_adjust', hint: 'dialogue_chat', easier: 'dialogue_adjust', harder: 'dialogue_adjust', answer: 'dialogue_answer', chat: 'dialogue_chat' }
+      const names = { enter: 'navigate', send: value.dialoguePractice?.status === 'active' ? 'dialogue_chat' : 'chat', start: 'dialogue_start', pause: 'dialogue_pause', resume: 'dialogue_resume', next: 'dialogue_adjust', hint: 'dialogue_chat', easier: 'dialogue_adjust', harder: 'dialogue_adjust', answer: 'dialogue_answer', chat: 'dialogue_chat', complete: 'complete' }
       if (!(action in names)) throw new Error('当前拍题会话不支持此操作')
       const { stage: _stage, targetStage, ...fields } = options
       return { action: names[action as keyof typeof names], ...fields, version: value.version, ...(targetStage ? { viewPhase: targetStage } : {}) }
