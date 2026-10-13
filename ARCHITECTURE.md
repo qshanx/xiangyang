@@ -10,13 +10,15 @@
 
 练习模型回复的有界校验复用 `dialogueProgress` 对本次已校验 assessment 作只读投影，提交当次首次独立正确后的下一题仍须开放作答；规则不再只检查开始/换题时的旧进度。保存 owner 的判分、结束及防线不变。拍题普通聊天只在显示层复用共有题卡拆分器隐藏协议，合法题干/选项只读展示，不改原始历史、朗读身份或新增提交目标。
 
+`validateDialogueTurn` 在 ask 分支先校验显式题型与 responseMode/单多选标记一致，再保存同一份可作答字段；矛盾输出触发既有一次修复，不保存无法提交的题目。无显式题型的旧协议仍按原规则推导，非 ask 的附带题目仍忽略，不改变评分、停止或完成规则。
+
 错题辅导学生目录收敛为讲解、费曼、变式三个阶段，历史 review 数据和课程五步保持兼容。`completion` 只表示本次辅导结束；自然会话与拍题会话各由自己的 owner 核验真实正确作答收据后保存，不能写长期掌握或原题订正。错题本 reader 只投影 `coachingCompletedAt` 摘要。
 
 `learningMap.steps` 是原地图的可选顺序阅读产物，使用既有 POST map 和状态 owner 保存；首次点按钮按已保存正文重组，后续复用，原地图流式完成不额外等待步骤模型调用。无可靠顺序或生成失败时保留原图。CAS 拒绝旧版本回包；不建立第二条学习状态或逐步判分链路。普通讲解仅调整表达提示词和完整性保存，不固定栏目模板。
 
 拍题和两种辅导图片入口复用端侧 `photo-upload-image.ts`：超过8MiB或长边4096像素时优化，目标不超过8MiB；成功结果按原始 File 身份复用，网络重试不重新编码。服务端各入口统一10MiB硬上限、80百万像素与单边20000像素限制，并校验真实格式、单帧和完整像素解码；仅验证原始字节，不改变请求哈希。端侧处理失败保留原图供重试或移除，不静默上传失败产物。
 
-`wrong-question-learning-session.ts` 拥有拍题附件的本地传输意图：prepared Blob 经私有 IndexedDB 事务持久化后才允许发送，sessionStorage 只存小元数据、requestId/version及随机作用域。恢复为异步并保留原始文件字节/名称/MIME/mtime；sub/role变化、身份失效、取消和迟到回调由既有session epoch与意图代次围栏隔离。缺失或无法读取附件明确停止恢复，不隐式无图提交；临时字节不是新的学习状态或事实权威，自然错题已上传附件仍复用服务端imageId。
+`wrong-question-learning-session.ts` 拥有两条辅导入口附件的本地传输意图：prepared Blob 经私有 IndexedDB 事务持久化后才允许发送，sessionStorage 只存小元数据、requestId/version及随机作用域。拍题仍用既有`:pending`传输键；普通错题的旧PendingSend保留`:pending`，其multipart/action传输用独立`:intent`键，避免两种形状互相覆盖。普通错题的上传requestId、发送requestId、阶段、说明与准备字节一起恢复；确认imageId后先持久action元数据再释放Blob，成功发送才清意图。恢复为异步并保留原始文件字节/名称/MIME/mtime；sub/role变化、身份失效、取消和迟到回调由既有session epoch与意图代次围栏隔离。缺失或无法读取附件明确停止恢复，阻断标记跨刷新保持，只有学生明确放弃或重新选图才清除，不隐式无图提交；临时字节不是新的学习状态或事实权威，已上传附件仍复用服务端imageId。
 
 ## 原生单选题作答核对（#938，2026-10-04，修复候选）
 

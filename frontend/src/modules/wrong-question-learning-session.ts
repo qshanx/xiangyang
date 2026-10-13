@@ -3,7 +3,7 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 export { questionLearningSteps } from './wrong-question-session-adapters.ts'
 export type { LearningPhase, LearningAction } from './wrong-question-session-adapters.ts'
 
-type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number }
+type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number; imagePending?: boolean }
 export type LearningIntent = { path: string; body: any; stream: boolean }
 // Prepared transport bytes only; coaching state and assessment remain server-owned.
 type IntentImages = { scope: string; files: Record<string, Blob> }
@@ -48,7 +48,7 @@ const imageOwners = new Map<Storage, { scope: string; actor: string | null; acti
 subscribeSessionEpoch(() => {
   for (const [storage, owner] of imageOwners) {
     owner.active = false
-    try { storage.removeItem('question-learning-intent-owner'); for (const key of owner.keys) storage.removeItem(key + ':pending') } catch {}
+    try { storage.removeItem('question-learning-intent-owner'); for (const key of owner.keys) { storage.removeItem(key + ':pending'); storage.removeItem(key + ':intent') } } catch {}
     void owner.store.clearScope(owner.scope).catch(() => undefined)
   }
   imageOwners.clear()
@@ -74,6 +74,9 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
   try { if (target.kind === 'wrong-question') draftSession = storage.getItem('wrong-question-draft-session') } catch {}
   if (target.kind === 'wrong-question' && !draftSession) { draftSession = uuid(); try { storage.setItem('wrong-question-draft-session', draftSession) } catch {} }
   const key = target.kind === 'wrong-question' ? `wrong-question-draft:${draftSession}:${target.id}` : `photo-coach-draft:${target.id}`
+  // Legacy wrong-question PendingSend is not a transport intent. Keep the
+  // two wire shapes separate while sharing this one identity/Blob owner.
+  const intentSuffix = target.kind === 'wrong-question' ? ':intent' : ':pending'
   const owner = imageOwner(storage, uuid, images)
   owner.keys.add(key)
   const drafts: Partial<Record<LearningPhase, string>> = {}
@@ -105,7 +108,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
   async function persistIntent(intent: LearningIntent) {
     const ticket = capture(), revision = ++intentGeneration, fields: Record<string, unknown> = {}, files: Record<string, Blob> = {}
     const valid = () => current(ticket) && owner.active && revision === intentGeneration
-    const previous = read(':pending')
+    const previous = read(intentSuffix)
     const multipart = intent.body instanceof FormData
     const imageKey = multipart ? `${owner.scope}:${key}:${uuid()}` : undefined
     try {
@@ -122,18 +125,20 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
         await images.put(imageKey!, { scope: owner.scope, files })
       }
       if (!valid()) { if (imageKey) await images.remove(imageKey); return false }
-      write(':pending', { ...intent, body: multipart ? fields : intent.body, multipart, owner: owner.scope, imageKey })
+      write(intentSuffix, { ...intent, body: multipart ? fields : intent.body, multipart, owner: owner.scope, imageKey })
       if (previous?.imageKey && previous.imageKey !== imageKey) void images.remove(previous.imageKey).catch(() => undefined)
       return true
     } catch (error) { if (imageKey) await images.remove(imageKey).catch(() => undefined); throw error }
   }
   async function restoreIntent(): Promise<LearningIntent | null> {
     const ticket = capture(), revision = intentGeneration
-    const value = read(':pending')
+    const value = read(intentSuffix)
     if (!value || !['/action', '/image', '/reflection'].includes(value.path)) return null
     if (value.owner && value.owner !== owner.scope) {
-      write(':pending', null)
-      if (value.multipart) throw new Error('待发送图片的登录身份已变化或无法确认，已停止重试。请明确重新选择图片。')
+      // A wrong-question caption must remain blocked on later refreshes too;
+      // only explicit discard/reselection may abandon its missing attachment.
+      if (target.kind !== 'wrong-question') write(intentSuffix, null)
+      if (value.multipart || target.kind === 'wrong-question' && value.body?.imageId) throw new Error('待发送图片的登录身份已变化或无法确认，已停止重试。请明确重新选择图片。')
       return null
     }
     if (value.multipart) {
@@ -161,8 +166,8 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
   }
   function clearIntent() {
     intentGeneration++
-    const value = read(':pending')
-    write(':pending', null)
+    const value = read(intentSuffix)
+    write(intentSuffix, null)
     return value?.imageKey ? images.remove(value.imageKey).catch(() => undefined) : Promise.resolve()
   }
   function capture() { return { epoch: captureSessionEpoch(), generation } }
@@ -191,7 +196,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       if (current(ticket) && !controller.signal.aborted) await hooks.settled?.()
     }
   }
-  function clear() { stop(); void clearIntent(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':cards', ':completion', ':map-reading']) { try { storage.removeItem(key + suffix) } catch {} } }
+  function clear() { stop(); void clearIntent(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':intent', ':cards', ':completion', ':map-reading']) { try { storage.removeItem(key + suffix) } catch {} } }
   return {
     key, accept, command, completionCommand, clearCompletion: () => write(':completion', null), perform, capture, current, stop,
     begin: () => { stop(); return capture() },

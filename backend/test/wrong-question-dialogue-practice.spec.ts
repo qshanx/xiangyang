@@ -5,8 +5,94 @@ import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
-import { canCompleteCoaching } from '../src/student/question-coaching/question-coaching.service'
+import { QuestionCoachingService, canCompleteCoaching, newCoaching } from '../src/student/question-coaching/question-coaching.service'
+import type { QuestionCoachingStore } from '../src/student/question-coaching/question-coaching.store'
+import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { encrypt } from '../src/common/crypto.util'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+for(const responseMode of ['open','choice','judgment'] as const)for(const questionType of ['single_choice','multiple_choice','true_false','fill_blank'] as const){
+ const expectedMode=questionType==='fill_blank'?'open':questionType==='true_false'?'judgment':'choice'
+ test(`题型一致性：${responseMode}/${questionType} ${responseMode===expectedMode?'保留可作答字段':'拒绝矛盾'}`,()=>{
+  const question={...ask.question,responseMode,questionType,answer:questionType==='true_false'?'正确':'A',options:questionType==='true_false'?[{label:'正确',content:'正确'},{label:'错误',content:'错误'}]:[{label:'A',content:'甲'},{label:'B',content:'乙'}],...(questionType==='multiple_choice'?{multiple:true}:{}),...(questionType==='fill_blank'?{blanks:[{id:'blank-1'}]}:{})}
+  if(responseMode!==expectedMode){
+   assert.throws(()=>validateDialogueTurn({...ask,question},''),WrongQuestionDialogueValidationError)
+   return
+  }
+  const result=validateDialogueTurn({...ask,question},'').question!
+  assert.equal(result.responseMode,responseMode)
+  assert.equal(result.questionType,questionType)
+  if(responseMode!=='open')assert.deepEqual(result.options,question.options)
+  else assert.deepEqual(result.blanks,question.blanks)
+ })
+}
+for(const questionType of ['single_choice','multiple_choice'] as const)test(`题型一致性：${questionType} 拒绝显式矛盾multiple标记`,()=>{
+ const question={...ask.question,responseMode:'choice',questionType,multiple:questionType==='single_choice',answer:'A',options:[{label:'A',content:'甲'},{label:'B',content:'乙'}]}
+ assert.throws(()=>validateDialogueTurn({...ask,question},''),WrongQuestionDialogueValidationError)
+})
+test('题型一致性：显式多选未给旧multiple标记时派生一致可作答字段',()=>{
+ const question={...ask.question,responseMode:'choice',questionType:'multiple_choice',answer:'A,B',options:[{label:'A',content:'甲'},{label:'B',content:'乙'}]}
+ const result=validateDialogueTurn({...ask,question},'').question!
+ assert.equal(result.multiple,true)
+ assert.deepEqual(result.options,question.options)
+ assert.equal(result.answer,'A,B')
+})
+test('题型一致性：旧无显式题型仍兼容，非ask忽略矛盾题目',()=>{
+ for(const responseMode of ['open','choice','judgment'] as const){
+  const question={...ask.question,responseMode,answer:'A',options:[{label:'A',content:'甲'},{label:'B',content:'乙'}]}
+  const result=validateDialogueTurn({...ask,question},'').question!
+  assert.equal(result.responseMode,responseMode)
+  assert.equal(result.questionType,responseMode==='choice'?'single_choice':responseMode==='judgment'?'true_false':undefined)
+ }
+ const question={...ask.question,responseMode:'open',questionType:'single_choice',answer:'A',options:[{label:'A',content:'甲'},{label:'B',content:'乙'}]}
+ const current:any={id:'current',closed:false,hinted:false,responses:[],question:ask.question}
+ for(const decision of ['explain','finish'])assert.equal(validateDialogueTurn({...ask,decision,question,assessment:{verdict:'correct',quote:'不相等',feedback:'判断正确。'}},'不相等',current).question,null)
+})
+for(const repairFails of [false,true])test(`题型一致性：真实生成${repairFails?'连续矛盾有界安全回退':'一次修复并保存可作答题卡'}`,async()=>{
+ process.env.ENCRYPTION_KEY ||= 'dialogue-type-test-key-32-characters'
+ const requests:any[]=[]
+ const target={kind:'photo-session' as const,id:'type-consistency'}
+ const question={...ask.question,responseMode:'choice',questionType:'single_choice',prompt:'选择 $1+1$ 的结果。',answer:'A',options:[{label:'A',content:'2'},{label:'B',content:'3'}],multiple:false}
+ const model={id:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions',isActive:1,encryptedApiKey:encrypt('synthetic-type-protocol')}
+ const coach=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[model]},$executeRaw:async()=>undefined} as any,{get:()=>new DeepSeekAdapter()} as any,{} as any,ChatGatewayRouting.disabled(),async(_url,init)=>{
+   requests.push(JSON.parse(init!.body as string))
+   const payload=requests.length>2?{...ask,decision:'explain',question:null,assessment:{verdict:'correct',quote:'A',feedback:'选择正确。'}}:{...ask,question:{...question,responseMode:requests.length===1||repairFails?'open':'choice'}}
+   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(payload)}}]}),{status:200})
+  },
+ )
+ let state:any=newCoaching()
+ const store:QuestionCoachingStore={
+  async load(userId,requested){assert.equal(userId,8);assert.deepEqual(requested,target);return {id:target.id,userId,target,coachingState:structuredClone(state),question:{title:'计算 $1+1$',options:[],knowledgePoints:[]},userAnswer:'3',correctAnswer:'2',difficulty:null,hasSourceImage:false,readConversation:async()=>null,readTraining:async()=>null,readHistory:async()=>[]}},
+  async compareAndSwap(userId,requested,expected,next){assert.equal(userId,8);assert.deepEqual(requested,target);assert.deepEqual(state,expected);state=JSON.parse(JSON.stringify(next));return structuredClone(state)},
+  async saveImageAndState(){throw new Error('unused')},async readImage(){throw new Error('unused')},async readSourceImage(){throw new Error('unused')},
+ }
+ const service=new QuestionCoachingService(store,coach)
+ const command={action:'navigate',viewPhase:'practice',message:'',version:0,requestId:'type-start-0001'}
+ const snapshot=await service.learningAction(8,target,command)
+ assert.equal(requests.length,2,'初稿加一次内部修复，无第三次生成')
+ assert.match(requests[1].messages.at(-1).content,/本次校验原因码：question\.type_mode\.mismatch/)
+ assert.equal(snapshot.dialoguePending,undefined)
+ assert.equal(snapshot.canComplete,false)
+ assert.deepEqual(await service.learningAction(8,target,command),snapshot)
+ assert.equal(requests.length,2,'同request恢复不重复生成')
+ assert.deepEqual(await service.coaching(8,target),snapshot)
+ if(repairFails){
+  assert.equal(snapshot.dialoguePractice?.rounds.length,0)
+  assert.match(snapshot.messages.at(-1)!.content,/继续和教练讨论.*换一道练习/)
+  assert.doesNotMatch(JSON.stringify(snapshot),/type_mode|AI_COACH_QUESTION|重新生成题卡/)
+  return
+ }
+ const round=snapshot.dialoguePractice!.rounds[0]
+ assert.equal(round.responseMode,'choice');assert.equal(round.questionType,'single_choice');assert.deepEqual(round.options,question.options)
+ const answer={action:'dialogue_answer',questionId:round.id,message:'A',version:snapshot.version,requestId:'type-answer-0001'}
+ const submitted=await service.learningAction(8,target,answer)
+ assert.equal(submitted.canComplete,true)
+ assert.deepEqual(submitted.dialoguePractice!.rounds[0].responses,[{answer:'A',verdict:'correct',feedback:'选择正确。'}])
+ assert.equal(requests.length,3,'题卡保存后合法选项可正常提交核对')
+ assert.deepEqual(await service.learningAction(8,target,answer),submitted)
+ assert.equal(requests.length,3)
+})
 test('photo card reason protocol gives every structured type an explicit flag and consistent judgment examples', async () => {
  let request:any
  const service=new StudentWrongQuestionAiAnalysisService(

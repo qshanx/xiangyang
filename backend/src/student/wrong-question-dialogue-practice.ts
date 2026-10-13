@@ -57,13 +57,18 @@ export function validateDialogueTurn(value: any, message: string, current?: Dial
     if (!value.question) return fail('question.missing')
     if (current && !current.closed && !result.assessment) return fail('question.current_assessment_required')
     if (!['choice', 'judgment', 'open'].includes(value.question.responseMode)) return fail('question.responseMode.invalid')
+    const explicitType = value.question.questionType
+    if (explicitType !== undefined) {
+      const expectedMode = explicitType === 'single_choice' || explicitType === 'multiple_choice' ? 'choice' : explicitType === 'true_false' ? 'judgment' : explicitType === 'fill_blank' ? 'open' : undefined
+      if (expectedMode !== value.question.responseMode || (expectedMode === 'choice' && value.question.multiple !== undefined && value.question.multiple !== (explicitType === 'multiple_choice'))) return fail('question.type_mode.mismatch')
+    }
     result.question = { responseMode: value.question.responseMode, prompt: text(value.question.prompt, 'question.prompt.invalid_text'), answer: text(value.question.answer, 'question.answer.invalid_text'), rubric: text(value.question.rubric, 'question.rubric.invalid_text') }
     if (value.question.responseMode !== 'open') {
       if (!Array.isArray(value.question.options) || value.question.options.length < 2 || value.question.options.length > 26) return fail('question.options.invalid')
       const options = value.question.options.map((o: any) => ({ label: text(o?.label, 'question.options.label.invalid_text', 8), content: text(o?.content, 'question.options.content.invalid_text', 2000) }))
       if (new Set(options.map((o: any) => o.label)).size !== options.length) return fail('question.options.duplicate_label')
       result.question.options = options
-      result.question.multiple = value.question.multiple === true
+      result.question.multiple = explicitType === 'multiple_choice' || value.question.multiple === true
       const answerLabels = result.question.answer.split(',').map(label => label.trim())
       if ((!result.question.multiple && answerLabels.length !== 1) || new Set(answerLabels).size !== answerLabels.length || answerLabels.some(label => !options.some((option: any) => option.label === label))) return fail('question.answer.invalid_labels')
       result.question.answer = answerLabels.sort().join(',')

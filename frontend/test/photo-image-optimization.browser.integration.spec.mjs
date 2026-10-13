@@ -4,6 +4,84 @@ import { fileURLToPath } from 'node:url'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
+test('普通错题附件上传丢响应后刷新保留prepared图片和两个请求身份', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  // Real Vue and Chrome IndexedDB; HTTP failures and receipts are synthetic,
+  // not a deployed service or a claim about model/recognition quality.
+  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-wrong-attachment-')
+  const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import Coach from '/src/views/student/WrongQuestionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/ai-teacher/wrong-question/:id',component:Coach}]});await router.push('/student/ai-teacher/wrong-question/341');createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+    name: 'wrong-attachment-host', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__wrong-attachment') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:wrong-attachment"></script>') }) }, resolveId(id) { if (id === 'virtual:wrong-attachment') return '\0virtual:wrong-attachment' }, load(id) { if (id === '\0virtual:wrong-attachment') return source },
+  }], server: { host: '127.0.0.1', port: 0 } })
+  let browser
+  try {
+    await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+    for (const scenario of ['response-lost', 'upload-503', 'missing-blob', 'changed-identity', 'storage-failure', 'confirmed-upload', 'action-storage-failure']) {
+    const page = await browser.newPage(); page.setDefaultTimeout(8000)
+    const actions = [], pageErrors = []; page.on('pageerror', error => pageErrors.push(error.message))
+    let uploads = [], uploadFailure = !['confirmed-upload', 'action-storage-failure'].includes(scenario), streamFailure = scenario === 'confirmed-upload', snapshot = { wrongQuestionId: 341, question: { title: '合成附件恢复题', userAnswer: '原答', options: [], hasSourceImage: false }, messages: [], learningMap: { content: '已保存学习地图' }, conversation: { sessionId: 'attachment-fixture', revision: 1, stage: 'practice', drafts: {}, messages: [], collection: { status: 'none', through: 0 } } }
+    await page.evaluateOnNewDocument(() => {
+      if (!localStorage.getItem('xy-token')) localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic')
+      window.__uploads = []
+      window.__previewFiles = {}; const create = URL.createObjectURL.bind(URL)
+      URL.createObjectURL = file => { const url = create(file); window.__previewFiles[url] = file; return url }
+      const send = XMLHttpRequest.prototype.send
+      XMLHttpRequest.prototype.send = function(body) { if (body instanceof FormData && body.get('file') instanceof File) window.__uploads.push({ file: body.get('file'), requestId: body.get('requestId') }); return send.call(this, body) }
+    })
+    await page.setRequestInterception(true); page.on('request', async request => {
+      const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) })
+      if (path.endsWith('/image')) {
+        const actual = await page.evaluate(async () => { const item = window.__uploads.at(-1); return { requestId: item.requestId, name: item.file.name, type: item.file.type, size: item.file.size, lastModified: item.file.lastModified, previewMatches: item.file === window.__previewFiles[document.querySelector('.image-draft img')?.src], hash: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await item.file.arrayBuffer()))].join(',') } })
+        uploads.push(actual)
+        if (uploadFailure) return void (scenario === 'upload-503' ? request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成图片上传失败' }) }) : request.abort('failed')) // server receipt may exist, response unconfirmed
+        return void reply({ imageId: 712 })
+      }
+      if (path.endsWith('/action/stream')) {
+        const body = JSON.parse(request.postData()); actions.push(body)
+        if (streamFailure) return void request.abort('failed')
+        snapshot = { ...snapshot, conversation: { ...snapshot.conversation, revision: snapshot.conversation.revision + 1, messages: [{ id: 'user-saved', role: 'user', content: body.message, stage: body.stage, status: 'complete', requestId: body.requestId, imageId: body.imageId }, { id: 'reply-saved', role: 'assistant', content: '附件与说明均已收到', stage: body.stage, status: 'complete', replyTo: 'user-saved' }] } }
+        return void request.respond({ status: 200, contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(snapshot) + '\n\n' })
+      }
+      if (path.endsWith('/ai-analysis') || path.endsWith('/coaching')) return void reply(snapshot)
+      return void reply({ enabled: false })
+    })
+    const url = `http://127.0.0.1:${server.httpServer.address().port}/__wrong-attachment`
+    await page.goto(url); try { await page.waitForSelector('.wrong-coach input[type=file]') } catch (cause) { throw new Error(`${cause.message}; errors=${JSON.stringify(pageErrors)}; body=${await page.$eval('body', node => node.textContent.slice(0, 1800))}`) }
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 120; canvas.height = 80; const context = canvas.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, 120, 80); context.fillStyle = '#111'; context.fillText('1/2 + 3/4 = ?', 5, 30)
+      const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')), transfer = new DataTransfer(); transfer.items.add(new File([png, new Uint8Array(8 * 1024 * 1024 - png.size)], 'prepared-boundary.png', { type: 'image/png', lastModified: 1234 })); const input = document.querySelector('.composer input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    try { await page.waitForFunction(() => document.querySelector('.image-draft img')?.naturalWidth === 120 && !document.querySelector('.input-row button[type=submit]').disabled) } catch (cause) { throw new Error(`${cause.message}; errors=${JSON.stringify(pageErrors)}; body=${await page.$eval('body', node => node.textContent.slice(0, 1800))}`) }
+    await page.type('[aria-label="给教练的消息"]', '这是图片中的解题过程，不能只发送说明。')
+    if (scenario === 'storage-failure') await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('synthetic image disk full', 'QuotaExceededError') } })
+    if (scenario === 'action-storage-failure') await page.evaluate(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key.endsWith(':intent') && JSON.parse(value).multipart === false) throw new DOMException('synthetic metadata disk full', 'QuotaExceededError'); return set.call(this, key, value) } })
+    await page.click('.input-row button[type=submit]'); await page.waitForFunction(() => !!document.querySelector('.error-bar'))
+    assert.equal(uploads.length, scenario === 'storage-failure' ? 0 : 1); if (uploads[0]) { assert.equal(uploads[0].size, 8 * 1024 * 1024); assert.equal(uploads[0].previewMatches, true) }; assert.equal(actions.length, scenario === 'confirmed-upload' ? 1 : 0)
+    const pending = await page.evaluate(() => JSON.parse(sessionStorage.getItem([...Object.keys(sessionStorage)].find(key => key.startsWith('wrong-question-draft:') && key.endsWith(':pending')))))
+    assert.ok(pending.requestId)
+    if (scenario === 'missing-blob') await page.evaluate(async () => { const db = await new Promise(resolve => { const request = indexedDB.open('xiangyang-question-intents', 1); request.onsuccess = () => resolve(request.result) }); await new Promise(resolve => { const tx = db.transaction('images', 'readwrite'); tx.objectStore('images').clear(); tx.oncomplete = resolve }); db.close() })
+    if (scenario === 'changed-identity') await page.evaluate(() => localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 42, activeRole: 'student' })) + '.synthetic'))
+    await page.reload(); await page.waitForSelector('.wrong-coach input[type=file]')
+    assert.equal(await page.$eval('[aria-label="给教练的消息"]', node => node.value), pending.message)
+    if (['missing-blob', 'changed-identity', 'storage-failure'].includes(scenario)) {
+      await page.waitForSelector('[data-testid="discard-unrestorable-image"]'); assert.equal(await page.$eval('.input-row button[type=submit]', node => node.disabled), true)
+      await page.focus('[aria-label="给教练的消息"]'); await page.keyboard.press('Enter'); assert.deepEqual(actions, [])
+      await page.reload(); await page.waitForSelector('[data-testid="discard-unrestorable-image"]'); assert.equal(await page.$eval('.input-row button[type=submit]', node => node.disabled), true)
+      await page.click('[data-testid="discard-unrestorable-image"]'); await page.click('.input-row button[type=submit]'); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('附件与说明均已收到'))
+      assert.equal(actions.length, 1); assert.equal(actions[0].imageId, undefined, '只有明确放弃附件才可发送文字'); assert.equal(actions[0].message, pending.message)
+    } else {
+      if (scenario !== 'confirmed-upload') assert.equal(await page.$('.image-draft img') !== null, true, '刷新必须恢复图片，不能只恢复caption后静默纯文本发送')
+      uploadFailure = false; streamFailure = false; await page.click('.input-row button[type=submit]'); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('附件与说明均已收到'))
+      assert.equal(uploads.length, scenario === 'confirmed-upload' ? 1 : 2); if (uploads[1]) assert.deepEqual(uploads[1], uploads[0]); assert.equal(actions.length, scenario === 'confirmed-upload' ? 2 : 1); assert.equal(actions.at(-1).requestId, pending.requestId); assert.equal(actions.at(-1).imageId, 712)
+    }
+    assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('wrong-question-draft:') && (key.endsWith(':pending') || key.endsWith(':intent'))).length), 0)
+    assert.deepEqual(pageErrors, [])
+    await page.close()
+    }
+  } finally { await browser?.close(); await server.close() }
+})
+
 test('真实浏览器图片策略：11MiB、大像素、方向、清晰符号、失败与稳定重试', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 90000 }, async () => {
   const { createServer } = await import('vite')
   const { default: puppeteer } = await import('puppeteer-core')

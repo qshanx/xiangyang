@@ -69,6 +69,34 @@ test('failed legacy send retains the original request and submitted card data ac
  assert.deepEqual(restored.readCards(),{q1:'A'})
  assert.notEqual(restored.command('send','不同的作答').requestId,'original')
 })
+test('wrong-question attachment transport does not overwrite legacy PendingSend and commits imageId before deleting bytes',async()=>{
+ const storage=memory(),images=imageStore(),session=createQuestionLearningSession(targets[0],storage,()=>crypto.randomUUID(),images)
+ const pending={requestId:'send-original',stage:'practice',message:'图片说明',imagePending:true}
+ session.keepPending(pending)
+ const intent=imageIntent();intent.body.set('sendRequestId',pending.requestId);intent.body.set('stage',pending.stage);intent.body.set('message',pending.message)
+ assert.equal(await session.persistIntent(intent),true)
+ assert.deepEqual(JSON.parse(storage.getItem(session.key+':pending')),pending)
+ assert.ok(JSON.parse(storage.getItem(session.key+':intent')).imageKey)
+ const restored=createQuestionLearningSession(targets[0],storage,()=>crypto.randomUUID(),images)
+ assert.deepEqual(restored.pending(),pending);assert.equal((await restored.restoreIntent()).body.get('sendRequestId'),pending.requestId)
+ const set=storage.setItem;storage.setItem=(key,value)=>{if(key.endsWith(':intent'))throw Error('metadata full');set(key,value)}
+ await assert.rejects(restored.persistIntent({path:'/action',stream:true,body:{requestId:pending.requestId,imageId:19}}),/metadata full/)
+ assert.equal(await (await restored.restoreIntent()).body.get('file').text(),'pixels');assert.equal(images.records.size,1)
+ storage.setItem=set
+ assert.equal(await restored.persistIntent({path:'/action',stream:true,body:{requestId:pending.requestId,imageId:19}}),true)
+ assert.equal(images.records.size,0);assert.equal((await restored.restoreIntent()).body.imageId,19)
+ assert.deepEqual(restored.pending(),pending)
+ restored.clear();assert.equal(storage.getItem(session.key+':pending'),null);assert.equal(storage.getItem(session.key+':intent'),null)
+})
+test('wrong-question attachment stop, dispose, epoch and explicit discard fence late Blob writes',async()=>{
+ for(const cancel of [session=>session.stop(),session=>session.dispose(),session=>session.clearIntent(),()=>invalidateSessionEpoch()]){
+  const storage=memory(),images=imageStore(),gate=deferred(),put=images.put
+  images.put=async(...args)=>{await gate.promise;await put(...args)}
+  const session=createQuestionLearningSession(targets[0],storage,()=>crypto.randomUUID(),images)
+  const saving=session.persistIntent(imageIntent());await cancel(session);gate.resolve()
+  assert.equal(await saving,false);assert.equal(images.records.size,0);assert.equal(storage.getItem(session.key+':intent'),null)
+ }
+})
 test('photo retries retain the original version and intent',async()=>{
  const storage=memory(),target=targets[1],session=createQuestionLearningSession(target,storage,()=> 'receipt')
  session.accept(snapshot(target,'practice',6))
