@@ -23,9 +23,8 @@
           <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span><div v-if="mapContent" v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="canPrepareMapDiagram" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
           <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.status==='streaming'?renderStreamingMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown)):renderRichMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown))" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
- <CoachAnswerOptions v-if="questionFor(message)!.type==='single_choice'" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :options="optionsFor(message)" :disabled="cardDisabled(message)" />
- <input v-else :value="cardAnswer(message)" @input="cardAnswers[message.id]=($event.target as HTMLInputElement).value" class="card-fill" aria-label="题卡答案" :placeholder="fillPlaceholder(message)" maxlength="500" :disabled="cardDisabled(message)" @keydown.enter.prevent="submitCard(message)" />
- <button class="primary" :disabled="cardDisabled(message)||!cardAnswers[message.id]?.trim()" @click="submitCard(message)">提交答案</button>
+ <CoachQuestionAnswer :question="questionFor(message)!" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :disabled="cardDisabled(message)" @submit="submitCard(message)" />
+ <button class="primary" :disabled="cardDisabled(message)||!isAiCoachAnswerComplete(questionFor(message)!,cardAnswers[message.id]||'')" @click="submitCard(message)">{{busy && pendingSend?.requestId==='card-'+message.id ? '正在提交…' : '提交答案'}}</button>
  <p v-if="cardAnswered(message)">已作答，批改见下方对话。</p><p v-else-if="message.stage!==chat.stage">返回{{steps.find(s=>s.phase===message.stage)?.label}}后可继续作答。</p>
 </section>
 <section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!splitAiCoachMessage(message.content).openQuestion" class="question-card" role="status">题卡暂未生成完整，你可以继续对话或重试。<button class="quiet" :disabled="busy||waitingForSavedReply" @click="send('请重新生成上一道完整的可交互题卡，保留原题知识目标。')">重新生成题卡</button></section>
@@ -69,11 +68,11 @@ import { flowingCoachText } from '@/utils/wrongCoachPresentation'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
-import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
+import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import VoiceRecordingFeedback from '@/components/VoiceRecordingFeedback.vue'
 import VoiceInputAvailability from '@/components/VoiceInputAvailability.vue'
-import { splitAiCoachMessage, findAiCoachSubmission, buildAiCoachAnswerMessage, parseAiCoachAnswer } from '@/utils/aiCoachQuestion'
+import { splitAiCoachMessage, findAiCoachSubmission, buildAiCoachAnswerMessage, parseAiCoachAnswer, isAiCoachAnswerComplete } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
@@ -112,13 +111,11 @@ const canPrepareMapDiagram=computed(()=>!!snapshot.value?.learningMap?.content.t
 async function prepareMap(){await send(mapPrompt)}
 const cardAnswers=ref<Record<string,string>>({})
 function questionFor(message:Message){return splitAiCoachMessage(message.content).question}
-function optionsFor(message:Message){const q=questionFor(message);return q?.type==='single_choice'?q.options.map(o=>({label:o.label,content:o.text})):[]}
-function fillPlaceholder(message:Message){const q=questionFor(message);return q?.type==='fill_blank'?q.placeholder||'请输入答案':'请输入答案'}
 function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message)}
 function cardAnswered(message:Message){return !!cardSubmission(message)}
 function cardAnswer(message:Message){return cardSubmission(message)?.answer??cardAnswers.value[message.id]??''}
 function cardDisabled(message:Message){return busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||cardAnswered(message)}
-async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswers.value[message.id]?.trim();if(!q||!answer||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,'card-'+message.id)}
+async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswers.value[message.id]?.trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,'card-'+message.id)}
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
 const mobileStepsOpen=ref(false),mobileSourceOpen=ref(false),mobileMoreOpen=ref(false)

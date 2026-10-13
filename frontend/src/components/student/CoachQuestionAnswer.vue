@@ -1,0 +1,32 @@
+<template>
+  <div class="coach-card-answer">
+    <CoachAnswerOptions v-if="choiceOptions.length" :model-value="parts.values[0]" :options="choiceOptions" :multiple="question.type === 'multiple_choice'" :judgment="question.type === 'true_false'" :disabled="disabled" @update:model-value="setValue(0, $event)" />
+    <div v-else class="blank-fields">
+      <label v-for="(blank, index) in blanks" :key="blank.id">
+        <span>{{ blank.label || (blanks.length > 1 ? `第${index + 1}空` : '答案') }}</span>
+        <input :value="parts.values[index]" :aria-label="blanks.length === 1 ? '题卡答案' : `题卡第${index + 1}空`" :placeholder="blank.placeholder || '请输入答案'" maxlength="500" :disabled="disabled" @input="setValue(index, ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="$emit('submit')" />
+      </label>
+    </div>
+    <label v-if="question.requireReason" class="reason-field"><span>说明理由</span><textarea :value="parts.reason" aria-label="题卡理由" rows="2" maxlength="1000" :disabled="disabled" @input="setReason(($event.target as HTMLTextAreaElement).value)" /></label>
+    <p v-if="isAiCoachAnswerTooLong(question, modelValue || '')" role="alert">题卡答案过长，请缩短答案，详细过程可以在对话框补充。已填内容会保留。</p>
+  </div>
+</template>
+<script setup lang="ts">
+import { computed } from 'vue'
+import CoachAnswerOptions from './CoachAnswerOptions.vue'
+import { aiCoachAnswerParts, encodeAiCoachAnswer, isAiCoachAnswerTooLong, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
+const props = defineProps<{ question: AiCoachQuestion; modelValue?: string; disabled?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>()
+const parts = computed(() => aiCoachAnswerParts(props.question, props.modelValue || ''))
+const blanks = computed(() => props.question.type === 'fill_blank' ? props.question.blanks || [{ id: 'answer', placeholder: props.question.placeholder }] : [])
+const choiceOptions = computed(() => props.question.type === 'single_choice' || props.question.type === 'multiple_choice' ? props.question.options.map(option => ({ label: option.label, content: option.text })) : props.question.type === 'true_false' ? [{ label: '正确', content: '正确' }, { label: '错误', content: '错误' }] : [])
+function setValue(index: number, value: string) {
+  if (props.disabled) return
+  const values = [...parts.value.values]; values[index] = value
+  emit('update:modelValue', encodeAiCoachAnswer(props.question, values, parts.value.reason))
+}
+function setReason(reason: string) { if (!props.disabled) emit('update:modelValue', encodeAiCoachAnswer(props.question, parts.value.values, reason)) }
+</script>
+<style scoped>
+.coach-card-answer,.blank-fields{display:grid;gap:12px;min-width:0}.blank-fields label,.reason-field{display:grid;gap:6px;min-width:0}.blank-fields span,.reason-field span{font-size:13px;color:var(--color-text-secondary)}input,textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--color-control-border);border-radius:8px;color:var(--color-text);background:var(--color-surface);font:inherit}textarea{resize:vertical}input:focus-visible,textarea:focus-visible{outline:2px solid var(--color-focus-ring);outline-offset:2px}
+</style>

@@ -28,3 +28,9 @@ test('未保存消息按对象定位，不匹配其他题目的显式答案', ()
   assert.equal(findAiCoachSubmission([card(10), answer('2', '20')], card(10)), undefined)
   assert.equal(findAiCoachSubmission([card(10)], card(99)), undefined)
 })
+test('乐观插入但尚未确认的本地用户消息不标记题卡已作答', () => {
+  const question = card('saved-card')
+  const optimistic = { ...answer('2', 'saved-card'), id: 'local-card-saved-card' }
+  assert.equal(findAiCoachSubmission([question, optimistic], question), undefined)
+  assert.equal(findAiCoachSubmission([question, { ...optimistic, id: 'confirmed-answer' }], question)?.answer, '2')
+})
