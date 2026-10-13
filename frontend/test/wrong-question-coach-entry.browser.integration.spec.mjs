@@ -14,7 +14,7 @@ async function withIntentHost(source, run) {
  const {createServer}=await import('vite'),{default:vue}=await import('@vitejs/plugin-vue'),{default:puppeteer}=await import('puppeteer-core')
  const {fileURLToPath}=await import('node:url'),{mkdtemp}=await import('node:fs/promises'),{tmpdir}=await import('node:os')
  const root=fileURLToPath(new URL('..',import.meta.url)),cacheDir=await mkdtemp(tmpdir()+'/xiangyang-intent-')
- const server=await createServer({root,cacheDir,configFile:false,resolve:{alias:{'@':root+'/src'}},plugins:[vue(),{
+ const server=await createServer({root,cacheDir,configFile:false,optimizeDeps:{include:['element-plus']},resolve:{alias:{'@':root+'/src'}},plugins:[vue(),{
   name:'intent-storage-regression',configureServer(server){server.middlewares.use((req,res,next)=>{if(!req.url?.startsWith('/__intent'))return next();res.setHeader('Content-Type','text/html');res.end('<div id="app"></div><script type="module" src="/@id/virtual:intent"></script>')})},
   resolveId(id){if(id==='virtual:intent')return '\0virtual:intent'},load(id){if(id==='\0virtual:intent')return source},
  }],server:{host:'127.0.0.1',port:0}})
@@ -110,6 +110,48 @@ test('拍题评分安全回退保留开放原答与多空编码，刷新后可�
     assert.deepEqual(actions.map(body=>body.action),['dialogue_answer','dialogue_chat','dialogue_adjust']);assert.equal(snapshot.canComplete,false)
    }finally{await page.close()}
   }
+ })
+})
+
+test('missing prepared attachment blocks text fallback until explicit discard',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'missing-blob'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
+  const page=await browser.newPage();page.setDefaultTimeout(8000)
+  const key='photo-coach-draft:missing-blob:pending',caption='这是图片里的解题过程，不能只发这段说明。',pageErrors=[]
+  page.on('pageerror',error=>pageErrors.push(error.message))
+  let snapshot={sessionId:'missing-blob',wrongQuestionId:null,version:1,phase:'practice',canComplete:false,question:{title:'合成附件恢复边界',hasSourceImage:false},messages:[],learningMap:{content:'已保存的学习地图'},dialoguePractice:{status:'active',rounds:[{id:'current-round',prompt:'说明你的过程',responseMode:'open',options:[],closed:false,responses:[]}]}}
+  const actions=[]
+  await page.evaluateOnNewDocument(({key,caption})=>{
+   localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature')
+   if(!sessionStorage.getItem('missing-image-fixture')){
+    sessionStorage.setItem('missing-image-fixture','set')
+    sessionStorage.setItem('question-learning-intent-owner',JSON.stringify({scope:'missing-image-owner',actor:'41:student'}))
+    sessionStorage.setItem('photo-coach-draft:missing-blob',JSON.stringify({practice:caption}))
+    sessionStorage.setItem(key,JSON.stringify({path:'/image',stream:false,multipart:true,owner:'missing-image-owner',imageKey:'missing-image-record',body:{file:{name:'prepared.png',type:'image/png',size:10,lastModified:1234},message:caption,requestId:'same-image-request',version:'1'}}))
+   }
+  },{key,caption})
+  await page.setRequestInterception(true);page.on('request',request=>{
+   const path=new URL(request.url()).pathname;if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({data})})
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   if(path.endsWith('/action')){const body=JSON.parse(request.postData());actions.push(body);snapshot={...snapshot,version:2,messages:[{role:'user',content:body.message},{role:'assistant',content:'已明确放弃附件后继续讨论。'}]};return reply(snapshot)}
+   return reply({enabled:false})
+  })
+  try{
+   await page.goto(url);await page.waitForFunction(()=>document.querySelector('.error')?.textContent.includes('待发送图片'))
+   assert.equal(await page.$eval('[aria-label="给教练的消息"]',node=>node.value),caption)
+   assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),true)
+   assert.equal(await page.$eval('.question-card > .primary',node=>node.disabled),true)
+   await page.focus('[aria-label="给教练的消息"]');await page.keyboard.press('Enter')
+   assert.deepEqual(actions,[]);assert.ok(await page.evaluate(key=>sessionStorage.getItem(key),key))
+   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+   assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),true)
+   await page.click('[data-testid="discard-unrestorable-image"]')
+   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),key),null)
+   assert.equal(await page.$eval('[aria-label="给教练的消息"]',node=>node.value),caption)
+   assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),false)
+   await page.click('.input-row button[type=submit]');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已明确放弃附件'))
+   assert.equal(actions.length,1);assert.equal(actions[0].action,'dialogue_chat');assert.equal(actions[0].message,caption)
+  }catch(error){console.error(JSON.stringify({case:'missing-prepared-attachment',pageErrors,body:await page.evaluate(()=>document.body.innerText.slice(0,3000)),actionCount:actions.length}));await page.screenshot({path:'/private/tmp/issue1066-missing-image-failure.png',fullPage:true});throw error}finally{await page.close()}
  })
 })
 

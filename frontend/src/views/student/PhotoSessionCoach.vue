@@ -15,11 +15,12 @@
             <div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" @submit="answerRound(round)" />
             <p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p>
-            <template v-else-if="phase === 'practice'"><p v-if="!questionForRound(round)">在下方输入答案或证明过程，写好后点击“提交答案”；“发送”用于和教练讨论。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || (!questionForRound(round) && (!!image || imagePreparing || imageOptimizationFailed)) || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? '正在提交…' : '提交答案'}}</button></template>
+            <template v-else-if="phase === 'practice'"><p v-if="!questionForRound(round)">在下方输入答案或证明过程，写好后点击“提交答案”；“发送”用于和教练讨论。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || (!questionForRound(round) && (!!image || imagePreparing || imageOptimizationFailed)) || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? '正在提交…' : '提交答案'}}</button></template>
           </section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(streamed)" /></article>
         </div>
+        <p v-if="imageRestoreFailed" class="error" role="alert">待发送图片尚未恢复，未发送任何替代文字。请重新选择图片，或明确放弃后继续。<button type="button" data-testid="discard-unrestorable-image" :disabled="busy || snapshot?.historicalVersion" @click="discardUnrestorableImage">放弃待发送图片</button></p>
         <p v-if="error" class="error" role="alert">{{ error }} <button v-if="pending" type="button" :disabled="snapshot?.historicalVersion || busy" @click="retry">重试原请求</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="load">同步进度</button></p>
         <p v-if="snapshot.dialoguePending" role="status">上次练习尚未完成。<button type="button" :disabled="snapshot?.historicalVersion || busy" @click="retryDialogue">继续处理</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停练习</button></p>
         <p v-if="snapshot.completion" class="coaching-completed" role="status">本次辅导已结束</p>
@@ -27,7 +28,7 @@
           <div class="learning-controls"><div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('resume','')">继续练习</button></div><button v-if="nextStep" class="stage-next" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(nextStep.id)">继续下一步 →</button><template v-else><span v-if="!snapshot.completion&&!snapshot.canComplete" role="status">先完成并答对一道变式题</span><button class="primary stage-next" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || (!snapshot.completion&&!snapshot.canComplete)" @click="completeQuestion">{{snapshot.completion ? '返回错题本' : '完成本题'}}</button></template></div>
           <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
           <div v-if="image" class="coaching-image-draft"><p>已选解题图片：{{ image.name }} <button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imagePreparing" @click="image=null;imageOptimizationFailed=false">移除</button><span v-if="imageOptimizing" role="status">正在优化图片…</span><button v-if="imageOptimizationFailed" type="button" @click="acceptImage(image || undefined)">重试优化</button></p><img v-if="imagePreview && !imagePreparing && !imageOptimizationFailed" :src="imagePreview" alt="待发送解题图片" /></div>
-          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="2" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button class="voice-input-button" type="button" aria-label="按住说话" :title="voiceButtonTitle" :disabled="voiceButtonDisabled" @pointerdown="voiceInput.begin" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @contextmenu.prevent @keydown.enter.prevent="composerInput?.focus()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" /></svg><span>按住说话</span></button><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">发送</button></div>
+          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="2" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button class="voice-input-button" type="button" aria-label="按住说话" :title="voiceButtonTitle" :disabled="voiceButtonDisabled" @pointerdown="voiceInput.begin" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @contextmenu.prevent @keydown.enter.prevent="composerInput?.focus()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" /></svg><span>按住说话</span></button><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">发送</button></div>
           <p v-if="input.length > 4000" id="photo-coach-draft-limit" class="draft-limit-error" role="alert">文字超过 4000 字（当前 {{ input.length }} 字），已完整保留，请缩短后发送。</p>
           <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
           <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" @retry="voiceInput.refreshAvailability" />
@@ -81,7 +82,7 @@ const phase = computed(() => { const saved=snapshot.value?.viewPhase || snapshot
 const visibleMessages = computed(() => (snapshot.value?.messages || []).map((message,index) => ({message,index})).filter(({message,index}) => !(index === 0 && message.role === 'assistant' && !message.imageId && !message.requestId && !message.roundId && message.content === '这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。')))
 const nextStep = computed(() => steps[steps.findIndex(step => step.id === phase.value) + 1])
 const answers = ref<Record<string,string>>({}), image = ref<File|null>(null), imageInput = ref<HTMLInputElement|null>(null), conversation = ref<HTMLElement|null>(null)
-const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false)
+const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFailed=ref(false), imageRestoreFailed=ref(false)
 const imagePreview=ref('')
 watch(image,file=>{if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value=file?URL.createObjectURL(file):''},{flush:'sync'})
 answers.value = session.readCards()
@@ -143,6 +144,7 @@ function canSwitch() {
 }
 defineExpose({ canSwitch })
 function clearPending(){pending.value=null;conflicted.value=false;try{session.clearIntent()}catch{}}
+function discardUnrestorableImage(){if(disposed||!authorized||busy.value||snapshot.value?.historicalVersion)return;clearPending();imageRestoreFailed.value=false;error.value=''}
 const persistIntent=session.persistIntent
 async function restoreIntent(){const value=await session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
 watch(input,()=>{voiceDraftRevision.value++;remember()},{flush:'sync'})
@@ -176,6 +178,7 @@ async function load() {
 }
 async function execute(path:string,body:any,stream=false) {
   if (snapshot.value?.historicalVersion) return
+  if(imageRestoreFailed.value){error.value='请先重新选择图片，或明确放弃待发送图片。';return}
   if(busy.value || pending.value)return
   voiceInput.cancel()
   const intent={path,body,stream}; pending.value=intent
@@ -222,7 +225,7 @@ async function practiceChat(body:any,signal:AbortSignal) {
 }
 async function retry(){if(pending.value)await run(pending.value)}
 async function pausePractice(){
-  if(busy.value)return
+  if(busy.value||imageRestoreFailed.value)return
   voiceInput.cancel()
   busy.value=true;const ticket=session.begin()
   controller=new AbortController()
@@ -245,16 +248,16 @@ function act(action:LearningAction,message:string,extra:{targetStage?:Phase;ques
 function navigate(viewPhase:Phase){if(viewPhase!==phase.value)void act('enter','',{targetStage:viewPhase})}
 function bookReturnPath(){const value=route.query.returnTo;return typeof value==='string'&&/^\/student\/wrong-book(?:\?[^#]*)?$/.test(value)?value:'/student/wrong-book'}
 async function completeQuestion(){
- if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||voiceInputState.value!=='idle')return
+ if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle')return
  if(snapshot.value.completion){await router.push(bookReturnPath());return}
  if(!snapshot.value.canComplete){error.value='先完成并答对一道变式题';return}
  try{await execute('/action',session.completionCommand())}catch{error.value='本浏览器暂时无法保存完成请求，请释放存储空间后重试。'}
 }
 function retryDialogue(){const value=snapshot.value?.dialoguePending;if(value)void execute('/action',{...value,version:snapshot.value!.version,...(value.action==='navigate'?{viewPhase:'practice'}:{})})}
-function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||voiceInputState.value!=='idle'||round.closed||phase.value!=='practice'||!roundAnswerComplete(round))return;const question=questionForRound(round);if(!question&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;const answer=question?answers.value[round.id]||'':input.value.trim();if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}void act('answer',answer,{questionId:round.id})}
+function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||round.closed||phase.value!=='practice'||!roundAnswerComplete(round))return;const question=questionForRound(round);if(!question&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;const answer=question?answers.value[round.id]||'':input.value.trim();if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}void act('answer',answer,{questionId:round.id})}
 async function acceptImage(file?:File) {
   if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || imagePreparing.value || voiceInputState.value !== 'idle')return
-  image.value=file;imageOptimizationFailed.value=false;imagePreparing.value=true;imageOptimizing.value=false;error.value=''
+  image.value=file;imageOptimizationFailed.value=false;imageRestoreFailed.value=false;imagePreparing.value=true;imageOptimizing.value=false;error.value=''
   try{const prepared=await preparePhotoUpload(file,()=>{imageOptimizing.value=true});if(!disposed&&image.value===file)image.value=prepared}
   catch(cause){if(!disposed){imageOptimizationFailed.value=true;error.value=cause instanceof Error?cause.message:'图片未准备好，请裁剪、重拍或分图上传。'}}
   finally{imagePreparing.value=false;imageOptimizing.value=false}
@@ -264,7 +267,7 @@ function pasteImage(event:ClipboardEvent){const file=Array.from(event.clipboardD
 function dropImage(event:DragEvent){acceptImage(event.dataTransfer?.files?.[0])}
 
 async function send(){
-  if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imagePreparing.value||imageOptimizationFailed.value||voiceInputState.value!=='idle'||input.value.length>4000)return
+  if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imagePreparing.value||imageOptimizationFailed.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||input.value.length>4000)return
   if(image.value){const form=new FormData();form.set('file',image.value);form.set('message',input.value);form.set('version',String(snapshot.value.version));form.set('requestId',crypto.randomUUID());await execute('/image',form);return}
   if(input.value.trim())await act('send',input.value.trim())
 }
@@ -282,7 +285,7 @@ async function prepareMap(){
 function stop(){const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
 async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
-onMounted(async()=>{let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
+onMounted(async()=>{let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;imageRestoreFailed.value=!!restoreError;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
 onUnmounted(()=>{remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
 </script>
 <style scoped>

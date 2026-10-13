@@ -1,11 +1,47 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
-import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
+import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
+test('photo card reason protocol gives every structured type an explicit flag and consistent judgment examples', async () => {
+ let request:any
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify(ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ const prompt=request.messages[0].content as string
+ assert.match(prompt,/requireReason 是 single_choice、multiple_choice、true_false、fill_blank 四种结构化题卡的共同字段/)
+ assert.match(prompt,/题干要求说明理由时设为 true，不需要理由时设为 false/)
+ assert.match(prompt,/不把理由要求加到所有判断题/)
+ for (const [label, requireReason] of [['需要理由',true],['不需要理由',false]] as const) {
+  const line=prompt.split('\n').find(line=>line.startsWith(`判断题（${label}）question 示例：`))
+  assert.ok(line,`missing ${label} example`)
+  const question=JSON.parse(line.slice(line.indexOf('：')+1))
+  assert.equal(question.questionType,'true_false')
+  assert.equal(question.requireReason,requireReason)
+  if(requireReason) assert.match(question.prompt,/说明理由/)
+  else assert.doesNotMatch(question.prompt,/说明理由/)
+  assert.equal(validateDialogueTurn({...ask,question},'').question?.requireReason,requireReason)
+ }
+ const schemaLine=prompt.split('\n').find(line=>line.startsWith('只返回 JSON：'))!
+ const schema=JSON.parse(schemaLine.slice('只返回 JSON：'.length).replace(/。$/,''))
+ assert.equal(schema.question.questionType,'fill_blank')
+ assert.deepEqual(schema.question.blanks,[{id:'blank-1',label:'第1空',placeholder:'请输入答案'}])
+ assert.equal(schema.question.requireReason,false)
+ assert.equal(validateDialogueTurn({...schema,decision:'ask',assessment:null},'').question?.requireReason,false)
+})
+for (const requireReason of [true,false]) test(`photo card reason protocol preserves explicit judgment flag through parsing and snapshot (${requireReason})`, () => {
+ const question={responseMode:'judgment',questionType:'true_false',prompt:requireReason?'判断 $1+1=2$ 是否正确，并说明理由。':'判断 $1+1=2$ 是否正确。',answer:'正确',rubric:'按加法计算',options:[{label:'正确',content:'正确'},{label:'错误',content:'错误'}],requireReason}
+ const turn=validateDialogueTurn({...ask,question},'')
+ assert.equal(turn.question?.requireReason,requireReason)
+ const snapshot=publicDialoguePractice({status:'active',target:'判断',rounds:[{id:'judgment-1',question:turn.question!,hinted:false,closed:false,responses:[]}]})!
+ assert.equal(snapshot.rounds[0].requireReason,requireReason)
+ assert.equal(validateDialogueTurn({...ask,question:{...question,requireReason:undefined}},'').question?.requireReason,undefined,'old payload remains compatible')
+})
 test('错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步', async () => {
  let request:any
  const message='x=63。两边除以3得x-2=61，再两边减去-2。'

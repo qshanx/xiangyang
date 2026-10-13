@@ -106,3 +106,18 @@
 - 大图意图从sessionStorage完整base64改为私有IndexedDB prepared Blob，小元数据在sessionStorage；事务提交才允许上传。原实际Chrome 8MiB图片base64配额异常红回归，新Chrome刷新SHA256、requestId/version、文件名/MIME/lastModified一致；清理、迟到事务、sub/role切换、未知身份、缺Blob均保持安全边界。模块单测24/24、Chrome专项2/2、vue-tsc通过。此处为真实浏览器存储专项，不宣称原始11MB照片已获得或真实生产上传已验。
 - 分步按钮组件自身补44×44px、语义主题、禁用和焦点样式；原实际22.39px高度红回归后，320/390/430/1024/1440宽度×双主题真实点击专项1/1通过，刷新/身份隔离/图像及公式保留。证据 `/private/tmp/issue1066-map-buttons-green3`，原红与两次中间失败保留；这不代替实际长题联调。
 - 桌面归档、长几何题及五种题卡真实前后端补验脚本已准备但本段记录时未执行；不将准备工作记作通过。所有改动收齐后仍需最终干净版本的默认部分CI及独立审查，未推送、未建PR、未合并。
+
+## fdf09d40 固定环境实际补验
+
+- 唯一local-staging入口于2026-10-13T05:50:31.943Z重建：HEAD fdf09d40894cbeb1c78614e96289f928611b10b3、tree4b17b70049b28021d3cceedd78ded16ce26b000e、干净工作树；后端构建/前端启动来源一致。沿用已授权隔离快照，不重新导出或写生产。
+- 桌面1440×900正式details归档路径51项通过：wrong272从数学35新建“归档浏览器验收669276”本40→刷新→移回35→刷新；仅1次POST创建+2次PATCH归属。除notebookId外canonical、candidate/pages/question/coaching/history/sessionHistory和两张原图hash全保持，原答24、待订正与完成时间不变，本题数1→0/原本恢复。证据 `/private/tmp/issue1066-real-browser-archive-desktop-evidence/evidence.json` 与3截图，根查看实际桌面截图；空合成本保留。
+- 五类真实页面、API、正常模型作答均实际保存/电脑刷新/390手机刷新，PG READ ONLY事务核验每条唯一requestId、用户消息/learningRequest、correct且independent=true，均无completion：单选session4b6b610f-60be-4664-b9da-6fdfb9e2b5bc/reqaa6a0857-981a-482b-bb1a-778902964aeb（C）；多选session19591b96-9978-4c51-a0b4-a7fa316fa348/reqfd7545f4-a601-4b40-a540-182d260d9388（A,D）；判断sessiona893545e-483b-4ec0-af2f-c7f0c3faf68f/reqf0eb8405-49d8-43b4-83da-29702b3dc5fb（错误）；多空session37120c95-2fa2-4737-b5ac-2a838136fe9f/reqdc280256-e8a6-4dbe-b61d-d0ec6ae065a7（blank-1 are、blank-2 is及完整理由）；开放session4c5c9556-7c96-4d50-a429-157963a51e24/reqfe5a8856-b661-4bb4-a74b-be429e2df5d0（两个人复数相当we、are而非is/am）。无API/模型拦截或DB seed。原公共题面、完整答案和原始反馈在 `/private/tmp/issue1066-real-card-types-final/evidence.json`、readonly-pg.json，关联Issue/PR正文附有界原文。
+- 上述整体报告仍partial-with-failures-retained：判断两次正常生成都在题干要求理由却遗漏requireReason，因此仅判断选择/保存/刷新通过，实际判断+必填理由分支未通过；不以多空理由或确定性测试冒充。开放首次坏协议触发新安全回退、rounds=[]/canComplete=false，正常讨论和一次换题后才成功。私有脚本曾误点旧关闭轮次，未发作答；定位当前卡后仅补未提交题，原失败记录保留，不重发已保存答案。
+- 长几何正常识别5437ms误把1200×1600完整带图题当成标题，仍ready/complete=true/missing=[]。batch72853d8b-c699-4c66-bf8a-e7e506dd17db、candidate98995016-b9b9-44cc-8acc-ef669461cd8c，实际条件/五子问缺失，脚本停止、未求解/开教练/步骤。原失败 `/private/tmp/issue1066-real-long-geometry-evidence/evidence.json` 保留。后续即使人工核对转录成功，也不证明自动识别质量通过。
+- 同candidate明确人工核对续验通过：官方学生PATCH card接口只转录原图条件/五子问，保留rawCard、原答14/7/7/28/48与原图SHA；未写正确答案/analysis。真实solve独立返回AC10、AD/DC5、BD5、周长24、面积24，再teacher/map得sessionade2fb41-8499-4400-a80c-dfea9f41dae7。一次lazy map生成9步，1440/390均真实全翻阅、首尾禁用、第2步刷新、回全文/全文刷新、原图1200×1600及hash保持，公式67个无katex-error/横溢，教练事实全字段不变、无作答/阶段/完成写入；根逐段读取原地图与9步并查看手机末步/电脑原图截图。证据 `/private/tmp/issue1066-real-long-geometry-reviewed-evidence-attempt4/evidence.json`、semantic-audit.md与6截图；同fdf09d40组件blobc5e0257a8c7e9660a9e57fb401bfceb07c0204c5，dirty仅验收文档。仅证明人工核对合成样本的AC07实际路径，不证明自动识别或编辑器UI通过：前三次私有driver分别误判crop入口、无效Meta+A组合、未实际全选导致title追加，原失败保留；第三次只发1次PATCH、精确题面断言拦住，无模型调用，最后通过正式API精确修正。
+
+## 最后两处协议与附件保护补修
+
+- 判断理由的只读诊断：parser/public snapshot会保留显式true/false，未发现丢字段；拍题生成prompt把理由说明接在填空段且完整JSON示例遗漏新增字段，共享聊天prompt却有判断理由示例。按可证伪假设仅修producer提示词：四型共用显式布尔、需要/不需要理由两个判断示例、完整填空结构示例；不猜题干、不强制所有判断理由、不改旧payload兼容或评分状态。新增确定性合同先红1失败/2通过（缺共有字段指令），补修后3/3通过；真实模型因果尚需固定版本单次复验，之前两次失败不覆盖。
+- 附件恢复失败曾只提示error但可能让记住的caption作为新纯文本发送。新增真实Photo组件+明确模拟API红回归，发送disabled实际false导致断言失败；最小保护让恢复错误阻止发送/Enter/作答及覆盖待办的动作，原metadata/草稿保留，刷新仍受保护。学生明确“放弃待发送图片”才清意图并恢复讨论，或明确重新选图；未自动降为无图发送。
+- 该专项一次复验在初次页面等待8000ms超时，原超时未改，原因未确定、不冒称已修复；加入有界失败诊断后同例1/1通过。独立组件host显式预打包已有Element Plus依赖后，prepared Blob/安全回退/缺图保护三项串行3/3通过（0skip），vue-tsc通过。最终默认CI仍需完整执行，专项通过不替代该证明。
