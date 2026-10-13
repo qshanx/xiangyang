@@ -16,6 +16,12 @@
 - 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。先红 1 失败/1 通过；仅修改 browser 外层默认值后整文件 12/12、零跳过通过。
 - 未验证边界：计时合同通过不代表完整浏览器或新提交 CI 已通过，实际统一门禁结果以 #1066 为准。
 
+### TEST-CI-DOC-SCOPE-001
+
+- 状态：已覆盖；用途：回归保护；层级：单元；来源：[#1066 文档范围阻断](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6143978923)。
+- 资产：`scripts/test/local-ci-plan.spec.mjs` 的 `documentation and CI configuration avoid business regression`，已进入 configuration 执行组；核对既有根文档分类、混合业务/配置不收窄及相邻可执行文件仍阻断。
+- 命令：`node --test --test-name-pattern='documentation and CI configuration avoid' scripts/test/local-ci-plan.spec.mjs`。原REGRESSION.md返回full先红1/1失败，精确登记后1/1通过；纯分类无外部服务，完整统一门禁仍另验。
+
 ## #28 PeriodicLearningSummary 自动化
 
 `TEST-PERIODIC-SUMMARY-003` 覆盖自动/late-evidence job 的稳定 business key、同 generation 重放、next generation 新 job、Event inbox 去重、committed Evidence fence 的私有锁序，以及 generated event 无消费者安全停放。测试只经 PeriodicLearningSummary、其私有 automation/refresh handler、Prisma store observable transaction seam 与一个既有 Nest Pump；不引入 HTTP、提醒或数据库连接。
