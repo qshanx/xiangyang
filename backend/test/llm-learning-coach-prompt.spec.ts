@@ -178,5 +178,5 @@ test('学生端直连流式模型实际收到完整 AI 学习教练提示词', a
   assert.equal(requestParams.system, undefined, '系统规则只由完整 messages 表达')
   const systemMessages = requestParams.messages.filter((message: any) => message.role === 'system')
   assert.equal(systemMessages.length, 2)
-  assert.match(systemMessages[1].content, /本轮若出选择题或填空题/)
+  assert.match(systemMessages[1].content, /本轮若出单选、多选、判断或填空题/)
 })

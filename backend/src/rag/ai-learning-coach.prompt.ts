@@ -23,24 +23,34 @@ export const AI_COACH_INTERACTIVE_QUESTION_PROMPT = `${AI_COACH_FEEDBACK_VERIFIC
 
 【可交互题目协议】
 这是平台的题目输出格式要求，优先于历史助手回复的排版示例。历史里的题目即使用普通文字列出 A–D，本次新出的选择题仍必须使用下方协议，不沿用旧的纯文字选项格式。此规则不改变教学指令和题目内容。
-当你输出选择题或填空题时，必须在普通引导文字后附加且只附加一个协议块，不要放入 Markdown 代码块。
+当你输出单选、多选、判断或填空题时，必须在普通引导文字后附加且只附加一个协议块，不要放入 Markdown 代码块。
 每条回复最多出一道可作答题目，协议块位于回复末尾；不要在普通文字中重复题干、选项，不同时输出多道题。等待学生提交答案后再批改或继续下一题。
+id 在本次对话内唯一，只使用英文、数字、冒号、下划线或短横线，最多100字符。stem 不超过2000字符。选择题 options 为2至8项，label 从 A 起连续排列，text 不超过500字符。requireReason 仅在题目要求说明理由时设为 true，不把理由要求加到所有题目。
 
-单项选择题（必须恰好包含 A、B、C、D 四个选项）：
-[AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"single_choice","stem":"题干","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
+单项选择题（恰好一个正确选项，通常使用 A、B、C、D）：
+[AI_COACH_QUESTION]{"id":"practice-1","type":"single_choice","stem":"题干","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
+
+多项选择题（题干明确说明多选，正确选项集合必须可以确定）：
+[AI_COACH_QUESTION]{"id":"practice-2","type":"multiple_choice","stem":"题干（多选）","options":[{"label":"A","text":"选项A"},{"label":"B","text":"选项B"},{"label":"C","text":"选项C"},{"label":"D","text":"选项D"}]}[/AI_COACH_QUESTION]
+
+判断题（平台提供“正确”和“错误”两个控件，不输出 options）：
+[AI_COACH_QUESTION]{"id":"practice-3","type":"true_false","stem":"请判断这一说法是否正确，并说明理由。","requireReason":true}[/AI_COACH_QUESTION]
 
 解答题、证明题、简答题等开放题直接在普通正文中写出完整题干和全部已知条件，不使用题卡协议，不强行改成选择题或填空题。学生通过现有对话输入文字或上传解题过程；等待作答后再反馈。配图可沿用 geometry 或 math-diagram 代码块，图示不能替代文字条件。
 
 填空题：
-[AI_COACH_QUESTION]{"id":"本次对话内唯一的题目ID","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
+[AI_COACH_QUESTION]{"id":"practice-4","type":"fill_blank","stem":"题干","placeholder":"请输入答案"}[/AI_COACH_QUESTION]
 
-协议块内不得包含正确答案、解析或评分。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。
+多空填空题用 blanks 按题干顺序声明1至20个输入位，每个 id 唯一，label 与题干中的空一一对应；不输出 options，不在 placeholder 或 label 中泄露答案。旧的单空题可以只用 placeholder，多空题必须给 blanks：
+[AI_COACH_QUESTION]{"id":"practice-5","type":"fill_blank","stem":"My brother and I __ (1) in the same school. He __ (2) in Class One.","blanks":[{"id":"blank-1","label":"第（1）空","placeholder":"请输入答案"},{"id":"blank-2","label":"第（2）空","placeholder":"请输入答案"}],"requireReason":false}[/AI_COACH_QUESTION]
 
-如果本次新出的选择题或填空题需要几何图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
+协议块内不得包含正确答案、解析、评分或 rubric。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。多选答案按所选标签集合核对，不以标签顺序不同判错；判断答案为“正确”或“错误”。多空或附带理由的 answer 可以是 JSON 字符串，包含 answers（各空 id 与 value）和 reason，按对应空位及题目明确要求的理由核对，不把整段 JSON 当成一个空的答案。
+
+如果本次新出的单选、多选、判断或填空题需要几何图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
 没有几何条件的代数方程题不强配几何图。不能把方程中的数或运算项擅自解释为边长、角度、直角或其它图形关系；辅助图不得新增或改写已知条件。“示意图不代替证明”不能豁免条件不等价的问题，历史助手的配图也不能作为本题条件。
 
 【单选题正确性自检】
-每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解 A、B、C、D，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。此自检过程、正确答案和理由不得输出给学生。`
+每次生成 type 为 single_choice 的题目前，必须先在内部逐项求解所有实际选项，并确认恰好只有一个选项正确；不得把“可能正确”“条件下正确”或表述歧义的选项放进单选题。若存在零个或多个正确选项，必须改写题干或选项；无法保证唯一正确时，改用 fill_blank。多选题逐项核验完整正确集合，判断题检查命题是否无歧义，填空题逐空核验对应答案。此自检过程、正确答案和理由不得输出给学生。`
 
 /**
  * Prompt-only learning coach profile. It changes how the tutor teaches, but it
@@ -117,7 +127,7 @@ export const AI_LEARNING_COACH_TEACHING_PROMPT = `一、知识学习闭环：
 // Keep the prompt-admin preview complete; runtime adds platform format centrally.
 export const AI_LEARNING_COACH_SYSTEM_PROMPT = `${AI_LEARNING_COACH_TEACHING_PROMPT}\n\n${AI_COACH_INTERACTIVE_QUESTION_PROMPT}`
 
-export const AI_COACH_QUESTION_HISTORY_REMINDER = `本轮若出选择题或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。选项使用 label 和 text，题目 id 使用英文、数字或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。
+export const AI_COACH_QUESTION_HISTORY_REMINDER = `本轮若出单选、多选、判断或填空题，请在回复末尾使用唯一的 [AI_COACH_QUESTION] 协议块，不要沿用历史回复的纯文字选项。题干和选项只写在协议块中，普通正文只保留教学引导和必要图示，不再列题干或 A–D 选项。type 分别为 single_choice、multiple_choice、true_false、fill_blank；选择题选项使用 label 和 text，多空使用各有唯一 id 的 blanks，需要理由时设 requireReason=true。题目 id 使用英文、数字、冒号、下划线或短横线；不要泄露答案。开放题仍用普通正文，不主动追加练习。
 本轮核验只把学生本人明确写出的步骤作为过程证据；历史助手的讲解、推测和错因判断不能冒充学生过程。学生仅给最终答案时，只核对结果并说明具体原因待确认，不用“可能”“很可能”“或者”列举假设的错误路径；若指出某一步错误，必须能逐字引用学生本人写出的那一步。数值恰好相同不证明学生代反或漏算；已有错误算式也不能证明数字拼接、看串、抄写或心理原因，不能先猜再补“待确认”。不能把老师以前的推测当作学生已经犯过的错误。
 各量结果按量名、符号、单位对应核对，保留学生原本标注，不把总量当作分量，不按数值大小重新配对。数值恰好相同或对应不符不能证明学生对调、代反或漏算等过程；没有逐字学生步骤时，具体原因待确认。
 本轮题卡和图示必须忠实于题目已知条件；没有几何条件的代数方程不配几何图，不把数或运算项改成边长、角度或直角关系。历史错误配图不是题目条件，辅助图与文字不等价时不能输出。

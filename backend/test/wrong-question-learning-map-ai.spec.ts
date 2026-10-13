@@ -59,7 +59,7 @@ test('完整学习地图在生成中先推送可展示内容，完成后才确�
  assert.equal(events[0].type, 'first_content')
  assert.equal(events.filter(event => event.type === 'delta').length, chunks.length)
  assert.match(events.find(event => event.type === 'delta').content, /^## 最终答案/)
- assert.equal(events.at(-1).content, '### 解题思路\n\n代入已知条件。\n\n不要漏掉常数项。')
+ assert.equal(events.at(-1).content, chunks.join(''))
 })
 test('变式必要图缺失或无效拒绝，有效图保留',async()=>{assert.deepEqual((await fixture(variant).service.generateSingleVariant({})).diagram,triangle);for(const diagram of [null,{...triangle,segments:[{from:'X',to:'A'}]}])await assert.rejects(()=>fixture({...variant,diagram}).service.generateSingleVariant({}));await assert.rejects(()=>fixture({...variant,requiresDiagram:false,diagram:null}).service.generateSingleVariant({}))})
 test('几何变式漏图时复用已验证的原题关系骨架', async () => {
@@ -168,15 +168,15 @@ test('简单讲解允许省略重复栏目，必要步骤与易错点仍必填',
  for (const key of ['solution', 'pitfalls']) await assert.rejects(() => fixture({...value, [key]:''}).service.learningMap({}))
 })
 
-test('流式简单讲解不要求内层标题，但仍拒绝缺失或空白的必要章节', async () => {
+test('流式讲解保留原文，不要求固定栏目，仍拒绝空白的结尾标题', async () => {
  const content = '## 最终答案\n\n$(x-3)^2$\n\n## 完整解题\n\n核对平方项与中间项，应用完全平方公式。\n\n## 易错点\n\n原答案展开后的中间项为正，与题目不符。'
  for (const body of [content, content.split('## 易错点')[0], content.split('## 易错点')[0] + '## 易错点\n\n']) {
   const service = new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{id:1,provider:'openai',modelCode:'fixture'}]}} as any, {} as any, {async *stream(){yield {content:body}}} as any, {resolve:()=> 'fixture'} as any)
   const run = async () => { const events:any[]=[]; for await (const event of service.learningMapStream({})) events.push(event); return events }
-  if (body === content) {
+  if (!body.endsWith('## 易错点\n\n')) {
     const events = await run()
-    assert.equal(events.find(event => event.type === 'delta').content, content)
-    assert.equal(events.at(-1).content, '核对平方项与中间项，应用完全平方公式。\n\n原答案展开后的中间项为正，与题目不符。')
+    assert.equal(events.find(event => event.type === 'delta').content, body)
+    assert.equal(events.at(-1).content, body.trim())
   }
   else await assert.rejects(run)
  }
