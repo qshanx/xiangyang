@@ -28,7 +28,7 @@
  <button class="primary" :disabled="cardDisabled(message)||!cardAnswers[message.id]?.trim()" @click="submitCard(message)">提交答案</button>
  <p v-if="cardAnswered(message)">已作答，批改见下方对话。</p><p v-else-if="message.stage!==chat.stage">返回{{steps.find(s=>s.phase===message.stage)?.label}}后可继续作答。</p>
 </section>
-<section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!splitAiCoachMessage(message.content).openQuestion" class="question-card" role="status">题卡暂未生成完整，你可以继续对话或重试。<button class="quiet" :disabled="busy||waitingForSavedReply" @click="send('请重新生成上一道完整的可交互题卡，保留原题知识目标。')">重新生成题卡</button></section>
+<section v-else-if="message.role==='assistant'&&message.status==='complete'&&message.content.includes('[AI_COACH_QUESTION]')&&!splitAiCoachMessage(message.content).openQuestion" class="question-card" role="status">这道练习暂时没准备好，你可以继续和教练讨论。<button class="quiet" :disabled="busy||waitingForSavedReply" @click="send('请围绕同一知识目标换一道练习。')">换一道练习</button></section>
 <WrongQuestionSourceImage v-if="message.imageId" :wrong-question-id="id" :coaching-image-id="message.imageId" /><div v-if="message.status==='failed'||message.status==='stopped'" class="incomplete">{{ message.status==='stopped'?'已暂停，内容已保留':'回复未完成，内容已保留' }}<button class="quiet" :disabled="busy" @click="retry(message)">{{message.stage===chat.stage?'重新回复':'返回该步骤重试'}}</button></div></article></div>
           <details v-if="snapshot.messages.length>1"><summary>此前的学习记录</summary><WrongQuestionLearningHistory :wrong-question-id="id" legacy-only /></details>
           <p v-if="busy||waitingForSavedReply" class="thinking" role="status"><span class="reply-pulse" aria-hidden="true">●</span> {{ busy?(hasReply?'教练正在回复…':'教练正在看你的思路…'):'正在恢复回复…' }} {{ busy?elapsedSeconds+' 秒':'' }}</p>
@@ -44,6 +44,7 @@
             <template v-if="chat.stage==='practice'"><button v-for="label in ['给点提示','简单一点','难一点','换一道']" :key="label" class="quiet" type="button" :disabled="busy" @click="send(label)">{{label==='换一道'?'再练一道':label}}</button><button class="quiet" type="button" @click="stop">暂停</button></template>
           </div>
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy" @click="removeSelectedImage">移除图片</button></div>
+          <button v-if="activeOpenTask" class="secondary" type="button" :disabled="busy||controlling||waitingForSavedReply||voiceInputState!=='idle'||(!input.trim()&&!pendingImage&&!hasPendingImage)" @click="submitOpenAnswer">提交本题作答</button>
           <div class="input-row"><button class="mobile-more quiet" type="button" aria-label="更多学习操作" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">＋</button><button class="desktop-upload quiet" type="button" aria-label="上传解题过程" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">＋ 上传解题过程</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="draftTooLong" :aria-describedby="draftTooLong ? 'wrong-draft-limit' : undefined" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : isMobile ? (chat.stage==='practice'?'输入你的答案…':'输入你的想法…') : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="draftTooLong || voiceInputState !== 'idle' || (!input.trim()&&!pendingImage&&!hasPendingImage)">发送</button></div>
           <p v-if="draftTooLong" id="wrong-draft-limit" class="draft-limit-error" role="alert">草稿超过 4000 字，请缩短后发送（当前 {{ input.length }} 字）。</p>
           <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" @retry="voiceInput.refreshAvailability" />
@@ -73,7 +74,7 @@ import CoachAnswerOptions from '@/components/student/CoachAnswerOptions.vue'
 import { useVoiceInput } from '@/composables/useVoiceInput'
 import VoiceRecordingFeedback from '@/components/VoiceRecordingFeedback.vue'
 import VoiceInputAvailability from '@/components/VoiceInputAvailability.vue'
-import { splitAiCoachMessage, findAiCoachSubmission, buildAiCoachAnswerMessage, parseAiCoachAnswer } from '@/utils/aiCoachQuestion'
+import { splitAiCoachMessage, findAiCoachSubmission, buildAiCoachAnswerMessage, parseAiCoachAnswer, parseAiCoachOpenTask } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
@@ -88,7 +89,7 @@ function compactOptions(content:string){
 }
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Message = { id:string; role:'user'|'assistant'; content:string; stage:Phase; status:'complete'|'streaming'|'stopped'|'failed'; requestId?:string; replyTo?:string; imageId?:number }
-type Chat = { sessionId:string; revision:number; stage:Phase; messages:Message[]; drafts:Partial<Record<Phase,string>>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
+type Chat = { sessionId:string; revision:number; stage:Phase; messages:Message[]; drafts:Partial<Record<Phase,string>>; practiceSubmissions?:Array<{questionId:string;questionMessageId:string;questionType:import('@/utils/aiCoachQuestion').AiCoachQuestion['type']|'open';answer:string;verdict:'correct'|'incorrect'|'unclear'}>; collection:{status:string; through:number; summary?:string; items?:Array<{id:string; questionQuote:string; answerQuote:string; reason:string; answerMessageId:string}>} }
 type Snapshot = {wrongQuestionId:number; conversation:Chat; messages:Array<{role:string;content:string}>; learningMap?:{content:string;diagram?:GeometryDiagram}; question:{subject?:string;type?:string;title:string;userAnswer:string;hasSourceImage?:boolean;diagram?:GeometryDiagram;options:Array<{label:string;content:string}>}}
 let analyticsOpened = false
 const steps = questionLearningSteps
@@ -111,14 +112,16 @@ const mapContent=computed(()=>snapshot.value?.learningMap?.content||mapReply.val
 const canPrepareMapDiagram=computed(()=>!!snapshot.value?.learningMap?.content.trim()&&!!snapshot.value.question.diagram&&!snapshot.value.learningMap.diagram&&mapReply.value?.status!=='streaming')
 async function prepareMap(){await send(mapPrompt)}
 const cardAnswers=ref<Record<string,string>>({})
+const activeOpenTask=computed(()=>{if(!snapshot.value||chat.value.stage!=='practice')return;const message=chat.value.messages.filter(m=>m.role==='assistant'&&m.stage==='practice'&&m.status==='complete'&&m.content.includes('[AI_COACH_QUESTION]')).at(-1);if(!message)return;const task=parseAiCoachOpenTask(message.content);if(!task||chat.value.practiceSubmissions?.some(r=>r.questionMessageId===message.id&&r.verdict==='correct'))return;return {...task,messageId:message.id}})
+async function submitOpenAnswer(){const task=activeOpenTask.value;if(!task||busy.value||waitingForSavedReply.value)return;const answer=input.value.trim()||(pendingImage.value||hasPendingImage.value?'我的作答见图片':'');if(!answer)return;const content=`我的作答：${answer}\n\n[AI_COACH_ANSWER]${JSON.stringify({questionId:task.id,questionMessageId:task.messageId,questionType:'open',answer})}[/AI_COACH_ANSWER]`;if(answer.length>2000||content.length>4000){error.value='本次作答过长，请缩短后提交。';return}await send(content);if(!error.value){input.value='';session.remember('practice','')}}
 function questionFor(message:Message){return splitAiCoachMessage(message.content).question}
 function optionsFor(message:Message){const q=questionFor(message);return q?.type==='single_choice'?q.options.map(o=>({label:o.label,content:o.text})):[]}
 function fillPlaceholder(message:Message){const q=questionFor(message);return q?.type==='fill_blank'?q.placeholder||'请输入答案':'请输入答案'}
-function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message)}
+function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message,chat.value.practiceSubmissions||[])}
 function cardAnswered(message:Message){return !!cardSubmission(message)}
-function cardAnswer(message:Message){return cardSubmission(message)?.answer??cardAnswers.value[message.id]??''}
+function cardAnswer(message:Message){return cardSubmission(message)?.answer??cardAnswers.value[message.id]??findAiCoachSubmission(chat.value.messages,message)?.answer??''}
 function cardDisabled(message:Message){return busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||cardAnswered(message)}
-async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswers.value[message.id]?.trim();if(!q||!answer||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,'card-'+message.id)}
+async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content)}
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
 const mobileStepsOpen=ref(false),mobileSourceOpen=ref(false),mobileMoreOpen=ref(false)
@@ -193,11 +196,12 @@ function keepPending(value:PendingSend|null){pendingSend=value;pendingRevision.v
 const hasPendingImage=computed(()=>pendingRevision.value>=0&&!!pendingSend?.imageId)
 const waitingForSavedReply=computed(()=>snapshot.value?.conversation.messages.some(m=>m.status==='streaming'))
 function composerDraft(value:string){
+ const openAnswer=parseAiCoachAnswer(value);if(openAnswer?.questionType==='open')return openAnswer.answer==='我的作答见图片'?'':openAnswer.answer
  const answer=parseAiCoachAnswer(value);if(!answer)return value
  const visible=splitAiCoachMessage(value).markdown
  return visible.trim()===`${answer.questionType==='single_choice'?'我的选择':'我的答案'}：${answer.answer}`?'':visible
 }
-function apply(value:any){const accepted=session.accept((value.data||value) as Snapshot);if(accepted)snapshot.value=accepted}
+function apply(value:any){const accepted=session.accept((value.data||value) as Snapshot);if(accepted){snapshot.value=accepted;if(!input.value&&activeOpenTask.value){const previous=chat.value.messages.filter(m=>m.role==='user').map(m=>parseAiCoachAnswer(m.content)).filter(a=>a?.questionType==='open'&&a.questionMessageId===activeOpenTask.value?.messageId).at(-1);if(previous)input.value=composerDraft(`[AI_COACH_ANSWER]${JSON.stringify(previous)}[/AI_COACH_ANSWER]`)}}}
 async function prepareMapDiagram(){
  if(!canPrepareMapDiagram.value||drawingMapDiagram.value||busy.value)return
  drawingMapDiagram.value=true;error.value=''
