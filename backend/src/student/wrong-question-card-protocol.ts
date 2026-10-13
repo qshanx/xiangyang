@@ -16,7 +16,7 @@ export function readCoachCard(value: any): CoachCard | undefined {
     card.options = value.options.map((o: any) => ({ label: o.label, text: o.text.trim() }))
   }
   if (value.blanks !== undefined) {
-    if (card.type !== 'fill_blank' || !Array.isArray(value.blanks) || !value.blanks.length || value.blanks.length > 20 || value.blanks.some((b: any) => !text(b?.id, 100) || !identifier.test(b.id) || b.label !== undefined && !text(b.label, 200) || b.placeholder !== undefined && !text(b.placeholder, 100)) || new Set(value.blanks.map((b: any) => b.id)).size !== value.blanks.length) return
+    if (card.type !== 'fill_blank' || !Array.isArray(value.blanks) || !value.blanks.length || value.blanks.length > 20 || value.blanks.some((b: any) => !text(b?.id, 100) || !identifier.test(b.id) || b.label !== undefined && !text(b.label, 100) || b.placeholder !== undefined && !text(b.placeholder, 100)) || new Set(value.blanks.map((b: any) => b.id)).size !== value.blanks.length) return
     card.blanks = value.blanks.map((b: any) => ({ id: b.id, ...(b.label ? { label: b.label } : {}), ...(b.placeholder ? { placeholder: b.placeholder } : {}) }))
   }
   if (value.placeholder !== undefined && !text(value.placeholder, 100)) return
@@ -62,7 +62,7 @@ export function validateCoachAnswer(card: Pick<CoachCard, 'type' | 'options' | '
     let value: any
     try { value = JSON.parse(answer) } catch { throw new BadRequestException('请填写完整答案和理由') }
     const ids = card.blanks?.map(b => b.id) || ['answer']
-    if (!Array.isArray(value.answers) || value.answers.length !== ids.length || value.answers.some((a: any) => !ids.includes(a?.id) || !text(a.value, 1500)) || new Set(value.answers.map((a: any) => a.id)).size !== ids.length || card.requireReason && !text(value.reason, 1500)) throw new BadRequestException('请填写全部空位和所需理由')
+    if (!Array.isArray(value.answers) || value.answers.length !== ids.length || value.answers.some((a: any) => !ids.includes(a?.id) || !text(a.value, 500)) || new Set(value.answers.map((a: any) => a.id)).size !== ids.length || card.requireReason && !text(value.reason, 1000)) throw new BadRequestException('请填写全部空位和所需理由')
     selected = value.answers[0].value.trim()
   } else if (!text(answer, 2000)) throw new BadRequestException('请填写答案')
   if (card.type === 'single_choice' || card.type === 'multiple_choice') {

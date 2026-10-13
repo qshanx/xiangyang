@@ -24,6 +24,12 @@ test('multi-blank envelope preserves ids, all values and reason; malformed/missi
   for (const invalid of [{ answers: [{ id: 'first', value: '1' }], reason: '理由' }, { answers: [{ id: 'first', value: '1' }, { id: 'first', value: '2' }], reason: '理由' }, { answers: [{ id: 'first', value: '1' }, { id: 'second', value: '2' }] }]) assert.throws(() => validateCoachAnswer(card, JSON.stringify(invalid)))
 })
 
+test('card labels and compound answer bounds match the student controls', () => {
+  assert.equal(readCoachCard({ ...card, blanks: [{ id: 'first', label: '字'.repeat(101) }] }), undefined)
+  assert.throws(() => validateCoachAnswer(card, JSON.stringify({ answers: [{ id: 'first', value: '字'.repeat(501) }, { id: 'second', value: '2' }], reason: '理由' })))
+  assert.throws(() => validateCoachAnswer(card, JSON.stringify({ answers: [{ id: 'first', value: '1' }, { id: 'second', value: '2' }], reason: '字'.repeat(1001) })))
+})
+
 test('correct receipt is saved with the exact answer before canComplete; response loss replays one judgment', async () => {
   const f = fixture()
   assert.equal((await f.service.read(8, 7)).canComplete, false)
