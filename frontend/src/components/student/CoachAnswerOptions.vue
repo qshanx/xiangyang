@@ -1,9 +1,9 @@
 <template>
   <fieldset class="coach-options" :disabled="disabled">
-    <legend>{{ multiple ? '多选题 · 可选择多个选项' : '单选题 · 选择一个选项' }}</legend>
+    <legend>{{ judgment ? '判断题 · 选择正确或错误' : multiple ? '多选题 · 可选择多个选项' : '单选题 · 选择一个选项' }}</legend>
     <label v-for="option in options" :key="option.label" :class="{ selected: selected(option.label) }">
       <input :type="multiple ? 'checkbox' : 'radio'" :name="groupName" :checked="selected(option.label)" :value="option.label" @change="choose(option.label)" />
-      <strong>{{ option.label }}</strong><span v-html="renderRichMarkdown(option.content)" />
+      <strong v-if="!judgment">{{ option.label }}</strong><span v-html="renderRichMarkdown(option.content)" />
     </label>
   </fieldset>
 </template>
@@ -11,7 +11,7 @@
 import { useId } from 'vue'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 const groupName = useId()
-const props = defineProps<{ modelValue?: string; options: Array<{ label: string; content: string }>; multiple?: boolean; disabled?: boolean }>()
+const props = defineProps<{ modelValue?: string; options: Array<{ label: string; content: string }>; multiple?: boolean; judgment?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const selected = (label: string) => (props.modelValue || '').split(',').includes(label)
 function choose(label: string) {
