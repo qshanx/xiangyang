@@ -156,3 +156,59 @@ test('真实拍题页面选择大图后优化，上传失败保留并以相同�
     assert.deepEqual(pageErrors, [])
   } finally { await browser?.close(); await server.close() }
 })
+
+test('拍题辅导预览最终上传图，方向正确且替换、重试、卸载清理对象URL', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 60000 }, async () => {
+  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-coach-image-')
+  const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/coach',component:Coach,props:{sessionId:'preview-session'}},{path:'/student/wrong-book',component:{render:()=>h('p','错题本')}}]});await router.push('/coach');window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+    name: 'coaching-image-preview', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__coach-image') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:coach-image"></script>') }) }, resolveId(id) { if (id === 'virtual:coach-image') return '\0virtual:coach-image' }, load(id) { if (id === '\0virtual:coach-image') return source },
+  }], server: { host: '127.0.0.1', port: 0 } })
+  let browser
+  try {
+    await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
+    const page = await browser.newPage(); page.setDefaultTimeout(12000)
+    await page.evaluateOnNewDocument(() => {
+      window.__uploads = []; window.__previewFiles = {}; window.__revoked = []
+      const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL), send = XMLHttpRequest.prototype.send
+      URL.createObjectURL = file => { const url = create(file); window.__previewFiles[url] = file; return url }
+      URL.revokeObjectURL = url => { window.__revoked.push(url); return revoke(url) }
+      XMLHttpRequest.prototype.send = function(body) { if (body instanceof FormData && body.get('file') instanceof File) window.__uploads.push({ file: body.get('file'), requestId: body.get('requestId') }); return send.call(this, body) }
+    })
+    let attempts = 0
+    const snapshot = { sessionId: 'preview-session', wrongQuestionId: null, version: 1, phase: 'guide', messages: [], question: { title: '示例题', hasSourceImage: false }, learningMap: { content: '示例讲解' } }
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return void request.continue()
+      if (path.endsWith('/image') && ++attempts === 1) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成图片上传失败' }) })
+      return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: path.endsWith('/coaching') || path.endsWith('/image') ? snapshot : { enabled: false } }) })
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__coach-image`); await page.waitForSelector('.photo-session-coach input[type=file]')
+    const choose = rotated => page.evaluate(async rotated => {
+      const canvas = document.createElement('canvas'); canvas.width = rotated ? 120 : 320; canvas.height = rotated ? 80 : 180
+      const context = canvas.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height); context.fillStyle = '#e00'; context.fillRect(0, 0, 30, 30)
+      const jpeg = new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .95))).arrayBuffer())
+      const exif = new Uint8Array([255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,1,0,18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0])
+      const file = new File(rotated ? [jpeg.slice(0,2), exif, jpeg.slice(2), new Uint8Array(9 * 1024 * 1024)] : [jpeg], rotated ? 'rotated.jpg' : 'replacement.jpg', { type: 'image/jpeg' })
+      const transfer = new DataTransfer(); transfer.items.add(file); const input = document.querySelector('input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, rotated)
+    await choose(true); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalHeight === 120)
+    const firstUrl = await page.$eval('.coaching-image-draft img', image => image.src)
+    assert.equal(await page.$eval('.coaching-image-draft img', image => image.naturalWidth), 80)
+    await choose(false); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalWidth === 320)
+    assert.equal(await page.evaluate(url => window.__revoked.includes(url), firstUrl), true)
+    await choose(true); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalWidth === 80)
+    const preview = await page.$eval('.coaching-image-draft img', image => image.src)
+    await page.click('.input-row button[type=submit]'); await page.waitForSelector('.learning-panel > .error')
+    assert.equal(await page.$eval('.coaching-image-draft img', image => image.src), preview)
+    assert.equal(await page.evaluate(url => window.__uploads[0].file === window.__previewFiles[url], preview), true, '预览就是本次实际上传的最终File')
+    await page.$$eval('.learning-panel > .error button', buttons => buttons.find(button => button.textContent === '重试原请求').click())
+    await page.waitForFunction(() => !document.querySelector('.coaching-image-draft'))
+    const uploaded = await page.evaluate(async () => Promise.all(window.__uploads.map(async item => ({ requestId: item.requestId, digest: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await item.file.arrayBuffer()))].join(',') }))))
+    assert.equal(uploaded.length, 2); assert.deepEqual(uploaded[0], uploaded[1]); assert.equal(await page.evaluate(url => window.__revoked.includes(url), preview), true)
+    await choose(false); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalWidth === 320)
+    const unmounted = await page.$eval('.coaching-image-draft img', image => image.src)
+    await page.evaluate(() => window.fixtureRouter.push('/student/wrong-book')); await page.waitForFunction(() => !document.querySelector('.photo-session-coach'))
+    assert.equal(await page.evaluate(url => window.__revoked.includes(url), unmounted), true)
+  } finally { await browser?.close(); await server.close() }
+})

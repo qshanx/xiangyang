@@ -88,7 +88,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       if (current(ticket) && !controller.signal.aborted) await hooks.settled?.()
     }
   }
-  function clear() { stop(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':cards', ':completion']) { try { storage.removeItem(key + suffix) } catch {} } }
+  function clear() { stop(); if (target.kind === 'wrong-question') { try { storage.removeItem('wrong-question-draft-session') } catch {} } snapshot = undefined; pending = null; for (const phase of Object.keys(drafts)) delete drafts[phase as LearningPhase]; for (const suffix of ['', ':pending', ':cards', ':completion', ':map-reading']) { try { storage.removeItem(key + suffix) } catch {} } }
   return {
     key, accept, command, completionCommand, clearCompletion: () => write(':completion', null), perform, capture, current, stop,
     begin: () => { stop(); return capture() },

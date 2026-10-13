@@ -28,5 +28,5 @@ function setValue(index: number, value: string) {
 function setReason(reason: string) { if (!props.disabled) emit('update:modelValue', encodeAiCoachAnswer(props.question, parts.value.values, reason)) }
 </script>
 <style scoped>
-.coach-card-answer,.blank-fields{display:grid;gap:12px;min-width:0}.blank-fields label,.reason-field{display:grid;gap:6px;min-width:0}.blank-fields span,.reason-field span{font-size:13px;color:var(--color-text-secondary)}input,textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--color-control-border);border-radius:8px;color:var(--color-text);background:var(--color-surface);font:inherit}textarea{resize:vertical}input:focus-visible,textarea:focus-visible{outline:2px solid var(--color-focus-ring);outline-offset:2px}
+.coach-card-answer,.blank-fields{display:grid;gap:12px;min-width:0}.blank-fields label,.reason-field{display:grid;gap:6px;min-width:0}.blank-fields span,.reason-field span{font-size:13px;color:var(--color-text-secondary)}input,textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--color-control-border);border-radius:8px;color:var(--color-text-primary);background:var(--color-bg-card);font:inherit}textarea{resize:vertical}input:focus-visible,textarea:focus-visible{outline:2px solid var(--color-focus-ring);outline-offset:2px}
 </style>

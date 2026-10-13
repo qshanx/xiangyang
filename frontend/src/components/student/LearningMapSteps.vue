@@ -17,22 +17,46 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-const props = defineProps<{ content: string; steps?: Array<{ title: string; content: string }>; disabled?: boolean; loadSteps?: () => Promise<void> }>()
+const props = defineProps<{ content: string; steps?: Array<{ title: string; content: string }>; disabled?: boolean; loadSteps?: () => Promise<void>; storageKey?: string }>()
 const stepMode = ref(false), position = ref(0), loading = ref(false), unavailable = ref(false)
 const currentStep = computed(() => props.steps?.[position.value])
-watch(() => props.content, () => { stepMode.value = false; position.value = 0; unavailable.value = false })
+let restoring = false, readingGeneration = 0
+// This is tab-local reading position, not a learning phase or completion fact.
+watch([() => props.storageKey, () => props.content], () => {
+  readingGeneration++; restoring = true
+  stepMode.value = false; position.value = 0; unavailable.value = false; loading.value = false
+  if (props.storageKey) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(props.storageKey) || 'null')
+      if (saved?.content === props.content && typeof saved.stepMode === 'boolean' && Number.isSafeInteger(saved.position)
+        && saved.position >= 0 && saved.position < 20 && (!props.steps?.length || saved.position < props.steps.length)) {
+        position.value = saved.position; stepMode.value = saved.stepMode
+      }
+    } catch { /* Unavailable storage must not prevent reading the full map. */ }
+  }
+  restoring = false
+}, { immediate: true, flush: 'sync' })
+watch([stepMode, position], () => {
+  if (restoring || !props.storageKey) return
+  try { sessionStorage.setItem(props.storageKey, JSON.stringify({ content: props.content, stepMode: stepMode.value, position: position.value })) } catch { /* Reading remains usable without persistence. */ }
+}, { flush: 'sync' })
+watch(() => props.steps?.length, length => {
+  if (length && position.value >= length) { stepMode.value = false; position.value = 0 }
+})
 async function begin() {
   if (props.disabled || loading.value) return
+  const generation = readingGeneration
   unavailable.value = false
   if (!props.steps?.length && props.loadSteps) {
     loading.value = true
     try { await props.loadSteps(); await nextTick() } catch { /* Keep the original explanation visible. */ }
-    finally { loading.value = false }
+    finally { if (generation === readingGeneration) loading.value = false }
   }
+  if (generation !== readingGeneration) return
   if (props.steps?.length) { position.value = 0; stepMode.value = true }
   else unavailable.value = true
 }
 </script>
 <style scoped>
-.map-reading{min-width:0}.step-position,.step-hint{color:#5a6c62;font-size:.9rem}.step-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}.step-entry{margin-top:.75rem}.rich-copy{overflow-wrap:anywhere;min-width:0}.rich-copy :deep(.katex-display){max-width:100%;overflow-x:auto;overflow-y:hidden}.rich-copy :deep(img){max-width:100%;height:auto}
+.map-reading{min-width:0}.step-position,.step-hint{color:var(--color-text-secondary);font-size:.9rem}.step-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}.step-entry{margin-top:.75rem}.rich-copy{overflow-wrap:anywhere;min-width:0}.rich-copy :deep(.katex-display){max-width:100%;overflow-x:auto;overflow-y:hidden}.rich-copy :deep(img){max-width:100%;height:auto}
 </style>

@@ -4,6 +4,14 @@ import { createQuestionLearningSession, questionLearningSteps } from '../src/mod
 import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 const memory=()=>{const entries=new Map();return {getItem:key=>entries.get(key)||null,setItem:(key,value)=>entries.set(key,value),removeItem:key=>entries.delete(key)}}
 const targets=[{kind:'wrong-question',id:7},{kind:'photo-session',id:'original-photo',wrongQuestionId:7}]
+for(const target of targets)test(`${target.kind}: reading position survives refresh but clears with account-scoped drafts`,()=>{
+ const storage=memory(),session=createQuestionLearningSession(target,storage,()=> 'reading-owner')
+ const key=session.key+':map-reading',position=JSON.stringify({content:'地图',stepMode:true,position:1})
+ storage.setItem(key,position)
+ assert.equal(createQuestionLearningSession(target,storage).key,session.key)
+ assert.equal(storage.getItem(key),position)
+ session.clear();assert.equal(storage.getItem(key),null)
+})
 const snapshot=(target,stage='guide',version=0)=>target.kind==='wrong-question'
  ?{wrongQuestionId:7,conversation:{revision:version,stage,messages:[]}}
  :{wrongQuestionId:7,sessionId:target.id,version,phase:'guide',viewPhase:stage,messages:[]}

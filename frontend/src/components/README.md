@@ -79,7 +79,7 @@ onMounted(insight.refresh)
 
 | API | 合同 |
 | --- | --- |
-| props | `options: Array<{ label: string; content: string }>` 必需；`modelValue?: string`、`multiple?: boolean`、`disabled?: boolean` |
+| props | `options: Array<{ label: string; content: string }>` 必需；`modelValue?: string`、`multiple?: boolean`、`judgment?: boolean`、`disabled?: boolean` |
 | events | `update:modelValue(value: string)` |
 | slots | 无 |
 | 值格式 | 单选是标签；多选用逗号连接标签，始终按 `options` 顺序输出 |
@@ -99,6 +99,31 @@ const busy = ref(false)
 ```
 
 最低保证：原生 radio/checkbox、题型 legend、独立组名、富文本/公式、单选与多选、禁用和键盘焦点。受保护行为：禁用不发更新；组件只选答案，不发送、不批改、不改变选项标签或历史草稿；调用方保留已作答/阶段/历史版本禁用条件。主题/例外：选中消费 secondary，焦点消费 focus-ring，不能把选中强制改成黄色行动或成功色；数学内容自身滚动允许，不能撑破卡片。验证：两组单选互不干扰、多选输出顺序/撤销、disabled 不更新、Tab/空格、长公式、双主题及真实题卡提交恢复。
+
+`judgment` 只将题型提示改为判断题并隐藏重复标签；正确/错误选项仍由调用方提供，选择不是判分，不增加提交动作。
+
+## CoachQuestionAnswer：共享题卡输入
+
+源码：[student/CoachQuestionAnswer.vue](student/CoachQuestionAnswer.vue)。生产消费者：`AiTeacher.vue`、`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`；`WrongQuestionLearningHistory.vue` 只读展示。
+
+| API | 合同 |
+| --- | --- |
+| props | 必需 `question: AiCoachQuestion`；可选 `modelValue?: string`、`disabled?: boolean` |
+| events / slots | `update:modelValue(value: string)`、`submit()`；无 slot |
+| 值格式 | 沿用 `aiCoachQuestion.ts` 的编码/解码；多空和理由不拼成选项标签，历史输入保持可恢复 |
+
+最低保证：单选、多选、正确/错误判断和逐空输入；按题目要求显示理由。选择复用 CoachAnswerOptions，填空 Enter 仅发提交意图。受保护行为：组件不发请求、不判分、不创建收据；页面校验完整性、当前题身份及忙/历史禁用条件后才提交。不规则开放题由页面对话显式作答，不凭下划线猜造空位。主题：文字、面板、边框、选中和焦点消费现有语义变量，无固定配色例外。验证：四类输入、理由、多空恢复、禁用不更新、超长保留提示、Enter防重入及双主题/双端；真实作答保存与重试在对应消费者单独验证。
+
+## LearningMapSteps：学习地图阅读方式
+
+源码：[student/LearningMapSteps.vue](student/LearningMapSteps.vue)。生产消费者：`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`。
+
+| API | 合同 |
+| --- | --- |
+| props | 必需 `content: string`；可选 `steps?: Array<{title:string;content:string}>`、`disabled?: boolean`、`loadSteps?: () => Promise<void>`、`storageKey?: string` |
+| events / slots | 无 event；默认 slot 保留完整地图及原有朗读绑定 |
+
+最低保证：首次点击按需整理步骤，可上一步/下一步及返回完整地图；内容切换重置阅读位置。受保护行为：不自行请求、判分或改学习阶段；父页面沿当前会话加载并持久化步骤，失败保留全文和安全提示，不阻塞普通地图展示。`storageKey` 复用父页面会话草稿隔离键，sessionStorage 仅记阅读方式、位置及对应地图正文；身份失效时随草稿清理，跨题/正文变化不能继承，不是第二学习状态。图、公式及原会话仍由既有消费者保留；disabled/loading 阻止重复准备，不限制只读翻阅。主题：提示用 text-secondary，按钮继承页面语义主题，公式/图片自身可滚动或缩放而不撑破布局。验证：已保存/首次加载/失败/重复点击/切内容、刷新位置/跨scope/存储损坏、前后边界、全文恢复、公式题图、garden/smart-blue及手机电脑布局；真实服务端持久化与刷新恢复另行验证。
 
 ## ReadAloudOptions 与 useEnglishReadAloud：朗读入口与来源
 
