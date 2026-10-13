@@ -4,6 +4,12 @@
 
 - 首次实质工作前读取 `CLAUDE.md` 与 `PROJECT_STATUS.md` 顶部红线块；架构规则以 `CLAUDE.md` 为指南，协作流程与 CI 授权以本文件为准。
 - 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
+- 修改模块页面、服务、共享组件或对应测试前，先读取适用模块入口及其术语/契约指针；跨模块读取受影响双方。这是显式读取约定，不依赖宿主自动发现，也不代表已安装读取门禁。
+- 错题本、拍题收录、错题辅导 → [错题本入口](docs/agents/wrong-question-book/AGENTS.md)及其 [CONTEXT](docs/agents/wrong-question-book/CONTEXT.md)。
+- 课时五步、阶段进度、课前/课后评测、反思及投影 → [课程五步入口](docs/agents/lesson-five-step/AGENTS.md)。
+- 普通 AI 教练、私人学习项目、指令选择、流式交互及共享题卡 → [AI 教练入口](docs/agents/ai-coach/AGENTS.md)。课程与教练复用根 `CONTEXT.md`。
+- 涉及需求、流程或验收时，先读 [产品规则入口](docs/product/README.md) 的当前主题、替代范围及确认来源，再核对关联 Issue 的后续决定；草案、历史记录与源码现状不能单独批准业务变化。
+- 开工前核对当前分支、HEAD 与任务主干基线；新工作树核对上述入口是否齐备。共享目录或旧快照的未提交规则不会自动进入另一工作树；保留他人在制改动，在独立分支整理所需增量。
 
 ## UI 与组件开发入口
 
