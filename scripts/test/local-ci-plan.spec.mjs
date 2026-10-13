@@ -90,6 +90,15 @@ test('documentation and CI configuration avoid business regression', () => {
   for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
 })
+test('#1066 registers only exact synthetic review evidence without narrowing business gates', () => {
+  const prefix = 'docs/acceptance/issue1066-synthetic-evidence/'
+  const evidence = ['structured-output.json', 'structured-content-review.json', 'long-geometry.json', 'long-full-map-1440.png', 'long-full-map-390.png', 'long-last-step-390.png', 'long-source-diagram-1440.png'].map(name => prefix + name)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning')
+  assert.equal(classify([...evidence, 'backend/src/student/wrong-question-dialogue-practice.ts']), 'backend-student-learning')
+  for (const path of [prefix + 'other.json', prefix + 'other.png', prefix + 'long-full-map-320.png', prefix + 'run.mjs', prefix + 'nested/structured-output.json']) assert.equal(classify([path]), 'full', path)
+})
 test('fixed English visual evidence is documentation without exempting unknown files or runtime edits', () => {
   const prefix = 'docs/acceptance/english-ordered-vocabulary-visuals-20261006/'
   const evidence = [prefix + 'manifest.json', prefix + 'student-baseline-320-garden.png', prefix + 'student-invalid-1440-smart-blue.png', prefix + 'student-continued-390-garden.png', prefix + 'admin-search-1024.png', prefix + 'student-recovery-fixed-390-smart-blue.png', prefix + 'recovery-fixed-manifest.json', prefix + 'recovery-fixed-result.json', prefix + 'recovery-fixed-before-learning-facts.json', prefix + 'recovery-fixed-after-learning-facts.json', prefix + 'student-recovery-merged-320-garden.png', prefix + 'recovery-merged-manifest.json', prefix + 'recovery-merged-result.json', prefix + 'recovery-merged-before-learning-facts.json', prefix + 'recovery-merged-after-learning-facts.json']
