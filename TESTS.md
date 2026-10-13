@@ -5,6 +5,17 @@
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
 
+## CI 整组计时回归
+
+### TEST-CI-BROWSER-WATCHDOG-001
+
+- 状态：已覆盖；用途：回归保护、规则保护；层级：单元、集成。
+- 来源：[#1066 整组时限授权](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6143861876)，成功标准由 Issue 维护。
+- 资产/节点：`scripts/test/core-learning-runner.spec.mjs` 的 `18-minute whole-suite watchdog` 与 `whole-suite watchdog still rejects unfinished runs`；执行组为本地 CI configuration。
+- 输入/边界：计时参数通过受控 spawn seam 核对；临时 Node 子进程真实执行三个串行延时用例，分别完整结束、被整组截断或单项超时。没有启动业务服务或模拟业务结果。
+- 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。先红 1 失败/1 通过；仅修改 browser 外层默认值后整文件 12/12、零跳过通过。
+- 未验证边界：计时合同通过不代表完整浏览器或新提交 CI 已通过，实际统一门禁结果以 #1066 为准。
+
 ## #28 PeriodicLearningSummary 自动化
 
 `TEST-PERIODIC-SUMMARY-003` 覆盖自动/late-evidence job 的稳定 business key、同 generation 重放、next generation 新 job、Event inbox 去重、committed Evidence fence 的私有锁序，以及 generated event 无消费者安全停放。测试只经 PeriodicLearningSummary、其私有 automation/refresh handler、Prisma store observable transaction seam 与一个既有 Nest Pump；不引入 HTTP、提醒或数据库连接。

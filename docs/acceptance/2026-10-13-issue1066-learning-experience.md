@@ -152,3 +152,11 @@
 - 首次正式审查目录 `16ef7f2c635324331d6502c35375f0e5b21c831d-1791876154783` 两进程容量不足；同配置一次重试 `...-1791876839002` Standards容量失败、Spec真实fail，无通过凭据。Spec两条P1为mode/type矛盾卡与普通错题未确认附件刷新丢失；AC01/02/05/06/07为not_verified，完整原报告保留、不能改写成通过。缺失真实宽度/英语收录/语音context/完整呈现及最终版本证据后续补齐，原图样本限制保持。
 - P1题型：actual validator矩阵初红13项5通过8失败；扩展显式single/multiple标记及真实生成owner seam红18项5通过13失败。最小只在ask分支校验choice→single/multiple、judgment→true_false、open→fill_blank及显式标记一致，缺旧multiple由显式多选派生；新增精确reason/hint，非ask/无显式type兼容不变。最终定向23/23、0skip（3268ms）；确定性fetch经实际解析/一次修复/owner保存后A可作答且同request幂等，两坏稿安全回退无题/receipt。未改Prompt/评分/完成/owner，不冒充真实模型通过。
 - P1普通错题附件：真实Vue+Chrome/IndexedDB、明确模拟HTTP的有效8MiB PNG原红为上传丢响应→刷新预览缺失（3.48秒）。复用同owner并隔离`:intent`/旧`:pending`，最终七边界1/1通过（11.48秒）：上传丢响应/503同bytes/hash及两ID恢复，丢Blob/身份变化双刷新禁发送与Enter，IDB写失败零上传，确认imageId后stream失败不重传，multipart→action转存失败保留原字节/IDs。owner/session26/26、vue-tsc通过；三入口图片文件先4/4（13.44秒），最后action转存收口后七边界再次通过。私有日志 `/private/tmp/issue1066-wrong-attachment-{red,final,unit,types}.log`及`issue1066-image-three-entries-final.log`。不修改学习事实，模型/原11MB质量不由模拟HTTP覆盖。
+
+## caec4368 整组超时与明确授权的资源上限调整
+
+默认 partial `.runtime/local-ci/20261013-170510-88152` 整轮 exit1：backend2903/0/69、补充PG38/38、frontend709/0/366，拍题PG/配置/提示词/构建均通过；browser只有301个ok、无not ok，累计714115.9ms后触发整组720000ms watchdog，完整汇总为null，没有成功证明。精确源码/真实隔离页面证据及失败边界见 #1066 评论6142120405、6142669791，原日志保留。
+
+阿磊随后明确同意 browser 整组外层12→18分钟，单项超时及断言不变，继续统一CI与同配置只读审查，全过才合main。仅改runTests外层默认条件，保留其他suite720000ms/显式覆盖/全部具名且零失败零skip门禁；不改业务代码或测试清单。新增计时配置回归先红1失败/1通过，修后原runner整文件12/12、零skip通过；实际子进程复现整组截断、完整结束及单项超时仍拒绝。新统一CI/审查仍须独立绑定最终提交，不复用caec失败结果。
+
+新增治理技能全仓文档审计exit1（292项，含既有路由误作路径和ADR状态格式等）；保留 `/private/tmp/issue1066-doc-audit-timeout.log`，不声称全仓文档通过、不扩散改动。文档影响检索仅用于找候选，运行说明与测试索引按实际计时变化同步；业务架构、Schema/API和学习状态无变化。

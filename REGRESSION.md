@@ -56,6 +56,10 @@
 
 ## 快速选测
 
+### 核心 CI 外层计时
+
+修改 `scripts/run-core-learning-tests.mjs` 的整组 watchdog 时，先运行 `node --test scripts/test/core-learning-runner.spec.mjs`（TEST-CI-BROWSER-WATCHDOG-001），再按项目默认 `bash scripts/local-ci.sh` 验证实际受影响范围。定向合同测试不能签发统一 CI 证明；全部具名用例及零失败/零跳过门禁仍须满足。
+
 ### 单题错题辅导
 
 - 后端：`cd backend && node --test --require ts-node/register test/wrong-question-coaching.spec.ts test/student-uploaded-wrong-question.spec.ts test/wrong-question-list-status.spec.ts test/student-wrong-question-ai-analysis.spec.ts`，随后 backend build。
