@@ -1,0 +1,38 @@
+<template>
+  <section class="map-reading" aria-label="学习地图阅读方式">
+    <template v-if="stepMode && currentStep">
+      <p class="step-position" role="status">第 {{ position + 1 }} / {{ steps!.length }} 步</p>
+      <h3>{{ currentStep.title }}</h3>
+      <div class="rich-copy" v-html="renderRichMarkdown(currentStep.content)" />
+      <nav class="step-actions" aria-label="解题步骤">
+        <button type="button" :disabled="position === 0" @click="position--">上一步</button>
+        <button type="button" :disabled="position === steps!.length - 1" @click="position++">下一步</button>
+        <button type="button" @click="stepMode = false">返回学习地图</button>
+      </nav>
+    </template>
+    <template v-else><slot /><button type="button" class="step-entry" :disabled="disabled || loading" @click="begin">{{ loading ? '正在整理步骤…' : '一步一步解题' }}</button></template>
+    <p v-if="unavailable && !stepMode" class="step-hint" role="status">这道题暂时保留完整讲解。你可以在下方问教练具体哪一步不明白。</p>
+  </section>
+</template>
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { renderRichMarkdown } from '@/utils/richMarkdown'
+const props = defineProps<{ content: string; steps?: Array<{ title: string; content: string }>; disabled?: boolean; loadSteps?: () => Promise<void> }>()
+const stepMode = ref(false), position = ref(0), loading = ref(false), unavailable = ref(false)
+const currentStep = computed(() => props.steps?.[position.value])
+watch(() => props.content, () => { stepMode.value = false; position.value = 0; unavailable.value = false })
+async function begin() {
+  if (props.disabled || loading.value) return
+  unavailable.value = false
+  if (!props.steps?.length && props.loadSteps) {
+    loading.value = true
+    try { await props.loadSteps(); await nextTick() } catch { /* Keep the original explanation visible. */ }
+    finally { loading.value = false }
+  }
+  if (props.steps?.length) { position.value = 0; stepMode.value = true }
+  else unavailable.value = true
+}
+</script>
+<style scoped>
+.map-reading{min-width:0}.step-position,.step-hint{color:#5a6c62;font-size:.9rem}.step-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}.step-entry{margin-top:.75rem}.rich-copy{overflow-wrap:anywhere;min-width:0}.rich-copy :deep(.katex-display){max-width:100%;overflow-x:auto;overflow-y:hidden}.rich-copy :deep(img){max-width:100%;height:auto}
+</style>
