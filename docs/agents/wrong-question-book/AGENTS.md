@@ -9,8 +9,9 @@
 | 修改对象 | 入口与适用依据 |
 | --- | --- |
 | 本目录、归属、题目详情 | [WrongBook.vue](../../../frontend/src/views/student/WrongBook.vue)；[CONTRACT](../../../CONTRACT.md) 的“私有错题本接入”及 [ARCHITECTURE](../../../ARCHITECTURE.md) 的“私有错题本容器接入” |
-| 拍题收录 | `/student/photo-study` → [PhotoStudyEntry.vue](../../../frontend/src/views/student/PhotoStudyEntry.vue)，按进入时视口选择 [PhotoStudy.vue](../../../frontend/src/views/student/PhotoStudy.vue) 或 [DesktopPhotoStudy.vue](../../../frontend/src/views/student/DesktopPhotoStudy.vue)；上传中不因尺寸改变重新挂载 |
-| 单题辅导 | `/student/ai-teacher/wrong-question/:id` → [WrongQuestionCoach.vue](../../../frontend/src/views/student/WrongQuestionCoach.vue)；错题本通过 [wrong-question-coach-route.ts](../../../frontend/src/modules/wrong-question-coach-route.ts) 进入；产品路径见 [单题辅导 Spec](../../specs/错题上传与AI教练单题辅导-Spec.md) |
+| 拍题收录 | `/student/photo-study` → [PhotoStudyEntry.vue](../../../frontend/src/views/student/PhotoStudyEntry.vue) → [PhotoStudy.vue](../../../frontend/src/views/student/PhotoStudy.vue)；本主干在同一组件内响应视口，DesktopPhotoStudy.vue 未由此路由挂载，不能按文件名选取桌面实现 |
+| 拍题学习会话 | `/student/photo-study/sessions/:sessionId` → [PhotoSessionStudy.vue](../../../frontend/src/views/student/PhotoSessionStudy.vue) → [PhotoSessionCoach.vue](../../../frontend/src/views/student/PhotoSessionCoach.vue)；PhotoStudy 的核对后教学/续学走此路径，独立保留 session 身份与返回本次上传路径；不能与错题 ID 路径混用 |
+| 单题辅导 | `/student/ai-teacher/wrong-question/:id` → [WrongQuestionCoach.vue](../../../frontend/src/views/student/WrongQuestionCoach.vue)；错题本及 PhotoStudy 的原题对话入口通过 [wrong-question-coach-route.ts](../../../frontend/src/modules/wrong-question-coach-route.ts) 进入；产品路径见 [单题辅导 Spec](../../specs/错题上传与AI教练单题辅导-Spec.md) |
 | 既有直接订正 | [A 方案验收](../../错题本A方案实施验收.md) 保留当时列表、作答、答后可见和幂等验证依据；只适用于对应旧直接订正路径，不覆盖后续归本、拍题和独立辅导 |
 
 - 自然对话与题卡的历史验收边界见 [#597 验收合同](../../wrongbook-conversation/ACCEPTANCE.md)。涉及分类、题卡、辅导收尾、讲解、分步学习或图片优化，先读 [#1066 总 Spec](../../specs/2026-10-12-错题学习体验优化-总Spec.md)，再沿其表格读对应子 Spec；其已确认增量仅覆盖明确变更点，实施与验收查 Issue 最新记录，不能据文档推断已上线。

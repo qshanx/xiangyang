@@ -10,6 +10,8 @@
 - 普通 AI 教练、私人学习项目、指令选择、流式交互及共享题卡 → [AI 教练入口](docs/agents/ai-coach/AGENTS.md)。课程与教练复用根 `CONTEXT.md`。
 - 涉及需求、流程或验收时，先读 [产品规则入口](docs/product/README.md) 的当前主题、替代范围及确认来源，再核对关联 Issue 的后续决定；草案、历史记录与源码现状不能单独批准业务变化。
 - 开工前核对当前分支、HEAD 与任务主干基线；新工作树核对上述入口是否齐备。共享目录或旧快照的未提交规则不会自动进入另一工作树；保留他人在制改动，在独立分支整理所需增量。
+- 本地完整服务联调或验收先读 [隔离环境手册](docs/README-dev.md) 与 [任务占用/版本规则](docs/agents/staging-ownership.md)，统一经 `bash scripts/local-staging.sh <sync|start|status|stop>` 操作；不直接组合日常 `.env` 启动整套服务，不接管其他任务的实例。
+- 教材 PDF 识别、完整正文、RAG、人工复核或入库续跑先读项目 [教材 Skill](skills/xiangyang-textbook-rag-ingestion/SKILL.md)，按实际能力及本次授权执行；Skill 不自动授予生产写入、发布或人工验收权限。
 
 ## UI 与组件开发入口
 

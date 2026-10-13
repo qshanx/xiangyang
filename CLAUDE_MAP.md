@@ -13,6 +13,7 @@
 - 错题本、拍题收录与辅导 → [错题本入口](docs/agents/wrong-question-book/AGENTS.md)及其 [CONTEXT](docs/agents/wrong-question-book/CONTEXT.md)；课程五步 → [课程入口](docs/agents/lesson-five-step/AGENTS.md)；普通 AI 教练 → [教练入口](docs/agents/ai-coach/AGENTS.md)。根 AGENTS 负责修改前的显式读取路由。
 - 错题体验已确认增量 → [#1066 总 Spec](docs/specs/2026-10-12-错题学习体验优化-总Spec.md)，沿其子 Spec 核对本轮变更点，实施与验收状态查 Issue；不能据确认规格推断已上线。
 - 拍题模式、页面载体与完整题面 → [双入口规格](docs/superpowers/specs/2026-10-02-photo-question-routing-design.md)及 [#1038 时序保护](docs/specs/2026-10-07-photo-source-first-production.md)；旧三模式仅对应未被替代部分，不恢复旧按钮数量或替换学习页。
+- 本主干拍题页面统一由 PhotoStudyEntry 挂载 PhotoStudy；拍题 session 学习经 PhotoSessionStudy → PhotoSessionCoach，错题 ID 辅导经 WrongQuestionCoach。完整路由及状态区分见[错题本入口](docs/agents/wrong-question-book/AGENTS.md)，不能把旧工作树的手机/桌面分流当作当前接线。
 - AI 模型与超级管理员入口 → [AiModelManage.vue](frontend/src/views/admin/AiModelManage.vue)及 ARCHITECTURE 的模型配置段落；New API 独立后台已废止（ADR-0017）。旧配置说明在本主干缺失，不自动重建。
 - AI 教练指令与兼容/启用条件 → ARCHITECTURE 的 PromptAdmin 段落；运行 Interface → [TeachingInstructions](backend/src/prompt-admin/public.ts)。旧指令库配置说明在本主干缺失。
 - 可复用学习核心迁移路线 → `docs/可复用学习核心模块改造方案.md`
