@@ -812,14 +812,20 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
  const candidates=[1,2,3,4].map(n=>({id:`compact-c${n}`,revision:1,regions:[{pageId:'compact-p1',rect:{x:80,y:100+n*250,width:860,height:200}}],selected:true,status:'ready',wrongQuestionId:null,sessionId:null,error:null,verification:null,recognitionEvidence:{complete:true,missing:[],answerStatus:'readable',source:'image'},card:{title:`第 ${n} 题：解方程 $x+${n}=8$，写出解题过程。`,type:'short_answer',subject:'数学',options:[],userAnswer:String(8-n)}}))
  const pausedBudget=width===390&&outcome==='selected'?{startedAt:'2026-10-05T00:00:00.000Z',deadlineAt:'2026-10-05T00:10:00.000Z',paused:true,busy:false}:null
  const batch={id:'compact-batch',revision:1,contractVersion:2,acquisitionStatus:'ended',decisionRevision:1,mode:'collect',collectionStyle:'batch',targetNotebookId:7,status:'draft',pages:[{id:'compact-p1',order:0,width:1024,height:1536}],candidates,...(pausedBudget?{modelBudget:pausedBudget}:{})}
- let readsBlocked=false
+ let readsBlocked=false,page,checkpoint='launch'
+ const diagnostics=[],started=Date.now(),record=(kind,value)=>{diagnostics.push({ms:Date.now()-started,kind,...value});if(diagnostics.length>80)diagnostics.shift()}
  try{
-  const page=await browser.newPage();page.setDefaultTimeout(8000);await page.setViewport({width,height,hasTouch:width<769})
+  page=await browser.newPage();page.setDefaultTimeout(8000);await page.setViewport({width,height,hasTouch:width<769})
+  page.on('pageerror',error=>record('pageerror',{message:error.message}))
+  page.on('requestfailed',request=>record('requestfailed',{path:new URL(request.url()).pathname,error:request.failure()?.errorText}))
+  page.on('response',response=>{const path=new URL(response.url()).pathname;if(path.startsWith('/api/'))record('response',{method:response.request().method(),path,status:response.status()})})
+  page.on('framenavigated',frame=>{if(frame===page.mainFrame())record('navigation',{path:new URL(frame.url()).pathname})})
   await page.evaluateOnNewDocument(()=>{localStorage.setItem('xy-token','compact-collection-fixture');localStorage.setItem('xy-role','student')})
   await page.setRequestInterception(true)
   page.on('request',request=>{
    const path=new URL(request.url()).pathname
    if(!path.startsWith('/api/'))return request.continue()
+   record('request',{method:request.method(),path})
    const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
    try{
     if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
@@ -861,40 +867,42 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
    else{await page.waitForSelector('.collection-result-actions button:first-child:not(:disabled)');assert.equal(await page.$('.collection-continue'),null,'no review detour remains after all four receipts')}
    assert.equal(new URL(page.url()).pathname,'/student/photo-study');assert.deepEqual(handlerErrors,[])
   }
-  await page.goto(`${base}/student/photo-study?mode=collect&batch=compact-batch`,{waitUntil:'domcontentloaded'})
+  checkpoint='goto';await page.goto(`${base}/student/photo-study?mode=collect&batch=compact-batch`,{waitUntil:'domcontentloaded'})
+  checkpoint='initial-summaries'
   await page.waitForFunction(()=>document.querySelectorAll('.candidate-summary').length===4)
   assert.equal(await page.$$eval('.candidate-card',nodes=>nodes.length),4);assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1,'only the current question expands while the list keeps four summaries')
   if(pausedBudget){await page.waitForSelector('[aria-label="识别已暂停"]');assert.ok(await page.$('.capture-intent'));assert.equal(batch.modelBudget.paused,true)}
   assert.equal(await page.$('.target-row'), null);assert.equal(batch.targetNotebookId,7,'恢复批次保留既有归档目标')
-  if(hasUnselected){await page.waitForSelector('.candidate-card:nth-child(3) .candidate-top input:not(:disabled)');const deselected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith('/candidates/compact-c3'));const checkbox=await wheelTo('.candidate-card:nth-child(3) .candidate-top input');await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);await deselected;await page.waitForFunction(()=>document.querySelector('.candidate-card:nth-child(3) .candidate-top input')?.checked===false&&!document.querySelector('.collection-primary')?.disabled)}
+  if(hasUnselected){checkpoint='deselect-ready';await page.waitForSelector('.candidate-card:nth-child(3) .candidate-top input:not(:disabled)');const deselected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith('/candidates/compact-c3'));checkpoint='deselect-wheel';const checkbox=await wheelTo('.candidate-card:nth-child(3) .candidate-top input');checkpoint='deselect-click';record('click',{selector:'compact-c3',...checkbox});await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);checkpoint='deselect-response';await deselected;checkpoint='deselect-confirmed';await page.waitForFunction(()=>document.querySelector('.candidate-card:nth-child(3) .candidate-top input')?.checked===false&&!document.querySelector('.collection-primary')?.disabled)}
   assert.equal(await page.$eval('.collection-primary',button=>button.textContent.replace(/\s/g,'')),`加入错题本（${hasUnselected?3:4}道）`)
   const lastSummary=await wheelTo('.candidate-card:last-child .candidate-summary');assert.equal(lastSummary.unobscured,true,'the fourth summary remains reachable above the fixed action')
   const primary=await wheelTo('.collection-primary'),layout=await page.$eval('.collection-primary',button=>{const rect=button.getBoundingClientRect(),owner=button.closest('.review-footer');return{visible:rect.top>=0&&rect.bottom<=innerHeight,width:rect.width,height:rect.height,fixed:getComputedStyle(owner).position,unobscured:button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)),overflow:document.documentElement.scrollWidth>innerWidth+1||document.querySelector('.content-body').scrollWidth>document.querySelector('.content-body').clientWidth+1}})
   assert.ok(layout.width>=44&&layout.height>=44);assert.equal(layout.overflow,false);if(width<769){assert.equal(layout.fixed,'fixed');assert.equal(layout.visible,true);assert.equal(layout.unobscured,true)}else assert.notEqual(layout.fixed,'fixed','desktop collection retains natural page scrolling')
   assert.deepEqual(calls,hasUnselected?['select:compact-c3:false']:[],'selection and inherited notebook cannot imply verification or collection')
-  await screenshot('review');await page.mouse.click(primary.x+primary.width/2,primary.y+primary.height/2)
+  checkpoint='collect-click';await screenshot('review');await page.mouse.click(primary.x+primary.width/2,primary.y+primary.height/2)
+  checkpoint='collect-receipt'
   await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed')
   const firstIds=hasUnselected?['compact-c1','compact-c2','compact-c4']:candidates.map(item=>item.id)
   assert.deepEqual(calls.slice(-(firstIds.length+1)),[...firstIds.map(id=>`verify:${id}`),`collect:${firstIds.join(',')}`]);assert.equal(manifests.length,1)
   if(hasUnselected){assert.equal(candidates[2].status,'ready');assert.equal(candidates[2].verification,null)}
   if(outcome==='partial'){assert.match(await page.$eval('.collection-result [role=alert]',node=>node.textContent),/1题未加入/);assert.equal(candidates[1].wrongQuestionId,null);assert.equal(candidates[1].status,'ready')}
   await screenshot(outcome==='read-failed'?'read-failed':'receipt')
-  if(outcome==='read-failed'){readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await page.waitForSelector('.collection-retry-read',{hidden:true});await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
+  if(outcome==='read-failed'){checkpoint='retry-read';readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await page.waitForSelector('.collection-retry-read',{hidden:true});await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
   if(hasUnselected){
    const refreshDialogs=[],acceptRefresh=dialog=>{refreshDialogs.push(dialog.type());void dialog.accept()}
    page.on('dialog',acceptRefresh)
-   try{await page.reload({waitUntil:'domcontentloaded'});await assertReceipt(3,1)}finally{page.off('dialog',acceptRefresh)}
+   try{checkpoint='reload-receipt';await page.reload({waitUntil:'domcontentloaded'});await assertReceipt(3,1)}finally{page.off('dialog',acceptRefresh)}
    assert.ok(refreshDialogs.every(type=>type==='beforeunload'),'a receipt refresh may confirm leaving the pending viewport save, never bypass an application dialog')
    if(process.env.PHOTO_REVIEW_DIAGNOSTICS)console.log(JSON.stringify({width,outcome,refreshDialogs,collections:manifests.length}))
    assert.equal(manifests.length,1,'reloading a saved receipt cannot submit the selected three again');await screenshot('restored-receipt')
   }
   if(outcome!=='all'){
    const remainingIndex=outcome==='partial'?1:2,remaining=candidates[remainingIndex]
-   const continueReview=await wheelTo('.collection-continue');await page.mouse.click(continueReview.x+continueReview.width/2,continueReview.y+continueReview.height/2);await page.waitForFunction(()=>document.querySelectorAll('.candidate-card').length===1&&!!document.querySelector('.candidate-summary'))
+   checkpoint='continue-review';const continueReview=await wheelTo('.collection-continue');await page.mouse.click(continueReview.x+continueReview.width/2,continueReview.y+continueReview.height/2);await page.waitForFunction(()=>document.querySelectorAll('.candidate-card').length===1&&!!document.querySelector('.candidate-summary'))
    assert.match(await page.$eval('.candidate-summary',button=>button.textContent.replace(/\s/g,'')),new RegExp(`第${remainingIndex+1}题`));assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1)
    assert.equal(await page.$('.target-row'),null);assert.equal(batch.targetNotebookId,7,'继续收录仍使用既有目标，不再要求选本')
    if(pausedBudget){assert.ok(await page.$('.capture-intent'));assert.ok(await page.$('[aria-label="识别已暂停"]'));assert.deepEqual(batch.modelBudget,pausedBudget,'continuing review restores budget guidance without resetting its authority')}
-   if(hasUnselected){assert.equal(remaining.selected,false,'continuing preserves the explicitly unselected remaining question');assert.equal(await page.$eval('.collection-primary',button=>button.disabled),true);const selected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith(`/candidates/${remaining.id}`));const checkbox=await wheelTo('.candidate-top input');await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);await selected}
+   if(hasUnselected){assert.equal(remaining.selected,false,'continuing preserves the explicitly unselected remaining question');assert.equal(await page.$eval('.collection-primary',button=>button.disabled),true);checkpoint='reselect-wheel';const selected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith(`/candidates/${remaining.id}`));const checkbox=await wheelTo('.candidate-top input');checkpoint='reselect-click';await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);checkpoint='reselect-response';await selected}
    else{assert.equal(remaining.selected,true);assert.equal(remaining.wrongQuestionId,null);assert.match(await page.$eval('.candidate-card [role=alert]',node=>node.textContent),/第2题收录失败/)}
    await page.waitForSelector('.collection-primary:not(:disabled)');await screenshot('remaining');const final=await wheelTo('.collection-primary');await page.mouse.click(final.x+final.width/2,final.y+final.height/2);await assertReceipt(4,0)
    assert.equal(manifests.length,2);assert.ok(manifests[1].candidates.some(item=>item.id===remaining.id),'the failed or unselected question survives until its successful retry')
@@ -903,9 +911,10 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   assert.ok(candidates.every(item=>item.status==='collected'&&item.wrongQuestionId));assert.deepEqual([...savedWrites].sort(),candidates.map(item=>item.id),'every candidate produces one saved question despite retries')
   assert.ok(candidates.every(item=>calls.filter(call=>call===`verify:${item.id}`).length===1),'completed checks are not repeated for receipt retries')
   await screenshot('all-added')
-  const button=await page.$('.collection-result-actions button:first-child');assert.equal(await page.evaluate(node=>node.textContent.trim(),button),'查看错题本');await button.click()
+  checkpoint='return-wrongbook';const button=await page.$('.collection-result-actions button:first-child');assert.equal(await page.evaluate(node=>node.textContent.trim(),button),'查看错题本');await button.click()
   await page.waitForFunction(()=>location.pathname==='/student/wrong-book');assert.equal(new URL(page.url()).searchParams.get('notebook'),'7');assert.deepEqual(handlerErrors,[])
- }finally{await browser.close()}
+  if(process.env.PHOTO_REVIEW_DIAGNOSTICS)console.log(JSON.stringify({width,outcome,checkpoint,diagnostics,calls,collections:manifests.length}))
+ }catch(error){const dom=await page?.evaluate(()=>({path:location.pathname,text:document.body.textContent.slice(0,1600),inputs:[...document.querySelectorAll('.candidate-top input')].map(input=>({checked:input.checked,disabled:input.disabled,rect:{x:input.getBoundingClientRect().x,y:input.getBoundingClientRect().y}}))})).catch(()=>null);throw new Error(`${error.message}; compactDiagnostic=${JSON.stringify({checkpoint,diagnostics,calls,collections:manifests.length,handlerErrors,dom})}`,{cause:error})}finally{await browser.close()}
 })
 
 for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, { width: 320, height: 700 }, { width: 390, height: 844 }, { width: 430, height: 844 }, { width: 667, height: 375 }, { width: 390, height: 844, theme: 'smart-blue' }, { width: 1024, height: 768, theme: 'smart-blue' }]) test(`multi-question review scroll reaches editing and collection ${size.width}x${size.height}${size.theme ? ` ${size.theme}` : ''}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
