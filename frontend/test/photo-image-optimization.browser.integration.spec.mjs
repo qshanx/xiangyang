@@ -161,13 +161,19 @@ test('拍题辅导预览最终上传图，方向正确且替换、重试、卸�
   const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-coach-image-')
   const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/coach',component:Coach,props:{sessionId:'preview-session'}},{path:'/student/wrong-book',component:{render:()=>h('p','错题本')}}]});await router.push('/coach');window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
-  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+  // PhotoSessionCoach's read-aloud composable imports Element Plus, whose
+  // CommonJS dayjs dependency must be bundled when discovery is disabled.
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'coaching-image-preview', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__coach-image') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:coach-image"></script>') }) }, resolveId(id) { if (id === 'virtual:coach-image') return '\0virtual:coach-image' }, load(id) { if (id === '\0virtual:coach-image') return source },
   }], server: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
     await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); page.setDefaultTimeout(12000)
+    const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], apiRequests: [] }
+    page.on('pageerror', error => diagnostics.pageErrors.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') diagnostics.consoleErrors.push(message.text()) })
+    page.on('requestfailed', request => diagnostics.failedRequests.push({ path: new URL(request.url()).pathname, error: request.failure()?.errorText }))
     await page.evaluateOnNewDocument(() => {
       window.__uploads = []; window.__previewFiles = {}; window.__revoked = []
       const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL), send = XMLHttpRequest.prototype.send
@@ -180,10 +186,13 @@ test('拍题辅导预览最终上传图，方向正确且替换、重试、卸�
     await page.setRequestInterception(true)
     page.on('request', request => {
       const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return void request.continue()
+      diagnostics.apiRequests.push({ method: request.method(), path })
       if (path.endsWith('/image') && ++attempts === 1) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成图片上传失败' }) })
       return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: path.endsWith('/coaching') || path.endsWith('/image') ? snapshot : { enabled: false } }) })
     })
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__coach-image`); await page.waitForSelector('.photo-session-coach input[type=file]')
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__coach-image`)
+    try { await page.waitForSelector('.photo-session-coach input[type=file]') }
+    catch (cause) { throw new Error(`${cause.message}; diagnostics=${JSON.stringify(diagnostics)}; body=${await page.$eval('body', body => body.textContent.slice(0, 1200))}`) }
     const choose = rotated => page.evaluate(async rotated => {
       const canvas = document.createElement('canvas'); canvas.width = rotated ? 120 : 320; canvas.height = rotated ? 80 : 180
       const context = canvas.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height); context.fillStyle = '#e00'; context.fillRect(0, 0, 30, 30)
