@@ -8,6 +8,111 @@ const chrome = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chrome ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 const card = '[aria-label="练习题卡"]'
 
+// Isolated component/module host, not a deployed learning service. IndexedDB is
+// the actual Chrome implementation; the fallback test labels its API fixture.
+async function withIntentHost(source, run) {
+ const {createServer}=await import('vite'),{default:vue}=await import('@vitejs/plugin-vue'),{default:puppeteer}=await import('puppeteer-core')
+ const {fileURLToPath}=await import('node:url'),{mkdtemp}=await import('node:fs/promises'),{tmpdir}=await import('node:os')
+ const root=fileURLToPath(new URL('..',import.meta.url)),cacheDir=await mkdtemp(tmpdir()+'/xiangyang-intent-')
+ const server=await createServer({root,cacheDir,configFile:false,resolve:{alias:{'@':root+'/src'}},plugins:[vue(),{
+  name:'intent-storage-regression',configureServer(server){server.middlewares.use((req,res,next)=>{if(!req.url?.startsWith('/__intent'))return next();res.setHeader('Content-Type','text/html');res.end('<div id="app"></div><script type="module" src="/@id/virtual:intent"></script>')})},
+  resolveId(id){if(id==='virtual:intent')return '\0virtual:intent'},load(id){if(id==='\0virtual:intent')return source},
+ }],server:{host:'127.0.0.1',port:0}})
+ let browser
+ try{await server.listen();browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']});await run(browser,`http://127.0.0.1:${server.httpServer.address().port}/__intent`)}
+ finally{await browser?.close();await server.close()}
+}
+
+test('prepared image intent uses real IndexedDB across quota, refresh, identity and clear boundaries',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createQuestionLearningSession} from '/src/modules/wrong-question-learning-session.ts';
+import {invalidateSessionEpoch} from '/src/modules/auth-session.ts';
+window.make=()=>createQuestionLearningSession({kind:'photo-session',id:'blob-transport'});window.invalidate=invalidateSessionEpoch;window.ready=true;`,async(browser,url)=>{
+  const page=await browser.newPage();page.setDefaultTimeout(8000);await page.goto(url);await page.waitForFunction(()=>window.ready)
+  const before=await page.evaluate(async()=>{
+   sessionStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature')
+   window.session=window.make()
+   const bytes=new Uint8Array(8*1024*1024);bytes[0]=137;bytes[bytes.length-1]=91
+   const file=new File([bytes],'prepared-boundary.png',{type:'image/png',lastModified:1234}),form=new FormData();form.set('file',file);form.set('requestId','stable-large-image');form.set('version','6')
+   const encoded=await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.readAsDataURL(file)})
+   let quotaError='';try{sessionStorage.setItem('old-base64-format',encoded)}catch(error){quotaError=error.name}finally{sessionStorage.removeItem('old-base64-format')}
+   const committed=await window.session.persistIntent({path:'/image',body:form,stream:false})
+   const metadata=sessionStorage.getItem(window.session.key+':pending')
+   return {quotaError,committed,metadataSize:metadata.length,hasBytes:metadata.includes('data:image'),hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join(',')}
+  })
+  assert.equal(before.quotaError,'QuotaExceededError','old base64 representation exceeds actual Chrome WebStorage quota')
+  assert.equal(before.committed,true);assert.ok(before.metadataSize<2048);assert.equal(before.hasBytes,false)
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ready)
+  const restored=await page.evaluate(async()=>{
+   window.session=window.make();const intent=await window.session.restoreIntent(),file=intent.body.get('file')
+   return {requestId:intent.body.get('requestId'),version:intent.body.get('version'),name:file.name,size:file.size,type:file.type,lastModified:file.lastModified,hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).join(',')}
+  })
+  assert.deepEqual(restored,{requestId:'stable-large-image',version:'6',name:'prepared-boundary.png',size:8*1024*1024,type:'image/png',lastModified:1234,hash:before.hash})
+  const cleared=await page.evaluate(async()=>{await window.session.clearIntent();return await window.session.restoreIntent()})
+  assert.equal(cleared,null)
+  const late=await page.evaluate(async()=>{const form=new FormData();form.set('file',new File(['late'],'late.png',{type:'image/png'}));const saving=window.session.persistIntent({path:'/image',body:form,stream:false});await window.session.clearIntent();return await saving})
+  assert.equal(late,false,'clear fences the real transaction that finishes later')
+  async function records(){return page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('xiangyang-question-intents',1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});try{return await new Promise((resolve,reject)=>{const transaction=db.transaction('images'),request=transaction.objectStore('images').count();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)})}finally{db.close()}})}
+  assert.equal(await records(),0,'clear deletes prepared Blob records, not only metadata')
+  for(const identity of [{sub:42,activeRole:'student'},{sub:42,activeRole:'teacher'},null]){
+   await page.evaluate(async identity=>{window.session=window.make();const body=new FormData();body.set('file',new File(['private'],'private.png',{type:'image/png'}));body.set('requestId','private');await window.session.persistIntent({path:'/image',body,stream:false});if(identity)sessionStorage.setItem('xy-token','header.'+btoa(JSON.stringify(identity))+'.synthetic-signature');else sessionStorage.removeItem('xy-token')},identity)
+   await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ready)
+   const failure=await page.evaluate(async()=>{window.session=window.make();try{return await window.session.restoreIntent()}catch(error){return error.message}})
+   assert.match(failure,/登录身份已变化或无法确认/)
+   assert.equal(await records(),0,'another subject/role or unknown identity cannot retain old prepared images')
+  }
+  const missing=await page.evaluate(async()=>{
+   const body=new FormData();body.set('file',new File(['missing'],'missing.png',{type:'image/png'}));await window.session.persistIntent({path:'/image',body,stream:false})
+   const metadata=sessionStorage.getItem(window.session.key+':pending'),{imageKey}=JSON.parse(metadata)
+   const db=await new Promise(resolve=>{const request=indexedDB.open('xiangyang-question-intents',1);request.onsuccess=()=>resolve(request.result)})
+   await new Promise(resolve=>{const transaction=db.transaction('images','readwrite');transaction.objectStore('images').delete(imageKey);transaction.oncomplete=resolve});db.close()
+   try{await window.session.restoreIntent();return null}catch(error){return {message:error.message,retained:sessionStorage.getItem(window.session.key+':pending')===metadata}}
+  })
+  assert.match(missing.message,/记录不完整.*停止重试/);assert.equal(missing.retained,true)
+  await page.evaluate(()=>window.invalidate());assert.equal(await records(),0)
+ })
+})
+
+test('拍题评分安全回退保留开放原答与多空编码，刷新后可讨论和换题',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'safe-fallback'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
+  for(const structured of [false,true]){
+   const page=await browser.newPage();page.setDefaultTimeout(8000)
+   let snapshot={sessionId:'safe-fallback',wrongQuestionId:null,version:1,phase:'practice',canComplete:false,question:{title:'合成回退测试',hasSourceImage:false},messages:[],dialoguePractice:{status:'active',rounds:[{id:'current-round',prompt:structured?'填写两空并说明理由':'请解释计算过程',questionType:structured?'fill_blank':'open',...(structured?{blanks:[{id:'first'},{id:'second'}],requireReason:true}:{}),options:[],multiple:false,closed:false,responses:[]}]}}
+   const actions=[]
+   await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature'))
+   await page.setRequestInterception(true);page.on('request',request=>{
+    const path=new URL(request.url()).pathname;if(!path.startsWith('/api/'))return request.continue()
+    const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({data})})
+    if(path.endsWith('/coaching'))return reply(snapshot)
+    if(path.endsWith('/action')){
+     const body=JSON.parse(request.postData());actions.push(body)
+     if(body.action==='dialogue_answer')snapshot={...snapshot,version:snapshot.version+1,dialoguePractice:{...snapshot.dialoguePractice,draftAnswer:body.message},messages:[...snapshot.messages,{role:'assistant',content:'这次作答暂时无法可靠核对，你的回答已保留。可以继续和教练讨论，或换一道练习。'}]}
+     else if(body.action==='dialogue_chat')snapshot={...snapshot,version:snapshot.version+1,messages:[...snapshot.messages,{role:'user',content:body.message},{role:'assistant',content:'我们继续讨论。'}]}
+     else if(body.action==='dialogue_adjust')snapshot={...snapshot,version:snapshot.version+1,dialoguePractice:{status:'active',rounds:[{...snapshot.dialoguePractice.rounds[0],closed:true},{id:'next-round',prompt:'新题',questionType:'open',options:[],closed:false,responses:[]}]}}
+     else throw Error('unexpected fixture action '+body.action)
+     return reply(snapshot)
+    }
+    return reply({enabled:false})
+   })
+   try{
+    await page.goto(url);await page.waitForSelector('[aria-label="练习题卡"]')
+    if(structured){await page.type('[aria-label="题卡第1空"]','are');await page.type('[aria-label="题卡第2空"]','is');await page.type('[aria-label="题卡理由"]','复数主语用are')}
+    else await page.type('[aria-label="给教练的消息"]','先算乘除，再做减法，保留我自己的证明。')
+    await page.click('.question-card > .primary');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('无法可靠核对'))
+    const assertDraft=async()=>{
+     if(structured){assert.equal(await page.$eval('[aria-label="题卡第1空"]',el=>el.value),'are');assert.equal(await page.$eval('[aria-label="题卡第2空"]',el=>el.value),'is');assert.equal(await page.$eval('[aria-label="题卡理由"]',el=>el.value),'复数主语用are');assert.equal(await page.$eval('[aria-label="给教练的消息"]',el=>el.value),'')}
+     else assert.equal(await page.$eval('[aria-label="给教练的消息"]',el=>el.value),'先算乘除，再做减法，保留我自己的证明。')
+     assert.equal(await page.$eval('.stage-next',el=>el.disabled),true);assert.equal(snapshot.canComplete,false);assert.deepEqual(snapshot.dialoguePractice.rounds[0].responses,[])
+    }
+    await assertDraft();await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[aria-label="练习题卡"]');await assertDraft()
+    if(structured){assert.deepEqual(JSON.parse(actions[0].message),{answers:[{id:'first',value:'are'},{id:'second',value:'is'}],reason:'复数主语用are'});await page.type('[aria-label="给教练的消息"]','请讨论我的思路')}
+    await page.click('.input-row button[type=submit]');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('我们继续讨论'))
+    await page.$$eval('.practice-actions button',buttons=>buttons.find(button=>button.textContent==='再练一道').click());await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('新题'))
+    assert.deepEqual(actions.map(body=>body.action),['dialogue_answer','dialogue_chat','dialogue_adjust']);assert.equal(snapshot.canComplete,false)
+   }finally{await page.close()}
+  }
+ })
+})
+
 test('错题教练去除折行改写的旧题，保留提示且可作答', {skip, timeout:25000}, async () => {
   const question = {id:'wrapped', type:'single_choice', stem:'下列方程中，是一元二次方程的是（ ）', options:['x+1=0','x^2-1=0','x^2+y=0','1/x=2'].map((text,i)=>({label:'ABCD'[i],text}))}
   const body = '讲解保留。\n\n题目：\n以下方程中，\n哪一个属于一元二次方程？\nA. x+1=0    B. x^2-1=0    C. x^2+y=0    D. 1/x=2\n\n提示：关注未知数次数。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]'

@@ -18,6 +18,10 @@ import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionCoachingOwne
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { createPrismaWrongQuestionBookStore, PrismaWrongQuestionBookReader } from '../src/learning-core/correction/adapters/prisma-wrong-question-book-reader'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.adapter'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { encrypt } from '../src/common/crypto.util'
 
 const url = process.env.PHOTO_STUDY_TEST_DATABASE_URL
 test('photo four-step private state, concurrent start/edit, attachments and linked legacy refresh', { skip: !url }, async () => {
@@ -135,7 +139,58 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     const beforeComplete = await common.coaching(userId, target)
     assert.equal(beforeComplete.canComplete, false)
     assert.equal((await post(userId, actionPath, { action: 'complete', message: '', version: beforeComplete.version, requestId: 'http-early-complete' })).status, 400)
-    const enter = await post(userId, actionPath, { action: 'navigate', viewPhase: 'practice', message: '', version: beforeComplete.version, requestId: 'http-complete-practice' })
+
+    // Real analysis + owner/HTTP/PG: only provider output is deterministic.
+    // Exhausted protocol repair must release pending without manufacturing an answer receipt.
+    process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+    const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-pg-dialogue') }
+    const generated: any[] = [], canonicalBeforeFallback = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })
+    const evidenceBeforeFallback = await prisma.learningEvidenceRecord.count({ where: { learnerId: userId } })
+    let generation: 'broken' | 'conversation' | 'replacement' = 'broken'
+    const analyzer = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+      { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+        generated.push(JSON.parse(init!.body as string))
+        const content = generation === 'broken' ? '{broken dialogue' : JSON.stringify({ target: '平方展开', hintProvided: false,
+          reply: generation === 'conversation' ? '可以先讨论平方展开的条件。' : '请独立作答。', decision: generation === 'conversation' ? 'explain' : 'ask', reason: '继续当前知识目标', assessment: null,
+          question: generation === 'conversation' ? null : { responseMode: 'open', prompt: '展开 $(x+1)^2$。', answer: 'x²+2x+1', rubric: '平方公式展开' } })
+        return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 })
+      })
+    const originalDialogue = ai.dialoguePracticeTurn
+    ai.dialoguePracticeTurn = (input: any, official: boolean) => analyzer.dialoguePracticeTurn(input, official)
+    const fallbackCommand = { action: 'navigate', viewPhase: 'practice', message: '', version: beforeComplete.version, requestId: 'http-exhausted-card' }
+    const fallbackResponse = await post(userId, actionPath, fallbackCommand)
+    assert.equal(fallbackResponse.status, 201)
+    const fallback = await fallbackResponse.json() as any
+    assert.equal(generated.length, 2, '一次原请求只有初稿和一次修复')
+    assert.equal(fallback.dialoguePending, undefined); assert.equal(fallback.canComplete, false); assert.equal(fallback.completion, undefined)
+    assert.equal(fallback.dialoguePractice.rounds.length, 0)
+    assert.match(fallback.messages.at(-1).content, /继续和教练讨论.*换一道练习/)
+    assert.doesNotMatch(JSON.stringify(fallback), /broken dialogue|dialogue_invalid_payload|重新生成题卡/)
+    const fallbackReplay = await post(userId, actionPath, fallbackCommand)
+    assert.equal(fallbackReplay.status, 201); assert.deepEqual(await fallbackReplay.json(), fallback); assert.equal(generated.length, 2)
+    const rebuilt = new QuestionCoachingService(new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma)), analyzer)
+    assert.deepEqual(JSON.parse(JSON.stringify(await rebuilt.coaching(userId, target))), fallback, '新owner从PG恢复同一安全回复')
+    const savedFallback = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: target.id } })
+    assert.equal((savedFallback.coachingState as any).dialoguePending, undefined)
+    assert.equal((savedFallback.coachingState as any).learningRequests.filter((item: any) => item.requestId === fallbackCommand.requestId).length, 1)
+    generation = 'conversation'
+    const discussion = await post(userId, actionPath, { action: 'dialogue_chat', message: '我想先讨论原题条件。', version: fallback.version, requestId: 'http-after-fallback-chat' })
+    assert.equal(discussion.status, 201)
+    const discussed = await discussion.json() as any
+    assert.equal(discussed.canComplete, false); assert.equal(discussed.dialoguePractice.rounds.length, 0)
+    assert.match(discussed.messages.at(-1).content, /可以先讨论/)
+    generation = 'replacement'
+    const replacement = await post(userId, actionPath, { action: 'dialogue_adjust', message: '换一道', version: discussed.version, requestId: 'http-after-fallback-replace' })
+    assert.equal(replacement.status, 201)
+    const replaced = await replacement.json() as any
+    assert.equal(replaced.dialoguePractice.rounds.length, 1); assert.equal(replaced.dialoguePractice.rounds[0].id, 'http-after-fallback-replace')
+    assert.deepEqual(replaced.dialoguePractice.rounds[0].responses, []); assert.equal(replaced.canComplete, false)
+    assert.equal(generated.length, 4, '安全回退后讨论和显式换题各只调用一次模型')
+    assert.equal(await prisma.learningEvidenceRecord.count({ where: { learnerId: userId } }), evidenceBeforeFallback)
+    assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } }), canonicalBeforeFallback)
+    assert.equal((await post(userId, actionPath, { action: 'complete', message: '', version: replaced.version, requestId: 'http-no-fallback-complete' })).status, 400)
+    ai.dialoguePracticeTurn = originalDialogue
+    const enter = await post(userId, actionPath, { action: 'navigate', viewPhase: 'practice', message: '', version: replaced.version, requestId: 'http-complete-practice' })
     assert.equal(enter.status, 201)
     const practice = await enter.json() as any
     assert.equal(practice.canComplete, false)

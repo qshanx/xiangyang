@@ -10,6 +10,7 @@ import { TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from '../wrong-que
 import type { UploadedWrongQuestionLearningMapStreamEvent } from '../student-uploaded-wrong-question.service'
 import type { WrongQuestionLatency } from '../wrong-question-latency'
 import { readLearningMapSteps, type LearningMapStep } from '../wrong-question-map-steps'
+import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 
 type UploadedImage = { path: string; mimetype: string; buffer?: Buffer }
 
@@ -305,8 +306,28 @@ export class QuestionCoachingService {
     }
     stream?.signal.throwIfAborted()
     stream?.observation?.mark('contextReadyMs')
-    const result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content, observation: stream?.observation?.context,
-      messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
+    const discussingWithoutQuestion = !activeQuestion && body.action === 'dialogue_chat' && !continuing && (row.photoStudyOrigin || row.target.kind === 'photo-session')
+    let result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['dialoguePracticeTurn']>>
+    try {
+      result = await this.coach.dialoguePracticeTurn({ question: this.learningReference(row), learningMap: isStalePhotoMap(row, state) ? undefined : state.learningMap?.content, observation: stream?.observation?.context,
+        messages: state.messages.slice(-30).map(({ role, content }) => ({ role, content })), practice, progress: dialogueProgress(practice), message: body.message.trim() || '请根据前面的对话，针对我需要掌握的知识出题练习。', intent: adjusting ? 'replace_without_assessment' : body.action === 'dialogue_answer' ? 'submit_answer' : discussingWithoutQuestion ? 'conversation' : body.action === 'dialogue_start' || !activeQuestion || activeQuestion.closed && continuing ? 'start_practice' : 'conversation' }, row.photoStudyOrigin || row.target.kind === 'photo-session')
+    } catch (error) {
+      stream?.signal.throwIfAborted()
+      // Only a completed, bounded protocol repair may become a safe discussion
+      // response. Transport/authentication failures retain their pending intent.
+      if (!(row.photoStudyOrigin || row.target.kind === 'photo-session') || !(error instanceof WrongQuestionAnalysisUnavailableError) || error.failure !== 'dialogue_invalid_payload') throw error
+      const safePractice: DialoguePractice = { ...practice, rounds: structuredClone(state.dialoguePractice?.rounds || []),
+        ...(body.action === 'dialogue_answer' ? { draftAnswer: body.message.trim() } : {}) }
+      const reply = body.action === 'dialogue_answer'
+        ? '这次作答暂时无法可靠核对，你的回答已保留。可以继续和教练讨论，或换一道练习。'
+        : '这道练习暂时没准备好。可以继续和教练讨论，或换一道练习。'
+      const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim() || '针对这里练一下', requestId: body.requestId }, { role: 'assistant', content: reply }]
+      await this.saveCoaching(row, { ...state, ...(body.action === 'navigate' ? { viewPhase: 'practice' as const } : {}), dialoguePending: undefined,
+        version: state.version + 1, dialoguePractice: safePractice, messages,
+        modelMessages: compactModelMessages([...readModelMessages(state, row), ...messages.slice(-2)]),
+        learningRequests: [...(state.learningRequests || []), { requestId: body.requestId, fingerprint }] })
+      return this.coaching(userId, id)
+    }
     stream?.signal.throwIfAborted()
     if (body.action === 'dialogue_chat' && !adjusting && result.assessment) {
       result.assessment = null

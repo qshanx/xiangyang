@@ -8,6 +8,7 @@ import { DeepSeekAdapter } from '../src/ai-models/adapters/providers/deepseek.ad
 import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/providers/generic-openai-compatible.adapter'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { encrypt } from '../src/common/crypto.util'
+import { WrongQuestionAnalysisUnavailableError } from '../src/student/wrong-question-ai-errors'
 
 function fixture(target: CoachTarget, photoStudyOrigin = false) {
   let state: any = newCoaching()
@@ -39,6 +40,83 @@ function fixture(target: CoachTarget, photoStudyOrigin = false) {
   }
   return { common: new QuestionCoachingService(store, ai), calls, ai, store }
 }
+
+function brokenPhotoDialogue(f: ReturnType<typeof fixture>) {
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const requests: any[] = []
+  const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-dialogue-repair') }
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    { get: () => new DeepSeekAdapter() } as any, {} as any, ChatGatewayRouting.disabled(), async (_url, init) => {
+      requests.push(JSON.parse(init!.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{broken dialogue' } }] }), { status: 200 })
+    })
+  return { common: new QuestionCoachingService(f.store, ai), requests }
+}
+
+for (const collected of [false, true]) test(`拍题${collected ? '已收录' : '独立会话'}练习连续坏稿只修复一次，然后保存安全对话且释放等待，不伪造题卡和通过`, async () => {
+  const target: CoachTarget = collected ? { kind: 'wrong-question', id: 7 } : { kind: 'photo-session', id: 'broken-photo' }, f = fixture(target, collected), broken = brokenPhotoDialogue(f)
+  const command = { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'broken-start' }
+  const snapshot = await broken.common.learningAction(8, target, command)
+  assert.equal(broken.requests.length, 2)
+  assert.match(broken.requests[1].messages.at(-1).content, /本次校验原因码：json.invalid/)
+  assert.equal(snapshot.dialoguePending, undefined)
+  assert.equal(snapshot.viewPhase, 'practice')
+  assert.equal(snapshot.dialoguePractice?.rounds.length, 0)
+  assert.equal(snapshot.canComplete, false)
+  assert.match(snapshot.messages.at(-1)!.content, /继续和教练讨论.*换一道练习/)
+  assert.doesNotMatch(JSON.stringify(snapshot), /broken dialogue|dialogue_invalid_payload|重新生成题卡/)
+  assert.deepEqual(await broken.common.learningAction(8, target, command), snapshot)
+  assert.equal(broken.requests.length, 2, '同请求重放不再调用模型或修复')
+  assert.deepEqual(await broken.common.coaching(8, target), snapshot)
+  let intent = ''
+  f.ai.dialoguePracticeTurn = async (context: any) => { intent = context.intent; return { target: '平方公式', hintProvided: false, reply: '我们先讨论原题条件。', decision: 'explain', question: null, assessment: null } }
+  const discussed = await f.common.learningAction(8, target, { action: 'dialogue_chat', message: '我想先讨论原题', version: snapshot.version, requestId: 'after-broken-chat' })
+  assert.equal(intent, 'conversation')
+  assert.equal(discussed.dialoguePending, undefined); assert.equal(discussed.canComplete, false)
+})
+
+for (const action of ['dialogue_adjust', 'dialogue_answer']) test(`拍题${action}修复仍失败保留当前题和原答，既不评估也不关闭题`, async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: action }, f = fixture(target)
+  const before = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'valid-start' })
+  const broken = brokenPhotoDialogue(f), message = action === 'dialogue_answer' ? '我自己的完整证明' : '换一道'
+  const command = { action, message, questionId: before.dialoguePractice!.rounds[0].id, version: before.version, requestId: 'broken-next' }
+  const after = await broken.common.learningAction(8, target, command)
+  assert.equal(broken.requests.length, 2)
+  assert.equal(after.dialoguePending, undefined); assert.equal(after.phase, before.phase); assert.equal(after.viewPhase, before.viewPhase)
+  assert.deepEqual(after.dialoguePractice?.rounds, before.dialoguePractice?.rounds)
+  assert.equal(after.canComplete, false); assert.equal(after.completion, undefined)
+  assert.equal(after.messages.at(-2)!.content, message)
+  if (action === 'dialogue_answer') assert.equal(after.dialoguePractice?.draftAnswer, message)
+  assert.match(after.messages.at(-1)!.content, /继续和教练讨论.*换一道练习/)
+  await assert.rejects(f.common.learningAction(8, target, { action: 'complete', message: '', version: after.version, requestId: 'must-not-complete' }), /先完成并答对/)
+  await broken.common.learningAction(8, target, command); assert.equal(broken.requests.length, 2)
+  f.ai.dialoguePracticeTurn = async (context: any) => {
+    assert.equal(context.intent, 'replace_without_assessment')
+    return { target: '平方公式', hintProvided: false, reply: '请独立作答。', decision: 'ask', assessment: null, question: { responseMode: 'open', prompt: '独立展开一道新题', answer: '内部答案', rubric: '内部评分规则' } }
+  }
+  const replaced = await f.common.learningAction(8, target, { action: 'dialogue_adjust', message: '换一道', version: after.version, requestId: 'safe-replacement' })
+  assert.equal(replaced.dialoguePractice?.rounds.length, 2); assert.equal(replaced.canComplete, false)
+  assert.equal(replaced.dialoguePractice?.rounds[0].responses.length, 0)
+  assert.equal(replaced.dialoguePractice?.rounds[1].id, 'safe-replacement')
+})
+
+for (const status of [503, 403]) test(`拍题模型网络或权限失败${status}不能伪装成已完成的安全回复，原等待请求保留`, async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'network-error' }, f = fixture(target)
+  f.ai.dialoguePracticeTurn = async () => { throw new WrongQuestionAnalysisUnavailableError('请求未确认', 'upstream_http', status) }
+  await assert.rejects(f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'network-start' }), /请求未确认/)
+  const snapshot = await f.common.coaching(8, target)
+  assert.equal(snapshot.dialoguePending?.requestId, 'network-start')
+  assert.equal(snapshot.canComplete, false); assert.equal(snapshot.dialoguePractice, undefined)
+})
+
+test('拍题请求取消后不保存安全回退回复或假评估', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'cancelled-dialogue' }, f = fixture(target), controller = new AbortController()
+  f.ai.dialoguePracticeTurn = async () => { controller.abort(); throw new WrongQuestionAnalysisUnavailableError('协议失败', 'dialogue_invalid_payload') }
+  await assert.rejects(f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'cancelled-start' }, { signal: controller.signal, onDelta: () => undefined }))
+  const snapshot = await f.common.coaching(8, target)
+  assert.equal(snapshot.dialoguePending?.requestId, 'cancelled-start')
+  assert.equal(snapshot.messages.length, 1); assert.equal(snapshot.canComplete, false)
+})
 
 test('完成本题只消费显式正确作答，保存后可重放恢复，保存失败不完成', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)

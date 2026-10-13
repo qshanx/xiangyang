@@ -144,13 +144,15 @@ function canSwitch() {
 defineExpose({ canSwitch })
 function clearPending(){pending.value=null;conflicted.value=false;try{session.clearIntent()}catch{}}
 const persistIntent=session.persistIntent
-function restoreIntent(){const value=session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
+async function restoreIntent(){const value=await session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
 watch(input,()=>{voiceDraftRevision.value++;remember()},{flush:'sync'})
 function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
   snapshot.value = accepted
   for(const round of value.dialoguePractice?.rounds || []) if(round.responses.length) answers.value[round.id] = round.responses.at(-1).answer
+  const draftRound=value.dialoguePractice?.rounds.at(-1)
+  if(value.dialoguePractice?.draftAnswer&&draftRound&&!draftRound.closed&&questionForRound(draftRound))answers.value[draftRound.id]=value.dialoguePractice.draftAnswer
 }
 async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
@@ -163,7 +165,8 @@ async function load() {
           clearPending()
         }
       }
-      if(!input.value)input.value=session.draft(phase.value,snapshot.value?.dialoguePractice?.draftAnswer || '')
+      const draftRound=snapshot.value?.dialoguePractice?.rounds.at(-1)
+      if(!input.value)input.value=session.draft(phase.value,draftRound&&questionForRound(draftRound)?'':snapshot.value?.dialoguePractice?.draftAnswer || '')
       error.value=pending.value?'上次请求尚未确认，可重试原请求；已保存内容不会重复写入。':''
     },
     failed(e) { if([403,404].includes(e?.response?.status))snapshot.value=null;error.value=e?.response?.data?.message || '原拍题记录暂时无法读取，请重试。' },
@@ -194,7 +197,12 @@ async function run(intent:Intent) {
         if(!snapshot.value?.completion)throw new Error('完成状态尚未确认，请同步记录后重试。')
         session.clearCompletion();await router.push(bookReturnPath());return
       }
-      if(phase.value!==previousPhase) input.value=session.draft(phase.value)
+      if(intent.body?.action==='dialogue_answer'&&snapshot.value?.dialoguePractice?.draftAnswer){
+        const round=snapshot.value.dialoguePractice.rounds.find(round=>round.id===intent.body.questionId)
+        if(round&&questionForRound(round))answers.value[round.id]=snapshot.value.dialoguePractice.draftAnswer
+        else input.value=snapshot.value.dialoguePractice.draftAnswer
+      }
+      else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
       else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){input.value='';image.value=null}
       remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
     },
@@ -274,7 +282,7 @@ async function prepareMap(){
 function stop(){const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
 async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
-onMounted(()=>{try{restoreIntent()}catch{clearPending()}void load()})
+onMounted(async()=>{let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
 onUnmounted(()=>{remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
 </script>
 <style scoped>

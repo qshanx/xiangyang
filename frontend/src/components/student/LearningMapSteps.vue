@@ -59,4 +59,8 @@ async function begin() {
 </script>
 <style scoped>
 .map-reading{min-width:0}.step-position,.step-hint{color:var(--color-text-secondary);font-size:.9rem}.step-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}.step-entry{margin-top:.75rem}.rich-copy{overflow-wrap:anywhere;min-width:0}.rich-copy :deep(.katex-display){max-width:100%;overflow-x:auto;overflow-y:hidden}.rich-copy :deep(img){max-width:100%;height:auto}
+.step-entry,.step-actions button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:8px 12px;border:1px solid var(--color-control-border);border-radius:var(--radius-button);color:var(--color-secondary-dark);background:var(--color-bg-card);font:inherit;cursor:pointer}
+.step-entry:not(:disabled):hover,.step-actions button:not(:disabled):hover{background:var(--color-secondary-bg)}
+.map-reading .step-entry:focus-visible,.map-reading .step-actions button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+.step-entry:disabled,.step-actions button:disabled{cursor:not-allowed;opacity:.5}
 </style>
