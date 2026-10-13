@@ -44,6 +44,8 @@ V1 `TutorConversationHandler` 创建时复核项目所有者、版本与教材�
 
 ## 1. 架构摘要
 
+课时五步当前接线说明（2026-10-13 文档核对）：下方 9 月 5/6 日段落是早期基础和固定题库门禁的实施时点，不代表现在仍只有表结构。当前页面、Controller、阶段 Handler 与 GuidedService 入口见[课程模块](docs/agents/lesson-five-step/AGENTS.md)，引导判定与[9 月 9 日三轮记录](docs/specs/2026-09-09-guided-learning-three-rounds.md)一致；数据库迁移、整课及角色投影上线情况须按任务版本另验，不据本段追加上线声明。
+
 2026-09-05 Outbox 故障公平性修复（工作区已实现，生产未发布）：pending 候选按 `availableAt → occurredAt → id` 选择，失败后指数退避，默认从 5 秒增加并封顶 5 分钟；失败事件保留 pending，依赖恢复后继续至少一次交付。分发顺序不是事实因果顺序，消费者仍须通过自身幂等凭证、source fence 或版本归约处理重试与乱序。此改动没有增加数据库列、删除事件或改变学习事实的事务写入。
 
 2026-09-05 课时五步学习数据库基础（工作区已实现，未迁移生产）：`LessonFiveStepLearning` 保存学生某课时某次五步学习的当前步骤、版本、活动/完成状态与时间；`LessonFiveStepLearningEvent` 按 revision 追加每步进入、完成或不适用，并且只允许保存安全阶段摘要和小测计数。它不替代聊天、`LearningRound`、`LearningAssessment`、错题订正、反思卡或掌握事实。学生、任课老师和家长未来均只能经 `LearningProjection` 读取同一份授权裁剪投影；角色页面不直接读表、不自行写状态或拼装学习结论。迁移为纯新增表、索引和外键；回滚应用时保留已写历史。
