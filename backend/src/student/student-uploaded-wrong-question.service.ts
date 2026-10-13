@@ -15,6 +15,7 @@ import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, 
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { normalizeAnswer } from '../common/answer-normalization'
 import { privateKnowledgeTags } from './uploaded-wrong-question-knowledge-matcher'
+import { resolvePhotoSubject } from './photo-study/photo-subject'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
@@ -221,7 +222,7 @@ export class StudentUploadedWrongQuestionService {
       if (!draft || JSON.stringify(draft.recognized) !== JSON.stringify(initial.recognized)) throw new NotFoundException('错题识别卡已失效，请重新上传')
       const claimed = await tx.studentUploadedWrongQuestionDraft.updateMany({ where: { id: draft.id, userId, status: 'recognized', expiresAt: { gt: new Date() } }, data: { status: 'confirming' } })
       if (claimed.count !== 1) throw new NotFoundException('错题识别卡已失效，请重新上传')
-      const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
+      const subject = await resolvePhotoSubject(tx, card.subject)
       const bank = await publicBank(tx, userId, subject?.id)
       const knowledgePointLabels = card.knowledgePoints
       const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointLabels })
@@ -564,7 +565,7 @@ async function publicBank(tx: any, userId: number, subjectId?: number) {
 }
 /** Photo confirmation authorizes only a private mistake; shared content still requires review. */
 export async function createPhotoUploadedContent(tx: any, userId: number, card: UploadedWrongQuestionCard, sourceRef: string) {
-  const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
+  const subject = await resolvePhotoSubject(tx, card.subject)
   const bank = await publicBank(tx, userId, subject?.id)
   const question = await createQuestion(tx, bank.id, userId, { title: card.title, type: card.type, difficulty: card.difficulty || 2, options: card.options, correctAnswer: '', analysis: '' }, { sourceLabel: '学生上传', sourceRef, subjectId: subject?.id, pendingReview: true })
   return question
