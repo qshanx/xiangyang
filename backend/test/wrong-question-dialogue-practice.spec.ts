@@ -672,9 +672,10 @@ test('解题图片保存后能恢复且不作为独立作答，重复请求幂�
  const { join } = await import('node:path')
  const dir=await mkdtemp(join(tmpdir(),'coach-image-test-'))
  try {
-  const path=join(dir,'test.png');await writeFile(path,Buffer.from([137,80,78,71,13,10,26,10]))
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=','base64')
+  const path=join(dir,'test.png');await writeFile(path,bytes)
   const f=fixture();await f.command('dialogue_start')
-  const file={path,filename:'test.png',originalname:'test.png',mimetype:'image/png',size:8}
+  const file={path,filename:'test.png',originalname:'test.png',mimetype:'image/png',size:bytes.length}
   const body={version:'1',requestId:'image-request-1'}
   const result=await f.service.coachingImage(8,7,file,body)
   assert.equal(result.dialoguePractice?.progress.assessed,0)

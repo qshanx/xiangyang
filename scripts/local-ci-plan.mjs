@@ -293,6 +293,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']
+  // This exact offline regression is invoked by backend/test/wrongbook-eval-runner.spec.ts.
+  if (file === 'scripts/wrongbook-eval/eval.test.mjs') return ['backend']
   if (backendTestRunners.has(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts' || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) return ['backend']
   if (file === 'backend/.env.example') return ['backend']
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']

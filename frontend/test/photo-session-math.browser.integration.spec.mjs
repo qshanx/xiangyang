@@ -72,7 +72,8 @@ test('拍题会话两端专注学习，返回错题本后恢复主导航', { ski
    assert.equal(await page.$eval('.learning-map .speaker', node => node.textContent), 'AI 学习教练', '保留原模板学习教练名称')
    assert.equal(await page.$('.draft-note'), null, '输入区不增加键盘脚注')
    const steps = await page.$$eval('.phase-steps > button', nodes => nodes.map(node => ({ height: node.getBoundingClientRect().height, font: Number.parseFloat(getComputedStyle(node).fontSize) })))
-   assert.equal(steps.length, 4); assert.ok(steps.every(step => step.height >= 44 && step.font >= 15), `${viewport.width}: 四步正常字号、可点击`)
+   assert.equal(steps.length, 3); assert.ok(steps.every(step => step.height >= 44 && step.font >= 15), `${viewport.width}: 三步正常字号、可点击`)
+   assert.deepEqual(await page.$$eval('.phase-steps > button', nodes => nodes.map(node => node.textContent.replace(/\s/g, ''))), ['1学习地图', '2费曼（可选）', '3变式练习'])
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${viewport.width}: 无横向溢出`)
    const composer = await page.$eval('[aria-label="给教练的消息"]', element => { const r = element.getBoundingClientRect(); return { width: r.width, bottom: r.bottom, height: r.height } })
    assert.ok(composer.width > 0 && composer.height > 0 && composer.bottom <= viewport.height + 1, `${viewport.width}: 输入区在可见视窗内`)
@@ -156,6 +157,25 @@ async function openMapFixture(browser, changes = {}, options = {}) {
    snapshot = { ...snapshot, version: snapshot.version + 1, ...(body ? { reflection: body.reflection } : {}) }
    return reply(snapshot)
   }
+  if (request.method() === 'POST' && path.endsWith('/action')) {
+   const body = JSON.parse(request.postData())
+   actionRequests.push({ path, body, contentType: request.headers()['content-type'] })
+   assert.equal(body.version, snapshot.version)
+   if (body.action === 'dialogue_answer') {
+    const round = snapshot.dialoguePractice.rounds.at(-1)
+    assert.equal(body.questionId, round.id); assert.equal(body.message, '(x-3)^2')
+    round.responses.push({ answer: body.message, requestId: body.requestId, verdict: 'correct', quote: '(x-3)^2', feedback: '变式作答正确。' }); round.closed = true
+    snapshot = { ...snapshot, canComplete: true, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId }, { role: 'assistant', content: '变式作答正确。' }] }
+   } else if (body.action === 'complete') {
+    assert.equal(snapshot.canComplete, true, 'completion consumes the server-confirmed correct submission')
+    snapshot = { ...snapshot, completion: { completedAt: '2026-10-13T02:00:00.000Z' } }
+   } else {
+    assert.equal(body.action, 'dialogue_chat')
+    snapshot = { ...snapshot, messages: [...snapshot.messages, { role: 'user', content: body.message, requestId: body.requestId }] }
+   }
+   snapshot = { ...snapshot, version: snapshot.version + 1 }
+   return reply(snapshot)
+  }
   if (path.endsWith('/read-aloud-blocks')) { readAloudRefs.push(url.searchParams.get('sourceRef')); return reply({ blocks: [], contentVersion: 'fixture' }) }
   if (path.endsWith(`/sessions/${sid}/source-image`)) return request.respond(options.sourceImage ? { status: 200, contentType: 'image/png', body: options.sourceImage } : { status: options.sourceImageStatus || 404, contentType: 'application/json', body: '{}' })
   return reply([])
@@ -188,7 +208,8 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
   assert.equal(await page.$$eval('.conversation > article:not(.learning-map)', nodes => nodes.length), 0, '地图流不产生第二条重复消息')
   stream.done({ ...fixture.snapshot(), version: 2, learningMap: { content: '先除以 2，得到 $x+3=7$，再减 3，得到 $x=4$。' } })
   await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('再减 3') && !document.querySelector('.map-stream'))
-  assert.deepEqual(fixture.requests, ['POST']); assert.equal(await page.$('.learning-map button'), null)
+  assert.deepEqual(fixture.requests, ['POST']); assert.equal(await page.$('.learning-map > button'), null, 'completed map has no generation retry button')
+  assert.equal(await page.$eval('.learning-map .step-entry', node => node.textContent.trim()), '一步一步解题', 'saved map keeps the on-demand step reading entrance')
   await page.reload(); await page.waitForSelector('.learning-map .katex'); await fixture.settled()
   assert.deepEqual(fixture.requests, ['POST'], '缓存恢复不 POST')
  } finally { await fixture.close() }
@@ -208,7 +229,7 @@ async function assertSavedPhotoDiagram(page, questionTitle) {
  assert.deepEqual(rendered.labels,['A','B','C','D','M']); assert.deepEqual(rendered.points,[['20','20'],['80','20'],['80','70'],['20','70'],['50','20']])
  assert.deepEqual(rendered.segments,[{from:['20','20'],to:['80','20'],dashed:false},{from:['80','20'],to:['80','70'],dashed:false},{from:['80','70'],to:['20','70'],dashed:false},{from:['20','70'],to:['20','20'],dashed:false},{from:['50','20'],to:['80','70'],dashed:true}])
  assert.deepEqual(rendered.relations,['AB ∥ CD','AM = MB','M 是 AB 的中点']); assert.ok(rendered.svgWidth>0&&rendered.svgWidth<=rendered.width); assert.equal(rendered.overflow,false)
- assert.equal(await page.$$eval('[aria-label="四步学习目录"] > button',buttons=>buttons.length),4)
+ assert.deepEqual(await page.$$eval('[aria-label="错题学习目录"] > button',buttons=>buttons.map(button=>button.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'])
  if(!await page.$eval('.workspace > aside details',details=>details.open))await page.click('.workspace > aside summary')
  await page.waitForSelector('.workspace > aside .rich-copy',{visible:true})
  assert.equal(await page.$eval('.workspace > aside .rich-copy',node=>node.innerText.trim()),questionTitle,'restored and completed SSE maps preserve the rendered original question')
@@ -343,19 +364,21 @@ test('登录失效清除持久化会话并取消地图，不接受旧账号流�
 
 for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 430, 390, 320]) {
  test(`拍题操作区位置统一 ${width} ${theme}`, { skip: !base || !chrome, timeout: 25000 }, () => mapBrowser(async browser => {
-  const fixture = await openMapFixture(browser, { phase: 'review', question: { title: '分解因式：$x^2-6x+9$。', hasSourceImage: true }, messages: [{ role: 'assistant', content: '回顾本题，记录容易出错的一步，以及下次的检查方法。' }] }, { viewport: { width, height: width < 900 ? 844 : 900 }, theme, sourceImage: await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)) })
+  const fixture = await openMapFixture(browser, { phase: 'review', canComplete: false, question: { title: '分解因式：$x^2-6x+9$。', hasSourceImage: true }, messages: [{ role: 'assistant', content: '请完成一道变式，再结束本次辅导。' }], dialoguePractice: { status: 'active', rounds: [{ id: 'variant-1', prompt: '分解因式 $x^2-6x+9$。', questionType: 'fill_blank', options: [], multiple: false, closed: false, responses: [] }] } }, { viewport: { width, height: width < 900 ? 844 : 900 }, theme, sourceImage: await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)) })
   const { page } = fixture, errors = []
   page.on('pageerror', error => errors.push(error.message))
   try {
-   await page.waitForSelector('.reflection-save')
+   await page.waitForSelector('.learning-controls > .stage-next')
+   assert.equal(await page.$('.reflection-save'), null, '历史 review 恢复到变式，不再强制保存反思')
+   assert.equal(await page.$eval('.phase-steps [aria-current="step"]', el => el.textContent.replace(/\s/g, '')), '3变式练习')
    await fixture.settled()
    const placement = await page.evaluate(() => {
     const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
     const hit = selector => { const el = document.querySelector(selector), r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
-    return { input: rect('.input-row'), text: rect('textarea'), upload: rect('.desktop-upload'), save: rect('.reflection-save'), voice: rect('.voice-input-button'), send: rect('.input-row button[type=submit]'), uploadHit: hit('.desktop-upload'), saveHit: hit('.reflection-save'), overflow: document.documentElement.scrollWidth > innerWidth }
+    return { input: rect('.input-row'), text: rect('textarea'), upload: rect('.desktop-upload'), save: rect('.learning-controls > .stage-next'), voice: rect('.voice-input-button'), send: rect('.input-row button[type=submit]'), uploadHit: hit('.desktop-upload'), saveHit: hit('.learning-controls > .stage-next'), overflow: document.documentElement.scrollWidth > innerWidth }
    })
-   assert.ok(placement.save.bottom <= placement.input.top - 4, '保存反思位于输入框上方的阶段操作区')
-   assert.ok(Math.abs(placement.save.right - placement.input.right) <= 2, '保存反思与输入框右边缘对齐')
+   assert.ok(placement.save.bottom <= placement.input.top - 4, '完成本题位于输入框上方的阶段操作区')
+   assert.ok(Math.abs(placement.save.right - placement.input.right) <= 2, '完成本题与输入框右边缘对齐')
    assert.ok(placement.text.width >= placement.input.width - 24, '文字输入占完整一行')
    assert.ok(placement.upload.top >= placement.text.bottom - 1, '上传位于文字下方工具栏')
    assert.ok(placement.upload.right <= placement.voice.left && placement.voice.right <= placement.send.left, '工具栏左上传，右语音和发送')
@@ -364,31 +387,45 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 4
     assert.ok(control.width >= 44 && control.height >= 44, '控件保留完整点击区域')
     assert.ok(control.left >= 0 && control.right <= width + 1 && control.top >= 0 && control.bottom <= (width < 900 ? 844 : 900), '操作位于可见视窗内')
    }
-   assert.ok(placement.uploadHit && placement.saveHit, '上传和保存未被遮挡')
-   assert.equal(await page.$eval('.reflection-save', el => el.disabled), true, '空反思仍禁用保存')
+   assert.ok(placement.uploadHit && placement.saveHit, '上传和完成动作未被遮挡')
+   assert.equal(await page.$eval('.learning-controls > .stage-next', el => el.disabled), true, '没有正确提交收据时禁止完成')
    const chooser = page.waitForFileChooser()
    await page.click('.desktop-upload')
    await (await chooser).accept([fileURLToPath(new URL('../../docs/acceptance/photo-two-entry/images/B-02.png', import.meta.url))])
    await page.waitForFunction(() => document.querySelector('.composer')?.textContent.includes('已选解题图片'))
+   await page.waitForSelector('.input-row button[type=submit]:not(:disabled)')
    await page.click('.input-row button[type=submit]')
    await page.waitForFunction(() => !document.querySelector('.composer')?.textContent.includes('已选解题图片'))
    assert.equal(fixture.actionRequests.length, 1)
    assert.ok(fixture.actionRequests[0].path.endsWith('/image'))
    assert.match(fixture.actionRequests[0].contentType, /multipart\/form-data/)
-   const reflection = '我会先核对中间项的符号，再展开验证。'
-   await page.type('textarea', reflection)
-   await page.waitForSelector('.reflection-save:not(:disabled)')
+   const explanation = '我会先核对中间项的符号，再展开验证。'
+   await page.type('textarea', explanation)
+   await page.click('.input-row button[type=submit]')
+   await page.waitForFunction(text => document.querySelector('.conversation')?.textContent.includes(text) && !document.querySelector('textarea')?.value, {}, explanation)
+   assert.equal(fixture.actionRequests[1].body.action, 'dialogue_chat')
+   assert.equal(await page.$eval('.learning-controls > .stage-next', el => el.disabled), true, '普通讨论不产答对收据')
+   await page.reload()
+   await page.waitForFunction(text => document.querySelector('.conversation')?.textContent.includes(text), {}, explanation)
+   await page.type('[aria-label="题卡答案"]', '(x-3)^2')
+   await page.click('.question-card > button.primary')
+   await page.waitForSelector('.learning-controls > .stage-next:not(:disabled)')
+   assert.equal(fixture.actionRequests[2].body.action, 'dialogue_answer')
+   assert.equal(fixture.actionRequests[2].body.questionId, 'variant-1')
    if (process.env.PHOTO_LAYOUT_SCREENSHOTS) {
     await mkdir(process.env.PHOTO_LAYOUT_SCREENSHOTS, { recursive: true })
     await page.screenshot({ path: join(process.env.PHOTO_LAYOUT_SCREENSHOTS, `photo-actions-${width}-${theme}.png`) })
    }
-   await page.click('.reflection-save')
-   await page.waitForFunction(text => document.querySelector('.conversation')?.textContent.includes(text) && !document.querySelector('textarea')?.value, {}, reflection)
-   assert.equal(fixture.actionRequests.length, 2)
-   assert.deepEqual(fixture.actionRequests[1].body, { reflection })
-   assert.ok(fixture.actionRequests[1].path.endsWith('/reflection'))
-   await page.reload()
-   await page.waitForFunction(text => document.querySelector('.conversation')?.textContent.includes(text), {}, reflection)
+   await page.click('.learning-controls > .stage-next')
+   await page.waitForFunction(() => location.pathname === '/student/wrong-book' && !document.querySelector('.photo-session-coach'))
+   assert.equal(fixture.actionRequests.length, 4)
+   assert.equal(fixture.actionRequests[3].body.action, 'complete')
+   assert.ok(fixture.snapshot().completion.completedAt)
+   assert.equal(fixture.snapshot().reflection, undefined)
+   await page.goto(`${base}/student/photo-study/sessions/${fixture.sid}`)
+   await page.waitForSelector('.coaching-completed')
+   assert.match(await page.$eval('.conversation', node => node.textContent), /变式作答正确/)
+   assert.equal(await page.$eval('.learning-controls > .stage-next', node => node.textContent.trim()), '返回错题本')
    assert.deepEqual(errors, [])
   } finally { await fixture.close() }
  }))

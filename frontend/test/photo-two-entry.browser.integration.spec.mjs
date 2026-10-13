@@ -148,8 +148,9 @@ async function assertIndependentLearning(page, sessionId, batchId, candidateId) 
  assert.equal(await page.$('.photo-study, .capture-intent, .capture-toolbar, .capture-pages, .inline-correction'), null, 'learning opens separately from capture, recognition and image-upload controls')
  assert.equal(await page.$eval('.coach-back', button => button.getAttribute('aria-label')), '返回本次上传')
  assert.match(await page.$eval('.coach-back', button => button.textContent), /^←\s*本次上传$/)
- assert.deepEqual(await page.$$eval('[aria-label="四步学习目录"] > button', buttons => buttons.map(button => button.textContent.replace(/^\s*\d+\s*/, '').trim())), ['学习地图', '费曼（可选）', '变式练习', '反思回顾'])
- assert.equal(await page.$eval('[aria-label="四步学习目录"] > button:first-child', button => button.getAttribute('aria-current')), 'step')
+ assert.deepEqual(await page.$$eval('[aria-label="错题学习目录"] > button', buttons => buttons.map(button => button.textContent.replace(/^\s*\d+\s*/, '').trim())), ['学习地图', '费曼（可选）', '变式练习'])
+ assert.equal(await page.$eval('[aria-label="错题学习目录"] > button:first-child', button => button.getAttribute('aria-current')), 'step')
+ assert.equal(await page.$('.reflection-save'), null, '本次错题辅导在变式作答后完成，不再提供反思步骤')
  await page.waitForSelector('.learning-panel .voice-input-button[aria-label="按住说话"]')
  const layout = await page.evaluate(() => {
   const learning = document.querySelector('.learning-panel').getBoundingClientRect(), original = document.querySelector('.photo-session-coach .workspace > aside').getBoundingClientRect(), voice = document.querySelector('.voice-input-button').getBoundingClientRect(), back = document.querySelector('.coach-back').getBoundingClientRect(), steps = document.querySelector('.phase-steps').getBoundingClientRect()
@@ -158,7 +159,7 @@ async function assertIndependentLearning(page, sessionId, batchId, candidateId) 
  assert.equal(layout.conversationOverflow, 'auto', 'the separate learning conversation remains scrollable')
  assert.equal(layout.horizontalOverflow, false, 'the separate learning page fits the viewport')
  assert.ok(layout.voiceWidth >= 44 && layout.voiceHeight >= 44, 'the voice entrance retains a full touch target')
- if (layout.width >= 900) { assert.ok(layout.originalRight <= layout.learningLeft, 'desktop keeps the original question on the left and learning on the right'); assert.ok(layout.backRight <= layout.stepsLeft, 'the original upload return stays at the upper left beside the four learning steps') }
+ if (layout.width >= 900) { assert.ok(layout.originalRight <= layout.learningLeft, 'desktop keeps the original question on the left and learning on the right'); assert.ok(layout.backRight <= layout.stepsLeft, 'the original upload return stays at the upper left beside the three learning steps') }
 }
 for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'manual-desktop', 'manual-mobile', 'single-desktop', 'single-mobile', 'incomplete-desktop', 'incomplete-mobile']) test(`two-entry acquisition and explicit verification ${flow}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const mobile = flow.endsWith('mobile'), manual = flow.startsWith('manual'), teacherIntent = flow.startsWith('teacher'), incomplete = flow.startsWith('incomplete'), single = incomplete || flow.startsWith('single')
@@ -252,7 +253,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
   assert.equal(await page.$('.target-row select'), null, '错题本归档在收录后进行')
   assert.equal(await page.$$eval('.candidate-summary', nodes => nodes.length), 2, 'both recognized questions remain in the compact list'); assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1, 'only the current recognition result expands')
   assert.equal(calls.includes('verify'), false); assert.equal(calls.includes('teacher'), false)
-  await page.click('.correction-toggle'); await page.waitForSelector('.card-fields'); await page.click('.advanced-toggle'); await page.waitForSelector('.structure-choices')
+  await page.$eval('.correction-toggle', button => button.scrollIntoView({ block: 'center' })); await page.click('.correction-toggle'); await page.waitForSelector('.card-fields'); await page.$eval('.advanced-toggle', button => button.scrollIntoView({ block: 'center' })); await page.click('.advanced-toggle'); await page.waitForSelector('.structure-choices')
   await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input'); await page.click('[data-testid=merge-photo-questions]')
   await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 1)
   await page.click('.candidate-detail > .card-actions:last-child button')
@@ -865,7 +866,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   assert.equal(await page.$$eval('.candidate-card',nodes=>nodes.length),4);assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1,'only the current question expands while the list keeps four summaries')
   if(pausedBudget){await page.waitForSelector('[aria-label="识别已暂停"]');assert.ok(await page.$('.capture-intent'));assert.equal(batch.modelBudget.paused,true)}
   assert.equal(await page.$('.target-row'), null);assert.equal(batch.targetNotebookId,7,'恢复批次保留既有归档目标')
-  if(hasUnselected){const deselected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith('/candidates/compact-c3'));const checkbox=await wheelTo('.candidate-card:nth-child(3) .candidate-top input');await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);await deselected;await page.waitForFunction(()=>document.querySelector('.candidate-card:nth-child(3) .candidate-top input')?.checked===false&&!document.querySelector('.collection-primary')?.disabled)}
+  if(hasUnselected){await page.waitForSelector('.candidate-card:nth-child(3) .candidate-top input:not(:disabled)');const deselected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith('/candidates/compact-c3'));const checkbox=await wheelTo('.candidate-card:nth-child(3) .candidate-top input');await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);await deselected;await page.waitForFunction(()=>document.querySelector('.candidate-card:nth-child(3) .candidate-top input')?.checked===false&&!document.querySelector('.collection-primary')?.disabled)}
   assert.equal(await page.$eval('.collection-primary',button=>button.textContent.replace(/\s/g,'')),`加入错题本（${hasUnselected?3:4}道）`)
   const lastSummary=await wheelTo('.candidate-card:last-child .candidate-summary');assert.equal(lastSummary.unobscured,true,'the fourth summary remains reachable above the fixed action')
   const primary=await wheelTo('.collection-primary'),layout=await page.$eval('.collection-primary',button=>{const rect=button.getBoundingClientRect(),owner=button.closest('.review-footer');return{visible:rect.top>=0&&rect.bottom<=innerHeight,width:rect.width,height:rect.height,fixed:getComputedStyle(owner).position,unobscured:button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)),overflow:document.documentElement.scrollWidth>innerWidth+1||document.querySelector('.content-body').scrollWidth>document.querySelector('.content-body').clientWidth+1}})
@@ -878,7 +879,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   if(hasUnselected){assert.equal(candidates[2].status,'ready');assert.equal(candidates[2].verification,null)}
   if(outcome==='partial'){assert.match(await page.$eval('.collection-result [role=alert]',node=>node.textContent),/1题未加入/);assert.equal(candidates[1].wrongQuestionId,null);assert.equal(candidates[1].status,'ready')}
   await screenshot(outcome==='read-failed'?'read-failed':'receipt')
-  if(outcome==='read-failed'){readsBlocked=false;await page.click('.collection-retry-read');await page.waitForSelector('.collection-retry-read',{hidden:true});await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
+  if(outcome==='read-failed'){readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await page.waitForSelector('.collection-retry-read',{hidden:true});await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
   if(hasUnselected){
    const refreshDialogs=[],acceptRefresh=dialog=>{refreshDialogs.push(dialog.type());void dialog.accept()}
    page.on('dialog',acceptRefresh)
@@ -889,7 +890,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   }
   if(outcome!=='all'){
    const remainingIndex=outcome==='partial'?1:2,remaining=candidates[remainingIndex]
-   await page.click('.collection-continue');await page.waitForFunction(()=>document.querySelectorAll('.candidate-card').length===1&&!!document.querySelector('.candidate-summary'))
+   const continueReview=await wheelTo('.collection-continue');await page.mouse.click(continueReview.x+continueReview.width/2,continueReview.y+continueReview.height/2);await page.waitForFunction(()=>document.querySelectorAll('.candidate-card').length===1&&!!document.querySelector('.candidate-summary'))
    assert.match(await page.$eval('.candidate-summary',button=>button.textContent.replace(/\s/g,'')),new RegExp(`第${remainingIndex+1}题`));assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1)
    assert.equal(await page.$('.target-row'),null);assert.equal(batch.targetNotebookId,7,'继续收录仍使用既有目标，不再要求选本')
    if(pausedBudget){assert.ok(await page.$('.capture-intent'));assert.ok(await page.$('[aria-label="识别已暂停"]'));assert.deepEqual(batch.modelBudget,pausedBudget,'continuing review restores budget guidance without resetting its authority')}

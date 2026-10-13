@@ -31,7 +31,7 @@ for (const type of ['single_choice', 'fill_blank']) {
     const question = type === 'single_choice'
       ? {id:'q1', type, stem:'$1+1$ 等于多少？', options:['1','2','3','4'].map((text,i)=>({label:'ABCD'[i],text}))}
       : {id:'q1', type, stem:'$6 \\times 7$ 等于多少？', placeholder:'填写答案'}
-    await withConversation('展开：\n\n$$ (x-3)^2=x^2-6x+9 $$\n\n请作答。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]', async (page, requests) => {
+    await withConversation('展开：\n\n$$ (x-3)^2=x^2-6x+9 $$\n\n请作答。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]', async (page, requests, {submissions}) => {
       await page.waitForSelector(card)
       const geometry=await page.evaluate(()=>{
         const bounds=selector=>document.querySelector(selector).getBoundingClientRect()
@@ -58,8 +58,9 @@ for (const type of ['single_choice', 'fill_blank']) {
       assert.match(await page.$eval(card,e=>e.textContent),/已作答/)
       assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/AI_COACH_QUESTION|AI_COACH_ANSWER/)
       assert.equal(requests.length,1)
-      assert.equal(requests[0].requestId,'card-question-message')
+      assert.match(requests[0].requestId,/^[0-9a-f-]{36}$/i)
       assert.match(requests[0].message,/"questionMessageId":"question-message"/)
+      assert.deepEqual(submissions().map(({requestId,questionMessageId,questionId,questionType,answer,verdict})=>({requestId,questionMessageId,questionId,questionType,answer,verdict})),[{requestId:requests[0].requestId,questionMessageId:'question-message',questionId:'q1',questionType:type,answer:type==='single_choice'?'B':'42',verdict:'correct'}])
       await page.setViewport({width:390,height:844})
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'no mobile horizontal overflow')
     })
@@ -121,11 +122,23 @@ test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:
 
 test('损坏的题卡不会泄露协议或阻断继续对话', {skip,timeout:20000}, async()=>{
   await withConversation('先想想怎么算。\n[AI_COACH_QUESTION]not-json[/AI_COACH_QUESTION]',async page=>{
-    await page.waitForFunction(()=>document.body.textContent.includes('题卡暂未生成完整'))
+    await page.waitForFunction(()=>document.body.textContent.includes('这道练习暂时没准备好'))
     assert.equal((await page.$$(card)).length,0)
-    assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/not-json|AI_COACH_QUESTION/)
+    assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/not-json|AI_COACH_QUESTION|重新生成题卡/)
+    assert.ok((await page.$$eval('.conversation button',buttons=>buttons.map(button=>button.textContent))).includes('换一道练习'))
     await page.type('textarea[aria-label="给教练的消息"]','给我一个提示')
     for(const button of await page.$$('button'))if(await button.evaluate(e=>e.textContent.trim()==='发送'))await button.click()
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  })
+})
+
+test('题卡内部修复失败后的安全回复仍允许讨论，不显示技术重试按钮', {skip,timeout:20000}, async()=>{
+  await withConversation('这道练习暂时没准备好。你可以继续和教练讨论，或换一道练习。',async page=>{
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('这道练习暂时没准备好'))
+    assert.equal(await page.$(card),null)
+    assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/AI_COACH_QUESTION|重新生成题卡/)
+    await page.type('textarea[aria-label="给教练的消息"]','给我一个提示')
+    await page.click('.input-row button.primary')
     await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
   })
 })
@@ -314,6 +327,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     const requests=[]
     let diagramRequestCount=0, completionCalls=0
     snapshot.conversation.canComplete=canComplete
+    snapshot.conversation.practiceSubmissions=[]
     await page.setRequestInterception(true)
     page.on('request',async request=>{
       const path=new URL(request.url()).pathname
@@ -333,6 +347,20 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
         if(streamFailure==='after'&&requests.length===1){
           snapshot.conversation.messages.at(-1).status='failed'
           return request.respond({status:200,contentType:'text/event-stream',body:'event: accepted\ndata: '+JSON.stringify({conversation:snapshot.conversation})+'\n\nevent: error\ndata: '+JSON.stringify({message:'连接中断，已经收到的内容已保留。'})+'\n\n'})
+        }
+        const submitted=body.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)
+        if(submitted){
+          const answer=JSON.parse(submitted[1])
+          const source=snapshot.conversation.messages.find(message=>message.id===answer.questionMessageId)
+          assert.equal(body.stage,'practice')
+          assert.equal(source?.role,'assistant')
+          assert.equal(source?.stage,'practice')
+          assert.equal(source?.status,'complete')
+          const target=JSON.parse(source.content.match(/\[AI_COACH_QUESTION\]([\s\S]*?)\[\/AI_COACH_QUESTION\]/)[1])
+          assert.equal(answer.questionId,target.id)
+          assert.equal(answer.questionType,['short_answer','essay','open_ended','written_response','matching','irregular'].includes(target.type)?'open':target.type)
+          if(!snapshot.conversation.practiceSubmissions.some(receipt=>receipt.requestId===body.requestId))snapshot.conversation.practiceSubmissions.push({...answer,requestId:body.requestId,verdict:'correct',quote:answer.answer,feedback:'作答已收到'})
+          snapshot.conversation.canComplete=true
         }
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
       }
@@ -358,7 +386,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
-    await verify(page,requests,{diagramRequests:()=>diagramRequestCount})
+    await verify(page,requests,{diagramRequests:()=>diagramRequestCount,submissions:()=>snapshot.conversation.practiceSubmissions})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
 
@@ -445,7 +473,7 @@ test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { ski
 
 for(const failure of ['before','after'])for(const draft of ['', '还没发出的解题想法'])test(`题卡提交${failure==='before'?'接收前断网':'接收后中断'}保留答案与${draft?'原文字草稿':'空输入框'}，刷新可重试`,{skip,timeout:25000},async()=>{
  const selector='textarea[aria-label="给教练的消息"]'
- await withConversation(entryQuestion('retry-question','请选择正确的结果'),async(page,requests)=>{
+ await withConversation(entryQuestion('retry-question','请选择正确的结果'),async(page,requests,{submissions})=>{
   await page.waitForSelector(card)
   if(draft)await page.type(selector,draft)
   await page.click(`${card} input[value=A]`)
@@ -458,13 +486,17 @@ for(const failure of ['before','after'])for(const draft of ['', '还没发出的
   await page.reload();await page.waitForSelector(card)
   assert.equal(await page.$eval(selector,e=>e.value),draft,'reload preserves only the student text draft')
   assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
+  assert.equal(submissions().length,0,'accepted or failed replies do not confirm an answer without a durable receipt')
+  assert.doesNotMatch(await page.$eval(card,element=>element.textContent),/已作答/)
   if(failure==='after')await page.click('.incomplete button')
   else await page.click(`${card} button.primary`)
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  await page.waitForFunction(selector=>document.querySelector(selector)?.disabled,{},`${card} button.primary`)
   assert.equal(requests.length,2)
   assert.equal(requests[0].requestId,requests[1].requestId,'retry retains the original idempotent request id')
   assert.equal(requests[0].message,requests[1].message,'retry keeps the exact selected answer')
   assert.equal(await page.$$eval('.messages .message.user',els=>els.length),1,'only one saved answer')
+  assert.equal(submissions().length,1,'successful retry writes one receipt for the original request')
   assert.doesNotMatch(await page.$eval(selector,e=>e.value),/AI_COACH_ANSWER|questionMessageId/)
  },{streamFailure:failure})
 })
@@ -514,6 +546,11 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
     if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
     if(options.historical)snapshot.historicalVersion=true
     const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities),completeCalls=0
+    const sourceImage=Buffer.from(await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
+      const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,32,32)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }),'base64')
     await page.setRequestInterception(true)
     page.on('request',request=>{
       const path=new URL(request.url()).pathname
@@ -525,6 +562,7 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
         data=gatewayAvailable?{enabled:true}:{enabled:false,reason:capabilities==='disabled'?'not_configured':'temporarily_unavailable'}
       }
       else if(options.busy&&path.endsWith('/map/stream'))return
+      else if(path.endsWith('/source-image'))return void request.respond({status:200,contentType:'image/png',body:sourceImage})
       else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action')||path.endsWith('/action/stream')){
@@ -815,6 +853,7 @@ test('拍题语音超过4000字保留全文、阻止发送，缩短后恢复',{s
 test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保持主操作可见',{skip,timeout:25000},async()=>{
  await withPhotoVoice(async()=>{},async page=>{
   await page.waitForSelector('.inline-read-aloud')
+  await page.waitForFunction(()=>document.querySelector('.original-image img')?.naturalWidth>0)
   for(const width of [320,390,430,1024,1440]){
    await page.setViewport({width,height:900})
    await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1)
@@ -822,22 +861,35 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
    assert.ok(await page.$eval('.coach-back',element=>element.getBoundingClientRect().width>=44))
    assert.ok(await page.$eval('.input-row button[type=submit]',element=>element.getBoundingClientRect().height>=44))
   }
+  for(const fixture of [
+   {kind:'paste',name:'pasted.png',type:'image/png'},
+   {kind:'drop',name:'dropped.webp',type:'image/webp'},
+   {kind:'drop',name:'large.png',type:'image/png',bytes:2*1024*1024+1},
+   {kind:'drop',name:'oversized.png',type:'image/png',bytes:8*1024*1024+1,preparedName:'oversized.jpg'},
+  ]){
+   await page.evaluate(async({kind,name,type,bytes})=>{
+    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
+    const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,32,32);context.fillStyle='#000';context.fillText('2+3',2,16)
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,type))
+    // PNG permits trailing bytes: keep a decodable fixture while exercising byte thresholds.
+    const file=new File(bytes?[blob,new Uint8Array(bytes-blob.size)]:[blob],name,{type:blob.type})
+    const transfer=new DataTransfer();transfer.items.add(file)
+    document.querySelector('.photo-session-coach .composer').dispatchEvent(kind==='paste'
+     ?new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true})
+     :new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
+   },fixture)
+   await page.waitForFunction(name=>document.querySelector('.composer').textContent.includes(name)&&!document.querySelector('.input-row button[type=submit]').disabled,{},fixture.preparedName||fixture.name)
+   assert.deepEqual(await page.$$eval('.photo-session-coach [role="alert"]',elements=>elements.map(element=>element.textContent)),[],`valid image ${fixture.name} is prepared without errors`)
+  }
   await page.evaluate(()=>{
-   const clipboard=new DataTransfer();clipboard.items.add(new File(['pixels'],'pasted.png',{type:'image/png'}))
-   document.querySelector('.photo-session-coach .composer').dispatchEvent(new ClipboardEvent('paste',{clipboardData:clipboard,bubbles:true,cancelable:true}))
-  })
-  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('pasted.png'))
-  await page.evaluate(()=>{
-   const transfer=new DataTransfer();transfer.items.add(new File(['pixels'],'dropped.webp',{type:'image/webp'}))
+   const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array([137,80,78,71,13,10,26,10])],'corrupted.png',{type:'image/png'}))
    document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
   })
-  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('dropped.webp'))
-  await page.evaluate(()=>{
-   const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(2*1024*1024+1)],'large.png',{type:'image/png'}))
-   document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
-  })
-  await page.waitForFunction(()=>[...document.querySelectorAll('.photo-session-coach [role="alert"]')].some(element=>element.textContent.includes('2MB')))
-  assert.ok(await page.$eval('.composer',element=>element.textContent.includes('dropped.webp')),'invalid new file preserves selected image')
+  await page.waitForFunction(()=>[...document.querySelectorAll('.photo-session-coach [role="alert"]')].some(element=>element.textContent.includes('原始选择已保留')))
+  assert.ok(await page.$eval('.composer',element=>element.textContent.includes('corrupted.png')),'decode failure preserves the original selected file for retry or removal')
+  assert.equal(await page.$eval('.input-row button[type=submit]',element=>element.disabled),true,'undecodable images cannot be sent')
+  await page.$$eval('.composer button',buttons=>buttons.find(button=>button.textContent==='移除').click())
+  await page.waitForFunction(()=>!document.querySelector('.composer').textContent.includes('corrupted.png'))
  },true)
 })
 

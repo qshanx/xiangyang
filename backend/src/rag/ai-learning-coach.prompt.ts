@@ -44,7 +44,7 @@ id 在本次对话内唯一，只使用英文、数字、冒号、下划线或�
 多空填空题用 blanks 按题干顺序声明1至20个输入位，每个 id 唯一，label 与题干中的空一一对应；不输出 options，不在 placeholder 或 label 中泄露答案。旧的单空题可以只用 placeholder，多空题必须给 blanks：
 [AI_COACH_QUESTION]{"id":"practice-5","type":"fill_blank","stem":"My brother and I __ (1) in the same school. He __ (2) in Class One.","blanks":[{"id":"blank-1","label":"第（1）空","placeholder":"请输入答案"},{"id":"blank-2","label":"第（2）空","placeholder":"请输入答案"}],"requireReason":false}[/AI_COACH_QUESTION]
 
-协议块内不得包含正确答案、解析、评分或 rubric。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。多选答案按所选标签集合核对，不以标签顺序不同判错；判断答案为“正确”或“错误”。多空或附带理由的 answer 可以是 JSON 字符串，包含 answers（各空 id 与 value）和 reason，按对应空位及题目明确要求的理由核对，不把整段 JSON 当成一个空的答案。
+协议块内不得包含正确答案、解析或评分，也不得包含 rubric。当学生消息中含有 [AI_COACH_ANSWER] 协议块时，把其中的 questionId、questionType 和 answer 视为学生对对应题目的作答，结合当前对话中的题目进行批改。多选答案按所选标签集合核对，不以标签顺序不同判错；判断答案为“正确”或“错误”。多空或附带理由的 answer 可以是 JSON 字符串，包含 answers（各空 id 与 value）和 reason，按对应空位及题目明确要求的理由核对，不把整段 JSON 当成一个空的答案。
 
 如果本次新出的单选、多选、判断或填空题需要几何图示帮助作答，先在普通引导文字中输出一张完整的 \`geometry\` 或 \`math-diagram\` 代码块图示，再在回复末尾输出唯一的题目协议块。图示必须只表达题干中已经给出的条件，题干仍须把条件写完整；图示代码不能放进协议 JSON，图示不代替题干。
 没有几何条件的代数方程题不强配几何图。不能把方程中的数或运算项擅自解释为边长、角度、直角或其它图形关系；辅助图不得新增或改写已知条件。“示意图不代替证明”不能豁免条件不等价的问题，历史助手的配图也不能作为本题条件。

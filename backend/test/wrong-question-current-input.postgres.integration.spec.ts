@@ -92,13 +92,15 @@ test('accepted current input reaches the final model boundary intact, including 
     attachment.set('requestId', 'current-input-attachment'); attachment.set('mode', 'conversation')
     const attached = await call(`wrong-questions/${id}/coaching/image`, attachment)
     assert.equal(attached.status, 201, JSON.stringify(attached.data))
-    const answer = `[AI_COACH_ANSWER]${JSON.stringify({ id: 'long-card', answer: '甲'.repeat(850) + '关键条件：x必须为正数' + '乙'.repeat(850) })}[/AI_COACH_ANSWER]`
+    // This regression covers ordinary long conversation input with an image.
+    // Reserved card submissions require a saved practice task and are covered
+    // by the bound-card submission tests, not a fabricated review-stage card.
+    const answer = '我的长作答：' + '甲'.repeat(850) + '关键条件：x必须为正数' + '乙'.repeat(850)
     const body = { action: 'conversation_send', stage, message: answer, imageId: attached.data.imageId, requestId: 'current-input-retry' }
     failNext = true
     assert.equal((await action(body)).status, 503)
     for (let index = 0; index < 8; index++) {
       assert.equal((await action({ action: 'conversation_send', stage, message: `另一个问题 ${index}`, requestId: `intervening-input-${index}` })).status, 201)
-      assert.ok(calls.at(-1).filter((item: any) => item.role !== 'system').every((item: any) => !textOf(item).includes('[AI_COACH_ANSWER]') || textOf(item).includes('[/AI_COACH_ANSWER]')), 'old structured records must not be truncated into partial JSON')
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await action(body)

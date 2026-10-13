@@ -90,7 +90,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await page.click('.region-box.active');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
    assert.deepEqual(calls.filter(c=>/verify|teacher/.test(c)),[],'selecting a box only recognizes its question; no human confirmation is inferred')
    assert.deepEqual(mapRequests,[],'the learning map cannot start before the review action')
-   assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'four-step learning appears after review')
+   assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'three-step learning appears after review')
    assert.equal(await page.$eval('.inline-study .verification button.primary',el=>el.textContent),'核对无误，进入学习')
    async function activate(selector) {
     const element=await page.waitForSelector(selector);await element.evaluate(el=>el.scrollIntoView({block:'center'}))
@@ -118,11 +118,11 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    }
    async function assertOriginalStudy(sessionId) {
     await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
-    assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sessionId}`,'confirmation opens the original independent four-step learning route')
+    assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sessionId}`,'confirmation opens the original independent learning route')
     assert.equal(await page.$eval('.photo-session-coach .coach-back',el=>el.getAttribute('aria-label')),'返回本次上传','the original upload-return accessible name remains');assert.equal(await page.$eval('.photo-session-coach .coach-back',el=>el.textContent.trim()),'← 本次上传','the original upload-return text remains')
     assert.equal(await page.$('.capture-intent,.capture-toolbar,.inline-study,.region-box'),null,'capture controls and purpose choices do not carry into learning')
     assert.equal(await page.$$eval('button',buttons=>buttons.some(button=>button.textContent.includes('继续添加图片'))),false,'learning does not show the capture add-image action')
-    assert.equal(await page.$$eval('.phase-steps > button',buttons=>buttons.length),4,'the existing four learning steps remain')
+    assert.deepEqual(await page.$$eval('.phase-steps > button',buttons=>buttons.map(button=>button.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'],'the approved three steps remain without a mandatory reflection stage')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||[...document.querySelectorAll('.workspace,.learning-panel')].some(el=>el.scrollWidth>el.clientWidth+1)),false)
     if(width>=900){const placement=await page.evaluate(()=>{const learning=document.querySelector('.workspace>.learning-panel').getBoundingClientRect(),source=document.querySelector('.workspace>aside').getBoundingClientRect(),back=document.querySelector('.coach-back').getBoundingClientRect(),steps=document.querySelector('.phase-steps').getBoundingClientRect();return{learningLeft:learning.left,learningRight:learning.right,learningTop:learning.top,learningWidth:learning.width,sourceLeft:source.left,sourceRight:source.right,sourceWidth:source.width,backLeft:back.left,backRight:back.right,stepsLeft:steps.left,stepsTop:steps.top}});assert.ok(placement.learningLeft>=placement.sourceRight-1,'the original desktop template keeps source left and learning right');assert.ok(placement.learningWidth>placement.sourceWidth&&placement.sourceWidth>0);assert.ok(placement.learningRight<=width+1);assert.ok(placement.backLeft<=placement.sourceLeft+1&&placement.stepsLeft>=placement.backRight-1,'the original upload return stays upper left with the four steps beside it');assert.ok(placement.stepsTop<placement.learningTop,'the original four steps stay above learning')}
    }
@@ -203,7 +203,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
  })
 })
 
-for (const width of [320,390,430,1024,1440]) test(`single intake card reaches existing review and four-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const width of [320,390,430,1024,1440]) test(`single intake card reaches existing review and three-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  const calls=[]
@@ -244,7 +244,7 @@ for (const width of [320,390,430,1024,1440]) test(`single intake card reaches ex
   await page.click('.inline-study .verification button.primary')
   await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
   assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sid}`)
-  assert.equal(await page.$$eval('.phase-steps > button',nodes=>nodes.length),4)
+  assert.deepEqual(await page.$$eval('.phase-steps > button',nodes=>nodes.map(node=>node.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'])
   assert.deepEqual(calls,['upload','intake','verify','teacher'])
   assert.ok(await page.$('.workspace aside .preview img'));assert.equal(candidate.wrongQuestionId,null)
  } finally {await browser.close()}

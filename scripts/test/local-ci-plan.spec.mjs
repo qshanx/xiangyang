@@ -31,6 +31,8 @@ test('quality tools stay in config while runtime and unknown changes retain thei
   assert.equal(classify(['docs/acceptance/photo-study-latency/admin-statistics-390-top.png']), 'docs')
   assert.equal(classify(['docs/acceptance/photo-study-latency/unregistered.json']), 'full', 'only screenshots are evidence-only')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging.sh']), 'partial')
+  assert.equal(classify(['scripts/wrongbook-eval/eval.test.mjs']), 'backend')
+  assert.equal(classify(['scripts/wrongbook-eval/unregistered.test.mjs']), 'full')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/unregistered-review.mjs']), 'full', 'unregistered runtime cannot silently receive a smaller gate')
 })
 
