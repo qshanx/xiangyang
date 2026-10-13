@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
+
+test('先无目标本收录，再选已有或新建本归档，失败保留题目并可重试', { skip: !base || !chrome, timeout: 45000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const books = [{ id: 7, name: '第一次月考', count: 0 }]
+  const candidate = { id: 'candidate-a', revision: 1, selected: true, status: 'ready', regions: [{ pageId: 'page-a', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, wrongQuestionId: null, error: null }
+  const batch = { id: 'archive-batch', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', status: 'draft', acquisitionStatus: 'ended', targetNotebookId: null, pages: [{ id: 'page-a', width: 1, height: 1, order: 0 }], candidates: [candidate] }
+  const writes = [], question = { id: 42, notebookId: null, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' }
+  let collectCount = 0, archiveFails = true
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(6000)
+    await page.setViewport({ width: 390, height: 844 })
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'archive-fixture'); localStorage.setItem('xy-role', 'student') })
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path === '/api/student/wrong-question-notebooks') {
+        if (request.method() === 'POST') { const book = { id: 8, name: JSON.parse(request.postData()).name, count: 0 }; books.push(book); return void reply(book) }
+        return void reply(books)
+      }
+      if (/wrong-question-notebooks\/\d+\/questions$/.test(path)) {
+        writes.push({ path, body: JSON.parse(request.postData()) })
+        if (archiveFails) { archiveFails = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '网络暂时不可用' }) }) }
+        question.notebookId = Number(path.split('/').at(-2)); return void reply({ success: true })
+      }
+      if (path.endsWith('/presentation')) { batch.revision++; return void reply(batch) }
+      if (path.endsWith('/verify')) { candidate.verification = JSON.parse(request.postData()).verification; candidate.revision++; batch.revision++; return void reply(batch) }
+      if (path.endsWith('/collect')) {
+        const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, null)
+        collectCount++; candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.revision++; batch.status = 'completed'
+        return void reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
+      }
+      if (path.endsWith('/archive-batch')) return void reply(batch)
+      if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+      return void reply([])
+    })
+    await page.goto(`${base}/student/photo-study?mode=collect&batch=archive-batch`)
+    await page.waitForSelector('.collection-primary:not(:disabled)')
+    assert.equal(await page.$('.target-row'), null, '选本不再占用拍题核对步骤')
+    assert.match(await page.$eval('.candidate-subject', e => e.textContent), /数学/)
+    await page.click('.collection-primary')
+    await page.waitForSelector('[aria-label="归档已收录错题"]')
+    assert.equal(question.notebookId, null, '尚未归档也已收录')
+    assert.equal(collectCount, 1)
+    await page.select('[aria-label="收录后选择错题本"]', '7')
+    await page.click('.archive-actions button:first-of-type')
+    await page.waitForSelector('.collection-archive [role=alert]')
+    assert.match(await page.$eval('.collection-archive [role=alert]', e => e.textContent), /题目已保留在总错题本/)
+    assert.equal(await page.$eval('[aria-label="收录后选择错题本"]', e => e.value), '7')
+    await page.click('.archive-actions button:first-of-type')
+    await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入'))
+    assert.equal(question.notebookId, 7)
+    await page.click('.archive-actions button:last-of-type')
+    await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
+    await page.type('[aria-label="错题本名称"]', '第二次月考')
+    await page.click('[data-testid=create-notebook-submit]')
+    await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入') && document.querySelector('[aria-label="收录后选择错题本"]')?.value === '8')
+    assert.equal(question.notebookId, 8)
+    assert.deepEqual(writes.map(write => write.body), Array.from({ length: 3 }, () => ({ wrongQuestionIds: [42] })), '归档只传归属与既有错题ID')
+    assert.deepEqual(question, { id: 42, notebookId: 8, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' })
+    assert.equal(collectCount, 1, '归档重试不重新收录')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    await page.reload(); await page.waitForSelector('[aria-label="归档已收录错题"]')
+    assert.match(await page.$eval('.collection-result h2', e => e.textContent), /已加入1题/)
+    assert.equal(collectCount, 1)
+  } finally { await browser.close() }
+})
+
+test('同一选择器可按固定学科和未分类查看，详情新建本只移动当前题，两端刷新保持归属', { skip: !base || !chrome, timeout: 45000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const books = [{ id: 7, name: '第一次月考', count: 1 }]
+  const questions = [
+    { id: 41, questionId: 41, notebookId: 7, subject: '数学', title: '数学原题', resolved: false, wrongCount: 1, knowledgePoints: [] },
+    { id: 42, questionId: 42, notebookId: null, subject: null, title: '学科待确认原题', userAnswer: '原作答', resolved: false, wrongCount: 1, knowledgePoints: [] },
+  ]
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(6000)
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'archive-fixture'); localStorage.setItem('xy-role', 'student') })
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path === '/api/student/wrong-questions') return void reply(questions)
+      if (path === '/api/student/wrong-question-notebooks') {
+        if (request.method() === 'POST') { const book = { id: 8, name: JSON.parse(request.postData()).name, count: 0 }; books.push(book); return void reply(book) }
+        return void reply(books)
+      }
+      if (path.endsWith('/8/questions') && request.method() === 'PATCH') { assert.deepEqual(JSON.parse(request.postData()), { wrongQuestionIds: [42] }); questions[1].notebookId = 8; return void reply({ success: true }) }
+      return void reply([])
+    })
+    for (const width of [1440, 390]) {
+      await page.setViewport({ width, height: 900 })
+      await page.goto(`${base}/student/wrong-book?book=list&status=all&subject=数学`)
+      await page.waitForSelector('.question-row')
+      assert.equal(await page.$$eval('.question-row', es => es.length), 1)
+      assert.match(await page.$eval('.question-row', e => e.textContent), /数学原题/)
+      await page.click('.notebook-picker input[role=combobox]')
+      await page.waitForSelector('.wrongbook-picker-menu [role=option]', { visible: true })
+      await page.$$eval('.wrongbook-picker-menu [role=option]', es => es.find(e => e.textContent.includes('未分类错题（学科）')).click())
+      await page.waitForFunction(() => new URL(location.href).searchParams.get('subject') === '未分类')
+      await page.waitForFunction(() => document.querySelectorAll('.question-row').length === 1)
+      assert.match(await page.$eval('.question-row', e => e.textContent), /学科待确认原题/)
+      await page.reload(); await page.waitForSelector('.question-row')
+      assert.equal(await page.$$eval('.question-row', es => es.length), 1)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    }
+    await page.click('.question-row'); await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+    await page.click('[data-testid=move-question-menu]')
+    await page.$$eval('#notebook-detail-more button', es => es.find(e => e.textContent.includes('新建错题本并归档')).click())
+    await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
+    await page.type('[aria-label="错题本名称"]', '第二次月考')
+    await page.click('[data-testid=create-notebook-submit]')
+    await page.waitForFunction(() => document.querySelector('[data-testid=question-notebook]')?.textContent.includes('第二次月考'))
+    await page.reload(); await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+    assert.match(await page.$eval('[data-testid=question-notebook]', e => e.textContent), /第二次月考/)
+    assert.equal(questions[1].subject, null, '归档不把本名称猜成学科')
+    assert.equal(questions[1].userAnswer, '原作答')
+    assert.equal(questions[0].notebookId, 7)
+  } finally { await browser.close() }
+})
