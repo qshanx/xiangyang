@@ -20,7 +20,7 @@
 | [0014](./0014-learning-asset-owns-private-chat-attachment-lifecycle.md) | accepted | LearningAsset 拥有私有聊天附件、单 usage 撤权与 intent-only cleanup；#49B 才接入会话 UoW |
 | [0015](./0015-wrong-question-lifecycle-owner.md) | accepted | WrongQuestion 生命周期由单一聚合 owner 管理 |
 | [0016](./0016-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由数据库租约任务承接；原子版本发布留待 DocumentVersioning B2 |
-| [0017](./0017-new-api-owns-independent-gateway-configuration.md) | superseded | 独立 New API 后台范围已收回，统一使用向阳模型管理 |
+| 0017（原件缺失） | superseded | 独立 New API 后台范围已收回，统一使用向阳模型管理；依据[收回记录](../../PROJECT_LOG.md#2026-09-04--收回独立后台并准备线上超级管理员)，当前边界查根 ARCHITECTURE。不重建独立后台或缺失 ADR。原路径：`docs/adr/0017-new-api-owns-independent-gateway-configuration.md` |
 | [0018](./0018-learning-coach-actions-are-durable-facts.md) | accepted | 学习教练反思与行动使用持久化事实 |
 | [0019](./0019-teacher-owns-teaching-class-lifecycle.md) | accepted | 教学班生命周期由教师拥有 |
 | [0020](./0020-lesson-five-step-learning-is-shared-progress.md) | accepted | 课时五步学习使用单一持久进度 |

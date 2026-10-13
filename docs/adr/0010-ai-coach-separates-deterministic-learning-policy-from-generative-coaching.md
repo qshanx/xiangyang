@@ -135,8 +135,8 @@ RAG 分块、教材章节与正式知识点必须保持不同身份。Agent 可�
 
 ## 参考
 
-- [AI 教练 Agent 框架调研](../research/AI教练-Agent框架调研-2026-08-26.md)
-- [AI 教练相似开源项目调研](../research/AI教练-相似开源项目调研-2026-08-26.md)
+- 历史来源：`docs/research/AI教练-Agent框架调研-2026-08-26.md`；本主干及本次可检索 Git 历史未找到原件，内容未复核，不据标题重建。
+- 历史来源：`docs/research/AI教练-相似开源项目调研-2026-08-26.md`；同上。缺失调研不是新实施授权，也不改变本 ADR 的 accepted 状态；当前产品流程按[产品规则入口](../product/README.md)及对应专项确认核对。
 - [ADR-0001：境外 AI 网关持有模型凭据](./0001-ai-gateway-owns-model-credentials.md)
 - [ADR-0002：LearningEvidence 使用追加式事实记录](./0002-learning-evidence-is-append-only.md)
 - [ADR-0003：学习事件使用事务型 Outbox 交付](./0003-learning-events-use-transactional-outbox.md)
