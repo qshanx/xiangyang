@@ -137,7 +137,7 @@ test('missing prepared attachment blocks text fallback until explicit discard',{
    return reply({enabled:false})
   })
   try{
-   await page.goto(url);await page.waitForFunction(()=>document.querySelector('.error')?.textContent.includes('待发送图片'))
+   await page.goto(url);await page.waitForFunction(()=>document.querySelector('[data-testid="discard-unrestorable-image"]')?.parentElement?.textContent.includes('待发送图片'))
    assert.equal(await page.$eval('[aria-label="给教练的消息"]',node=>node.value),caption)
    assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),true)
    assert.equal(await page.$eval('.question-card > .primary',node=>node.disabled),true)
@@ -151,7 +151,7 @@ test('missing prepared attachment blocks text fallback until explicit discard',{
    assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),false)
    await page.click('.input-row button[type=submit]');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已明确放弃附件'))
    assert.equal(actions.length,1);assert.equal(actions[0].action,'dialogue_chat');assert.equal(actions[0].message,caption)
-  }catch(error){console.error(JSON.stringify({case:'missing-prepared-attachment',pageErrors,body:await page.evaluate(()=>document.body.innerText.slice(0,3000)),actionCount:actions.length}));await page.screenshot({path:'/private/tmp/issue1066-missing-image-failure.png',fullPage:true});throw error}finally{await page.close()}
+  }catch(error){console.error(JSON.stringify({case:'missing-prepared-attachment',pageErrors,body:await page.evaluate(()=>document.body.innerText.slice(0,3000)),errors:await page.$$eval('.error',nodes=>nodes.map(node=>node.outerHTML.slice(0,1200))),actionCount:actions.length}));await page.screenshot({path:'/private/tmp/issue1066-missing-image-failure.png',fullPage:true});throw error}finally{await page.close()}
  })
 })
 
@@ -739,11 +739,14 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
 
 test('拍题完成本题仅在服务端确认后返回错题本，失败重试复用请求', {skip,timeout:25000},async()=>{
  await withPhotoVoice(async()=>{},async(page,actions)=>{
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature'))
+  await page.reload()
   await page.waitForSelector('.learning-controls .stage-next')
   await page.click('.learning-controls .stage-next')
   await page.waitForFunction(()=>document.querySelector('.learning-panel > .error')?.textContent.includes('完成状态未保存'))
   assert.match(page.url(),/wrong-question\/1/)
   await page.reload();await page.waitForSelector('.learning-panel > .error')
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('question-learning-intent-owner')).actor),'41:student','刷新重试仍是同一合成学生')
   await page.$$eval('.learning-panel > .error button',buttons=>buttons.find(button=>button.textContent==='重试原请求').click())
   await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
   const completed=actions.filter(body=>body.action==='complete')

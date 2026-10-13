@@ -137,3 +137,10 @@
 - 为避免失败轮继续消耗，向已核对属于本任务的串行器50479发送TERM，由入口回收自身进程并释放锁；退出143、无成功证明。失败TAP/后端未完日志保留；未执行的后续阶段不补写通过。
 - 最小隔离PG准备沿用原升级脚本，仅实际运行该单文件：原样1/1通过，说明此无序断言并非每次复现，不声称确定重现；此前一次process-substitution诊断空执行没有TAP，不计结果。只给前后findMany同加`orderBy:{id:'asc'}`，字段、数量、身份/历史/权限断言及业务源码完全不变，修后原单文件真实PG1/1通过、0skip（3682ms）。用例仍比较每个原ID的wrongCount/errorOccurrenceCount，没有删断言、增超时或豁免。
 - 此为测试确定性修复，不宣称模型或产品逻辑改变。全部收齐提交后重跑默认统一CI，固定对象及实际结果记入#1066；baf失败/取消和旧版本通过都不能作为新提交证明。
+
+## 54db7add 统一门禁结果与浏览器最小诊断
+
+- 默认自动partial报告 `.runtime/local-ci/20261013-144628-28418`，固定HEAD54db7addc03ed085854122d0ee4fbf713cbfe5b5/tree304487bc367e8410811bd25f3205cc36f5bca270，basee31504c3、baselineVerified=false。后端2885通过/0失败/69跳过，补充PG38/38、拍题PG45/45；前端706通过/0失败/366跳过，前后端构建、配置、提示词、RAG通过。核心浏览器330通过/4失败/0跳过（334项、535901ms），整轮退出1，无证明、未推送。此前compact collection 390 read-failed本轮原样ok227，但不据此声称已确认或修复其历史间歇根因。
+- 三项在刷新后等待`.learning-panel > .error`失败，另一个缺附件用例初次等待全局首个`.error`超时。缺附件原单例先1/1通过、随后带有界错误元素诊断的原单例红0/1：全局第一个error实际是折叠原图区的“原图暂时无法读取”，正确的缺附件保护/恢复提示均已存在，actionCount=0。只把等待绑定到既有discard-unrestorable-image按钮父提示，仍要求“待发送图片”原文；全部草稿、禁用、Enter无发送、刷新、明确放弃及唯一讨论请求断言和8000ms超时保持，原场景串行3/3、0skip。未改产品逻辑。失败诊断保留相关error元素供复核，不泛化为业务恢复失败。
+- 另外三项原样最小复现0/3通过：刷新时`question-learning-intent-owner.actor=null`且pending被清除，页面布局未变。原占位photo-test/photo-voice-test不能解析学生身份，新增身份隔离按设计拒绝未知actor跨刷新恢复。只给这三条同学生重试夹具提供含sub41/activeRole student的合成JWT，并新增刷新后actor=`41:student`断言；其余opaque身份分支保持。原选择器、8000ms、失败文本、requestId/version复用、唯一保存和返回断言完全保留，修后原命令3/3通过、0skip（4.07秒）。私有原始日志 `/private/tmp/issue1066-photo-pending-identity-{red,green}.log`；临时DEBUG仪表已移除，fixture/Chrome已停止。生产代码、未知身份清理规则不改，完整统一CI仍待新冻结提交重跑。
+- 独立审查命令在执行前被安全审批拒绝，原因是CLI模型审查的数据出站尚需明确授权；未启动审查、未绕过、未生成新通过凭据。已向阿磊请求授权；生产快照、密钥和私有认证文件不在Git快照/Issue审查材料中。此前审查失败与本轮未执行不能视为通过，合并仍被门禁阻止。

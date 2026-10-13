@@ -137,11 +137,11 @@ async function openMapFixture(browser, changes = {}, options = {}) {
  const port = server.address().port, page = await browser.newPage()
  page.setDefaultTimeout(8000); await page.setViewport(options.viewport || { width: 390, height: 844 })
  await options.setupVoice?.(page)
- await page.evaluateOnNewDocument(({ sid, pending, theme }) => {
-  if (location.pathname !== '/login') { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') }
+ await page.evaluateOnNewDocument(({ sid, pending, theme, actorId }) => {
+  if (location.pathname !== '/login') { localStorage.setItem('xy-token', actorId ? 'header.' + btoa(JSON.stringify({ sub: actorId, activeRole: 'student' })) + '.synthetic-signature' : 'photo-test'); localStorage.setItem('xy-role', 'student') }
   if (theme) localStorage.setItem('xy-student-style-theme', theme)
   if (pending) sessionStorage.setItem(`photo-coach-draft:${sid}:pending`, JSON.stringify({ path: '/action', stream: false, body: { action: 'chat', message: '未确认的想法', version: 1, requestId: 'unconfirmed' } }))
- }, { sid, pending: options.pending, theme: options.theme })
+ }, { sid, pending: options.pending, theme: options.theme, actorId: options.actorId })
  await page.setRequestInterception(true)
  page.on('request', request => {
   const url = new URL(request.url()), path = url.pathname
@@ -427,7 +427,7 @@ for (const scenario of [
  { name: '开放证明题', prompt: '说明为什么两个底角相等。', answer: '作顶角平分线，由边角边得到两个三角形全等，所以两个底角相等。' },
  { name: '三上不规则题对话回退', prompt: '根据原图中的连线关系，说明哪些数量相等。', answer: '我按原图的连线逐项比较，第一组和第三组数量相等。' },
 ]) test(`拍题${scenario.name}显式提交当前题，聊天不计答题且刷新可安全重试`, { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
- const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: false, dialoguePractice: { status: 'active', rounds: [{ id: 'open-round', responseMode: 'open', prompt: scenario.prompt, options: [], multiple: false, closed: false, responses: [] }] } }, { expectedAnswer: scenario.answer, answerFailures: 1 })
+ const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: false, dialoguePractice: { status: 'active', rounds: [{ id: 'open-round', responseMode: 'open', prompt: scenario.prompt, options: [], multiple: false, closed: false, responses: [] }] } }, { expectedAnswer: scenario.answer, answerFailures: 1, actorId: 41 })
  const { page } = fixture
  try {
   await page.waitForSelector('.question-card > button.primary')
@@ -448,6 +448,7 @@ for (const scenario of [
   assert.equal(await page.$eval('textarea', input => input.value), scenario.answer)
   assert.equal(await page.$eval('.stage-next', button => button.disabled), true)
   await page.reload(); await page.waitForSelector('.learning-panel > .error')
+  assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('question-learning-intent-owner')).actor), '41:student', '刷新重试仍是同一合成学生')
   await page.$$eval('.learning-panel > .error button', buttons => buttons.find(button => button.textContent === '重试原请求').click())
   await page.waitForSelector('.stage-next:not(:disabled)')
   const answers = fixture.actionRequests.filter(request => request.body?.action === 'dialogue_answer').map(request => request.body)
