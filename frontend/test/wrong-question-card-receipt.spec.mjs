@@ -12,6 +12,10 @@ test('wrong-question card locks only after its saved server assessment receipt',
   const receipt = { questionId: 'fill-1', questionMessageId: 'saved-card', questionType: 'fill_blank', answer: '42', verdict: 'correct' }
   assert.equal(findAiCoachSubmission(history, card, [receipt])?.answer, '42')
   assert.equal(findAiCoachSubmission(history, card, [{ ...receipt, questionMessageId: 'older-card' }]), undefined)
+  assert.equal(findAiCoachSubmission(history, card, [{ ...receipt, verdict: 'unclear' }]), undefined, 'uncertain feedback must leave the same card available for clarification')
+  const revised = { id: 'saved-revised-user', role: 'user', content: buildAiCoachAnswerMessage(question, '43', card.id) }
+  assert.equal(findAiCoachSubmission([...history, revised], card)?.answer, '43', 'refresh restores the latest explicit attempt')
+  assert.equal(findAiCoachSubmission(history, card, [receipt, { ...receipt, verdict: 'unclear' }]), undefined, 'the latest receipt governs the card state')
 })
 
 test('open and matching tasks keep dialogue form and a precise explicit-submit identity', () => {

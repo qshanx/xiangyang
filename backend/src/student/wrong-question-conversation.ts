@@ -18,7 +18,7 @@ export type WrongQuestionConversation = {
   practiceSubmissions?: Array<DialogueAssessment & { requestId: string; questionId: string; questionMessageId: string; questionType: CoachTask['type']; answer: string }>
   collection: { status: 'pending' | 'running' | 'complete' | 'failed'; dueAt: number; through: number; attempts: number; summary?: string; items?: any[]; transcripts?: Record<string, string>; sourceText?: string; token?: string }
 }
-export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion'> & { completion?: { completedAt: string } }
+export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion'> & { completion?: { completedAt: string }; canComplete?: boolean }
 export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
@@ -168,7 +168,7 @@ export class WrongQuestionConversationSession {
   }
 
   private publicState(state: WrongQuestionConversation) {
-    // Job tokens and internal receipts never leave the backend.
+    // Job tokens and internal control receipts never leave the backend.
     const { token: _token, transcripts: _transcripts, ...collection } = state.collection
     return { ...state, completion: state.completion ? { completedAt: state.completion.completedAt } : undefined, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
   }

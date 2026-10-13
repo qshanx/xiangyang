@@ -283,14 +283,14 @@ export function findAiCoachSubmission(
   // The wrong-question conversation owner confirms durable assessment with a
   // receipt. A saved user message alone may still be streaming or have failed.
   if (receipts !== undefined) {
-    const receipt = receipts.find(answer => answer.questionMessageId === messageId && answer.questionId === question.id && answer.questionType === question.type)
-    return receipt ? { questionId: receipt.questionId, questionMessageId: receipt.questionMessageId, questionType: question.type, answer: receipt.answer } : undefined
+    const receipt = [...receipts].reverse().find(answer => answer.questionMessageId === messageId && answer.questionId === question.id && answer.questionType === question.type)
+    return receipt && receipt.verdict !== 'unclear' ? { questionId: receipt.questionId, questionMessageId: receipt.questionMessageId, questionType: question.type, answer: receipt.answer } : undefined
   }
   const index = messages.findIndex(item => item === message || (messageId !== undefined && String(item.id) === messageId))
   if (index < 0) return undefined
   const following = messages.slice(index + 1)
   if (messageId !== undefined) {
-    const exact = following.filter(item => item.role === 'user' && !String(item.id || '').startsWith('local-')).map(item => parseAiCoachAnswer(item.content))
+    const exact = [...following].reverse().filter(item => item.role === 'user' && !String(item.id || '').startsWith('local-')).map(item => parseAiCoachAnswer(item.content))
       .find(answer => answer?.questionMessageId === messageId && answer.questionId === question.id && answer.questionType === question.type)
     if (exact) return exact
   }
