@@ -210,3 +210,13 @@
 - 共享控件规范红分别在既有真实组件DOM seam抓到未使用正式控件，`/private/tmp/issue1066-controls-{card,map}-red.log`；仅换ElInput/ElButton及局部主题/44px，脚本props/events、编码/阶段/判分/完成及路由不改。新Enter重复按键只提交一次、双主题五宽输入焦点/尺寸通过。地图原焦点颜色断言另红，观察型probe显示outline-color/offset正处0.2秒动画；局部transition-property排除outline后原断言通过，不加等待或放宽断言。去全部DEBUG后两原完整组件文件2/2零skip/cancel、exit0（11987ms），`issue1066-controls-two-final.log`，最终vue-tsc及build exit0（build6.08s），双主题手机截图根已查看。
 - 完整图片文件首次5/6、末预览case重复Vue null.ce挂载失败14.3秒均保留。仅隔离host的noDiscovery预打包include加入vue后原末case2157ms通过，确认共享ElButton slot暴露host双Vue runtime；不改12秒/60秒、业务断言或正式生产配置。原红绿`/private/tmp/issue1066-photo-preview-vue-{red,green}.log`。新实际页面/源码版本及最终统一门禁随后另验，不使用旧7b4f CI证明新增应用代码。
 - 本次只改变既有本地意图失败分支和两个共享控件，API/Schema/状态权责/公开接口/目录不变。`/private/tmp/issue1066-postreview-controls-quota-doc-audit.json`仍exit1、293fail/0error/5unverified/1warning/31pass；停止候选检索与据此语义同步，仅按项目硬规则补原始实际证据，不扩修旧债、不声称全仓文档通过。此前原11MB/三上样本、模型质量、真人麦克风与独立人工验收限制保持，未部署或关闭Issue。
+
+## 696f0482 当前应用版本实际隔离补验
+
+唯一staging入口从干净696f0482798fb147214abfa24449ff909dafda56/tree3c54ce106d3c750915d5559adb116498f9e32e9a重建，前后端来源2026-10-14T05:11:36.231Z、独立status匹配；只复用原独立库，不sync/重新读生产。合成学生470，正常刷新其本地认证，不输出凭据。未生成新题、地图或模型调用，不作生产或教学质量验收。
+
+- 六份已保存真实模型收据×1440/390×刷新前后24views正常exit0，原完整答案/理由/反馈、round绑定、唯一既有收据及完成状态保持，禁用控件/内部协议隐藏/页面无横溢。browser business writes、analytics、pageErrors均0，根查看新理由输入截图。`/private/tmp/issue1066-controls-quota-six-receipts/evidence-ui.json`及24截图；当前backend相对原5dae逐文件相同，只读脚本改为精确绑定新前端提交，不将旧证据改写版本。
+- 实际PhotoSessionCoach/API/已有真实fill会话37120c95-2fa2-4737-b5ac-2a838136fe9f：选合成PNG+说明→仅当前浏览器IDB.put注入QuotaExceeded→双刷新；每次原说明保留，发送按钮及Enter均零请求；明确弃图清marker/内存File，文字保留但不发送，最后独立GET全snapshot深等。5checks/4次真实GET、writes0/pageErrors0、正常exit0，实际服务响应未模拟，根查看阻断截图。`/private/tmp/issue1066-controls-quota-real-page/evidence.json`。这证明真实接线与浏览器故障恢复，不冒称真实磁盘故障或新模型上传成功。
+- 当前控件在三份已有英语/短几何/长九步地图的1440/390实际页面复验65checks、28GET、6views，正常exit0，navigation/business writes/blocked/errors均0。第2步刷新恢复、全九步翻阅及前后禁用/回全文、原图SHA、服务端steps和coaching完整snapshot均保持，公式有效且页面不横溢；根查看新按钮实际手机截图。`/private/tmp/issue1066-controls-current-map/evidence.json`及截图。新私有wrapper复用原完整公开UI/API断言并要求guide已存在，不绕过生产路径或调用新模型。
+
+Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及证据保留。上述补验绑定696f应用源码；后续只记录文档的提交仍须默认CI及正式双轴重审，不复用7b4f的失败审查或旧CI作为新增代码证明。
