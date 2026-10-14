@@ -1,6 +1,6 @@
 import { WrongQuestionDialogueValidationError, type DialogueValidationReason } from './wrong-question-ai-errors'
 import type { UploadedWrongQuestionGeometryDiagram } from './student-wrong-question-ai-analysis.service'
-import { readCoachCard, type CoachBlank } from './wrong-question-card-protocol'
+import { readCoachCard, readCoachJudgment, type CoachBlank } from './wrong-question-card-protocol'
 
 export type DialogueQuestion = { prompt: string; answer: string; rubric: string; diagram?: UploadedWrongQuestionGeometryDiagram; responseMode: 'choice' | 'judgment' | 'open'; options?: Array<{ label: string; content: string }>; multiple?: boolean; questionType?: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'; blanks?: CoachBlank[]; requireReason?: boolean }
 export type DialogueAssessment = { verdict: 'correct' | 'incorrect' | 'unclear'; quote: string; feedback: string; independent?: boolean }
@@ -65,8 +65,14 @@ export function validateDialogueTurn(value: any, message: string, current?: Dial
     result.question = { responseMode: value.question.responseMode, prompt: text(value.question.prompt, 'question.prompt.invalid_text'), answer: text(value.question.answer, 'question.answer.invalid_text'), rubric: text(value.question.rubric, 'question.rubric.invalid_text') }
     if (value.question.responseMode !== 'open') {
       if (!Array.isArray(value.question.options) || value.question.options.length < 2 || value.question.options.length > 26) return fail('question.options.invalid')
-      const options = value.question.options.map((o: any) => ({ label: text(o?.label, 'question.options.label.invalid_text', 8), content: text(o?.content, 'question.options.content.invalid_text', 2000) }))
+      let options = value.question.options.map((o: any) => ({ label: text(o?.label, 'question.options.label.invalid_text', 8), content: text(o?.content, 'question.options.content.invalid_text', 2000) }))
       if (new Set(options.map((o: any) => o.label)).size !== options.length) return fail('question.options.duplicate_label')
+      if (value.question.responseMode === 'judgment') {
+        const judgment = readCoachJudgment(options, result.question.answer)
+        if (!judgment?.answer || value.question.multiple === true) return fail('payload.invalid')
+        options = judgment.options.map(option => ({ label: option.label, content: option.text }))
+        result.question.answer = judgment.answer
+      }
       result.question.options = options
       result.question.multiple = explicitType === 'multiple_choice' || value.question.multiple === true
       const answerLabels = result.question.answer.split(',').map(label => label.trim())
@@ -76,7 +82,7 @@ export function validateDialogueTurn(value: any, message: string, current?: Dial
 
     const type = value.question.questionType || (value.question.responseMode === 'choice' ? value.question.multiple ? 'multiple_choice' : 'single_choice' : value.question.responseMode === 'judgment' ? 'true_false' : value.question.blanks ? 'fill_blank' : undefined)
     if (type) {
-      const card = readCoachCard({ ...value.question, id: 'current', type, stem: value.question.prompt, options: value.question.options?.map((o: any) => ({ label: o.label, text: o.content })) })
+      const card = readCoachCard({ ...value.question, id: 'current', type, stem: value.question.prompt, options: result.question.options?.map((o: any) => ({ label: o.label, text: o.content })) })
       if (!card) return fail('payload.invalid')
       result.question.questionType = card.type
       result.question.blanks = card.blanks

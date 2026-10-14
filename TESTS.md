@@ -22,6 +22,25 @@
 - 资产：`scripts/test/local-ci-plan.spec.mjs` 的 `documentation and CI configuration avoid business regression`，已进入 configuration 执行组；核对既有根文档分类、混合业务/配置不收窄及相邻可执行文件仍阻断。
 - 命令：`node --test --test-name-pattern='documentation and CI configuration avoid' scripts/test/local-ci-plan.spec.mjs`。原REGRESSION.md返回full先红1/1失败，精确登记后1/1通过；纯分类无外部服务，完整统一门禁仍另验。
 
+## #1066 独立审查缺口保护
+
+### TEST-WRONG-JUDGMENT-SEMANTICS-001
+
+- 来源：[#1066 双轴审查失败及修复边界](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6145598966)。规则：判断控件与评分语义一致，保留历史标签、完整理由和原答，不猜坏选项或降低完成条件。
+- 资产：`backend/test/wrong-question-dialogue-practice.spec.ts` 的“判断语义”及题型/生成修复/coaching动作回归；明确同义、颠倒顺序、未知/重复/矛盾拒绝、理由失败、原JSON保存、唯一收据/重放与安全回退。
+- 层级/状态：公开协议及实际服务的确定性集成，初红9/9失败，修后相关定向50/50、零跳过。命令：在backend运行 `node --test --require ts-node/register --test-name-pattern='判断语义|题型一致性|photo card reason protocol|提交后下一题|客观题按已保存答案' test/wrong-question-dialogue-practice.spec.ts`。真实模型及最终统一门禁另验，不以确定性替代。
+
+### TEST-PHOTO-UPLOAD-RECOVERY-001
+
+- 同一来源及总Spec V-08。资产：`frontend/test/photo-image-optimization.browser.integration.spec.mjs` 的“主拍题失败后刷新”，真实Vue/Chrome/IndexedDB、受控HTTP故障；覆盖8MiB prepared字节、丢响应、上传前失败、缺Blob、存储失败、身份变化、多图剩余队列、建批次旧身份回调和恢复互斥。
+- 层级/状态：组件集成。原刷新重试入口缺失先红；新增建批次切身份原上传1次而非0次再红，修后八场景1/1通过约24秒，原8秒等待未加长。共享辅导owner既有26/26仍通过。命令：在frontend、配置Chrome后运行 `node --test --experimental-strip-types --test-name-pattern='^主拍题失败后刷新' test/photo-image-optimization.browser.integration.spec.mjs`。不冒充真实后端、模型或原11MB照片质量验收。
+- 补查草稿继续入口：延迟updateRoute期间新图上传先红2次!=1次；入口先锁定并恢复旧队列后，同输入九场景1/1通过（20868ms），完整原文件5/5、0fail/skip/cancel且exit0（35180ms）。原60秒用例和8秒等待不变，保存的同文件/hash/request重试与确认后清理断言保留。
+
+### TEST-PHOTO-ARCHIVE-CONTROLS-001
+
+- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`，原归档失败/重试/创建/刷新/状态保护断言保留，增加正式基础控件、双主题五宽、44px、焦点、键盘和禁用检查。
+- 层级/状态：真实页面浏览器+受控HTTP；原native组件缺少el-select先红，动画中间态及程序click未关闭浮层的驱动失败保留。改用实际键盘End/Enter选择、等待选中值及浮层关闭后，最新build原文件2/2、零跳过通过（13528ms）。6秒等待、45秒用例时限及布局阈值不变，等待真实过渡完成而非加sleep；真实API联调及最终CI另验。
+
 ## #28 PeriodicLearningSummary 自动化
 
 `TEST-PERIODIC-SUMMARY-003` 覆盖自动/late-evidence job 的稳定 business key、同 generation 重放、next generation 新 job、Event inbox 去重、committed Evidence fence 的私有锁序，以及 generated event 无消费者安全停放。测试只经 PeriodicLearningSummary、其私有 automation/refresh handler、Prisma store observable transaction seam 与一个既有 Nest Pump；不引入 HTTP、提醒或数据库连接。

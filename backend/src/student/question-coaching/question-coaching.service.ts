@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { CoachTarget, QuestionCoachingStore } from './question-coaching.store'
 import type { ConversationStream, WrongQuestionConversation } from '../wrong-question-conversation'
 import { dialogueProgress, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
-import { validateCoachAnswer } from '../wrong-question-card-protocol'
+import { readCoachJudgment, validateCoachAnswer } from '../wrong-question-card-protocol'
 import { validatedSourceImageData } from '../wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
 import { TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from '../wrong-question-teachback-assessment'
@@ -284,10 +284,13 @@ export class QuestionCoachingService {
     if (body.action === 'dialogue_start' && state.dialoguePractice && practice.status !== 'complete' && !state.dialoguePending) throw new ConflictException('已有练习，请继续当前练习')
     if (body.action === 'dialogue_start' && practice.status === 'complete') { practice.sessionStart = practice.rounds.length; practice.target = ''; practice.endReason = undefined }
     const activeQuestion = practice.rounds.at(-1)
+    const activeType = activeQuestion?.question.questionType || (activeQuestion?.question.responseMode === 'judgment' ? 'true_false' : undefined)
+    const activeJudgment = activeType === 'true_false' ? readCoachJudgment(activeQuestion?.question.options, activeQuestion?.question.answer) : undefined
     if (body.action === 'dialogue_answer') {
       if (practice.status !== 'active' || !activeQuestion || activeQuestion.closed || body.questionId !== activeQuestion.id || !body.message.trim()) throw new ConflictException('题目已变化，请同步后再提交')
-      if (activeQuestion.question.questionType) {
-        validateCoachAnswer({ type: activeQuestion.question.questionType, options: activeQuestion.question.options?.map(o => ({ label: o.label, text: o.content })), blanks: activeQuestion.question.blanks, requireReason: activeQuestion.question.requireReason }, body.message.trim())
+      if (activeType === 'true_false' && !activeJudgment?.answer) throw new BadRequestException('这道判断题暂时无法可靠核对，请继续讨论或换一道练习')
+      if (activeType) {
+        validateCoachAnswer({ type: activeType, options: activeQuestion.question.options?.map(o => ({ label: o.label, text: o.content })), blanks: activeQuestion.question.blanks, requireReason: activeQuestion.question.requireReason }, body.message.trim())
       } else if (activeQuestion.question.options?.length) {
         const labels = body.message.split(',').map((v: string) => v.trim())
         if ((!activeQuestion.question.multiple && labels.length !== 1) || new Set(labels).size !== labels.length || labels.some((label: string) => !activeQuestion.question.options!.some(option => option.label === label))) throw new BadRequestException('请选择有效选项')
@@ -337,8 +340,8 @@ export class QuestionCoachingService {
     if (adjusting && (result.assessment || !result.question)) throw new ServiceUnavailableException('换题未完成，原题仍保留，请重试')
     const current = practice.rounds.at(-1)
     if (result.assessment && current && body.action === 'dialogue_answer' && current.question.options?.length) {
-      const selected = current.question.questionType ? validateCoachAnswer({ type: current.question.questionType, options: current.question.options.map(o => ({ label: o.label, text: o.content })), blanks: current.question.blanks, requireReason: current.question.requireReason }, body.message.trim()) : body.message
-      const expected = current.question.questionType === 'true_false' ? current.question.options.find(o => o.label === current.question.answer)?.content.replace(/[。.!！\s]/g, '') || current.question.answer : current.question.answer
+      const selected = activeType ? validateCoachAnswer({ type: activeType, options: current.question.options.map(o => ({ label: o.label, text: o.content })), blanks: current.question.blanks, requireReason: current.question.requireReason }, body.message.trim()) : body.message
+      const expected = activeType === 'true_false' ? activeJudgment!.answer : current.question.answer
       const correct = selected.split(',').map((label: string) => label.trim()).sort().join(',') === expected
       if (!correct || !current.question.requireReason) {
         if ((result.assessment.verdict === 'correct') !== correct) result.assessment.feedback = correct ? '这道题选对了。' : '这道题还需要检查：' + current.question.rubric

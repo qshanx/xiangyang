@@ -162,3 +162,15 @@
 新增治理技能全仓文档审计exit1（292项，含既有路由误作路径和ADR状态格式等）；保留 `/private/tmp/issue1066-doc-audit-timeout.log`，不声称全仓文档通过、不扩散改动。文档影响检索仅用于找候选，运行说明与测试索引按实际计时变化同步；业务架构、Schema/API和学习状态无变化。
 
 673d933d首次默认CI仅在规划阶段阻断：根REGRESSION.md未登记为docs，未执行业务测试、无证明。对该精确既有路径补分类，原分类回归先红full!=docs，修后通过，并明确相邻REGRESSION.mjs/sh仍未知阻断；其他业务/配置范围不收窄。最终默认计划及新提交统一门禁继续记录Issue，不运行full或跳过规划。
+
+## 291f397a 统一CI通过、独立审查失败及补修
+
+- 18分钟首次门禁 `.runtime/local-ci/20261013-185830-98200` exit1，browser1080000ms截断且手机三图裁题原8000ms失败；完整汇总缺失，不算通过。原样单例1/1、四裁题4/4、完整photo-two-entry文件72/72随后通过，未证实偶发根因、不豁免。
+- 同一干净291f397a/tree1b1c955默认统一部分CI `.runtime/local-ci/20261013-194543-31267` exit0及verify exit0：backend2903/0/69、补充PG38/38、frontend709/0/366、browser335/335且零fail/skip/cancelled/todo（638565.9ms）；其余已选配置/提示词/构建/数据库专项通过。partial backend/coach-prompts/config/frontend、basee31504c3、baselineVerified=false；不声称无关组件检查或本轮新修复已测。
+- 随后同配置CLI gpt-6.1-sol/high只读审查目录 `.runtime/pr-agent-review/291f397a536f5a2cb9429c218c9c5032ea0f5c2c-1791893726942` exit1：Standards原生归档基础控件违反Element Plus规范；Spec两条P1为判断题A/对与固定正确/错误控件评分不一致、主拍题failedUploads刷新丢prepared字节及request。AC01/02/05/06/07通过，03/04/08失败，无有效审查凭据。修复前先在Issue评论6145598966锁定范围；未降低Spec、未推送/PR/合并。
+- 判断协议仅接受明确对/错同义及唯一标签映射，新生成题卡规范化；未知/重复/矛盾走既有一次修复与安全回退。历史原答案/理由/收据不重写，必填理由仍按实际评估，不能只选对就提高完成资格。确定性真实服务回归先红9/9，修后相关50/50、零skip，后端build通过；不冒充真实模型效果。
+- 主拍题复用既有私有IndexedDB/身份owner保存按批次的prepared队列，每页确认后才移除；刷新恢复原字节/request，缺附件或身份变化阻断，明确移除才清除。入口身份、恢复和移除围栏均补；原刷新入口缺失及建批次旧身份上传各有红证据，八场景原8秒等待下通过。原owner26/26；移除临时DEBUG后完整图片文件5/5、零skip、正常exit0（35002ms）。一次更早完整文件只打印五项通过但未退出，已停止exit1、无成功结论；诊断复跑与移除诊断后均正常退出，原因未确定，不使用force-exit掩盖。草稿继续入口前置窗口另补红绿验证，最终结果继续追加Issue。
+- 归档组件仅替换正式基础控件并补局部主题、44px和焦点样式，业务script保持。原native控件专项先红，后续动画中间态和程序click未关闭浮层导致驱动失败均保留；改实际键盘选择并等待真实选中/关闭后，双主题五宽、键盘、保存禁用、防重复、失败重试及保护断言原文件2/2、零skip通过（13528ms），不增加6秒/45秒预算。新提交真实联调、默认统一CI与独立重审仍待执行，291旧证明不得复用。
+- 文档按实际新增主拍题消费者同步ARCHITECTURE/CONTRACT、TESTS/REGRESSION及LOG；全仓审计仍292个既有fail（0error），不修无关旧债或声称文档全绿。原始11MB与三上样本、真人麦克风、模型错判/长题识别质量限制均保持，不部署、不关闭Issue或代写人工验收。
+
+草稿继续窗口的确定红绿：真实draft-choice→延迟内部updateRoute→选择不同名新图，旧resumeDraft下实际上传2次而非1次，exit1（7900ms）；入口先互斥并优先恢复旧队列后，同输入九场景1/1 exit0（20868ms），完整图片文件5/5、零失败/跳过/取消且正常exit0（35180ms）。原始日志 `/private/tmp/issue1066-draft-capture-{red,green}.log` 与 `/private/tmp/issue1066-image-capture-final.log`；未放宽60秒用例/8秒等待，无force-exit。最终vue-tsc通过。新实际路径及统一门禁仍单独绑定后续干净提交。

@@ -18,7 +18,7 @@
 
 拍题和两种辅导图片入口复用端侧 `photo-upload-image.ts`：超过8MiB或长边4096像素时优化，目标不超过8MiB；成功结果按原始 File 身份复用，网络重试不重新编码。服务端各入口统一10MiB硬上限、80百万像素与单边20000像素限制，并校验真实格式、单帧和完整像素解码；仅验证原始字节，不改变请求哈希。端侧处理失败保留原图供重试或移除，不静默上传失败产物。
 
-`wrong-question-learning-session.ts` 拥有两条辅导入口附件的本地传输意图：prepared Blob 经私有 IndexedDB 事务持久化后才允许发送，sessionStorage 只存小元数据、requestId/version及随机作用域。拍题仍用既有`:pending`传输键；普通错题的旧PendingSend保留`:pending`，其multipart/action传输用独立`:intent`键，避免两种形状互相覆盖。普通错题的上传requestId、发送requestId、阶段、说明与准备字节一起恢复；确认imageId后先持久action元数据再释放Blob，成功发送才清意图。恢复为异步并保留原始文件字节/名称/MIME/mtime；sub/role变化、身份失效、取消和迟到回调由既有session epoch与意图代次围栏隔离。缺失或无法读取附件明确停止恢复，阻断标记跨刷新保持，只有学生明确放弃或重新选图才清除，不隐式无图提交；临时字节不是新的学习状态或事实权威，已上传附件仍复用服务端imageId。
+`wrong-question-learning-session.ts` 拥有辅导附件与主拍题的本地传输意图：prepared Blob 经同一私有 IndexedDB 事务持久化后才允许发送，sessionStorage 只存小元数据、请求身份及随机作用域。拍题辅导仍用既有`:pending`传输键；普通错题的旧PendingSend保留`:pending`，其multipart/action传输用独立`:intent`键。主拍题通过 `createPhotoCaptureUploads` 按 batch 保存剩余页上传队列，确认一页后持久移除该项；丢响应仍用原 requestId 重放，恢复或明确移除期间锁住新上传。普通错题的上传requestId、发送requestId、阶段、说明与准备字节一起恢复；确认imageId后先持久action元数据再释放Blob，成功发送才清意图。恢复保留文件字节/名称/MIME/mtime；sub/role变化、身份失效、取消和迟到回调由同一身份与代次围栏隔离，建批次返回前也检查入口身份。缺失或无法读取附件明确停止恢复，阻断标记跨刷新保持，只有学生明确放弃或重新选图才清除；临时字节不是学习状态或事实权威，已上传辅导附件仍复用服务端imageId。
 
 ## 原生单选题作答核对（#938，2026-10-04，修复候选）
 

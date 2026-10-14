@@ -4,6 +4,125 @@ import { fileURLToPath } from 'node:url'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
+test('主拍题失败后刷新恢复同一prepared图片和request，缺附件或身份变化明确阻断', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-capture-recovery-')
+  const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import PhotoStudy from '/src/views/student/PhotoStudy.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/photo-study',component:PhotoStudy}]});const path=sessionStorage.getItem('fixture-capture-route')||'/student/photo-study?mode=collect';router.afterEach(to=>sessionStorage.setItem('fixture-capture-route',to.fullPath));await router.push(path);window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+    name: 'capture-recovery-host', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__capture-recovery') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:capture-recovery"></script>') }) }, resolveId(id) { if (id === 'virtual:capture-recovery') return '\0virtual:capture-recovery' }, load(id) { if (id === '\0virtual:capture-recovery') return source },
+  }], server: { host: '127.0.0.1', port: 0 } })
+  let browser
+  try {
+    await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+    for (const scenario of ['identity-during-create', 'restore-race', 'draft-restore-race', 'upload-503', 'response-lost', 'missing-blob', 'storage-failure', 'changed-identity', 'partial-upload']) {
+      const context = await browser.createBrowserContext(), page = await context.newPage(); page.setDefaultTimeout(8000)
+      const uploads = [], errors = [], dialogs = []; let failUpload = true, storedImage
+      const batch = { id: 'capture-recovery', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: scenario === 'draft-restore-race' ? 'manual_single' : 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
+      page.on('pageerror', error => errors.push(error.message))
+      page.on('dialog', dialog => { dialogs.push(dialog.type()); void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()) })
+      await page.evaluateOnNewDocument(scenario => {
+        if (!localStorage.getItem('xy-token')) localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic')
+        if (scenario === 'draft-restore-race' && !sessionStorage.getItem('fixture-capture-route')) sessionStorage.setItem('fixture-capture-route', '/student/photo-study?mode=collect&collectionStyle=manual_single')
+        window.__captureUpload = null
+        const send = XMLHttpRequest.prototype.send
+        XMLHttpRequest.prototype.send = function(body) { if (body instanceof FormData && body.get('file') instanceof File) window.__captureUpload = { file: body.get('file'), requestId: body.get('requestId') }; return send.call(this, body) }
+      }, scenario)
+      await page.setRequestInterception(true); page.on('request', async request => {
+        const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return void request.continue()
+        const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+        if (path.endsWith('/batches') && request.method() === 'POST') {
+          if (scenario === 'identity-during-create') await page.evaluate(() => localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 42, activeRole: 'student' })) + '.synthetic'))
+          return void reply(batch)
+        }
+        if (path.endsWith('/pages') && request.method() === 'POST') {
+          const actual = await page.evaluate(async () => { const { file, requestId } = window.__captureUpload; return { requestId, name: file.name, type: file.type, size: file.size, lastModified: file.lastModified, hash: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].join(',') } })
+          uploads.push(actual)
+          const failThisUpload = failUpload && !(scenario === 'partial-upload' && uploads.length === 1)
+          if (failThisUpload && scenario !== 'response-lost') return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成上传中断' }) })
+          if (!batch.pages.some(item => item.id === actual.requestId)) { storedImage = Buffer.from(await page.evaluate(async () => [...new Uint8Array(await window.__captureUpload.file.arrayBuffer())])); batch.pages.push({ id: actual.requestId, order: batch.pages.length, width: 120, height: 80 }); batch.revision++ }
+          return void (failThisUpload ? request.abort('failed') : reply(batch))
+        }
+        if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: storedImage })
+        if (path.endsWith('/capture-recovery') || path.endsWith('/locate')) return void reply(batch)
+        if (path.endsWith('/other-capture')) return void reply({ ...batch, id: 'other-capture', pages: [], candidates: [] })
+        if (path.endsWith('/drafts')) return void reply({ items: scenario === 'draft-restore-race' && uploads.length ? [batch] : [], nextOffset: null })
+        return void reply([])
+      })
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__capture-recovery`); await page.waitForSelector('.desktop-upload button:not(:disabled)')
+      if (scenario === 'storage-failure') await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('synthetic disk full', 'QuotaExceededError') } })
+      const choose = (count, name = 'capture-prepared') => page.evaluate(async ({ count, name }) => {
+        const canvas = document.createElement('canvas'); canvas.width = 120; canvas.height = 80; const drawing = canvas.getContext('2d'); drawing.fillStyle = '#fff'; drawing.fillRect(0, 0, 120, 80); drawing.fillStyle = '#111'; drawing.fillText('1/2 + 3/4 = ?', 5, 30)
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')), transfer = new DataTransfer(); for (let index = 0; index < count; index++) { const padding = new Uint8Array(8 * 1024 * 1024 - png.size); padding[padding.length - 1] = index; transfer.items.add(new File([png, padding], `${name}-${index}.png`, { type: 'image/png', lastModified: 1234 })) }; const input = document.querySelector('[aria-label="选择题图"]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+      }, { count, name })
+      await choose(scenario === 'partial-upload' ? 2 : 1)
+      await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '重试未完成图片' && !button.disabled))
+      if (scenario === 'identity-during-create') {
+        assert.equal(uploads.length, 0, '建批次的旧身份回调不能把旧图片暂存或上传到新身份')
+        assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('photo-capture-upload:')).length), 0)
+        await context.close(); continue
+      }
+      assert.equal(uploads.length, scenario === 'storage-failure' ? 0 : scenario === 'partial-upload' ? 2 : 1, '持久化失败不能先上传，部分失败保留余下队列')
+      if (uploads[0]) assert.equal(uploads[0].size, 8 * 1024 * 1024)
+      if (scenario === 'draft-restore-race') {
+        await page.evaluate(() => sessionStorage.setItem('fixture-capture-route', '/student/photo-study?mode=collect&collectionStyle=manual_single'))
+        await page.reload(); await page.waitForSelector('.draft-choice button')
+        await page.evaluate(() => {
+          window.fixtureRouter.beforeEach(to => {
+            if (to.query.batch === 'capture-recovery') return new Promise(resolve => { window.releaseDraftRoute = resolve })
+          })
+          document.querySelector('.draft-choice button').click()
+        })
+        await page.waitForFunction(() => typeof window.releaseDraftRoute === 'function')
+        await choose(1, 'new-file-during-draft-restore')
+        await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '重试未完成图片' && !button.disabled))
+        assert.equal(uploads.length, 1, '继续草稿的恢复前窗口不能接受新图片或替换原待上传队列')
+        await page.evaluate(() => window.releaseDraftRoute())
+        await page.waitForFunction(() => window.fixtureRouter.currentRoute.value.query.batch === 'capture-recovery')
+        await page.$$eval('button', buttons => buttons.find(button => button.textContent === '重试未完成图片').click())
+        await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '重试未完成图片' && !button.disabled))
+        assert.equal(uploads.length, 2); assert.deepEqual(uploads[1], uploads[0], '显式重试仍发送原图片和原request，而不是窗口内的新选择')
+        await page.reload(); await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '重试未完成图片' && !button.disabled))
+        assert.equal(uploads.length, 2, '刷新保留原待办，不自动再次上传')
+        assert.deepEqual(errors, []); await context.close(); continue
+      }
+      if (scenario === 'missing-blob') await page.evaluate(async () => { const db = await new Promise(resolve => { const request = indexedDB.open('xiangyang-question-intents', 1); request.onsuccess = () => resolve(request.result) }); await new Promise(resolve => { const tx = db.transaction('images', 'readwrite'); tx.objectStore('images').clear(); tx.oncomplete = resolve }); db.close() })
+      if (scenario === 'changed-identity') await page.evaluate(() => localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 42, activeRole: 'student' })) + '.synthetic'))
+      if (scenario === 'restore-race') {
+        await page.evaluate(() => window.fixtureRouter.push('/student/photo-study?mode=collect&batch=other-capture'))
+        await page.evaluate(async () => {
+          const db = await new Promise(resolve => { const request = indexedDB.open('xiangyang-question-intents', 1); request.onsuccess = () => resolve(request.result) })
+          const transaction = db.transaction('images', 'readwrite'), store = transaction.objectStore('images'); let release = false
+          window.releaseCaptureStore = () => { release = true }; transaction.oncomplete = () => db.close()
+          await new Promise(resolve => { const pump = () => { const request = store.get('synthetic-restore-lock'); request.onsuccess = () => { resolve(); if (!release) pump() } }; pump() })
+        })
+        const restoreRead = page.waitForResponse(response => response.url().endsWith('/batches/capture-recovery') && response.request().method() === 'GET')
+        await page.evaluate(() => { void window.fixtureRouter.push('/student/photo-study?mode=collect&batch=capture-recovery') })
+        await restoreRead; await choose(1)
+        await page.evaluate(() => window.releaseCaptureStore())
+      } else await page.reload()
+      if (['missing-blob', 'storage-failure', 'changed-identity'].includes(scenario)) {
+        await page.waitForSelector('[data-testid="capture-upload-recovery-blocked"]')
+        assert.equal(uploads.length, scenario === 'storage-failure' ? 0 : 1)
+        await page.reload(); await page.waitForSelector('[data-testid="capture-upload-recovery-blocked"]')
+        await page.click('[data-testid="discard-capture-uploads"]'); await page.waitForFunction(() => !document.querySelector('[data-testid="capture-upload-recovery-blocked"]'))
+      } else {
+        await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '重试未完成图片' && !button.disabled))
+        failUpload = false
+        await page.$$eval('button', buttons => buttons.find(button => button.textContent === '重试未完成图片').click())
+        await page.waitForFunction(() => document.querySelector('.capture-pages img')?.naturalWidth === 120)
+        await page.waitForFunction(() => !document.querySelector('.capture-toolbar > button')?.disabled)
+        if (scenario === 'partial-upload') {
+          assert.equal(uploads.length, 3); assert.deepEqual(uploads[2], uploads[1]); assert.notEqual(uploads[2].requestId, uploads[0].requestId); assert.equal(batch.pages.length, 2)
+        } else { assert.equal(uploads.length, 2); assert.deepEqual(uploads[1], uploads[0]); assert.equal(batch.pages.length, 1) }
+        await page.reload(); await page.waitForFunction(() => document.querySelector('.capture-pages img')?.naturalWidth === 120)
+        assert.equal(await page.$('[data-testid="discard-capture-uploads"]'), null, '确认后清除本地待办')
+        assert.equal(uploads.length, scenario === 'partial-upload' ? 3 : 2, '刷新不重复自动上传')
+      }
+      assert.deepEqual(errors, []); assert.ok(dialogs.every(type => type === 'beforeunload'), '仅明确刷新时接受原有离页保护'); await context.close()
+    }
+  } finally { await browser?.close(); await server.close() }
+})
+
 test('普通错题附件上传丢响应后刷新保留prepared图片和两个请求身份', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   // Real Vue and Chrome IndexedDB; HTTP failures and receipts are synthetic,
   // not a deployed service or a claim about model/recognition quality.

@@ -1,5 +1,6 @@
 import { questionSessionAdapter, type SessionTarget, type SessionSnapshot, type LearningPhase, type LearningAction } from './wrong-question-session-adapters.ts'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
+import type { Rect } from './photo-study.ts'
 export { questionLearningSteps } from './wrong-question-session-adapters.ts'
 export type { LearningPhase, LearningAction } from './wrong-question-session-adapters.ts'
 
@@ -44,6 +45,10 @@ function localActor() {
     return Number.isSafeInteger(payload.sub) && payload.sub > 0 ? `${payload.sub}:${payload.activeRole || ''}` : null
   } catch { return null }
 }
+export function captureImageTransferIdentity() {
+  const actor = localActor(), epoch = captureSessionEpoch()
+  return () => isSessionEpochCurrent(epoch) && actor === localActor()
+}
 const imageOwners = new Map<Storage, { scope: string; actor: string | null; active: boolean; store: IntentImageStore; keys: Set<string> }>()
 subscribeSessionEpoch(() => {
   for (const [storage, owner] of imageOwners) {
@@ -65,6 +70,71 @@ function imageOwner(storage: Storage, uuid: () => string, store: IntentImageStor
   try { storage.setItem('question-learning-intent-owner', JSON.stringify({ scope: owner.scope, actor })) } catch {}
   imageOwners.set(storage, owner)
   return owner
+}
+
+export type PhotoCaptureUpload = { file: File; requestId: string; cameraRect?: Rect }
+/** Capture uses the same identity/Blob owner, but has a batch of page receipts. */
+export function createPhotoCaptureUploads(batchId: string, storage: Storage = sessionStorage, uuid = () => crypto.randomUUID(), images: IntentImageStore = browserImages) {
+  const owner = imageOwner(storage, uuid, images), key = `photo-capture-upload:${batchId}`, createdEpoch = captureSessionEpoch()
+  owner.keys.add(key)
+  let generation = 0, disposed = false
+  const current = (epoch: number, revision: number) => !disposed && owner.active && generation === revision && isSessionEpochCurrent(epoch) && owner.actor === localActor()
+  const read = () => JSON.parse(storage.getItem(key + ':pending') || 'null')
+  async function clear() {
+    generation++
+    let value: any
+    try { value = read() } catch {}
+    storage.removeItem(key + ':pending')
+    if (value?.imageKey) await images.remove(value.imageKey).catch(() => undefined)
+  }
+  return {
+    isCurrent: () => !disposed && owner.active && isSessionEpochCurrent(createdEpoch) && owner.actor === localActor(),
+    async save(uploads: PhotoCaptureUpload[]) {
+      if (!uploads.length) { await clear(); return }
+      const epoch = captureSessionEpoch(), revision = ++generation, previous = read(), imageKey = `${owner.scope}:${key}:${uuid()}`
+      const records = uploads.map(({ file, requestId, cameraRect }) => ({ requestId, cameraRect, name: file.name, type: file.type, size: file.size, lastModified: file.lastModified }))
+      const metadata = { owner: owner.scope, imageKey, records }
+      try {
+        if (!current(epoch, revision)) throw new Error('拍题登录身份已变化，已停止上传。')
+        storage.setItem('question-learning-intent-owner', JSON.stringify({ scope: owner.scope, actor: owner.actor }))
+        await images.put(imageKey, { scope: owner.scope, files: Object.fromEntries(uploads.map(item => [item.requestId, item.file])) })
+        if (!current(epoch, revision)) throw new Error('拍题登录身份已变化，已停止上传。')
+        storage.setItem(key + ':pending', JSON.stringify(metadata))
+        if (previous?.imageKey && previous.imageKey !== imageKey) await images.remove(previous.imageKey).catch(() => undefined)
+        if (!current(epoch, revision)) throw new Error('拍题登录身份已变化，已停止上传。')
+      } catch (cause) {
+        await images.remove(imageKey).catch(() => undefined)
+        // Persist a blocking marker when bytes could not commit. Refresh must
+        // not present this selection as saved or silently create a new request.
+        if (!previous && current(epoch, revision)) {
+          try { storage.setItem(key + ':pending', JSON.stringify({ ...metadata, imageKey: null })) } catch {}
+        }
+        throw cause
+      }
+    },
+    async restore(): Promise<PhotoCaptureUpload[]> {
+      const epoch = captureSessionEpoch(), revision = generation
+      let value: any
+      try { value = read() } catch { throw new Error('待上传图片记录损坏，已停止重试。请明确移除后重新选择图片。') }
+      if (!value) return []
+      const blocked = () => new Error('待上传图片或登录身份无法恢复，已停止重试。请恢复本地存储后刷新，或明确移除后重新选择图片。')
+      if (value.owner !== owner.scope || !value.imageKey || !Array.isArray(value.records) || !value.records.length || value.records.length > 3) throw blocked()
+      const saved = await images.get(value.imageKey).catch(() => { throw blocked() })
+      if (!current(epoch, revision)) throw blocked()
+      if (!saved || saved.scope !== owner.scope || !saved.files || typeof saved.files !== 'object') throw blocked()
+      const uploads: PhotoCaptureUpload[] = []
+      for (const item of value.records) {
+        if (!item || typeof item !== 'object') throw blocked()
+        const blob = saved.files[item.requestId]
+        if (typeof item.requestId !== 'string' || !item.requestId || uploads.some(upload => upload.requestId === item.requestId) || !(blob instanceof Blob) || blob.size !== item.size || blob.type !== item.type || typeof item.name !== 'string' || !Number.isFinite(item.lastModified)) throw blocked()
+        if (item.cameraRect && !['x', 'y', 'width', 'height'].every(field => Number.isFinite(item.cameraRect[field]) && item.cameraRect[field] >= 0 && item.cameraRect[field] <= 1)) throw blocked()
+        uploads.push({ requestId: item.requestId, file: new File([blob], item.name, { type: item.type, lastModified: item.lastModified }), cameraRect: item.cameraRect })
+      }
+      return uploads
+    },
+    clear,
+    dispose() { disposed = true; generation++ },
+  }
 }
 
 /** Durable local intent and wire protocol are owned here, not by the two layouts. */

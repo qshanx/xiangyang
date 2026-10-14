@@ -7,6 +7,25 @@ export type CoachTask = CoachCard | CoachOpenTask
 const identifier = /^[A-Za-z0-9:_-]{1,100}$/
 const text = (value: unknown, limit: number) => typeof value === 'string' && !!value.trim() && value.length <= limit
 
+/** Only explicit truth-value synonyms are compatible with the fixed judgment controls. */
+export function readCoachJudgment(options: unknown, answer?: string) {
+  const meaning = (value: unknown) => {
+    const normalized = typeof value === 'string' ? value.trim().replace(/[。.!！]+$/, '').trim() : ''
+    return normalized === '正确' || normalized === '对' ? '正确' : normalized === '错误' || normalized === '错' ? '错误' : undefined
+  }
+  if (!Array.isArray(options) || options.length !== 2 || answer !== undefined && !text(answer, 100)) return
+  const entries = options.map(option => {
+    if (!text(option?.label, 8)) return
+    const label = option.label.trim(), value = meaning(option.content ?? option.text), labelMeaning = meaning(label)
+    if (!value || labelMeaning && labelMeaning !== value || option.content !== undefined && option.text !== undefined && meaning(option.text) !== value) return
+    return { label, value }
+  })
+  if (entries.some(entry => !entry) || new Set(entries.map(entry => entry!.label)).size !== 2 || new Set(entries.map(entry => entry!.value)).size !== 2) return
+  const expected = answer === undefined ? undefined : entries.find(entry => entry!.label === answer.trim())?.value || meaning(answer)
+  if (answer !== undefined && !expected) return
+  return { options: [{ label: '正确', text: '正确' }, { label: '错误', text: '错误' }], answer: expected }
+}
+
 export function readCoachCard(value: any): CoachCard | undefined {
   if (!value || !text(value.id, 100) || !identifier.test(value.id) || !text(value.stem, 2000) || !['single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(value.type)) return
   if (value.requireReason !== undefined && typeof value.requireReason !== 'boolean') return
@@ -14,6 +33,11 @@ export function readCoachCard(value: any): CoachCard | undefined {
   if (['single_choice', 'multiple_choice'].includes(card.type)) {
     if (!Array.isArray(value.options) || value.options.length < 2 || value.options.length > 8 || value.options.some((o: any, i: number) => o?.label !== 'ABCDEFGH'[i] || !text(o.text, 500))) return
     card.options = value.options.map((o: any) => ({ label: o.label, text: o.text.trim() }))
+  }
+  if (card.type === 'true_false' && value.options !== undefined) {
+    const judgment = readCoachJudgment(value.options)
+    if (!judgment) return
+    card.options = judgment.options
   }
   if (value.blanks !== undefined) {
     if (card.type !== 'fill_blank' || !Array.isArray(value.blanks) || !value.blanks.length || value.blanks.length > 20 || value.blanks.some((b: any) => !text(b?.id, 100) || !identifier.test(b.id) || b.label !== undefined && !text(b.label, 100) || b.placeholder !== undefined && !text(b.placeholder, 100)) || new Set(value.blanks.map((b: any) => b.id)).size !== value.blanks.length) return
@@ -69,6 +93,13 @@ export function validateCoachAnswer(card: Pick<CoachCard, 'type' | 'options' | '
     const labels = selected.split(',').map(v => v.trim())
     if (!labels.length || card.type === 'single_choice' && labels.length !== 1 || new Set(labels).size !== labels.length || labels.some(label => !card.options?.some(o => o.label === label))) throw new BadRequestException('请选择有效选项')
   }
-  if (card.type === 'true_false' && !['正确', '错误'].includes(selected)) throw new BadRequestException('请选择正确或错误')
+  if (card.type === 'true_false') {
+    if (card.options !== undefined) {
+      const judgment = readCoachJudgment(card.options, selected)
+      if (!judgment?.answer) throw new BadRequestException('请选择正确或错误')
+      selected = judgment.answer
+    }
+    if (!['正确', '错误'].includes(selected)) throw new BadRequestException('请选择正确或错误')
+  }
   return selected
 }

@@ -4,6 +4,14 @@ import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
 
+async function archiveOptionsSettled(page) {
+  await page.waitForSelector('.archive-actions [role=option]', { visible: true })
+  await page.waitForFunction(() => {
+    const popper = document.querySelector('.archive-actions .el-select__popper')
+    return popper && getComputedStyle(popper).transform === 'none' && ![...popper.classList].some(name => /(?:enter|leave)-(?:active|from|to)$/.test(name)) && popper.getAnimations().every(animation => animation.playState !== 'running')
+  })
+}
+
 test('先无目标本收录，再选已有或新建本归档，失败保留题目并可重试', { skip: !base || !chrome, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -11,7 +19,7 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
   const candidate = { id: 'candidate-a', revision: 1, selected: true, status: 'ready', regions: [{ pageId: 'page-a', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, wrongQuestionId: null, error: null }
   const batch = { id: 'archive-batch', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', status: 'draft', acquisitionStatus: 'ended', targetNotebookId: null, pages: [{ id: 'page-a', width: 1, height: 1, order: 0 }], candidates: [candidate] }
   const writes = [], question = { id: 42, notebookId: null, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' }
-  let collectCount = 0, archiveFails = true
+  let collectCount = 0, archiveFails = true, releaseArchiveFailure
   try {
     const page = await browser.newPage(); page.setDefaultTimeout(6000)
     await page.setViewport({ width: 390, height: 844 })
@@ -28,7 +36,7 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
       }
       if (/wrong-question-notebooks\/\d+\/questions$/.test(path)) {
         writes.push({ path, body: JSON.parse(request.postData()) })
-        if (archiveFails) { archiveFails = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '网络暂时不可用' }) }) }
+        if (archiveFails) { archiveFails = false; releaseArchiveFailure = () => request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '网络暂时不可用' }) }); return }
         question.notebookId = Number(path.split('/').at(-2)); return void reply({ success: true })
       }
       if (path.endsWith('/presentation')) { batch.revision++; return void reply(batch) }
@@ -50,11 +58,60 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
     await page.waitForSelector('[aria-label="归档已收录错题"]')
     assert.equal(question.notebookId, null, '尚未归档也已收录')
     assert.equal(collectCount, 1)
-    await page.select('[aria-label="收录后选择错题本"]', '7')
+    assert.ok(await page.$('.archive-actions .el-select'), '归档选择器使用正式 Element Plus 控件')
+    assert.equal(await page.$$eval('.archive-actions > .el-button', buttons => buttons.length), 2, '归档操作使用正式 Element Plus 按钮')
+    for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+      await page.setViewport({ width, height: 900 })
+      await page.$eval('[data-student-garden]', (root, theme) => { root.dataset.studentStyle = theme }, theme)
+      await page.$eval('.collection-archive', element => element.scrollIntoView({ block: 'center' }))
+      const controls = await page.$$eval('.archive-actions .el-select__wrapper, .archive-actions > .el-button', elements => elements.map(element => {
+        const rect = element.getBoundingClientRect(), hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        return { width: rect.width, height: rect.height, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, visible: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight, hit: !!hit && (hit === element || element.contains(hit)), hitElement: hit?.className }
+      }))
+      assert.ok(controls.every(control => control.width >= 44 && control.height >= 44 && control.visible && control.hit), `${theme}/${width}: controls keep a visible, unobscured 44px hit target ${JSON.stringify({theme,width,controls})}`)
+      assert.equal(await page.$eval('.archive-actions > button:first-of-type', element => element.disabled), true, '未选本时确认按钮仍禁用')
+      await page.focus('[aria-label="收录后选择错题本"]')
+      await page.keyboard.press('ArrowDown')
+      await archiveOptionsSettled(page)
+      const popper = await page.$eval('.archive-actions .el-select__popper', element => ({ theme: element.closest('[data-student-garden]')?.getAttribute('data-student-style'), primary: getComputedStyle(element).getPropertyValue('--el-color-primary').trim(), options: [...element.querySelectorAll('[role=option]')].map(option => { const rect = option.getBoundingClientRect(); return { width: rect.width, height: rect.height, left: rect.left, right: rect.right } }) }))
+      assert.equal(popper.theme, theme, '下拉留在当前学生主题作用域，不依赖body继承')
+      assert.ok(popper.options.every(option => option.height >= 44 && option.width >= 44 && option.left >= 0 && option.right <= width), `下拉选项在双端可点且不溢出 ${JSON.stringify({theme,width,popper})}`)
+      await page.keyboard.press('End'); await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('.archive-actions .el-select__placeholder')?.textContent.includes('第一次月考'))
+      await page.keyboard.press('Tab')
+      assert.equal(await page.$eval('.archive-actions > button:first-of-type', element => element === document.activeElement), true, '键盘选择后Tab进入确认按钮')
+      const focus = await page.$eval('.archive-actions > button:first-of-type', element => { const style = getComputedStyle(element); return { visible: element.matches(':focus-visible'), width: parseFloat(style.outlineWidth), color: style.outlineColor, expected: style.getPropertyValue('--color-focus-ring').trim() } })
+      assert.ok(focus.visible && focus.width >= 2, '键盘主操作有可见焦点')
+      await page.click('.archive-actions .el-select__wrapper')
+      await archiveOptionsSettled(page)
+      await page.waitForSelector('.archive-actions [role=option].is-selected', { visible: true })
+      const selected = await page.$eval('.archive-actions [role=option].is-selected', element => { const probe = document.createElement('i'); probe.style.color = 'var(--el-color-primary)'; element.append(probe); const value = { actual: getComputedStyle(element).color, expected: getComputedStyle(probe).color }; probe.remove(); return value })
+      assert.equal(selected.actual, selected.expected, '选中项跟随当前Element Plus主题强调色')
+      await page.keyboard.press('Home'); await page.keyboard.press('Enter')
+      await page.waitForSelector('.archive-actions .el-select__popper', { hidden: true })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme}/${width}: 页面无横向溢出`)
+    }
+    assert.equal(writes.length, 0, '选择/键盘/主题验证不提前归档')
+    await page.setViewport({ width: 390, height: 844 })
+    await page.click('.archive-actions .el-select__wrapper')
+    await archiveOptionsSettled(page)
+    await page.keyboard.press('End'); await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.archive-actions .el-select__placeholder')?.textContent.includes('第一次月考') && document.querySelector('.archive-actions > button:first-of-type')?.disabled === false)
+    await page.waitForSelector('.archive-actions .el-select__popper', { hidden: true })
     await page.click('.archive-actions button:first-of-type')
+    try {
+      await page.waitForFunction(() => document.querySelector('.archive-actions input[role=combobox]')?.disabled && document.querySelector('.archive-actions .el-select__wrapper')?.classList.contains('is-disabled') && [...document.querySelectorAll('.archive-actions > button')].every(button => button.disabled))
+    } catch (error) {
+      const controls = await page.$eval('.archive-actions', element => ({ inputDisabled: element.querySelector('input[role=combobox]')?.disabled, wrapperClass: element.querySelector('.el-select__wrapper')?.className, buttons: [...element.querySelectorAll(':scope > button')].map(button => ({text:button.textContent,disabled:button.disabled})) }))
+      error.message += ` saving controls ${JSON.stringify({...controls,writes,releaseGateReady:typeof releaseArchiveFailure==='function'})}`
+      throw error
+    }
+    await page.keyboard.press('Enter')
+    assert.equal(writes.length, 1, '保存中键盘不可重入归档')
+    await releaseArchiveFailure()
     await page.waitForSelector('.collection-archive [role=alert]')
     assert.match(await page.$eval('.collection-archive [role=alert]', e => e.textContent), /题目已保留在总错题本/)
-    assert.equal(await page.$eval('[aria-label="收录后选择错题本"]', e => e.value), '7')
+    assert.match(await page.$eval('.archive-actions .el-select__placeholder', e => e.textContent), /第一次月考/)
     await page.click('.archive-actions button:first-of-type')
     await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入'))
     assert.equal(question.notebookId, 7)
@@ -62,7 +119,7 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
     await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
     await page.type('[aria-label="错题本名称"]', '第二次月考')
     await page.click('[data-testid=create-notebook-submit]')
-    await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入') && document.querySelector('[aria-label="收录后选择错题本"]')?.value === '8')
+    await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入') && document.querySelector('.archive-actions .el-select__placeholder')?.textContent.includes('第二次月考'))
     assert.equal(question.notebookId, 8)
     assert.deepEqual(writes.map(write => write.body), Array.from({ length: 3 }, () => ({ wrongQuestionIds: [42] })), '归档只传归属与既有错题ID')
     assert.deepEqual(question, { id: 42, notebookId: 8, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' })
