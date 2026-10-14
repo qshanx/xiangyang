@@ -648,6 +648,76 @@ for(const failure of ['before','after'])for(const draft of ['', '还没发出的
  },{streamFailure:failure})
 })
 
+test('错题辅导六处新增语义控件复用正式ElButton并保持双端主题键盘契约',{skip,timeout:25000},async()=>{
+ const inspect=async(page,selector)=>{
+  const state=await page.$eval(selector,node=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),color=document.createElement('span').style;color.color=s.getPropertyValue(node.disabled?'--color-text-secondary':'--color-secondary-dark').trim();return{element:node.tagName,formal:node.classList.contains('el-button'),type:node.type,height:r.height,width:r.width,color:s.color,expectedColor:color.color,bg:s.backgroundColor,outline:s.outlineStyle,disabled:node.disabled,visible:r.width>0&&r.height>0}})
+  assert.equal(state.element,'BUTTON');assert.equal(state.formal,true,`${selector} 必须复用正式ElButton`);assert.equal(state.type,'button','工具动作不可隐式提交聊天form')
+  if(state.visible){assert.ok(state.height>=44&&state.width>=44,`${selector} 至少44px: ${JSON.stringify(state)}`);assert.equal(state.color,state.expectedColor,'控件文字消费当前主题');await page.keyboard.press('Tab');await page.focus(selector);if(!state.disabled)assert.notEqual(await page.$eval(selector,node=>getComputedStyle(node).outlineStyle),'none')}
+ }
+ const open='[AI_COACH_QUESTION]'+JSON.stringify({id:'open-controls',type:'short_answer',stem:'请说明你的过程'})+'[/AI_COACH_QUESTION]'
+ await withConversation(open,async(page,requests)=>{
+  await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+  for(const theme of ['garden','smart-blue']){
+   await page.evaluate(theme=>localStorage.setItem('xy-student-style-theme',theme),theme);await page.reload();await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+   for(const width of [320,390,430,1024,1440]){
+   await page.setViewport({width,height:900})
+   await inspect(page,'[data-testid="discard-unrestorable-image"]');await inspect(page,'.composer > .secondary');await inspect(page,'.stage-continue button');await inspect(page,'.mobile-stage-continue button')
+   assert.equal(await page.$eval('.composer > .secondary',node=>node.disabled),true,'缺失附件仍阻止开放作答')
+   }
+  }
+  await page.click('[data-testid="discard-unrestorable-image"]');assert.deepEqual(requests,[],'放弃附件不顺带提交文字')
+  await page.evaluate(()=>{const input=document.querySelector('.composer input[type=file]'),transfer=new DataTransfer();transfer.items.add(new File(['invalid image'],'invalid.png',{type:'image/png'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})
+  await page.waitForFunction(()=>[...document.querySelectorAll('.image-draft button')].some(node=>node.textContent==='重试优化'))
+  const retry='.image-draft button:last-child';await inspect(page,retry);await page.click(retry);await page.waitForFunction(()=>[...document.querySelectorAll('.image-draft button')].some(node=>node.textContent==='重试优化'));assert.deepEqual(requests,[],'重试优化不顺带提交文字')
+ },{canComplete:true,setupDraft:page=>page.evaluateOnNewDocument(()=>{if(sessionStorage.getItem('controls-seeded'))return;sessionStorage.setItem('controls-seeded','1');sessionStorage.setItem('wrong-question-draft-session','controls');sessionStorage.setItem('wrong-question-draft:controls:1',JSON.stringify({practice:'保留图片说明'}));sessionStorage.setItem('wrong-question-draft:controls:1:pending',JSON.stringify({requestId:'controls-image',stage:'practice',message:'保留图片说明',imagePending:true}))})})
+ await withConversation('[AI_COACH_QUESTION]{broken}[/AI_COACH_QUESTION]',async(page,requests)=>{await page.waitForSelector('.question-card[role=status] button');await inspect(page,'.question-card[role=status] button');await page.click('.question-card[role=status] button');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'));assert.equal(requests.length,1);assert.equal(requests[0].message,'请围绕同一知识目标换一道练习。')})
+})
+
+for(const type of ['multiple_choice','true_false','fill_blank'])for(const draft of ['', '聊天草稿不能被题卡答案替换'])test(`复合题卡 ${type} 接收前断网保留${draft?'非空':'空'}聊天草稿和理由，刷新同请求重试`,{skip,timeout:25000},async()=>{
+ const selector='textarea[aria-label="给教练的消息"]',reason='这是我自己填写的完整理由。'
+ const question={id:'compound-retry',type,stem:'请完成这道合成练习并说明理由',requireReason:true,...(type==='fill_blank'?{blanks:[{id:'subject',label:'第1空'},{id:'verb',label:'第2空'}]}:type==='multiple_choice'?{options:[{label:'A',text:'第一项'},{label:'B',text:'第二项'},{label:'C',text:'第三项'}]}:{})}
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{submissions})=>{
+  await page.waitForSelector(card)
+  if(draft)await page.type(selector,draft)
+  if(type==='fill_blank'){await page.type(`${card} [aria-label="题卡第1空"]`,'we');await page.type(`${card} [aria-label="题卡第2空"]`,'are')}
+  else if(type==='multiple_choice'){await page.click(`${card} input[value=A]`);await page.click(`${card} input[value=C]`)}
+  else await page.click(`${card} input[value="正确"]`)
+  await page.type(`${card} [aria-label="题卡理由"]`,reason)
+  const expected=type==='fill_blank'?{answers:[{id:'subject',value:'we'},{id:'verb',value:'are'}],reason}:{answers:[{id:'answer',value:type==='multiple_choice'?'A,C':'正确'}],reason}
+  const assertInputs=async()=>{
+   assert.equal(await page.$eval(selector,node=>node.value),draft,'聊天草稿（包括真正空字符串）不能被题卡显示文案或编码污染')
+   assert.equal(await page.$eval(`${card} [aria-label="题卡理由"]`,node=>node.value),reason)
+   if(type==='fill_blank'){assert.equal(await page.$eval(`${card} [aria-label="题卡第1空"]`,node=>node.value),'we');assert.equal(await page.$eval(`${card} [aria-label="题卡第2空"]`,node=>node.value),'are')}
+   else for(const value of type==='multiple_choice'?['A','C']:['正确'])assert.equal(await page.$eval(`${card} input[value="${value}"]`,node=>node.checked),true)
+  }
+  await page.click(`${card} button.primary`);await page.waitForSelector('.error-bar');await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(requests.length,1);const original=requests[0]
+  assert.deepEqual(JSON.parse(JSON.parse(original.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1]).answer),expected)
+  await assertInputs();assert.equal(submissions().length,0)
+  await page.reload();await page.waitForSelector(card);await assertInputs()
+  assert.doesNotMatch(await page.$eval(card,node=>node.textContent),/已作答/)
+  await page.click(`${card} button.primary`);await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  await page.waitForFunction(selector=>document.querySelector(selector)?.disabled,{},`${card} button.primary`)
+  assert.equal(requests.length,2);assert.equal(requests[1].requestId,original.requestId);assert.equal(requests[1].message,original.message)
+  assert.equal(submissions().length,1);assert.equal(await page.$$eval('.messages .message.user',nodes=>nodes.length),1)
+  await assertInputs();await page.reload();await page.waitForSelector(card);await assertInputs()
+ },{streamFailure:'before'})
+})
+
+for(const type of ['multiple_choice','true_false','fill_blank'])test(`复合题卡 ${type} 已有pending刷新不反填聊天草稿`,{skip,timeout:20000},async()=>{
+ const reason='保留已有理由',question={id:'pending-compound',type,stem:'已保存的合成题卡',requireReason:true,...(type==='fill_blank'?{blanks:[{id:'subject'},{id:'verb'}]}:type==='multiple_choice'?{options:[{label:'A',text:'第一项'},{label:'B',text:'第二项'},{label:'C',text:'第三项'}]}:{})}
+ const answer=JSON.stringify({answers:type==='fill_blank'?[{id:'subject',value:'we'},{id:'verb',value:'are'}]:[{id:'answer',value:type==='multiple_choice'?'A,C':'正确'}],reason})
+ const visible=type==='fill_blank'?'我的答案：第1空：we；第2空：are\n理由：'+reason:'我的选择：'+(type==='multiple_choice'?'A,C':'正确')+'\n理由：'+reason
+ const protocol=visible+'\n\n[AI_COACH_ANSWER]'+JSON.stringify({questionId:question.id,questionType:type,answer,questionMessageId:'question-message'})+'[/AI_COACH_ANSWER]'
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{submissions})=>{
+  await page.waitForSelector(card);assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',node=>node.value),'','仅pending中卡作答不能被当作聊天草稿')
+  assert.equal(await page.$eval(`${card} [aria-label="题卡理由"]`,node=>node.value),reason)
+  await page.reload();await page.waitForSelector(card);assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',node=>node.value),'')
+  await page.click(`${card} button.primary`);await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,1);assert.equal(requests[0].requestId,'pending-original');assert.equal(submissions().length,1)
+ },{setupDraft:page=>page.evaluateOnNewDocument(({protocol,answer})=>{if(sessionStorage.getItem('compound-seeded'))return;sessionStorage.setItem('compound-seeded','1');sessionStorage.setItem('wrong-question-draft-session','compound-session');sessionStorage.setItem('wrong-question-draft:compound-session:1',JSON.stringify({practice:''}));sessionStorage.setItem('wrong-question-draft:compound-session:1:cards',JSON.stringify({'question-message':answer}));sessionStorage.setItem('wrong-question-draft:compound-session:1:pending',JSON.stringify({requestId:'pending-original',message:protocol,stage:'practice'}))},{protocol,answer})})
+})
+
 test('旧版本遗留的内部题卡草稿不会在刷新或切换步骤时泄露',{skip,timeout:20000},async()=>{
  const protocol='我的选择：A\n\n[AI_COACH_ANSWER]'+JSON.stringify({questionId:'retry-question',questionType:'single_choice',answer:'A',questionMessageId:'question-message'})+'[/AI_COACH_ANSWER]'
  await withConversation(entryQuestion('retry-question','保留已有题目'),async page=>{

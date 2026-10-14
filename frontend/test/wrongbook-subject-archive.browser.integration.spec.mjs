@@ -181,11 +181,35 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
     const createArchive = '#notebook-detail-more button:last-of-type'
     await page.waitForSelector(createArchive, { visible: true })
     assert.equal(await page.$eval(createArchive, element => element.textContent.trim()), '新建错题本并归档')
+    assert.equal(await page.$eval(createArchive, element => element.classList.contains('el-button')), true, '新增归档动作沿用 Element Plus 按钮')
     assert.equal(await page.$eval(createArchive, element => {
       const rect = element.getBoundingClientRect()
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
       return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && !!hit && (hit === element || element.contains(hit))
     }), true, '手机归档菜单必须实际可见且可由鼠标命中，不能被抽屉标题栏裁切')
+    for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+      await page.setViewport({ width, height: 900 })
+      await page.$eval('[data-student-garden]', (root, theme) => { root.dataset.studentStyle = theme }, theme)
+      await page.waitForFunction(() => document.querySelector('.notebook-detail-drawer')?.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running'))
+      const open = await page.$eval('[data-testid=move-question-menu]', element => element.tagName === 'SUMMARY' ? element.parentElement.open : element.getAttribute('aria-expanded') === 'true')
+      if (!open) await page.click('[data-testid=move-question-menu]')
+      const action = '.create-question-notebook'
+      await page.waitForSelector(action, { visible: true })
+      await page.$eval(action, element => element.scrollIntoView({ block: 'center' }))
+      assert.equal(await page.$eval(action, element => element.classList.contains('el-button') && element.type === 'button'), true)
+      const bounds = await page.$eval(action, element => {
+        const rect = element.getBoundingClientRect(), hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        return { width: rect.width, height: rect.height, visible: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight, hit: !!hit && (hit === element || element.contains(hit)) }
+      })
+      assert.ok(bounds.width >= 44 && bounds.height >= 44 && bounds.visible && bounds.hit, `${theme}/${width}: 新建并归档保持可见44px命中范围 ${JSON.stringify(bounds)}`)
+      await page.focus(action); await page.keyboard.down('Shift'); await page.keyboard.press('Tab'); await page.keyboard.up('Shift'); await page.keyboard.press('Tab')
+      assert.equal(await page.$eval(action, element => element === document.activeElement && element.matches(':focus-visible') && parseFloat(getComputedStyle(element).outlineWidth) >= 2), true, '新建归档按钮键盘焦点可见')
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    }
+    await page.setViewport({ width: 390, height: 900 })
+    await page.waitForSelector('#notebook-detail-more')
+    if (await page.$eval('[data-testid=move-question-menu]', element => element.getAttribute('aria-expanded') !== 'true')) await page.click('[data-testid=move-question-menu]')
+    await page.waitForSelector(createArchive, { visible: true })
     await page.click(createArchive)
     await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
     await page.type('[aria-label="错题本名称"]', '第二次月考')

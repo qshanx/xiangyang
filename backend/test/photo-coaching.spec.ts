@@ -9,6 +9,12 @@ import { GenericOpenAiCompatibleAdapter } from '../src/ai-models/adapters/provid
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { encrypt } from '../src/common/crypto.util'
 import { WrongQuestionAnalysisUnavailableError } from '../src/student/wrong-question-ai-errors'
+import { Module } from '@nestjs/common'
+import { NestFactory } from '@nestjs/core'
+import { PhotoCoachingController } from '../src/student/photo-study/photo-coaching.controller'
+import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
+import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 
 function fixture(target: CoachTarget, photoStudyOrigin = false) {
   let state: any = newCoaching()
@@ -40,6 +46,65 @@ function fixture(target: CoachTarget, photoStudyOrigin = false) {
   }
   return { common: new QuestionCoachingService(store, ai), calls, ai, store }
 }
+
+for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kind: 'wrong-question', id: 7 }] as const) test(`receipt-bound user round projection is read-only across actual ${target.kind} HTTP serialization`, { timeout: 15000 }, async () => {
+  const f = fixture(target, target.kind === 'wrong-question')
+  const answer = JSON.stringify({ answers: [{ id: 'subject', value: 'are' }, { id: 'verb', value: 'is' }], reason: '两个主语共同作主语，使用复数。' })
+  const round = (id: string, requestId: string, value = answer) => ({ id, closed: true, hinted: false,
+    question: { responseMode: 'open', questionType: 'fill_blank', prompt: `历史题目 ${id}`, answer: 'PRIVATE_REFERENCE', rubric: 'PRIVATE_RUBRIC', blanks: [{ id: 'subject' }, { id: 'verb' }], requireReason: true },
+    responses: [{ requestId, answer: value, verdict: 'correct', quote: value, feedback: '保留的反馈', independent: true }] })
+  const state: any = { version: 17, phase: 'practice', viewPhase: 'practice', modelMessages: [{ role: 'assistant', content: 'PRIVATE_MODEL_CONTEXT' }], learningRequests: [],
+    messages: [
+      { role: 'assistant', content: '历史题目 old-round' },
+      { role: 'user', content: answer, requestId: 'old-answer' },
+      { role: 'user', content: answer, requestId: 'other-answer' },
+      { role: 'user', content: answer, requestId: 'ordinary-json-chat' },
+      { role: 'user', content: answer + ' ', requestId: 'old-answer' },
+      { role: 'user', content: answer, roundId: 'old-round' },
+      { role: 'user', content: answer, requestId: '  ', roundId: 'old-round' },
+      { role: 'user', content: answer, requestId: '', roundId: 'old-round' },
+      { role: 'user', content: answer, requestId: 'old-answer', roundId: 'wrong-existing-round' },
+      { role: 'user', content: answer, requestId: 'old-answer', roundId: 'old-round' },
+      { role: 'user', content: answer, requestId: 'duplicate-request', roundId: 'duplicate-round-a' },
+      { role: 'user', content: answer, requestId: 'conflicting-answer-request' },
+      { role: 'assistant', content: answer, requestId: 'old-answer' },
+      { role: 'user', content: answer, requestId: 'old-answer', imageId: 9 },
+    ],
+    dialoguePractice: { status: 'active', target: '复数主语', rounds: [round('old-round', 'old-answer'), round('other-round', 'other-answer'),
+      round('duplicate-round-a', 'duplicate-request'), round('duplicate-round-b', 'duplicate-request'),
+      round('conflict-a', 'conflicting-answer-request'), round('conflict-b', 'conflicting-answer-request', '不同原答'),
+      { ...round('current-unsolved', 'unused'), closed: false, responses: [] }] } }
+  const before = structuredClone(state), load = f.store.load
+  f.store.load = async (...args) => ({ ...await load(...args), coachingState: state })
+  let writes = 0
+  f.store.compareAndSwap = f.store.saveImageAndState = async () => { writes++; throw new Error('read projection must never write') }
+  const legacy = new StudentUploadedWrongQuestionService({} as any, f.ai, f.common)
+  @Module({ controllers: [PhotoCoachingController, StudentUploadedWrongQuestionController], providers: [
+    { provide: PhotoStudyService, useValue: {} }, { provide: QuestionCoachingService, useValue: f.common }, { provide: StudentUploadedWrongQuestionService, useValue: legacy },
+  ] }) class ProjectionHttpModule {}
+  const app = await NestFactory.create(ProjectionHttpModule, { logger: false })
+  // Authentication is an explicit fixture; actual production controllers,
+  // service projection and Nest JSON serialization are exercised here.
+  app.use((req: any, _res: any, next: () => void) => { req.user = { id: 8, roles: ['student'], activeRole: 'student' }; next() })
+  try {
+    await app.listen(0, '127.0.0.1')
+    const path = target.kind === 'photo-session' ? `/student/photo-study/sessions/${target.id}/coaching` : `/student/wrong-questions/${target.id}/coaching`
+    const expected = ['old-round', 'old-round', 'other-round', undefined, undefined, undefined, undefined, undefined, undefined, 'old-round', undefined, undefined, undefined, 'old-round']
+    for (let read = 0; read < 2; read++) {
+      const response = await fetch((await app.getUrl()) + path)
+      assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, no-store')
+      const body = await response.json() as any
+      assert.deepEqual(body.messages.map((message: any) => message.roundId), expected, 'only unique exact receipt binding may reach the client; conflicts and ordinary JSON remain unbound')
+      assert.deepEqual(body.messages.map((message: any) => message.content), state.messages.map((message: any) => message.content), 'raw compound answers and reasons must remain unchanged')
+      assert.equal(body.messages[13].imageId, 9)
+      assert.equal(body.version, before.version)
+      for (const item of body.dialoguePractice.rounds) for (const receipt of item.responses) assert.equal(Object.prototype.hasOwnProperty.call(receipt, 'requestId'), false, 'private receipt keys remain absent after real HTTP serialization')
+      assert.doesNotMatch(JSON.stringify(body), /PRIVATE_REFERENCE|PRIVATE_RUBRIC|PRIVATE_MODEL_CONTEXT/)
+      assert.deepEqual(state, before, 'reading history cannot migrate, mutate or regrade stored state')
+      assert.equal(writes, 0); assert.equal(f.calls.length, 0)
+    }
+  } finally { await app.close() }
+})
 
 function brokenPhotoDialogue(f: ReturnType<typeof fixture>) {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'

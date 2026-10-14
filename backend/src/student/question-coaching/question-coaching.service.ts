@@ -41,6 +41,14 @@ export class QuestionCoachingService {
     const { reportProgress: _progress, learningMapContext: _mapContext, learningMapHistory: _mapHistory, imageUploads: _images, conversation: _conversation, evaluations: _evaluations, learningRequests: _requests, modelMessages: _modelMessages, dialoguePractice: _dialoguePractice, dialoguePending: _dialoguePending, ...publicState } = state as CoachingState & { reportProgress?: unknown }
     // Attach existing text-only rounds to their original assistant message without rewriting stored history.
     publicState.messages = publicState.messages.map(message => {
+      if (message.role === 'user') {
+        const { roundId, ...unbound } = message
+        if (typeof message.requestId !== 'string' || !message.requestId.trim()) return unbound
+        const matches = state.dialoguePractice?.rounds.flatMap(round => round.responses.filter(response => response.requestId === message.requestId).map(response => ({ round, response }))) || []
+        const match = matches.length === 1 ? matches[0] : undefined
+        return match && match.response.answer === message.content && typeof match.round.id === 'string' && match.round.id.trim() && (roundId === undefined || roundId === match.round.id)
+          ? { ...unbound, roundId: match.round.id } : unbound
+      }
       if (message.role !== 'assistant' || message.roundId) return message
       const round = state.dialoguePractice?.rounds.find(item => message.content.includes(item.question.prompt))
       return round ? { ...message, roundId: round.id } : message

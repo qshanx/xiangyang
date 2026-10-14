@@ -1,4 +1,8 @@
 /* Four-step layout ownership. Website semantic colors are inherited from StudentLayout. */
+.wrong-coach .learning-action-button.el-button { --el-button-outline-color:var(--color-focus-ring); min-width:44px; min-height:44px; height:auto; margin-left:0; padding:8px 14px; white-space:normal; overflow-wrap:anywhere; border:1px solid var(--color-control-border); border-radius:var(--radius-button); color:var(--color-secondary-dark); background:var(--color-bg-card); font:inherit; line-height:1.5; }
+.wrong-coach .learning-action-button.el-button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+.wrong-coach .learning-action-button.el-button:disabled { color:var(--color-text-secondary); border-color:var(--color-border); background:var(--color-bg-secondary); cursor:not-allowed; }
+.wrong-coach .learning-action-button.el-button :deep(>span) { white-space:normal; overflow-wrap:anywhere; }
 .stage-continue { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px; color:var(--color-secondary-dark); font-size:13px; }
 .stage-continue button { min-height:40px; }
 .error-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
