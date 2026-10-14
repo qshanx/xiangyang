@@ -174,3 +174,12 @@
 - 文档按实际新增主拍题消费者同步ARCHITECTURE/CONTRACT、TESTS/REGRESSION及LOG；全仓审计仍292个既有fail（0error），不修无关旧债或声称文档全绿。原始11MB与三上样本、真人麦克风、模型错判/长题识别质量限制均保持，不部署、不关闭Issue或代写人工验收。
 
 草稿继续窗口的确定红绿：真实draft-choice→延迟内部updateRoute→选择不同名新图，旧resumeDraft下实际上传2次而非1次，exit1（7900ms）；入口先互斥并优先恢复旧队列后，同输入九场景1/1 exit0（20868ms），完整图片文件5/5、零失败/跳过/取消且正常exit0（35180ms）。原始日志 `/private/tmp/issue1066-draft-capture-{red,green}.log` 与 `/private/tmp/issue1066-image-capture-final.log`；未放宽60秒用例/8秒等待，无force-exit。最终vue-tsc通过。新实际路径及统一门禁仍单独绑定后续干净提交。
+
+## 5dae4a15 新修复的实际隔离补验
+
+- 唯一staging入口从干净5dae4a155c5dfaac8fa0fa9f53fb04ed18579cf3/tree743f6faf834e4235dc64e78632204543cf4164c6重建，后端/前端来源均2026-10-14T00:47:15.688Z且匹配源码；复用已有快照，不sync或重新读取生产，仅合成学生470。其余真实9e证据仍只证明当时版本，新修复另验。
+- 主拍题真实Chrome/HTTP14项通过：batch7ba3eb81-ecfa-48ba-946b-87424174b6be，在服务端真实201保存后仅丢弃响应，刷新后按钮实际命中并重试；两次request均0fab9217-3f04-4d93-92a1-26d7edc48def、prepared PNG39028字节、名称/MIME/lastModified/SHA全一致，独立API仍仅原page3cb19edd-da98-4abf-9441-ec5c54f3808d，确认后本地pending清除。无收录/作答/完成、canonical错题清单不变，不模拟服务响应。源SHA075ccd830fccf8e334293e845edabcc772ff971aefd6b1e8021e641ef5cd26c4；证据 `/private/tmp/issue1066-postreview-real-capture-attempt3/evidence.json`，根查看实际截图。前两轮私有driver没有发出重试：首轮把忙时隐藏提示误作确认成功，第二轮未验证实际按钮命中而等待超时；原失败保留，第三轮显式滚动/命中检查及等待持久pending清除后正常exit0，不认定前两轮根因或模型/识别质量通过。
+- 实际现代V2英语batchdc7b383f-4cf6-4e56-9040-bd142145394d的新PhotoCollectionArchive（非WrongBook详情）41项通过，garden/smart-blue×320/390/430/1024/1440全部44px/中心可点/不溢出。wrong273由未归本正常UI新建“1066验收-fa194060”本46自动归档→刷新→真实键盘选择同本确认→刷新；恰1POST新本+2PATCH归档、IDs只[273]。所有非notebook字段、question/candidate/pages、原图SHA、coaching/history深比不变；保留合成本46及归属为测试数据，无重收录/模型/学习/完成。证据 `/private/tmp/issue1066-postreview-real-archive-v2-final/evidence.json`，根查看真实截图；script runtimeVersionVerified=false原样保留，源码来源由上述独立status补证，不能手改成功标志。
+- 当前构建下六例历史收据HTTP/PG只读6/6、exit0：直接隔离55543/xiangyang_staging，SET TRANSACTION READ ONLY及SHOW确认，仅auth/me+6coaching GET，owner470/candidate绑定、完整原答案/理由/反馈、唯一correct且independent response/learningRequest/用户消息与9e一致。single既有completion如实保持，其他未完成；不重答、模型调用或完成。证据 `/private/tmp/issue1066-real-card-types-final-5dae/readonly-evidence.json`，旧失败质量边界保留；页面刷新、最终默认CI和新独立审查随后另记。
+
+同5dae实际Chrome六例×1440/390×刷新前后共24views全部通过exit0：原round绑定、已作答控件、完整原答案/理由/反馈、无内部协议或页面横溢；blockedBusinessWrites/analyticsRequests/pageErrors均0，无模型/重答/完成。证据 `/private/tmp/issue1066-postreview-six-receipts/evidence-ui.json`及24截图；source/build持续匹配，dirty仅本验收文档。首次私有script全工作区clean守卫因此阻断、尚未启动Chrome，不计业务失败；改为精确核对应用/backend/scripts源码并另记文档dirty后通过，原守卫日志保留。Chrome正常关闭后经唯一入口停止本任务staging，数据库/快照/证据保留；此后的记录提交不改应用源码，最终默认CI和独立审查仍需绑定新HEAD。
