@@ -5,14 +5,15 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
 test('主拍题失败后刷新恢复同一prepared图片和request，缺附件或身份变化明确阻断', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
-  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const { createServer, optimizeDeps } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-capture-recovery-')
   const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import PhotoStudy from '/src/views/student/PhotoStudy.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/photo-study',component:PhotoStudy}]});const path=sessionStorage.getItem('fixture-capture-route')||'/student/photo-study?mode=collect';router.afterEach(to=>sessionStorage.setItem('fixture-capture-route',to.fullPath));await router.push(path);window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
-  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus', 'vue'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'capture-recovery-host', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__capture-recovery') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:capture-recovery"></script>') }) }, resolveId(id) { if (id === 'virtual:capture-recovery') return '\0virtual:capture-recovery' }, load(id) { if (id === '\0virtual:capture-recovery') return source },
   }], server: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
+    await optimizeDeps(server.config)
     await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     for (const scenario of ['identity-during-create', 'restore-race', 'draft-restore-race', 'upload-503', 'response-lost', 'missing-blob', 'storage-failure', 'changed-identity', 'partial-upload']) {
       const context = await browser.createBrowserContext(), page = await context.newPage(); page.setDefaultTimeout(8000)
@@ -126,14 +127,15 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
 test('普通错题附件上传丢响应后刷新保留prepared图片和两个请求身份', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   // Real Vue and Chrome IndexedDB; HTTP failures and receipts are synthetic,
   // not a deployed service or a claim about model/recognition quality.
-  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const { createServer, optimizeDeps } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-wrong-attachment-')
   const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import Coach from '/src/views/student/WrongQuestionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/ai-teacher/wrong-question/:id',component:Coach}]});await router.push('/student/ai-teacher/wrong-question/341');createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
-  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus', 'vue'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'wrong-attachment-host', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__wrong-attachment') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:wrong-attachment"></script>') }) }, resolveId(id) { if (id === 'virtual:wrong-attachment') return '\0virtual:wrong-attachment' }, load(id) { if (id === '\0virtual:wrong-attachment') return source },
   }], server: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
+    await optimizeDeps(server.config)
     await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     for (const scenario of ['response-lost', 'upload-503', 'missing-blob', 'changed-identity', 'storage-failure', 'confirmed-upload', 'action-storage-failure']) {
     const page = await browser.newPage(); page.setDefaultTimeout(8000)
@@ -290,14 +292,15 @@ test('真实浏览器图片策略：11MiB、大像素、方向、清晰符号、
 })
 
 test('真实拍题页面选择大图后优化，上传失败保留并以相同图片和请求重试', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 90000 }, async () => {
-  const { createServer } = await import('vite')
+  const { createServer, optimizeDeps } = await import('vite')
   const { default: vue } = await import('@vitejs/plugin-vue')
   const { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-image-page-')
   const source = `import { createApp, h } from 'vue';import { createRouter, createMemoryHistory, RouterView } from 'vue-router';import PhotoStudy from '/src/views/student/PhotoStudy.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/photo-study',component:PhotoStudy},{path:'/student/wrong-book',component:{render:()=>h('p','错题本')}}]});await router.push('/student/photo-study?mode=collect');createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
-  const server = await createServer({ root, cacheDir, configFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), { name: 'image-page-harness', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__image-page') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:image-page"></script>') }) }, resolveId(id) { if (id === 'virtual:image-page') return '\0virtual:image-page' }, load(id) { if (id === '\0virtual:image-page') return source } }], server: { host: '127.0.0.1', port: 0 } })
+  const server = await createServer({ root, cacheDir, configFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus', 'vue'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), { name: 'image-page-harness', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__image-page') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:image-page"></script>') }) }, resolveId(id) { if (id === 'virtual:image-page') return '\0virtual:image-page' }, load(id) { if (id === '\0virtual:image-page') return source } }], server: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
+    await optimizeDeps(server.config)
     await server.listen()
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); page.setDefaultTimeout(15000); await page.setViewport({ width: 1440, height: 900 })
@@ -355,14 +358,15 @@ test('真实拍题页面选择大图后优化，上传失败保留并以相同�
 })
 
 test('拍题辅导附件暂存失败与身份变化在双刷新后仍阻断说明单发，明确弃图或重选才能继续', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
-  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const { createServer, optimizeDeps } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-photo-attachment-')
   const source = `import {createApp} from 'vue';import {createRouter,createMemoryHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/coach',component:Coach}]});await router.push('/coach');createApp(Coach,{sessionId:'attachment-session'}).use(router).mount('#app');`
-  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus', 'vue'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'photo-attachment-host', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__photo-attachment') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:photo-attachment"></script>') }) }, resolveId(id) { if (id === 'virtual:photo-attachment') return '\0virtual:photo-attachment' }, load(id) { if (id === '\0virtual:photo-attachment') return source },
   }], server: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
+    await optimizeDeps(server.config)
     await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     for (const scenario of ['storage-failure', 'changed-identity', 'missing-blob', 'upload-503', 'replacement-storage-failure']) {
       const page = await browser.newPage(); page.setDefaultTimeout(8000)
