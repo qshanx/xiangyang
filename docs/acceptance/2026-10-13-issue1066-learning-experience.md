@@ -183,3 +183,12 @@
 - 当前构建下六例历史收据HTTP/PG只读6/6、exit0：直接隔离55543/xiangyang_staging，SET TRANSACTION READ ONLY及SHOW确认，仅auth/me+6coaching GET，owner470/candidate绑定、完整原答案/理由/反馈、唯一correct且independent response/learningRequest/用户消息与9e一致。single既有completion如实保持，其他未完成；不重答、模型调用或完成。证据 `/private/tmp/issue1066-real-card-types-final-5dae/readonly-evidence.json`，旧失败质量边界保留；页面刷新、最终默认CI和新独立审查随后另记。
 
 同5dae实际Chrome六例×1440/390×刷新前后共24views全部通过exit0：原round绑定、已作答控件、完整原答案/理由/反馈、无内部协议或页面横溢；blockedBusinessWrites/analyticsRequests/pageErrors均0，无模型/重答/完成。证据 `/private/tmp/issue1066-postreview-six-receipts/evidence-ui.json`及24截图；source/build持续匹配，dirty仅本验收文档。首次私有script全工作区clean守卫因此阻断、尚未启动Chrome，不计业务失败；改为精确核对应用/backend/scripts源码并另记文档dirty后通过，原守卫日志保留。Chrome正常关闭后经唯一入口停止本任务staging，数据库/快照/证据保留；此后的记录提交不改应用源码，最终默认CI和独立审查仍需绑定新HEAD。
+
+## 2eaeb936 手机刷新门禁失败与已证实驱动修复
+
+- 默认partial backend/frontend-student-learning，可信本地基线291f397a，报告`.runtime/local-ci/20261014-085643-67607` exit1无证明。backend2992项2923/0/69（406421ms）、补充PG38/38，frontend学生模块301/301，数据库/RAG及前后端build通过；browser完整298项297/1/0skip/cancel（639751ms），唯一失败手机多图收录后刷新8000ms unhandledRejection，非整组超时。八任务tip均已核对为当前祖先。
+- 原样单例1/1通过（4242ms）不足以确认修复。仅加入观察型CDP响应/原生dialog/时间戳即原例再现：收录follow-up GET200在1791940689998，5ms后明确reload出现beforeunload，随后没有导航或新GET。故实证为测试未处理合法离页确认，不凭猜测认定API/模型慢；busy与滚动保存中具体触发项未进一步区分。把合成首次completed GET延迟1秒亦同故障红，原8秒未改。失败复现Chrome按精确PID回收，停止不是通过；原始`/private/tmp/issue1066-mobile-refresh-2ea-probe.log`与`issue1066-mobile-refresh-held-read-red.log`保留。
+- 最小仅该test驱动改confirmedReload：明确刷新期间只确认beforeunload、其他dialog及处理错误仍失败；按实际main-frame navigation后新发的批次GET绑定响应，不误吃收录follow-up；Promise.all立即消费两个等待。生产源码、8秒/60秒及全部两图/两题身份/唯一核对收录/刷新恢复/布局断言不变。同延迟输入1/1 exit0（4099ms）；移除临时延迟/CDP探针后原完整mobile-release文件6/6、0skip/cancel、exit0（14666ms）。新固定提交默认CI和独立审查继续另验，2ea失败不转写成功。
+- GitHub CLI在留证时返回401，现有qshanx/Seekers2001配置均无效，已请阿磊恢复登录；已有GitHub连接器可读写本Issue，评论6158809640留证成功，但不能替代verified-pr发布/合并入口。未推送/PR/合并/部署或人工验收，不关闭Issue。
+
+最终无注入原完整文件第二轮亦6/6、0skip/cancel、exit0（10126ms），`/private/tmp/issue1066-mobile-refresh-final-full2.log`，与首轮14666ms均保留。临时CDP及1秒延迟已移除，生产应用源码与已实际联调5dae完全相同；本次仅测试驱动及必要记录，MAP/架构/HTTP/Schema/教学状态不变。

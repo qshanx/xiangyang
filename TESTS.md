@@ -24,6 +24,12 @@
 
 ## #1066 独立审查缺口保护
 
+### TEST-CI-MOBILE-REFRESH-001
+
+- 来源：[#1066 原生离页确认复现](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6158809640)；资产：`frontend/test/mobile-release.browser.integration.spec.mjs` 的手机多图收录/刷新原用例。
+- 规则：明确刷新须处理原生beforeunload，并以新导航后的新GET验证完成批次；不能误用收录follow-up响应或悬置promise。只有该刷新期间的beforeunload可确认，其他dialog/处理失败仍断言失败；原图片、两题身份、唯一收录/核对、刷新恢复与布局断言不变。
+- 实际红绿：仅观察CDP即原例红、beforeunload后无导航；合成首次completed GET延迟1秒同样红。仅改驱动后同延迟输入1/1通过，去除临时注入后原完整文件连续两轮6/6、0skip/cancel、exit0（14666/10126ms）；8秒等待/60秒用例未增。属于真实浏览器+合成HTTP集成，不是生产代码修复；新固定提交统一CI另验。
+
 ### TEST-WRONG-JUDGMENT-SEMANTICS-001
 
 - 来源：[#1066 双轴审查失败及修复边界](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6145598966)。规则：判断控件与评分语义一致，保留历史标签、完整理由和原答，不猜坏选项或降低完成条件。

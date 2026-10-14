@@ -8,6 +8,7 @@
 
 - 直接消费者经import核对：`wrong-question-card-protocol.ts` → dialogue校验、coaching提交及旧错题题卡；`wrong-question-learning-session.ts` → WrongQuestionCoach、PhotoSessionCoach及新增PhotoStudy捕获队列；PhotoCollectionArchive仅由PhotoStudy消费。
 - 关联测试点：TEST-WRONG-JUDGMENT-SEMANTICS-001、TEST-PHOTO-UPLOAD-RECOVERY-001、TEST-PHOTO-ARCHIVE-CONTROLS-001。
+- 手机多图收录/刷新门禁另见TEST-CI-MOBILE-REFRESH-001：原生离页确认只在明确刷新期间处理，绑定新导航后GET，不提高8秒/60秒。单文件复验后仍经默认CI执行原完整浏览器清单。
 - 最小检查：backend的 `node --test --require ts-node/register test/wrong-question-dialogue-practice.spec.ts test/wrong-question-card-submission.spec.ts`；frontend的 `node --test --experimental-strip-types test/wrong-question-learning-session.spec.mjs`。真实Chrome串行跑 `photo-image-optimization.browser.integration.spec.mjs`、`wrongbook-subject-archive.browser.integration.spec.mjs` 和受保护 `photo-two-entry.browser.integration.spec.mjs`，同时保留语音相关模块门禁。
 - 改公共协议或传输owner须覆盖上述下游，不以单入口成功豁免另外两条。稳定后统一使用默认 `bash scripts/local-ci.sh`，实际范围与未检查项按自动计划记录；完整服务仍仅走local-staging。
 

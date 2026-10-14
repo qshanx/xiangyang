@@ -297,9 +297,25 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
   const writes = [], unexpected = []
   let page, checkpoint = 'create page'
   const events = [], pageErrors = []
-  const record = event => { events.push(event); if(events.length>60)events.shift() }
+  const record = event => { events.push({at:Date.now(),checkpoint,...event}); if(events.length>60)events.shift() }
   const unhandled = error => console.error(JSON.stringify({case:'mobile-multi-image-review-unhandled',checkpoint,error:error?.message,events,pageErrors,writes:writes.map(item=>item.path)}))
   process.on('unhandledRejection',unhandled)
+  // Confirm the explicit refresh and bind its new GET, not the collection follow-up.
+  async function confirmedReload(options) {
+    let navigated=false
+    const requests=new Set(),dialogs=[],dialogErrors=[]
+    const onNavigation=frame=>{if(frame===page.mainFrame())navigated=true}
+    const onRequest=request=>{if(navigated&&request.method()==='GET'&&request.url().endsWith(`/batches/${batchId}`))requests.add(request)}
+    const onDialog=dialog=>{dialogs.push(dialog.type());void (dialog.type()==='beforeunload'?dialog.accept():dialog.dismiss()).catch(error=>dialogErrors.push(error.message))}
+    page.on('framenavigated',onNavigation);page.on('request',onRequest);page.on('dialog',onDialog)
+    try {
+      const [response]=await Promise.all([page.waitForResponse(response=>requests.has(response.request())),page.reload(options)])
+      assert.ok(dialogs.every(type=>type==='beforeunload'),'只有学生明确刷新产生的离页确认可以接受')
+      assert.deepEqual(dialogErrors,[])
+      assert.equal(response.status(),200)
+      return response
+    } finally {page.off('framenavigated',onNavigation);page.off('request',onRequest);page.off('dialog',onDialog)}
+  }
   try {
     page=await browser.newPage();page.setDefaultTimeout(8000)
     page.on('pageerror',error=>{pageErrors.push(error.message);if(pageErrors.length>5)pageErrors.shift()})
@@ -460,7 +476,7 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     await page.click('.candidate-card:last-child .candidate-title'); await restoredSelectionSaved
     assert.equal(batch.viewState.selectedCandidateId,`${candidateId}-2`,'切题后明确保存选中的原图与候选')
     checkpoint='reload selected candidate'
-    await page.reload()
+    await confirmedReload()
     await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
@@ -502,9 +518,7 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     assert.equal(writes.filter(item=>item.path.endsWith('/collect')).length,1);assert.equal(batch.status,'completed');assert.equal(batch.pages.length,2)
     assert.equal(new URL(page.url()).pathname,'/student/photo-study');assert.equal(new URL(page.url()).searchParams.get('batch'),batchId,'收录结束保留原批次结果')
     checkpoint='reload completed batch response'
-    const restoredBatch=page.waitForResponse(response=>response.request().method()==='GET'&&response.url().endsWith(`/batches/${batchId}`))
-    await page.reload({waitUntil:'domcontentloaded'})
-    const restored=(await (await restoredBatch).json()).data
+    const restored=(await (await confirmedReload({waitUntil:'domcontentloaded'})).json()).data
     assert.equal(restored.status,'completed','刷新读取服务端已完成批次')
     assert.deepEqual(restored.candidates.map(item=>item.wrongQuestionId),[71,72],'刷新恢复两个已收录身份')
     await page.waitForFunction(()=>document.querySelector('[aria-label="收录结果"] [role=status]')?.textContent.trim()==='已加入2题')
