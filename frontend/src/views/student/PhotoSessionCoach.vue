@@ -221,7 +221,7 @@ async function run(intent:Intent) {
         else input.value=snapshot.value.dialoguePractice.draftAnswer
       }
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
-      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){input.value='';image.value=null}
+      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_answer'].includes(intent.body.action)){input.value='';image.value=null}
       remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
     },
     failed(e) { const status=e?.response?.status || e?.status;if(intent.body?.action==='complete'&&[400,409].includes(status)){clearPending();session.clearCompletion()}else if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },

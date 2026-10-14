@@ -221,8 +221,16 @@ test('拍题复合作答按历史题号可读展示，提交刷新不改原编�
   await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment])
   const active = '.question-card:last-of-type'
   await fixture.page.type(`${active} input[aria-label="题卡第1空"]`, 'am'); await fixture.page.type(`${active} input[aria-label="题卡第2空"]`, 'are'); await fixture.page.type(`${active} textarea[aria-label="题卡理由"]`, 'We choose by subject.')
+  const chatDraft = '题卡提交后仍待发送的追问'
+  await fixture.page.type('[aria-label="给教练的消息"]', chatDraft)
+  const chooser = fixture.page.waitForFileChooser()
+  await fixture.page.click('[aria-label="上传解题图片"]')
+  await (await chooser).accept([fileURLToPath(new URL('../../docs/acceptance/photo-two-entry/images/B-02.png', import.meta.url))])
+  await fixture.page.waitForSelector('.coaching-image-draft img')
   await fixture.page.click(`${active} > button.primary`); await fixture.page.waitForSelector('.stage-next:not(:disabled)')
   assert.equal(fixture.actionRequests.length, 1); assert.equal(fixture.actionRequests[0].body.action, 'dialogue_answer'); assert.equal(fixture.actionRequests[0].body.questionId, current.id); assert.equal(fixture.actionRequests[0].body.message, submitted)
+  assert.equal(await fixture.page.$eval('[aria-label="给教练的消息"]', node => node.value), chatDraft, '题卡提交不清空未发送的聊天草稿')
+  assert.ok(await fixture.page.$('.coaching-image-draft img'), '题卡提交不清空未发送的解题图片')
   const saved = structuredClone(fixture.snapshot())
   assert.equal(saved.messages.at(-2).content, submitted); assert.equal(saved.dialoguePractice.rounds.at(-1).responses[0].answer, submitted)
   await visibleAnswers(fixture.page, [pastAnswer, expectedPast, expectedJudgment, expectedCurrent])
