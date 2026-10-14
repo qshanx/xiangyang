@@ -461,7 +461,7 @@ test('完成本题保存失败留在当前页，刷新重试保持身份并返�
  },{canComplete:true,completionFailure:true})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -472,7 +472,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
     const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
-    let diagramRequestCount=0, completionCalls=0
+    let diagramRequestCount=0, completionCalls=0, imageUploadCount=0
     snapshot.conversation.canComplete=canComplete
     snapshot.conversation.practiceSubmissions=[]
     await page.setRequestInterception(true)
@@ -530,10 +530,14 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
         snapshot.conversation.revision++
         data=snapshot
       }
+      else if(path.endsWith('/coaching/image')){
+        imageUploadCount++
+        data={imageId: imageId || 1}
+      }
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
-    await verify(page,requests,{diagramRequests:()=>diagramRequestCount,submissions:()=>snapshot.conversation.practiceSubmissions})
+    await verify(page,requests,{diagramRequests:()=>diagramRequestCount,imageUploads:()=>imageUploadCount,submissions:()=>snapshot.conversation.practiceSubmissions})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
 
@@ -702,6 +706,31 @@ for(const type of ['multiple_choice','true_false','fill_blank'])for(const draft 
   assert.equal(submissions().length,1);assert.equal(await page.$$eval('.messages .message.user',nodes=>nodes.length),1)
   await assertInputs();await page.reload();await page.waitForSelector(card);await assertInputs()
  },{streamFailure:'before'})
+})
+
+test('错题题卡提交不上传或清除聊天待发送图片',{skip,timeout:25000},async()=>{
+ const selector='textarea[aria-label="给教练的消息"]'
+ const question={id:'card-keeps-chat-image',type:'fill_blank',stem:'填写两空并说明理由',requireReason:true,blanks:[{id:'subject',label:'第1空'},{id:'verb',label:'第2空'}]}
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{imageUploads})=>{
+  await page.waitForSelector(card)
+  await page.type(selector,'这是独立的聊天草稿')
+  await page.evaluate(()=>{
+   const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII='),c=>c.charCodeAt(0))
+   const transfer=new DataTransfer();transfer.items.add(new File([bytes],'chat-draft.png',{type:'image/png'}))
+   const input=document.querySelector('.composer input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await page.waitForSelector('.image-draft img')
+  await page.type(`${card} [aria-label="题卡第1空"]`,'we')
+  await page.type(`${card} [aria-label="题卡第2空"]`,'are')
+  await page.type(`${card} [aria-label="题卡理由"]`,'两个主语使用复数形式')
+  await page.click(`${card} button.primary`)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].imageId,undefined,'题卡答案不会占用聊天图片附件')
+  assert.equal(imageUploads(),0,'题卡答案不触发聊天图片上传')
+  assert.equal(await page.$eval(selector,node=>node.value),'这是独立的聊天草稿')
+  assert.ok(await page.$('.image-draft img'),'题卡提交后聊天图片仍可由学生另行发送')
+ },{imageId:88})
 })
 
 for(const type of ['multiple_choice','true_false','fill_blank'])test(`复合题卡 ${type} 已有pending刷新不反填聊天草稿`,{skip,timeout:20000},async()=>{

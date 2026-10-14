@@ -130,7 +130,7 @@ function cardSubmission(message:Message){return findAiCoachSubmission(chat.value
 function cardAnswered(message:Message){return !!cardSubmission(message)}
 function cardAnswer(message:Message){return cardSubmission(message)?.answer??cardAnswers.value[message.id]??findAiCoachSubmission(chat.value.messages,message)?.answer??''}
 function cardDisabled(message:Message){return imageRestoreFailed.value||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||cardAnswered(message)}
-async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content)}
+async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
 const mobileStepsOpen=ref(false),mobileSourceOpen=ref(false),mobileMoreOpen=ref(false)
@@ -273,23 +273,23 @@ async function uploadAttachment(signal:AbortSignal,requestId:string,message:stri
  if(!Number.isSafeInteger(imageId)||imageId<=0)throw new Error('图片上传尚未确认，请重试。')
  return imageId as number
 }
-async function send(quick?:string,replay?:Message,stableRequestId?:string){
+async function send(quick?:string,replay?:Message,stableRequestId?:string,includeImage=true){
  if(!snapshot.value||busy.value||waitingForSavedReply.value||imagePreparing.value||imageOptimizationFailed.value||imageRestoreFailed.value||voiceInputState.value!=='idle')return
  if(pendingSend?.imagePending&&pendingSend.stage!==chat.value.stage){error.value='请回到原阶段重试待发送图片，或明确移除后继续。';return}
- const text=quick??input.value.trim();if(!text&&!pendingImage.value&&!replay?.imageId&&!(pendingSend?.stage===chat.value.stage&&pendingSend.imageId))return
+ const text=quick??input.value.trim();if(!text&&includeImage&&!pendingImage.value&&!replay?.imageId&&!(pendingSend?.stage===chat.value.stage&&pendingSend.imageId))return
  if((quick===undefined&&draftTooLong.value)||text.length>4000)return
  const stage=chat.value.stage,requestId=stableRequestId||replay?.requestId||(quick===mapPrompt?mapRequestId:undefined)||(pendingSend?.message===text&&pendingSend.stage===stage?pendingSend.requestId:crypto.randomUUID())
  busy.value=true;hasReply.value=false;error.value='';followBottom=true
  let accepted=false,userId=replay?.id||'local-'+requestId,assistantId='reply-'+requestId
- const retainedDraft=input.value,retainedImageId=replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)
- keepPending({requestId,message:text,stage,...(retainedImageId?{imageId:retainedImageId}:pendingImage.value?{imagePending:true}:{})})
+ const retainedDraft=input.value,retainedImageId=includeImage?(replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)):undefined
+ keepPending({requestId,message:text,stage,...(retainedImageId?{imageId:retainedImageId}:includeImage&&pendingImage.value?{imagePending:true}:{})})
  if(!replay){chat.value.messages.push({id:userId,role:'user',content:text,stage,status:'complete',requestId});if(quick===undefined){input.value='';session.remember(stage,'')}}
  chat.value.messages.push({id:assistantId,role:'assistant',content:'',stage,status:'streaming',replyTo:userId})
  await session.perform(async (signal,publish)=>{
   const cancel=()=>replyStream.cancel();signal.addEventListener('abort',cancel,{once:true})
   try{await scroll();signal.throwIfAborted();return await replyStream.run(async signal=>{
-   let imageId=replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)??savedImageId
-   if(pendingImage.value&&!imageId)imageId=await uploadAttachment(signal,requestId,text,stage)
+   let imageId=includeImage?(replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)??savedImageId):undefined
+   if(includeImage&&pendingImage.value&&!imageId)imageId=await uploadAttachment(signal,requestId,text,stage)
    signal.throwIfAborted()
    const body=session.command('send',text,{stage,requestId,...(imageId?{imageId}:{})})
    if(imageId){
@@ -303,10 +303,10 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string){
    return body
   },publish)}finally{signal.removeEventListener('abort',cancel)}
  },{replace:true,progress:({event,value}:any)=>{
-   if(event==='accepted'){accepted=true;snapshot.value!.conversation=value.conversation;const message=chat.value.messages.filter(m=>m.role==='user'&&m.requestId===requestId).at(-1);userId=message?.id||userId;assistantId=chat.value.messages.filter(m=>m.replyTo===userId).at(-1)?.id||assistantId;clearImage()}
+   if(event==='accepted'){accepted=true;snapshot.value!.conversation=value.conversation;const message=chat.value.messages.filter(m=>m.role==='user'&&m.requestId===requestId).at(-1);userId=message?.id||userId;assistantId=chat.value.messages.filter(m=>m.replyTo===userId).at(-1)?.id||assistantId;if(includeImage)clearImage()}
    if(event==='delta'){const message=chat.value.messages.find(m=>m.id===assistantId);if(message){message.content+=value.content;hasReply.value=true}}
    void scroll()
-  },async complete(completed){apply(completed);keepPending(null);await session.clearIntent();clearImage()},async failed(e){const message=chat.value.messages.find(m=>m.id===assistantId);if(message)message.status='failed';error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试';if(!accepted&&!replay){input.value=composerDraft(retainedDraft||(parseAiCoachAnswer(text)?'':text))}await load(true,true)},async settled(){busy.value=false;await scroll()}})
+  },async complete(completed){apply(completed);keepPending(null);if(includeImage){await session.clearIntent();clearImage()}},async failed(e){const message=chat.value.messages.find(m=>m.id===assistantId);if(message)message.status='failed';error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试';if(!accepted&&!replay){input.value=composerDraft(retainedDraft||(parseAiCoachAnswer(text)?'':text))}await load(true,true)},async settled(){busy.value=false;await scroll()}})
 }
 async function restoreAttachment(){
  try{const intent=await session.restoreIntent();if(disposed)return;if(intent?.body instanceof FormData){const form=intent.body,file=form.get('file');if(!(file instanceof File))throw new Error('待发送图片记录不完整，请重新选择图片。');pendingImage.value=file;imagePreview.value=URL.createObjectURL(file);uploadRequestId=String(form.get('requestId')||'');keepPending({requestId:String(form.get('sendRequestId')||''),stage:String(form.get('stage')) as Phase,message:String(form.get('message')||''),imagePending:true});if(!uploadRequestId||!pendingSend?.requestId)throw new Error('待发送图片记录不完整，请重新选择图片。')}

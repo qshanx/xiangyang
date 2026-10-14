@@ -212,6 +212,30 @@ test('完成本题只消费显式正确作答，保存后可重放恢复，保�
   await assert.rejects(f.common.learningAction(8, target, { ...command, message: 'changed' }), /请求内容已变化/)
 })
 
+test('同一待处理题卡作答重发只调用一次模型判分', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'same-inflight-answer' }, f = fixture(target)
+  let snapshot = await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'start-practice' })
+  let entered!: () => void, release!: () => void, evaluations = 0
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const unblock = new Promise<void>(resolve => { release = resolve })
+  f.ai.dialoguePracticeTurn = async (input: any) => {
+    evaluations++; entered(); await unblock
+    return { target: '平方公式', hintProvided: false, reply: '核对完成。', decision: 'explain', reason: '', question: null,
+      assessment: { verdict: 'correct', quote: input.message, feedback: '正确。' } }
+  }
+  const command = { action: 'dialogue_answer', message: '我的独立解释', questionId: snapshot.dialoguePractice!.rounds[0].id, version: snapshot.version, requestId: 'same-inflight-answer' }
+  const first = f.common.learningAction(8, target, command)
+  await started
+  const replay = f.common.learningAction(8, target, command)
+  await Promise.resolve()
+  assert.equal(evaluations, 1, 'pending receipt exists before the evaluator runs, so an exact retry joins it')
+  release()
+  const [firstSnapshot, replaySnapshot] = await Promise.all([first, replay])
+  assert.equal(evaluations, 1)
+  assert.equal(firstSnapshot.canComplete, true)
+  assert.equal(replaySnapshot.canComplete, true)
+})
+
 test('未答对或历史聊天评估不能开放完成本题，旧反思记录仍可读取', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'session-1' }, f = fixture(target)
   await f.common.learningAction(8, target, { action: 'navigate', message: '', viewPhase: 'practice', version: 0, requestId: 'complete-wrong-start' })

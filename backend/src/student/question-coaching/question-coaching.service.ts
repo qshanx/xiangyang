@@ -28,6 +28,7 @@ export const newCoaching = (modelMessages: CoachingModelMessage[] = []): Coachin
 
 export class QuestionCoachingService {
   private readonly learningMapPreparations = new Map<string, Promise<unknown>>()
+  private readonly dialogueRequests = new Map<string, Promise<unknown>>()
   constructor(private readonly store: QuestionCoachingStore, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
   private ownedQuestion(userId: number, target: CoachTarget) { return this.store.load(userId, target) }
   sourceImage(userId: number, target: CoachTarget) { return this.store.readSourceImage(userId, target) }
@@ -201,6 +202,25 @@ export class QuestionCoachingService {
     }
     learningCommand(body)
     if (!['chat', 'guide', 'explain', 'practice', 'dialogue_start', 'dialogue_pause', 'dialogue_resume', 'dialogue_adjust', 'dialogue_answer', 'dialogue_chat', 'dialogue_cancel', 'navigate', 'complete'].includes(body.action) || typeof body.message !== 'string' || body.message.length > 4000 || (body.action === 'chat' && !body.message.trim())) throw new BadRequestException('请填写有效的学习请求')
+    if (body.action.startsWith('dialogue_') || body.action === 'navigate') {
+      // A retry can arrive before the first request has persisted its receipt.
+      // Coalesce only an exact command: a reused requestId with changed content
+      // must still be rejected by the durable fingerprint check below.
+      const key = JSON.stringify([userId, id.kind, id.id, body.requestId, body.version, body.action, body.message.trim(), body.viewPhase || null, body.questionId || null])
+      const active = this.dialogueRequests.get(key)
+      if (active) {
+        await active
+        return this.coaching(userId, id)
+      }
+      const request = this.learningActionOnce(userId, id, body, stream)
+      this.dialogueRequests.set(key, request)
+      try { return await request }
+      finally { if (this.dialogueRequests.get(key) === request) this.dialogueRequests.delete(key) }
+    }
+    return this.learningActionOnce(userId, id, body, stream)
+  }
+
+  private async learningActionOnce(userId: number, id: CoachTarget, body: any, stream?: ConversationStream) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     const fingerprint = JSON.stringify([body.version, body.action, body.message.trim(), body.viewPhase || null, body.questionId || null])
     const old = state.learningRequests?.find(item => item.requestId === body.requestId)
