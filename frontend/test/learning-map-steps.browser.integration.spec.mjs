@@ -150,6 +150,7 @@ async function assertReadingButtons(page, selector) {
   const elements = await page.$$(selector)
   assert.ok(elements.length)
   for (const element of elements) {
+    assert.equal(await element.evaluate(button => button.classList.contains('el-button')), true, '学习地图操作沿用正式 Element Plus 基础按钮')
     await element.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }))
     const button = await element.evaluate(button => {
       const rect = button.getBoundingClientRect(), style = getComputedStyle(button)

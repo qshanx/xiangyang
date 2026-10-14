@@ -4,15 +4,16 @@
     <div v-else class="blank-fields">
       <label v-for="(blank, index) in blanks" :key="blank.id">
         <span>{{ blank.label || (blanks.length > 1 ? `第${index + 1}空` : '答案') }}</span>
-        <input :value="parts.values[index]" :aria-label="blanks.length === 1 ? '题卡答案' : `题卡第${index + 1}空`" :placeholder="blank.placeholder || '请输入答案'" maxlength="500" :disabled="disabled" @input="setValue(index, ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="$emit('submit')" />
+        <ElInput :model-value="parts.values[index]" :aria-label="blanks.length === 1 ? '题卡答案' : `题卡第${index + 1}空`" :placeholder="blank.placeholder || '请输入答案'" maxlength="500" :disabled="disabled" @update:model-value="setValue(index, $event)" @keydown.enter.prevent="$emit('submit')" />
       </label>
     </div>
-    <label v-if="question.requireReason" class="reason-field"><span>说明理由</span><textarea :value="parts.reason" aria-label="题卡理由" rows="2" maxlength="1000" :disabled="disabled" @input="setReason(($event.target as HTMLTextAreaElement).value)" /></label>
+    <label v-if="question.requireReason" class="reason-field"><span>说明理由</span><ElInput type="textarea" :model-value="parts.reason" aria-label="题卡理由" :rows="2" maxlength="1000" :disabled="disabled" @update:model-value="setReason($event)" /></label>
     <p v-if="isAiCoachAnswerTooLong(question, modelValue || '')" role="alert">题卡答案过长，请缩短答案，详细过程可以在对话框补充。已填内容会保留。</p>
   </div>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ElInput } from 'element-plus'
 import CoachAnswerOptions from './CoachAnswerOptions.vue'
 import { aiCoachAnswerParts, encodeAiCoachAnswer, isAiCoachAnswerTooLong, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 const props = defineProps<{ question: AiCoachQuestion; modelValue?: string; disabled?: boolean }>()
@@ -28,5 +29,9 @@ function setValue(index: number, value: string) {
 function setReason(reason: string) { if (!props.disabled) emit('update:modelValue', encodeAiCoachAnswer(props.question, parts.value.values, reason)) }
 </script>
 <style scoped>
-.coach-card-answer,.blank-fields{display:grid;gap:12px;min-width:0}.blank-fields label,.reason-field{display:grid;gap:6px;min-width:0}.blank-fields span,.reason-field span{font-size:13px;color:var(--color-text-secondary)}input,textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--color-control-border);border-radius:8px;color:var(--color-text-primary);background:var(--color-bg-card);font:inherit}textarea{resize:vertical}input:focus-visible,textarea:focus-visible{outline:2px solid var(--color-focus-ring);outline-offset:2px}
+.coach-card-answer,.blank-fields{display:grid;gap:12px;min-width:0}.blank-fields label,.reason-field{display:grid;gap:6px;min-width:0}.blank-fields label>span,.reason-field>span{font-size:13px;color:var(--color-text-secondary)}
+:deep(.el-input__wrapper){padding:0;background:var(--color-bg-card);box-shadow:none}
+:deep(.el-input__inner),:deep(.el-textarea__inner){box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:10px;border:1px solid var(--color-control-border);border-radius:8px;color:var(--color-text-primary);background:var(--color-bg-card);font:inherit}
+:deep(.el-textarea__inner){resize:vertical}
+:deep(.el-input__inner:focus-visible),:deep(.el-textarea__inner:focus-visible){outline:2px solid var(--color-focus-ring);outline-offset:2px}
 </style>

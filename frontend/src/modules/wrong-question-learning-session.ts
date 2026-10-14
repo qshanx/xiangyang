@@ -198,20 +198,32 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       write(intentSuffix, { ...intent, body: multipart ? fields : intent.body, multipart, owner: owner.scope, imageKey })
       if (previous?.imageKey && previous.imageKey !== imageKey) void images.remove(previous.imageKey).catch(() => undefined)
       return true
-    } catch (error) { if (imageKey) await images.remove(imageKey).catch(() => undefined); throw error }
+    } catch (error) {
+      if (imageKey) await images.remove(imageKey).catch(() => undefined)
+      // Failed Blob persistence must not turn its saved caption into a text
+      // request after refresh. This marker is not an uploadable intent.
+      if (target.kind === 'photo-session' && multipart && valid()) {
+        try {
+          write(intentSuffix, { ...intent, body: fields, multipart: true, owner: owner.scope, imageKey: null, imageUnavailable: true })
+          if (previous?.imageKey) await images.remove(previous.imageKey).catch(() => undefined)
+        } catch {}
+      }
+      throw error
+    }
   }
   async function restoreIntent(): Promise<LearningIntent | null> {
     const ticket = capture(), revision = intentGeneration
     const value = read(intentSuffix)
     if (!value || !['/action', '/image', '/reflection'].includes(value.path)) return null
     if (value.owner && value.owner !== owner.scope) {
-      // A wrong-question caption must remain blocked on later refreshes too;
+      // An attachment caption must remain blocked on later refreshes too;
       // only explicit discard/reselection may abandon its missing attachment.
-      if (target.kind !== 'wrong-question') write(intentSuffix, null)
+      if (target.kind !== 'wrong-question' && !value.multipart) write(intentSuffix, null)
       if (value.multipart || target.kind === 'wrong-question' && value.body?.imageId) throw new Error('待发送图片的登录身份已变化或无法确认，已停止重试。请明确重新选择图片。')
       return null
     }
     if (value.multipart) {
+      if (value.imageUnavailable) throw new Error('待发送图片尚未保存，已停止重试。请明确放弃后继续，或重新选择图片。')
       let saved: IntentImages | undefined
       if (value.imageKey) {
         try { saved = await images.get(value.imageKey) } catch { throw new Error('无法读取待发送图片，已停止重试。请恢复浏览器本地存储后刷新，或明确重新选择图片。') }

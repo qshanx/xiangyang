@@ -149,7 +149,8 @@ test('image transaction must commit before metadata permits sending, and clearin
 test('failed image writes and missing reads preserve the prepared file and never silently drop attachments',async()=>{
  const storage=memory(),images=imageStore(),session=createQuestionLearningSession(targets[1],storage,()=>crypto.randomUUID(),images),intent=imageIntent()
  const put=images.put;images.put=async()=>{throw Error('disk full')}
- await assert.rejects(session.persistIntent(intent),/disk full/);assert.equal(storage.getItem(session.key+':pending'),null)
+ await assert.rejects(session.persistIntent(intent),/disk full/)
+ for(let refresh=0;refresh<2;refresh++)await assert.rejects(createQuestionLearningSession(targets[1],storage,()=>crypto.randomUUID(),images).restoreIntent(),/待发送图片.*停止重试/)
  assert.equal(await intent.body.get('file').text(),'pixels')
  images.put=put;await session.persistIntent(intent)
  const metadata=storage.getItem(session.key+':pending');images.records.clear()
@@ -168,6 +169,30 @@ test('metadata write failure cleans its new Blob without replacing the previous 
  await assert.rejects(session.persistIntent(imageIntent('replacement')),/quota/)
  assert.equal(images.records.size,1);assert.equal(storage.getItem(session.key+':pending'),metadata)
  assert.equal(await (await session.restoreIntent()).body.get('file').text(),'original')
+})
+
+test('photo failed Blob marker is discarded only explicitly and cannot be written by a stopped request',async()=>{
+ const storage=memory(),images=imageStore(),session=createQuestionLearningSession(targets[1],storage,()=>crypto.randomUUID(),images)
+ images.put=async()=>{throw Error('disk full')}
+ await assert.rejects(session.persistIntent(imageIntent()),/disk full/)
+ await assert.rejects(session.restoreIntent(),/待发送图片.*停止重试/)
+ await session.clearIntent();assert.equal(await session.restoreIntent(),null)
+ const gate=deferred();images.put=()=>gate.promise
+ const saving=session.persistIntent(imageIntent());session.stop();gate.reject(Error('late disk full'))
+ await assert.rejects(saving,/late disk full/);assert.equal(await session.restoreIntent(),null)
+})
+
+test('photo explicit replacement failing Blob persistence cannot restore the previous image and caption',async()=>{
+ const storage=memory(),images=imageStore(),session=createQuestionLearningSession(targets[1],storage,()=>crypto.randomUUID(),images)
+ const old=imageIntent('original');old.body.set('message','旧图说明');await session.persistIntent(old)
+ const replacement=imageIntent('replacement');replacement.body.set('message','新图说明');replacement.body.set('requestId','replacement-request')
+ const put=images.put;images.put=async()=>{throw Error('replacement disk full')}
+ await assert.rejects(session.persistIntent(replacement),/replacement disk full/)
+ const restored=createQuestionLearningSession(targets[1],storage,()=>crypto.randomUUID(),images)
+ await assert.rejects(restored.restoreIntent(),/待发送图片.*停止重试/)
+ images.put=put;await restored.persistIntent(replacement)
+ const recovered=(await restored.restoreIntent()).body
+ assert.equal(recovered.get('requestId'),'replacement-request');assert.equal(recovered.get('message'),'新图说明');assert.equal(await recovered.get('file').text(),'replacement')
 })
 
 test('identity changes clear stored Blobs and fence asynchronous restores without token keys',async()=>{

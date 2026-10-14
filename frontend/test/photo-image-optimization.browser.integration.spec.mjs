@@ -354,13 +354,85 @@ test('真实拍题页面选择大图后优化，上传失败保留并以相同�
   } finally { await browser?.close(); await server.close() }
 })
 
+test('拍题辅导附件暂存失败与身份变化在双刷新后仍阻断说明单发，明确弃图或重选才能继续', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-photo-attachment-')
+  const source = `import {createApp} from 'vue';import {createRouter,createMemoryHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/coach',component:Coach}]});await router.push('/coach');createApp(Coach,{sessionId:'attachment-session'}).use(router).mount('#app');`
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+    name: 'photo-attachment-host', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__photo-attachment') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:photo-attachment"></script>') }) }, resolveId(id) { if (id === 'virtual:photo-attachment') return '\0virtual:photo-attachment' }, load(id) { if (id === '\0virtual:photo-attachment') return source },
+  }], server: { host: '127.0.0.1', port: 0 } })
+  let browser
+  try {
+    await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+    for (const scenario of ['storage-failure', 'changed-identity', 'missing-blob', 'upload-503', 'replacement-storage-failure']) {
+      const page = await browser.newPage(); page.setDefaultTimeout(8000)
+      const uploads = [], actions = [], pageErrors = []; let failUpload = true
+      let caption = '这是图片中的解题过程，不能只发送说明。'
+      let snapshot = { sessionId: 'attachment-session', wrongQuestionId: null, version: 1, phase: 'practice', messages: [], question: { title: '合成附件恢复题', hasSourceImage: false }, learningMap: { content: '已保存学习地图' }, dialoguePractice: { status: 'active', rounds: [] } }
+      page.on('pageerror', error => pageErrors.push(error.message))
+      await page.evaluateOnNewDocument(() => {
+        if (!localStorage.getItem('xy-token')) localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic')
+        window.__uploads = []
+        if (sessionStorage.getItem('fixture-block-image-read')) IDBObjectStore.prototype.get = function() { throw new DOMException('synthetic blocked read', 'InvalidStateError') }
+        const send = XMLHttpRequest.prototype.send
+        XMLHttpRequest.prototype.send = function(body) { if (body instanceof FormData && body.get('file') instanceof File) window.__uploads.push({ file: body.get('file'), requestId: body.get('requestId'), message: body.get('message') }); return send.call(this, body) }
+      })
+      await page.setRequestInterception(true); page.on('request', async request => {
+        const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return void request.continue()
+        const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) })
+        if (path.endsWith('/image')) {
+          uploads.push(await page.evaluate(async () => { const item = window.__uploads.at(-1); return { requestId: item.requestId, message: item.message, name: item.file.name, type: item.file.type, size: item.file.size, lastModified: item.file.lastModified, hash: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await item.file.arrayBuffer()))].join(',') } }))
+          if (failUpload) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成图片上传失败' }) })
+          snapshot = { ...snapshot, version: snapshot.version + 1, messages: [{ role: 'user', content: caption, requestId: uploads.at(-1).requestId, imageId: 712 }] }
+          return void reply(snapshot)
+        }
+        if (path.endsWith('/action')) { const body = JSON.parse(request.postData()); actions.push(body); snapshot = { ...snapshot, version: snapshot.version + 1, messages: [{ role: 'user', content: body.message, requestId: body.requestId }] } }
+        return void reply(path.endsWith('/coaching') || path.endsWith('/action') ? snapshot : { enabled: false })
+      })
+      const choose = (replacement = false) => page.evaluate(async replacement => {
+        const canvas = document.createElement('canvas'); canvas.width = 120; canvas.height = 80; const context = canvas.getContext('2d'); context.fillStyle = '#fff'; context.fillRect(0, 0, 120, 80); context.fillStyle = '#111'; context.fillText('1/2 + 3/4 = ?', 5, 30)
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')), padding = new Uint8Array(8 * 1024 * 1024 - png.size); if (replacement) padding[padding.length - 1] = 9
+        const transfer = new DataTransfer(); transfer.items.add(new File([png, padding], replacement ? 'replacement-boundary.png' : 'prepared-boundary.png', { type: 'image/png', lastModified: 1234 })); const input = document.querySelector('.photo-session-coach input[type=file]'); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+      }, replacement)
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__photo-attachment`); await page.waitForSelector('.photo-session-coach input[type=file]')
+      await choose(); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalWidth === 120 && !document.querySelector('.input-row button[type=submit]').disabled)
+      await page.type('[aria-label="给教练的消息"]', caption)
+      if (scenario === 'storage-failure') await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('synthetic image disk full', 'QuotaExceededError') } })
+      await page.click('.input-row button[type=submit]'); await page.waitForSelector('.learning-panel > .error')
+      assert.equal(uploads.length, scenario === 'storage-failure' ? 0 : 1); assert.deepEqual(actions, [])
+      if (scenario === 'changed-identity') await page.evaluate(() => localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 42, activeRole: 'student' })) + '.synthetic'))
+      if (scenario === 'missing-blob') await page.evaluate(async () => { const db = await new Promise(resolve => { const request = indexedDB.open('xiangyang-question-intents', 1); request.onsuccess = () => resolve(request.result) }); await new Promise(resolve => { const tx = db.transaction('images', 'readwrite'); tx.objectStore('images').clear(); tx.oncomplete = resolve }); db.close() })
+      if (scenario === 'replacement-storage-failure') {
+        await page.evaluate(() => sessionStorage.setItem('fixture-block-image-read', '1')); await page.reload(); await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+        await choose(true); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalWidth === 120)
+        caption = '新的图片与新的说明不能恢复成旧图。'; await page.$eval('[aria-label="给教练的消息"]', node => { node.value = ''; node.dispatchEvent(new Event('input', { bubbles: true })) }); await page.type('[aria-label="给教练的消息"]', caption)
+        await page.evaluate(() => { sessionStorage.removeItem('fixture-block-image-read'); IDBObjectStore.prototype.put = function() { throw new DOMException('synthetic replacement disk full', 'QuotaExceededError') } })
+        await page.click('.input-row button[type=submit]'); await page.waitForSelector('[data-testid="discard-unrestorable-image"]'); assert.equal(uploads.length, 1)
+      }
+      for (let reload = 0; reload < 2; reload++) {
+        await page.reload(); await page.waitForSelector('.photo-session-coach input[type=file]')
+        assert.equal(await page.$eval('[aria-label="给教练的消息"]', node => node.value), caption)
+        if (scenario === 'upload-503') { await page.waitForSelector('.coaching-image-draft img'); continue }
+        assert.equal(await page.$eval('.input-row button[type=submit]', node => node.disabled), true, `${scenario}: 第${reload + 1}次刷新不能把图片说明当纯文字发送`)
+        await page.waitForSelector('[data-testid="discard-unrestorable-image"]'); await page.focus('[aria-label="给教练的消息"]'); await page.keyboard.press('Enter'); assert.deepEqual(actions, [])
+      }
+      failUpload = false
+      if (scenario === 'storage-failure') { await page.click('[data-testid="discard-unrestorable-image"]'); await page.click('.input-row button[type=submit]'); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('不能只发送说明')); assert.equal(actions.length, 1); assert.equal(actions[0].message, caption); assert.equal(uploads.length, 0) }
+      else if (scenario === 'upload-503') { await page.$$eval('.learning-panel > .error button', buttons => buttons.find(button => button.textContent === '重试原请求').click()); await page.waitForFunction(() => !document.querySelector('.coaching-image-draft')); assert.equal(uploads.length, 2); assert.deepEqual(uploads[1], uploads[0]); assert.deepEqual(actions, []) }
+      else { await choose(scenario === 'replacement-storage-failure'); await page.waitForFunction(() => document.querySelector('.coaching-image-draft img')?.naturalWidth === 120 && !document.querySelector('.input-row button[type=submit]').disabled); await page.click('.input-row button[type=submit]'); await page.waitForFunction(() => !document.querySelector('.coaching-image-draft')); assert.equal(uploads.length, 2); assert.notEqual(uploads[1].requestId, uploads[0].requestId); assert.equal(uploads[1].message, caption); if (scenario === 'replacement-storage-failure') { assert.notEqual(uploads[1].hash, uploads[0].hash); assert.equal(uploads[1].name, 'replacement-boundary.png') }; assert.deepEqual(actions, []) }
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('photo-coach-draft:attachment-session:pending')), null)
+      assert.deepEqual(pageErrors, []); await page.close()
+    }
+  } finally { await browser?.close(); await server.close() }
+})
+
 test('拍题辅导预览最终上传图，方向正确且替换、重试、卸载清理对象URL', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 60000 }, async () => {
   const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-coach-image-')
   const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/coach',component:Coach,props:{sessionId:'preview-session'}},{path:'/student/wrong-book',component:{render:()=>h('p','错题本')}}]});await router.push('/coach');window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
-  // PhotoSessionCoach's read-aloud composable imports Element Plus, whose
-  // CommonJS dayjs dependency must be bundled when discovery is disabled.
-  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+  // Bundle Vue with Element Plus so their rendered slots share one runtime;
+  // discovery is disabled in this isolated component host.
+  const server = await createServer({ root, cacheDir, configFile: false, envFile: false, optimizeDeps: { noDiscovery: true, entries: [], include: ['element-plus', 'vue'] }, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'coaching-image-preview', configureServer(server) { server.middlewares.use((req, res, next) => { if (req.url?.split('?')[0] !== '/__coach-image') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<div id="app"></div><script type="module" src="/@id/virtual:coach-image"></script>') }) }, resolveId(id) { if (id === 'virtual:coach-image') return '\0virtual:coach-image' }, load(id) { if (id === '\0virtual:coach-image') return source },
   }], server: { host: '127.0.0.1', port: 0 } })
   let browser

@@ -33,6 +33,7 @@ return ()=>h('main',{'data-student-meadow':'','data-student-garden':'','data-stu
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__cards`)
     await page.waitForSelector('#multi input')
+    assert.equal(await page.$$eval('.blank-fields input,.reason-field textarea', inputs => inputs.length === 3 && inputs.every(input => input.closest('.el-input,.el-textarea'))), true, '题卡填空及理由沿用正式 Element Plus 基础输入控件')
     for (const theme of ['garden', 'smart-blue']) {
       await page.$eval('main', (el, theme) => el.setAttribute('data-student-style', theme), theme)
       for (const width of [320, 390, 430, 1024, 1440]) {
@@ -47,6 +48,9 @@ return ()=>h('main',{'data-student-meadow':'','data-student-garden':'','data-stu
         })
         assert.equal(colors.actualText, colors.expectedText, `${theme} ${width}px input text`)
         assert.equal(colors.actualBackground, colors.expectedBackground, `${theme} ${width}px input panel`)
+        await page.focus('#fill input')
+        const focus = await page.$eval('#fill input', input => { const rect=input.getBoundingClientRect(),style=getComputedStyle(input);return { visible:input.matches(':focus-visible'), outline:parseFloat(style.outlineWidth), width:rect.width, height:rect.height } })
+        assert.ok(focus.visible && focus.outline >= 2 && focus.width >= 44 && focus.height >= 44, `${theme} ${width}px retains keyboard focus and touch dimensions`)
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       }
     }
@@ -64,6 +68,8 @@ return ()=>h('main',{'data-student-meadow':'','data-student-garden':'','data-stu
     assert.equal(await page.$$eval('#multi input:checked', inputs => inputs.length), 2)
     assert.equal(await page.$eval('#judge textarea', input => input.value), '条件不成立')
     assert.equal(await page.$eval('#fill input', input => input.value), 'are')
+    await page.focus('#fill input'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
+    assert.equal(await page.$eval('output', output => output.textContent), '1', '填空 Enter 仍只提交一次，禁用后不重复提交')
     for (const id of ['multi', 'judge', 'fill']) {
       await page.click('#' + id + ' button'); await page.click('#' + id + ' button')
       assert.equal(await page.$eval('#' + id + ' button', button => button.disabled), true)

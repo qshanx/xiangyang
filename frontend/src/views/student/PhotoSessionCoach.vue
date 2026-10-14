@@ -151,7 +151,7 @@ function canSwitch() {
 }
 defineExpose({ canSwitch })
 function clearPending(){pending.value=null;conflicted.value=false;try{session.clearIntent()}catch{}}
-function discardUnrestorableImage(){if(disposed||!authorized||busy.value||snapshot.value?.historicalVersion)return;clearPending();imageRestoreFailed.value=false;error.value=''}
+function discardUnrestorableImage(){if(disposed||!authorized||busy.value||snapshot.value?.historicalVersion)return;clearPending();image.value=null;imageRestoreFailed.value=false;imageOptimizationFailed.value=false;error.value=''}
 const persistIntent=session.persistIntent
 async function restoreIntent(){const value=await session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
 watch(input,()=>{voiceDraftRevision.value++;remember()},{flush:'sync'})
@@ -189,7 +189,7 @@ async function execute(path:string,body:any,stream=false) {
   if(busy.value || pending.value)return
   voiceInput.cancel()
   const intent={path,body,stream}; pending.value=intent
-  try{if(await persistIntent(intent))await run(intent)}catch{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}
+  try{if(await persistIntent(intent))await run(intent)}catch{if(body instanceof FormData){pending.value=null;conflicted.value=false;imageRestoreFailed.value=true;error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重新选择图片，或明确放弃后继续。'}else{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}}
 }
 async function run(intent:Intent) {
   if(busy.value)return
