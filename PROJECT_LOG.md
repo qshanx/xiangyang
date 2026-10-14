@@ -1089,3 +1089,5 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 后续事实：Issue6162113970和CONTRACT前置补充既有可选roundId的读取投影，私有requestId唯一收据且原答一致才关联，冲突剥离；原state/判分不写。真实生产Controller+Nest HTTP专项（合成Store/鉴权，无DB/模型）2红→2绿，原完整文件25/25、4994ms。Photo实际页面红确认复合用户气泡仍JSON，最小按关联历史round可读投影、与朗读源共用，原raw保存不改；用户消息原无朗读播放入口，不新增或冒称真人朗读验收。
 
 本轮8个新增按钮+3个旧按钮新语义改ElButton及局部样式。定向首次34项32pass/2fail：新增H3多选夹具A,C非法、根Puppeteer组合键调用错误；旧H3真正业务红为判断/填空2项，非3项，原日志保留。仅修合法夹具/正确按键与视口切换后明确展开菜单，不改断言/超时。最终同组34/34、零fail/skip/cancel、57593ms正常exit0；类型/build与公共答案工具21/21通过。全仓文档审计仍293fail，停止候选语义同步，只维护本次明确契约与原始事实。新干净版本的实际只读补验、默认backend/frontend门禁及双轴审查随后另验。
+
+干净262cb6d2/tree1267a5c0唯一staging重建来源2026-10-14T06:26:01.521Z/status匹配，仅复用原快照、合成470、无sync。六份已有真实收据24views在attempt3及补用户气泡截图的attempt5两轮通过：当前真实API精确原request→round、raw answer/receipt不变、完整可读答案/理由无JSON、刷新/历史/原完成保护，业务写/错误/analytics0。WrongBook新增按钮真实两主题五宽10views、键盘打开并取消新本、原题/历史/原图SHA不变，8独立GET、业务写/错误0，12analytics尝试单独阻断记录。初始开发页面初始化超时、私有脚本$$替换错误、误匹配隐藏取消按钮及补拍时另一次15秒超时全部保留；最后记录首HTML约4.3秒，未据此认定环境波动根因或放宽等待。根查看当前实际可读理由气泡；本任务Chrome及staging停止保留库/快照，默认CI与正式审查继续另验。
