@@ -38,7 +38,7 @@ test('历史题卡显示真实题型及已存答案，所有控件只读', { ski
     assert.equal(await page.$$eval('[aria-label="历史题卡"] input[type=checkbox]:checked', inputs => inputs.length), 2)
     assert.equal(await page.$eval('[aria-label="历史题卡"] input[value="错误"]', input => input.checked), true)
     assert.equal(await page.$eval('[aria-label="历史题卡"] textarea', input => input.value), '1不能被2整除')
-    assert.deepEqual(await page.$$eval('[aria-label="历史题卡"] input:not([type])', inputs => inputs.map(input => input.value)), ['are', 'study'])
+    assert.deepEqual(await page.$$eval('[aria-label="历史题卡"] input', inputs => inputs.filter(input => input.type === 'text').map(input => input.value)), ['are', 'study'])
     assert.equal(await page.$$eval('[aria-label="历史题卡"] input, [aria-label="历史题卡"] textarea', inputs => inputs.every(input => input.matches(':disabled'))), true)
     assert.equal(await page.$$eval('[aria-label="历史题卡"] button', buttons => buttons.length), 0)
     assert.doesNotMatch(await page.$eval('main, #app', element => element.textContent), /填空题 · 作答记录|AI_COACH_QUESTION|AI_COACH_ANSWER/)

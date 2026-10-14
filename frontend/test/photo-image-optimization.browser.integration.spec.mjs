@@ -427,7 +427,7 @@ test('拍题辅导附件暂存失败与身份变化在双刷新后仍阻断说�
 })
 
 test('拍题辅导预览最终上传图，方向正确且替换、重试、卸载清理对象URL', { skip: !process.env.CHROME_EXECUTABLE_PATH && process.env.PHOTO_IMAGE_COMPONENT_ACCEPTANCE !== '1', timeout: 60000 }, async () => {
-  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
+  const { createServer, optimizeDeps } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-coach-image-')
   const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/coach',component:Coach,props:{sessionId:'preview-session'}},{path:'/student/wrong-book',component:{render:()=>h('p','错题本')}}]});await router.push('/coach');window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
   // Bundle Vue with Element Plus so their rendered slots share one runtime;
@@ -437,6 +437,9 @@ test('拍题辅导预览最终上传图，方向正确且替换、重试、卸�
   }], server: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
+    // A cold optimizer can otherwise reload the page after the first selected
+    // image. Prepare this host before the browser begins its user interaction.
+    await optimizeDeps(server.config)
     await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); page.setDefaultTimeout(12000)
     const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], apiRequests: [] }

@@ -1075,3 +1075,7 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 7b4fd988默认CI通过（浏览器298/298零跳过）后，登录恢复后的正式双轴审查仍fail：Standards指出两个新增共享组件未用Element Plus；Spec指出拍题辅导图片IDB暂存失败后clearPending导致刷新丢图、纯文字发送放行，AC01—07pass/08fail。Issue6161217886先锁范围。实际Chrome红复现发送disabled=false；只在既有owner保存不可上传的附件阻断marker，失败不清，跨身份双刷新仍阻断，明确弃图/重选才继续。重选后再失败恢复旧图的owner红例也补住，原字节/request正常恢复保持。owner28/28，完整图片文件6/6正常exit0，HTTP为明确合成故障。
 
 共享题卡/分步阅读仅换ElInput/ElButton及局部样式，公开props/events、学习状态与路由不改。控件标准各有红例；焦点probe确认全局0.2秒outline动画导致颜色中间态，局部排除outline动画后原断言通过。去DEBUG后两个原完整组件文件2/2（11987ms）、双主题五宽/Enter防重入/禁用/恢复通过，类型及build通过。隔离预览host的双Vue挂载失败单变量预打包vue后同例通过，旧失败保留、不放宽时限。全仓文档审计仍293fail/0error，只按项目规则补实际记录，停止候选语义同步；不修无关旧债。新应用代码需独立实际补验、默认CI与双轴审查，不能复用7b4f审查失败为通过；无部署或关闭Issue。
+
+## [2026-10-14] fix | #1066 完整前端门禁的测试宿主修正
+
+0a47dc50默认partial frontend发现两失败（711pass/2fail/366条件skip），构建通过，停止已失败轮后续browser、入口回收exit143，无证明。历史题卡原属性选择器忽略ElInput显式type=text；公开DOM原例红确认are/study及只读仍在，仅按input.type取值后原例1/1绿。图片预览第二选图原12秒超时，观察probe确认控件可用后Vite晚优化整页reload、附件丢失；只在隔离host listen前await公开optimizeDeps，绿probe无第二导航，去诊断后原末例及完整图片6/6（47825ms）正常exit0。应用代码/断言/超时不变，696f实际页面证明仍对应相同源码；原失败保留于Issue6161559002及原acceptance，最终默认CI/正式审查继续另验。

@@ -220,3 +220,10 @@
 - 当前控件在三份已有英语/短几何/长九步地图的1440/390实际页面复验65checks、28GET、6views，正常exit0，navigation/business writes/blocked/errors均0。第2步刷新恢复、全九步翻阅及前后禁用/回全文、原图SHA、服务端steps和coaching完整snapshot均保持，公式有效且页面不横溢；根查看新按钮实际手机截图。`/private/tmp/issue1066-controls-current-map/evidence.json`及截图。新私有wrapper复用原完整公开UI/API断言并要求guide已存在，不绕过生产路径或调用新模型。
 
 Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及证据保留。上述补验绑定696f应用源码；后续只记录文档的提交仍须默认CI及正式双轴重审，不复用7b4f的失败审查或旧CI作为新增代码证明。
+
+## 0a47dc50 默认前端门禁失败与已证实测试修正
+
+- 自动partial frontend、本地可信基线7b4f，报告`.runtime/local-ci/20261014-131845-61206`；前端1079项711pass/2fail/366条件skip（152560ms）、构建通过，无成功证明。为节约资源，核对自身serial43863/child61206后TERM，入口回收并清锁、exit143；后续browser仅启动未结束，不补写通过。原日志与Issue6161559002保留，不豁免。
+- 历史题卡原例加只读DOM观察稳定红（1835ms）：ElInput文本输入已保存are/study、显式type=text且disabled；旧input:not([type])匹配为空。仅改按公开input.type===text读取，原完整答案、全体:disabled、无按钮/无协议和10秒/30秒不变；去探针后原例1/1正常exit0（1566ms），`/private/tmp/issue1066-history-input-type-{red,green}.log`。
+- 图片预览第二选图原12秒超时在最小观察probe复现：848ms首选，879ms第二选控件均可用，918ms第2次主frame导航、1366ms第二DOMContentLoaded，GET重复、预览消失；同时Vite optimized dependencies changed/reloading。明确根因为隔离host晚优化整页reload，不是busy拒绝或模型慢。仅listen前await Vite公开optimizeDeps，原observer绿2583ms且只一次导航/初始GET、第二预览320真实出现；去全部DEBUG后原末例1/1（2474ms），完整图片文件6/6零skip/cancel正常exit0（47825ms），末preview1700ms。原预览File同一性/方向/重试/SHA/URL回收/卸载断言和12秒/60秒未变。`/private/tmp/issue1066-photo-preview-optimizer-{probe,green-probe,final,full-final}.log`。
+- 本修正仅两个既有测试及原始证据记录，应用/Prisma/依赖与696f实际补验完全相同；不重读生产、不新模型调用或重做无变化实际页面。文档审计既有293fail边界保持，只按项目规则追加本轮事实，不继续候选语义同步。最终冻结提交仍需默认CI及原配置双轴审查全过才能经wrapper合并，未推送/PR/部署/关闭需求。
