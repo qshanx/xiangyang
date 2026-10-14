@@ -870,6 +870,8 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   checkpoint='goto';await page.goto(`${base}/student/photo-study?mode=collect&batch=compact-batch`,{waitUntil:'domcontentloaded'})
   checkpoint='initial-summaries'
   await page.waitForFunction(()=>document.querySelectorAll('.candidate-summary').length===4)
+  checkpoint='source-image-ready'
+  await page.waitForFunction(()=>{const image=document.querySelector('.photo-workspace .region-stage img');return image?.complete&&image.naturalWidth>0})
   assert.equal(await page.$$eval('.candidate-card',nodes=>nodes.length),4);assert.equal(await page.$$eval('.candidate-detail',nodes=>nodes.length),1,'only the current question expands while the list keeps four summaries')
   if(pausedBudget){await page.waitForSelector('[aria-label="识别已暂停"]');assert.ok(await page.$('.capture-intent'));assert.equal(batch.modelBudget.paused,true)}
   assert.equal(await page.$('.target-row'), null);assert.equal(batch.targetNotebookId,7,'恢复批次保留既有归档目标')

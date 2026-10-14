@@ -192,3 +192,12 @@
 - GitHub CLI在留证时返回401，现有qshanx/Seekers2001配置均无效，已请阿磊恢复登录；已有GitHub连接器可读写本Issue，评论6158809640留证成功，但不能替代verified-pr发布/合并入口。未推送/PR/合并/部署或人工验收，不关闭Issue。
 
 最终无注入原完整文件第二轮亦6/6、0skip/cancel、exit0（10126ms），`/private/tmp/issue1066-mobile-refresh-final-full2.log`，与首轮14666ms均保留。临时CDP及1秒延迟已移除，生产应用源码与已实际联调5dae完全相同；本次仅测试驱动及必要记录，MAP/架构/HTTP/Schema/教学状态不变。
+
+## 287b3ed4 收录点击门禁失败与原图布局因果验证
+
+- 默认partial backend/frontend-student-learning、可信本地基线291f，报告`.runtime/local-ci/20261014-093316-65295` exit1无证明。backend2992项2923/0/69（476680ms）、补充PG38/38，frontend学生模块301/301及构建/数据库/RAG通过；browser完整298项297/1/0skip/cancel（448716ms），唯一compact collection 430 selected在deselect-response触发原8000ms超时，未触发18分钟外层。此前mobile刷新用例通过，不覆盖本次失败。
+- 原样单例1/1（2166ms）不算修复证明。仅延迟合成原图500ms并观察公开DOM的因果探针复现：取坐标y661.953时原图尚未就绪，解码挂载后y875.641，第三勾选框下移213.688px且始终非disabled；仍点击旧坐标，未发PATCH、原8秒失败。原日志`/private/tmp/issue1066-compact430-source-delay-red.log`。源图HTTP200不能代替解码与实际画布挂载；不归因于接口/模型速度。
+- 最小仅测试操作前等待`.photo-workspace .region-stage img`实际挂载且complete/naturalWidth>0，再执行原普通滚轮及真实鼠标坐标操作；全部业务断言、8秒等待与原40秒单项不变。相同延迟输入1/1 exit0（2029ms），`/private/tmp/issue1066-compact430-source-delay-green-retry.log`；首轮Chrome未能启动exit1亦保留，不当业务通过。移除临时延迟及DEBUG后原8组合8/8、零skip/cancel、exit0（9580ms），`/private/tmp/issue1066-compact-source-final-matrix.log`。完整文件及最终统一CI/正式双轴重审随后另验，定向结果不代替门禁。
+- 此变更仅既有测试驱动；应用源码/Prisma/依赖与5dae实际隔离补验相同，产品路径、状态、API、MAP及架构无变化。`/private/tmp/issue1066-compact-source-doc-audit.json`全仓审计exit1、293fail/0error/5unverified/1warning/31pass，其中TEST-CENTER-UX-20260922未登记是既有正文问题；仅按项目规则追加实际证据，不在审计失败后继续候选语义同步或修无关旧债，不声称全仓文档通过。Issue评论6159240969已先记录失败及修复范围。CLI认证仍失效，未推送/PR/合并/部署/关闭Issue。
+
+移除注入后原完整photo-two-entry文件72/72、零fail/skip/cancel/todo，正常exit0（98226ms），`/private/tmp/issue1066-photo-two-entry-source-final.log`。独立子任务只读核对两行diff未发现越界，未复跑且不替代正式Standards/Spec审查。后续默认CI须绑定新干净提交，不把287失败或本文件通过改作完整门禁证明。
