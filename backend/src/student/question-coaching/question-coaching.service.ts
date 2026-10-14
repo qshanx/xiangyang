@@ -27,6 +27,7 @@ export const newCoaching = (modelMessages: CoachingModelMessage[] = []): Coachin
 
 
 export class QuestionCoachingService {
+  private readonly learningMapPreparations = new Map<string, Promise<unknown>>()
   constructor(private readonly store: QuestionCoachingStore, private readonly coach: StudentWrongQuestionAiAnalysisService) {}
   private ownedQuestion(userId: number, target: CoachTarget) { return this.store.load(userId, target) }
   sourceImage(userId: number, target: CoachTarget) { return this.store.readSourceImage(userId, target) }
@@ -64,6 +65,19 @@ export class QuestionCoachingService {
   }
 
   async prepareLearningMap(userId: number, id: CoachTarget) {
+    const key = `${userId}:${id.kind}:${id.id}`
+    const active = this.learningMapPreparations.get(key)
+    if (active) {
+      await active
+      return this.coaching(userId, id)
+    }
+    const preparation = this.prepareLearningMapOnce(userId, id)
+    this.learningMapPreparations.set(key, preparation)
+    try { return await preparation }
+    finally { if (this.learningMapPreparations.get(key) === preparation) this.learningMapPreparations.delete(key) }
+  }
+
+  private async prepareLearningMapOnce(userId: number, id: CoachTarget) {
     const row = await this.ownedQuestion(userId, id), state = readCoaching(row.coachingState)
     if (state.learningMap && !isLegacyHintMap(row, state) && !isStalePhotoMap(row, state)) {
       if (!state.learningMap.steps) {

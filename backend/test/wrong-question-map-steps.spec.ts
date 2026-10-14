@@ -8,13 +8,15 @@ import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wr
 
 const steps = [{ title: '确认条件', content: '已知 $x=2$。' }, { title: '代入求值', content: '$$x+3=5$$' }]
 function fixture(target: CoachTarget) {
-  let state: any = newCoaching(), calls = 0, maps = 0, failure = false, race = false
+  let state: any = newCoaching(), calls = 0, maps = 0, failure = false, race = false, waitForSteps: Promise<void> | undefined, enteredSteps: (() => void) | undefined
   let conversation: any = null
   const ai: any = {
     learningMap: async () => { maps++; return '已知 $x=2$，代入得到 $x+3=5$。' },
     learningMapStream: async function* () { maps++; yield { type: 'completed', content: '已知 $x=2$，代入得到 $x+3=5$。' } },
     learningMapSteps: async (_question: unknown, content: string) => {
       calls++; assert.match(content, /x/)
+      enteredSteps?.()
+      if (waitForSteps) await waitForSteps
       if (race) state = { ...state, version: state.version + 1, messages: [...state.messages, { role: 'user', content: '新消息' }] }
       if (failure) throw Error('private provider failure')
       return structuredClone(steps)
@@ -34,6 +36,13 @@ function fixture(target: CoachTarget) {
   }
   return { common: new QuestionCoachingService(store, ai), state: () => state, calls: () => calls, maps: () => maps,
     fail: () => { failure = true }, race: () => { race = true }, legacy: () => { state.learningMap = { content: '旧讲解 $x+3=5$。', recordedAt: '2026-10-12' } },
+    blockSteps: () => {
+      let release!: () => void, entered!: () => void
+      const started = new Promise<void>(resolve => { entered = resolve })
+      waitForSteps = new Promise<void>(resolve => { release = resolve })
+      enteredSteps = entered
+      return { started, release: () => { waitForSteps = undefined; enteredSteps = undefined; release() } }
+    },
     conversation: () => { conversation = { messages: [{ id: 'u', role: 'user', content: '生成学习地图' }, { id: 'a', replyTo: 'u', role: 'assistant', stage: 'guide', status: 'complete', content: '已讲解 $x+3=5$。' }] } } }
 }
 
@@ -63,6 +72,21 @@ test('错题与拍题地图先保存正文，点击分步才生成步骤，重�
     assert.equal(f.calls(), 1); assert.equal(f.maps(), 1)
     await assert.rejects(() => f.common.prepareLearningMap(9, target), /not found/)
   }
+})
+test('同一地图并发补步骤只调用一次模型', async () => {
+  const target: CoachTarget = { kind: 'photo-session', id: 'p-1' }, f = fixture(target)
+  await f.common.prepareLearningMap(8, target)
+  const gate = f.blockSteps()
+  const first = f.common.prepareLearningMap(8, target)
+  await gate.started
+  const second = f.common.prepareLearningMap(8, target)
+  await Promise.resolve()
+  assert.equal(f.calls(), 1)
+  gate.release()
+  const [firstResult, secondResult] = await Promise.all([first, second])
+  assert.deepEqual(firstResult.learningMap?.steps, steps)
+  assert.deepEqual(secondResult.learningMap?.steps, steps)
+  assert.equal(f.calls(), 1)
 })
 test('流式地图完成不等待步骤模型，点击分步后才额外生成并保存', async () => {
   const target: CoachTarget = { kind: 'photo-session', id: 'p-1' }, f = fixture(target), events: any[] = []
