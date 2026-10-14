@@ -50,6 +50,9 @@ const {
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const ingressRoot = '/private/tmp/xiangyang-grade7-upper-math-recaps-review-ingress'
 const triangleIngressRoot = '/private/tmp/xiangyang-grade7-upper-math-1-1-triangle-review-ingress'
+// These cases prove a fixed, private release ingress. The original files are
+// deliberately outside Git, so ordinary code CI must not infer their presence.
+const fixedIngressTest = process.env.TEXTBOOK_FIXED_INGRESS_ACCEPTANCE === '1' ? test : test.skip
 
 function target(sourceMode: 'manifest' | 'registered_pdf' = 'manifest'): any {
   // Production's identities intentionally differ in manifest mode: original
@@ -319,7 +322,7 @@ async function leaveInterruptedCandidateLock(candidateRoot: string, packageRef: 
   }
 }
 
-test('recap package is the corrected four-section fixed contract', async () => {
+fixedIngressTest('recap package is the corrected four-section fixed contract', async () => {
   const values = await recaps()
   assert.deepEqual(values.map(value => value.sectionCode), ['1-6', '2-5', '3-4', '5-4'])
   assert.equal(values[0].blocks[6].text.includes('自己'), true)
@@ -425,7 +428,7 @@ test('fixed ingress clears a dead recovery-only handoff after a crash between ow
   }
 })
 
-test('candidate importer recovers only a killed same-host CJS owner and leaves foreign, malformed, and bare locks closed', async () => {
+fixedIngressTest('candidate importer recovers only a killed same-host CJS owner and leaves foreign, malformed, and bare locks closed', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-interrupted-candidate-lock-'))
   const reports = join(root, 'reports')
   const candidateRoot = join(root, 'teacher-structure-candidates')
@@ -573,7 +576,7 @@ test('candidate recovery removes a nonce-bound pending directory left between du
   }
 })
 
-test('recap apply accepts only a verified held candidate lock, never a matching directory argument', async () => {
+fixedIngressTest('recap apply accepts only a verified held candidate lock, never a matching directory argument', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-held-lock-'))
   const reports = join(root, 'reports')
   const candidateRoot = join(root, 'teacher-structure-candidates')
@@ -647,7 +650,7 @@ test('fixed ingress rejects an extra file or symlink before accepting any candid
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('runtime discovery and rebind retain split source identity for all four offline candidates', async () => {
+fixedIngressTest('runtime discovery and rebind retain split source identity for all four offline candidates', async () => {
   const runtimeTarget = target()
   const found = await resolveRecapRuntimeTarget(runtimePrisma(runtimeTarget))
   assert.equal(found.pdfDocumentId, 397)
@@ -667,7 +670,7 @@ test('runtime discovery and rebind retain split source identity for all four off
   await assert.rejects(resolveRecapRuntimeTarget(duplicate), /ANCHOR_BINDING_INVALID/)
 })
 
-test('four sidecars become visible only with one exact commit marker and never partially replace an existing candidate', async () => {
+fixedIngressTest('four sidecars become visible only with one exact commit marker and never partially replace an existing candidate', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-envelope-'))
   const reports = join(root, 'reports')
   try {
@@ -702,7 +705,7 @@ test('four sidecars become visible only with one exact commit marker and never p
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('a visible recap marker with a missing sidecar fails closed before it can create a mixed replay receipt', async () => {
+fixedIngressTest('a visible recap marker with a missing sidecar fails closed before it can create a mixed replay receipt', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-incomplete-visible-package-'))
   const reports = join(root, 'reports')
   try {
@@ -743,7 +746,7 @@ test('a visible recap marker with a missing sidecar fails closed before it can c
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('already-applied replay clears only its exact interrupted recovery before the next replay', async () => {
+fixedIngressTest('already-applied replay clears only its exact interrupted recovery before the next replay', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-already-applied-recovery-'))
   const reports = join(root, 'reports')
   const originalUnlink = (fs as any).unlink
@@ -803,7 +806,7 @@ test('already-applied replay clears only its exact interrupted recovery before t
   }
 })
 
-test('receipt or commit failure restores all new sidecars and leaves no visibility marker', async () => {
+fixedIngressTest('receipt or commit failure restores all new sidecars and leaves no visibility marker', async () => {
   const originalLink = (fs as any).link
   for (const failureAt of [2, 8]) {
     const root = await fs.mkdtemp(join(tmpdir(), `recaps-write-${failureAt}-`))
@@ -829,7 +832,7 @@ test('receipt or commit failure restores all new sidecars and leaves no visibili
   }
 })
 
-test('receipt write outcomes fail closed before any candidate sidecar write', async () => {
+fixedIngressTest('receipt write outcomes fail closed before any candidate sidecar write', async () => {
   const originalLink = (fs as any).link
   for (const afterLink of [false, true]) {
     const root = await fs.mkdtemp(join(tmpdir(), `recaps-receipt-${afterLink ? 'unknown' : 'failed'}-before-sidecars-`))
@@ -863,7 +866,7 @@ test('receipt write outcomes fail closed before any candidate sidecar write', as
   }
 })
 
-test('CJS reclaims receipt-created assets when arming the first recap recovery record fails', async () => {
+fixedIngressTest('CJS reclaims receipt-created assets when arming the first recap recovery record fails', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-receipt-before-recovery-'))
   const reports = join(root, 'reports')
   const course = join(root, 'teacher-structure-candidates', '62')
@@ -932,7 +935,7 @@ test('CJS reclaims receipt-created assets when arming the first recap recovery r
   }
 })
 
-test('marker write failure preserves the same receipt and recovery record when sidecar restoration also fails', async () => {
+fixedIngressTest('marker write failure preserves the same receipt and recovery record when sidecar restoration also fails', async () => {
   const originalLink = (fs as any).link
   const originalUnlink = (fs as any).unlink
   for (const afterLink of [false, true]) {
@@ -981,7 +984,7 @@ test('marker write failure preserves the same receipt and recovery record when s
   }
 })
 
-test('candidate post-link failures preserve the same receipt and recovery record for first and partial writes', async () => {
+fixedIngressTest('candidate post-link failures preserve the same receipt and recovery record for first and partial writes', async () => {
   const originalLink = (fs as any).link
   const originalUnlink = (fs as any).unlink
   for (const failedLink of [4, 7]) {
@@ -1075,7 +1078,7 @@ test('import-time cleanup keeps an immutable object that a triangle sidecar alre
   }
 })
 
-test('deployment compensation resumes the same receipt after an interrupted immutable lock owner, then restores only this receipt and its new immutable assets', async () => {
+fixedIngressTest('deployment compensation resumes the same receipt after an interrupted immutable lock owner, then restores only this receipt and its new immutable assets', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-deploy-rollback-'))
   const reports = join(root, 'reports')
   try {
@@ -1116,7 +1119,7 @@ test('deployment compensation resumes the same receipt after an interrupted immu
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('deployment compensation resumes the same receipt after marker removal when candidate restore or immutable cleanup fails', async () => {
+fixedIngressTest('deployment compensation resumes the same receipt after marker removal when candidate restore or immutable cleanup fails', async () => {
   for (const failureKind of ['candidate', 'asset'] as const) {
     const root = await fs.mkdtemp(join(tmpdir(), `recaps-deploy-resume-${failureKind}-`))
     const reports = join(root, 'reports')
@@ -1171,7 +1174,7 @@ test('deployment compensation resumes the same receipt after marker removal when
   }
 })
 
-test('deployment compensation restores a durable recap after post-commit teardown fails', async () => {
+fixedIngressTest('deployment compensation restores a durable recap after post-commit teardown fails', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-post-commit-teardown-'))
   const reports = join(root, 'reports')
   const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
@@ -1225,7 +1228,7 @@ test('deployment compensation restores a durable recap after post-commit teardow
   }
 })
 
-test('recap rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
+fixedIngressTest('recap rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-shared-asset-rollback-'))
   const reports = join(root, 'reports')
   const otherCourseId = 777
@@ -1298,7 +1301,7 @@ test('recap rollback treats a completed shared-PDF and removed-manifest cleanup 
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('recap compensation resumes the same receipt after a pending asset becomes triangle-shared during interrupted cleanup', async () => {
+fixedIngressTest('recap compensation resumes the same receipt after a pending asset becomes triangle-shared during interrupted cleanup', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'recaps-shared-asset-recovery-'))
   const reports = join(root, 'reports')
   const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`

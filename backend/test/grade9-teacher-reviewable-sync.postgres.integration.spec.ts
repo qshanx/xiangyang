@@ -31,7 +31,9 @@ if (databaseUrl) {
     throw new Error('GRADE9_TEACHER_REVIEWABLE_SYNC_TEST_DATABASE_URL must use the isolated grade9_regression database')
   }
 }
-const databaseTest = databaseUrl ? test : test.skip
+// The manifest bodies are fixed private textbook ingress. Keep this database
+// regression explicit instead of making ordinary code CI depend on local files.
+const databaseTest = databaseUrl && process.env.TEXTBOOK_FIXED_INGRESS_ACCEPTANCE === '1' ? test : test.skip
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const actorId = 1
