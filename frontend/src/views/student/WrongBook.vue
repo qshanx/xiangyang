@@ -22,7 +22,7 @@
           <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" filterable aria-label="选择或搜索错题本" placeholder="选择错题本" no-match-text="没有匹配的错题本" :disabled="submitting" :loading="notebookState === 'loading'" @change="changeNotebook">
             <el-option label="全部错题" value="" />
             <el-option v-for="book in notebookOptions" :key="book.value" :label="book.label" :value="book.value" />
-            <el-option v-if="!isPreview" label="未分类" value="unfiled" />
+            <el-option v-if="!isPreview" label="未归档" value="unfiled" />
             <template #footer>
               <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
               <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
@@ -51,6 +51,7 @@
             </template>
           </div>
           <div class="card-knowledge-tags" aria-label="知识点标签"><span v-for="point in question.knowledgePoints.slice(0, 2)" :key="point">{{ point }}</span><small v-if="question.knowledgePoints.length && question.knowledgePointStatus === 'pending'">待确认</small></div>
+          <small v-if="question.coachingCompletedAt" class="coaching-summary">本次辅导已结束</small>
         </button>
       </aside>
 
@@ -122,9 +123,10 @@
         <strong>题目</strong>
         <button ref="detailMoreTrigger" type="button" class="quiet notebook-more" data-testid="move-question-menu" aria-label="更多" :aria-expanded="detailMoreOpen" aria-controls="notebook-detail-more" @click="detailMoreOpen = !detailMoreOpen">···</button>
         <div v-show="detailMoreOpen" id="notebook-detail-more" class="notebook-detail-more">
-          <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
+          <p data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未归档' }}</p>
           <label>移动到其他本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label>
           <button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button>
+          <ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton>
           <p v-if="moveError" role="alert">{{ moveError }}</p>
         </div>
       </div>
@@ -132,7 +134,8 @@
     </template>
     <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
       <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
-      <p v-if="!mobileViewport" data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未分类' }}</p>
+      <p v-if="viewedQuestion.coachingCompletedAt" class="coaching-summary">本次辅导已结束</p>
+      <p v-if="!mobileViewport" data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未归档' }}</p>
       <div v-if="!mobileViewport || !viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
@@ -140,7 +143,7 @@
       <WrongQuestionKnowledgeTags v-if="!isPreview" :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" />
       <details class="desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
       <component :is="mobileViewport ? 'section' : 'details'" :class="mobileViewport ? 'notebook-analysis' : 'desktop-analysis'" aria-label="答案解析"><h2 v-if="mobileViewport">答案解析</h2><summary v-else>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></component>
-      <details v-if="!mobileViewport"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><p v-if="moveError" role="alert">{{ moveError }}</p></details>
+      <details v-if="!mobileViewport"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton><p v-if="moveError" role="alert">{{ moveError }}</p></details>
       <button v-if="!mobileViewport" type="button" class="primary" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button>
     </section>
     <template v-if="mobileViewport" #footer><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
@@ -150,7 +153,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, type SelectInstance } from 'element-plus'
+import { ElButton, ElMessage, type SelectInstance } from 'element-plus'
 import { Camera, Reading } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
@@ -158,7 +161,7 @@ import WrongQuestionThumbnail from './components/WrongQuestionThumbnail.vue'
 import WrongQuestionKnowledgeTags from './components/WrongQuestionKnowledgeTags.vue'
 import NotebookCreateDialog from './components/NotebookCreateDialog.vue'
 import { photoStudyApi } from '@/api/photo-study'
-import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
+import { decodeNotebooks, WRONG_QUESTION_SUBJECTS, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 import type { BatchView } from '@/modules/photo-study'
 import request from '@/api/request'
 import { trackProductEvent } from '@/modules/product-analytics'
@@ -183,6 +186,7 @@ const filterStatus = ref<Status>('pending')
 const notebooks = ref<WrongQuestionNotebook[]>([])
 const notebookState = ref<'loading' | 'ready' | 'failed'>('loading')
 const createNotebookOpen = ref(false)
+const createArchiveQuestionId = ref<number | null>(null)
 const sourcesOpen = ref(false), sourcesLoading = ref(false), sourcesError = ref(''), sources = ref<BatchView[]>([]), sourcesNextOffset = ref<number | null>(null)
 async function toggleSources() { sourcesOpen.value = !sourcesOpen.value; if (sourcesOpen.value && !sources.value.length) await loadSources(false) }
 async function loadSources(more: boolean) { if (sourcesLoading.value || isPreview.value) return; const epoch = captureSessionEpoch(); sourcesLoading.value = true; sourcesError.value = ''; try { const response = await photoStudyApi.sources(more ? sourcesNextOffset.value || 0 : 0); if (!current(epoch)) return; if (!Array.isArray(response.items)) throw new Error('invalid'); sources.value = more ? [...sources.value, ...response.items] : response.items; sourcesNextOffset.value = response.nextOffset } catch { if (current(epoch)) sourcesError.value = '上传组暂时无法读取，请重试。' } finally { sourcesLoading.value = false } }
@@ -192,9 +196,7 @@ const notebookFilter = computed(() => typeof route.query.notebook === 'string' ?
 const notebookPicker = ref<SelectInstance>()
 const notebookSelection = computed(() => notebookFilter.value || (filterSubject.value ? `subject:${filterSubject.value}` : ''))
 const notebookOptions = computed(() => {
-  const options = isPreview.value
-    ? mobileBooks.value.filter(book => book.subject).map(book => ({ value: `subject:${book.subject}`, label: book.label }))
-    : notebooks.value.map(book => ({ value: String(book.id), label: book.name }))
+  const options = [...notebooks.value.map(book => ({ value: String(book.id), label: book.name })), ...subjects.value.filter(Boolean).map(subject => ({ value: `subject:${subject}`, label: subject === '未分类' ? '未分类错题（学科）' : `${subject}（学科）` }))]
   // Keep bookmarked legacy subject links visible until the student chooses a notebook.
   if (filterSubject.value && !options.some(option => option.value === `subject:${filterSubject.value}`)) options.push({ value: `subject:${filterSubject.value}`, label: `${filterSubject.value}（按学科）` })
   return options
@@ -203,7 +205,7 @@ const selectedNotebookId = computed(() => {
   const id = Number(notebookFilter.value)
   return Number.isSafeInteger(id) && id > 0 && notebooks.value.some(book => book.id === id) ? id : null
 })
-const currentNotebookLabel = computed(() => notebookFilter.value === 'unfiled' ? '未分类' : notebooks.value.find(b => String(b.id) === notebookFilter.value)?.name || (filterSubject.value ? filterSubject.value + '错题本' : '我的错题'))
+const currentNotebookLabel = computed(() => notebookFilter.value === 'unfiled' ? '未归档' : notebooks.value.find(b => String(b.id) === notebookFilter.value)?.name || (filterSubject.value === '未分类' ? '未分类错题' : filterSubject.value || '我的错题'))
 let notebookRun = 0
 async function loadNotebooks() {
   if (isPreview.value) { notebookState.value = 'ready'; return }
@@ -226,10 +228,12 @@ async function loadDraft() {
   sources.value = []; sourcesOpen.value = false; sourcesError.value = ''
   }
 }
-function openCreateNotebook() { if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
+function openCreateNotebook() { createArchiveQuestionId.value = null; if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
+function createForQuestion() { if (!viewedQuestion.value || moving.value) return; createArchiveQuestionId.value = viewedQuestion.value.id; createNotebookOpen.value = true }
 async function notebookCreated(book: WrongQuestionNotebook) {
   createNotebookOpen.value = false
   notebooks.value = [...notebooks.value.filter(b => b.id !== book.id), book]
+  if (createArchiveQuestionId.value && viewedQuestion.value?.id === createArchiveQuestionId.value) { createArchiveQuestionId.value = null; moveTarget.value = String(book.id); await moveQuestion(); return }
   await router.push({query:{...route.query, book:'list', notebook:String(book.id), subject:undefined, status:'all', detail:undefined}})
   void loadNotebooks()
 }
@@ -240,7 +244,7 @@ async function changeNotebook(value: string) {
 }
 function openBook(book: {id?: number; key:string; subject?:string}) {
   if (isPreview.value) { void openMobileList('pending', book.subject); return }
-  void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:undefined,status:'all',detail:undefined}})
+  void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined}})
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
 function updateKnowledgeTags(id: number, value: { labels: string[]; status: 'matched' | 'pending' | 'missing' }) {
@@ -286,10 +290,10 @@ const mobileDetail = ref(false)
 const showAnalysis = ref(false)
 const showSourceImage = ref(false)
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
-const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject || '未分类'))])
+const subjects = computed(() => ['', ...new Set([...WRONG_QUESTION_SUBJECTS, ...wrongList.value.map(q => q.subject || '未分类'), '未分类'])])
 const mobileBooks = computed<Array<{key:string; id?:number; subject?:string; label:string; count:number}>>(() => isPreview.value
   ? [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({key:subject,subject,label:subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})).concat({key:'all',subject:'',label:'全部',count:wrongList.value.length})
-  : [...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count})), {key:'unfiled',label:'未分类',count:wrongList.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length}])
+  : [...subjects.value.filter(Boolean).map(subject => ({key:`subject:${subject}`,subject,label:subject === '未分类' ? '未分类错题' : subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})), ...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count})), {key:'unfiled',label:'未归档',count:wrongList.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length}])
 const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
@@ -562,7 +566,7 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-analysis h2 { margin:0 0 12px; font-size:18px; }
 .notebook-learn { width:100%; min-height:48px; border-radius:12px; }
 @media(max-width:768px) {
-  :global(.notebook-detail-drawer .el-drawer__header) { padding:8px 16px; margin-bottom:0; border-bottom:1px solid var(--color-border); }
+  :global(.notebook-detail-drawer .el-drawer__header) { padding:8px 16px; margin-bottom:0; border-bottom:1px solid var(--color-border); overflow:visible; }
   :global(.notebook-detail-drawer .el-drawer__body) { padding:16px; min-height:0; }
   :global(.notebook-detail-drawer .el-drawer__footer) { padding:12px 16px max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--color-border); }
   .notebook-detail-header { grid-template-columns:44px 1fr 44px; }
@@ -579,6 +583,8 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-question-detail p { margin:0; }
 .notebook-question-detail summary { min-height:44px; cursor:pointer; }
 .notebook-question-detail button { min-height:44px; }
+.create-question-notebook.el-button { height:auto; min-height:44px; max-width:100%; margin-left:0; white-space:normal; text-align:left; transition-property:background-color,border-color,color; }
+.create-question-notebook.el-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
 .notebook-question-detail select { display:block; max-width:100%; min-height:44px; margin:8px 0; font:inherit; }
 @media (max-width:768px) { :global(.notebook-detail-drawer.el-drawer) { width:100vw !important; } .notebook-question-detail { color:var(--color-mobile-notebook-ink); } .notebook-question-detail .primary { background:var(--color-mobile-notebook-soft); color:var(--color-mobile-notebook-action); border:0; box-shadow:none; } }
 .wrongbook-page { width: 100%; min-width: 0; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: center; container: wrongbook / inline-size; }

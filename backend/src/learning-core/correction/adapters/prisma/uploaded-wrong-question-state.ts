@@ -18,7 +18,7 @@ export function createPrismaWrongQuestionCoachingOwner(prisma: PrismaClient): Wr
 export function createUploadedWrongQuestion(store: Store, input: {
   userId: number; questionId: number; userAnswer: string; correctAnswer: string
   errorReason: string; remediation: string; analysis: string; difficulty: number
-  sourceVersion: string; sourceContextRef?: string; card: Prisma.InputJsonValue; coaching: Prisma.InputJsonValue | null; notebookId?: number
+  sourceVersion: string; sourceContextRef?: string; card: Prisma.InputJsonValue; coaching: Prisma.InputJsonValue | null; notebookId?: number | null
 }) {
   const now = new Date()
   return store.wrongQuestion.create({ data: {
@@ -38,8 +38,10 @@ export function createUploadedWrongQuestion(store: Store, input: {
 export function createPrismaPhotoCollectionOwner(_prisma: PrismaClient): PhotoCollectionOwner {
   return { async create(input, transaction) {
     const tx = transaction as Prisma.TransactionClient
-    const notebook = await tx.studentWrongQuestionNotebook.findFirst({ where: { id: input.notebookId, userId: input.userId }, select: { id: true } })
-    if (!notebook) throw new LearningCoreError('not_found', '错题本不存在')
+    if (input.notebookId !== null) {
+      const notebook = await tx.studentWrongQuestionNotebook.findFirst({ where: { id: input.notebookId, userId: input.userId }, select: { id: true } })
+      if (!notebook) throw new LearningCoreError('not_found', '错题本不存在')
+    }
     return createUploadedWrongQuestion(tx, { ...input, card: input.card as Prisma.InputJsonValue, coaching: null })
   }, async supersede(input, transaction) {
     const tx = transaction as Prisma.TransactionClient

@@ -21,6 +21,8 @@ const knownFailures = new Set(
 const result = spawnSync(process.execPath, [
   '--experimental-strip-types',
   '--test',
+  // Browser-backed component tests own Vite/Chrome; keep their resources serial.
+  '--test-concurrency=1',
   ...testFiles,
 ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
 

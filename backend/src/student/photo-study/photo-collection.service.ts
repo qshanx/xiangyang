@@ -33,7 +33,6 @@ export class PhotoCollectionService {
     if (!batch) throw new NotFoundException('拍题批次不存在')
     const count = await this.prisma.photoStudyCandidate.count({ where: { id: { in: candidateIds }, batchId, batch: { userId } } })
     if (count !== candidateIds.length) throw new NotFoundException('题目不存在')
-    if (legacy && !batch.targetNotebookId) return candidateIds.map(candidateId => ({ candidateId, wrongQuestionId: null, error: '请选择目标错题本' }))
     this.validCommand(command)
     const fingerprint = digest(command)
     const operation = `batch:collect:${batchId}`
@@ -60,7 +59,7 @@ export class PhotoCollectionService {
     return results
   }
 
-  private async collectItem(userId: number, candidateId: string, expectedRevision: number, requestId: string, fingerprint: string, targetNotebookId: number): Promise<CollectionResult> {
+  private async collectItem(userId: number, candidateId: string, expectedRevision: number, requestId: string, fingerprint: string, targetNotebookId: number | null): Promise<CollectionResult> {
     const operation = `candidate:collect:${candidateId}`
     const initial = await this.ownedCandidate(userId, candidateId)
     const replay = await this.replay(this.prisma, userId, operation, requestId, fingerprint)
@@ -69,9 +68,8 @@ export class PhotoCollectionService {
     if (initial.revision !== expectedRevision) throw new ConflictException(reviewAgain)
     if (initial.batch.targetNotebookId !== targetNotebookId) throw new ConflictException(reviewAgain)
     if (initial.batch.status !== 'draft' || !initial.selected) throw new ConflictException('请先选择待收录题目')
-    if (!initial.batch.targetNotebookId) throw new BadRequestException('请选择目标错题本')
-    const book = await this.prisma.studentWrongQuestionNotebook.findFirst({ where: { id: initial.batch.targetNotebookId, userId }, select: { id: true } })
-    if (!book) throw new NotFoundException('错题本不存在')
+    const book = targetNotebookId === null ? null : await this.prisma.studentWrongQuestionNotebook.findFirst({ where: { id: targetNotebookId, userId }, select: { id: true } })
+    if (targetNotebookId !== null && !book) throw new NotFoundException('错题本不存在')
     if (initial.batch.contractVersion >= 2) {
       const verification = initial.verification as any
       if (initial.batch.acquisitionStatus !== 'ended' || !verification?.complete || !verification.structureConfirmed || verification.missing?.length || (initial.recognitionEvidence as any)?.complete === false) throw new ConflictException('请先核对完整题面和结构后再收录')
@@ -96,10 +94,10 @@ export class PhotoCollectionService {
       const completed = candidate.solution as SolveView | null
       if (completed) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
       // Candidate before batch, matching teaching/edit lock order. Target changes fence the AI result.
-      const claimed = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: initial.batch.revision, targetNotebookId: book.id, status: 'draft' }, data: { revision: { increment: 1 } } })
+      const claimed = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: initial.batch.revision, targetNotebookId, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (claimed.count !== 1) throw new ConflictException(reviewAgain)
       const question = await createPhotoUploadedContent(tx, userId, card, `photo-study:${candidateId}`)
-      const wrong = await this.owner.create({ userId, notebookId: book.id, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
+      const wrong = await this.owner.create({ userId, notebookId: targetNotebookId, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,
         sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, ...(initial.batch.contractVersion >= 2 ? { enrollmentSource: 'user_confirmed', automaticGrading: 'not_performed' } : {}), knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
@@ -181,7 +179,7 @@ export class PhotoCollectionService {
 
   private validCommand(command: CollectionCommand): asserts command is CollectionCommand {
     if (!command || typeof command !== 'object' || !Number.isSafeInteger(command.expectedBatchRevision) || command.expectedBatchRevision < 1
-      || !Number.isSafeInteger(command.targetNotebookId) || command.targetNotebookId < 1
+      || (command.targetNotebookId !== null && (!Number.isSafeInteger(command.targetNotebookId) || command.targetNotebookId < 1))
       || !Array.isArray(command.candidates) || !command.candidates.length || command.candidates.length > 100
       || new Set(command.candidates.map(candidate => candidate?.id)).size !== command.candidates.length) throw new BadRequestException('收录请求无效')
     for (const candidate of command.candidates) {
@@ -204,13 +202,13 @@ export class PhotoCollectionService {
     const batch = await this.prisma.photoStudyBatch.findFirst({ where: { id: batchId, userId }, include: { candidates: { select: { id: true, revision: true } } } })
     if (!batch) throw new NotFoundException('拍题批次不存在')
     const revisions = new Map(batch.candidates.map(candidate => [candidate.id, candidate.revision]))
-    return { expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId || 0, candidates: candidateIds.map(id => ({ id, expectedRevision: revisions.get(id) || 0 })) }
+    return { expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: candidateIds.map(id => ({ id, expectedRevision: revisions.get(id) || 0 })) }
   }
 
   private isCommand(value: unknown): value is CollectionCommand {
     const command = value as CollectionCommand
     return !!command && typeof command === 'object' && Number.isSafeInteger(command.expectedBatchRevision)
-      && Number.isSafeInteger(command.targetNotebookId) && Array.isArray(command.candidates)
+      && (command.targetNotebookId === null || Number.isSafeInteger(command.targetNotebookId)) && Array.isArray(command.candidates)
   }
 
   private async ownedCandidate(userId: number, id: string, tx: Prisma.TransactionClient | PrismaClient = this.prisma) {

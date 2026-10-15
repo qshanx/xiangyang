@@ -13,7 +13,7 @@ class SourceImageHttpTestModule {}
 
 const url = process.env.SOURCE_IMAGE_TEST_DATABASE_URL
 if (url && (new URL(url).hostname !== '127.0.0.1' || new URL(url).pathname !== '/xiangyang_source_image_test')) throw new Error('Requires dedicated local xiangyang_source_image_test database')
-const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64')
+const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=', 'base64')
 const card = { title: '如图，证明 BD=CD', type: 'short_answer', subject: null, knowledgePoints: [], difficulty: 2, userAnswer: '不会', correctAnswer: 'BD=CD', errorReason: '待确认', remediation: '', stepHints: [], analysis: '', pitfalls: [], options: [], variants: [] }
 
 test('PostgreSQL: 上传到辅导跨连接恢复原图、隔离权限、旧题补图、过期与并发确认', { skip: !url, timeout: 20000 }, async () => {

@@ -112,7 +112,7 @@ test('聊天停止释放连接，重试复用身份，切换步骤保留服务�
   assert.equal(sends.length,2);assert.equal(sends[0].requestId,sends[1].requestId)
   await page.click('.phase-steps button:last-child')
   await page.waitForFunction(()=>document.querySelector('.phase-steps button:last-child')?.getAttribute('aria-current')==='step')
-  assert.equal(controls.at(-1).targetStage,'review')
+  assert.equal(controls.at(-1).targetStage,'practice')
   await page.reload({waitUntil:'networkidle0'})
   assert.equal(await page.$eval('.phase-steps button:last-child',el=>el.getAttribute('aria-current')),'step')
  })

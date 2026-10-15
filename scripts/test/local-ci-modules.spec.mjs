@@ -156,7 +156,7 @@ test('real component runners execute only selected files and reject empty or fai
       } else writeFileSync(join(root, 'package.json'), '{"type":"module"}')
       writeFileSync(join(root, `test/chosen.spec.${extension}`), owner === 'backend'
         ? "require('node:test')('selected case', () => {})\n"
-        : "import test from 'node:test'; test('selected case', () => {})\n")
+        : "import test from 'node:test'; import assert from 'node:assert/strict'; test('selected case', () => assert.ok(process.execArgv.includes('--test-concurrency=1')))\n")
       writeFileSync(join(root, `test/unrelated.spec.${extension}`), "throw Error('unrelated file was executed')\n")
       const run = files => spawnSync(process.execPath, ['scripts/run-ci-tests.js'], {
         cwd: root, env: { ...env, LOCAL_CI_TEST_FILES: JSON.stringify(files) }, encoding: 'utf8',

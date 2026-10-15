@@ -8,6 +8,175 @@ const chrome = process.env.CHROME_EXECUTABLE_PATH
 const skip = !baseUrl || !chrome ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH' : false
 const card = '[aria-label="练习题卡"]'
 
+// Isolated component/module host, not a deployed learning service. IndexedDB is
+// the actual Chrome implementation; the fallback test labels its API fixture.
+async function withIntentHost(source, run) {
+ const {createServer}=await import('vite'),{default:vue}=await import('@vitejs/plugin-vue'),{default:puppeteer}=await import('puppeteer-core')
+ const {fileURLToPath}=await import('node:url'),{mkdtemp}=await import('node:fs/promises'),{tmpdir}=await import('node:os')
+ const root=fileURLToPath(new URL('..',import.meta.url)),cacheDir=await mkdtemp(tmpdir()+'/xiangyang-intent-')
+ const server=await createServer({root,cacheDir,configFile:false,optimizeDeps:{include:['element-plus']},resolve:{alias:{'@':root+'/src'}},plugins:[vue(),{
+  name:'intent-storage-regression',configureServer(server){server.middlewares.use((req,res,next)=>{if(!req.url?.startsWith('/__intent'))return next();res.setHeader('Content-Type','text/html');res.end('<div id="app"></div><script type="module" src="/@id/virtual:intent"></script>')})},
+  resolveId(id){if(id==='virtual:intent')return '\0virtual:intent'},load(id){if(id==='\0virtual:intent')return source},
+ }],server:{host:'127.0.0.1',port:0}})
+ let browser
+ try{await server.listen();browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']});await run(browser,`http://127.0.0.1:${server.httpServer.address().port}/__intent`)}
+ finally{await browser?.close();await server.close()}
+}
+
+test('prepared image intent uses real IndexedDB across quota, refresh, identity and clear boundaries',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createQuestionLearningSession} from '/src/modules/wrong-question-learning-session.ts';
+import {invalidateSessionEpoch} from '/src/modules/auth-session.ts';
+window.make=()=>createQuestionLearningSession({kind:'photo-session',id:'blob-transport'});window.invalidate=invalidateSessionEpoch;window.ready=true;`,async(browser,url)=>{
+  const page=await browser.newPage();page.setDefaultTimeout(8000);await page.goto(url);await page.waitForFunction(()=>window.ready)
+  const before=await page.evaluate(async()=>{
+   sessionStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature')
+   window.session=window.make()
+   const bytes=new Uint8Array(8*1024*1024);bytes[0]=137;bytes[bytes.length-1]=91
+   const file=new File([bytes],'prepared-boundary.png',{type:'image/png',lastModified:1234}),form=new FormData();form.set('file',file);form.set('requestId','stable-large-image');form.set('version','6')
+   const encoded=await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.readAsDataURL(file)})
+   let quotaError='';try{sessionStorage.setItem('old-base64-format',encoded)}catch(error){quotaError=error.name}finally{sessionStorage.removeItem('old-base64-format')}
+   const committed=await window.session.persistIntent({path:'/image',body:form,stream:false})
+   const metadata=sessionStorage.getItem(window.session.key+':pending')
+   return {quotaError,committed,metadataSize:metadata.length,hasBytes:metadata.includes('data:image'),hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join(',')}
+  })
+  assert.equal(before.quotaError,'QuotaExceededError','old base64 representation exceeds actual Chrome WebStorage quota')
+  assert.equal(before.committed,true);assert.ok(before.metadataSize<2048);assert.equal(before.hasBytes,false)
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ready)
+  const restored=await page.evaluate(async()=>{
+   window.session=window.make();const intent=await window.session.restoreIntent(),file=intent.body.get('file')
+   return {requestId:intent.body.get('requestId'),version:intent.body.get('version'),name:file.name,size:file.size,type:file.type,lastModified:file.lastModified,hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).join(',')}
+  })
+  assert.deepEqual(restored,{requestId:'stable-large-image',version:'6',name:'prepared-boundary.png',size:8*1024*1024,type:'image/png',lastModified:1234,hash:before.hash})
+  const cleared=await page.evaluate(async()=>{await window.session.clearIntent();return await window.session.restoreIntent()})
+  assert.equal(cleared,null)
+  const late=await page.evaluate(async()=>{const form=new FormData();form.set('file',new File(['late'],'late.png',{type:'image/png'}));const saving=window.session.persistIntent({path:'/image',body:form,stream:false});await window.session.clearIntent();return await saving})
+  assert.equal(late,false,'clear fences the real transaction that finishes later')
+  async function records(){return page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const request=indexedDB.open('xiangyang-question-intents',1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});try{return await new Promise((resolve,reject)=>{const transaction=db.transaction('images'),request=transaction.objectStore('images').count();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)})}finally{db.close()}})}
+  assert.equal(await records(),0,'clear deletes prepared Blob records, not only metadata')
+  for(const identity of [{sub:42,activeRole:'student'},{sub:42,activeRole:'teacher'},null]){
+   await page.evaluate(async identity=>{window.session=window.make();const body=new FormData();body.set('file',new File(['private'],'private.png',{type:'image/png'}));body.set('requestId','private');await window.session.persistIntent({path:'/image',body,stream:false});if(identity)sessionStorage.setItem('xy-token','header.'+btoa(JSON.stringify(identity))+'.synthetic-signature');else sessionStorage.removeItem('xy-token')},identity)
+   await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ready)
+   const failure=await page.evaluate(async()=>{window.session=window.make();try{return await window.session.restoreIntent()}catch(error){return error.message}})
+   assert.match(failure,/登录身份已变化或无法确认/)
+   assert.equal(await records(),0,'another subject/role or unknown identity cannot retain old prepared images')
+  }
+  const missing=await page.evaluate(async()=>{
+   const body=new FormData();body.set('file',new File(['missing'],'missing.png',{type:'image/png'}));await window.session.persistIntent({path:'/image',body,stream:false})
+   const metadata=sessionStorage.getItem(window.session.key+':pending'),{imageKey}=JSON.parse(metadata)
+   const db=await new Promise(resolve=>{const request=indexedDB.open('xiangyang-question-intents',1);request.onsuccess=()=>resolve(request.result)})
+   await new Promise(resolve=>{const transaction=db.transaction('images','readwrite');transaction.objectStore('images').delete(imageKey);transaction.oncomplete=resolve});db.close()
+   try{await window.session.restoreIntent();return null}catch(error){return {message:error.message,retained:sessionStorage.getItem(window.session.key+':pending')===metadata}}
+  })
+  assert.match(missing.message,/记录不完整.*停止重试/);assert.equal(missing.retained,true)
+  await page.evaluate(()=>window.invalidate());assert.equal(await records(),0)
+ })
+})
+
+test('拍题评分安全回退保留开放原答与多空编码，刷新后可讨论和换题',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'safe-fallback'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
+  for(const structured of [false,true]){
+   const page=await browser.newPage();page.setDefaultTimeout(8000)
+   let snapshot={sessionId:'safe-fallback',wrongQuestionId:null,version:1,phase:'practice',canComplete:false,question:{title:'合成回退测试',hasSourceImage:false},messages:[],dialoguePractice:{status:'active',rounds:[{id:'current-round',prompt:structured?'填写两空并说明理由':'请解释计算过程',questionType:structured?'fill_blank':'open',...(structured?{blanks:[{id:'first'},{id:'second'}],requireReason:true}:{}),options:[],multiple:false,closed:false,responses:[]}]}}
+   const actions=[]
+   await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature'))
+   await page.setRequestInterception(true);page.on('request',request=>{
+    const path=new URL(request.url()).pathname;if(!path.startsWith('/api/'))return request.continue()
+    const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({data})})
+    if(path.endsWith('/coaching'))return reply(snapshot)
+    if(path.endsWith('/action')){
+     const body=JSON.parse(request.postData());actions.push(body)
+     if(body.action==='dialogue_answer')snapshot={...snapshot,version:snapshot.version+1,dialoguePractice:{...snapshot.dialoguePractice,draftAnswer:body.message},messages:[...snapshot.messages,{role:'assistant',content:'这次作答暂时无法可靠核对，你的回答已保留。可以继续和教练讨论，或换一道练习。'}]}
+     else if(body.action==='dialogue_chat')snapshot={...snapshot,version:snapshot.version+1,messages:[...snapshot.messages,{role:'user',content:body.message},{role:'assistant',content:'我们继续讨论。'}]}
+     else if(body.action==='dialogue_adjust')snapshot={...snapshot,version:snapshot.version+1,dialoguePractice:{status:'active',rounds:[{...snapshot.dialoguePractice.rounds[0],closed:true},{id:'next-round',prompt:'新题',questionType:'open',options:[],closed:false,responses:[]}]}}
+     else throw Error('unexpected fixture action '+body.action)
+     return reply(snapshot)
+    }
+    return reply({enabled:false})
+   })
+   try{
+    await page.goto(url);await page.waitForSelector('[aria-label="练习题卡"]')
+    if(structured){await page.type('[aria-label="题卡第1空"]','are');await page.type('[aria-label="题卡第2空"]','is');await page.type('[aria-label="题卡理由"]','复数主语用are')}
+    else await page.type('[aria-label="给教练的消息"]','先算乘除，再做减法，保留我自己的证明。')
+    await page.click('.question-card > .primary');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('无法可靠核对'))
+    const assertDraft=async()=>{
+     if(structured){assert.equal(await page.$eval('[aria-label="题卡第1空"]',el=>el.value),'are');assert.equal(await page.$eval('[aria-label="题卡第2空"]',el=>el.value),'is');assert.equal(await page.$eval('[aria-label="题卡理由"]',el=>el.value),'复数主语用are');assert.equal(await page.$eval('[aria-label="给教练的消息"]',el=>el.value),'')}
+     else assert.equal(await page.$eval('[aria-label="给教练的消息"]',el=>el.value),'先算乘除，再做减法，保留我自己的证明。')
+     assert.equal(await page.$eval('.stage-next',el=>el.disabled),true);assert.equal(snapshot.canComplete,false);assert.deepEqual(snapshot.dialoguePractice.rounds[0].responses,[])
+    }
+    await assertDraft();await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[aria-label="练习题卡"]');await assertDraft()
+    if(structured){assert.deepEqual(JSON.parse(actions[0].message),{answers:[{id:'first',value:'are'},{id:'second',value:'is'}],reason:'复数主语用are'});await page.type('[aria-label="给教练的消息"]','请讨论我的思路')}
+    await page.click('.input-row button[type=submit]');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('我们继续讨论'))
+    await page.$$eval('.practice-actions button',buttons=>buttons.find(button=>button.textContent==='再练一道').click());await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('新题'))
+    assert.deepEqual(actions.map(body=>body.action),['dialogue_answer','dialogue_chat','dialogue_adjust']);assert.equal(snapshot.canComplete,false)
+   }finally{await page.close()}
+  }
+ })
+})
+
+test('拍题会话恢复旧判断题时按 responseMode 显示正确或错误控件',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'legacy-judgment'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
+  const page=await browser.newPage();page.setDefaultTimeout(8000)
+  const snapshot={sessionId:'legacy-judgment',wrongQuestionId:null,version:1,phase:'practice',canComplete:false,question:{title:'旧判断题',hasSourceImage:false},messages:[],dialoguePractice:{status:'active',rounds:[{id:'legacy-round',prompt:'判断 $1+1=2$ 是否正确。',responseMode:'judgment',options:[{label:'A',content:'对'},{label:'B',content:'错'}],multiple:false,closed:false,responses:[]}]}}
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature'))
+  await page.setRequestInterception(true);page.on('request',request=>{
+   const path=new URL(request.url()).pathname;if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({data})})
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   return reply({enabled:false})
+  })
+  try{
+   await page.goto(url);await page.waitForSelector('[aria-label="练习题卡"]')
+   assert.equal(await page.$eval('[aria-label="练习题卡"] legend',node=>node.textContent),'判断题 · 选择正确或错误')
+   assert.deepEqual(await page.$$eval('[aria-label="练习题卡"] input',nodes=>nodes.map(node=>node.value)),['正确','错误'])
+   assert.equal(await page.$('[aria-label="练习题卡"] strong'),null,'判断题不应恢复为 A/B 单选题')
+   await page.click('[aria-label="练习题卡"] input[value="错误"]')
+   assert.equal(await page.$eval('[aria-label="练习题卡"] input[value="错误"]',node=>node.checked),true)
+  }finally{await page.close()}
+ })
+})
+
+test('missing prepared attachment blocks text fallback until explicit discard',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'missing-blob'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
+  const page=await browser.newPage();page.setDefaultTimeout(8000)
+  const key='photo-coach-draft:missing-blob:pending',caption='这是图片里的解题过程，不能只发这段说明。',pageErrors=[]
+  page.on('pageerror',error=>pageErrors.push(error.message))
+  let snapshot={sessionId:'missing-blob',wrongQuestionId:null,version:1,phase:'practice',canComplete:false,question:{title:'合成附件恢复边界',hasSourceImage:false},messages:[],learningMap:{content:'已保存的学习地图'},dialoguePractice:{status:'active',rounds:[{id:'current-round',prompt:'说明你的过程',responseMode:'open',options:[],closed:false,responses:[]}]}}
+  const actions=[]
+  await page.evaluateOnNewDocument(({key,caption})=>{
+   localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature')
+   if(!sessionStorage.getItem('missing-image-fixture')){
+    sessionStorage.setItem('missing-image-fixture','set')
+    sessionStorage.setItem('question-learning-intent-owner',JSON.stringify({scope:'missing-image-owner',actor:'41:student'}))
+    sessionStorage.setItem('photo-coach-draft:missing-blob',JSON.stringify({practice:caption}))
+    sessionStorage.setItem(key,JSON.stringify({path:'/image',stream:false,multipart:true,owner:'missing-image-owner',imageKey:'missing-image-record',body:{file:{name:'prepared.png',type:'image/png',size:10,lastModified:1234},message:caption,requestId:'same-image-request',version:'1'}}))
+   }
+  },{key,caption})
+  await page.setRequestInterception(true);page.on('request',request=>{
+   const path=new URL(request.url()).pathname;if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({data})})
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   if(path.endsWith('/action')){const body=JSON.parse(request.postData());actions.push(body);snapshot={...snapshot,version:2,messages:[{role:'user',content:body.message},{role:'assistant',content:'已明确放弃附件后继续讨论。'}]};return reply(snapshot)}
+   return reply({enabled:false})
+  })
+  try{
+   await page.goto(url);await page.waitForFunction(()=>document.querySelector('[data-testid="discard-unrestorable-image"]')?.parentElement?.textContent.includes('待发送图片'))
+   assert.equal(await page.$eval('[aria-label="给教练的消息"]',node=>node.value),caption)
+   assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),true)
+   assert.equal(await page.$eval('.question-card > .primary',node=>node.disabled),true)
+   await page.focus('[aria-label="给教练的消息"]');await page.keyboard.press('Enter')
+   assert.deepEqual(actions,[]);assert.ok(await page.evaluate(key=>sessionStorage.getItem(key),key))
+   await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+   assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),true)
+   await page.click('[data-testid="discard-unrestorable-image"]')
+   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),key),null)
+   assert.equal(await page.$eval('[aria-label="给教练的消息"]',node=>node.value),caption)
+   assert.equal(await page.$eval('.input-row button[type=submit]',node=>node.disabled),false)
+   await page.click('.input-row button[type=submit]');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已明确放弃附件'))
+   assert.equal(actions.length,1);assert.equal(actions[0].action,'dialogue_chat');assert.equal(actions[0].message,caption)
+  }catch(error){console.error(JSON.stringify({case:'missing-prepared-attachment',pageErrors,body:await page.evaluate(()=>document.body.innerText.slice(0,3000)),errors:await page.$$eval('.error',nodes=>nodes.map(node=>node.outerHTML.slice(0,1200))),actionCount:actions.length}));await page.screenshot({path:'/private/tmp/issue1066-missing-image-failure.png',fullPage:true});throw error}finally{await page.close()}
+ })
+})
+
 test('错题教练去除折行改写的旧题，保留提示且可作答', {skip, timeout:25000}, async () => {
   const question = {id:'wrapped', type:'single_choice', stem:'下列方程中，是一元二次方程的是（ ）', options:['x+1=0','x^2-1=0','x^2+y=0','1/x=2'].map((text,i)=>({label:'ABCD'[i],text}))}
   const body = '讲解保留。\n\n题目：\n以下方程中，\n哪一个属于一元二次方程？\nA. x+1=0    B. x^2-1=0    C. x^2+y=0    D. 1/x=2\n\n提示：关注未知数次数。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]'
@@ -31,7 +200,7 @@ for (const type of ['single_choice', 'fill_blank']) {
     const question = type === 'single_choice'
       ? {id:'q1', type, stem:'$1+1$ 等于多少？', options:['1','2','3','4'].map((text,i)=>({label:'ABCD'[i],text}))}
       : {id:'q1', type, stem:'$6 \\times 7$ 等于多少？', placeholder:'填写答案'}
-    await withConversation('展开：\n\n$$ (x-3)^2=x^2-6x+9 $$\n\n请作答。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]', async (page, requests) => {
+    await withConversation('展开：\n\n$$ (x-3)^2=x^2-6x+9 $$\n\n请作答。\n[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]', async (page, requests, {submissions}) => {
       await page.waitForSelector(card)
       const geometry=await page.evaluate(()=>{
         const bounds=selector=>document.querySelector(selector).getBoundingClientRect()
@@ -58,8 +227,9 @@ for (const type of ['single_choice', 'fill_blank']) {
       assert.match(await page.$eval(card,e=>e.textContent),/已作答/)
       assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/AI_COACH_QUESTION|AI_COACH_ANSWER/)
       assert.equal(requests.length,1)
-      assert.equal(requests[0].requestId,'card-question-message')
+      assert.match(requests[0].requestId,/^[0-9a-f-]{36}$/i)
       assert.match(requests[0].message,/"questionMessageId":"question-message"/)
+      assert.deepEqual(submissions().map(({requestId,questionMessageId,questionId,questionType,answer,verdict})=>({requestId,questionMessageId,questionId,questionType,answer,verdict})),[{requestId:requests[0].requestId,questionMessageId:'question-message',questionId:'q1',questionType:type,answer:type==='single_choice'?'B':'42',verdict:'correct'}])
       await page.setViewport({width:390,height:844})
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'no mobile horizontal overflow')
     })
@@ -121,11 +291,23 @@ test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:
 
 test('损坏的题卡不会泄露协议或阻断继续对话', {skip,timeout:20000}, async()=>{
   await withConversation('先想想怎么算。\n[AI_COACH_QUESTION]not-json[/AI_COACH_QUESTION]',async page=>{
-    await page.waitForFunction(()=>document.body.textContent.includes('题卡暂未生成完整'))
+    await page.waitForFunction(()=>document.body.textContent.includes('这道练习暂时没准备好'))
     assert.equal((await page.$$(card)).length,0)
-    assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/not-json|AI_COACH_QUESTION/)
+    assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/not-json|AI_COACH_QUESTION|重新生成题卡/)
+    assert.ok((await page.$$eval('.conversation button',buttons=>buttons.map(button=>button.textContent))).includes('换一道练习'))
     await page.type('textarea[aria-label="给教练的消息"]','给我一个提示')
     for(const button of await page.$$('button'))if(await button.evaluate(e=>e.textContent.trim()==='发送'))await button.click()
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  })
+})
+
+test('题卡内部修复失败后的安全回复仍允许讨论，不显示技术重试按钮', {skip,timeout:20000}, async()=>{
+  await withConversation('这道练习暂时没准备好。你可以继续和教练讨论，或换一道练习。',async page=>{
+    await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('这道练习暂时没准备好'))
+    assert.equal(await page.$(card),null)
+    assert.doesNotMatch(await page.$eval('.conversation',element=>element.textContent),/AI_COACH_QUESTION|重新生成题卡/)
+    await page.type('textarea[aria-label="给教练的消息"]','给我一个提示')
+    await page.click('.input-row button.primary')
     await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
   })
 })
@@ -193,10 +375,10 @@ for (const scenario of [
   })
 }
 
-test('四步保留右侧下一步，操作区紧凑且桌面手机不溢出',{skip,timeout:25000},async()=>{
+test('三步保留右侧下一步与完成动作，操作区紧凑且桌面手机不溢出',{skip,timeout:25000},async()=>{
   await withConversation('先对照完全平方公式。',async page=>{
-    for(const stage of ['guide','explain','practice','review']){
-      await page.waitForFunction(stage=>document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes({guide:'学习地图',explain:'费曼',practice:'变式练习',review:'反思回顾'}[stage]),{},stage)
+    for(const stage of ['guide','explain','practice']){
+      await page.waitForFunction(stage=>document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes({guide:'学习地图',explain:'费曼',practice:'变式练习'}[stage]),{},stage)
       assert.equal(await page.$('.stage-continue > span'),null,'顶部导航已显示步骤，底部不重复')
       const layout=await page.evaluate(()=>{
         const composer=document.querySelector('.composer').getBoundingClientRect()
@@ -210,7 +392,8 @@ test('四步保留右侧下一步，操作区紧凑且桌面手机不溢出',{sk
       assert.ok(layout.sameRow,'练习快捷操作与下一步同一行')
       assert.ok(layout.textWidth<=1001&&layout.font>=17,'限制过长行宽，保留大字号')
       assert.equal(await page.$eval('.desktop-upload',button=>button.textContent.trim()),'＋ 上传解题过程')
-      if(stage!=='review')await page.click('.stage-continue button')
+      if(stage!=='practice')await page.click('.stage-continue button')
+      else assert.equal(await page.$eval('.stage-continue button',button=>button.disabled&&button.textContent==='完成本题'),true)
     }
     for(const width of [390,320]){
       await page.setViewport({width,height:844})
@@ -279,7 +462,28 @@ test('返回已有变式不重复出题，再练一道沿用换题且保留旧�
  },{learningMap:{content:'原学习地图'},streamReply:()=>entryQuestion('next-1','下一道变式题')})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft}={}) {
+test('完成本题保存失败留在当前页，刷新重试保持身份并返回错题本', {skip,timeout:25000}, async()=>{
+ await withConversation('这道变式的作答已保存为正确。',async(page,requests)=>{
+  await page.waitForSelector('.stage-continue button')
+  assert.equal((await page.$$('.phase-steps button')).length,3)
+  await page.click('.stage-continue button')
+  await page.waitForFunction(()=>document.querySelector('.error-bar')?.textContent.includes('完成状态未保存'))
+  assert.match(page.url(),/wrong-question\/1/)
+  const first=requests.find(body=>body.action==='conversation_complete')
+  assert.ok(first)
+  await page.reload();await page.waitForSelector('.stage-continue button')
+  await page.click('.stage-continue button')
+  await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+  const completed=requests.filter(body=>body.action==='conversation_complete')
+  assert.equal(completed.length,2)
+  assert.equal(completed[1].requestId,first.requestId)
+  await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`)
+  await page.waitForSelector('.coaching-completed')
+  assert.equal(await page.$eval('.stage-continue button',button=>button.textContent),'返回错题本')
+ },{canComplete:true,completionFailure:true})
+})
+
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -290,7 +494,9 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
     const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
-    let diagramRequestCount=0
+    let diagramRequestCount=0, completionCalls=0, imageUploadCount=0
+    snapshot.conversation.canComplete=canComplete
+    snapshot.conversation.practiceSubmissions=[]
     await page.setRequestInterception(true)
     page.on('request',async request=>{
       const path=new URL(request.url()).pathname
@@ -311,10 +517,30 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
           snapshot.conversation.messages.at(-1).status='failed'
           return request.respond({status:200,contentType:'text/event-stream',body:'event: accepted\ndata: '+JSON.stringify({conversation:snapshot.conversation})+'\n\nevent: error\ndata: '+JSON.stringify({message:'连接中断，已经收到的内容已保留。'})+'\n\n'})
         }
+        const submitted=body.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)
+        if(submitted){
+          const answer=JSON.parse(submitted[1])
+          const source=snapshot.conversation.messages.find(message=>message.id===answer.questionMessageId)
+          assert.equal(body.stage,'practice')
+          assert.equal(source?.role,'assistant')
+          assert.equal(source?.stage,'practice')
+          assert.equal(source?.status,'complete')
+          const target=JSON.parse(source.content.match(/\[AI_COACH_QUESTION\]([\s\S]*?)\[\/AI_COACH_QUESTION\]/)[1])
+          assert.equal(answer.questionId,target.id)
+          assert.equal(answer.questionType,['short_answer','essay','open_ended','written_response','matching','irregular'].includes(target.type)?'open':target.type)
+          if(!snapshot.conversation.practiceSubmissions.some(receipt=>receipt.requestId===body.requestId))snapshot.conversation.practiceSubmissions.push({...answer,requestId:body.requestId,verdict:'correct',quote:answer.answer,feedback:'作答已收到'})
+          snapshot.conversation.canComplete=true
+        }
         return request.respond({status:200,contentType:'text/event-stream',body:'event: done\ndata: '+JSON.stringify(snapshot)+'\n\n'})
       }
       else if(path.endsWith('/coaching/action')){
         const body=JSON.parse(request.postData())
+        if(body.action==='conversation_complete'){
+          requests.push(body);completionCalls++
+          if(completionFailure&&completionCalls===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'完成状态未保存，请重试。'})})
+          if(!snapshot.conversation.canComplete)return request.respond({status:400,contentType:'application/json',body:JSON.stringify({message:'先完成并答对一道变式题'})})
+          snapshot.conversation.completion={completedAt:'2026-10-13T00:00:00.000Z'}
+        }
         if(body.action==='conversation_stage')snapshot.conversation.stage=body.targetStage
         snapshot.conversation.revision++
         data=snapshot
@@ -326,10 +552,14 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
         snapshot.conversation.revision++
         data=snapshot
       }
+      else if(path.endsWith('/coaching/image')){
+        imageUploadCount++
+        data={imageId: imageId || 1}
+      }
       return request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/1`,{waitUntil:'domcontentloaded'})
-    await verify(page,requests,{diagramRequests:()=>diagramRequestCount})
+    await verify(page,requests,{diagramRequests:()=>diagramRequestCount,imageUploads:()=>imageUploadCount,submissions:()=>snapshot.conversation.practiceSubmissions})
   } catch (error) { await captureCoreFailure(browser, 'wrong-question-coach-entry').catch(() => {}); throw error } finally {await browser.close()}
 }
 
@@ -416,7 +646,7 @@ test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { ski
 
 for(const failure of ['before','after'])for(const draft of ['', '还没发出的解题想法'])test(`题卡提交${failure==='before'?'接收前断网':'接收后中断'}保留答案与${draft?'原文字草稿':'空输入框'}，刷新可重试`,{skip,timeout:25000},async()=>{
  const selector='textarea[aria-label="给教练的消息"]'
- await withConversation(entryQuestion('retry-question','请选择正确的结果'),async(page,requests)=>{
+ await withConversation(entryQuestion('retry-question','请选择正确的结果'),async(page,requests,{submissions})=>{
   await page.waitForSelector(card)
   if(draft)await page.type(selector,draft)
   await page.click(`${card} input[value=A]`)
@@ -429,15 +659,159 @@ for(const failure of ['before','after'])for(const draft of ['', '还没发出的
   await page.reload();await page.waitForSelector(card)
   assert.equal(await page.$eval(selector,e=>e.value),draft,'reload preserves only the student text draft')
   assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
+  assert.equal(submissions().length,0,'accepted or failed replies do not confirm an answer without a durable receipt')
+  assert.doesNotMatch(await page.$eval(card,element=>element.textContent),/已作答/)
   if(failure==='after')await page.click('.incomplete button')
   else await page.click(`${card} button.primary`)
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  await page.waitForFunction(selector=>document.querySelector(selector)?.disabled,{},`${card} button.primary`)
   assert.equal(requests.length,2)
   assert.equal(requests[0].requestId,requests[1].requestId,'retry retains the original idempotent request id')
   assert.equal(requests[0].message,requests[1].message,'retry keeps the exact selected answer')
   assert.equal(await page.$$eval('.messages .message.user',els=>els.length),1,'only one saved answer')
+  assert.equal(submissions().length,1,'successful retry writes one receipt for the original request')
   assert.doesNotMatch(await page.$eval(selector,e=>e.value),/AI_COACH_ANSWER|questionMessageId/)
  },{streamFailure:failure})
+})
+
+test('待恢复图片阻止题卡提交，刷新后仅明确放弃才可继续作答',{skip,timeout:25000},async()=>{
+ const draftKey='wrong-question-draft:pending-image-card:1'
+ await withConversation(entryQuestion('pending-image-card','请选择正确的结果'),async(page,requests,{imageUploads})=>{
+  await page.waitForSelector(card)
+  await page.click(`${card} input[value=A]`)
+  assert.equal(await page.$eval(`${card} button.primary`,button=>button.disabled),true,'图片仍待恢复时不能以题卡绕过附件')
+  await page.reload();await page.waitForSelector(card)
+  assert.equal(await page.$eval(`${card} button.primary`,button=>button.disabled),true,'刷新后仍保留附件保护')
+  assert.equal(requests.length,0)
+  await page.click('[data-testid="discard-unrestorable-image"]')
+  await page.click(`${card} input[value=A]`)
+  await page.waitForFunction(selector=>!document.querySelector(selector)?.disabled,{},`${card} button.primary`)
+  await page.click(`${card} button.primary`)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,1)
+  assert.equal(imageUploads(),0,'明确放弃后题卡不上传或清除其他聊天附件')
+ },{setupDraft:page=>page.evaluateOnNewDocument(draftKey=>{
+  if(sessionStorage.getItem('pending-image-card-seeded'))return
+  sessionStorage.setItem('pending-image-card-seeded','1')
+  sessionStorage.setItem('wrong-question-draft-session','pending-image-card')
+  sessionStorage.setItem(draftKey,JSON.stringify({practice:'图片说明仍待恢复'}))
+  sessionStorage.setItem(draftKey+':pending',JSON.stringify({requestId:'pending-image-request',stage:'practice',message:'图片说明仍待恢复',imagePending:true}))
+ },draftKey)})
+})
+
+test('错题辅导六处新增语义控件复用正式ElButton并保持双端主题键盘契约',{skip,timeout:25000},async()=>{
+ const inspect=async(page,selector)=>{
+  const state=await page.$eval(selector,node=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),color=document.createElement('span').style;color.color=s.getPropertyValue(node.disabled?'--color-text-secondary':'--color-secondary-dark').trim();return{element:node.tagName,formal:node.classList.contains('el-button'),type:node.type,height:r.height,width:r.width,color:s.color,expectedColor:color.color,bg:s.backgroundColor,outline:s.outlineStyle,disabled:node.disabled,visible:r.width>0&&r.height>0}})
+  assert.equal(state.element,'BUTTON');assert.equal(state.formal,true,`${selector} 必须复用正式ElButton`);assert.equal(state.type,'button','工具动作不可隐式提交聊天form')
+  if(state.visible){assert.ok(state.height>=44&&state.width>=44,`${selector} 至少44px: ${JSON.stringify(state)}`);assert.equal(state.color,state.expectedColor,'控件文字消费当前主题');await page.keyboard.press('Tab');await page.focus(selector);if(!state.disabled)assert.notEqual(await page.$eval(selector,node=>getComputedStyle(node).outlineStyle),'none')}
+ }
+ const open='[AI_COACH_QUESTION]'+JSON.stringify({id:'open-controls',type:'short_answer',stem:'请说明你的过程'})+'[/AI_COACH_QUESTION]'
+ await withConversation(open,async(page,requests)=>{
+  await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+  for(const theme of ['garden','smart-blue']){
+   await page.evaluate(theme=>localStorage.setItem('xy-student-style-theme',theme),theme);await page.reload();await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
+   for(const width of [320,390,430,1024,1440]){
+   await page.setViewport({width,height:900})
+   await inspect(page,'[data-testid="discard-unrestorable-image"]');await inspect(page,'.composer > .secondary');await inspect(page,'.stage-continue button');await inspect(page,'.mobile-stage-continue button')
+   assert.equal(await page.$eval('.composer > .secondary',node=>node.disabled),true,'缺失附件仍阻止开放作答')
+   }
+  }
+  await page.click('[data-testid="discard-unrestorable-image"]');assert.deepEqual(requests,[],'放弃附件不顺带提交文字')
+  await page.evaluate(()=>{const input=document.querySelector('.composer input[type=file]'),transfer=new DataTransfer();transfer.items.add(new File(['invalid image'],'invalid.png',{type:'image/png'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})
+  await page.waitForFunction(()=>[...document.querySelectorAll('.image-draft button')].some(node=>node.textContent==='重试优化'))
+  const retry='.image-draft button:last-child';await inspect(page,retry);await page.click(retry);await page.waitForFunction(()=>[...document.querySelectorAll('.image-draft button')].some(node=>node.textContent==='重试优化'));assert.deepEqual(requests,[],'重试优化不顺带提交文字')
+ },{canComplete:true,setupDraft:page=>page.evaluateOnNewDocument(()=>{if(sessionStorage.getItem('controls-seeded'))return;sessionStorage.setItem('controls-seeded','1');sessionStorage.setItem('wrong-question-draft-session','controls');sessionStorage.setItem('wrong-question-draft:controls:1',JSON.stringify({practice:'保留图片说明'}));sessionStorage.setItem('wrong-question-draft:controls:1:pending',JSON.stringify({requestId:'controls-image',stage:'practice',message:'保留图片说明',imagePending:true}))})})
+ await withConversation('[AI_COACH_QUESTION]{broken}[/AI_COACH_QUESTION]',async(page,requests)=>{await page.waitForSelector('.question-card[role=status] button');await inspect(page,'.question-card[role=status] button');await page.click('.question-card[role=status] button');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'));assert.equal(requests.length,1);assert.equal(requests[0].message,'请围绕同一知识目标换一道练习。')})
+})
+
+for(const type of ['multiple_choice','true_false','fill_blank'])for(const draft of ['', '聊天草稿不能被题卡答案替换'])test(`复合题卡 ${type} 接收前断网保留${draft?'非空':'空'}聊天草稿和理由，刷新同请求重试`,{skip,timeout:25000},async()=>{
+ const selector='textarea[aria-label="给教练的消息"]',reason='这是我自己填写的完整理由。'
+ const question={id:'compound-retry',type,stem:'请完成这道合成练习并说明理由',requireReason:true,...(type==='fill_blank'?{blanks:[{id:'subject',label:'第1空'},{id:'verb',label:'第2空'}]}:type==='multiple_choice'?{options:[{label:'A',text:'第一项'},{label:'B',text:'第二项'},{label:'C',text:'第三项'}]}:{})}
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{submissions})=>{
+  await page.waitForSelector(card)
+  if(draft)await page.type(selector,draft)
+  if(type==='fill_blank'){await page.type(`${card} [aria-label="题卡第1空"]`,'we');await page.type(`${card} [aria-label="题卡第2空"]`,'are')}
+  else if(type==='multiple_choice'){await page.click(`${card} input[value=A]`);await page.click(`${card} input[value=C]`)}
+  else await page.click(`${card} input[value="正确"]`)
+  await page.type(`${card} [aria-label="题卡理由"]`,reason)
+  const expected=type==='fill_blank'?{answers:[{id:'subject',value:'we'},{id:'verb',value:'are'}],reason}:{answers:[{id:'answer',value:type==='multiple_choice'?'A,C':'正确'}],reason}
+  const assertInputs=async()=>{
+   assert.equal(await page.$eval(selector,node=>node.value),draft,'聊天草稿（包括真正空字符串）不能被题卡显示文案或编码污染')
+   assert.equal(await page.$eval(`${card} [aria-label="题卡理由"]`,node=>node.value),reason)
+   if(type==='fill_blank'){assert.equal(await page.$eval(`${card} [aria-label="题卡第1空"]`,node=>node.value),'we');assert.equal(await page.$eval(`${card} [aria-label="题卡第2空"]`,node=>node.value),'are')}
+   else for(const value of type==='multiple_choice'?['A','C']:['正确'])assert.equal(await page.$eval(`${card} input[value="${value}"]`,node=>node.checked),true)
+  }
+  await page.click(`${card} button.primary`);await page.waitForSelector('.error-bar');await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(requests.length,1);const original=requests[0]
+  assert.deepEqual(JSON.parse(JSON.parse(original.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1]).answer),expected)
+  await assertInputs();assert.equal(submissions().length,0)
+  await page.reload();await page.waitForSelector(card);await assertInputs()
+  assert.doesNotMatch(await page.$eval(card,node=>node.textContent),/已作答/)
+  await page.click(`${card} button.primary`);await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  await page.waitForFunction(selector=>document.querySelector(selector)?.disabled,{},`${card} button.primary`)
+  assert.equal(requests.length,2);assert.equal(requests[1].requestId,original.requestId);assert.equal(requests[1].message,original.message)
+  assert.equal(submissions().length,1);assert.equal(await page.$$eval('.messages .message.user',nodes=>nodes.length),1)
+  await assertInputs();await page.reload();await page.waitForSelector(card);await assertInputs()
+ },{streamFailure:'before'})
+})
+
+test('错题题卡提交不上传或清除聊天待发送图片',{skip,timeout:25000},async()=>{
+ const selector='textarea[aria-label="给教练的消息"]'
+ const question={id:'card-keeps-chat-image',type:'fill_blank',stem:'填写两空并说明理由',requireReason:true,blanks:[{id:'subject',label:'第1空'},{id:'verb',label:'第2空'}]}
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{imageUploads})=>{
+  await page.waitForSelector(card)
+  await page.type(selector,'这是独立的聊天草稿')
+  await page.evaluate(()=>{
+   const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII='),c=>c.charCodeAt(0))
+   const transfer=new DataTransfer();transfer.items.add(new File([bytes],'chat-draft.png',{type:'image/png'}))
+   const input=document.querySelector('.composer input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await page.waitForSelector('.image-draft img')
+  await page.type(`${card} [aria-label="题卡第1空"]`,'we')
+  await page.type(`${card} [aria-label="题卡第2空"]`,'are')
+  await page.type(`${card} [aria-label="题卡理由"]`,'两个主语使用复数形式')
+  await page.click(`${card} button.primary`)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,1)
+  assert.equal(requests[0].imageId,undefined,'题卡答案不会占用聊天图片附件')
+  assert.equal(imageUploads(),0,'题卡答案不触发聊天图片上传')
+  assert.equal(await page.$eval(selector,node=>node.value),'这是独立的聊天草稿')
+  assert.ok(await page.$('.image-draft img'),'题卡提交后聊天图片仍可由学生另行发送')
+ },{imageId:88})
+})
+
+for(const type of ['multiple_choice','true_false','fill_blank'])test(`复合题卡 ${type} 已有pending刷新不反填聊天草稿`,{skip,timeout:20000},async()=>{
+ const reason='保留已有理由',question={id:'pending-compound',type,stem:'已保存的合成题卡',requireReason:true,...(type==='fill_blank'?{blanks:[{id:'subject'},{id:'verb'}]}:type==='multiple_choice'?{options:[{label:'A',text:'第一项'},{label:'B',text:'第二项'},{label:'C',text:'第三项'}]}:{})}
+ const answer=JSON.stringify({answers:type==='fill_blank'?[{id:'subject',value:'we'},{id:'verb',value:'are'}]:[{id:'answer',value:type==='multiple_choice'?'A,C':'正确'}],reason})
+ const visible=type==='fill_blank'?'我的答案：第1空：we；第2空：are\n理由：'+reason:'我的选择：'+(type==='multiple_choice'?'A,C':'正确')+'\n理由：'+reason
+ const protocol=visible+'\n\n[AI_COACH_ANSWER]'+JSON.stringify({questionId:question.id,questionType:type,answer,questionMessageId:'question-message'})+'[/AI_COACH_ANSWER]'
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{submissions})=>{
+  await page.waitForSelector(card);assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',node=>node.value),'','仅pending中卡作答不能被当作聊天草稿')
+  assert.equal(await page.$eval(`${card} [aria-label="题卡理由"]`,node=>node.value),reason)
+  await page.reload();await page.waitForSelector(card);assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',node=>node.value),'')
+  await page.click(`${card} button.primary`);await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,1);assert.equal(requests[0].requestId,'pending-original');assert.equal(submissions().length,1)
+ },{setupDraft:page=>page.evaluateOnNewDocument(({protocol,answer})=>{if(sessionStorage.getItem('compound-seeded'))return;sessionStorage.setItem('compound-seeded','1');sessionStorage.setItem('wrong-question-draft-session','compound-session');sessionStorage.setItem('wrong-question-draft:compound-session:1',JSON.stringify({practice:''}));sessionStorage.setItem('wrong-question-draft:compound-session:1:cards',JSON.stringify({'question-message':answer}));sessionStorage.setItem('wrong-question-draft:compound-session:1:pending',JSON.stringify({requestId:'pending-original',message:protocol,stage:'practice'}))},{protocol,answer})})
+})
+
+test('题卡接收后中断重试不改变原请求的聊天图片语义',{skip,timeout:25000},async()=>{
+ const question={id:'card-retry-keeps-image-separate',type:'single_choice',stem:'选择正确结果',options:['4','9','16','25'].map((text,index)=>({label:'ABCD'[index],text}))}
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{imageUploads,submissions})=>{
+  await page.waitForSelector(card)
+  await page.evaluate(()=>{
+   const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII='),c=>c.charCodeAt(0))
+   const transfer=new DataTransfer();transfer.items.add(new File([bytes],'chat-draft.png',{type:'image/png'}))
+   const input=document.querySelector('.composer input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await page.waitForSelector('.image-draft img')
+  await page.click(`${card} input[value=A]`);await page.click(`${card} button.primary`)
+  await page.waitForSelector('.error-bar');await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(requests.length,1);assert.equal(requests[0].imageId,undefined);assert.equal(imageUploads(),0)
+  await page.click('.incomplete button');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,2);assert.equal(requests[1].requestId,requests[0].requestId)
+  assert.equal(requests[1].imageId,undefined,'重试不能把独立聊天图片附加到原题卡请求')
+  assert.equal(imageUploads(),0);assert.equal(submissions().length,1);assert.ok(await page.$('.image-draft img'),'聊天图片仍独立保留')
+ },{streamFailure:'after'})
 })
 
 test('旧版本遗留的内部题卡草稿不会在刷新或切换步骤时泄露',{skip,timeout:20000},async()=>{
@@ -448,8 +822,8 @@ test('旧版本遗留的内部题卡草稿不会在刷新或切换步骤时泄�
   assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
   await page.reload();await page.waitForSelector(card)
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'')
-  await page.click('.phase-steps button:nth-child(4)')
-  await page.waitForFunction(()=>document.querySelector('.phase-steps button[aria-current=step]')?.textContent.includes('反思回顾'))
+  await page.click('.phase-steps button:nth-child(2)')
+  await page.waitForFunction(()=>document.querySelector('.phase-steps button[aria-current=step]')?.textContent.includes('费曼'))
   await page.click('.phase-steps button:nth-child(3)')
   await page.waitForSelector(card)
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',e=>e.value),'')
@@ -481,9 +855,15 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
     await page.setViewport({width:1440,height:900});await setupVoice(page)
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','photo-voice-test'))
     const snapshot={sessionId:'11111111-1111-4111-8111-111111111111',wrongQuestionId:1,version:1,phase:'guide',viewPhase:'guide',question:{title:'计算 2 + 3',hasSourceImage:false},messages:[]}
+    if(options.practice){snapshot.viewPhase='practice';snapshot.canComplete=options.canComplete===true}
     if(capabilities){snapshot.learningMap={content:'She goes to school.'};snapshot.messages=[{role:'assistant',content:'She goes to school.'}]}
     if(options.historical)snapshot.historicalVersion=true
-    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities)
+    const actions=[];let gatewayAvailable=!['recover','disabled'].includes(capabilities),completeCalls=0
+    const sourceImage=Buffer.from(await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
+      const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,32,32)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }),'base64')
     await page.setRequestInterception(true)
     page.on('request',request=>{
       const path=new URL(request.url()).pathname
@@ -495,10 +875,17 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
         data=gatewayAvailable?{enabled:true}:{enabled:false,reason:capabilities==='disabled'?'not_configured':'temporarily_unavailable'}
       }
       else if(options.busy&&path.endsWith('/map/stream'))return
+      else if(path.endsWith('/source-image'))return void request.respond({status:200,contentType:'image/png',body:sourceImage})
       else if(path.endsWith('/read-aloud-blocks'))data={contentVersion:'saved-content-hash',blocks:[{id:'english-0',text:'She goes to school.',displayText:'She goes to school.'}]}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action')||path.endsWith('/action/stream')){
         const body=JSON.parse(request.postData());actions.push(body)
+        if(body.action==='complete'){
+          completeCalls++
+          if(options.completionFailure&&completeCalls===1)return void request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'完成状态未保存，请重试。'})})
+          if(!snapshot.canComplete)return void request.respond({status:400,contentType:'application/json',body:JSON.stringify({message:'先完成并答对一道变式题'})})
+          snapshot.completion={completedAt:'2026-10-13T00:00:00.000Z'}
+        }
         if(body.action==='navigate')snapshot.viewPhase=body.viewPhase
         if(body.action==='chat')snapshot.messages.push({role:'user',content:body.message})
         snapshot.version++
@@ -515,6 +902,25 @@ async function withPhotoVoice(setupVoice, verify, capabilities=false, options={}
     await verify(page,actions,()=>{gatewayAvailable=true})
   } finally {await browser.close()}
 }
+
+test('拍题完成本题仅在服务端确认后返回错题本，失败重试复用请求', {skip,timeout:25000},async()=>{
+ await withPhotoVoice(async()=>{},async(page,actions)=>{
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature'))
+  await page.reload()
+  await page.waitForSelector('.learning-controls .stage-next')
+  await page.click('.learning-controls .stage-next')
+  await page.waitForFunction(()=>document.querySelector('.learning-panel > .error')?.textContent.includes('完成状态未保存'))
+  assert.match(page.url(),/wrong-question\/1/)
+  await page.reload();await page.waitForSelector('.learning-panel > .error')
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('question-learning-intent-owner')).actor),'41:student','刷新重试仍是同一合成学生')
+  await page.$$eval('.learning-panel > .error button',buttons=>buttons.find(button=>button.textContent==='重试原请求').click())
+  await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+  const completed=actions.filter(body=>body.action==='complete')
+  assert.equal(completed.length,2)
+  assert.equal(completed[1].requestId,completed[0].requestId)
+  assert.equal(completed[1].version,completed[0].version)
+ },false,{practice:true,canComplete:true,completionFailure:true})
+})
 
 async function assertPhotoVoiceLabel(page, selector, context) {
  const label=await page.$eval(selector,node=>{
@@ -763,6 +1169,7 @@ test('拍题语音超过4000字保留全文、阻止发送，缩短后恢复',{s
 test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保持主操作可见',{skip,timeout:25000},async()=>{
  await withPhotoVoice(async()=>{},async page=>{
   await page.waitForSelector('.inline-read-aloud')
+  await page.waitForFunction(()=>document.querySelector('.original-image img')?.naturalWidth>0)
   for(const width of [320,390,430,1024,1440]){
    await page.setViewport({width,height:900})
    await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1)
@@ -770,22 +1177,35 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
    assert.ok(await page.$eval('.coach-back',element=>element.getBoundingClientRect().width>=44))
    assert.ok(await page.$eval('.input-row button[type=submit]',element=>element.getBoundingClientRect().height>=44))
   }
+  for(const fixture of [
+   {kind:'paste',name:'pasted.png',type:'image/png'},
+   {kind:'drop',name:'dropped.webp',type:'image/webp'},
+   {kind:'drop',name:'large.png',type:'image/png',bytes:2*1024*1024+1},
+   {kind:'drop',name:'oversized.png',type:'image/png',bytes:8*1024*1024+1,preparedName:'oversized.jpg'},
+  ]){
+   await page.evaluate(async({kind,name,type,bytes})=>{
+    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32
+    const context=canvas.getContext('2d');context.fillStyle='#fff';context.fillRect(0,0,32,32);context.fillStyle='#000';context.fillText('2+3',2,16)
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,type))
+    // PNG permits trailing bytes: keep a decodable fixture while exercising byte thresholds.
+    const file=new File(bytes?[blob,new Uint8Array(bytes-blob.size)]:[blob],name,{type:blob.type})
+    const transfer=new DataTransfer();transfer.items.add(file)
+    document.querySelector('.photo-session-coach .composer').dispatchEvent(kind==='paste'
+     ?new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true})
+     :new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
+   },fixture)
+   await page.waitForFunction(name=>document.querySelector('.composer').textContent.includes(name)&&!document.querySelector('.input-row button[type=submit]').disabled,{},fixture.preparedName||fixture.name)
+   assert.deepEqual(await page.$$eval('.photo-session-coach [role="alert"]',elements=>elements.map(element=>element.textContent)),[],`valid image ${fixture.name} is prepared without errors`)
+  }
   await page.evaluate(()=>{
-   const clipboard=new DataTransfer();clipboard.items.add(new File(['pixels'],'pasted.png',{type:'image/png'}))
-   document.querySelector('.photo-session-coach .composer').dispatchEvent(new ClipboardEvent('paste',{clipboardData:clipboard,bubbles:true,cancelable:true}))
-  })
-  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('pasted.png'))
-  await page.evaluate(()=>{
-   const transfer=new DataTransfer();transfer.items.add(new File(['pixels'],'dropped.webp',{type:'image/webp'}))
+   const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array([137,80,78,71,13,10,26,10])],'corrupted.png',{type:'image/png'}))
    document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
   })
-  await page.waitForFunction(()=>document.querySelector('.composer').textContent.includes('dropped.webp'))
-  await page.evaluate(()=>{
-   const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(2*1024*1024+1)],'large.png',{type:'image/png'}))
-   document.querySelector('.photo-session-coach .composer').dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}))
-  })
-  await page.waitForFunction(()=>[...document.querySelectorAll('.photo-session-coach [role="alert"]')].some(element=>element.textContent.includes('2MB')))
-  assert.ok(await page.$eval('.composer',element=>element.textContent.includes('dropped.webp')),'invalid new file preserves selected image')
+  await page.waitForFunction(()=>[...document.querySelectorAll('.photo-session-coach [role="alert"]')].some(element=>element.textContent.includes('原始选择已保留')))
+  assert.ok(await page.$eval('.composer',element=>element.textContent.includes('corrupted.png')),'decode failure preserves the original selected file for retry or removal')
+  assert.equal(await page.$eval('.input-row button[type=submit]',element=>element.disabled),true,'undecodable images cannot be sent')
+  await page.$$eval('.composer button',buttons=>buttons.find(button=>button.textContent==='移除').click())
+  await page.waitForFunction(()=>!document.querySelector('.composer').textContent.includes('corrupted.png'))
  },true)
 })
 

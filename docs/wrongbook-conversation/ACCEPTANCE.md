@@ -31,6 +31,6 @@ AI 教练与错题本均必须保留可点击 ABCD 的选择题卡，以及可�
 
 ## 按需交互题卡（2026-10-09，#1055）
 
-选择、填空作为教练按需调用的出题能力，默认随机建议一种，不绑定原题题型。选择题使用可点击选项；填空使用题卡内输入框并按题号提交、保存、恢复。明确题型要求和独立作答检验约束优先；证明/解释仍支持文字作答，普通讲解不强制出题。
+选择、填空作为教练按需调用的出题能力，默认随机选定一种并校验实际题型，不绑定原题题型。选择题使用可点击选项；填空使用题卡内输入框并按题号提交、保存、恢复。明确题型要求和独立作答检验约束优先；证明/解释仍支持文字作答，普通讲解不强制出题。
 
-有原拍题会话的已收录错题自 `2151874b` 起复用 `PhotoSessionCoach` 和原会话 owner；此入口沿用 JSON question，单选使用 choice、填空复用 open。旧自然对话入口保留 `[AI_COACH_QUESTION]`。两者复用选择组件和会话草稿能力，不要求迁移原记录或新建模型工具框架。本次修复与证据见 [#1055 Spec](../specs/2026-10-09-photo-practice-cards.md)。
+有原拍题会话的已收录错题自 `2151874b` 起复用 `PhotoSessionCoach` 和原会话 owner；此入口沿用 JSON question，单选使用 questionType=single_choice/responseMode=choice，填空使用 questionType=fill_blank/responseMode=open；旧无类型open继续对话作答，不猜造空位。旧自然对话入口保留 `[AI_COACH_QUESTION]`。两者复用选择组件和会话草稿能力，不要求迁移原记录或新建模型工具框架。本次修复与证据见 [#1055 Spec](../specs/2026-10-09-photo-practice-cards.md)。
