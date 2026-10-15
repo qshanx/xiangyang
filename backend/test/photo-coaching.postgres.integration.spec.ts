@@ -194,10 +194,48 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     assert.equal(enter.status, 201)
     const practice = await enter.json() as any
     assert.equal(practice.canComplete, false)
-    const answer = await post(userId, actionPath, { action: 'dialogue_answer', questionId: practice.dialoguePractice.rounds[0].id, message: 'x²+2x+1', version: practice.version, requestId: 'http-complete-answer' })
+    const answerBody = { action: 'dialogue_answer', questionId: practice.dialoguePractice.rounds[0].id, message: 'x²+2x+1', version: practice.version, requestId: 'http-complete-answer' }
+    let failSubmitOnce = true, submitCalls = 0, judgeEntered: (() => void) | undefined, releaseJudge: (() => void) | undefined
+    let judgeGate: Promise<void> | undefined
+    ai.dialoguePracticeTurn = async (input: any, official: boolean) => {
+      if (input.intent !== 'submit_answer') return originalDialogue(input, official)
+      submitCalls++
+      if (failSubmitOnce) { failSubmitOnce = false; throw new ServiceUnavailableException('合成拍题判分暂不可用，请重试原提交') }
+      judgeEntered?.(); if (judgeGate) await judgeGate
+      return originalDialogue(input, official)
+    }
+    assert.equal((await post(userId, actionPath, answerBody)).status, 503)
+    const failed = await (await read(userId)).json() as any
+    assert.equal(failed.canComplete, false)
+    assert.equal(failed.dialoguePending?.requestId, answerBody.requestId)
+    assert.equal(failed.dialoguePending?.message, answerBody.message)
+    assert.equal(failed.dialoguePractice.rounds.at(-1).responses.length, 0)
+    const entered = new Promise<void>(resolve => { judgeEntered = resolve })
+    judgeGate = new Promise<void>(resolve => { releaseJudge = resolve })
+    const pendingAnswer = post(userId, actionPath, answerBody)
+    let judgeTimer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        entered,
+        pendingAnswer.then(async response => { await response.body?.cancel(); throw new Error(`拍题重试在判分前结束：${response.status}`) }),
+        new Promise<never>((_, reject) => { judgeTimer = setTimeout(() => reject(new Error('拍题重试未在 8000ms 内进入判分')), 8000) }),
+      ])
+      const duplicate = await post(userId, actionPath, answerBody)
+      assert.equal(duplicate.status, 201)
+      assert.equal((await duplicate.json() as any).canComplete, false)
+    } finally { if (judgeTimer) clearTimeout(judgeTimer); releaseJudge?.(); judgeEntered = undefined; judgeGate = undefined }
+    const answer = await pendingAnswer
     assert.equal(answer.status, 201)
-    const assessed = await answer.json() as any
+    // The client intentionally drops the successful response, then reads and replays it.
+    await answer.body?.cancel()
+    const assessed = await (await read(userId)).json() as any
     assert.equal(assessed.canComplete, true)
+    assert.equal((await post(userId, actionPath, answerBody)).status, 201)
+    assert.equal(submitCalls, 2, '失败和成功各一次；并发与丢响应重放不能重复判分')
+    const submitted = await prisma.photoStudySession.findUniqueOrThrow({ where: { id: target.id } })
+    const receipts = (submitted.coachingState as any).dialoguePractice.rounds.at(-1).responses.filter((response: any) => response.requestId === answerBody.requestId)
+    assert.equal(receipts.length, 1)
+    assert.equal(receipts[0].verdict, 'correct')
     const completeBody = { action: 'complete', message: '', version: assessed.version, requestId: 'http-complete-saved' }
     assert.equal((await post(other.id, actionPath, completeBody)).status, 404)
     const completion = await post(userId, actionPath, completeBody)
