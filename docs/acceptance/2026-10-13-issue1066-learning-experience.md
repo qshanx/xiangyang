@@ -265,3 +265,9 @@ Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及�
 - `7d95acadfbf33df02a3fbde7a658d15c6dd6b768` 将既有拍题 session 的真实 HTTP／PostgreSQL 用例扩展为一次可控判分 `503` 后的相同提交恢复：失败时必须保存 `dialoguePending` 而不能虚构最终收据；成功重试后的同 request 并发、成功响应未消费后的读取及重放均只能保留一份 `correct` 收据。随后才允许完成，并由新建服务实例和 legacy 错题入口回读同一完成事实。
 - 2026-10-15 的 `bash backend/scripts/test-photo-study-postgres.sh` 正常退出；测试数据库只在临时 loopback PostgreSQL 中建立并销毁，使用真实 Nest/JWT/HTTP、Prisma 与确定性模型夹具。没有启动 `local-staging`、没有执行 `sync`，没有读取或写入生产快照。
 - 此条补强 AC-04 的拍题入口故障恢复证据，但不是实际浏览器、真实模型、线上环境或人工验收；其余 AC 和最终当前 head 的默认 local-CI／正式审查仍须分别完成。
+
+## 2c07f4d5 默认 local-CI
+
+- 2026-10-15，`bash scripts/local-ci.sh` 对 `2c07f4d50bd9a1f451b01f6e11c3c30ec4d8be63` 按影响范围选择 `partial`，报告为 `.runtime/local-ci/20261015-161924-51719`。`repository-safety`、backend/frontend 锁定依赖、Prisma、`photo-study-migration`、`backend-student-learning` 和 `backend-build` 均通过，并为该精确 head 签发本地 CI 证明。
+- `photo-study-migration` 实际执行临时 loopback PostgreSQL 的完整照片专项；通用 `backend-student-learning` 中未传专用变量的 PostgreSQL 文件显示条件跳过，不能替代前者。前端源码自 `20119ac3` 的已通过门禁后未改；本次增量只涉及拍题 PostgreSQL 回归和文档。
+- 这是本地 CI 结论，不替代后续受保护 PR 审查、真实浏览器/模型、线上或人工验收。

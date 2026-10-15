@@ -1095,3 +1095,5 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --partial backend-student-learning` 的临时 loopback PostgreSQL 补 #1066 AC-04 后端证据：photo-study-migration 中两入口真实 HTTP/JWT/Prisma 2/2 通过，覆盖并发、判分故障恢复、成功响应丢失重放、唯一收据和新 HTTP/Prisma 实例回读；模型固定为确定性夹具。报告 `.runtime/local-ci/20261015-145744-89054` 全部步骤通过，模块回归792 pass/0 fail/19环境性skip，当前提交重新签发 local-CI 证明。该补验不覆盖其他 AC、真实模型、原始11MB/三上样本、真人语音、线上或人工验收，Issue保持开放。
 
 7d95acad 将同一隔离 PG/HTTP 路径补到拍题 session：一次 `503` 后仅保留 `dialoguePending`，同提交恢复成功后才写唯一正确收据；再验证同 request 并发、丢弃成功响应后的读取/重放、越权拒绝和新服务实例回读完成状态。`bash backend/scripts/test-photo-study-postgres.sh` 正常退出；临时库只监听 loopback，未启动 staging、未 sync 或访问生产。该回归补强 AC-04 后端证据，仍不替代真实浏览器、模型质量、线上或人工验收。
+
+`2c07f4d5` 默认 local-CI 由 `.runtime/local-ci/20261015-161924-51719` 签发：repository-safety、依赖、Prisma、真实 loopback PostgreSQL 的 photo-study-migration、backend-student-learning 与 backend-build 均通过。通用回归的 PG 文件未传专用变量时按设计条件跳过，独立迁移阶段已实际执行；本轮增量未修改此前已验证的前端源码。该结果只代表当前精确 head 的本地门禁，正式 PR 审查、线上与人工验收仍未替代。
