@@ -41,6 +41,7 @@
 - 同一来源及总Spec V-08。资产：`frontend/test/photo-image-optimization.browser.integration.spec.mjs` 的“主拍题失败后刷新”，真实Vue/Chrome/IndexedDB、受控HTTP故障；覆盖8MiB prepared字节、丢响应、上传前失败、缺Blob、存储失败、身份变化、多图剩余队列、建批次旧身份回调和恢复互斥。
 - 层级/状态：组件集成。原刷新重试入口缺失先红；新增建批次切身份原上传1次而非0次再红，修后八场景1/1通过约24秒，原8秒等待未加长。共享辅导owner既有26/26仍通过。命令：在frontend、配置Chrome后运行 `node --test --experimental-strip-types --test-name-pattern='^主拍题失败后刷新' test/photo-image-optimization.browser.integration.spec.mjs`。不冒充真实后端、模型或原11MB照片质量验收。
 - 补查草稿继续入口：延迟updateRoute期间新图上传先红2次!=1次；入口先锁定并恢复旧队列后，同输入九场景1/1通过（20868ms），完整原文件5/5、0fail/skip/cancel且exit0（35180ms）。原60秒用例和8秒等待不变，保存的同文件/hash/request重试与确认后清理断言保留。
+- 补查错题题卡入口：`wrong-question-coach-entry.browser.integration.spec.mjs` 的“待恢复图片阻止题卡提交”复现 `imagePending` 暂存标记，验证题卡填写后、刷新后均不能绕过待恢复附件；只有学生明确放弃后，才可产生一次不带图片的题卡作答。真实 Vue/Chrome/受控 HTTP 回归通过；不替代三入口、真实后端或原始大图验收。
 
 ### TEST-PHOTO-ARCHIVE-CONTROLS-001
 

@@ -129,7 +129,7 @@ function questionFor(message:Message){return splitAiCoachMessage(message.content
 function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message,chat.value.practiceSubmissions||[])}
 function cardAnswered(message:Message){return !!cardSubmission(message)}
 function cardAnswer(message:Message){return cardSubmission(message)?.answer??cardAnswers.value[message.id]??findAiCoachSubmission(chat.value.messages,message)?.answer??''}
-function cardDisabled(message:Message){return imageRestoreFailed.value||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||cardAnswered(message)}
+function cardDisabled(message:Message){return imageRestoreFailed.value||!!pendingSend?.imagePending||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||cardAnswered(message)}
 async function submitCard(message:Message){const q=questionFor(message),answer=cardAnswer(message).trim();if(!q||!answer||!isAiCoachAnswerComplete(q,answer)||cardDisabled(message))return;const content=buildAiCoachAnswerMessage(q,answer,message.id);if(answer.length>2000||content.length>4000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}await send(content,undefined,undefined,false)}
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)

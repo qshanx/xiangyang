@@ -652,6 +652,31 @@ for(const failure of ['before','after'])for(const draft of ['', '还没发出的
  },{streamFailure:failure})
 })
 
+test('待恢复图片阻止题卡提交，刷新后仅明确放弃才可继续作答',{skip,timeout:25000},async()=>{
+ const draftKey='wrong-question-draft:pending-image-card:1'
+ await withConversation(entryQuestion('pending-image-card','请选择正确的结果'),async(page,requests,{imageUploads})=>{
+  await page.waitForSelector(card)
+  await page.click(`${card} input[value=A]`)
+  assert.equal(await page.$eval(`${card} button.primary`,button=>button.disabled),true,'图片仍待恢复时不能以题卡绕过附件')
+  await page.reload();await page.waitForSelector(card)
+  assert.equal(await page.$eval(`${card} button.primary`,button=>button.disabled),true,'刷新后仍保留附件保护')
+  assert.equal(requests.length,0)
+  await page.click('[data-testid="discard-unrestorable-image"]')
+  await page.click(`${card} input[value=A]`)
+  await page.waitForFunction(selector=>!document.querySelector(selector)?.disabled,{},`${card} button.primary`)
+  await page.click(`${card} button.primary`)
+  await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,1)
+  assert.equal(imageUploads(),0,'明确放弃后题卡不上传或清除其他聊天附件')
+ },{setupDraft:page=>page.evaluateOnNewDocument(draftKey=>{
+  if(sessionStorage.getItem('pending-image-card-seeded'))return
+  sessionStorage.setItem('pending-image-card-seeded','1')
+  sessionStorage.setItem('wrong-question-draft-session','pending-image-card')
+  sessionStorage.setItem(draftKey,JSON.stringify({practice:'图片说明仍待恢复'}))
+  sessionStorage.setItem(draftKey+':pending',JSON.stringify({requestId:'pending-image-request',stage:'practice',message:'图片说明仍待恢复',imagePending:true}))
+ },draftKey)})
+})
+
 test('错题辅导六处新增语义控件复用正式ElButton并保持双端主题键盘契约',{skip,timeout:25000},async()=>{
  const inspect=async(page,selector)=>{
   const state=await page.$eval(selector,node=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),color=document.createElement('span').style;color.color=s.getPropertyValue(node.disabled?'--color-text-secondary':'--color-secondary-dark').trim();return{element:node.tagName,formal:node.classList.contains('el-button'),type:node.type,height:r.height,width:r.width,color:s.color,expectedColor:color.color,bg:s.backgroundColor,outline:s.outlineStyle,disabled:node.disabled,visible:r.width>0&&r.height>0}})
