@@ -125,10 +125,15 @@ function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
   snapshot.value = accepted
-  const submitted=pending.value?.body?.action==='dialogue_answer'?pending.value.body:pending.value?.submittedAnswer
+  const directAnswer=pending.value?.body?.action==='dialogue_answer'
+  const submitted=directAnswer?pending.value!.body:pending.value?.submittedAnswer
+  const fromComposer=directAnswer?!pending.value!.preserveComposer:submitted?.fromComposer===true
   for(const round of accepted.dialoguePractice?.rounds || []) {
     if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1)!.answer
-    else if(!round.closed && typeof submitted?.requestId==='string' && round.id===submitted.questionId && round.responses.some(response=>response.requestId===submitted.requestId))delete answers.value[round.id]
+    if(typeof submitted?.requestId==='string' && round.id===submitted.questionId && round.responses.some(response=>response.requestId===submitted.requestId)){
+      if(!round.closed)delete answers.value[round.id]
+      if(fromComposer){input.value='';session.remember(phase.value,'')}
+    }
   }
 }
 async function load() {
@@ -203,7 +208,7 @@ async function pausePractice(){
     // Only the owner's pause command may consume a saved, unassessed answer.
     // Keep the original request locally until the replacement receipt is durable.
     const original=pending.value?.body
-    const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId}:pending.value?.submittedAnswer
+    const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId,...(!pending.value?.preserveComposer?{fromComposer:true as const}:{})}:pending.value?.submittedAnswer
     const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value),...(submittedAnswer?{submittedAnswer}:{})}
     if(!await persistIntent(intent) || !current(ticket))return
     pending.value=intent;busy.value=false;await run(intent)

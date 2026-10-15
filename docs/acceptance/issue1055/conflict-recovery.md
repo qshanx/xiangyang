@@ -447,3 +447,10 @@ not ok 9 - review \#1057: pause recovery race reconciles the exact assessed requ
 797c2db6 的真实登录、同型合成题图识别/学习地图、收录及错题本重进已完成，权威 sessionId 一致；真实模型 unclear 清卡、保留独立聊天草稿、公共框新补答实际提交、暂停/恢复/刷新和权威回显已通过。一轮换题先非法JSON、修复稿重复旧题而503，原请求同ID重试恢复；首轮失败保留，不称所有模型请求一次成功。默认新题多次实际返回填空，不据有限样本断言随机数故障；追加确定性协议测试证明旧实现确实接受与服务器所选题型不同的回复。
 
 旧业务实现配同一新增测试：20261015-192120-99578，724项704通过/3目标失败/17环境跳过；三个失败分别为 open != choice、choice != open、持续偏离未拒绝。更早191710轮是新增beforeEach类型错误，不计业务复现。修复将默认开始/换题题型写入本轮系统协议并核验实际返回，沿用一次修复，显式题型/证明与独立检验继续优先。精确提交的后续部分CI、真实模型完整页面及PR复审结果登记 Issue #1055。
+
+
+### 最终 Spec 复审：公共输入来源直接暂停 P1
+
+99f7eaba 最终 Standards 通过，但 Spec 发现公共框答案的响应丢失→直接暂停分支未保护。失败报告位于 `.runtime/pr-agent-review/99f7eabad46456999ae381ad46c155b489c74aa4-1792065333506/spec.json`，不作为通过复用。真实服务/真实模型实际保存 unclear 后，浏览器故障注入仅丢成功响应，暂停/恢复/刷新仍回填 `(x+`；原始红例 `/private/tmp/issue1055-public-pause-red-page/before-fix-result.json`、`before-fix-failure.json`。第一次注入驱动错误地要求 HTTP200，实际正常POST为201，已单列驱动错误，不计产品复现。
+
+最小修复在统一 apply 中按 questionId/requestId 核对明确公共输入来源，清空 input 并显式 remember 空串；暂停本地 metadata 保留该来源，刷新恢复只接受 true，旧未知来源保守保留。现有暂停测试扩至两种来源，并补齐无 pending 时后端保存 pause.message 的夹具语义；来源持久化及旧未知字段另有会话回归。源码未提交时的同一真实页面诊断已验证公共文字和后端 draftAnswer 均为空，新公共答案实际提交；这仅为修复前后诊断，不是新提交的完整部署验收。最终精确版本的部分 CI、重新部署、完整页面和独立复审只维护于 Issue #1055 / PR #1057。

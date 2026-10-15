@@ -136,3 +136,16 @@ test('暂停替换作答后的本地评估身份可重载，不进入后端命�
  assert.deepEqual(restored,intent)
  assert.equal('submittedAnswer' in restored.body,false)
 })
+
+for (const fromComposer of [true, undefined]) test(`pause recovery persists original composer source ${fromComposer === true ? 'known' : 'legacy unknown'} locally`, async () => {
+ const storage=memory(),target={kind:'photo-session',id:'source-recovery'}
+ const session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',3))
+ const submittedAnswer={questionId:'round-1',requestId:'original-answer',...(fromComposer === true ? {fromComposer:true} : {})}
+ const intent={path:'/action',body:session.command('pause',''),stream:false,submittedAnswer}
+ await session.persistIntent(intent)
+ const restored=createQuestionLearningSession(target,storage).restoreIntent()
+ assert.deepEqual(restored.submittedAnswer,submittedAnswer)
+ assert.equal('submittedAnswer' in restored.body,false)
+ assert.equal('fromComposer' in restored.body,false)
+})

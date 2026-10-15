@@ -139,7 +139,7 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
  } finally { await browser.close() }
 })
 
-for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review #1057: pause recovery ${outcome} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const fromCard of [true, false]) test(`review #1057: pause recovery ${outcome} ${fromCard ? 'card' : 'composer'} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
@@ -179,7 +179,7 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review
       snapshot.dialoguePractice.draftAnswer = snapshot.dialoguePending.message
       snapshot.messages.push({ role: 'user', content: snapshot.dialoguePending.message, requestId: snapshot.dialoguePending.requestId })
       delete snapshot.dialoguePending
-     }
+     } else snapshot.dialoguePractice.draftAnswer = body.message
     } else if (body.action === 'dialogue_resume') snapshot.dialoguePractice.status = 'active'
     else {
      assert.equal(body.action, 'dialogue_answer')
@@ -194,8 +194,9 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review
   const clickText = text => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text); if (!button) throw Error('Missing button: ' + text); button.click() }, text)
   await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
   await page.waitForSelector('.question-card textarea')
-  await page.type('.question-card textarea', '8')
-  await page.type('textarea[aria-label="给教练的消息"]', '我还想问中间项的符号')
+  if (fromCard) await page.type('.question-card textarea', '8')
+  const composerDraft = fromCard ? '我还想问中间项的符号' : '8'
+  await page.type('textarea[aria-label="给教练的消息"]', composerDraft)
   await page.$eval('.question-card button.primary', button => button.click())
   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('重试原请求')) && ![...document.querySelectorAll('button')].find(button => button.textContent.trim() === '重试原请求')?.disabled)
   await clickText('暂停')
@@ -212,15 +213,16 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review
   }
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === '继续练习' && !button.disabled) && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
   assert.equal(submissions[1].action, 'dialogue_pause')
-  const expected = ['assessed', 'race'].includes(outcome) ? '' : '8'
+  const expected = fromCard && !['assessed', 'race'].includes(outcome) ? '8' : ''
+  const expectedComposer = fromCard ? composerDraft : ['assessed', 'race'].includes(outcome) ? '' : '8'
   assert.equal(await page.$eval('.question-card textarea', el => el.value), expected, '只有本次请求确实评估过才清理草稿')
-  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号')
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), expectedComposer)
   await clickText('继续练习')
   await page.waitForFunction(() => !document.querySelector('.question-card textarea')?.disabled && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
-  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号', '恢复控制命令保留独立聊天草稿')
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), expectedComposer, '恢复控制命令保留独立聊天草稿')
   await page.reload(); await page.waitForSelector('.question-card textarea:not(:disabled)')
   assert.equal(await page.$eval('.question-card textarea', el => el.value), expected, '重载保持已评估/未评估的区别')
-  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号', '恢复后刷新仍保留独立聊天草稿')
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), expectedComposer, '恢复后刷新仍保留独立聊天草稿')
   if (['assessed', 'race'].includes(outcome)) {
    await page.$eval('textarea[aria-label="给教练的消息"]', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
    await page.type('textarea[aria-label="给教练的消息"]', '9')
@@ -230,6 +232,6 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review
   assert.equal(submissions.length, outcome === 'race' ? 6 : 4); assert.equal(submissions.at(-2).action, 'dialogue_resume')
   assert.equal(submissions.at(-1).message, ['assessed', 'race'].includes(outcome) ? '9' : '8')
   assert.notEqual(submissions.at(-1).requestId, submissions[0].requestId)
-  console.log('PAUSE_RECOVERY_REVIEW', JSON.stringify({ outcome, expected, submitted: submissions.at(-1).message }))
+  console.log('PAUSE_RECOVERY_REVIEW', JSON.stringify({ outcome, fromCard, expected, expectedComposer, submitted: submissions.at(-1).message }))
  } finally { await browser.close() }
 })
