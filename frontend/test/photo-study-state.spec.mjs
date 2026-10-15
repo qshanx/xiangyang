@@ -61,6 +61,14 @@ test('camera shutdown stops every acquired track', () => {
 
 const batchView = revision => ({ id: 'batch-1', revision, mode: 'collect', status: 'draft', targetNotebookId: null, pages: [], candidates: [{ id: 'candidate-1', revision, selected: true, regions: [], status: 'located', card: null, wrongQuestionId: null, error: null }] })
 
+test('collection without a notebook keeps a replayable unfiled manifest', () => {
+  const view = batchView(1)
+  const intent = photoCollectionIntent(view, ['candidate-1'], null)
+  assert.equal(intent.targetNotebookId, null)
+  assert.equal(photoCollectionIntent(view, ['candidate-1'], intent), intent)
+  assert.equal(photoCollectionIntent(view, ['missing'], null), null)
+})
+
 test('partial collection retry retains the complete reviewed manifest including successful receipts', () => {
   const first = { ...batchView(1), targetNotebookId: 7 }
   first.candidates[0].status = 'ready'

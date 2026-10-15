@@ -6,9 +6,10 @@ import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { QuestionCoachingService } from '../question-coaching/question-coaching.service'
 import { PhotoStudyService } from './photo-study.service'
 import { latencyTrace, messageKind, WrongQuestionLatency } from '../wrong-question-latency'
+import { MAX_SOURCE_IMAGE_BYTES } from '../wrong-question-source-image'
 
 const target = (id: string) => ({ kind: 'photo-session' as const, id })
-const upload = FileInterceptor('file', { limits: { files: 1, fileSize: 2 * 1024 * 1024 }, fileFilter: (_req, file, done) => done(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) })
+const upload = FileInterceptor('file', { limits: { files: 1, fileSize: MAX_SOURCE_IMAGE_BYTES }, fileFilter: (_req, file, done) => done(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) })
 
 @ActiveRole('student')
 @Controller('student/photo-study')

@@ -22,6 +22,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'question.missing': 'decision=ask 必须给出完整 question。',
   'question.current_assessment_required': '当前题尚未关闭，出新题前必须给出当前作答的评估。',
   'question.responseMode.invalid': 'question.responseMode 必须为 choice、judgment 或 open。',
+  'question.type_mode.mismatch': 'questionType 与 responseMode 必须一致：single_choice/multiple_choice 使用 choice，true_false 使用 judgment，fill_blank 使用 open；显式 multiple 标记必须与单选/多选题型一致。',
   'question.prompt.invalid_text': 'question.prompt 必须是非空文本且不超过6000字。',
   'question.answer.invalid_text': 'question.answer 必须是非空参考答案且不超过6000字。',
   'question.rubric.invalid_text': 'question.rubric 必须是非空判定依据且不超过6000字。',

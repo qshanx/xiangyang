@@ -31,6 +31,8 @@ test('quality tools stay in config while runtime and unknown changes retain thei
   assert.equal(classify(['docs/acceptance/photo-study-latency/admin-statistics-390-top.png']), 'docs')
   assert.equal(classify(['docs/acceptance/photo-study-latency/unregistered.json']), 'full', 'only screenshots are evidence-only')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging.sh']), 'partial')
+  assert.equal(classify(['scripts/wrongbook-eval/eval.test.mjs']), 'backend')
+  assert.equal(classify(['scripts/wrongbook-eval/unregistered.test.mjs']), 'full')
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/unregistered-review.mjs']), 'full', 'unregistered runtime cannot silently receive a smaller gate')
 })
 
@@ -80,13 +82,22 @@ test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
   assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
   assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
-  for (const path of ['CLAUDE.md', 'CONTEXT.md', 'ARCHITECTURE.md', 'PROJECT_LOG.md', 'TESTS.md']) {
+  for (const path of ['CLAUDE.md', 'ARCHITECTURE.md', 'CONTEXT.md', 'CONTRACT.md', 'PROJECT_LOG.md', 'TESTS.md', 'REGRESSION.md']) {
     assert.equal(classify([path]), 'docs', path)
     assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
     assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
   }
-  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
+  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'REGRESSION.mjs', 'REGRESSION.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
+})
+test('#1066 registers only exact synthetic review evidence without narrowing business gates', () => {
+  const prefix = 'docs/acceptance/issue1066-synthetic-evidence/'
+  const evidence = ['structured-output.json', 'structured-content-review.json', 'long-geometry.json', 'long-full-map-1440.png', 'long-full-map-390.png', 'long-last-step-390.png', 'long-source-diagram-1440.png'].map(name => prefix + name)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning')
+  assert.equal(classify([...evidence, 'backend/src/student/wrong-question-dialogue-practice.ts']), 'backend-student-learning')
+  for (const path of [prefix + 'other.json', prefix + 'other.png', prefix + 'long-full-map-320.png', prefix + 'run.mjs', prefix + 'nested/structured-output.json']) assert.equal(classify([path]), 'full', path)
 })
 test('fixed English visual evidence is documentation without exempting unknown files or runtime edits', () => {
   const prefix = 'docs/acceptance/english-ordered-vocabulary-visuals-20261006/'

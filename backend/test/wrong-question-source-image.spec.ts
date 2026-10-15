@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 
-const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64')
+const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=', 'base64')
 const card = { title: '如图，证明 BD=CD', type: 'short_answer', subject: '数学', knowledgePoints: ['全等三角形'], difficulty: 2, userAnswer: '不会', correctAnswer: 'BD=CD', errorReason: '待确认', remediation: '', stepHints: [], analysis: '', pitfalls: [], options: [], variants: [], diagramDescription: 'D在BC上，E为AD中点，AF平行BC。' }
 function fixture() {
   let draft: any, image: any, row: any

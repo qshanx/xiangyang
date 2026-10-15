@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import sharp = require('sharp')
 import { StudentUploadedWrongQuestionService } from '../student-uploaded-wrong-question.service'
-import { sourceImageData } from '../wrong-question-source-image'
+import { sourceImageData, MAX_SOURCE_IMAGE_BYTES, MAX_SOURCE_IMAGE_PIXELS } from '../wrong-question-source-image'
 import { StudentNotebooksService } from '../notebooks/student-notebooks.service'
 import type { BatchView, BatchViewState, CandidatePatch, CollectionStyle, EditableCard, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
@@ -358,13 +358,13 @@ export class PhotoStudyService {
   async savePage(userId: number, batchId: string, file: Express.Multer.File, requestId: string): Promise<BatchView> {
     validRequestId(requestId)
     if (!file?.buffer) throw new BadRequestException('请选择题图')
-    if (file.buffer.length > 10 * 1024 * 1024) throw new BadRequestException('每页图片不能超过10MiB')
+    if (file.buffer.length > MAX_SOURCE_IMAGE_BYTES) throw new BadRequestException('每页图片不能超过10MiB')
     const source = sourceImageData(file.mimetype, file.buffer)
     let normalized: Buffer, width: number, height: number
     try {
-      const image = sharp(source.data).rotate()
+      const image = sharp(source.data, { limitInputPixels: MAX_SOURCE_IMAGE_PIXELS, failOn: 'warning' }).rotate()
       const metadata = await image.metadata()
-      if (!metadata.width || !metadata.height || metadata.width < 1 || metadata.height < 1 || metadata.width > 20000 || metadata.height > 20000) throw new Error('invalid dimensions')
+      if (!metadata.width || !metadata.height || metadata.width < 1 || metadata.height < 1 || metadata.width > 20000 || metadata.height > 20000 || (metadata.pages || 1) !== 1) throw new Error('invalid dimensions')
       normalized = await image.toBuffer()
       const dimensions = await sharp(normalized).metadata()
       width = dimensions.width!; height = dimensions.height!

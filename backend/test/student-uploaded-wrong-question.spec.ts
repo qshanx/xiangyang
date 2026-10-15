@@ -18,7 +18,7 @@ function draftStore(create: (input: any) => Promise<any>) {
   prisma.$transaction = async (work: any) => work(prisma)
   return prisma
 }
-const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64')
+const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVR4nGP4DwYMEAoAU7oL9ZisIGcAAAAASUVORK5CYII=', 'base64')
 
 test('upload recognition reads the original picture into the GPT/Kimi coach without calling OCR', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wrong-question-upload-'))

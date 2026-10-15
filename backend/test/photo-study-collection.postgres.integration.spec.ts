@@ -166,13 +166,12 @@ test('partial failure, edited titles, target races, authorization and collection
       await assert.rejects(photos.complete(user.id, batch.id, completed.revision, 'manual-again'), /已结束/)
       await assert.rejects(photos.createCandidate(user.id, batch.id, region, completed.revision, 'manual-after-complete'), /已结束/)
     })
-    await t.test('foreign candidates and missing targets fail before model or content work', async () => {
+    await t.test('foreign candidates fail before model or content work', async () => {
       const { batch, candidates } = await fixture()
       const missing = await fixture(['计算'], null)
       const beforeCalls = calls, beforeQuestions = await prisma.question.count()
       await assert.rejects(service.collect(other.id, batch.id, [candidates[0].id], 'foreign'))
       await assert.rejects(service.collect(user.id, batch.id, [missing.candidates[0].id], 'wrong-batch'))
-      assert.equal((await service.collect(user.id, missing.batch.id, [missing.candidates[0].id], 'no-target'))[0].error, '请选择目标错题本')
       assert.equal(calls, beforeCalls); assert.equal(await prisma.question.count(), beforeQuestions)
     })
     await t.test('an edited invalid title cannot persist an old answer', async () => {

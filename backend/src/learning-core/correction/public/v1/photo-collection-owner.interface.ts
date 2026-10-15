@@ -2,7 +2,7 @@
 export interface PhotoCollectionOwner {
   supersede(input: { userId: number; wrongQuestionIds: number[]; supersededAt: Date }, transaction: unknown): Promise<{ count: number }>
   create(input: {
-    userId: number; notebookId: number; questionId: number; userAnswer: string; correctAnswer: string
+    userId: number; notebookId: number | null; questionId: number; userAnswer: string; correctAnswer: string
     errorReason: string; remediation: string; analysis: string; difficulty: number
     sourceVersion: string; sourceContextRef: string; card: unknown
   }, transaction: unknown): Promise<{ id: number }>

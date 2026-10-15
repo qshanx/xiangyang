@@ -82,6 +82,33 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const json = (value: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
     const post = async (path: string, value: unknown) => { const response = await send(path, json(value)); assert.ok(response.ok, await response.clone().text()); return await response.json() as any }
     let batch = await post('/photo-study/batches', { mode: 'collect', targetNotebookId: book.id, requestId: 'revision-batch' })
+    const beforeRejectedUpload = {
+      pages: await prisma.photoStudyPage.count(),
+      coachingImages: await prisma.photoStudyCoachingImage.count(),
+      wrongQuestions: await prisma.wrongQuestion.count(),
+    }
+    const rejectedUpload = async (path: string, bytes: Uint8Array, requestId: string, expectedStatus: number) => {
+      const body = new FormData()
+      const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+      body.append('file', new Blob([copy], { type: 'image/png' }), 'too-large.png')
+      body.append('requestId', requestId)
+      const response = await send(path, { method: 'POST', body })
+      assert.equal(response.status, expectedStatus, `${path}: ${await response.text()}`)
+    }
+    // These are real multipart requests. The 64MiB source covers the large-file
+    // fixture while the remaining two routes prove the same server ceiling is wired
+    // at each student-facing image entry before any persistence or model work.
+    const sixtyFourMiB = new Uint8Array(64 * 1024 * 1024 + 1)
+    const justOverLimit = new Uint8Array(10 * 1024 * 1024 + 1)
+    await rejectedUpload(`/photo-study/batches/${batch.id}/pages`, sixtyFourMiB, 'revision-page-64m', 413)
+    await rejectedUpload('/photo-study/sessions/missing-session/coaching/image', justOverLimit, 'revision-coach-limit', 413)
+    await rejectedUpload('/wrong-questions/999999/coaching/image', justOverLimit, 'revision-wrong-limit', 413)
+    await rejectedUpload(`/photo-study/batches/${batch.id}/pages`, new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), 'revision-page-truncated', 400)
+    assert.deepEqual({
+      pages: await prisma.photoStudyPage.count(),
+      coachingImages: await prisma.photoStudyCoachingImage.count(),
+      wrongQuestions: await prisma.wrongQuestion.count(),
+    }, beforeRejectedUpload)
     const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const form = new FormData(); form.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'questions.png'); form.append('requestId', 'revision-page')
     batch = await (await send(`/photo-study/batches/${batch.id}/pages`, { method: 'POST', body: form })).json() as any
@@ -200,7 +227,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const resumedStart = await post(`/photo-study/candidates/${oldCandidate.id}/teacher`, { expectedRevision: oldCandidate.revision, expectedBatchRevision: batch.revision, requestId: 'resume-enrolled' })
     assert.equal(resumedStart.sessionId, oldStart.sessionId)
     batch = await read()
-    const originalRows = await prisma.wrongQuestion.findMany({ where: { userId: user.id }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } })
+    const originalRows = await prisma.wrongQuestion.findMany({ where: { userId: user.id }, orderBy: { id: 'asc' }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } })
     const attemptCount = await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } })
     const command = { allowProtectedRevision: true, expectedRevision: batch.revision, requestId: 'merge-revision', candidates: batch.candidates.map((candidate: any) => ({ id: candidate.id, expectedRevision: candidate.revision })), groups: [{ regions: batch.candidates.flatMap((candidate: any) => candidate.regions) }] }
     batch = await post(`/photo-study/batches/${batch.id}/structure`, command)
@@ -235,7 +262,7 @@ test('public enrollment revision replaces two effective mistakes with one while 
     assert.equal(effectiveList[0].id, currentEnrollment[0].wrongQuestionId)
     assert.equal((await (await send('/wrong-questions/summary')).json() as any).pendingCount, 1)
     assert.equal((await (await send('/wrong-question-notebooks')).json() as any[]).find(item => item.id === book.id).count, 1)
-    assert.deepEqual(await prisma.wrongQuestion.findMany({ where: { id: { in: originalRows.map(row => row.id) } }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } }), originalRows)
+    assert.deepEqual(await prisma.wrongQuestion.findMany({ where: { id: { in: originalRows.map(row => row.id) } }, orderBy: { id: 'asc' }, select: { id: true, wrongCount: true, errorOccurrenceCount: true } }), originalRows)
     assert.equal(await prisma.learnerQuestionAttempt.count({ where: { learnerId: user.id } }), attemptCount)
     batch = await read(); const current = batch.candidates[0]
     const currentStart = await post(`/photo-study/candidates/${current.id}/teacher`, { expectedRevision: current.revision, expectedBatchRevision: batch.revision, requestId: 'current-start' })

@@ -12,7 +12,7 @@ export type SolveView = { candidateId: string; revision: number; answer: string;
 export type CollectionResult = { candidateId: string; wrongQuestionId: number | null; error: string | null }
 export type CollectionCommand = {
   expectedBatchRevision: number
-  targetNotebookId: number
+  targetNotebookId: number | null
   candidates: Array<{ id: string; expectedRevision: number }>
 }
 

@@ -5,6 +5,62 @@
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
 
+## CI 整组计时回归
+
+### TEST-CI-BROWSER-WATCHDOG-001
+
+- 状态：已覆盖；用途：回归保护、规则保护；层级：单元、集成。
+- 来源：[#1066 整组时限授权](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6143861876)，成功标准由 Issue 维护。
+- 资产/节点：`scripts/test/core-learning-runner.spec.mjs` 的 `18-minute whole-suite watchdog` 与 `whole-suite watchdog still rejects unfinished runs`；执行组为本地 CI configuration。
+- 输入/边界：计时参数通过受控 spawn seam 核对；临时 Node 子进程真实执行三个串行延时用例，分别完整结束、被整组截断或单项超时。没有启动业务服务或模拟业务结果。
+- 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。先红 1 失败/1 通过；仅修改 browser 外层默认值后整文件 12/12、零跳过通过。
+- 未验证边界：计时合同通过不代表完整浏览器或新提交 CI 已通过，实际统一门禁结果以 #1066 为准。
+
+### TEST-CI-DOC-SCOPE-001
+
+- 状态：已覆盖；用途：回归保护；层级：单元；来源：[#1066 文档范围阻断](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6143978923)。
+- 资产：`scripts/test/local-ci-plan.spec.mjs` 的 `documentation and CI configuration avoid business regression`，已进入 configuration 执行组；核对既有根文档分类、混合业务/配置不收窄及相邻可执行文件仍阻断。
+- 命令：`node --test --test-name-pattern='documentation and CI configuration avoid' scripts/test/local-ci-plan.spec.mjs`。原REGRESSION.md返回full先红1/1失败，精确登记后1/1通过；纯分类无外部服务，完整统一门禁仍另验。
+
+## #1066 独立审查缺口保护
+
+### TEST-CI-MOBILE-REFRESH-001
+
+- 来源：[#1066 原生离页确认复现](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6158809640)；资产：`frontend/test/mobile-release.browser.integration.spec.mjs` 的手机多图收录/刷新原用例。
+- 规则：明确刷新须处理原生beforeunload，并以新导航后的新GET验证完成批次；不能误用收录follow-up响应或悬置promise。只有该刷新期间的beforeunload可确认，其他dialog/处理失败仍断言失败；原图片、两题身份、唯一收录/核对、刷新恢复与布局断言不变。
+- 实际红绿：仅观察CDP即原例红、beforeunload后无导航；合成首次completed GET延迟1秒同样红。仅改驱动后同延迟输入1/1通过，去除临时注入后原完整文件连续两轮6/6、0skip/cancel、exit0（14666/10126ms）；8秒等待/60秒用例未增。属于真实浏览器+合成HTTP集成，不是生产代码修复；新固定提交统一CI另验。
+
+### TEST-WRONG-JUDGMENT-SEMANTICS-001
+
+- 来源：[#1066 双轴审查失败及修复边界](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6145598966)。规则：判断控件与评分语义一致，保留历史标签、完整理由和原答，不猜坏选项或降低完成条件。
+- 资产：`backend/test/wrong-question-dialogue-practice.spec.ts` 的“判断语义”及题型/生成修复/coaching动作回归；明确同义、颠倒顺序、未知/重复/矛盾拒绝、理由失败、原JSON保存、唯一收据/重放与安全回退。
+- 层级/状态：公开协议及实际服务的确定性集成，初红9/9失败，修后相关定向50/50、零跳过。命令：在backend运行 `node --test --require ts-node/register --test-name-pattern='判断语义|题型一致性|photo card reason protocol|提交后下一题|客观题按已保存答案' test/wrong-question-dialogue-practice.spec.ts`。真实模型及最终统一门禁另验，不以确定性替代。
+- 补查拍题历史兼容：`wrong-question-coach-entry.browser.integration.spec.mjs` 的“拍题会话恢复旧判断题”以缺少 `questionType`、但保留 `responseMode: judgment` 和旧 A/B 选项的 snapshot 进入真实 Vue/Chrome；必须显示“正确／错误”而不是单选 A/B。该用例锁住展示兼容，后端收据与真实模型验收仍由各自专项负责。
+
+### TEST-PHOTO-SESSION-RECOVERY-001
+
+- 来源：[#1066 AC-04 真实 HTTP／PostgreSQL 补验](https://github.com/qshanx/xiangyang/issues/1066)。规则：拍题 session 的显式作答在判分暂时失败后保留同一待处理凭证；同 request 并发、丢弃成功响应后的读取和重放都只能形成一份正确收据，完成只能发生在收据存在之后。
+- 资产/层级：`backend/test/photo-coaching.postgres.integration.spec.ts` 的 `photo four-step private state, concurrent start/edit, attachments and linked legacy refresh`，经真实 Nest JWT/HTTP、临时 loopback PostgreSQL、Prisma 和重新实例化的服务回读；模型为确定性夹具。
+- 命令/实际结果：`bash backend/scripts/test-photo-study-postgres.sh` 正常退出。覆盖一次 `503` 判分故障后的 `dialoguePending`、同 request 并发、成功 HTTP 响应不消费、刷新读取和同 request 重放、数据库唯一收据、越权拒绝及服务重建后的完成回读；不代表真实模型、生产环境或浏览器端恢复验收。
+
+### TEST-PHOTO-UPLOAD-HTTP-LIMITS-001
+
+- 来源：[#1066 AC-08 三入口服务端图片限制](https://github.com/qshanx/xiangyang/issues/1066)。规则：主拍题页、拍题会话附件和错题教练附件都必须在真实 multipart HTTP 层拒绝超过 10MiB 的图片，拒绝不能留下页面、附件或错题写入；主拍题还必须经实际服务端解码拒绝截断 PNG。
+- 资产/层级：`backend/test/photo-study-revision.postgres.integration.spec.ts` 的隔离 Nest/JWT/Prisma 宿主。主拍题发送 64MiB+ PNG MIME 样本，两个附件入口发送 10MiB+ 样本；截断 PNG 发送到主拍题页。三条请求分别断言 413、413、413 与 400，并核对 `photoStudyPage`、`photoStudyCoachingImage` 与 `wrongQuestion` 计数不变。
+- 命令/实际结果：`bash backend/scripts/test-photo-study-postgres.sh` 正常退出；临时 PostgreSQL 只监听 loopback，不启动 staging、不执行 `sync`。这验证服务端拒绝层，不替代原始 11MiB 图片、真实压缩后识别质量或线上验收。
+
+### TEST-PHOTO-UPLOAD-RECOVERY-001
+
+- 同一来源及总Spec V-08。资产：`frontend/test/photo-image-optimization.browser.integration.spec.mjs` 的“主拍题失败后刷新”，真实Vue/Chrome/IndexedDB、受控HTTP故障；覆盖8MiB prepared字节、丢响应、上传前失败、缺Blob、存储失败、身份变化、多图剩余队列、建批次旧身份回调和恢复互斥。
+- 层级/状态：组件集成。原刷新重试入口缺失先红；新增建批次切身份原上传1次而非0次再红，修后八场景1/1通过约24秒，原8秒等待未加长。共享辅导owner既有26/26仍通过。命令：在frontend、配置Chrome后运行 `node --test --experimental-strip-types --test-name-pattern='^主拍题失败后刷新' test/photo-image-optimization.browser.integration.spec.mjs`。不冒充真实后端、模型或原11MB照片质量验收。
+- 补查草稿继续入口：延迟updateRoute期间新图上传先红2次!=1次；入口先锁定并恢复旧队列后，同输入九场景1/1通过（20868ms），完整原文件5/5、0fail/skip/cancel且exit0（35180ms）。原60秒用例和8秒等待不变，保存的同文件/hash/request重试与确认后清理断言保留。
+- 补查错题题卡入口：`wrong-question-coach-entry.browser.integration.spec.mjs` 的“待恢复图片阻止题卡提交”复现 `imagePending` 暂存标记，验证题卡填写后、刷新后均不能绕过待恢复附件；只有学生明确放弃后，才可产生一次不带图片的题卡作答。真实 Vue/Chrome/受控 HTTP 回归通过；不替代三入口、真实后端或原始大图验收。
+
+### TEST-PHOTO-ARCHIVE-CONTROLS-001
+
+- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`，原归档失败/重试/创建/刷新/状态保护断言保留，增加正式基础控件、双主题五宽、44px、焦点、键盘和禁用检查。
+- 层级/状态：真实页面浏览器+受控HTTP；原native组件缺少el-select先红，动画中间态及程序click未关闭浮层的驱动失败保留。改用实际键盘End/Enter选择、等待选中值及浮层关闭后，最新build原文件2/2、零跳过通过（13528ms）。6秒等待、45秒用例时限及布局阈值不变，等待真实过渡完成而非加sleep；真实API联调及最终CI另验。
+
 ## #28 PeriodicLearningSummary 自动化
 
 `TEST-PERIODIC-SUMMARY-003` 覆盖自动/late-evidence job 的稳定 business key、同 generation 重放、next generation 新 job、Event inbox 去重、committed Evidence fence 的私有锁序，以及 generated event 无消费者安全停放。测试只经 PeriodicLearningSummary、其私有 automation/refresh handler、Prisma store observable transaction seam 与一个既有 Nest Pump；不引入 HTTP、提醒或数据库连接。

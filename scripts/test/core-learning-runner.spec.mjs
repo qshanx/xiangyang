@@ -4,6 +4,47 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+
+test('browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines', t => {
+  const timeouts = []
+  const stub = t.mock.method(childProcess, 'spawnSync', (_command, _args, options) => {
+    timeouts.push(options.timeout)
+    return { status: 0, signal: null, stdout: 'TAP version 13\n# Subtest: bounded behavior\nok 1 - bounded behavior\n# tests 1\n# pass 1\n# fail 0\n# skipped 0\n# cancelled 0\n# todo 0\n', stderr: '' }
+  })
+  syncBuiltinESMExports()
+  try {
+    for (const options of [{ name: 'browser' }, { name: 'backend' }, { name: 'browser-postgres' }, {}, { name: 'browser', timeout: 123 }]) {
+      assert.equal(runTests([], options).success, true)
+    }
+    assert.deepEqual(timeouts, [18 * 60_000, 720_000, 720_000, 720_000, 123])
+  } finally {
+    stub.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('whole-suite watchdog still rejects unfinished runs and cannot waive a per-test timeout', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'core-watchdog-'))
+  try {
+    const file = join(directory, 'probe.mjs')
+    writeFileSync(file, "import test from 'node:test';import {setTimeout as delay} from 'node:timers/promises';for(let i=0;i<3;i++)test('serial '+i,{timeout:500},async()=>{await delay(100)});\n")
+    const args = ['--test', '--test-reporter=tap', '--test-concurrency=1', file]
+    const truncated = runTests(args, { name: 'browser', timeout: 250 })
+    assert.equal(truncated.success, false)
+    assert.match(truncated.report.error, /ETIMEDOUT/)
+    const complete = runTests(args, { name: 'browser', timeout: 3000 })
+    assert.equal(complete.success, true, complete.output)
+    assert.equal(complete.report.tests, 3)
+    writeFileSync(file, "import test from 'node:test';import {setTimeout as delay} from 'node:timers/promises';test('individual deadline',{timeout:30},async()=>{await delay(100)});\n")
+    const expired = runTests(args, { name: 'browser', timeout: 3000 })
+    assert.equal(expired.success, false)
+    assert.equal(expired.report.error, undefined)
+    assert.match(expired.output, /testTimeoutFailure/)
+    assert.ok(expired.report.cancelled > 0)
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
 
 test('browser core gate includes vocabulary and lesson animation learner journeys', () => {
   const suites = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url), 'utf8'))

@@ -4,7 +4,16 @@ import {
   buildAiCoachAnswerMessage,
   parseAiCoachAnswer,
   splitAiCoachMessage,
+  displayAiCoachAnswer,
 } from '../src/utils/aiCoachQuestion.ts'
+
+test('复合作答公开展示按给定历史题卡的空位ID排序，保留理由且不改传输编码', () => {
+  const question = { id: 'saved-blanks', type: 'fill_blank', stem: '旧题', blanks: [{ id: 'first', label: '第一句' }, { id: 'second', label: '第二句' }], requireReason: true }
+  const raw = '{"answers":[{"id":"second","value":"is"},{"id":"first","value":"are"}],"reason":"Parents is plural."}'
+  assert.equal(displayAiCoachAnswer(question, raw), '第一句：are；第二句：is\n理由：Parents is plural.')
+  assert.equal(parseAiCoachAnswer(buildAiCoachAnswerMessage(question, raw)).answer, raw, '可读展示不重排或改写协议中保存的原答案')
+  assert.equal(displayAiCoachAnswer({ id: 'judgment', type: 'true_false', stem: '判断', requireReason: true }, '{"answers":[{"id":"answer","value":"错误"}],"reason":"I takes am."}'), '错误\n理由：I takes am.')
+})
 
 test('AI 教练选择题协议只接受 A-D 四个选项', () => {
   const content = `先想一想。\n[AI_COACH_QUESTION]{"id":"q-1","type":"single_choice","stem":"2+2 等于多少？","options":[{"label":"A","text":"1"},{"label":"B","text":"2"},{"label":"C","text":"3"},{"label":"D","text":"4"}]}[/AI_COACH_QUESTION]`

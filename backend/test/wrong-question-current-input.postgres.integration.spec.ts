@@ -92,13 +92,15 @@ test('accepted current input reaches the final model boundary intact, including 
     attachment.set('requestId', 'current-input-attachment'); attachment.set('mode', 'conversation')
     const attached = await call(`wrong-questions/${id}/coaching/image`, attachment)
     assert.equal(attached.status, 201, JSON.stringify(attached.data))
-    const answer = `[AI_COACH_ANSWER]${JSON.stringify({ id: 'long-card', answer: '甲'.repeat(850) + '关键条件：x必须为正数' + '乙'.repeat(850) })}[/AI_COACH_ANSWER]`
+    // This regression covers ordinary long conversation input with an image.
+    // Reserved card submissions require a saved practice task and are covered
+    // by the bound-card submission tests, not a fabricated review-stage card.
+    const answer = '我的长作答：' + '甲'.repeat(850) + '关键条件：x必须为正数' + '乙'.repeat(850)
     const body = { action: 'conversation_send', stage, message: answer, imageId: attached.data.imageId, requestId: 'current-input-retry' }
     failNext = true
     assert.equal((await action(body)).status, 503)
     for (let index = 0; index < 8; index++) {
       assert.equal((await action({ action: 'conversation_send', stage, message: `另一个问题 ${index}`, requestId: `intervening-input-${index}` })).status, 201)
-      assert.ok(calls.at(-1).filter((item: any) => item.role !== 'system').every((item: any) => !textOf(item).includes('[AI_COACH_ANSWER]') || textOf(item).includes('[/AI_COACH_ANSWER]')), 'old structured records must not be truncated into partial JSON')
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await action(body)
@@ -114,6 +116,21 @@ test('accepted current input reaches the final model boundary intact, including 
     assert.equal((await action({ ...body, message: '字'.repeat(4001), requestId: 'current-input-too-long' })).status, 400)
     assert.equal(calls.length, count)
     assert.equal((await action({ ...body, message: answer + '不同' })).status, 409)
+    const retryCard = { id: 'image-separate-card', type: 'single_choice', stem: '选择正确结果', options: [{ label: 'A', text: '4' }, { label: 'B', text: '9' }] }
+    assert.equal((await action({ action: 'conversation_stage', stage, targetStage: 'practice', message: '', requestId: 'enter-practice-for-card-retry' })).status, 201)
+    stage = 'practice'; reply = `[AI_COACH_QUESTION]${JSON.stringify(retryCard)}[/AI_COACH_QUESTION]`
+    const generatedCard = await action({ action: 'conversation_send', stage, message: '请出一道带选项的练习', requestId: 'image-separate-card-question' })
+    assert.equal(generatedCard.status, 201)
+    const questionMessageId = generatedCard.data.conversation.messages.find((item: any) => item.role === 'assistant' && item.content.includes('image-separate-card'))?.id
+    assert.equal(typeof questionMessageId, 'string')
+    reply = JSON.stringify({ hintProvided: false, target: '当前题核对', reply: '选项 A 正确。', decision: 'explain', reason: '已核对当前题作答', question: null, assessment: { verdict: 'correct', quote: 'A', feedback: '选项 A 正确。' } })
+    const cardAnswer = `我的选择：A\n\n[AI_COACH_ANSWER]${JSON.stringify({ questionId: retryCard.id, questionMessageId, questionType: 'single_choice', answer: 'A' })}[/AI_COACH_ANSWER]`
+    const cardRetry = { action: 'conversation_send', stage, message: cardAnswer, requestId: 'image-separate-card-retry' }
+    failNext = true
+    assert.equal((await action(cardRetry)).status, 503)
+    const failedCardUser = (await call(`wrong-questions/${id}/coaching`)).data.conversation.messages.find((item: any) => item.requestId === cardRetry.requestId)
+    assert.equal(failedCardUser?.imageId, undefined, '题卡请求从未绑定独立聊天附件')
+    assert.equal((await action({ ...cardRetry, imageId: attached.data.imageId })).status, 409, '独立聊天图片不能追加到原题卡 requestId')
     const card = (stem: string) => `[AI_COACH_QUESTION]${JSON.stringify({ id: 'interrupted-card', stem })}[/AI_COACH_QUESTION]`
     reply = card('甲'.repeat(2795 - card('').length))
     failNext = true

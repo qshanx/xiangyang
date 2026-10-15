@@ -34,6 +34,9 @@ const { rollbackPrivateTriangleCandidate } = require('../../deploy/scripts/grade
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const points = CONTRACT.knowledgePoints.map(([key, name]) => ({ key, name, state: 'pending', blockKeys: ['block:0'] }))
 const triangleIngressRoot = '/private/tmp/xiangyang-grade7-upper-math-1-1-triangle-review-ingress'
+// Fixed source files are release ingress, not repository fixtures. They run
+// only when the textbook acceptance caller explicitly opts in.
+const fixedIngressTest = process.env.TEXTBOOK_FIXED_INGRESS_ACCEPTANCE === '1' ? test : test.skip
 
 function candidate(): any {
   return {
@@ -321,7 +324,7 @@ test('outer immutable compensation gate retains assets for a receipt-bound recov
   assert.equal(canCleanupTriangleCandidateAssetsAfterFailure(true, new Error('UNRELATED_FAILURE')), false)
 })
 
-test('CJS reclaims receipt-created assets when arming the triangle recovery record fails', async () => {
+fixedIngressTest('CJS reclaims receipt-created assets when arming the triangle recovery record fails', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-recovery-arm-failure-'))
   const reports = join(root, 'reports')
   const course = join(root, 'teacher-structure-candidates', '62')
@@ -380,7 +383,7 @@ test('CJS reclaims receipt-created assets when arming the triangle recovery reco
   }
 })
 
-test('receipt deletion failure retains both immutable assets for same-receipt recovery', async () => {
+fixedIngressTest('receipt deletion failure retains both immutable assets for same-receipt recovery', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-receipt-delete-failure-'))
   const reports = join(root, 'reports')
   const course = join(root, 'teacher-structure-candidates', '62')
@@ -438,7 +441,7 @@ test('receipt deletion failure retains both immutable assets for same-receipt re
   }
 })
 
-test('CJS creates receipt-bound recovery when a receipt is linked before its recovery record', async () => {
+fixedIngressTest('CJS creates receipt-bound recovery when a receipt is linked before its recovery record', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-receipt-before-recovery-'))
   const reports = join(root, 'reports')
   const course = join(root, 'teacher-structure-candidates', '62')
@@ -514,7 +517,7 @@ test('CJS creates receipt-bound recovery when a receipt is linked before its rec
   }
 })
 
-test('CJS rollback resumes a write-ahead receipt if a crash happens after recovery is armed but before the sidecar is visible', async () => {
+fixedIngressTest('CJS rollback resumes a write-ahead receipt if a crash happens after recovery is armed but before the sidecar is visible', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-pre-sidecar-recovery-'))
   const reports = join(root, 'reports')
   const course = join(root, 'teacher-structure-candidates', '62')
@@ -573,7 +576,7 @@ test('CJS rollback resumes a write-ahead receipt if a crash happens after recove
   }
 })
 
-test('CJS rollback resumes the same write-ahead receipt after the sidecar becomes visible before the importer observes failure', async () => {
+fixedIngressTest('CJS rollback resumes the same write-ahead receipt after the sidecar becomes visible before the importer observes failure', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-post-sidecar-recovery-'))
   const reports = join(root, 'reports')
   const course = join(root, 'teacher-structure-candidates', '62')
@@ -625,7 +628,7 @@ test('CJS rollback resumes the same write-ahead receipt after the sidecar become
   }
 })
 
-test('fresh envelope rollback removes only the candidate written by its backup', async () => {
+fixedIngressTest('fresh envelope rollback removes only the candidate written by its backup', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-rollback-'))
   const reports = join(root, 'reports')
   try {
@@ -665,7 +668,7 @@ test('fresh envelope rollback removes only the candidate written by its backup',
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('release rollback restores only the exact applied sidecar and refuses divergent or symlink input', async () => {
+fixedIngressTest('release rollback restores only the exact applied sidecar and refuses divergent or symlink input', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-release-rollback-'))
   const reports = join(root, 'reports'), candidateDirectory = join(root, 'teacher-structure-candidates', '62')
   const candidatePath = join(candidateDirectory, '690.json')
@@ -720,7 +723,7 @@ test('release rollback restores only the exact applied sidecar and refuses diver
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('triangle rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
+fixedIngressTest('triangle rollback treats a completed shared-PDF and removed-manifest cleanup as idempotent', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-shared-pdf-completed-rollback-'))
   const reports = join(root, 'reports')
   const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
@@ -776,7 +779,7 @@ test('triangle rollback treats a completed shared-PDF and removed-manifest clean
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
-test('release rollback resumes immutable cleanup after its sidecar has already been restored', async () => {
+fixedIngressTest('release rollback resumes immutable cleanup after its sidecar has already been restored', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-release-resume-'))
   const reports = join(root, 'reports'), candidateDirectory = join(root, 'teacher-structure-candidates', '62')
   const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`
@@ -831,7 +834,7 @@ test('release rollback resumes immutable cleanup after its sidecar has already b
   }
 })
 
-test('triangle rollback resumes the same receipt when a pending asset becomes shared during interrupted cleanup', async () => {
+fixedIngressTest('triangle rollback resumes the same receipt when a pending asset becomes shared during interrupted cleanup', async () => {
   const root = await fs.mkdtemp(join(tmpdir(), 'triangle-shared-asset-recovery-'))
   const reports = join(root, 'reports'), candidateDirectory = join(root, 'teacher-structure-candidates', '62')
   const pdfRef = `sha256/${CONTRACT.pdfSha256.slice(0, 2)}/${CONTRACT.pdfSha256}`

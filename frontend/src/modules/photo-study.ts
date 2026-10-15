@@ -20,7 +20,7 @@ export type CollectionResult = { candidateId: string; wrongQuestionId: number | 
 export type CollectionIntent = {
   batchId: string
   expectedBatchRevision: number
-  targetNotebookId: number
+  targetNotebookId: number | null
   candidates: Array<{ id: string; expectedRevision: number }>
   requestId: string
 }
@@ -28,7 +28,7 @@ export type DisplayBounds = { left: number; top: number; width: number; height: 
 
 export function photoCollectionIntent(view: BatchView, ids: string[], previous: CollectionIntent | null): CollectionIntent | null {
   const candidates = ids.map(id => view.candidates.find(item => item.id === id)).filter((item): item is CandidateView => !!item).map(item => ({ id: item.id, expectedRevision: item.revision }))
-  if (!view.targetNotebookId || !ids.length || candidates.length !== ids.length) return null
+  if (!ids.length || candidates.length !== ids.length) return null
   // Successful items disappear from the button's ready selection, but remain in the replay manifest.
   const remaining = previous?.candidates.filter(item => view.candidates.find(candidate => candidate.id === item.id)?.status !== 'collected')
   const sameSelection = previous?.batchId === view.id && previous.targetNotebookId === view.targetNotebookId
