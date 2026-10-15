@@ -14,6 +14,8 @@
 
 题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
 
+默认 start_practice / replace_without_assessment 新题的随机单选/填空要求在既有模型协议内校验；显式题型、证明/解释及一次独立正确后的非选择检验继续优先。不匹配只使用既有一次修复，失败保持原 503 / wrong_question_ai_unavailable / dialogue_invalid_payload 形状；固定诊断原因码新增 `question.responseMode.selected_required`，不携带模型正文或学生数据。无 HTTP 字段、Schema 或迁移变化；旧客户端继续按原错误消息恢复，回滚后端即可撤回此校验。
+
 ## 学生私人学习项目（2026-09-10）
 
 - `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`；private/no-store。

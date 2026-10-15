@@ -1,10 +1,12 @@
-import { test } from 'node:test'
+import { test, beforeEach } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
+// Keep unrelated protocol fixtures on their existing open-card path.
+beforeEach(t => { if ('mock' in t) t.mock.method(Math,'random',()=>0.9) })
 const ask = { hintProvided:false, target:'核对中间项', reply:'检验刚才的符号问题。', decision:'ask', reason:'辨别反例', assessment:null, question:{responseMode:'open',prompt:'$x^2-8x+9$ 是否等于 $(x-3)^2$？说明理由。',answer:'不等于',rubric:'展开后中间项为 -6x，与 -8x 不同'} }
 test('按需题卡随机建议单选或填空，不跟随原题类型；普通追问不出题', async t => {
  const requests:any[]=[]
@@ -27,6 +29,41 @@ test('按需题卡随机建议单选或填空，不跟随原题类型；普通�
  const followup=await service.dialoguePracticeTurn({...context,intent:'conversation',message:'为什么中间项是正号？'})
  assert.equal(followup.question,null);assert.equal(followup.assessment,null)
  assert.deepEqual(requests.map(request=>JSON.parse(request.messages.find((item:any)=>item.role==='user').content).suggestedQuestionFormat),['single_choice','fill_blank','fill_blank',undefined])
+})
+for(const selected of ['choice','open'] as const) test(`默认新题必须采用随机选定的${selected}题型，模型偏离时沿用一次修复`,async t=>{
+ t.mock.method(Math,'random',()=>selected==='choice'?0.1:0.9)
+ const requests:any[]=[]
+ const choice={...ask,question:{responseMode:'choice',prompt:'2+3=（ ）',answer:'A',rubric:'加法',multiple:false,options:[{label:'A',content:'5'},{label:'B',content:'6'}]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);const mode=requests.length===1?(selected==='choice'?'open':'choice'):selected;return {content:JSON.stringify(mode==='choice'?choice:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(result.question?.responseMode,selected)
+ assert.equal(requests.length,2,'偏离题型不能静默接受；复用已有一次修复预算')
+})
+test('随机单选修复后仍给填空时拒绝，不改变题型或无限重试',async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ let calls=0
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await assert.rejects(()=>service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道',practice:{status:'active',target:'',rounds:[]}}),error=>{
+  assert.deepEqual((error as any).getResponse().errors.validationDiagnostic,{initial:'question.responseMode.selected_required',repair:'question.responseMode.selected_required'});return true
+ })
+ assert.equal(calls,2)
+})
+for(const explicit of [{message:'请出单选题',random:0.9,mode:'choice'},{message:'请出一道证明题，解释理由',random:0.1,mode:'open'}]) test(`显式要求优先于默认随机：${explicit.message}`,async t=>{
+ t.mock.method(Math,'random',()=>explicit.random)
+ let calls=0
+ const response=explicit.mode==='choice'?{...ask,question:{responseMode:'choice',prompt:'2+3=（ ）',answer:'A',rubric:'加法',multiple:false,options:[{label:'A',content:'5'},{label:'B',content:'6'}]}}:ask
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(response)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:explicit.message,practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(result.question?.responseMode,explicit.mode);assert.equal(calls,1)
 })
 test('错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步', async () => {
  let request:any

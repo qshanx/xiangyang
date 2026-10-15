@@ -33,7 +33,7 @@ import { STUDENT_WRONG_QUESTION_LEGACY_BOOK, createStudentWrongQuestionLegacyBoo
 import { STUDENT_WRONG_QUESTION_LEGACY_MASTERY, PrismaStudentWrongQuestionLegacyMastery, createPrismaLegacyMasteryStore } from '../src/student/student-wrong-question-legacy-mastery'
 
 const database = process.env.NOTEBOOK_TEST_DATABASE_URL
-test('collected photo session opens from the actual notebook and keeps its existing transcript', { skip: !database || process.env.PHOTO_COACH_ENTRY_BROWSER !== '1', timeout: 120000 }, async () => {
+test('collected photo session opens from the actual notebook and keeps its existing transcript', { skip: !database || process.env.PHOTO_COACH_ENTRY_BROWSER !== '1', timeout: 120000 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   process.env.JWT_SECRET ||= 'synthetic-coach-entry-secret'
   process.env.ENCRYPTION_KEY ||= 'synthetic-coach-entry-encryption-key'
@@ -41,6 +41,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
   const prisma = new PrismaClient({ datasources: { db: { url: database } } })
   const requests: any[] = []
   let choiceCard=false
+  t.mock.method(Math, 'random', () => choiceCard ? 0.1 : 0.9)
   let holdStream=false, failPractice=false, holdPractice=false, releasePractice:(()=>void)|undefined
   // Only the model HTTP destination is substituted; all application services,
   // ownership checks, persistence and browser calls run unchanged.

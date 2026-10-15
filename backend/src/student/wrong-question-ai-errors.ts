@@ -33,6 +33,7 @@ export const DIALOGUE_VALIDATION_HINTS = {
   'finish.assessment_required': 'finish 必须有当前题正确作答评估，不能仅凭确认理解结束。',
   'start_practice.question_required': '开始练习需要一道完整新题，decision=ask、question 非空、assessment=null，不能只返回讲解。',
   'question.responseMode.open_required': '已有一道独立答对，下一题必须使用开放作答 responseMode=open，不能用选择或判断题。',
+  'question.responseMode.selected_required': '新题必须遵守本轮系统指令中的服务端随机题型：single_choice 使用 choice、multiple=false 和完整选项；fill_blank 使用 open、multiple=false、options=[]。',
   'question.prompt.duplicate': '新题与历史练习题干重复，重新设计同知识目标的新题，不能重复 practice.rounds 中的题目。',
   'question.diagram.invalid': '练习图形无效，检查坐标、点线引用和图形协议。',
   'question.diagram.required': '练习缺少必要图形，补齐有效图形或重新设计条件完整、不依赖图形的题目。',

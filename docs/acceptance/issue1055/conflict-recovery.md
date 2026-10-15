@@ -438,3 +438,12 @@ not ok 9 - review \#1057: pause recovery race reconciles the exact assessed requ
 
 
 当前V3验证使用既有 `PHOTO_COACH_ENTRY_BROWSER=1`，通过项目 `bash scripts/local-ci.sh --partial backend-student-learning,frontend-student-learning --reason "当前题卡边界及V3真实Vue/Nest/PostgreSQL验收"`，对新精确提交执行。该开关只激活现有photo-coach-entry专项；框架生成loopback隔离PostgreSQL，真实Nest控制器/授权/Prisma owner、Vue页面和HTTP均运行，只有合成JWT与模型HTTP目的地受控。实际错题本进入拍题、填写8/选择A提交重载及同一owner权威回读，以本次新head的PHOTO_CARD_PERSISTENCE原始日志与CI记录追加Issue为准。此前真实PG记录继续标为历史，不作当前专项验收。真实模型/ASR/生产和真实PG并发时序仍Not run。
+
+
+## 独立 staging 与默认题型校验追加（2026-10-15）
+
+阿磊授权补齐专用本地环境，并明确允许复用现有私有配置，只供部署钩子使用、不显示或提交。经唯一入口恢复隔离库，PG45555 / backend3055 / frontend5255 / OCR3155。首次 expect 连接未完成、第二次快照下载校验后 PG55555 绑定冲突均保留，第三次改专用端口成功恢复启动；没有接管其他任务实例。
+
+797c2db6 的真实登录、同型合成题图识别/学习地图、收录及错题本重进已完成，权威 sessionId 一致；真实模型 unclear 清卡、保留独立聊天草稿、公共框新补答实际提交、暂停/恢复/刷新和权威回显已通过。一轮换题先非法JSON、修复稿重复旧题而503，原请求同ID重试恢复；首轮失败保留，不称所有模型请求一次成功。默认新题多次实际返回填空，不据有限样本断言随机数故障；追加确定性协议测试证明旧实现确实接受与服务器所选题型不同的回复。
+
+旧业务实现配同一新增测试：20261015-192120-99578，724项704通过/3目标失败/17环境跳过；三个失败分别为 open != choice、choice != open、持续偏离未拒绝。更早191710轮是新增beforeEach类型错误，不计业务复现。修复将默认开始/换题题型写入本轮系统协议并核验实际返回，沿用一次修复，显式题型/证明与独立检验继续优先。精确提交的后续部分CI、真实模型完整页面及PR复审结果登记 Issue #1055。

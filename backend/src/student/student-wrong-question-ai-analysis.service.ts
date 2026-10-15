@@ -566,6 +566,12 @@ export class StudentWrongQuestionAiAnalysisService {
     // Suggest a fresh format for an on-demand card, independent of the source
     // question. Explicit requests and the existing independent-check rule win.
     if (context.intent !== 'conversation') reference.suggestedQuestionFormat = (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
+    const newQuestionFormat = ['start_practice', 'replace_without_assessment'].includes(String(context.intent))
+      && !/选择|单选|多选|填空|判断|证明|解释|开放|(?:说明|写出).*(?:理由|过程)|single_choice|fill_blank|short_answer|proof|essay/i.test(message)
+      ? reference.suggestedQuestionFormat : undefined
+    const formatInstruction = newQuestionFormat
+      ? `\n本轮默认新题由服务端选定为 ${newQuestionFormat}，这是本轮题卡协议要求：${newQuestionFormat === 'single_choice' ? 'question.responseMode=choice、multiple=false，提供完整选项和唯一正确标签' : 'question.responseMode=open、multiple=false、options=[]，提供可填写的完整题干'}。不能因为原题或历史题型不同而改用另一种题型。`
+      : ''
     const independentAssessment = context.intent === 'submit_answer' && current?.question.responseMode === 'open'
     if (independentAssessment) {
       reference.practice = { ...context.practice, rounds: context.practice.rounds.map(round => {
@@ -575,7 +581,7 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
-    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
+    return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
         // A follow-up may explain the existing task, never assess, replace, or
@@ -590,6 +596,9 @@ export class StudentWrongQuestionAiAnalysisService {
         if (result.question) {
           if (['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1 && result.question.responseMode !== 'open') {
             throw new WrongQuestionDialogueValidationError('question.responseMode.open_required', '已有一道独立答对，下一题必须检验独立解释或运用，使用开放作答 responseMode=open，不能用选择或判断题')
+          }
+          if (newQuestionFormat && (result.question.responseMode !== (newQuestionFormat === 'single_choice' ? 'choice' : 'open') || result.question.multiple)) {
+            throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '新题未采用本轮选定的题型，请按系统题卡要求修复')
           }
           const prompt = result.question.prompt.replace(/\s+/g, '').toUpperCase()
           if (context.practice.rounds.some(round => round.question.prompt.replace(/\s+/g, '').toUpperCase() === prompt)) {
