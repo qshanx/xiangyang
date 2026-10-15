@@ -408,3 +408,33 @@ not ok 9 - review \#1057: pause recovery race reconciles the exact assessed requ
 # fail 0
 # skipped 0
 ```
+
+
+## 控件边界Standards闭环与当前V3证据
+
+`bd758f31a8267dffc2ac172dae57c34e700b5ab8` 双审仍未通过：Standards指出新增填写框使用面板边界，实际对白底约1.25/1.30，低于design.md控件边界3:1；Spec未发现可确认的新实现违规，但要求当前实现的真实Vue/Nest/PostgreSQL V3，而非历史记录。失败/未验证结果保留于 `.runtime/pr-agent-review/bd758f31a8267dffc2ac172dae57c34e700b5ab8-1792053309558/`，该head未推送。
+
+只改题卡textarea的边界为 `color-mix(in srgb,var(--color-control-border) 80%,var(--color-text-primary))`。蓝色主题的原control令牌本身只有约2.38:1，组件内混色满足规范，不修改全站palette。现有矩阵用真实computed style经canvas取srgb亮度计算；原CSS同例8/9通过/1目标失败，修复9/9零跳过、10组实际对比度全部≥3。两轮前端278/278及构建通过。
+
+| 诊断 | 原始浏览器日志SHA256 |
+| --- | --- |
+| 20261015-164546-14263 / before | `2dabbe3c016d12df9374516e34fdb9b96e3dd52ef1d975387d5ef13d1475fb1e` |
+| 20261015-164700-24418 / after | `40fb4ce4e75e93f7cf4682de1c3fbe481e59c773dfe71e608cb11b92d4745230` |
+
+同例测试SHA256 `5638394d3a7e045dd59521d9c548f82712feb5e8163140f5eebdbb9d8a443dff`，旧页面SHA256 `f4f5d14246c3c5cd9019e3338b7be562b1fdfc7e3c3b351177112a724e05cff5`，修复页面SHA256 `f1c44b372a6462631f2c7c52e1159f4315f8a008c237a96ea7553cf0f71b910e`。临时诊断仍只限定题卡文件，不签发正式证明；实际截图在 `/private/tmp/issue1055-contrast-screenshots`。
+
+| 宽度 | 主题 | 边界 | 背景 | 实测对比度 |
+| --- | --- | --- | --- | --- |
+| 320 | garden | `color(srgb 0.37098 0.462745 0.366275)` | `rgb(255, 255, 255)` | 4.9575:1 |
+| 320 | smart-blue | `color(srgb 0.483922 0.578824 0.655686)` | `rgb(255, 255, 255)` | 3.1645:1 |
+| 390 | garden | `color(srgb 0.37098 0.462745 0.366275)` | `rgb(255, 255, 255)` | 4.9575:1 |
+| 390 | smart-blue | `color(srgb 0.483922 0.578824 0.655686)` | `rgb(255, 255, 255)` | 3.1645:1 |
+| 430 | garden | `color(srgb 0.37098 0.462745 0.366275)` | `rgb(255, 255, 255)` | 4.9575:1 |
+| 430 | smart-blue | `color(srgb 0.483922 0.578824 0.655686)` | `rgb(255, 255, 255)` | 3.1645:1 |
+| 1024 | garden | `color(srgb 0.37098 0.462745 0.366275)` | `rgb(255, 255, 255)` | 4.9575:1 |
+| 1024 | smart-blue | `color(srgb 0.472157 0.569412 0.670588)` | `rgb(255, 255, 255)` | 3.2625:1 |
+| 1440 | garden | `color(srgb 0.37098 0.462745 0.366275)` | `rgb(255, 255, 255)` | 4.9575:1 |
+| 1440 | smart-blue | `color(srgb 0.472157 0.569412 0.670588)` | `rgb(255, 255, 255)` | 3.2625:1 |
+
+
+当前V3验证使用既有 `PHOTO_COACH_ENTRY_BROWSER=1`，通过项目 `bash scripts/local-ci.sh --partial backend-student-learning,frontend-student-learning --reason "当前题卡边界及V3真实Vue/Nest/PostgreSQL验收"`，对新精确提交执行。该开关只激活现有photo-coach-entry专项；框架生成loopback隔离PostgreSQL，真实Nest控制器/授权/Prisma owner、Vue页面和HTTP均运行，只有合成JWT与模型HTTP目的地受控。实际错题本进入拍题、填写8/选择A提交重载及同一owner权威回读，以本次新head的PHOTO_CARD_PERSISTENCE原始日志与CI记录追加Issue为准。此前真实PG记录继续标为历史，不作当前专项验收。真实模型/ASR/生产和真实PG并发时序仍Not run。

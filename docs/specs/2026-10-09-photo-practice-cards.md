@@ -21,7 +21,7 @@
 | AC-1 | 新题请求随机建议 single_choice / fill_blank，不跟随原题类型；普通追问不触发评估/换题 | 一次独立正确后的非选择检验、证明/解释兼容、显式题型要求优先；不承诺有限样本50/50 | 既有 JSON ask/question；choice 为单选，open 承载填空和文字作答 |
 | AC-2 | 两类卡均可在卡内作答并绑定题号提交；草稿按题保存，重载后已提交答案从权威快照回显 | 卡片提交保留另写的聊天草稿，待补答不把已提交文字塞回新草稿，旧题只读 | CoachAnswerOptions、createQuestionLearningSession 的 readCards/saveCards、原 dialogue_answer |
 | AC-3 | 当前错题仍归原拍题会话；暂停、重试、补答和原聊天框作答保持可用 | 不更改版本/幂等/权限/完成规则；不写第二份学习事实 | QuestionCoachingService、原 CAS 和请求收据 |
-| AC-4 | 320/390/430/1024/1440px 两套学生主题均可填写/选择并重载，无横向溢出 | 原四步、返回、语音和输入可用性保留 | 当前设计系统与页面样式 |
+| AC-4 | 320/390/430/1024/1440px 两套学生主题均可填写/选择并重载，无横向溢出，输入边界对比度≥3:1 | 原四步、返回、语音和输入可用性保留 | 当前设计系统与页面样式 |
 
 ## Implementation Decisions
 
@@ -35,8 +35,8 @@
 | 验证 | 身份/环境/输入与步骤 | 通过/失败标准与恢复 | 层级/证据 |
 | --- | --- | --- | --- |
 | V1 / AC-1 | 出题服务，原题单选；随机值0.1/0.9，开始练习、已有一次正确、普通追问 | 请求分别建议单选/填空；一次正确仍非选择；追问不评估/换题；其他结果失败 | 服务测试 `wrong-question-dialogue-practice.spec.ts`，模型为夹具，不替代真实模型质量 |
-| V2 / AC-2,4 | 合成学生、真实Vue；完全平方题；在卡内填写、重载草稿、提交不完整回答后补答、提交完整回答、重载；选择另一张题卡后提交重载 | 两类卡存在、请求绑定题号、聊天草稿独立、旧卡只读、无溢出；未保存/串卡/重复旧答即失败 | `photo-practice-cards.browser.integration.spec.mjs`；5宽×2主题，API夹具；截图 |
-| V3 / AC-2,3 | 隔离PG、真实Nest/Vue、合成学生；从实际错题本打开已收录拍题，填写8、重载并提交；新选择卡选A、重载提交；数据库回读 | 两种答案由同一PhotoStudySession保存；原历史、暂停/停止/重试、非法图片恢复、他人404保留 | `photo-coach-entry.browser.postgres.integration.spec.ts`，模型HTTP夹具；原始日志 `PHOTO_CARD_PERSISTENCE` |
+| V2 / AC-2,4 | 合成学生、真实Vue；完全平方题；在卡内填写、重载草稿、提交不完整回答后补答、提交完整回答、重载；选择另一张题卡后提交重载 | 两类卡存在、请求绑定题号、聊天草稿独立、旧卡只读、无溢出，真实computed边界/背景对比度≥3:1；未保存/串卡/重复旧答即失败 | `photo-practice-cards.browser.integration.spec.mjs`；5宽×2主题，API夹具；截图 |
+| V3 / AC-2,3 | 隔离PG、真实Nest/Vue、合成学生；从实际错题本打开已收录拍题，填写8、重载并提交；新选择卡选A、重载提交；数据库回读 | 两种答案由同一PhotoStudySession保存；原历史、暂停/停止/重试、非法图片恢复、他人404保留 | `photo-coach-entry.browser.postgres.integration.spec.ts`，模型HTTP夹具；当前head以PHOTO_COACH_ENTRY_BROWSER=1激活既有专项，原始日志 `PHOTO_CARD_PERSISTENCE` |
 | V4 / AC-3,4 | 默认模块CI，现有练习/浏览器及语音回归 | 部分CI所选门禁全部通过；失败先修复，不将跳过算通过 | CI版本与输出追加Issue；真实ASR和线上不在本次证据中 |
 | V5 / AC-2,3 | 合成学生、真实Vue/Chrome；卡内答案与独立聊天草稿分开填写，首请求响应丢失、原请求在重试期间保存、重试409、同步和刷新；公共输入框作答作对照 | closed/unclear及两种输入来源组合，另含直接暂停→恢复→刷新、暂停GET/POST间原回答完成→409→中途刷新→同步：同一requestId、题卡权威答案回显、pending解除；暂停前、恢复完成及恢复后刷新均保留独立草稿，已提交公共文字和unclear卡内旧值清空；刷新后公共框补答9实际成为新提交；同文旧评估不能清掉当前未评估草稿，缺requestId保守保留；任一草稿丢失或已评估旧答残留即失败 | `photo-practice-cards.browser.integration.spec.mjs`；受控HTTP，仅验证前端恢复，非真实PG并发；[P2复现与修复](../acceptance/issue1055/conflict-recovery.md) |
 

@@ -265,7 +265,7 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .question-card { padding:20px; border:1px solid var(--color-border); border-radius:12px; }
 .question-card > .primary { margin-top:12px; }
 .card-answer { display:grid; gap:8px; margin-top:14px; }
-.card-answer textarea { box-sizing:border-box; width:100%; min-width:0; min-height:64px; padding:10px 12px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-bg-card); resize:vertical; }
+.card-answer textarea { box-sizing:border-box; width:100%; min-width:0; min-height:64px; padding:10px 12px; border:1px solid color-mix(in srgb,var(--color-control-border) 80%,var(--color-text-primary)); border-radius:8px; background:var(--color-bg-card); resize:vertical; }
 .card-answer textarea:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
 .composer { padding:12px 20px; }
 .learning-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }

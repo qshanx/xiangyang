@@ -34,6 +34,15 @@ test('拍题来源错题：选择和填写题卡按题保存、提交、重载�
    })
    await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
    await page.waitForSelector('.question-card textarea[aria-label="本题答案"]')
+   const boundary = await page.$eval('.question-card textarea', el => {
+    const style = getComputedStyle(el), canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
+    const context = canvas.getContext('2d')
+    const luminance = color => { context.fillStyle = color; context.fillRect(0, 0, 1, 1); const rgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map(value => { const n = value / 255; return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4 }); return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722 }
+    const border = luminance(style.borderTopColor), background = luminance(style.backgroundColor)
+    return { border: style.borderTopColor, background: style.backgroundColor, ratio: (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05) }
+   })
+   console.log('PHOTO_CARD_CONTRAST', JSON.stringify({ width, theme, ...boundary }))
+   assert.ok(boundary.ratio >= 3, `${width}/${theme}: input boundary contrast ${boundary.ratio} must reach 3:1`)
    await page.type('.question-card textarea', '我先看符号')
    await page.type('textarea[aria-label="给教练的消息"]', '(x+5)^2')
    await page.reload(); await page.waitForSelector('.question-card textarea')
