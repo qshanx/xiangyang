@@ -244,7 +244,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       value.body = form
     }
     if (!current(ticket) || !owner.active || revision !== intentGeneration) return null
-    return { path: value.path, body: value.body, stream: value.stream === true, ...(value.preserveComposer === true ? { preserveComposer: true } : {}), ...(typeof value.submittedAnswer?.questionId === 'string' && typeof value.submittedAnswer.requestId === 'string' ? { submittedAnswer: { questionId: value.submittedAnswer.questionId, requestId: value.submittedAnswer.requestId, ...(value.submittedAnswer.fromComposer === true ? { fromComposer: true } : {}) } } : {}) }
+    return { path: value.path, body: value.body, stream: value.stream === true, ...(typeof value.preserveComposer === 'boolean' ? { preserveComposer: value.preserveComposer } : {}), ...(typeof value.submittedAnswer?.questionId === 'string' && typeof value.submittedAnswer.requestId === 'string' ? { submittedAnswer: { questionId: value.submittedAnswer.questionId, requestId: value.submittedAnswer.requestId, ...(value.submittedAnswer.fromComposer === true ? { fromComposer: true } : {}) } } : {}) }
   }
   function clearIntent() {
     intentGeneration++

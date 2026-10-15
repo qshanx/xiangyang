@@ -178,7 +178,7 @@ function apply(raw:any) {
   snapshot.value = accepted
   const directAnswer=pending.value?.body?.action==='dialogue_answer'
   const submitted=directAnswer?pending.value!.body:pending.value?.submittedAnswer
-  const fromComposer=directAnswer?!pending.value!.preserveComposer:submitted?.fromComposer===true
+  const fromComposer=directAnswer?pending.value!.preserveComposer===false:submitted?.fromComposer===true
   for(const round of accepted.dialoguePractice?.rounds || []) {
     if(fromComposer && submitted?.questionId===round.id && !round.closed && !Object.prototype.hasOwnProperty.call(answers.value,round.id))answers.value[round.id]=''
     if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1)!.answer
@@ -210,12 +210,12 @@ async function load() {
   if(loaded && snapshot.value && !autoMapChecked){autoMapChecked=true;if(canPrepareMap.value)void prepareMap()}
   return loaded
 }
-async function execute(path:string,body:any,stream=false,preserveComposer=false) {
+async function execute(path:string,body:any,stream=false,preserveComposer?:boolean) {
   if (snapshot.value?.historicalVersion) return
   if(imageRestoreFailed.value){error.value='请先重新选择图片，或明确放弃待发送图片。';return}
   if(busy.value || pending.value)return
   voiceInput.cancel()
-  const intent={path,body,stream,...(preserveComposer?{preserveComposer:true}:{})}; pending.value=intent
+  const intent={path,body,stream,...(typeof preserveComposer==='boolean'?{preserveComposer}:{})}; pending.value=intent
   try{if(await persistIntent(intent))await run(intent)}catch{if(body instanceof FormData){pending.value=null;conflicted.value=false;imageRestoreFailed.value=true;error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重新选择图片，或明确放弃后继续。'}else{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}}
 }
 async function run(intent:Intent) {
@@ -236,7 +236,7 @@ async function run(intent:Intent) {
       }
       if(intent.body?.action==='dialogue_answer'&&snapshot.value?.dialoguePractice?.draftAnswer&&!snapshot.value.dialoguePractice.rounds.some(round=>round.id===intent.body.questionId&&round.responses.some(response=>response.requestId===intent.body.requestId))){
         const round=snapshot.value.dialoguePractice.rounds.find(round=>round.id===intent.body.questionId)
-        if(intent.preserveComposer&&round&&questionForRound(round)){if(!Object.prototype.hasOwnProperty.call(answers.value,round.id))answers.value[round.id]=snapshot.value.dialoguePractice.draftAnswer}
+        if(intent.preserveComposer!==false&&round&&questionForRound(round)){if(!Object.prototype.hasOwnProperty.call(answers.value,round.id))answers.value[round.id]=snapshot.value.dialoguePractice.draftAnswer}
         else if(!input.value){const question=round&&questionForRound(round);input.value=question?aiCoachAnswerParts(question,snapshot.value.dialoguePractice.draftAnswer).values[0]||'':snapshot.value.dialoguePractice.draftAnswer}
       }
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
@@ -270,7 +270,7 @@ async function pausePractice(){
     // Only the owner's pause command may consume a saved, unassessed answer.
     // Keep the original request locally until the replacement receipt is durable.
     const original=pending.value?.body
-    const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId,...(!pending.value?.preserveComposer?{fromComposer:true as const}:{})}:pending.value?.submittedAnswer
+    const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId,...(pending.value?.preserveComposer===false?{fromComposer:true as const}:{})}:pending.value?.submittedAnswer
     const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value),...(submittedAnswer?{submittedAnswer}:{})}
     if(!await persistIntent(intent) || !current(ticket))return
     pending.value=intent;busy.value=false;await run(intent)

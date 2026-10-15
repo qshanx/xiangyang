@@ -305,3 +305,13 @@ for (const fromComposer of [true, undefined]) test(`pause recovery persists orig
  assert.equal('submittedAnswer' in restored.body,false)
  assert.equal('fromComposer' in restored.body,false)
 })
+
+for(const source of [false,undefined])test(`restored answer source ${source===false?'explicit composer':'legacy unknown'} keeps its identity without guessing`,async()=>{
+ const storage=memory(),target=targets[1],session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',6));session.remember('practice','独立草稿')
+ const intent={path:'/action',body:session.command('answer','8',{questionId:'round-1'}),stream:false,...(source===false?{preserveComposer:false}:{})}
+ await session.persistIntent(intent)
+ const restored=createQuestionLearningSession(target,storage),actual=await restored.restoreIntent()
+ assert.deepEqual(actual,intent);assert.equal(actual.preserveComposer,source);assert.equal(restored.draft('practice'),'独立草稿')
+ assert.equal('preserveComposer' in actual.body,false)
+})

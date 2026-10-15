@@ -12,7 +12,7 @@
 
 原 coaching 快照的 `dialoguePractice.rounds[].responses[]` 在 `{answer,verdict,feedback}` 上追加可选 `requestId`，来自该次已保存评估，不暴露题目参考答案、rubric 或内部收据。既有所有权、版本与暂停协议不变。暂停可以消费未评估请求并保存用户消息，但没有对应 response，因此消息或 pending 消失不构成评估完成证据。
 
-题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，另以可选 `fromComposer:true` 标记明确公共输入来源；同一请求已评估时清空已提交公共文字并显式持久化空草稿，独立聊天及来源未知的旧暂停记录保守保留。上述本地元数据不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
+题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，另以可选 `fromComposer:true` 标记明确公共输入来源；同一请求已评估时清空已提交公共文字并显式持久化空草稿，独立聊天及来源未知的旧作答/暂停记录保守保留。作答 intent 的本地 `preserveComposer` 使用三态：true 为卡内，false 为明确公共框，缺字段为旧版未知；持久化/恢复保留显式布尔值，不能将缺字段推断成公共框。未知来源重试结构化题的安全讨论快照只恢复题卡，不将旧答灌入公共框。上述本地元数据不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
 
 默认 start_practice / replace_without_assessment 新题的随机单选/填空要求在既有模型协议内校验；显式题型、证明/解释及一次独立正确后的非选择检验继续优先。校验标准化 questionType 与 responseMode，不把旧无类型 open 当作默认填空。不匹配只使用既有一次修复，分析服务仍返回原 503 / wrong_question_ai_unavailable / dialogue_invalid_payload 形状；拍题 owner 按 #1066 将耗尽协议修复转为成功的安全讨论快照，保留未评估 draftAnswer，不伪造 response。网络/权限/判分不可用仍保留待确认请求；固定诊断原因码新增 `question.responseMode.selected_required`，不携带模型正文或学生数据。无 HTTP 字段、Schema 或迁移变化；旧客户端继续按原错误消息恢复，回滚后端即可撤回此校验。
 

@@ -283,3 +283,96 @@ for (const fromCard of [true, false]) test(`main integration: unassessed safe di
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), fromCard ? '独立聊天草稿' : '')
  } finally { await browser.close() }
 })
+
+for (const closed of [false, true]) test(`upgrade recovery: legacy answer source remains unknown (${closed ? 'closed' : 'unclear'}) and preserves independent composer`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const sid='10551055-1055-4055-8055-105510551055', draft='跨版本独立聊天草稿'
+ try {
+  const page=await browser.newPage();page.setDefaultTimeout(5000)
+  await page.evaluateOnNewDocument(({sid,draft})=>{
+   localStorage.setItem('xy-token','e30.'+btoa(JSON.stringify({sub:1055,activeRole:'student'}))+'.synthetic');localStorage.setItem('xy-role','student')
+   const key='photo-coach-draft:'+sid
+   if(!sessionStorage.getItem('legacy-upgrade-seeded')){
+    sessionStorage.setItem(key,JSON.stringify({practice:draft}));sessionStorage.setItem(key+':cards',JSON.stringify({'legacy-fill':'8'}))
+    sessionStorage.setItem(key+':pending',JSON.stringify({path:'/action',stream:false,body:{action:'dialogue_answer',questionId:'legacy-fill',requestId:'legacy-answer',message:'8',version:1}}))
+    sessionStorage.setItem('legacy-upgrade-seeded','yes')
+   }
+  },{sid,draft})
+  const round={id:'legacy-fill',prompt:'填写答案',questionType:'fill_blank',responseMode:'open',options:[],multiple:false,closed,responses:[{answer:'8',verdict:closed?'correct':'unclear',requestId:'legacy-answer'}]}
+  const snapshot={sessionId:sid,wrongQuestionId:1055,version:2,phase:'guide',viewPhase:'practice',question:{title:'旧客户端升级恢复',hasSourceImage:false},messages:[{role:'user',content:'8',requestId:'legacy-answer'}],dialoguePractice:{status:'active',rounds:[round]}}
+  const actions=[]
+  await page.setRequestInterception(true)
+  page.on('request',request=>{
+   const path=new URL(request.url()).pathname
+   if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify(data)})
+   if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
+   if(path.endsWith('/coaching/action')){
+    const body=JSON.parse(request.postData());actions.push(body);assert.equal(body.action,'dialogue_pause')
+    snapshot.dialoguePractice.status='paused';snapshot.dialoguePractice.draftAnswer=body.message;snapshot.version++
+    return reply(snapshot)
+   }
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   return reply(null)
+  })
+  const check=async()=>{
+   await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
+   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',el=>el.value),draft,'未知旧来源不能在load恢复前清空独立草稿')
+   assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]',el=>el.value),closed?'8':'')
+  }
+  await page.goto(`${base}/student/ai-teacher/wrong-question/1055`);await check()
+  await page.reload();await check()
+  await page.evaluate(()=>[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='暂停').click())
+  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='继续练习'&&!button.disabled))
+  await check();await page.reload();await check()
+  assert.equal(actions.length,1);assert.equal(actions[0].message,draft)
+  assert.equal('preserveComposer' in actions[0],false);assert.equal('submittedAnswer' in actions[0],false)
+ }finally{await browser.close()}
+})
+
+for (const legacyLocal of [true, false]) test(`upgrade recovery: ${legacyLocal ? 'legacy local retry' : 'server pending retry'} keeps safe discussion in the card`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
+ const sid='10551055-1055-4055-8055-105510551055',draft=legacyLocal?'独立重试草稿':''
+ const command={action:'dialogue_answer',questionId:'legacy-safe',requestId:'legacy-retry',message:'8',version:1}
+ try {
+  const page=await browser.newPage();page.setDefaultTimeout(5000)
+  await page.evaluateOnNewDocument(({sid,draft,command,legacyLocal})=>{
+   localStorage.setItem('xy-token','e30.'+btoa(JSON.stringify({sub:1055,activeRole:'student'}))+'.synthetic');localStorage.setItem('xy-role','student')
+   if(!sessionStorage.getItem('legacy-safe-seeded')){
+    const key='photo-coach-draft:'+sid;sessionStorage.setItem(key,JSON.stringify({practice:draft}))
+    if(legacyLocal)sessionStorage.setItem(key+':pending',JSON.stringify({path:'/action',stream:false,body:command}))
+    sessionStorage.setItem('legacy-safe-seeded','yes')
+   }
+  },{sid,draft,command,legacyLocal})
+  const round={id:'legacy-safe',prompt:'填写答案',questionType:'fill_blank',responseMode:'open',options:[],multiple:false,closed:false,responses:[]}
+  const snapshot={sessionId:sid,wrongQuestionId:1055,version:1,phase:'guide',viewPhase:'practice',question:{title:'旧来源安全重试',hasSourceImage:false},messages:[],dialoguePending:command,dialoguePractice:{status:'active',rounds:[round]}}
+  const actions=[]
+  await page.setRequestInterception(true)
+  page.on('request',request=>{
+   const path=new URL(request.url()).pathname
+   if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify(data)})
+   if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
+   if(path.endsWith('/coaching/action')){
+    const body=JSON.parse(request.postData());actions.push(body);assert.equal(body.requestId,command.requestId)
+    snapshot.version++;delete snapshot.dialoguePending;snapshot.dialoguePractice.draftAnswer='8'
+    snapshot.messages.push({role:'assistant',content:'这次作答暂时无法可靠核对，你的回答已保留。'})
+    return reply(snapshot)
+   }
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   return reply(null)
+  })
+  await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
+  await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
+  await page.evaluate(label=>[...document.querySelectorAll('button')].find(button=>button.textContent.trim()===label).click(),legacyLocal?'重试原请求':'继续处理')
+  await page.waitForFunction(()=>document.querySelector('[role="log"]')?.textContent.includes('暂时无法可靠核对')&&!document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  for(const reload of [false,true]){
+   if(reload){await page.reload();await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')}
+   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',el=>el.value),draft)
+   assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]',el=>el.value),'8')
+  }
+  assert.equal(actions.length,1);assert.equal(round.responses.length,0);assert.equal('preserveComposer' in actions[0],false)
+ }finally{await browser.close()}
+})
