@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+// Synthetic non-grade9 books must not impersonate production KB70.
+const fixtureKnowledgeBaseId = 90070
+
 type FixtureCase = {
   id: string
   kbId: number
@@ -239,7 +242,7 @@ test('不存在的第99章由已验收章节树确定性拒答，不进入 embed
 
   const results = await harness.service.retrieve(
     '教材中不存在的第99章讲什么',
-    [70],
+    [fixtureKnowledgeBaseId],
     8,
     [document.id],
   )
@@ -1093,12 +1096,12 @@ test('六年级数学：“具体的章节/第八章小章节”返回第八章�
   }
   const harness = createHarness([upper, lower])
 
-  const initial = await harness.service.retrieve(item.questions[0], [item.kbId], 8, [449, 450])
+  const initial = await harness.service.retrieve(item.questions[0], [fixtureKnowledgeBaseId], 8, [449, 450])
   assert.equal(initial[0].chunkId, 0, '首轮显式目录问法是本回归的已知正常基线')
 
-  const concrete = await harness.service.retrieve(item.questions[1], [item.kbId], 8, [449, 450])
-  const count = await harness.service.retrieve(item.questions[2], [item.kbId], 8, [449, 450])
-  const list = await harness.service.retrieve(item.questions[3], [item.kbId], 8, [449, 450])
+  const concrete = await harness.service.retrieve(item.questions[1], [fixtureKnowledgeBaseId], 8, [449, 450])
+  const count = await harness.service.retrieve(item.questions[2], [fixtureKnowledgeBaseId], 8, [449, 450])
+  const list = await harness.service.retrieve(item.questions[3], [fixtureKnowledgeBaseId], 8, [449, 450])
   const countContent = resultContent(count)
   const countSections = sectionLines(countContent, '第八章')
   const listSections = sectionLines(resultContent(list), '第八章')

@@ -106,12 +106,18 @@ export class PhotoRecognitionService {
       if (batchChanged.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await this.references?.cancel(tx, [candidateId])
       const storedCard = candidate.card && typeof candidate.card === 'object' && !Array.isArray(candidate.card) ? candidate.card as Record<string, unknown> : null
-      const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || reference && candidate.status === 'located') ? storedCard as EditableCard : null
+      // Source-first cards remain the saved student draft even when only the answer or subject changed.
+      const editedCard = storedCard && (!Object.prototype.hasOwnProperty.call(storedCard, 'correctAnswer') || reference) ? storedCard as EditableCard : null
       return { batchId: candidate.batchId, contractVersion: candidate.batch.contractVersion, batchRevision: candidate.batch.revision + 1, candidateRevision: candidate.revision + 1, editedCard,
         regions, pages: candidate.batch.pages.map(page => ({ id: page.id, width: page.width, height: page.height, data: Buffer.from(page.data) })) }
     })
     let card: UploadedWrongQuestionCard
-    let editableRecovery: EditableCard | undefined
+    // Keep only student-editable fields so a failed retry cannot replace them with image output
+    // or make a later retry mistake the saved draft for a completed reference card.
+    let editableRecovery: EditableCard | undefined = claimed.editedCard ? {
+      title: claimed.editedCard.title, type: claimed.editedCard.type, subject: claimed.editedCard.subject,
+      options: claimed.editedCard.options, userAnswer: claimed.editedCard.userAnswer,
+    } : undefined
     let rawCard: UploadedWrongQuestionCard | undefined
     let reviewedAfterEdit = false
     try {
@@ -135,8 +141,8 @@ export class PhotoRecognitionService {
       if (card.type === 'multiple_choice' && typeof card.correctAnswer === 'string' && /^[A-Z]{2,}$/i.test(card.correctAnswer.trim()) && card.options.every(option => /^[A-Z]$/i.test(option.label))) {
         card = { ...card, correctAnswer: card.correctAnswer.trim().toUpperCase().split('').join(',') }
       }
-      if (claimed.editedCard) {
-        const edited = claimed.editedCard
+      if (editableRecovery) {
+        const edited = editableRecovery
         const type = ({ single: 'single_choice', fill: 'fill_blank', essay: 'short_answer' } as Record<string, string>)[edited.type] || edited.type
         if (!['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'short_answer'].includes(type)) throw new BadRequestException('题型无效，请检查题卡')
         const needsReview = edited.title !== card.title || type !== card.type || JSON.stringify(edited.options) !== JSON.stringify(card.options)

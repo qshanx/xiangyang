@@ -1,0 +1,13 @@
+{
+  "encoding": "utf-8",
+  "sha256": "4fd3978c4487e020f3f523a03d1103294441acdacf978d4da279ef04dd328134",
+  "lines": [
+    "PASS repository-safety\n",
+    "PASS install-backend\n",
+    "PASS install-frontend\n",
+    "PASS prisma\n",
+    "PASS photo-study-migration\n",
+    "PASS backend-student-learning\n",
+    "PASS backend-build\n"
+  ]
+}

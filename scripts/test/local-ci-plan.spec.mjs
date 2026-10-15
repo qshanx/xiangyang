@@ -10,6 +10,15 @@ const readAloudPath = 'backend/src/student/student-read-aloud.service.ts'
 const oldSource = "const PREPROCESSING_VERSION = 'visible-english-v1:voice-v1'\nfunction authorize() { return true }\n"
 const newSource = oldSource.replace('voice-v1', 'emily-gb-v2')
 
+test('only the registered textbook tab visual evidence is documentation', () => {
+  for (const kind of ['mock', 'masked']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const phase of ['', '-scrolled', '-source']) assert.equal(classify([`docs/acceptance/issue984-grade9-content-tabs/visuals/${kind}-tabs-${width}${phase}.png`]), 'docs')
+  }
+  assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/unregistered.json']), 'full')
+  assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/mock-tabs-unknown.png']), 'full')
+  assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/run.mjs']), 'full')
+})
+
 test('core learning runner and its regression tests belong to config CI', () => {
   assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
 })
@@ -71,12 +80,12 @@ test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
   assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
   assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
-  for (const path of ['ARCHITECTURE.md', 'PROJECT_LOG.md']) {
+  for (const path of ['CLAUDE.md', 'CONTEXT.md', 'ARCHITECTURE.md', 'PROJECT_LOG.md', 'TESTS.md']) {
     assert.equal(classify([path]), 'docs', path)
     assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
     assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
   }
-  for (const path of ['ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
+  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
 })
 test('fixed English visual evidence is documentation without exempting unknown files or runtime edits', () => {

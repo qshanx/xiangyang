@@ -32,6 +32,8 @@ V1 `TutorConversationHandler` 创建时复核项目所有者、版本与教材�
 
 ## 1. 架构摘要
 
+课时五步当前接线说明（2026-10-13 文档核对）：下方 9 月 5/6 日段落是早期基础和固定题库门禁的实施时点，不代表现在仍只有表结构。当前页面、Controller、阶段 Handler 与 GuidedService 入口见[课程模块](docs/agents/lesson-five-step/AGENTS.md)，引导判定与[9 月 9 日三轮记录](docs/specs/2026-09-09-guided-learning-three-rounds.md)一致；数据库迁移、整课及角色投影上线情况须按任务版本另验，不据本段追加上线声明。
+
 2026-09-05 Outbox 故障公平性修复（工作区已实现，生产未发布）：pending 候选按 `availableAt → occurredAt → id` 选择，失败后指数退避，默认从 5 秒增加并封顶 5 分钟；失败事件保留 pending，依赖恢复后继续至少一次交付。分发顺序不是事实因果顺序，消费者仍须通过自身幂等凭证、source fence 或版本归约处理重试与乱序。此改动没有增加数据库列、删除事件或改变学习事实的事务写入。
 
 2026-09-05 课时五步学习数据库基础（工作区已实现，未迁移生产）：`LessonFiveStepLearning` 保存学生某课时某次五步学习的当前步骤、版本、活动/完成状态与时间；`LessonFiveStepLearningEvent` 按 revision 追加每步进入、完成或不适用，并且只允许保存安全阶段摘要和小测计数。它不替代聊天、`LearningRound`、`LearningAssessment`、错题订正、反思卡或掌握事实。学生、任课老师和家长未来均只能经 `LearningProjection` 读取同一份授权裁剪投影；角色页面不直接读表、不自行写状态或拼装学习结论。迁移为纯新增表、索引和外键；回滚应用时保留已写历史。
@@ -152,6 +154,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 | AI Gateway | 境外鉴权并转发模型请求 | 仅运行配置；不得持久化业务数据 | `/v1/chat/completions`、`/v1/embeddings`：model alias、fallback、超时、稳定错误；Embedding 固定维度并标准化结果 | 模型提供商 | Chat 与 Embedding 契约和业务侧 Port 已验证；V1 SSE/V2 非流式和 Embedding 均未发布生产配置，业务侧保留显式兼容路径 |
 
 DocumentVersionWriteCutover 是默认关闭的创建入口编排 owner。启用后，普通上传、preview confirm 与 ZIP member 必须先由私有 source storage 原子接受为 opaque staging ref，再以 knowledgeBaseId/sourceSha256 的 source reservation 复用唯一 logical root，并以独立 command receipt 记录每个 online identity；ZIP 同名 member 由 archive position 区分。receipt-bound attempt 的 claim/reclaim、artifact write、promote 和 failed 在 DocumentVersioning 的同一事务内同时 CAS receipt lease/state 与 version attempt state，receipt-bound generation 禁止裸 resume。新 root 的 ready projection 仍只由 promote 更新，legacy artifact 不双写。enabled 的 versioned root 文件读取只经受控 source-storage read capability；删除在任何 source 删除前失败关闭，完整 versioned delete 仍属后票。
+
+九上数学当前 PDF 读取修复（#984，2026-10-09，候选）：正式已 ready 导入重放仍验证实际文件、清单指纹、用户和目标身份，但不再执行可替换性预检或课程同步。`DocumentVersionWriteCutover` 将匹配的重放交给 `DocumentVersioning.reconcileReadyImport`，后者在 Serializable 事务内重验回执与当前 root/version，只重算知识库衍生状态，不修改不可变产物、binding 或教师记录。状态汇总区分合法 ready 根与没有任何 generation、实际 legacy chunks 完整的兼容根；混合库不伪造向量完成状态。仅 KB70 / Doc519 / 已确认 PDF 哈希的新问答在 RAG 每轮快照中排除旧 Markdown，背景与检索共用该快照，当前来源失效即拒绝；历史引用及其他教材政策保留。仍复用现有课程知识点入口，不新增 PDF 目录 UI；实际线上模型和页面验收另记。
 
 ## 3. 当前代码依赖图
 

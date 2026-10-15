@@ -4,6 +4,7 @@
 | --- | --- | --- | --- |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
+| TEST-PHOTO-CARD-RECOVERY-001 | #1055：卡内作答在响应丢失、重试409及同步/刷新后保留独立聊天草稿；公共输入框作答仍清空已提交文字 | `frontend/test/photo-practice-cards.browser.integration.spec.mjs`，已在固定 browser 清单 | 旧行为目标断言失败，最小修复3/3通过；版本及最终部分CI见[恢复证据](docs/acceptance/issue1055/conflict-recovery.md)与 Issue #1055 |
 
 ## #28 PeriodicLearningSummary 自动化
 
@@ -227,6 +228,10 @@ P2-B 已迁入 V2 semantic、outline、section-location Ask 的读取链。原�
 P3 功能闭环及微测、订正、变式题三条原子证据链已通过。旧 `submitPractice` 旁路已删除，新旧微测 HTTP 入口共用同一 LearningUnit 状态机；每日任务完成事实由下方 P2-C Intervention 切片继续收口。
 
 ## 2026-08-24 P2-C Intervention 任务完成实跑证据
+
+<a id="TEST-INTERVENTION-001"></a>
+
+`TEST-INTERVENTION-001`：Intervention 完成任务的 Interface、HTTP 兼容、Prisma 事务/幂等与回滚检查。下表为原始历史证据；对应 `backend/test/intervention-interface.spec.ts`、`backend/test/intervention-http-adapter.spec.ts`、`backend/test/learning-evidence-task-completion.spec.ts`。2026-10-13 仅补登记以承接 REGRESSION 引用，未重新执行业务测试，不把下表历史通过视为当前版本通过。
 
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|

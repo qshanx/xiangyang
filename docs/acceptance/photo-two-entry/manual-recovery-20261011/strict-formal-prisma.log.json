@@ -1,0 +1,16 @@
+{
+  "encoding": "utf-8",
+  "sha256": "3eb75eddda1e79f1272e197e3e2f1039e5bdd6a903b4a06be6389f8c0ca815ec",
+  "lines": [
+    "npm notice run xiangyang-backend@1.0.0 prisma:generate\n",
+    "npm notice run prisma generate\n",
+    "Prisma schema loaded from prisma/schema.prisma\n",
+    "\n",
+    "✔ Generated Prisma Client (v5.22.0) to ./node_modules/@prisma/client in 961ms\n",
+    "\n",
+    "Start by importing your Prisma Client (See: https://pris.ly/d/importing-client)\n",
+    "\n",
+    "Tip: Want to turn off tips and other hints? https://pris.ly/tip-4-nohints\n",
+    "\n"
+  ]
+}

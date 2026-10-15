@@ -134,7 +134,7 @@ async function load() {
       if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
-          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){input.value='';image.value=null;session.remember(phase.value,'')}
+          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
           clearPending()
         }
       }

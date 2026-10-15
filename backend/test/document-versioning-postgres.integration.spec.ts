@@ -1,11 +1,195 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PrismaClient } from '@prisma/client'
+import { ConflictException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
 
 const databaseUrl = process.env.ISSUE107_DATABASE_URL
 const databaseTest = databaseUrl ? test : test.skip
+
+databaseTest('PostgreSQL current ready import projection uses the real transaction and independent rollback readback', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const observer = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const h = (value: string) => createHash('sha256').update(value).digest('hex')
+  const suffix = `${process.pid}-${Date.now()}`
+  try {
+    assert.ok(['xiangyang_staging', 'xiangyang_regression'].includes((await prisma.$queryRawUnsafe<any[]>('SELECT current_database() AS name'))[0].name), 'An owned isolated database is required')
+    const user = await prisma.user.create({ data: { username: `pdf-tx-${suffix}`, password: 'synthetic-unused', name: 'Isolated transaction fixture' } })
+    // Ready artifacts cannot be deleted. This owned, inactive synthetic fixture
+    // has no roles or project/class grants and is retained for recovery evidence.
+    const kb = await prisma.knowledgeBase.create({ data: { name: `inactive-pdf-tx-${suffix}`, createdById: user.id, isActive: 0, embeddingStatus: 2 } })
+    const root = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'synthetic.pdf', fileType: 'pdf', fileSizeBytes: 1, filePath: 'staging/synthetic.pdf', fileHash: h('x'), uploadedById: user.id } })
+    const storage: any = { stageImmutable: async () => ({ storageObjectRef: `sha256/${h('x').slice(0, 2)}/${h('x')}`, sha256: h('x'), sizeBytes: 1 }), authorizeCleanup: async () => ({}), cleanupUnbound: async () => undefined }
+    const service = new DocumentVersioningService(prisma as any, storage)
+    const attempt = await service.begin({ documentId: root.id, createdById: user.id, idempotencyKey: suffix, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/synthetic.pdf', fileName: 'synthetic.pdf', mediaType: 'pdf', sizeBytes: 1, sha256: h('x') } })
+    const written = await service.writeArtifacts({ versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: attempt.stateVersion,
+      contents: [{ contentRef: `document-content-version:${attempt.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash: h('x') }],
+      blocks: [{ blockRef: `document-block-version:${attempt.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', contentHash: h('x') }],
+      chunks: [{ chunkRef: `document-chunk-version:${attempt.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: h('x'), tokenCount: 1 }], outlines: [], sections: [],
+      manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
+      structureContentHash: h(JSON.stringify({ blocks: [{ hash: h('x'), index: 0 }], chunks: [{ hash: h('x'), index: 0 }], contents: [{ hash: h('x'), index: 0 }], outlines: [], sections: [] })),
+      rootProjection: { fileName: 'synthetic.pdf', fileType: 'pdf', fileSizeBytes: 1, filePath: 'ignored', fileHash: h('x'), chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() } })
+    await service.promoteDocument({ versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: written.stateVersion })
+    const version = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: attempt.versionRef } })
+    const receipt = await prisma.documentVersionWriteReceipt.create({ data: { commandRef: `document-write:${suffix}`, entryKind: 'verified_import', canonicalIdentity: suffix, canonicalFingerprint: h(suffix), knowledgeBaseId: kb.id, actorId: user.id, sourceSha256: h('x'), sourceSizeBytes: 1, documentId: root.id, versionRef: version.versionRef, status: 'ready', terminalAt: new Date() } })
+    await prisma.knowledgeBase.update({ where: { id: kb.id }, data: { parseStatus: 1 } })
+    const input = { commandRef: receipt.commandRef, knowledgeBaseId: kb.id, actorId: user.id, documentId: root.id, versionRef: version.versionRef, sourceHash: h('x') }
+    const snapshot = async () => ({ kb: await observer.knowledgeBase.findUnique({ where: { id: kb.id } }), root: await observer.knowledgeDocument.findUnique({ where: { id: root.id } }), version: await observer.knowledgeDocumentVersion.findUnique({ where: { id: version.id } }), receipt: await observer.documentVersionWriteReceipt.findUnique({ where: { id: receipt.id } }), contents: await observer.documentVersionContent.findMany({ where: { documentVersionId: version.id } }), blocks: await observer.documentVersionBlock.findMany({ where: { documentVersionId: version.id } }), chunks: await observer.documentVersionChunk.findMany({ where: { documentVersionId: version.id } }) })
+    const before = await snapshot()
+    let updatedInsideTransaction = false
+    const faultyDatabase = new Proxy(prisma as any, { get(target, key) {
+      if (key !== '$transaction') return target[key]
+      return (work: any, options: any) => target.$transaction((tx: any) => work(new Proxy(tx, { get(transaction, property) {
+        if (property !== 'knowledgeBase') return transaction[property]
+        return { update: async (args: any) => { const row = await transaction.knowledgeBase.update(args); assert.equal(row.parseStatus, 2); updatedInsideTransaction = true; throw new Error('fault-after-real-projection-write') } }
+      } })), options)
+    } })
+    await assert.rejects(new DocumentVersioningService(faultyDatabase).reconcileReadyImport(input), /fault-after-real-projection-write/)
+    assert.equal(updatedInsideTransaction, true)
+    assert.deepEqual(await snapshot(), before)
+    await service.reconcileReadyImport(input)
+    const after = await snapshot()
+    assert.equal(after.kb!.parseStatus, 2)
+    assert.deepEqual({ ...after, kb: before.kb }, before)
+    await service.reconcileReadyImport(input)
+    const repeated = await snapshot()
+    assert.equal(repeated.kb!.parseStatus, 2)
+    assert.deepEqual({ ...repeated, kb: before.kb }, before)
+    console.log(`Retained inactive synthetic rollback fixture: knowledgeBaseId=${kb.id}; no roles/grants; no actual textbook`)
+  } finally { await observer.$disconnect(); await prisma.$disconnect() }
+})
+
+databaseTest('PostgreSQL current ready import projection repair preserves artifacts and receipts and rolls back a fault', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const rollback = new Error('rollback-owned-pdf-coach-fixture')
+  const h = (value: string) => createHash('sha256').update(value).digest('hex')
+  try {
+    await assert.rejects(prisma.$transaction(async (tx: any) => {
+      const db = await tx.$queryRawUnsafe('SELECT current_database() AS name')
+      assert.ok(['xiangyang_staging', 'xiangyang_regression'].includes(db[0].name), 'An owned isolated database is required')
+      const suffix = `${process.pid}-${Date.now()}`
+      const user = await tx.user.create({ data: { username: `pdf-coach-${suffix}`, password: 'synthetic-unused', name: 'Projection fixture' } })
+      const kb = await tx.knowledgeBase.create({ data: { name: `pdf-coach-${suffix}`, createdById: user.id, embeddingStatus: 2 } })
+      const root = await tx.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'fixture.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/fixture.pdf', fileHash: h('x'), uploadedById: user.id } })
+      const store = new Proxy(tx, { get(target, key) { return key === '$transaction' ? async (work: any) => work(target) : target[key] } })
+      const storage: any = { stageImmutable: async () => ({ storageObjectRef: `sha256/${h('x').slice(0, 2)}/${h('x')}`, sha256: h('x'), sizeBytes: 1 }), authorizeCleanup: async () => ({}), cleanupUnbound: async () => undefined }
+      const service = new DocumentVersioningService(store, storage)
+      const attempt = await service.begin({ documentId: root.id, createdById: user.id, idempotencyKey: suffix, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/fixture.pdf', fileName: 'fixture.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: h('x') } })
+      const artifacts = { versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: attempt.stateVersion,
+        contents: [{ contentRef: `document-content-version:${attempt.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash: h('x') }],
+        blocks: [{ blockRef: `document-block-version:${attempt.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', contentHash: h('x') }],
+        chunks: [{ chunkRef: `document-chunk-version:${attempt.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: h('x'), tokenCount: 1 }], outlines: [], sections: [],
+        manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
+        structureContentHash: h(JSON.stringify({ blocks: [{ hash: h('x'), index: 0 }], chunks: [{ hash: h('x'), index: 0 }], contents: [{ hash: h('x'), index: 0 }], outlines: [], sections: [] })),
+        rootProjection: { fileName: 'fixture.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'ignored', fileHash: h('x'), chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() } }
+      const written = await service.writeArtifacts(artifacts)
+      await service.promoteDocument({ versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: written.stateVersion })
+      const version = await tx.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: attempt.versionRef } })
+      const receipt = await tx.documentVersionWriteReceipt.create({ data: { commandRef: `document-write:${suffix}`, entryKind: 'verified_import', canonicalIdentity: suffix, canonicalFingerprint: h(suffix), knowledgeBaseId: kb.id, actorId: user.id, sourceSha256: h('x'), sourceSizeBytes: 1, documentId: root.id, versionRef: attempt.versionRef, status: 'ready', terminalAt: new Date() } })
+      const grade = await tx.grade.create({ data: { code: `pg${h(suffix).slice(0, 12)}`, name: 'Synthetic' } })
+      const subject = await tx.subject.create({ data: { code: `ps${h(suffix).slice(0, 12)}`, name: 'Synthetic' } })
+      const course = await tx.course.create({ data: { name: suffix, gradeId: grade.id, subjectId: subject.id } })
+      const lesson = await tx.chapter.create({ data: { courseId: course.id, title: 'Teacher edited lesson', type: 'lesson' } })
+      const point = await tx.knowledgePoint.create({ data: { chapterId: lesson.id, name: 'Teacher edited point', description: 'Teacher retained content' } })
+      const binding = await tx.courseContentScopeBinding.create({ data: { bindingRef: `binding:${suffix}`, lessonId: lesson.id, documentVersionId: version.id, scopeFingerprint: h(suffix), generation: 1, status: 'active', createdById: user.id } })
+      await tx.knowledgePointTextbookReview.create({ data: { knowledgePointId: point.id, documentVersionId: version.id, bindingId: binding.id, contentHash: h('Teacher retained content'), status: 'problem', note: 'Teacher retained note', reviewedById: user.id, reviewedAt: new Date() } })
+      const legacy = await tx.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'legacy.md', fileType: 'md', fileSizeBytes: 1, filePath: 'fixture', fileHash: h('legacy'), uploadedById: user.id, chunkStatus: 2, totalChunks: 1, qualityStatus: 2 } })
+      await tx.knowledgeChunk.create({ data: { documentId: legacy.id, chunkIndex: 0, content: 'legacy fixture', contentHash: h('legacy fixture') } })
+      await tx.knowledgeBase.update({ where: { id: kb.id }, data: { parseStatus: 1 } })
+      const input = { commandRef: receipt.commandRef, knowledgeBaseId: kb.id, actorId: user.id, documentId: root.id, versionRef: version.versionRef, sourceHash: h('x') }
+      const unchanged = async () => ({ root: await tx.knowledgeDocument.findUnique({ where: { id: root.id } }), version: await tx.knowledgeDocumentVersion.findUnique({ where: { id: version.id } }), receipt: await tx.documentVersionWriteReceipt.findUnique({ where: { id: receipt.id } }), contents: await tx.documentVersionContent.findMany({ where: { documentVersionId: version.id } }), blocks: await tx.documentVersionBlock.findMany({ where: { documentVersionId: version.id } }), chunks: await tx.documentVersionChunk.findMany({ where: { documentVersionId: version.id } }), binding: await tx.courseContentScopeBinding.findUnique({ where: { id: binding.id } }), lesson: await tx.chapter.findUnique({ where: { id: lesson.id } }), point: await tx.knowledgePoint.findUnique({ where: { id: point.id } }), review: await tx.knowledgePointTextbookReview.findUnique({ where: { knowledgePointId: point.id } }) })
+      const before = await unchanged()
+      await service.reconcileReadyImport(input); await service.reconcileReadyImport(input)
+      assert.deepEqual(await unchanged(), before)
+      const repaired = await tx.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })
+      assert.equal(repaired.parseStatus, 2); assert.equal(repaired.embeddingStatus, 2); assert.equal(repaired.totalChunks, 2)
+      await assert.rejects(service.reconcileReadyImport({ ...input, actorId: user.id + 1 }), ConflictException)
+      assert.deepEqual(await unchanged(), before)
+      await tx.knowledgeBase.update({ where: { id: kb.id }, data: { parseStatus: 1 } })
+      await tx.$executeRawUnsafe('SAVEPOINT projection_fault')
+      const brokenStore = new Proxy(tx, { get(target, key) {
+        if (key !== '$transaction') return target[key]
+        return async (work: any) => { try { return await work(new Proxy(target, { get(t, k) { return k !== 'knowledgeBase' ? t[k] : { update: async (args: any) => { await t.knowledgeBase.update(args); throw Error('synthetic-after-projection') } } } })) } catch (error) { await target.$executeRawUnsafe('ROLLBACK TO SAVEPOINT projection_fault'); throw error } }
+      } })
+      await assert.rejects(new DocumentVersioningService(brokenStore).reconcileReadyImport(input), /synthetic-after-projection/)
+      assert.equal((await tx.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })).parseStatus, 1)
+      assert.deepEqual(await unchanged(), before)
+      await service.reconcileReadyImport(input)
+      assert.equal((await tx.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })).parseStatus, 2)
+      const successor = await service.begin({ documentId: root.id, createdById: user.id, idempotencyKey: `${suffix}-next`, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/fixture.pdf', fileName: 'fixture.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: h('x') } })
+      const next = await service.writeArtifacts({ ...artifacts, versionRef: successor.versionRef, attemptToken: successor.attemptToken!, expectedStateVersion: successor.stateVersion,
+        contents: artifacts.contents.map(row => ({ ...row, contentRef: `document-content-version:${successor.versionRef}:0` })), blocks: artifacts.blocks.map(row => ({ ...row, blockRef: `document-block-version:${successor.versionRef}:0` })), chunks: artifacts.chunks.map(row => ({ ...row, chunkRef: `document-chunk-version:${successor.versionRef}:0` })) })
+      await service.promoteDocument({ versionRef: successor.versionRef, attemptToken: successor.attemptToken!, expectedStateVersion: next.stateVersion, expectedCurrentVersionRef: attempt.versionRef })
+      const afterSuperseded = await unchanged()
+      const projectionAfterSuperseded = await tx.knowledgeBase.findUnique({ where: { id: kb.id } })
+      await assert.rejects(service.reconcileReadyImport(input), ConflictException)
+      assert.deepEqual(await unchanged(), afterSuperseded)
+      assert.deepEqual(await tx.knowledgeBase.findUnique({ where: { id: kb.id } }), projectionAfterSuperseded)
+      throw rollback
+    }, { isolationLevel: 'Serializable', timeout: 60_000 }), error => error === rollback)
+  } finally { await prisma.$disconnect() }
+})
+
+databaseTest('PostgreSQL artifact writes exceeding five seconds remain atomic with a bounded transaction budget', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = `${process.pid}-${Date.now()}`
+  const h = (value: string) => createHash('sha256').update(value).digest('hex')
+  const sourceHash = h('x')
+  const storage: any = {
+    stageImmutable: async () => ({ storageObjectRef: `sha256/${sourceHash.slice(0, 2)}/${sourceHash}`, sha256: sourceHash, sizeBytes: 1 }),
+    authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'synthetic-fixture' }),
+    cleanupUnbound: async () => undefined,
+  }
+  let userId: number | undefined, kbId: number | undefined, rootId: number | undefined
+  const delayedDatabase = (useDefaultBudget: boolean) => new Proxy(prisma as any, { get(target, property) {
+    if (property !== '$transaction') return target[property]
+    return (work: any, options: any) => target.$transaction((tx: any) => work(new Proxy(tx, { get(transaction, key) {
+      if (key !== 'documentVersionBlock') return transaction[key]
+      return { createMany: async (input: any) => {
+        // Delay after content insertion to verify timeout rolls back partial rows.
+        await transaction.$queryRawUnsafe('SELECT 1 AS slept FROM pg_sleep(6)')
+        return transaction.documentVersionBlock.createMany(input)
+      } }
+    } })), useDefaultBudget ? undefined : options)
+  } })
+  try {
+    const user = await prisma.user.create({ data: { username: `artifact-budget-${suffix}`, password: 'synthetic-unused', name: 'Artifact budget fixture' } }); userId = user.id
+    const kb = await prisma.knowledgeBase.create({ data: { name: `artifact-budget-${suffix}`, createdById: user.id } }); kbId = kb.id
+    const root = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'synthetic.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/synthetic.pdf', fileHash: sourceHash, uploadedById: user.id } }); rootId = root.id
+    const lifecycle = new DocumentVersioningService(prisma as any, storage)
+    const attempt = await lifecycle.begin({ documentId: root.id, createdById: user.id, idempotencyKey: `artifact-budget-${suffix}`, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/synthetic.pdf', fileName: 'synthetic.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: sourceHash } })
+    const input = {
+      versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: attempt.stateVersion,
+      contents: [{ contentRef: `document-content-version:${attempt.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash: sourceHash }],
+      blocks: [{ blockRef: `document-block-version:${attempt.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', contentHash: sourceHash }],
+      chunks: [{ chunkRef: `document-chunk-version:${attempt.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: sourceHash, tokenCount: 1 }], outlines: [], sections: [],
+      manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
+      structureContentHash: h(JSON.stringify({ blocks: [{ hash: sourceHash, index: 0 }], chunks: [{ hash: sourceHash, index: 0 }], contents: [{ hash: sourceHash, index: 0 }], outlines: [], sections: [] })),
+      rootProjection: { fileName: 'synthetic.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/synthetic.pdf', fileHash: sourceHash, chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() },
+    }
+    await assert.rejects(new DocumentVersioningService(delayedDatabase(true), storage).writeArtifacts(input as any), (error: any) => error.code === 'P2028')
+    const version = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: attempt.versionRef } })
+    assert.equal(await prisma.documentVersionContent.count({ where: { documentVersionId: version.id } }), 0)
+    assert.equal(version.stateVersion, attempt.stateVersion)
+    const written = await new DocumentVersioningService(delayedDatabase(false), storage).writeArtifacts(input as any)
+    assert.equal(written.stateVersion, attempt.stateVersion + 1)
+    for (const model of [prisma.documentVersionContent, prisma.documentVersionBlock, prisma.documentVersionChunk] as any[]) assert.equal(await model.count({ where: { documentVersionId: version.id } }), 1)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: root.id } })).currentReadyVersionId, null)
+    await assert.rejects(lifecycle.writeArtifacts(input as any), ConflictException)
+  } finally {
+    if (rootId) {
+      const versions = await prisma.knowledgeDocumentVersion.findMany({ where: { documentId: rootId }, select: { id: true } })
+      const where = { documentVersionId: { in: versions.map(version => version.id) } }
+      for (const model of [prisma.documentSectionVersion, prisma.documentOutlineVersion, prisma.documentVersionChunk, prisma.documentVersionBlock, prisma.documentVersionContent, prisma.documentVersionSource] as any[]) await model.deleteMany({ where })
+      await prisma.knowledgeDocumentVersion.deleteMany({ where: { documentId: rootId } })
+      await prisma.knowledgeDocument.delete({ where: { id: rootId } })
+    }
+    if (kbId) await prisma.knowledgeBase.delete({ where: { id: kbId } })
+    if (userId) await prisma.user.delete({ where: { id: userId } })
+    await prisma.$disconnect()
+  }
+})
 
 let savepointSequence = 0
 async function assertPgReject(tx: any, operation: () => Promise<unknown>) {

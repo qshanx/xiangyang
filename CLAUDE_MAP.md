@@ -6,12 +6,16 @@
 
 - 协作流程、授权与 CI 门禁 → `AGENTS.md`；项目章程与架构规则 → `CLAUDE.md`；当前红线 → `PROJECT_STATUS.md`
 - 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
-- 当前产品架构基线 → `docs/PRD-学生家长教师协同学习平台V1.md`
+- 产品资料与按主题确认的规则 → [产品规则入口](docs/product/README.md)；产品全貌用已有 [功能地图](docs/product/function-map.md)。旧整体 V1 是历史草案，不能把其全文当成当前已确认基线。
 - 教材结构化产物 → 接口 → 阅读展示的共同规范（规范已写，适配与页面未据此验收）→ `docs/textbook-ingestion/2026-10-08-structured-reading-contract.md`
-- 教师端两入口首期规格（草稿、未实施）→ `docs/教师端首期实施规格.md`；访谈依据 → `docs/教师端学情设计讨论.md`
+- 教师教学班与学生关联 → [已确认需求](docs/需求-教师班级与学生关联.md)、[对应规格](docs/specs/教师教学班与学生关联.md)及根 CONTEXT/CONTRACT 的教师授权条款；原“教师端首期实施规格”“教师端学情设计讨论”在本主干缺失，不据标题重建或推断未确认规则。
 - 错题上传至 AI 教练的单题辅导 Spec（主路径与验收范围已确认，技术前置待核对）→ `docs/specs/错题上传与AI教练单题辅导-Spec.md`；旧上传规格中“错题本内训练/五题即长期掌握”等冲突约定以新 Spec 为准，不代表已上线。
-- AI 模型与超级管理员入口 → `docs/AI模型与超级管理员配置.md`；New API 独立后台方案已废止（ADR-0017）
-- AI 教练指令配置与兼容/启用条件 → `docs/AI教练指令库配置方案.md`；运行读取 Interface → `backend/src/prompt-admin/public.ts`
+- 错题本、拍题收录与辅导 → [错题本入口](docs/agents/wrong-question-book/AGENTS.md)及其 [CONTEXT](docs/agents/wrong-question-book/CONTEXT.md)；课程五步 → [课程入口](docs/agents/lesson-five-step/AGENTS.md)；普通 AI 教练 → [教练入口](docs/agents/ai-coach/AGENTS.md)。根 AGENTS 负责修改前的显式读取路由。
+- 错题体验已确认增量 → [#1066 总 Spec](docs/specs/2026-10-12-错题学习体验优化-总Spec.md)，沿其子 Spec 核对本轮变更点，实施与验收状态查 Issue；不能据确认规格推断已上线。
+- 拍题模式、页面载体与完整题面 → [双入口规格](docs/superpowers/specs/2026-10-02-photo-question-routing-design.md)及 [#1038 时序保护](docs/specs/2026-10-07-photo-source-first-production.md)；旧三模式仅对应未被替代部分，不恢复旧按钮数量或替换学习页。
+- 本主干拍题页面统一由 PhotoStudyEntry 挂载 PhotoStudy；拍题 session 学习经 PhotoSessionStudy → PhotoSessionCoach，错题 ID 辅导经 WrongQuestionCoach。完整路由及状态区分见[错题本入口](docs/agents/wrong-question-book/AGENTS.md)，不能把旧工作树的手机/桌面分流当作当前接线。
+- AI 模型与超级管理员入口 → [AiModelManage.vue](frontend/src/views/admin/AiModelManage.vue)及 ARCHITECTURE 的模型配置段落；New API 独立后台已废止（ADR-0017）。旧配置说明在本主干缺失，不自动重建。
+- AI 教练指令与兼容/启用条件 → ARCHITECTURE 的 PromptAdmin 段落；运行 Interface → [TeachingInstructions](backend/src/prompt-admin/public.ts)。旧指令库配置说明在本主干缺失。
 - 可复用学习核心迁移路线 → `docs/可复用学习核心模块改造方案.md`
 - 深 Module、窄 Interface、状态所有权与 P1 票据 → `docs/深模块窄接口-可复用学习核心详细设计方案.md`
 - 稳定领域词汇 → `CONTEXT.md`
@@ -38,8 +42,8 @@
 | 学生端 V2 对话入口 | `backend/src/student-v2/` | 与 V1 并存，不能默认它已替代 V1 |
 | RAG 与模型调用链 | `backend/src/rag/`、`backend/src/ai-models/adapters/` | 仍有部分业务代码绕过 Adapter 直接请求模型 |
 | 教材导入编排 | `backend/src/knowledge-admin/` | 解析、Blockify、章节树、Embedding 和 OCR 在这里汇合 |
-| 产品需求当前真相 | `docs/PRD-学生家长教师协同学习平台V1.md` | 历史 Phase 报告不自动代表当前产品范围 |
-| 错题本 A 方案与本地验收 | `docs/错题本A方案实施验收.md`、`frontend/src/views/student/WrongBook.vue` | 正式页面复用既有列表/订正接口；`frontend/prototypes/wrong-book.prototype.html` 仅为内存交互原型，不代表自动入库等工单已完成 |
+| 当前主题产品规则 | [产品规则入口](docs/product/README.md) | 按已确认范围及替代链定位 Spec；整体草案、Phase 报告不自动成为当前需求 |
+| 错题本 A 方案历史与现行入口 | [A 方案验收](docs/错题本A方案实施验收.md)、[模块入口](docs/agents/wrong-question-book/AGENTS.md) | A 方案只覆盖对应旧直接订正路径；私人本、拍题与独立辅导分别核对。内存原型不代表当前完整行为或上线证据 |
 
 ## 树真实但会骗你的
 

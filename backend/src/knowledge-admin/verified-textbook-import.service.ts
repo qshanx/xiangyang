@@ -23,7 +23,7 @@ type VerifiedTextbookManifest = {
   structureSections?: Grade9MathStructureDraft[]
 }
 
-type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate; source: VerifiedTextbookManifest['source'] }
+type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate; source: VerifiedTextbookManifest['source']; knowledgeBaseId: number; actorId: number }
 type ImportMode = 'approved' | 'candidate' | 'teacher_reviewable'
 
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
@@ -55,6 +55,9 @@ export class VerifiedTextbookImportService {
     })
     if (imported.status !== 'ready' || !imported.versionRef) throw new ConflictException('待复核教材课程接入 capability 未装配')
     // A replay of an already ready receipt has no new promotion to join.
+    // A current ready replay repairs only derived KB state; never resynchronise
+    // a course that may now contain teacher edits or review records.
+    if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') return { ...imported, course: { courseId: grade9TeacherReviewableProfile(prepared.source as Grade9TeacherReviewableSource)!.courseId, reused: true } }
     course ??= await sync.sync({ ...syncInput, versionRef: imported.versionRef })
     return { ...imported, course }
   }
@@ -78,13 +81,16 @@ export class VerifiedTextbookImportService {
     let accepted = false
     try {
       const parsed = await this.readCandidate(input.manifest.path, mode)
+      const acceptInput = { knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId }
       if (mode === 'teacher_reviewable') {
         if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
-        await this.grade9CourseSync.preflight(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource, parsed.candidate.reviewedOutline || [])
+        const readyReplay = await this.cutover.hasReadyVerifiedTextbookReplay({ ...acceptInput, sourceSizeBytes: input.source.size })
+        if (readyReplay) await this.grade9CourseSync.assertTarget(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource)
+        else await this.grade9CourseSync.preflight(input.knowledgeBaseId, parsed.source as Grade9TeacherReviewableSource, parsed.candidate.reviewedOutline || [])
       }
-      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId })
+      const receipt = await this.cutover.acceptVerifiedTextbook(acceptInput)
       accepted = true
-      return { receipt, candidate: parsed.candidate, source: parsed.source }
+      return { receipt, candidate: parsed.candidate, source: parsed.source, knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId }
     } finally {
       await unlink(input.manifest.path).catch(() => undefined)
       if (!accepted) await unlink(input.source.path).catch(() => undefined)
@@ -93,7 +99,10 @@ export class VerifiedTextbookImportService {
 
   async compilePrepared(prepared: PreparedVerifiedTextbook, promotionWork?: DocumentPromotionWork) {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
-    if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') return { ...prepared.receipt, reused: true }
+    if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') {
+      await this.cutover.reconcileReadyVerifiedTextbook(prepared.receipt, { knowledgeBaseId: prepared.knowledgeBaseId, actorId: prepared.actorId })
+      return { ...prepared.receipt, reused: true }
+    }
     return { ...(await this.cutover.compileVerifiedTextbook(prepared.receipt.commandRef, prepared.candidate, promotionWork)), reused: prepared.receipt.duplicate }
   }
 
@@ -118,7 +127,7 @@ export class VerifiedTextbookImportService {
         reviewFingerprint: parsed.reviewFingerprint,
       })
       accepted = true
-      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate, source: parsed.source })
+      const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate, source: parsed.source, knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId })
       return { ...completed, ragOnly: true }
     } finally {
       if (!accepted) await unlink(input.manifest.path).catch(() => undefined)

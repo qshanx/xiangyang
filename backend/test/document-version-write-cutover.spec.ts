@@ -110,6 +110,21 @@ test('write cutover is disabled unless its environment value is exactly enabled'
   assert.equal(DocumentVersionWriteCutover.isEnabled('enabled'), true)
 })
 
+test('ready verified replay classification rejects changed actor, manifest and target without writes', async () => {
+  let receipt: any
+  const service = new DocumentVersionWriteCutover({ documentVersionWriteReceipt: { findUnique: async () => receipt } } as any, {} as any)
+  const input = { knowledgeBaseId: 70, actorId: 7, incomingPath: 'fixture.pdf', fileName: 'fixture.pdf', fileType: 'pdf', expectedSourceHash: 'a'.repeat(64), reviewFingerprint: 'b'.repeat(64), targetDocumentId: 519, sourceSizeBytes: 7 }
+  const command = { ...input, entryKind: 'verified_import' }
+  const canonicalIdentity = await (service as any).canonicalIdentity(command, input.expectedSourceHash)
+  receipt = { status: 'ready', documentId: 519, canonicalFingerprint: (service as any).fingerprint({ ...command, canonicalIdentity }, input.expectedSourceHash, 7) }
+  assert.equal(await service.hasReadyVerifiedTextbookReplay(input), true)
+  for (const change of [{ actorId: 8 }, { reviewFingerprint: 'c'.repeat(64) }, { targetDocumentId: 520 }, { sourceSizeBytes: 8 }]) {
+    await assert.rejects(service.hasReadyVerifiedTextbookReplay({ ...input, ...change }), /idempotency_conflict/)
+  }
+  receipt.status = 'building'
+  assert.equal(await service.hasReadyVerifiedTextbookReplay(input), false)
+})
+
 test('cutover creates one reservation/root then distinct command receipts for a duplicate source', async () => {
   const { DocumentVersionWriteCutover } = await import('../src/knowledge-admin/document-version-write-cutover.service')
   const receipts: any[] = []
@@ -333,6 +348,16 @@ test('PostgreSQL reclaim atomically replaces an expired receipt/version lease an
     assert.equal(afterReceipt?.stateVersion, receipt.stateVersion + 1)
     assert.equal(afterVersion?.stateVersion, version.stateVersion + 1)
     assert.equal(afterReceipt?.leaseTokenHash, afterVersion?.attemptTokenHash)
+    // Use current state versions so only the old lease token can cause rejection.
+    await assert.rejects(service.writeArtifacts(artifactInput({ user, kb, document: doc, reservation,
+      version, receipt, sourceHash, attemptToken: oldToken }, reclaimed.stateVersion, afterReceipt!.stateVersion)),
+    (error: any) => error.getStatus?.() === 409 && error.message === '版本 worker attempt 已过期或状态已变化')
+    assert.deepEqual(await prisma.documentVersionWriteReceipt.findUnique({ where: { id: receipt.id } }), afterReceipt)
+    assert.deepEqual(await prisma.knowledgeDocumentVersion.findUnique({ where: { id: version.id } }), afterVersion)
+    for (const model of [prisma.documentVersionContent, prisma.documentVersionBlock, prisma.documentVersionChunk] as any[]) {
+      assert.equal(await model.count({ where: { documentVersionId: version.id } }), 0)
+    }
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: doc.id } })).currentReadyVersionId, null)
     await prisma.documentVersionWriteReceipt.deleteMany({ where: { id: receipt.id } }); await prisma.knowledgeDocumentVersion.deleteMany({ where: { id: version.id } })
     await prisma.documentVersionSourceReservation.deleteMany({ where: { id: reservation.id } }); await prisma.knowledgeDocument.delete({ where: { id: doc.id } })
     await prisma.knowledgeBase.delete({ where: { id: kb.id } }); kbId = undefined; await prisma.user.delete({ where: { id: user.id } }); userId = undefined

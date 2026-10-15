@@ -77,13 +77,12 @@ test('structured lessons use pending teaching themes before knowledge points and
   assert.match(page, /structure\?\.knowledgePoints\[0\]\?\.key/)
   assert.match(page, /function pointFigures/)
   assert.match(page, /point\.figureKeys/)
-  assert.match(page, /没有独立裁图；原书第 \{\{ pointSourcePages\(point\)\.join\('、'\) \|\| '对应' \}\} 页已在“PDF 原书页对照”中显示/)
   assert.doesNotMatch(page, /function pointPagePreviews/)
   assert.doesNotMatch(page, /page-preview-fallback/)
-  assert.match(page, /class="point-figures"/)
-  assert.match(page, /打开原书第 \{\{ figure\.pageNumber \}\} 页/)
+  assert.match(page, /unboundPointFigures/)
+  assert.match(page, /!isWholePageTextbookFigure\(figure\)/)
   assert.match(page, /本节尚未形成可复核的知识点关系/)
-  assert.match(page, /selectedStructureFigureKeys/)
+  assert.match(page, /textbookContentModules\(visibleStructureBlocks\.value, links, structure\?\.questions/)
 })
 
 test('structure candidates retain OCR evidence, correction notes, and one PDF page panel for manual review', () => {
@@ -94,11 +93,12 @@ test('structure candidates retain OCR evidence, correction notes, and one PDF pa
   assert.match(page, /候选状态：<\/strong>待人工复核 · 未入库 · 不可评分/)
   assert.match(page, /isGrade9ReviewableTextbook/)
   assert.match(page, /候选状态：<\/strong>待人工复核 · 教材可调用 · 不自动评分/)
-  assert.match(page, /规范整理正文 · 待人工确认/)
+  assert.doesNotMatch(page, /查看出处与识别依据|查看解答出处与识别依据/)
+  assert.match(page, /识别记录与来源版本/)
   assert.match(page, /OCR 原文/)
   assert.match(page, /function blockHasSourceDifference/)
-  assert.match(page, /v-if="blockHasEditorialIssues\(block\)"/)
-  assert.match(page, /OCR 原文与规范整理差异 · 待人工复核/)
+  assert.match(page, /v-if="blockHasEditorialIssues\(currentSourceBlock\)"/)
+  assert.match(page, /规范整理记录/)
   assert.match(page, /question\.stem && !questionStemMatchesBlock\(question, block\)/)
   assert.match(page, /复用既有知识点，逐题关联待核/)
   assert.match(page, /v-else-if="!detail\.structure\.reviewReferences\?\.length"/)
@@ -156,8 +156,8 @@ test('review selection is canonicalized in the route and source actions use form
   assert.match(page, /if \(!routeSelectionRestored\)/)
   assert.match(page, /function syncReviewSelection\(\)/)
   assert.match(page, /<el-button v-if="selectedStructurePoint \|\| selectedTeachingThemeKey" type="primary" link @click="showWholeStructure"/)
-  assert.match(page, /<el-button type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource"/)
-  assert.match(page, /<el-button v-for="page in visiblePagePreviews"/)
+  assert.match(page, /<el-button[^>]*class="source-pdf-trigger" type="primary" plain :disabled="currentStructurePage === null" @click="openCurrentSource"/)
+  assert.match(page, /<el-button v-for="pageNumber in currentSourceBlock.sourcePages \|\| \[currentSourceBlock.pageNumber\]"/)
 })
 
 test('source confirmation, review revision, and stale request guards are explicit', () => {
@@ -293,6 +293,9 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(sourceQuery, 'v1')
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-close')), true)
     await page.waitForFunction(() => !document.querySelector('.source-confirm input')?.disabled)
+    // Native PDF initialization can move focus after the modal's initial focus check.
+    // Start the navigation check from its declared Close anchor once the PDF is ready.
+    await page.$eval('.source-close', el => el.focus())
     await page.keyboard.press('Tab')
     assert.equal(await page.$eval('.source-frame', el => el.tabIndex), 0, 'PDF 阅读区应进入键盘顺序')
     assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('source-frame')), true, 'Tab 应从关闭按钮进入 PDF 阅读区')
@@ -340,155 +343,75 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的基本概念'))
     await page.waitForFunction(() => document.querySelector('.knowledge-outline-item.active')?.textContent.includes('三角形的定义'))
     assert.match(await page.$eval('.candidate-state', el => el.textContent), /待人工复核\s*·\s*未入库\s*·\s*不可评分/)
-    assert.match(await page.$eval('.ocr-source', el => el.textContent), /OCR 原文[\s\S]*所组威/)
-    assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /OCR 识别“组威”已按原书更正为“组成”/)
+    assert.equal((await page.$$('.structure-source-panel')).length, 0, '原书对照默认收起，主阅读区保持宽敞')
+    assert.equal((await page.$$('.block-provenance')).length, 0, '正文与原解不重复展示出处入口')
+    async function openComparison() {
+      if (!await page.$('.structure-source-panel')) {
+        await page.click('.source-trigger')
+        await page.waitForSelector('.structure-source-panel')
+      }
+    }
+    await openComparison()
     assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '桌面端应以单一 PDF 原书页预览与 OCR/正文同屏对照')
     assert.equal((await page.$$('.structure-source-panel')).length, 1, '结构内容只能有一个 PDF 原书页对照侧栏')
 
-    async function assertSourceSticksDuringExpandedOcr(width, label) {
-      await page.setViewport({ width, height: 844 })
-      await page.evaluate(async () => {
-        const ocr = document.querySelector('.ocr-source')
-        if (ocr instanceof HTMLDetailsElement) ocr.open = true
-        ;(document.querySelector('.source-editorial-issues') || ocr)?.scrollIntoView({ block: 'start' })
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-        if (innerWidth <= 850) {
-          const source = document.querySelector('.structure-source-panel')
-          const normalized = document.querySelector('.normalized-body')
-          const scrollRoot = document.querySelector('.content-body')
-          const gap = (normalized?.getBoundingClientRect().top || 0) - (source?.getBoundingClientRect().bottom || 0)
-          if (gap < 12) (scrollRoot || window).scrollBy(0, gap - 12)
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-        }
-      })
-      const layout = await page.evaluate(() => {
-        const bounds = selector => {
-          const element = document.querySelector(selector)
-          if (!element) return null
-          const { top, bottom } = element.getBoundingClientRect()
-          return { top, bottom }
-        }
-        return {
-          viewportHeight: innerHeight,
-          paperOverflow: getComputedStyle(document.querySelector('.paper')).overflow,
-          sourcePosition: getComputedStyle(document.querySelector('.structure-source-panel')).position,
-          source: bounds('.structure-source-panel'),
-          normalized: bounds('.normalized-body'),
-          ocr: bounds('.ocr-source'),
-          editorial: bounds('.source-editorial-issues'),
-        }
-      })
-      assert.equal(layout.paperOverflow, 'clip', `${label} 不能让纸面容器截断 sticky 原书对照：${JSON.stringify(layout)}`)
-      assert.equal(layout.sourcePosition, 'sticky', `${label} 原书对照应继续跟随展开的 OCR 复核：${JSON.stringify(layout)}`)
-      assert.ok(layout.source.top >= -1 && layout.source.bottom <= layout.viewportHeight + 1, `${label} OCR 展开滚动后原书对照必须仍在视口：${JSON.stringify(layout)}`)
-      assert.ok(layout.ocr.bottom > 0 && layout.ocr.top < layout.viewportHeight, `${label} OCR 入口必须仍在当前视口：${JSON.stringify(layout)}`)
-      assert.ok(layout.editorial.bottom > 0 && layout.editorial.top < layout.viewportHeight, `${label} OCR 修订说明必须仍可与原书对照：${JSON.stringify(layout)}`)
-      if (width <= 850) {
-        assert.ok(layout.normalized.top >= layout.source.bottom - 1 && layout.normalized.top < layout.viewportHeight, `${label} 规范正文必须与单页原书对照同屏：${JSON.stringify(layout)}`)
-        assert.ok(layout.ocr.top >= layout.normalized.bottom - 1 && layout.ocr.top < layout.viewportHeight, `${label} OCR 入口必须紧跟规范正文并留在同屏：${JSON.stringify(layout)}`)
-      }
-    }
-    await assertSourceSticksDuringExpandedOcr(1024, '1024px 桌面')
-    await assertSourceSticksDuringExpandedOcr(1440, '1440px 桌面')
-    await assertSourceSticksDuringExpandedOcr(390, '390px 手机')
-    await page.setViewport({ width: 1440, height: 900 })
-    await page.evaluate(() => {
-      const scrollRoot = document.querySelector('.content-body')
-      if (scrollRoot) scrollRoot.scrollTop = 0
-      else window.scrollTo(0, 0)
-    })
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    await page.evaluate(() => { document.querySelector('.source-record').open = true })
+    assert.match(await page.$eval('.source-location', el => el.textContent), /原书物理页：9/)
+    assert.match(await page.$eval('.ocr-source', el => el.textContent), /OCR 原文[\s\S]*所组威/)
+    assert.match(await page.$eval('.source-editorial-issues', el => el.textContent), /OCR 识别“组威”已按原书更正为“组成”/)
 
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /教学主题\s*\(2\)/)
     assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /原书第 9 页/)
-    assert.match(await page.$eval('.teaching-theme-selector', el => el.textContent), /待人工复核/)
+    assert.equal((await page.$$('.teaching-theme-state,.knowledge-state')).length, 0, '候选复核状态统一提示，不在每个目录项重复')
     assert.match(await page.$eval('.knowledge-outline', el => el.textContent), /本节知识点\s*\(1\)/)
     assert.equal((await page.$$('.knowledge-outline-item')).length, 1, '选中教学主题后只展示其知识点')
-    assert.equal(await page.$eval('.point-figures img', el => el.getAttribute('src')), pointCropImage, '知识点栏只显示关联的独立裁图')
-    assert.equal((await page.$$('.point-figures .page-preview-fallback')).length, 0, '知识点栏不能重复渲染公共原书整页')
+    assert.equal(await page.$eval('.structure-block figure img', el => el.getAttribute('src')), pointCropImage, '知识点栏只显示关联的独立裁图')
+    assert.equal((await page.$$('.structure-block .page-preview-fallback')).length, 0, '知识点栏不能重复渲染公共原书整页')
     await page.evaluate(() => [...document.querySelectorAll('.teaching-theme-item')].find(el => el.textContent.includes('三角形的角')).click())
     await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的角'))
     await page.waitForFunction(() => document.querySelector('.knowledge-outline-item.active')?.textContent.includes('三角形内角和'))
     assert.match(await page.$eval('.knowledge-outline', el => el.textContent), /当前主题：三角形的角 · 原书第 10 页/)
-    assert.match(await page.$eval('.point-figures', el => el.textContent), /没有独立裁图；原书第 10 页已在“PDF 原书页对照”中显示，请据此核对图文关系。/, '缺裁图时应明确复用公共原书页对照')
-    assert.equal((await page.$$('.point-figures img')).length, 0, '缺裁图时知识点栏不能再渲染整页')
+    assert.equal((await page.$$('.structure-block figure img')).length, 0, '无独立裁图时，不把整页当配图')
+    await openComparison()
     assert.equal(await page.$eval('.structure-source-panel img', el => el.getAttribute('src')), sourcePageImage, '缺裁图时公共原书对照保留唯一整页')
     assert.equal((await page.$$('.page-preview-fallback')).length, 0, '页面不能保留知识点整页 fallback')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, '桌面知识点目录和原图栏不能产生横向滚动')
     await page.evaluate(() => [...document.querySelectorAll('.teaching-theme-item')].find(el => el.textContent.includes('三角形的基本概念')).click())
     await page.waitForFunction(() => document.querySelector('.teaching-theme-item.active')?.textContent.includes('三角形的基本概念'))
-    for (const { width, label } of [{ width: 320, label: '320px 手机' }, { width: 430, label: '430px 手机' }, { width: 1024, label: '1024px 平板' }]) {
+    await openComparison()
+    const readingGeometry = () => page.evaluate(() => {
+      const reading = document.querySelector('.normalized-body')
+      const body = document.querySelector('.structured-body')
+      const gaps = []
+      let child = reading
+      while (child && child !== body) {
+        const parent = child.parentElement
+        const parentStyle = getComputedStyle(parent)
+        const childStyle = getComputedStyle(child)
+        const inset = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
+          .reduce((sum, key) => sum + parseFloat(parentStyle[key]), 0)
+        const margin = parseFloat(childStyle.marginLeft) + parseFloat(childStyle.marginRight)
+        gaps.push(parent.getBoundingClientRect().width - inset - margin - child.getBoundingClientRect().width)
+        child = parent
+      }
+      return { readingWidth: reading.getBoundingClientRect().width, reachesBody: child === body, gaps }
+    })
+    for (const width of [320, 430, 1024]) {
       await page.setViewport({ width, height: 844 })
-      await page.waitForFunction(() => document.querySelector('.structure-source-panel')?.getBoundingClientRect().width > 0)
-      if (width <= 850) {
-        await page.evaluate(async () => {
-          const source = document.querySelector('.structure-source-panel')
-          const currentBody = document.querySelector('.normalized-body')
-          document.querySelector('.structure-block')?.scrollIntoView({ block: 'start' })
-          await new Promise(resolve => requestAnimationFrame(resolve))
-          const gap = (currentBody?.getBoundingClientRect().top || 0) - (source?.getBoundingClientRect().bottom || 0)
-          if (gap < 12) (document.querySelector('.content-body') || window).scrollBy(0, gap - 12)
-        })
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      } else {
-        await page.evaluate(async () => {
-          const ocr = document.querySelector('.ocr-source')
-          if (ocr instanceof HTMLDetailsElement) ocr.open = true
-          ocr?.scrollIntoView({ block: 'start' })
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-        })
-      }
-      const candidateLayout = await page.evaluate(() => {
-        const bounds = selector => {
-          const element = document.querySelector(selector)
-          if (!element) return null
-          const { left, right, top, bottom, width, height } = element.getBoundingClientRect()
-          return { left, right, top, bottom, width, height }
-        }
-        return {
-          viewportWidth: innerWidth,
-          scrollWidth: document.documentElement.scrollWidth,
-          body: bounds('.structured-body'),
-          source: bounds('.structure-source-panel'),
-          themes: bounds('.teaching-theme-selector'),
-          outline: bounds('.knowledge-outline'),
-          normalizedBody: bounds('.normalized-body'),
-          ocr: bounds('.ocr-source'),
-          sourcePosition: getComputedStyle(document.querySelector('.structure-source-panel')).position,
-          sourcePreviewCount: document.querySelectorAll('.structure-source-panel > figure').length,
-          sourceBeforeBody: Boolean(document.querySelector('.structure-source-panel')?.compareDocumentPosition(document.querySelector('.structured-body')) & Node.DOCUMENT_POSITION_FOLLOWING),
-          candidateFontSize: Number.parseFloat(getComputedStyle(document.querySelector('.candidate-state')).fontSize),
-        }
-      })
-      assert.equal(candidateLayout.scrollWidth > candidateLayout.viewportWidth + 1, false, `${label} 不能横向滚动：${JSON.stringify(candidateLayout)}`)
-      assert.ok(candidateLayout.candidateFontSize >= 12, `${label} 候选状态文字必须可读：${JSON.stringify(candidateLayout)}`)
-      for (const [name, bounds] of Object.entries({ body: candidateLayout.body, source: candidateLayout.source, themes: candidateLayout.themes, outline: candidateLayout.outline })) {
-        assert.ok(bounds.left >= -1 && bounds.right <= candidateLayout.viewportWidth + 1, `${label} ${name} 不能溢出视口：${JSON.stringify(candidateLayout)}`)
-      }
-      if (width <= 850) {
-        assert.ok(Math.abs(candidateLayout.source.left - candidateLayout.body.left) <= 1, `${label} 原书对照应落在正文同一列：${JSON.stringify(candidateLayout)}`)
-        assert.equal(candidateLayout.sourcePosition, 'sticky', `${label} 原书页预览必须随当前正文保持可见：${JSON.stringify(candidateLayout)}`)
-        assert.equal(candidateLayout.sourceBeforeBody, true, `${label} 原书页预览不能放在全文之后：${JSON.stringify(candidateLayout)}`)
-        assert.equal(candidateLayout.sourcePreviewCount, 1, `${label} 当前复核只能显示一张原书页预览：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.source.top >= -1 && candidateLayout.source.bottom <= 845, `${label} 原书页预览必须留在当前视口：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.normalizedBody.top >= candidateLayout.source.bottom - 1 && candidateLayout.normalizedBody.top < 844, `${label} 当前正文必须和原书页预览同屏：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.ocr.top >= candidateLayout.normalizedBody.bottom - 1 && candidateLayout.ocr.top < 844, `${label} OCR 入口必须和当前正文、原书页预览同屏：${JSON.stringify(candidateLayout)}`)
-      } else if (Math.abs(candidateLayout.source.left - candidateLayout.body.left) <= 1) {
-        assert.ok(Math.abs(candidateLayout.source.width - candidateLayout.body.width) <= 1, `${label} 纵向布局的原书对照与正文应使用同一阅读列：${JSON.stringify(candidateLayout)}`)
-        assert.equal(candidateLayout.sourcePosition, 'sticky', `${label} OCR 复核时原书页预览必须保持可用：${JSON.stringify(candidateLayout)}`)
-        assert.equal(candidateLayout.sourceBeforeBody, true, `${label} 原书对照必须在正文之前：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.body.width >= 460, `${label} 原书纵向排列时正文阅读列必须可读：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.ocr.width >= 460, `${label} 原书纵向排列时 OCR 原文不能压缩成窄列：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.source.top >= -1 && candidateLayout.source.bottom <= 845, `${label} OCR 展开后原书对照必须仍在视口：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.ocr.top >= -1 && candidateLayout.ocr.bottom <= 845, `${label} OCR 原文必须与原书对照同屏：${JSON.stringify(candidateLayout)}`)
-      } else {
-        assert.ok(candidateLayout.source.left >= candidateLayout.body.right + 10, `${label} 原书对照应保持右侧并列：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.body.width >= 385, `${label} 保留原书右栏时正文阅读列必须可读：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.ocr.width >= 385, `${label} 保留原书右栏时 OCR 原文不能压缩成窄列：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.source.width >= 200, `${label} 原书对照必须保留可用预览宽度：${JSON.stringify(candidateLayout)}`)
-        assert.equal(candidateLayout.sourcePosition, 'sticky', `${label} OCR 复核时原书页预览必须保持可用：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.source.top >= -1 && candidateLayout.source.bottom <= 845, `${label} OCR 展开后原书对照必须仍在视口：${JSON.stringify(candidateLayout)}`)
-        assert.ok(candidateLayout.ocr.top >= -1 && candidateLayout.ocr.bottom <= 845, `${label} OCR 原文必须与原书对照同屏：${JSON.stringify(candidateLayout)}`)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await page.waitForFunction(() => [...document.querySelectorAll('.sidebar,.main-area')]
+        .every(el => el.getAnimations().every(animation => animation.playState !== 'running')))
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${width}px 页面不能横向溢出`)
+      assert.equal((await page.$$('.structure-source-panel > figure')).length, 1, '打开对照时仅有一张当前页预览')
+      assert.equal(await page.$eval('.structure-source-panel', el => getComputedStyle(el).position), 'sticky')
+      const { readingWidth, reachesBody, gaps } = await readingGeometry()
+      assert.ok(readingWidth > (width <= 430 ? width - 140 : 300), `${width}px 规范正文保留可读宽度，实际 ${readingWidth}`)
+      assert.ok(reachesBody && gaps.every(gap => gap <= 1), '同帧正文逐层占满可用内容区，不能被空配图区压缩')
+      if (width === 320) {
+        const emptyColumn = await page.addStyleTag({ content: '.structure-block-copy { width:50% !important; }' })
+        assert.ok((await readingGeometry()).gaps.some(gap => gap > 1), '故意压缩正文一半时，几何检查必须发现空白列')
+        await emptyColumn.evaluate(el => el.remove())
+        assert.ok((await readingGeometry()).gaps.every(gap => gap <= 1), '撤去空白列后恢复全宽')
       }
     }
     await page.setViewport({ width: 1440, height: 900 })
@@ -502,14 +425,17 @@ test('browser reads every book page and full body, then confirms the current sou
     assert.equal(new URL(page.url()).searchParams.get('reviewOffline'), '1-6', '刷新后应保留当前回顾候选')
     assert.match(await page.$eval('.candidate-state', el => el.textContent), /待人工复核\s*·\s*未入库\s*·\s*不可评分/, '原书独立回顾内容必须保持候选状态')
     assert.match(await page.$eval('.review-reference-point', el => el.textContent), /复用已学知识点\s*·\s*关联待核[\s\S]*1-1\s*·\s*三角形的定义与组成\s*·\s*待人工复核/, '回顾内容只复用已学知识点，关联仍待核')
-    assert.match(await page.$eval('.question-relation', el => el.textContent), /复用既有知识点，逐题关联待核[\s\S]*不可评分/, '每道回顾题都必须保留逐题关联待核且不可评分')
+    await openComparison()
+    await page.evaluate(() => { document.querySelector('.source-record').open = true })
+    assert.match(await page.$eval('.question-source-record', el => el.textContent), /复用既有知识点，逐题关联待核[\s\S]*不可评分/, '回顾题逐题关联待核且不可评分的元数据保留在统一对照中')
     assert.equal(await page.$('.structure-warning'), null, '已有复用知识点时不得误报为未结构化')
     assert.equal(await page.$('.review'), null, '原书独立内容不得出现旧知识点审核面板')
 
     async function assertRecapSourcePage(candidate) {
+      await openComparison()
       assert.match(await page.$eval('.structure-source-panel', el => el.textContent), new RegExp(`PDF 原书页对照[\\s\\S]*原书第 ${candidate.pageNumber} 页`), `${candidate.sectionCode} 顶部原书对照必须保持候选物理页`)
       const sourceRequest = page.waitForRequest(request => request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/source-file'), { timeout: 5000 })
-      await page.click('.source-trigger')
+      await page.click('.source-pdf-trigger')
       await sourceRequest
       await page.waitForSelector('.source-frame')
       assert.match(await page.$eval('.source-frame', frame => frame.getAttribute('src') || ''), new RegExp(`#page=${candidate.pageNumber}$`), `${candidate.sectionCode} 顶部“对照教材原书”不能回退到第 1 页`)
