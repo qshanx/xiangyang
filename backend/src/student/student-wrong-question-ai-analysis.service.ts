@@ -614,6 +614,9 @@ export class StudentWrongQuestionAiAnalysisService {
         if (context.intent === 'start_practice' && (result.decision !== 'ask' || !result.question || result.assessment)) {
           throw new WrongQuestionDialogueValidationError('start_practice.question_required', '开始练习需要一道完整新题，不能只返回讲解')
         }
+        if (context.intent === 'replace_without_assessment' && (result.decision !== 'ask' || !result.question || result.assessment)) {
+          throw new WrongQuestionDialogueValidationError('replace_without_assessment.question_required', '换题需要一道完整新题，不能只返回讲解或评估旧题')
+        }
         if (result.question) {
           let needsOpenQuestion = ['start_practice', 'replace_without_assessment'].includes(String(context.intent)) && (context.progress as any)?.correctStreak === 1
           if (context.intent === 'submit_answer' && result.assessment && current) {
