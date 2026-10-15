@@ -113,6 +113,28 @@ test('拍题评分安全回退保留开放原答与多空编码，刷新后可�
  })
 })
 
+test('拍题会话恢复旧判断题时按 responseMode 显示正确或错误控件',{skip:!chrome,timeout:45000},async()=>{
+ await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'legacy-judgment'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
+  const page=await browser.newPage();page.setDefaultTimeout(8000)
+  const snapshot={sessionId:'legacy-judgment',wrongQuestionId:null,version:1,phase:'practice',canComplete:false,question:{title:'旧判断题',hasSourceImage:false},messages:[],dialoguePractice:{status:'active',rounds:[{id:'legacy-round',prompt:'判断 $1+1=2$ 是否正确。',responseMode:'judgment',options:[{label:'A',content:'对'},{label:'B',content:'错'}],multiple:false,closed:false,responses:[]}]}}
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','header.'+btoa(JSON.stringify({sub:41,activeRole:'student'}))+'.synthetic-signature'))
+  await page.setRequestInterception(true);page.on('request',request=>{
+   const path=new URL(request.url()).pathname;if(!path.startsWith('/api/'))return request.continue()
+   const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({data})})
+   if(path.endsWith('/coaching'))return reply(snapshot)
+   return reply({enabled:false})
+  })
+  try{
+   await page.goto(url);await page.waitForSelector('[aria-label="练习题卡"]')
+   assert.equal(await page.$eval('[aria-label="练习题卡"] legend',node=>node.textContent),'判断题 · 选择正确或错误')
+   assert.deepEqual(await page.$$eval('[aria-label="练习题卡"] input',nodes=>nodes.map(node=>node.value)),['正确','错误'])
+   assert.equal(await page.$('[aria-label="练习题卡"] strong'),null,'判断题不应恢复为 A/B 单选题')
+   await page.click('[aria-label="练习题卡"] input[value="错误"]')
+   assert.equal(await page.$eval('[aria-label="练习题卡"] input[value="错误"]',node=>node.checked),true)
+  }finally{await page.close()}
+ })
+})
+
 test('missing prepared attachment blocks text fallback until explicit discard',{skip:!chrome,timeout:45000},async()=>{
  await withIntentHost(`import {createApp,h} from 'vue';import {createRouter,createWebHistory} from 'vue-router';import Coach from '/src/views/student/PhotoSessionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});const app=createApp({render:()=>h(Coach,{sessionId:'missing-blob'})});app.use(router);router.isReady().then(()=>app.mount('#app'));`,async(browser,url)=>{
   const page=await browser.newPage();page.setDefaultTimeout(8000)

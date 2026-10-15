@@ -61,7 +61,7 @@ import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
-type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; blanks?:AiCoachBlank[]; requireReason?:boolean }
+type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
 type Snapshot = { historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
@@ -97,7 +97,7 @@ answers.value = session.readCards()
 watch(answers, value => session.saveCards(value), { deep: true, flush: 'sync' })
 function questionForRound(round:Round):AiCoachQuestion|undefined {
   // Old open rounds remain conversations; do not infer blanks from visual underscores.
-  const type=round.questionType || (round.options.length ? round.multiple ? 'multiple_choice' : 'single_choice' : undefined)
+  const type=round.questionType || (round.responseMode === 'judgment' ? 'true_false' : round.options.length ? round.multiple ? 'multiple_choice' : 'single_choice' : undefined)
   return readAiCoachQuestion({id:round.id,type,stem:round.prompt,options:round.options.map(option=>({label:option.label,text:option.content})),blanks:round.blanks,requireReason:round.requireReason})
 }
 function visibleUserAnswer(message:Snapshot['messages'][number]) {

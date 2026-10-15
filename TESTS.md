@@ -35,6 +35,7 @@
 - 来源：[#1066 双轴审查失败及修复边界](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6145598966)。规则：判断控件与评分语义一致，保留历史标签、完整理由和原答，不猜坏选项或降低完成条件。
 - 资产：`backend/test/wrong-question-dialogue-practice.spec.ts` 的“判断语义”及题型/生成修复/coaching动作回归；明确同义、颠倒顺序、未知/重复/矛盾拒绝、理由失败、原JSON保存、唯一收据/重放与安全回退。
 - 层级/状态：公开协议及实际服务的确定性集成，初红9/9失败，修后相关定向50/50、零跳过。命令：在backend运行 `node --test --require ts-node/register --test-name-pattern='判断语义|题型一致性|photo card reason protocol|提交后下一题|客观题按已保存答案' test/wrong-question-dialogue-practice.spec.ts`。真实模型及最终统一门禁另验，不以确定性替代。
+- 补查拍题历史兼容：`wrong-question-coach-entry.browser.integration.spec.mjs` 的“拍题会话恢复旧判断题”以缺少 `questionType`、但保留 `responseMode: judgment` 和旧 A/B 选项的 snapshot 进入真实 Vue/Chrome；必须显示“正确／错误”而不是单选 A/B。该用例锁住展示兼容，后端收据与真实模型验收仍由各自专项负责。
 
 ### TEST-PHOTO-UPLOAD-RECOVERY-001
 
