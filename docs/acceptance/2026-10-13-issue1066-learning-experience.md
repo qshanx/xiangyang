@@ -271,3 +271,9 @@ Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及�
 - 2026-10-15，`bash scripts/local-ci.sh` 对 `2c07f4d50bd9a1f451b01f6e11c3c30ec4d8be63` 按影响范围选择 `partial`，报告为 `.runtime/local-ci/20261015-161924-51719`。`repository-safety`、backend/frontend 锁定依赖、Prisma、`photo-study-migration`、`backend-student-learning` 和 `backend-build` 均通过，并为该精确 head 签发本地 CI 证明。
 - `photo-study-migration` 实际执行临时 loopback PostgreSQL 的完整照片专项；通用 `backend-student-learning` 中未传专用变量的 PostgreSQL 文件显示条件跳过，不能替代前者。前端源码自 `20119ac3` 的已通过门禁后未改；本次增量只涉及拍题 PostgreSQL 回归和文档。
 - 这是本地 CI 结论，不替代后续受保护 PR 审查、真实浏览器/模型、线上或人工验收。
+
+## 758ebb8b AC-08 三入口 HTTP 限制补验
+
+- `758ebb8b` 在既有临时 PostgreSQL/Nest/JWT 宿主中向主拍题页、拍题会话附件及错题教练附件发出真实 multipart 请求。主拍题使用 64MiB+ PNG MIME 样本，三个入口均在 10MiB 服务端上限返回 413；同一主拍题入口的截断 PNG 经实际解码返回 400。
+- 每次拒绝后重新读取数据库：`photoStudyPage`、`photoStudyCoachingImage` 和 `wrongQuestion` 计数均不变，证明拒绝发生在持久化及模型调用之前。`bash backend/scripts/test-photo-study-postgres.sh` 正常退出；数据库为临时 loopback 实例，未启动 staging、未执行 `sync` 或读取生产快照。
+- 该补验补足 AC-08 的服务端真实 HTTP 限制证据；原始 11MiB 图片、真实压缩后的识别质量、线上及人工验收仍未完成，不能据此扩大结论。

@@ -43,6 +43,12 @@
 - 资产/层级：`backend/test/photo-coaching.postgres.integration.spec.ts` 的 `photo four-step private state, concurrent start/edit, attachments and linked legacy refresh`，经真实 Nest JWT/HTTP、临时 loopback PostgreSQL、Prisma 和重新实例化的服务回读；模型为确定性夹具。
 - 命令/实际结果：`bash backend/scripts/test-photo-study-postgres.sh` 正常退出。覆盖一次 `503` 判分故障后的 `dialoguePending`、同 request 并发、成功 HTTP 响应不消费、刷新读取和同 request 重放、数据库唯一收据、越权拒绝及服务重建后的完成回读；不代表真实模型、生产环境或浏览器端恢复验收。
 
+### TEST-PHOTO-UPLOAD-HTTP-LIMITS-001
+
+- 来源：[#1066 AC-08 三入口服务端图片限制](https://github.com/qshanx/xiangyang/issues/1066)。规则：主拍题页、拍题会话附件和错题教练附件都必须在真实 multipart HTTP 层拒绝超过 10MiB 的图片，拒绝不能留下页面、附件或错题写入；主拍题还必须经实际服务端解码拒绝截断 PNG。
+- 资产/层级：`backend/test/photo-study-revision.postgres.integration.spec.ts` 的隔离 Nest/JWT/Prisma 宿主。主拍题发送 64MiB+ PNG MIME 样本，两个附件入口发送 10MiB+ 样本；截断 PNG 发送到主拍题页。三条请求分别断言 413、413、413 与 400，并核对 `photoStudyPage`、`photoStudyCoachingImage` 与 `wrongQuestion` 计数不变。
+- 命令/实际结果：`bash backend/scripts/test-photo-study-postgres.sh` 正常退出；临时 PostgreSQL 只监听 loopback，不启动 staging、不执行 `sync`。这验证服务端拒绝层，不替代原始 11MiB 图片、真实压缩后识别质量或线上验收。
+
 ### TEST-PHOTO-UPLOAD-RECOVERY-001
 
 - 同一来源及总Spec V-08。资产：`frontend/test/photo-image-optimization.browser.integration.spec.mjs` 的“主拍题失败后刷新”，真实Vue/Chrome/IndexedDB、受控HTTP故障；覆盖8MiB prepared字节、丢响应、上传前失败、缺Blob、存储失败、身份变化、多图剩余队列、建批次旧身份回调和恢复互斥。
