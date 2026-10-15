@@ -25,7 +25,7 @@ test('拍题来源错题：选择和填写题卡按题保存、提交、重载�
      const body = JSON.parse(request.postData()); submissions.push(body)
      assert.equal(body.action, 'dialogue_answer'); assert.equal(body.questionId, snapshot.dialoguePractice.rounds.at(-1).id)
      const current = snapshot.dialoguePractice.rounds.at(-1)
-     current.responses.push({ answer: body.message }); current.closed = body.message !== '我先看符号'; snapshot.version++
+     current.responses.push({ answer: body.message, requestId: body.requestId }); current.closed = body.message !== '我先看符号'; snapshot.version++
      snapshot.messages.push({ role: 'user', content: body.message, requestId: body.requestId })
      return reply(snapshot)
     }
@@ -87,11 +87,11 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
     if (submissions.length === 1) return request.abort('failed')
     if (submissions.length === 2) {
      // The original request completes while its retry is still in flight; the retry loses CAS.
-     round.responses.push({ answer: submissions[0].message }); round.closed = closed; snapshot.version++
+     round.responses.push({ answer: submissions[0].message, requestId: submissions[0].requestId }); round.closed = closed; snapshot.version++
      snapshot.messages.push({ role: 'user', content: submissions[0].message, requestId: submissions[0].requestId })
      return reply({ message: '状态已更新，请同步进度', statusCode: 409 }, 409)
     }
-    round.responses.push({ answer: body.message }); round.closed = true; snapshot.version++
+    round.responses.push({ answer: body.message, requestId: body.requestId }); round.closed = true; snapshot.version++
     snapshot.messages.push({ role: 'user', content: body.message, requestId: body.requestId })
     return reply(snapshot)
    }
@@ -127,5 +127,98 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
    assert.equal(submissions[2].message, '9', '公共输入框的新补答不能被卡内旧答案覆盖')
    assert.notEqual(submissions[2].requestId, submissions[0].requestId)
   }
+ } finally { await browser.close() }
+})
+
+for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review #1057: pause recovery ${outcome} reconciles the exact assessed request`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width: 390, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'synthetic'); localStorage.setItem('xy-role', 'student') })
+  // A previous unclear answer has the same text; identity must distinguish the new unassessed attempt.
+  const round = { id: 'pause-fill', prompt: '填写答案', options: [], multiple: false, closed: false, responses: [{ answer: '8', verdict: 'unclear', requestId: 'previous-answer' }] }
+  const snapshot = { sessionId: '10551055-1055-4055-8055-105510551055', wrongQuestionId: 1055, version: 2, phase: 'guide', viewPhase: 'practice', question: { title: '合成暂停恢复', hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', canContinue: false, rounds: [round] } }
+  const submissions = []
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(data) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/coaching/action')) {
+    const body = JSON.parse(request.postData()); submissions.push(body)
+    if (submissions.length === 1) {
+     assert.equal(body.action, 'dialogue_answer')
+     if (['unassessed', 'race'].includes(outcome)) snapshot.dialoguePending = body
+     else {
+      round.responses.push({ answer: body.message, verdict: 'unclear', ...(['assessed', 'race'].includes(outcome) ? { requestId: body.requestId } : {}) })
+      snapshot.messages.push({ role: 'user', content: body.message, requestId: body.requestId }); snapshot.version++
+     }
+     return request.abort('failed')
+    }
+    if (body.action === 'dialogue_pause' && outcome === 'race' && snapshot.dialoguePending) {
+     // Original assessment commits after pause's GET, before its POST reaches CAS.
+     round.responses.push({ answer: snapshot.dialoguePending.message, verdict: 'unclear', requestId: snapshot.dialoguePending.requestId })
+     snapshot.messages.push({ role: 'user', content: snapshot.dialoguePending.message, requestId: snapshot.dialoguePending.requestId })
+     delete snapshot.dialoguePending; snapshot.version++
+    }
+    if (body.version !== snapshot.version) return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '状态已更新，请同步进度', statusCode: 409 }) })
+    if (body.action === 'dialogue_pause') {
+     snapshot.dialoguePractice.status = 'paused'
+     if (snapshot.dialoguePending) {
+      snapshot.dialoguePractice.draftAnswer = snapshot.dialoguePending.message
+      snapshot.messages.push({ role: 'user', content: snapshot.dialoguePending.message, requestId: snapshot.dialoguePending.requestId })
+      delete snapshot.dialoguePending
+     }
+    } else if (body.action === 'dialogue_resume') snapshot.dialoguePractice.status = 'active'
+    else {
+     assert.equal(body.action, 'dialogue_answer')
+     round.responses.push({ answer: body.message, verdict: 'correct', requestId: body.requestId }); round.closed = true
+     snapshot.messages.push({ role: 'user', content: body.message, requestId: body.requestId })
+    }
+    snapshot.version++; return reply(snapshot)
+   }
+   if (path.endsWith('/coaching')) return reply(snapshot)
+   return reply(null)
+  })
+  const clickText = text => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text); if (!button) throw Error('Missing button: ' + text); button.click() }, text)
+  await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
+  await page.waitForSelector('.question-card textarea')
+  await page.type('.question-card textarea', '8')
+  await page.type('textarea[aria-label="给教练的消息"]', '我还想问中间项的符号')
+  await page.$eval('.question-card button.primary', button => button.click())
+  await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('重试原请求')) && ![...document.querySelectorAll('button')].find(button => button.textContent.trim() === '重试原请求')?.disabled)
+  await clickText('暂停')
+  if (outcome === 'race') {
+   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
+   await page.reload(); await page.waitForSelector('.question-card textarea')
+   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('上次请求尚未确认')))
+   assert.equal(await page.$eval('.question-card textarea', el => el.value), '', '刷新后的暂停重试仍保留被替换作答身份以核对评估')
+   await clickText('重试原请求')
+   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
+   await clickText('同步进度')
+   await page.waitForFunction(() => !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+   await clickText('暂停')
+  }
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === '继续练习' && !button.disabled) && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  assert.equal(submissions[1].action, 'dialogue_pause')
+  const expected = ['assessed', 'race'].includes(outcome) ? '' : '8'
+  assert.equal(await page.$eval('.question-card textarea', el => el.value), expected, '只有本次请求确实评估过才清理草稿')
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号')
+  await clickText('继续练习')
+  await page.waitForFunction(() => !document.querySelector('.question-card textarea')?.disabled && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  await page.reload(); await page.waitForSelector('.question-card textarea:not(:disabled)')
+  assert.equal(await page.$eval('.question-card textarea', el => el.value), expected, '重载保持已评估/未评估的区别')
+  if (['assessed', 'race'].includes(outcome)) {
+   await page.$eval('textarea[aria-label="给教练的消息"]', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+   await page.type('textarea[aria-label="给教练的消息"]', '9')
+  }
+  await page.$eval('.question-card button.primary', button => button.click())
+  await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('已作答') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  assert.equal(submissions.length, outcome === 'race' ? 6 : 4); assert.equal(submissions.at(-2).action, 'dialogue_resume')
+  assert.equal(submissions.at(-1).message, ['assessed', 'race'].includes(outcome) ? '9' : '8')
+  assert.notEqual(submissions.at(-1).requestId, submissions[0].requestId)
+  console.log('PAUSE_RECOVERY_REVIEW', JSON.stringify({ outcome, expected, submitted: submissions.at(-1).message }))
  } finally { await browser.close() }
 })

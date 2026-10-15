@@ -125,3 +125,14 @@ test('uncollected photo session retains its identity when explicitly collected',
  assert.equal(session.draft('guide'),'我的想法')
  assert.throws(()=>session.accept({...collected,sessionId:'another'}),/不完整/)
 })
+
+test('暂停替换作答后的本地评估身份可重载，不进入后端命令',async()=>{
+ const storage=memory(),target={kind:'photo-session',id:'photo-pause'}
+ const session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',6))
+ const intent={path:'/action',body:session.command('pause',''),stream:false,submittedAnswer:{questionId:'round-1',requestId:'original-answer'}}
+ await session.persistIntent(intent)
+ const restored=createQuestionLearningSession(target,storage).restoreIntent()
+ assert.deepEqual(restored,intent)
+ assert.equal('submittedAnswer' in restored.body,false)
+})

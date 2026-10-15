@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
-import { dialogueProgress, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
+import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { WrongQuestionDialogueValidationError, dialogueValidationReason } from '../src/student/wrong-question-ai-errors'
@@ -387,7 +387,7 @@ test('本题作答完整性：绑定原题和本轮原话，缺步骤及检验�
  assert.equal(requests.length,1)
  assert.equal(result.dialoguePractice?.rounds.length,1)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
- assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:'7',verdict:'unclear',feedback}])
+ assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:'7',verdict:'unclear',feedback,requestId:'complete-partial-0001'}])
  assert.deepEqual(result.dialoguePractice?.progress,{correctStreak:0,incorrectStreak:0,assessed:1,stop:null})
  assert.equal(result.dialoguePractice?.canContinue,false)
  assert.deepEqual((await f.service.coaching(8,7)).dialoguePractice,result.dialoguePractice)
@@ -443,6 +443,7 @@ for(const guided of [false,true]) test(`本题作答完整性：unclear 同键�
  assert.equal(f.calls.length,calls);assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,1)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
  assert.equal(result.dialoguePractice?.rounds[0].hinted,guided)
+ assert.equal(result.dialoguePractice?.rounds[0].responses[0].requestId,body.requestId)
  await f.command('dialogue_pause');result=await f.command('dialogue_resume')
  assert.equal(result.dialoguePractice?.rounds[0].id,questionId)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
@@ -717,4 +718,15 @@ test('新版普通对话不作为提交，即使模型给评估也不累计作�
  const result=await f.command('dialogue_chat','我没懂')
  assert.equal(result.dialoguePractice?.progress.assessed,0)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+})
+
+test('公开练习投影以评估 requestId 区分同文作答，缺少旧字段不伪造评估身份且不暴露题解',()=>{
+ const responses=[{answer:'8',verdict:'unclear',quote:'8',feedback:'请补充步骤',requestId:'assessed-0001'},{answer:'8',verdict:'unclear',quote:'8',feedback:'旧记录'}]
+ const state:any={status:'active',target:'计算',rounds:[{id:'one',question:{...ask.question,answer:'私有参考答案',rubric:'私有判据'},hinted:false,closed:false,responses}]}
+ const result=publicDialoguePractice(state)!
+ assert.equal(result.rounds[0].responses[0].requestId,'assessed-0001')
+ assert.equal(result.rounds[0].responses[1].requestId,undefined)
+ assert.equal(result.rounds[0].closed,false)
+ assert.doesNotMatch(JSON.stringify(result),/私有参考答案|私有判据|"quote"/)
+ assert.equal(publicDialoguePractice(undefined),undefined)
 })

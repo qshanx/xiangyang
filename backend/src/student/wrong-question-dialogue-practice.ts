@@ -101,5 +101,5 @@ export function publicDialoguePractice(state?: DialoguePractice) {
   if (!state) return undefined
   return { status: state.status, canContinue: state.status === 'active' && (!state.rounds.length || !!state.rounds.at(-1)?.closed), target: state.target, endReason: state.endReason, progress: dialogueProgress(state), conclusion: state.conclusion, draftAnswer: state.draftAnswer,
     rounds: state.rounds.map(round => ({ id: round.id, prompt: round.question.prompt, diagram: round.question.diagram, responseMode: round.question.responseMode, options: round.question.options || [], multiple: round.question.multiple === true, hinted: round.hinted, closed: round.closed,
-      responses: round.responses.map(({ answer, verdict, feedback }) => ({ answer, verdict, feedback })) })) }
+      responses: round.responses.map(({ answer, verdict, feedback, requestId }) => ({ answer, verdict, feedback, requestId })) })) }
 }

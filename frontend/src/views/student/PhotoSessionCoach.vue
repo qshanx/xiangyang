@@ -48,7 +48,7 @@ import VoiceInputAvailability from '@/components/VoiceInputAvailability.vue'
 import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
-type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string}>; diagram?:GeometryDiagram }
+type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string;requestId?:string}>; diagram?:GeometryDiagram }
 type Snapshot = { historicalVersion?: boolean; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
@@ -125,10 +125,11 @@ function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
   snapshot.value = accepted
-  for(const round of value.dialoguePractice?.rounds || []) if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1).answer
-}
-function clearSubmittedCard(intent:Intent) {
-  if(intent.body?.action==='dialogue_answer' && snapshot.value?.dialoguePractice?.rounds.some(round=>round.id===intent.body.questionId&&!round.closed))delete answers.value[intent.body.questionId]
+  const submitted=pending.value?.body?.action==='dialogue_answer'?pending.value.body:pending.value?.submittedAnswer
+  for(const round of accepted.dialoguePractice?.rounds || []) {
+    if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1)!.answer
+    else if(!round.closed && typeof submitted?.requestId==='string' && round.id===submitted.questionId && round.responses.some(response=>response.requestId===submitted.requestId))delete answers.value[round.id]
+  }
 }
 async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
@@ -137,7 +138,7 @@ async function load() {
       if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
-          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){clearSubmittedCard(pending.value);if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
+          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
           clearPending()
         }
       }
@@ -168,7 +169,6 @@ async function run(intent:Intent) {
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
     async complete(value) {
       apply(value); clearPending()
-      clearSubmittedCard(intent)
       if(phase.value!==previousPhase) input.value=session.draft(phase.value)
       else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){
         if(!intent.preserveComposer)input.value=''
@@ -202,7 +202,9 @@ async function pausePractice(){
     apply(value)
     // Only the owner's pause command may consume a saved, unassessed answer.
     // Keep the original request locally until the replacement receipt is durable.
-    const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value)}
+    const original=pending.value?.body
+    const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId}:pending.value?.submittedAnswer
+    const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value),...(submittedAnswer?{submittedAnswer}:{})}
     if(!await persistIntent(intent) || !current(ticket))return
     pending.value=intent;busy.value=false;await run(intent)
   }catch(e:any){if(current(ticket))error.value=e?.response?.data?.message || '暂停尚未保存，原请求与输入保留，请重试。'}

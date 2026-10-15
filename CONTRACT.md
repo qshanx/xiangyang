@@ -8,6 +8,12 @@
 - 旧 `GET /student/wrong-questions` 增加 `notebookId:number|null`；旧题未归本为 null，不按前端学科猜测关联。
 - 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `/student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
 
+## 拍题错题练习评估投影（#1055，兼容增量）
+
+原 coaching 快照的 `dialoguePractice.rounds[].responses[]` 在 `{answer,verdict,feedback}` 上追加可选 `requestId`，来自该次已保存评估，不暴露题目参考答案、rubric 或内部收据。既有所有权、版本与暂停协议不变。暂停可以消费未评估请求并保存用户消息，但没有对应 response，因此消息或 pending 消失不构成评估完成证据。
+
+题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
+
 ## 学生私人学习项目（2026-09-10）
 
 - `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`；private/no-store。

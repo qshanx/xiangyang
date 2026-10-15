@@ -80,12 +80,12 @@ test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
   assert.equal(classify(['CLAUDE_MAP.md', 'PROJECT_STATUS.md', 'PROJECT_LOG.md']), 'docs')
   assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
-  for (const path of ['CLAUDE.md', 'CONTEXT.md', 'ARCHITECTURE.md', 'PROJECT_LOG.md', 'TESTS.md']) {
+  for (const path of ['CLAUDE.md', 'CONTEXT.md', 'CONTRACT.md', 'ARCHITECTURE.md', 'PROJECT_LOG.md', 'TESTS.md']) {
     assert.equal(classify([path]), 'docs', path)
     assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
     assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
   }
-  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
+  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'CONTRACT.mjs', 'CONTRACT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
 })
 test('fixed English visual evidence is documentation without exempting unknown files or runtime edits', () => {

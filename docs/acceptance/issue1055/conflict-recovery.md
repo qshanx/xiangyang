@@ -12,7 +12,7 @@
 
 下列是固定head临时副本通过项目 `bash scripts/local-ci.sh --check frontend-student-learning` 执行的诊断记录。浏览器清单临时限定为现有题卡文件，保留前端277项及构建；不是完整模块浏览器门禁，未签发发布证明。首次驱动定位超时保留在 `/private/tmp/pr1057-review-ky5waare/evidence/driver-initial/`，未作为缺陷复现。
 
-Before与After测试文件SHA256相同：`6cd0e4c4f172133cc89a77d4371f5c622ebe617d630e7f84aecf16ebb37970b6`；该文件已原样加入本PR。测试既验证独立草稿保留，也验证公共框提交答案仍清空，并在刷新后再断言。原有五宽度双主题题卡路径同时保留。
+Before与After测试文件SHA256相同：`6cd0e4c4f172133cc89a77d4371f5c622ebe617d630e7f84aecf16ebb37970b6`；该版测试当时已加入PR；后续增补版本和哈希见下文。测试既验证独立草稿保留，也验证公共框提交答案仍清空，并在刷新后再断言。原有五宽度双主题题卡路径同时保留。
 
 ### before / 20261015-142921-83173
 
@@ -248,3 +248,115 @@ Core learning browser: PASS — {"name":"browser","status":0,"signal":null,"test
 ```
 
 旧行为5项4通过/1目标断言失败（旧值8未清空），修复后5/5零跳过；两轮前端277项和构建通过。诊断仍只限定本题卡浏览器文件，不冒充完整门禁；随后新提交的默认模块CI和双审结果追加Issue #1055。
+
+
+## 暂停入口的第三次复审闭环
+
+精确提交 `fe1f53d3feb87c192b127f5835bd7757113a0826` 的独立 Spec 通过，Standards 仍失败：直接暂停会先 GET 已保存 unclear，再替换 answer intent，绕过分散清卡。原失败保留在 `.runtime/pr-agent-review/fe1f53d3feb87c192b127f5835bd7757113a0826-1792049151301/`；不复用该失败提交的评审收据。
+
+当前改为 `apply` 在 `session.accept` 成功后核对实际评估 requestId，统一覆盖所有快照入口。后端仅把已存 requestId 加入原 responses 公开投影；前端字段可选。没有 response 的暂停、历史同文不同 requestId、旧字段缺失均不能判为本次已评估。兼容和更新/回滚顺序见根 CONTRACT；无数据库迁移。原始恢复分支的图片和聊天来源处理保留。
+
+### 同一测试 red/green
+
+诊断副本 `/private/tmp/issue1055-unclear-recovery`，项目入口 `bash scripts/local-ci.sh --check frontend-student-learning`；仅在副本临时限定题卡浏览器文件，**不作为完整模块CI证明**。测试 SHA256 `76b0c2373246823fb4d5fe16ef9957a5e38ca0c88f931b6a42cc25fb77894aed`。Before 使用 fe1f53d3 页面，After 仅切换页面修复；HTTP夹具已携带新投影字段，实际后端投影另由最终服务CI验证。
+
+| 诊断 | 浏览器结果 | 原始浏览器日志 SHA256 |
+| --- | --- | --- |
+| 20261015-154151-37192 / before | 8项，7通过/1失败/0跳过，直接暂停的已评估答案仍为8 | `bd6f5009c319ce202f3d578d5336ba281bf6a7bcb7b6c679c176a10da625f571` |
+| 20261015-154244-47273 / after | 8/8通过，0跳过；未评估同文8与旧字段缺失保留，已评估卡清空后公共9真实提交 | `23ab513bf3d63f6c9f05b587d3683100433d22f5d447de894a847fedc3ceb006` |
+
+两轮前端277/277及构建通过。首次诊断误用不支持参数退出2，未运行测试，不计入任何验证结果。修复页面 SHA256 `f5e9b0ec68861c4f627eeea5b9d551fa3eba92cb7fd8fbf2d4c4fa9f1de362fd`；投影 SHA256 `2b6d3ab42a6a039db1a879828bdbba25fbf39f62b2fc9291f9984e5f7b919203`。最终默认部分CI、后端测试、双审和PR精确head以Issue追加证据为准，以上不表示真实PG并发、实际模型或线上专项验收。
+
+修复前目标失败摘录：
+
+```text
+not ok 6 - review \#1057: pause recovery assessed reconciles the exact assessed request
+  ---
+  duration_ms: 598.176542
+  type: 'test'
+  location: '/private/tmp/issue1055-unclear-recovery/frontend/test/photo-practice-cards.browser.integration.spec.mjs:133:61'
+  failureType: 'testCodeFailure'
+  error: |-
+    只有本次请求确实评估过才清理草稿
+
+    '8' !== ''
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ''
+  actual: '8'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/tmp/issue1055-unclear-recovery/frontend/test/photo-practice-cards.browser.integration.spec.mjs:189:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# PAUSE_RECOVERY_REVIEW {"outcome":"unassessed","expected":"8","submitted":"8"}
+```
+
+修复后暂停三例：
+
+```text
+# PAUSE_RECOVERY_REVIEW {"outcome":"assessed","expected":"","submitted":"9"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"unassessed","expected":"8","submitted":"8"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"legacy","expected":"8","submitted":"8"}
+# tests 8
+# pass 8
+# fail 0
+# skipped 0
+```
+
+
+### 暂停预读与提交间隙的并发身份
+
+子Agent进一步审查发现，暂停GET返回未评估、原回答随后完成、暂停POST返回409时，本地pause已替换answer，中央核对仍会丢失原身份。该缺陷另用第9项回归复现；正式Spec/Standards前继续修复。暂停intent现在只在本地持久保留最小 `submittedAnswer={questionId,requestId}`，重复暂停沿用，restore白名单恢复；HTTP仍只发送body。公开投影契约不再扩展。
+
+同一测试 SHA256 `a5a5219f284223644a3a3ff9959af12b882c219b284d10c06bedc29bdc3a7b1c`，受控时序为原answer网络失败→暂停GET未评估→暂停POST前原answer落库模拟→pause409→中途刷新→原pause再409→同步→重新暂停/恢复→新公共9实际提交。Before使用上节集中apply方案（无本地前驱身份），After切换页面与本地intent恢复模块；其余夹具相同。
+
+| 诊断 | 浏览器结果 | 原始日志 SHA256 |
+| --- | --- | --- |
+| 20261015-154600-75326 / before | 9项8通过/1目标失败/0跳过，中途刷新旧卡仍为8 | `dca6869820737afa062a9cacbf4c9ac4c0343c72d1e87c5122cb90cc211e58f7` |
+| 20261015-154659-85168 / after | 9/9通过，0跳过，刷新恢复后实际补答为9 | `aa3dd60a6a7ad5d5e34d35dc1611de265fc3e6c5c898736f66d99172ef53202a` |
+
+After前端278/278（新增本地身份持久契约）及构建通过。当前文件 SHA256：页面 `495f4ff50e95f26b1eb297a3f3d3257e8b85dbc0295303ddd9074432823e149a`，会话模块 `d79a1079ecaf8d5c5e53ea283ef89d4a3f95e49e30b6bb3e5f29e95d83eead40`，会话测试 `1b345472075fefcc3624213a66f7b30565594d3a7a28d30f2684afdcd7ad3930`。旧red/green与失败评审均保留，最终完整固定浏览器清单与后台模块检查由正式部分CI验证，以上诊断不签发证明。
+
+```text
+not ok 9 - review \#1057: pause recovery race reconciles the exact assessed request
+  ---
+  duration_ms: 649.855
+  type: 'test'
+  location: '/private/tmp/issue1055-unclear-recovery/frontend/test/photo-practice-cards.browser.integration.spec.mjs:133:69'
+  failureType: 'testCodeFailure'
+  error: |-
+    刷新后的暂停重试仍保留被替换作答身份以核对评估
+
+    '8' !== ''
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ''
+  actual: '8'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/tmp/issue1055-unclear-recovery/frontend/test/photo-practice-cards.browser.integration.spec.mjs:197:11)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+```
+
+```text
+# PAUSE_RECOVERY_REVIEW {"outcome":"assessed","expected":"","submitted":"9"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"unassessed","expected":"8","submitted":"8"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"legacy","expected":"8","submitted":"8"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"race","expected":"","submitted":"9"}
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+```
+
+
+提交前后端模块诊断 `20261015-154834-95460` 有1项失败：旧公开投影完整性断言仍期望只含answer/verdict/feedback，实际结果已经含本次新增的requestId。已将既有精确断言更新为同时验证 `complete-partial-0001`，保留全部原字段和私有信息保护，重新执行后端模块；该失败不豁免。配置诊断曾在后端仍运行时被本地锁拒绝，未执行测试，按串行重跑。
+
+
+提交前复验：config `20261015-155156-8120` 通过；backend-student-learning `20261015-155305-37044` 719项、702通过/17环境跳过/0失败，隔离数据库及后端构建通过；前端诊断如上278/278、题卡9/9零跳过及构建通过。均为诊断，不签发发布证明；最终提交仍执行默认组件计划。文档扫描293项既有诊断、相对fe1无新增；新增日志使用标准事件格式，172条既有可解析事件逐字保留。
