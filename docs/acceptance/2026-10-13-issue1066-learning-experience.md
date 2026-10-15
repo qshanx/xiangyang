@@ -259,3 +259,9 @@ Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及�
 - 2026-10-15 在当前干净提交 `f131de5f54900f57935439e7d95e9f6dd4e63a2b` 运行 `bash scripts/local-ci.sh --partial backend-student-learning --reason '补齐 #1066 AC-04 两入口真实 HTTP+PostgreSQL 并发、响应丢失与服务重建验收'`。该入口为临时 loopback PostgreSQL；没有启动 local-staging、没有执行 `sync`、没有读取或写入生产快照。
 - 报告 `.runtime/local-ci/20261015-145744-89054` 正常结束并重新签发该提交的 local-CI 证明：repository-safety、依赖、Prisma、photo-study-migration、backend-student-learning、backend-build 均通过。拍题独立库中 `photo four-step private state, concurrent start/edit, attachments and linked legacy refresh` 与 `natural wrong-question explicit submissions persist through HTTP retry, response loss and restart (deterministic model)` 为 2/2、零失败零跳过；后者经实际 JWT/HTTP、Prisma 和新建 HTTP/Prisma 实例回读覆盖多空、单选、多选、判断与开放题，含同 request 并发、一次判分失败后同提交恢复、成功响应不消费、重放与完成收据唯一性。模型是确定性夹具，不能写成真实模型质量通过。
 - 同次模块回归为 792 pass、0 fail、19 skip；其中跳过的是未传专用变量时不会在通用 runner 重跑的 PostgreSQL 文件，不替代上段 photo-study-migration 的独立真实 PG 执行。原始日志保留在同一报告目录；此补验只补 AC-04 后端层，不宣称 AC-01/02/03/05/06/07/08 已由当前提交重新完成真实路径验收，也不改变 Issue 继续开放、未部署和不代写人工验收的结论。
+
+## 7d95acad AC-04 拍题 session 失败恢复补验
+
+- `7d95acadfbf33df02a3fbde7a658d15c6dd6b768` 将既有拍题 session 的真实 HTTP／PostgreSQL 用例扩展为一次可控判分 `503` 后的相同提交恢复：失败时必须保存 `dialoguePending` 而不能虚构最终收据；成功重试后的同 request 并发、成功响应未消费后的读取及重放均只能保留一份 `correct` 收据。随后才允许完成，并由新建服务实例和 legacy 错题入口回读同一完成事实。
+- 2026-10-15 的 `bash backend/scripts/test-photo-study-postgres.sh` 正常退出；测试数据库只在临时 loopback PostgreSQL 中建立并销毁，使用真实 Nest/JWT/HTTP、Prisma 与确定性模型夹具。没有启动 `local-staging`、没有执行 `sync`，没有读取或写入生产快照。
+- 此条补强 AC-04 的拍题入口故障恢复证据，但不是实际浏览器、真实模型、线上环境或人工验收；其余 AC 和最终当前 head 的默认 local-CI／正式审查仍须分别完成。

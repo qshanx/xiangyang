@@ -1093,3 +1093,5 @@ bfdd0a2a 默认部分 CI 选择 backend、frontend：后端与前端单元、构
 干净262cb6d2/tree1267a5c0唯一staging重建来源2026-10-14T06:26:01.521Z/status匹配，仅复用原快照、合成470、无sync。六份已有真实收据24views在attempt3及补用户气泡截图的attempt5两轮通过：当前真实API精确原request→round、raw answer/receipt不变、完整可读答案/理由无JSON、刷新/历史/原完成保护，业务写/错误/analytics0。WrongBook新增按钮真实两主题五宽10views、键盘打开并取消新本、原题/历史/原图SHA不变，8独立GET、业务写/错误0，12analytics尝试单独阻断记录。初始开发页面初始化超时、私有脚本$$替换错误、误匹配隐藏取消按钮及补拍时另一次15秒超时全部保留；最后记录首HTML约4.3秒，未据此认定环境波动根因或放宽等待。根查看当前实际可读理由气泡；本任务Chrome及staging停止保留库/快照，默认CI与正式审查继续另验。
 
 f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --partial backend-student-learning` 的临时 loopback PostgreSQL 补 #1066 AC-04 后端证据：photo-study-migration 中两入口真实 HTTP/JWT/Prisma 2/2 通过，覆盖并发、判分故障恢复、成功响应丢失重放、唯一收据和新 HTTP/Prisma 实例回读；模型固定为确定性夹具。报告 `.runtime/local-ci/20261015-145744-89054` 全部步骤通过，模块回归792 pass/0 fail/19环境性skip，当前提交重新签发 local-CI 证明。该补验不覆盖其他 AC、真实模型、原始11MB/三上样本、真人语音、线上或人工验收，Issue保持开放。
+
+7d95acad 将同一隔离 PG/HTTP 路径补到拍题 session：一次 `503` 后仅保留 `dialoguePending`，同提交恢复成功后才写唯一正确收据；再验证同 request 并发、丢弃成功响应后的读取/重放、越权拒绝和新服务实例回读完成状态。`bash backend/scripts/test-photo-study-postgres.sh` 正常退出；临时库只监听 loopback，未启动 staging、未 sync 或访问生产。该回归补强 AC-04 后端证据，仍不替代真实浏览器、模型质量、线上或人工验收。

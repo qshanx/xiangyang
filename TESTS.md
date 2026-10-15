@@ -37,6 +37,12 @@
 - 层级/状态：公开协议及实际服务的确定性集成，初红9/9失败，修后相关定向50/50、零跳过。命令：在backend运行 `node --test --require ts-node/register --test-name-pattern='判断语义|题型一致性|photo card reason protocol|提交后下一题|客观题按已保存答案' test/wrong-question-dialogue-practice.spec.ts`。真实模型及最终统一门禁另验，不以确定性替代。
 - 补查拍题历史兼容：`wrong-question-coach-entry.browser.integration.spec.mjs` 的“拍题会话恢复旧判断题”以缺少 `questionType`、但保留 `responseMode: judgment` 和旧 A/B 选项的 snapshot 进入真实 Vue/Chrome；必须显示“正确／错误”而不是单选 A/B。该用例锁住展示兼容，后端收据与真实模型验收仍由各自专项负责。
 
+### TEST-PHOTO-SESSION-RECOVERY-001
+
+- 来源：[#1066 AC-04 真实 HTTP／PostgreSQL 补验](https://github.com/qshanx/xiangyang/issues/1066)。规则：拍题 session 的显式作答在判分暂时失败后保留同一待处理凭证；同 request 并发、丢弃成功响应后的读取和重放都只能形成一份正确收据，完成只能发生在收据存在之后。
+- 资产/层级：`backend/test/photo-coaching.postgres.integration.spec.ts` 的 `photo four-step private state, concurrent start/edit, attachments and linked legacy refresh`，经真实 Nest JWT/HTTP、临时 loopback PostgreSQL、Prisma 和重新实例化的服务回读；模型为确定性夹具。
+- 命令/实际结果：`bash backend/scripts/test-photo-study-postgres.sh` 正常退出。覆盖一次 `503` 判分故障后的 `dialoguePending`、同 request 并发、成功 HTTP 响应不消费、刷新读取和同 request 重放、数据库唯一收据、越权拒绝及服务重建后的完成回读；不代表真实模型、生产环境或浏览器端恢复验收。
+
 ### TEST-PHOTO-UPLOAD-RECOVERY-001
 
 - 同一来源及总Spec V-08。资产：`frontend/test/photo-image-optimization.browser.integration.spec.mjs` 的“主拍题失败后刷新”，真实Vue/Chrome/IndexedDB、受控HTTP故障；覆盖8MiB prepared字节、丢响应、上传前失败、缺Blob、存储失败、身份变化、多图剩余队列、建批次旧身份回调和恢复互斥。
