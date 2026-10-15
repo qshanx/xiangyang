@@ -794,6 +794,26 @@ for(const type of ['multiple_choice','true_false','fill_blank'])test(`复合题�
  },{setupDraft:page=>page.evaluateOnNewDocument(({protocol,answer})=>{if(sessionStorage.getItem('compound-seeded'))return;sessionStorage.setItem('compound-seeded','1');sessionStorage.setItem('wrong-question-draft-session','compound-session');sessionStorage.setItem('wrong-question-draft:compound-session:1',JSON.stringify({practice:''}));sessionStorage.setItem('wrong-question-draft:compound-session:1:cards',JSON.stringify({'question-message':answer}));sessionStorage.setItem('wrong-question-draft:compound-session:1:pending',JSON.stringify({requestId:'pending-original',message:protocol,stage:'practice'}))},{protocol,answer})})
 })
 
+test('题卡接收后中断重试不改变原请求的聊天图片语义',{skip,timeout:25000},async()=>{
+ const question={id:'card-retry-keeps-image-separate',type:'single_choice',stem:'选择正确结果',options:['4','9','16','25'].map((text,index)=>({label:'ABCD'[index],text}))}
+ await withConversation('[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]',async(page,requests,{imageUploads,submissions})=>{
+  await page.waitForSelector(card)
+  await page.evaluate(()=>{
+   const bytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII='),c=>c.charCodeAt(0))
+   const transfer=new DataTransfer();transfer.items.add(new File([bytes],'chat-draft.png',{type:'image/png'}))
+   const input=document.querySelector('.composer input[type=file]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))
+  })
+  await page.waitForSelector('.image-draft img')
+  await page.click(`${card} input[value=A]`);await page.click(`${card} button.primary`)
+  await page.waitForSelector('.error-bar');await page.waitForFunction(()=>!document.querySelector('.thinking'))
+  assert.equal(requests.length,1);assert.equal(requests[0].imageId,undefined);assert.equal(imageUploads(),0)
+  await page.click('.incomplete button');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+  assert.equal(requests.length,2);assert.equal(requests[1].requestId,requests[0].requestId)
+  assert.equal(requests[1].imageId,undefined,'重试不能把独立聊天图片附加到原题卡请求')
+  assert.equal(imageUploads(),0);assert.equal(submissions().length,1);assert.ok(await page.$('.image-draft img'),'聊天图片仍独立保留')
+ },{streamFailure:'after'})
+})
+
 test('旧版本遗留的内部题卡草稿不会在刷新或切换步骤时泄露',{skip,timeout:20000},async()=>{
  const protocol='我的选择：A\n\n[AI_COACH_ANSWER]'+JSON.stringify({questionId:'retry-question',questionType:'single_choice',answer:'A',questionMessageId:'question-message'})+'[/AI_COACH_ANSWER]'
  await withConversation(entryQuestion('retry-question','保留已有题目'),async page=>{
