@@ -1099,3 +1099,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 `2c07f4d5` 默认 local-CI 由 `.runtime/local-ci/20261015-161924-51719` 签发：repository-safety、依赖、Prisma、真实 loopback PostgreSQL 的 photo-study-migration、backend-student-learning 与 backend-build 均通过。通用回归的 PG 文件未传专用变量时按设计条件跳过，独立迁移阶段已实际执行；本轮增量未修改此前已验证的前端源码。该结果只代表当前精确 head 的本地门禁，正式 PR 审查、线上与人工验收仍未替代。
 
 `758ebb8b` 补 AC-08 的真实服务端入口证据：隔离 Nest/JWT/Prisma 的主拍题、拍题会话附件及错题教练附件三条 multipart HTTP 路径均拒绝超 10MiB 图片；主拍题用64MiB+样本，截断PNG另经实际解码400拒绝。拒绝后 page、coaching image 与 wrong question 的计数不变。`test-photo-study-postgres.sh` 正常退出，只使用临时 loopback库，未启动staging、sync或生产读写；不替代原11MiB、真实识别质量、线上或人工验收。
+
+`3a059377` 仅修正 AC-08 超限 multipart 测试夹具的 `BlobPart` TypeScript 类型：原 `.runtime/local-ci/20261015-170731-15760` 在编译阶段失败、没有到业务断言，保留为失败证据；字节改为精确 ArrayBuffer 后，默认部分 CI `.runtime/local-ci/20261015-200322-30228` 对该精确 HEAD 全部通过（repository-safety、依赖、Prisma、photo-study-migration、backend-student-learning、backend-build）。未运行全量、staging、线上或人工验收。

@@ -277,3 +277,8 @@ Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及�
 - `758ebb8b` 在既有临时 PostgreSQL/Nest/JWT 宿主中向主拍题页、拍题会话附件及错题教练附件发出真实 multipart 请求。主拍题使用 64MiB+ PNG MIME 样本，三个入口均在 10MiB 服务端上限返回 413；同一主拍题入口的截断 PNG 经实际解码返回 400。
 - 每次拒绝后重新读取数据库：`photoStudyPage`、`photoStudyCoachingImage` 和 `wrongQuestion` 计数均不变，证明拒绝发生在持久化及模型调用之前。`bash backend/scripts/test-photo-study-postgres.sh` 正常退出；数据库为临时 loopback 实例，未启动 staging、未执行 `sync` 或读取生产快照。
 - 该补验补足 AC-08 的服务端真实 HTTP 限制证据；原始 11MiB 图片、真实压缩后的识别质量、线上及人工验收仍未完成，不能据此扩大结论。
+
+## 3a059377 AC-08 类型修正后的默认门禁
+
+- `758ebb8b` 的超限 multipart 夹具在 TypeScript 的 `BlobPart` 处暴露编译类型不兼容；此问题没有运行到业务断言，原失败报告 `.runtime/local-ci/20261015-170731-15760` 保留，不能写成通过。`3a059377` 仅将测试字节切为精确的 `ArrayBuffer`，不改变任何生产代码、上限、HTTP 断言或单项超时。
+- 默认 partial CI `.runtime/local-ci/20261015-200322-30228` 对精确 HEAD `3a059377de107925fd8a2499f6b5a307f8c15702` 全部通过：repository-safety、依赖安装、Prisma、真实 loopback PostgreSQL 的 photo-study-migration、backend-student-learning 与 backend-build。此前 `bash backend/scripts/test-photo-study-postgres.sh` 也正常退出；未运行全量、staging、线上或人工验收。
