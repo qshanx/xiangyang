@@ -89,7 +89,8 @@ test('public enrollment revision replaces two effective mistakes with one while 
     }
     const rejectedUpload = async (path: string, bytes: Uint8Array, requestId: string, expectedStatus: number) => {
       const body = new FormData()
-      body.append('file', new Blob([bytes], { type: 'image/png' }), 'too-large.png')
+      const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+      body.append('file', new Blob([copy], { type: 'image/png' }), 'too-large.png')
       body.append('requestId', requestId)
       const response = await send(path, { method: 'POST', body })
       assert.equal(response.status, expectedStatus, `${path}: ${await response.text()}`)
