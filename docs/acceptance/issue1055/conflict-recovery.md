@@ -360,3 +360,51 @@ not ok 9 - review \#1057: pause recovery race reconciles the exact assessed requ
 
 
 提交前复验：config `20261015-155156-8120` 通过；backend-student-learning `20261015-155305-37044` 719项、702通过/17环境跳过/0失败，隔离数据库及后端构建通过；前端诊断如上278/278、题卡9/9零跳过及构建通过。均为诊断，不签发发布证明；最终提交仍执行默认组件计划。文档扫描293项既有诊断、相对fe1无新增；新增日志使用标准事件格式，172条既有可解析事件逐字保留。
+
+
+## 恢复练习命令的完整草稿保护
+
+精确提交 `16d4dc9dfd06e45d685bf35c2354a9b3e1b1aa91` 的默认部分CI `20261015-160607-82178` 已完成：backend-student-learning、config、frontend-student-learning；后端702通过/17环境跳过/0失败，前端278/278、固定Chromium283/283零跳过、隔离数据库/配置/两端构建通过。plan SHA256 `13de31a70bc39abd1d62ec69d42500e44dfc8a9cbdc3403e07cc9dbda8a9470b`，summary SHA256 `80d0d27b67f61922732873a6f677fb43a5f0ead69daebe25263ad17e728a8ef6`。**CI绿色不抵消以下已确认Spec缺陷，该提交未推送。**
+
+并行双审的Standards静态无可确认违规，但因捕获时CI未完标为not_verified；Spec为fail/P1：dialogue_resume成功后通用清理丢掉未发送聊天草稿。四个暂停场景只断言恢复前，漏查恢复后和刷新后。原报告保留在 `.runtime/pr-agent-review/16d4dc9dfd06e45d685bf35c2354a9b3e1b1aa91-1792051531377/`，不复用为通过。
+
+恢复练习不消费聊天输入，现将dialogue_resume加入原navigate/dialogue_pause的输入清理排除项。仅此一行业务差异；后台评估投影、请求身份、暂停前驱元数据和其他控件语义不变。四个场景都增加恢复完成及恢复后刷新仍保留独立聊天草稿的断言；不扩大宣称所有练习控件都保护草稿。
+
+同例测试SHA256 `f690e48c299973e9240e6692cabf29497c396cf4a76c5b184b628e3fb31a308f`。旧页面来自16d4dc9d，页面SHA256 `495f4ff50e95f26b1eb297a3f3d3257e8b85dbc0295303ddd9074432823e149a`；修复页面SHA256 `f4f5d14246c3c5cd9019e3338b7be562b1fdfc7e3c3b351177112a724e05cff5`。仍通过临时副本的项目CI诊断入口、临时限定题卡浏览器文件，不签发发布证明。
+
+| 诊断 | 浏览器结果 | 原始日志 SHA256 |
+| --- | --- | --- |
+| 20261015-161750-41939 / before | 9项5通过/4目标失败/0跳过；四个暂停场景恢复后聊天草稿均为空 | `abe1d087e4ab8635ceb07ebfa9097ddac0c24504ba658297cf2e8f8aa8c51bf0` |
+| 20261015-162320-85669 / after | 9/9通过，0跳过；恢复和刷新均保留独立聊天草稿，公共9实际提交及未评估8保留均通过 | `a59c153e141479b508914dfd2183a069bce07ea8476d8b01026216c7ae6c2c22` |
+
+两轮前端278/278及构建通过。修复后新提交的默认CI按16d已验证基线选择受影响前端；后端/配置未改变，不把父提交结果写成新head重跑。最终精确版本与双审结果追加Issue。
+
+旧行为目标失败：
+
+```text
+not ok 6 - review \#1057: pause recovery assessed reconciles the exact assessed request
+    恢复控制命令保留独立聊天草稿
+    '' !== '我还想问中间项的符号'
+not ok 7 - review \#1057: pause recovery unassessed reconciles the exact assessed request
+    恢复控制命令保留独立聊天草稿
+    '' !== '我还想问中间项的符号'
+not ok 8 - review \#1057: pause recovery legacy reconciles the exact assessed request
+    恢复控制命令保留独立聊天草稿
+    '' !== '我还想问中间项的符号'
+not ok 9 - review \#1057: pause recovery race reconciles the exact assessed request
+    恢复控制命令保留独立聊天草稿
+    '' !== '我还想问中间项的符号'
+```
+
+修复后：
+
+```text
+# PAUSE_RECOVERY_REVIEW {"outcome":"assessed","expected":"","submitted":"9"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"unassessed","expected":"8","submitted":"8"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"legacy","expected":"8","submitted":"8"}
+# PAUSE_RECOVERY_REVIEW {"outcome":"race","expected":"","submitted":"9"}
+# tests 9
+# pass 9
+# fail 0
+# skipped 0
+```

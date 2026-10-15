@@ -170,7 +170,7 @@ async function run(intent:Intent) {
     async complete(value) {
       apply(value); clearPending()
       if(phase.value!==previousPhase) input.value=session.draft(phase.value)
-      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){
+      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_resume'].includes(intent.body.action)){
         if(!intent.preserveComposer)input.value=''
         image.value=null
       }

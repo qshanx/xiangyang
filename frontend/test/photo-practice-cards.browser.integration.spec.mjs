@@ -208,8 +208,10 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) test(`review
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号')
   await clickText('继续练习')
   await page.waitForFunction(() => !document.querySelector('.question-card textarea')?.disabled && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号', '恢复控制命令保留独立聊天草稿')
   await page.reload(); await page.waitForSelector('.question-card textarea:not(:disabled)')
   assert.equal(await page.$eval('.question-card textarea', el => el.value), expected, '重载保持已评估/未评估的区别')
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), '我还想问中间项的符号', '恢复后刷新仍保留独立聊天草稿')
   if (['assessed', 'race'].includes(outcome)) {
    await page.$eval('textarea[aria-label="给教练的消息"]', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
    await page.type('textarea[aria-label="给教练的消息"]', '9')
