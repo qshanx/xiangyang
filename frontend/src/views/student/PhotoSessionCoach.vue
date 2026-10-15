@@ -127,6 +127,9 @@ function apply(raw:any) {
   snapshot.value = accepted
   for(const round of value.dialoguePractice?.rounds || []) if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1).answer
 }
+function clearSubmittedCard(intent:Intent) {
+  if(intent.body?.action==='dialogue_answer' && snapshot.value?.dialoguePractice?.rounds.some(round=>round.id===intent.body.questionId&&!round.closed))delete answers.value[intent.body.questionId]
+}
 async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
     complete(value) {
@@ -134,7 +137,7 @@ async function load() {
       if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
-          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
+          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){clearSubmittedCard(pending.value);if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
           clearPending()
         }
       }
@@ -165,7 +168,7 @@ async function run(intent:Intent) {
     progress:(event:any)=>{if(event.event==='delta')streamed.value+=event.value.content},
     async complete(value) {
       apply(value); clearPending()
-      if(intent.body.action==='dialogue_answer' && snapshot.value?.dialoguePractice?.rounds.some(round=>round.id===intent.body.questionId&&!round.closed))delete answers.value[intent.body.questionId]
+      clearSubmittedCard(intent)
       if(phase.value!==previousPhase) input.value=session.draft(phase.value)
       else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause'].includes(intent.body.action)){
         if(!intent.preserveComposer)input.value=''

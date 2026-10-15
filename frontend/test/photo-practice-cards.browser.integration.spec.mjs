@@ -67,7 +67,7 @@ test('拍题来源错题：选择和填写题卡按题保存、提交、重载�
  } finally { await browser.close() }
 })
 
-for (const fromCard of [true, false]) test(`review #1057: conflict synchronization ${fromCard ? 'preserves independent composer' : 'clears submitted composer'}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const closed of [true, false]) for (const fromCard of [true, false]) test(`review #1057: ${closed ? 'closed' : 'unclear'} conflict synchronization ${fromCard ? 'preserves independent composer' : 'clears submitted composer'}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
@@ -85,10 +85,15 @@ for (const fromCard of [true, false]) test(`review #1057: conflict synchronizati
    if (path.endsWith('/coaching/action')) {
     const body = JSON.parse(request.postData()); submissions.push(body)
     if (submissions.length === 1) return request.abort('failed')
-    // The original request completes while its retry is still in flight; the retry loses CAS.
-    round.responses.push({ answer: submissions[0].message }); round.closed = true; snapshot.version++
-    snapshot.messages.push({ role: 'user', content: submissions[0].message, requestId: submissions[0].requestId })
-    return reply({ message: '状态已更新，请同步进度', statusCode: 409 }, 409)
+    if (submissions.length === 2) {
+     // The original request completes while its retry is still in flight; the retry loses CAS.
+     round.responses.push({ answer: submissions[0].message }); round.closed = closed; snapshot.version++
+     snapshot.messages.push({ role: 'user', content: submissions[0].message, requestId: submissions[0].requestId })
+     return reply({ message: '状态已更新，请同步进度', statusCode: 409 }, 409)
+    }
+    round.responses.push({ answer: body.message }); round.closed = true; snapshot.version++
+    snapshot.messages.push({ role: 'user', content: body.message, requestId: body.requestId })
+    return reply(snapshot)
    }
    if (path.endsWith('/coaching')) return reply(snapshot)
    return reply(null)
@@ -104,12 +109,23 @@ for (const fromCard of [true, false]) test(`review #1057: conflict synchronizati
   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
   assert.equal(submissions.length, 2); assert.equal(submissions[0].requestId, submissions[1].requestId)
   await clickText('同步进度')
-  await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('已作答') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+  await page.waitForFunction(closed => !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly && (closed ? document.querySelector('.question-card')?.textContent.includes('已作答') : !document.querySelector('.question-card textarea')?.disabled), {}, closed)
   const expected = fromCard ? '我还想问中间项的符号' : ''
   const actual = await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value)
   console.log('CONFLICT_SYNC_REVIEW', JSON.stringify({ fromCard, expected, actual, sameRequestId: true }))
   assert.equal(actual, expected, '同步已保存的题卡请求必须按来源保留独立聊天草稿')
-  await page.reload(); await page.waitForSelector('.question-card textarea:disabled')
+  if (!closed) assert.equal(await page.$eval('.question-card textarea', el => el.value), '', '同步待补答题卡必须清除已提交的旧草稿')
+  await page.reload(); await page.waitForSelector(closed ? '.question-card textarea:disabled' : '.question-card textarea:not(:disabled)')
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), expected)
+  if (!closed) {
+   assert.equal(await page.$eval('.question-card textarea', el => el.value), '', '刷新不能恢复已提交的待补答旧值')
+   await page.$eval('textarea[aria-label="给教练的消息"]', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+   await page.type('textarea[aria-label="给教练的消息"]', '9')
+   await page.$eval('.question-card button.primary', button => button.click())
+   await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('已作答') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
+   assert.equal(submissions.length, 3)
+   assert.equal(submissions[2].message, '9', '公共输入框的新补答不能被卡内旧答案覆盖')
+   assert.notEqual(submissions[2].requestId, submissions[0].requestId)
+  }
  } finally { await browser.close() }
 })
