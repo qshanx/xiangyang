@@ -204,7 +204,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     assert.equal(imageSaved.sessionId,session.id)
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     await cdp.detach()
-    const clickText=async(text:string)=>{await page.evaluate((label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button=>button.textContent?.trim()===label || button.closest('.phase-steps') && button.textContent?.trim().endsWith(label))!.click(),text)}
+    const clickText=async(text:string)=>{await page.waitForFunction((label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).some(button=>(button.textContent?.trim()===label || button.closest('.phase-steps') && button.textContent?.trim().endsWith(label))&&!button.disabled),{},text);await page.evaluate((label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button=>button.textContent?.trim()===label || button.closest('.phase-steps') && button.textContent?.trim().endsWith(label))!.click(),text)}
     const idle=()=>page.waitForFunction(()=>!Array.from(document.querySelectorAll('.composer button')).some(button=>button.textContent?.trim()==='停止'))
     await clickText('变式练习');await page.waitForSelector('[aria-label="练习题卡"]');await idle()
     assert.equal((await read(`wrong-questions/${wrong.id}/coaching`)).viewPhase,'practice')
@@ -318,6 +318,7 @@ test('collected photo session opens from the actual notebook and keeps its exist
     await clickText('移除')
     assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]',(input:HTMLTextAreaElement)=>input.value),'无效图片的说明应保留')
     await clickText('变式练习');await idle()
+    await page.$eval('textarea[aria-label="给教练的消息"]',(input:HTMLTextAreaElement)=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}))})
     await page.type('textarea[aria-label="给教练的消息"]','模型失败时的未评估答案')
     failPractice=true;await clickText('提交答案');await page.waitForSelector('[role="alert"]');await idle()
     await clickText('同步进度');await page.waitForFunction(()=>document.body.textContent?.includes('上次练习尚未完成'))
