@@ -282,3 +282,9 @@ Chrome正常关闭后经唯一入口停止本任务应用，数据库/快照及�
 
 - `758ebb8b` 的超限 multipart 夹具在 TypeScript 的 `BlobPart` 处暴露编译类型不兼容；此问题没有运行到业务断言，原失败报告 `.runtime/local-ci/20261015-170731-15760` 保留，不能写成通过。`3a059377` 仅将测试字节切为精确的 `ArrayBuffer`，不改变任何生产代码、上限、HTTP 断言或单项超时。
 - 默认 partial CI `.runtime/local-ci/20261015-200322-30228` 对精确 HEAD `3a059377de107925fd8a2499f6b5a307f8c15702` 全部通过：repository-safety、依赖安装、Prisma、真实 loopback PostgreSQL 的 photo-study-migration、backend-student-learning 与 backend-build。此前 `bash backend/scripts/test-photo-study-postgres.sh` 也正常退出；未运行全量、staging、线上或人工验收。
+
+## 题卡失败重试与独立聊天图片的契约补修
+
+- 独立 Spec 审查发现：题卡首次提交明确不上传聊天待发送图片，但接收后流中断时，旧 `retry` 会重新读取当前图片，因同一 requestId 的 `imageId` 改变被服务端拒绝为 409。`ff084092` 改为重试只复用原用户消息已保存的附件语义：原消息无 `imageId` 时继续不带图；原消息有已保存 `imageId` 时才复用该 id。
+- Chrome 回归在同一题卡首次接收后中断的路径选择独立聊天图片，验证两次请求 requestId 相同、两次均不带 imageId、零图片上传且聊天图片仍保留。该页面用确定性 API fixture，只证明浏览器调用语义。
+- `wrong-question-current-input.postgres.integration.spec.ts` 在实际 Nest/JWT/HTTP/Prisma 与临时 loopback PostgreSQL 中补读回：失败题卡用户消息确为无 imageId，而把既有独立聊天附件追加到相同 requestId 必定返回 409；同文件既有场景覆盖同请求模型失败后的成功重试。定向命令 `LOCAL_CI_TEST_FILES='["test/wrong-question-current-input.postgres.integration.spec.ts"]' LOCAL_CI_BUSINESS_MODULE=student-learning bash backend/scripts/test-with-isolated-postgres.sh --ci` 1/1 通过。真实模型、staging、线上和人工验收仍未运行。

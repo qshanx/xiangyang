@@ -1101,3 +1101,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 `758ebb8b` 补 AC-08 的真实服务端入口证据：隔离 Nest/JWT/Prisma 的主拍题、拍题会话附件及错题教练附件三条 multipart HTTP 路径均拒绝超 10MiB 图片；主拍题用64MiB+样本，截断PNG另经实际解码400拒绝。拒绝后 page、coaching image 与 wrong question 的计数不变。`test-photo-study-postgres.sh` 正常退出，只使用临时 loopback库，未启动staging、sync或生产读写；不替代原11MiB、真实识别质量、线上或人工验收。
 
 `3a059377` 仅修正 AC-08 超限 multipart 测试夹具的 `BlobPart` TypeScript 类型：原 `.runtime/local-ci/20261015-170731-15760` 在编译阶段失败、没有到业务断言，保留为失败证据；字节改为精确 ArrayBuffer 后，默认部分 CI `.runtime/local-ci/20261015-200322-30228` 对该精确 HEAD 全部通过（repository-safety、依赖、Prisma、photo-study-migration、backend-student-learning、backend-build）。未运行全量、staging、线上或人工验收。
+
+独立审查发现题卡接收后失败重试会把当前独立聊天图片追加到原 requestId，触发服务端的同请求内容409保护。`ff084092` 只令重试复用原用户消息是否已有 imageId；Chrome回归验证题卡两次请求均无imageId、零上传且图片仍独立保留。实际 Nest/JWT/HTTP/Prisma 的 `wrong-question-current-input` 临时 loopback PG 用例1/1通过：失败题卡已保存无imageId，追加既有聊天图返回409；同文件既有场景继续覆盖同请求模型失败后的成功重试。真实模型、staging、线上和人工验收未由此完成。

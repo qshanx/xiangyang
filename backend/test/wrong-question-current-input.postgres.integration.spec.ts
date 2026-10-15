@@ -116,6 +116,21 @@ test('accepted current input reaches the final model boundary intact, including 
     assert.equal((await action({ ...body, message: '字'.repeat(4001), requestId: 'current-input-too-long' })).status, 400)
     assert.equal(calls.length, count)
     assert.equal((await action({ ...body, message: answer + '不同' })).status, 409)
+    const retryCard = { id: 'image-separate-card', type: 'single_choice', stem: '选择正确结果', options: [{ label: 'A', text: '4' }, { label: 'B', text: '9' }] }
+    assert.equal((await action({ action: 'conversation_stage', stage, targetStage: 'practice', message: '', requestId: 'enter-practice-for-card-retry' })).status, 201)
+    stage = 'practice'; reply = `[AI_COACH_QUESTION]${JSON.stringify(retryCard)}[/AI_COACH_QUESTION]`
+    const generatedCard = await action({ action: 'conversation_send', stage, message: '请出一道带选项的练习', requestId: 'image-separate-card-question' })
+    assert.equal(generatedCard.status, 201)
+    const questionMessageId = generatedCard.data.conversation.messages.find((item: any) => item.role === 'assistant' && item.content.includes('image-separate-card'))?.id
+    assert.equal(typeof questionMessageId, 'string')
+    reply = JSON.stringify({ hintProvided: false, target: '当前题核对', reply: '选项 A 正确。', decision: 'explain', reason: '已核对当前题作答', question: null, assessment: { verdict: 'correct', quote: 'A', feedback: '选项 A 正确。' } })
+    const cardAnswer = `我的选择：A\n\n[AI_COACH_ANSWER]${JSON.stringify({ questionId: retryCard.id, questionMessageId, questionType: 'single_choice', answer: 'A' })}[/AI_COACH_ANSWER]`
+    const cardRetry = { action: 'conversation_send', stage, message: cardAnswer, requestId: 'image-separate-card-retry' }
+    failNext = true
+    assert.equal((await action(cardRetry)).status, 503)
+    const failedCardUser = (await call(`wrong-questions/${id}/coaching`)).data.conversation.messages.find((item: any) => item.requestId === cardRetry.requestId)
+    assert.equal(failedCardUser?.imageId, undefined, '题卡请求从未绑定独立聊天附件')
+    assert.equal((await action({ ...cardRetry, imageId: attached.data.imageId })).status, 409, '独立聊天图片不能追加到原题卡 requestId')
     const card = (stem: string) => `[AI_COACH_QUESTION]${JSON.stringify({ id: 'interrupted-card', stem })}[/AI_COACH_QUESTION]`
     reply = card('甲'.repeat(2795 - card('').length))
     failNext = true
