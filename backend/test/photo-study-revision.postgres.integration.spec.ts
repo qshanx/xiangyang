@@ -82,6 +82,32 @@ test('public enrollment revision replaces two effective mistakes with one while 
     const json = (value: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
     const post = async (path: string, value: unknown) => { const response = await send(path, json(value)); assert.ok(response.ok, await response.clone().text()); return await response.json() as any }
     let batch = await post('/photo-study/batches', { mode: 'collect', targetNotebookId: book.id, requestId: 'revision-batch' })
+    const beforeRejectedUpload = {
+      pages: await prisma.photoStudyPage.count(),
+      coachingImages: await prisma.photoStudyCoachingImage.count(),
+      wrongQuestions: await prisma.wrongQuestion.count(),
+    }
+    const rejectedUpload = async (path: string, bytes: Uint8Array, requestId: string, expectedStatus: number) => {
+      const body = new FormData()
+      body.append('file', new Blob([bytes], { type: 'image/png' }), 'too-large.png')
+      body.append('requestId', requestId)
+      const response = await send(path, { method: 'POST', body })
+      assert.equal(response.status, expectedStatus, `${path}: ${await response.text()}`)
+    }
+    // These are real multipart requests. The 64MiB source covers the large-file
+    // fixture while the remaining two routes prove the same server ceiling is wired
+    // at each student-facing image entry before any persistence or model work.
+    const sixtyFourMiB = new Uint8Array(64 * 1024 * 1024 + 1)
+    const justOverLimit = new Uint8Array(10 * 1024 * 1024 + 1)
+    await rejectedUpload(`/photo-study/batches/${batch.id}/pages`, sixtyFourMiB, 'revision-page-64m', 413)
+    await rejectedUpload('/photo-study/sessions/missing-session/coaching/image', justOverLimit, 'revision-coach-limit', 413)
+    await rejectedUpload('/wrong-questions/999999/coaching/image', justOverLimit, 'revision-wrong-limit', 413)
+    await rejectedUpload(`/photo-study/batches/${batch.id}/pages`, new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), 'revision-page-truncated', 400)
+    assert.deepEqual({
+      pages: await prisma.photoStudyPage.count(),
+      coachingImages: await prisma.photoStudyCoachingImage.count(),
+      wrongQuestions: await prisma.wrongQuestion.count(),
+    }, beforeRejectedUpload)
     const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer()
     const form = new FormData(); form.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'questions.png'); form.append('requestId', 'revision-page')
     batch = await (await send(`/photo-study/batches/${batch.id}/pages`, { method: 'POST', body: form })).json() as any
