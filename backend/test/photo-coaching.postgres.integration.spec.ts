@@ -213,6 +213,7 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     const entered = new Promise<void>(resolve => { judgeEntered = resolve })
     judgeGate = new Promise<void>(resolve => { releaseJudge = resolve })
     const pendingAnswer = post(userId, actionPath, answerBody)
+    let duplicateAnswer: Promise<Response> | undefined
     let judgeTimer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([
@@ -220,12 +221,13 @@ test('photo four-step private state, concurrent start/edit, attachments and link
         pendingAnswer.then(async response => { await response.body?.cancel(); throw new Error(`拍题重试在判分前结束：${response.status}`) }),
         new Promise<never>((_, reject) => { judgeTimer = setTimeout(() => reject(new Error('拍题重试未在 8000ms 内进入判分')), 8000) }),
       ])
-      const duplicate = await post(userId, actionPath, answerBody)
-      assert.equal(duplicate.status, 201)
-      assert.equal((await duplicate.json() as any).canComplete, false)
+      duplicateAnswer = post(userId, actionPath, answerBody)
     } finally { if (judgeTimer) clearTimeout(judgeTimer); releaseJudge?.(); judgeEntered = undefined; judgeGate = undefined }
     const answer = await pendingAnswer
     assert.equal(answer.status, 201)
+    const duplicate = await duplicateAnswer!
+    assert.equal(duplicate.status, 201)
+    assert.equal((await duplicate.json() as any).canComplete, true)
     // The client intentionally drops the successful response, then reads and replays it.
     await answer.body?.cancel()
     const assessed = await (await read(userId)).json() as any
