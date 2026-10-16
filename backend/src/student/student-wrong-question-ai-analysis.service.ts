@@ -604,7 +604,7 @@ export class StudentWrongQuestionAiAnalysisService {
         return { ...round, question } as typeof round
       }) }
     }
-    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestionPrompts: context.practice.rounds.map(round => round.question.prompt) }) : message
+    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestions: context.practice.rounds.map(round => ({ prompt: round.question.prompt, options: round.question.options || [] })) }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
     return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
       [{ role: 'user', content: JSON.stringify(reference) }, ...(!generatingQuestion && Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
@@ -637,9 +637,18 @@ export class StudentWrongQuestionAiAnalysisService {
           if (!needsOpenQuestion && newQuestionFormat && (result.question.questionType !== newQuestionFormat || result.question.responseMode !== (newQuestionFormat === 'single_choice' ? 'choice' : 'open') || result.question.multiple)) {
             throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '新题未采用本轮选定的题型，请按系统题卡要求修复')
           }
-          const prompt = result.question.prompt.replace(/\s+/g, '').toUpperCase()
-          if (context.practice.rounds.some(round => round.question.prompt.replace(/\s+/g, '').toUpperCase() === prompt)) {
-            throw new WrongQuestionDialogueValidationError('question.prompt.duplicate', '新题与历史练习题干重复，请围绕同一知识目标重新设计条件和提问，不能重复 practice.rounds 中的题目')
+          const normalized = (text: string) => text.replace(/\s+/g, '').toUpperCase()
+          const choiceOptions = (question: DialoguePractice['rounds'][number]['question']) => question.responseMode === 'choice'
+            && Array.isArray(question.options) && question.options.length >= 2
+            && question.options.every(option => option && typeof option.content === 'string' && option.content.trim())
+            ? question.options.map(option => normalized(option.content)).sort() : undefined
+          const prompt = normalized(result.question.prompt), options = choiceOptions(result.question)
+          if (context.practice.rounds.some(round => {
+            if (normalized(round.question.prompt) !== prompt) return false
+            const previousOptions = choiceOptions(round.question)
+            return !options || !previousOptions || JSON.stringify(options) === JSON.stringify(previousOptions)
+          })) {
+            throw new WrongQuestionDialogueValidationError('question.prompt.duplicate', '新题与历史完整题目重复，请围绕同一知识目标重新设计条件和提问；选择题只改标签或选项顺序不算新题')
           }
           const diagram = geometryDiagram(value.question?.diagram)
           if (value.question?.diagram && !diagram) throw new WrongQuestionDialogueValidationError('question.diagram.invalid', '练习图形无效，请重试')

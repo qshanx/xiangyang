@@ -1088,7 +1088,7 @@ for(const intent of ['start_practice','replace_without_assessment'])for(const qu
  assert.deepEqual(reference.progress,context.progress)
  assert.deepEqual(reference.question,context.question)
  assert.equal(reference.suggestedQuestionFormat,questionType)
- assert.deepEqual(JSON.parse(initial.at(-1).content),{intent,message:context.message,requiredQuestionFormat:questionType,previousQuestionPrompts:context.practice.rounds.map((round:any)=>round.question.prompt)})
+ assert.deepEqual(JSON.parse(initial.at(-1).content),{intent,message:context.message,requiredQuestionFormat:questionType,previousQuestions:context.practice.rounds.map((round:any)=>({prompt:round.question.prompt,options:round.question.options||[]}))})
  assert.match(initial[0].content,new RegExp('本轮默认新题由服务端选定为 '+questionType))
  assert.deepEqual(repair.slice(0,-1),initial,'修复不重抽题型或丢失历史')
  assert.match(repair.at(-1).content,/本次校验原因码：json\.invalid/)
@@ -1113,4 +1113,66 @@ for(const intent of ['conversation','submit_answer'])test(`结构化出题隔离
   assert.equal(reference.practice.rounds[0].question.rubric,undefined)
  }
  assert.deepEqual(context,before)
+})
+
+
+// Minimal public question data from the long-history real-model failure:
+// the generic stem is identical, while the mathematical options are new.
+const historicalChoiceQuestion = {responseMode:'choice',questionType:'single_choice',multiple:false,prompt:'下列因式分解中，正确的是（　）',answer:'C',rubric:'核对中间项',options:[
+ {label:'A',content:'$x^2-10x+25=(x+5)^2$'}, {label:'B',content:'$x^2-4x+16=(x-2)^2$'},
+ {label:'C',content:'$x^2-8x+16=(x-4)^2$'}, {label:'D',content:'$x^2-12x+36=(x+6)^2$'},
+]}
+const freshChoiceQuestion = {...historicalChoiceQuestion,options:[
+ {label:'A',content:'$x^2-8x+16=(x+4)^2$'}, {label:'B',content:'$x^2-6x+3=(x-3)^2$'},
+ {label:'C',content:'$x^2-6x+9=(x-3)^2$'}, {label:'D',content:'$x^2-10x+25=(x+5)^2$'},
+]}
+function choiceHistoryContext(question:any=historicalChoiceQuestion) {
+ return {intent:'replace_without_assessment',message:'换一道',messages:structuredClone(generationHistory),progress:{correctStreak:0},practice:{status:'active' as const,target:ask.target,rounds:[{id:'previous-choice',question:structuredClone(question),closed:true,hinted:false,responses:[]}]}}
+}
+test('完整选择题去重：真实失败稿同通用题干但新数学选项直接生成，不消耗修复',async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ const f=historyProvider([JSON.stringify({...ask,question:freshChoiceQuestion}),JSON.stringify({...ask,question:freshChoiceQuestion})])
+ const context=choiceHistoryContext(),before=structuredClone(context)
+ const result=await f.service.dialoguePracticeTurn(context,true)
+ assert.deepEqual(result.question?.options,freshChoiceQuestion.options)
+ assert.equal(f.requests.length,1,'新完整题目不应因为通用引导句相同而修复/回退')
+ assert.deepEqual(JSON.parse(f.requests[0].messages.at(-1).content).previousQuestions,[{prompt:historicalChoiceQuestion.prompt,options:historicalChoiceQuestion.options}])
+ assert.deepEqual(context,before)
+})
+for(const defect of ['relabel','missing','empty','partial','invalid','non-choice'])test(`完整选择题去重：${defect} 仍拒绝相同历史题目且只修复一次`,async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ let previous:any=structuredClone(historicalChoiceQuestion),question:any=structuredClone(historicalChoiceQuestion)
+ if(defect==='relabel')question={...question,prompt:' '+question.prompt+' ',answer:'B',rubric:'修改参考判据不能变成新题',options:[...question.options].reverse().map((option:any,index:number)=>({label:String.fromCharCode(65+index),content:' '+option.content.toUpperCase()+' '}))}
+ if(defect==='missing')previous.options=undefined
+ if(defect==='empty')previous.options=[]
+ if(defect==='partial')previous.options=previous.options.slice(0,1)
+ if(defect==='invalid')previous.options[0].content=7
+ if(defect==='non-choice')previous={...previous,responseMode:'open',questionType:undefined,options:[]}
+ const context=choiceHistoryContext(previous),before=structuredClone(context)
+ const f=historyProvider([JSON.stringify({...ask,question}),JSON.stringify({...ask,question})])
+ await assert.rejects(()=>f.service.dialoguePracticeTurn(context,true),(error:any)=>{
+  assert.deepEqual(error.validationDiagnostic,{initial:'question.prompt.duplicate',repair:'question.prompt.duplicate'});return true
+ })
+ assert.equal(f.requests.length,2)
+ assert.deepEqual(context,before)
+})
+test('完整选择题去重：真实重复题耗尽修复后拍题owner保留原题、无评估，重放无额外模型调用',async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ const target={kind:'photo-session' as const,id:'complete-question-duplicate'}
+ let state:any={...newCoaching(),dialoguePractice:choiceHistoryContext().practice}
+ state.dialoguePractice.rounds[0].closed=false
+ const before=structuredClone(state.dialoguePractice)
+ const f=historyProvider([JSON.stringify({...ask,question:historicalChoiceQuestion}),JSON.stringify({...ask,question:historicalChoiceQuestion})])
+ const store:QuestionCoachingStore={
+  async load(userId,requested){assert.equal(userId,8);assert.deepEqual(requested,target);return{id:target.id,userId,target,coachingState:structuredClone(state),question:{title:'分解因式',options:[],knowledgePoints:[]},userAnswer:'B',correctAnswer:'A',difficulty:null,hasSourceImage:false,readConversation:async()=>null,readTraining:async()=>null,readHistory:async()=>[]}},
+  async compareAndSwap(userId,requested,expected,next){assert.equal(userId,8);assert.deepEqual(requested,target);assert.deepEqual(state,expected);state=JSON.parse(JSON.stringify(next));return structuredClone(state)},
+  async saveImageAndState(){throw Error('unused')},async readImage(){throw Error('unused')},async readSourceImage(){throw Error('unused')},
+ }
+ const service=new QuestionCoachingService(store,f.service),command={action:'dialogue_adjust',message:'换一道',version:0,requestId:'full-duplicate-0001'}
+ const result=await service.learningAction(8,target,command)
+ assert.equal(f.requests.length,2);assert.deepEqual(state.dialoguePractice.rounds,before.rounds)
+ assert.equal(result.dialoguePending,undefined);assert.equal(result.canComplete,false)
+ assert.match(result.messages.at(-1)!.content,/暂时没准备好/)
+ assert.equal(result.dialoguePractice!.progress.assessed,0)
+ assert.deepEqual(await service.learningAction(8,target,command),result);assert.equal(f.requests.length,2)
 })
