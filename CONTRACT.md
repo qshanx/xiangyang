@@ -16,6 +16,8 @@
 
 默认 start_practice / replace_without_assessment 都要求 ask、完整新题和 assessment=null；合法JSON但缺少新题同样进入既有一次协议修复，固定原因码 replace_without_assessment.question_required，耗尽后沿拍题owner安全讨论；owner最终保存前的兜底仍保留。随机单选/填空要求在既有模型协议内校验；显式题型、证明/解释及一次独立正确后的非选择检验继续优先。校验标准化 questionType 与 responseMode，不把旧无类型 open 当作默认填空。不匹配只使用既有一次修复，分析服务仍返回原 503 / wrong_question_ai_unavailable / dialogue_invalid_payload 形状；拍题 owner 按 #1066 将耗尽协议修复转为成功的安全讨论快照，保留未评估 draftAnswer，不伪造 response。网络/权限/判分不可用仍保留待确认请求；固定诊断原因码新增 `question.responseMode.selected_required`，不携带模型正文或学生数据。无 HTTP 字段、Schema 或迁移变化；旧客户端继续按原错误消息恢复，回滚后端即可撤回此校验。
 
+开始练习和换题的 Provider 请求将完整、有序的历史 `{role,content}` 放在 `reference.history` 中作为不可信学习数据，不再作为原生 assistant 输出示例；最后一条 user 数据绑定本次 `intent/message`、默认选定的 `requiredQuestionFormat`（显式题型或独立检验优先时省略）和全部 `previousQuestionPrompts`。原 `practice/progress` 与历史题干不删减，修复沿用相同请求和题型。仅调整内部模型请求封装，不修改持久化消息或公开快照；普通 conversation、自由/流式讨论及 submit_answer 的原生角色顺序和当前题作答绑定不变。回滚该请求封装即可撤回，无数据恢复或迁移。
+
 ## 学生私人学习项目（2026-09-10）
 
 - `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`；private/no-store。

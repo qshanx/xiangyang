@@ -583,6 +583,10 @@ export class StudentWrongQuestionAiAnalysisService {
   async dialoguePracticeTurn(context: { message: string; practice: DialoguePractice; observation?: Record<string, unknown>; [key: string]: unknown }, photoStudyOfficialOnly = false) {
     const current = context.practice.rounds.at(-1)
     const { messages, message, observation, ...reference } = context
+    // Structured generation treats saved dialogue as reference data, so plain
+    // assistant replies are not examples of the required JSON output.
+    const generatingQuestion = ['start_practice', 'replace_without_assessment'].includes(String(context.intent))
+    if (generatingQuestion) reference.history = Array.isArray(messages) ? messages : []
     // Suggest a fresh format for an on-demand card, independent of the source
     // question. Explicit requests and the existing independent-check rule win.
     if (context.intent !== 'conversation') reference.suggestedQuestionFormat = (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
@@ -600,10 +604,10 @@ export class StudentWrongQuestionAiAnalysisService {
         return { ...round, question } as typeof round
       }) }
     }
-    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : message
+    const currentTurn = context.intent === 'submit_answer' && current ? JSON.stringify({ intent: 'submit_answer', currentQuestion: { id: current.id, responseMode: current.question.responseMode, questionType: current.question.questionType, blanks: current.question.blanks, requireReason: current.question.requireReason, prompt: current.question.prompt, options: current.question.options, diagram: current.question.diagram }, studentAnswer: message }) : generatingQuestion ? JSON.stringify({ intent: context.intent, message, requiredQuestionFormat: newQuestionFormat, previousQuestionPrompts: context.practice.rounds.map(round => round.question.prompt) }) : message
     const assessmentInstruction = (context.intent === 'submit_answer' ? '\n最后一条消息的 currentQuestion 是服务端绑定的本次提交题目，studentAnswer 是此次学生原话；只评估这对题目与作答，不从历史记录猜测当前题，不把历史答案当成本次提交。只用 studentAnswer 判断是否满足 currentQuestion 的全部明确作答要求，不以历史讲解或本次教练补讲补齐学生缺失的证据。assessment.quote 必须逐字摘自 studentAnswer。即使作答与题意无关，也返回有原话依据的 unclear 评估和具体说明，不用重复出题代替评估。' : '') + (independentAssessment ? '\n本次是开放题作答评估：先依据当前练习题干独立解答，再核对学生实际作答，不把生成时的参考答案当权威。题目有矛盾、条件不足或你无法可靠判断时用 unclear，明确说明问题，不强行判学生错误。矩形和平行四边形的对边必定相等；反例和必要条件反证都是有效理由。' : '')
     return this.learningJsonMessages('dialogue_practice', DIALOGUE_PRACTICE_PROMPT + '\n' + AI_COACH_FEEDBACK_VERIFICATION_PROMPT + assessmentInstruction + formatInstruction + '\n几何题可以配图：在 question 中添加 requiresDiagram 和 diagram 字段。有图才能判断的题目必须 requiresDiagram=true 并给出有效图形；无需图形时使用完整文字条件。' + WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA,
-      [{ role: 'user', content: JSON.stringify(reference) }, ...(Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
+      [{ role: 'user', content: JSON.stringify(reference) }, ...(!generatingQuestion && Array.isArray(messages) ? messages : []), { role: 'user', content: currentTurn }],
       value => {
         // A follow-up may explain the existing task, never assess, replace, or
         // finish it. Ignore those unused fields before quote/round checks.

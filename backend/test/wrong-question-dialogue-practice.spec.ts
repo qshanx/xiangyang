@@ -1046,3 +1046,71 @@ test('默认填空不接受无questionType的旧open讨论，修复后才提供�
  assert.deepEqual(result.question?.blanks,typed.question.blanks)
  assert.equal(result.question?.requireReason,true)
 })
+
+// The real provider echoed these plain assistant replies during structured
+// generation. History remains complete learning data, not JSON output examples.
+const generationHistory = [
+ {role:'user',content:'我会先核对中间项的正负号。'},
+ {role:'assistant',content:'请作答。'},
+ {role:'user',content:'换一道'},
+ {role:'assistant',content:'这道练习暂时没准备好。可以继续和教练讨论，或换一道练习。'},
+]
+function historyProvider(drafts: string[]) {
+ process.env.ENCRYPTION_KEY ||= 'dialogue-history-test-key-32-characters'
+ const requests:any[]=[]
+ const model={id:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions',isActive:1,encryptedApiKey:encrypt('synthetic-history-protocol')}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[model]},$executeRaw:async()=>undefined} as any,
+  {get:()=>new DeepSeekAdapter()} as any,{} as any,ChatGatewayRouting.disabled(),async(_url,init)=>{
+   requests.push(JSON.parse(init!.body as string))
+   assert.ok(requests.length<=drafts.length,'不得增加模型调用或隐蔽重试')
+   return new Response(JSON.stringify({choices:[{message:{content:drafts[requests.length-1]}}]}),{status:200})
+  },
+ )
+ return {service,requests}
+}
+for(const intent of ['start_practice','replace_without_assessment'])for(const questionType of ['fill_blank','single_choice'])test(`结构化出题历史数据：${intent}/${questionType} 及一次修复保留上下文但不示范纯文本回复`,async t=>{
+ t.mock.method(Math,'random',()=>questionType==='fill_blank'?0.9:0.1)
+ const question=questionType==='fill_blank'
+  ?{...ask.question,prompt:'分解因式 $x^2+10x+25$。',questionType,responseMode:'open',multiple:false,options:[],answer:'(x+5)^2',blanks:[{id:'answer',label:'分解结果'}]}
+  :{...ask.question,prompt:'选择 $x^2+10x+25$ 的分解结果。',questionType,responseMode:'choice',multiple:false,answer:'A',options:[{label:'A',content:'$(x+5)^2$'},{label:'B',content:'$(x-5)^2$'}]}
+ const context:any={intent,message:intent==='start_practice'?'开始练习':'换一道',messages:structuredClone(generationHistory),question:{title:'分解因式'},progress:{correctStreak:0},practice:{status:'active',target:ask.target,rounds:[{id:'old',question:ask.question,closed:true,hinted:false,responses:[]}]}}
+ const before=structuredClone(context)
+ const f=historyProvider(['请作答。',JSON.stringify({...ask,question})])
+ const result=await f.service.dialoguePracticeTurn(context,true)
+ assert.equal(result.question?.questionType,questionType)
+ assert.equal(f.requests.length,2)
+ const initial=f.requests[0].messages,repair=f.requests[1].messages
+ assert.deepEqual(initial.map((m:any)=>m.role),['system','user','user'])
+ const reference=JSON.parse(initial[1].content)
+ assert.deepEqual(reference.history,generationHistory)
+ assert.deepEqual(reference.practice,context.practice,'全部历史题仍参与重复检查')
+ assert.deepEqual(reference.progress,context.progress)
+ assert.deepEqual(reference.question,context.question)
+ assert.equal(reference.suggestedQuestionFormat,questionType)
+ assert.deepEqual(JSON.parse(initial.at(-1).content),{intent,message:context.message,requiredQuestionFormat:questionType,previousQuestionPrompts:context.practice.rounds.map((round:any)=>round.question.prompt)})
+ assert.match(initial[0].content,new RegExp('本轮默认新题由服务端选定为 '+questionType))
+ assert.deepEqual(repair.slice(0,-1),initial,'修复不重抽题型或丢失历史')
+ assert.match(repair.at(-1).content,/本次校验原因码：json\.invalid/)
+ assert.deepEqual(context,before,'请求封装不改写持久化输入')
+})
+for(const intent of ['conversation','submit_answer'])test(`结构化出题隔离边界：${intent} 保留原生历史与当前作答绑定`,async()=>{
+ const message=intent==='conversation'?'为什么中间项不同？':'中间项不同'
+ const context:any={intent,message,messages:structuredClone(generationHistory),practice:{status:'active',target:ask.target,rounds:[{id:'bound',question:ask.question,closed:false,hinted:false,responses:[]}]}}
+ const before=structuredClone(context)
+ const f=historyProvider([JSON.stringify({...ask,decision:'explain',question:null,assessment:intent==='submit_answer'?{verdict:'correct',quote:message,feedback:'理由正确。'}:null})])
+ await f.service.dialoguePracticeTurn(context,true)
+ assert.equal(f.requests.length,1)
+ const messages=f.requests[0].messages,reference=JSON.parse(messages[1].content)
+ assert.deepEqual(messages.slice(2,-1),generationHistory)
+ assert.equal(reference.history,undefined)
+ if(intent==='conversation')assert.equal(messages.at(-1).content,message)
+ else {
+  const bound=JSON.parse(messages.at(-1).content)
+  assert.equal(bound.studentAnswer,message);assert.equal(bound.currentQuestion.id,'bound')
+  assert.equal(bound.currentQuestion.prompt,ask.question.prompt)
+  assert.equal(reference.practice.rounds[0].question.answer,undefined)
+  assert.equal(reference.practice.rounds[0].question.rubric,undefined)
+ }
+ assert.deepEqual(context,before)
+})

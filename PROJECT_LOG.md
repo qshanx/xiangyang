@@ -1157,3 +1157,8 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 `3a059377` 仅修正 AC-08 超限 multipart 测试夹具的 `BlobPart` TypeScript 类型：原 `.runtime/local-ci/20261015-170731-15760` 在编译阶段失败、没有到业务断言，保留为失败证据；字节改为精确 ArrayBuffer 后，默认部分 CI `.runtime/local-ci/20261015-200322-30228` 对该精确 HEAD 全部通过（repository-safety、依赖、Prisma、photo-study-migration、backend-student-learning、backend-build）。未运行全量、staging、线上或人工验收。
 
 独立审查发现题卡接收后失败重试会把当前独立聊天图片追加到原 requestId，触发服务端的同请求内容409保护。`ff084092` 只令重试复用原用户消息是否已有 imageId；Chrome回归验证题卡两次请求均无imageId、零上传且图片仍独立保留。实际 Nest/JWT/HTTP/Prisma 的 `wrong-question-current-input` 临时 loopback PG 用例1/1通过：失败题卡已保存无imageId，追加既有聊天图返回409；同文件既有场景继续覆盖同请求模型失败后的成功重试。真实模型、staging、线上和人工验收未由此完成。
+
+
+## 2026-10-16：#1055 结构化出题与历史对话隔离
+
+同版本原生换题复现历史纯文本助手回复被重复输出、修复稿偏离题型或重复题干。固定失败上下文对照后，开始/换题仅将完整有序历史作为参考数据，末条结构化命令绑定本次动作、默认题型和历史题干；普通追问及提交判分保留原生历史。永久Provider边界回归保护输入不变和初稿加一次修复预算，未增加端点、状态、模型配置或迁移。无效的提示增强实验已撤回，合成账户临时探针全部移除。各轮失败、因果对照、干净版本验收与后续PR/发布状态见 [Issue #1055](https://github.com/qshanx/xiangyang/issues/1055#issuecomment-6205971928)，不替代人工最终验收或关闭Issue。
