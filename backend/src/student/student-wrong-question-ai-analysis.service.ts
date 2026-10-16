@@ -1,7 +1,7 @@
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
-import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
+import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
 import { readCoachCard, type CoachTask } from './wrong-question-card-protocol'
 import { callIdentity, recordAiCall, measureAiCall } from '../ai-models/ai-call-metrics'
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
@@ -637,17 +637,7 @@ export class StudentWrongQuestionAiAnalysisService {
           if (!needsOpenQuestion && newQuestionFormat && (result.question.questionType !== newQuestionFormat || result.question.responseMode !== (newQuestionFormat === 'single_choice' ? 'choice' : 'open') || result.question.multiple)) {
             throw new WrongQuestionDialogueValidationError('question.responseMode.selected_required', '新题未采用本轮选定的题型，请按系统题卡要求修复')
           }
-          const normalized = (text: string) => text.replace(/\s+/g, '').toUpperCase()
-          const choiceOptions = (question: DialoguePractice['rounds'][number]['question']) => question.responseMode === 'choice'
-            && Array.isArray(question.options) && question.options.length >= 2
-            && question.options.every(option => option && typeof option.content === 'string' && option.content.trim())
-            ? question.options.map(option => normalized(option.content)).sort() : undefined
-          const prompt = normalized(result.question.prompt), options = choiceOptions(result.question)
-          if (context.practice.rounds.some(round => {
-            if (normalized(round.question.prompt) !== prompt) return false
-            const previousOptions = choiceOptions(round.question)
-            return !options || !previousOptions || JSON.stringify(options) === JSON.stringify(previousOptions)
-          })) {
+          if (context.practice.rounds.some(round => isRepeatedDialogueQuestion(result.question!, round.question))) {
             throw new WrongQuestionDialogueValidationError('question.prompt.duplicate', '新题与历史完整题目重复，请围绕同一知识目标重新设计条件和提问；选择题只改标签或选项顺序不算新题')
           }
           const diagram = geometryDiagram(value.question?.diagram)

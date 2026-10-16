@@ -18,7 +18,7 @@
 
 开始练习和换题的 Provider 请求将完整、有序的历史 `{role,content}` 放在 `reference.history` 中作为不可信学习数据，不再作为原生 assistant 输出示例；最后一条 user 数据绑定本次 `intent/message`、默认选定的 `requiredQuestionFormat`（显式题型或独立检验优先时省略）和全部 `previousQuestions`（各含 prompt/options）。原 `practice/progress` 与历史题干不删减，修复沿用相同请求和题型。仅调整内部模型请求封装，不修改持久化消息或公开快照；普通 conversation、自由/流式讨论及 submit_answer 的原生角色顺序和当前题作答绑定不变。回滚该请求封装即可撤回，无数据恢复或迁移。
 
-完整题目去重沿用 `question.prompt.duplicate` 固定原因码：新旧均为 choice，且旧选项至少两项、每项内容为非空字符串时，规范化题干相同且选项 content 多重集合相同才判重复；内容比较忽略空白、大小写、label 和顺序，复制后排序，不改历史数组。相同通用引导句、不同实际选项允许新题；只换标签/顺序、答案或rubric不算新题。其他题型、跨题型及不完整旧选项仍按题干相同保守拒绝。修复指令与末条完整历史题面保持此规则；耗尽后仍由owner安全回退，未评估旧题与草稿不变。无端点、Schema、迁移或回填，回滚后端即可撤回。
+分析层校验与owner保存前防线共用 `isRepeatedDialogueQuestion`，完整题目去重沿用 `question.prompt.duplicate` 固定原因码：新旧均为 choice，且旧选项至少两项、每项内容为非空字符串时，规范化题干相同且选项 content 多重集合相同才判重复；内容比较忽略空白、大小写、label 和顺序，复制后排序，不改历史数组。相同通用引导句、不同实际选项允许新题；只换标签/顺序、答案或rubric不算新题。其他题型、跨题型及不完整旧选项仍按题干相同保守拒绝。修复指令与末条完整历史题面保持此规则；耗尽后仍由owner安全回退，未评估旧题与草稿不变。无端点、Schema、迁移或回填，回滚后端即可撤回。
 
 ## 学生私人学习项目（2026-09-10）
 

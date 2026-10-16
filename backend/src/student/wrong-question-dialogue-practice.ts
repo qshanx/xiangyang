@@ -15,6 +15,17 @@ export type DialoguePractice = {
   rounds: Array<{ id: string; question: DialogueQuestion; hinted: boolean; responses: Array<DialogueAssessment & { answer: string; requestId: string }>; closed: boolean }>
 }
 
+export function isRepeatedDialogueQuestion(question: DialogueQuestion, previous: DialogueQuestion): boolean {
+  const normalized = (text: string) => text.replace(/\s+/g, '').toUpperCase()
+  if (normalized(question.prompt) !== normalized(previous.prompt)) return false
+  const choiceOptions = (value: DialogueQuestion) => value.responseMode === 'choice'
+    && Array.isArray(value.options) && value.options.length >= 2
+    && value.options.every(option => option && typeof option.content === 'string' && option.content.trim())
+    ? value.options.map(option => normalized(option.content)).sort() : undefined
+  const options = choiceOptions(question), previousOptions = choiceOptions(previous)
+  return !options || !previousOptions || JSON.stringify(options) === JSON.stringify(previousOptions)
+}
+
 export const WRONG_QUESTION_ANSWER_VERIFICATION_RULES = `【解答与错因核验】
 先依据完整题干独立求解并在适用时代回检验，再核对参考答案和学生原话；参考答案不是无需检查的权威。最终答案与每个中间步骤分别核验：最终结果错误不表示每一步都错误，指出实际出错处并保留合法步骤。已有过程也只诊断原话中可核验的错误等式或操作，不猜抄写、心理或认知原因；例如18÷3=61可指出除法结果不成立，不能推断学生把6和1连写。
 接受数学等价的表达与操作；减去负数等价于加上它的相反数，例如等式两边减去-2与加2相同，不因表述不常见而判错。没有学生计算过程时，只能核验给出的答案，不能将假设说成学生实际错因或“很可能”出错处；不得列举“可能、或者、更像是”等猜测的计算路径，也不能由最终数值倒推学生做过的步骤。先明确“目前只有答案，无法定位具体错因”，再请学生提供实际计算步骤；可以给出正确核验或下一步提示，但不能把老师示范的过程当学生原过程。

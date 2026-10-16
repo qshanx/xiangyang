@@ -1156,13 +1156,14 @@ for(const defect of ['relabel','missing','empty','partial','invalid','non-choice
  assert.equal(f.requests.length,2)
  assert.deepEqual(context,before)
 })
-test('完整选择题去重：真实重复题耗尽修复后拍题owner保留原题、无评估，重放无额外模型调用',async t=>{
+for(const fresh of [false,true])test(`完整选择题去重：拍题owner ${fresh?'保存合法新选项':'真重复有界安全回退'}，无评估且重放不再调用模型`,async t=>{
  t.mock.method(Math,'random',()=>0.1)
  const target={kind:'photo-session' as const,id:'complete-question-duplicate'}
  let state:any={...newCoaching(),dialoguePractice:choiceHistoryContext().practice}
  state.dialoguePractice.rounds[0].closed=false
  const before=structuredClone(state.dialoguePractice)
- const f=historyProvider([JSON.stringify({...ask,question:historicalChoiceQuestion}),JSON.stringify({...ask,question:historicalChoiceQuestion})])
+ const draft=JSON.stringify({...ask,question:fresh?freshChoiceQuestion:historicalChoiceQuestion})
+ const f=historyProvider([draft,draft])
  const store:QuestionCoachingStore={
   async load(userId,requested){assert.equal(userId,8);assert.deepEqual(requested,target);return{id:target.id,userId,target,coachingState:structuredClone(state),question:{title:'分解因式',options:[],knowledgePoints:[]},userAnswer:'B',correctAnswer:'A',difficulty:null,hasSourceImage:false,readConversation:async()=>null,readTraining:async()=>null,readHistory:async()=>[]}},
   async compareAndSwap(userId,requested,expected,next){assert.equal(userId,8);assert.deepEqual(requested,target);assert.deepEqual(state,expected);state=JSON.parse(JSON.stringify(next));return structuredClone(state)},
@@ -1170,9 +1171,18 @@ test('完整选择题去重：真实重复题耗尽修复后拍题owner保留原
  }
  const service=new QuestionCoachingService(store,f.service),command={action:'dialogue_adjust',message:'换一道',version:0,requestId:'full-duplicate-0001'}
  const result=await service.learningAction(8,target,command)
- assert.equal(f.requests.length,2);assert.deepEqual(state.dialoguePractice.rounds,before.rounds)
+ assert.equal(f.requests.length,fresh?1:2)
  assert.equal(result.dialoguePending,undefined);assert.equal(result.canComplete,false)
- assert.match(result.messages.at(-1)!.content,/暂时没准备好/)
+ if(fresh){
+  assert.equal(state.dialoguePractice.rounds.length,2)
+  assert.deepEqual(state.dialoguePractice.rounds[0],{...before.rounds[0],closed:true})
+  assert.deepEqual(state.dialoguePractice.rounds[1].question.options,freshChoiceQuestion.options)
+  assert.equal(result.dialoguePractice!.rounds[1].id,command.requestId)
+  assert.deepEqual(result.dialoguePractice!.rounds[1].responses,[])
+ }else{
+  assert.deepEqual(state.dialoguePractice.rounds,before.rounds)
+  assert.match(result.messages.at(-1)!.content,/暂时没准备好/)
+ }
  assert.equal(result.dialoguePractice!.progress.assessed,0)
- assert.deepEqual(await service.learningAction(8,target,command),result);assert.equal(f.requests.length,2)
+ assert.deepEqual(await service.learningAction(8,target,command),result);assert.equal(f.requests.length,fresh?1:2)
 })
