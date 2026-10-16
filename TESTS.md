@@ -4,6 +4,10 @@
 | --- | --- | --- | --- |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
+| TEST-PHOTO-CARD-FORMAT-001 | #1055：默认开始/换题校验实际单选/填空，模型偏离沿用一次修复，持续偏离按拍题owner安全讨论回退且无评估；显式题型/证明与独立检验优先，普通追问不评估换题 | `backend/test/wrong-question-dialogue-practice.spec.ts`、`backend/test/photo-coaching.spec.ts`、`backend/test/photo-coach-entry.browser.postgres.integration.spec.ts` | 合法JSON但缺少换题的provider/owner边界覆盖独立/已收录两入口，成功与耗尽各一次修复、原题/评估/重放保持。旧实现同例三个业务断言失败；首次测试类型错误单独保留，不计业务复现。精确提交的修复、部分 CI 与真实模型页面结果登记 Issue #1055 |
+| TEST-PHOTO-CARD-HISTORY-001 | #1055：结构化开始/换题完整保留历史作为参考数据，末条命令绑定动作/题型/历史题干；普通追问与提交判分仍保持原生历史及当前作答绑定 | `backend/test/wrong-question-dialogue-practice.spec.ts` | 真实DeepSeek Adapter请求边界覆盖开始/换题×单选/填空、纯文本初稿的一次修复、输入不变及两项对照；旧实现四个目标失败，修复及真实模型完整页面的精确结果登记 Issue #1055；不以请求夹具断言替代模型稳定性 |
+| TEST-PHOTO-CARD-DUPLICATE-001 | #1055：选择题按完整题干与选项内容判重，通用句相同的新数学选项不误报；忽略label/排列，其他类型与缺损旧数据保守拒绝 | `backend/test/wrong-question-dialogue-practice.spec.ts` | 真实失败稿同输入红绿；新选项在分析与owner保存两层通过且重放零新增调用、六种重复/缺损对照及owner安全回退/唯一重放；精确版本与全部失败登记 Issue #1055 |
+| TEST-PHOTO-CARD-RECOVERY-001 | #1055：卡内作答在响应丢失、重试409、同步及直接暂停/恢复/刷新后保留独立聊天草稿；unclear卡清除已提交旧值，公共框新补答实际提交，已提交公共文字仍清空，双主题五宽度填写控件边界≥3:1 | `frontend/test/photo-practice-cards.browser.integration.spec.mjs`，已在固定 browser 清单 | 最终Spec复审补公共输入来源P1，真实服务丢评估响应后暂停/恢复/刷新已复现；永久暂停矩阵覆盖两种来源及本地来源持久化；#1066合并后复用共享控件/身份围栏，追加安全讨论成功快照无评估时的双来源草稿恢复，以及旧版缺来源intent的closed/unclear加载/暂停/刷新、未知来源本地/服务端重试安全讨论及显式false持久化回归。三次复审P2均有目标失败，暂停反例同时覆盖同文不同请求、旧投影缺字段与暂停GET/POST间竞态中途刷新；恢复后聊天草稿P1旧行为4项失败，最终同例修复9/9通过；版本及最终部分CI见[恢复证据](docs/acceptance/issue1055/conflict-recovery.md)与 Issue #1055 |
 
 ## CI 整组计时回归
 

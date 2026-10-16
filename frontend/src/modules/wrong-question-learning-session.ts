@@ -5,7 +5,7 @@ export { questionLearningSteps } from './wrong-question-session-adapters.ts'
 export type { LearningPhase, LearningAction } from './wrong-question-session-adapters.ts'
 
 type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number; imagePending?: boolean }
-export type LearningIntent = { path: string; body: any; stream: boolean }
+export type LearningIntent = { path: string; body: any; stream: boolean; preserveComposer?: boolean; submittedAnswer?: { questionId: string; requestId: string; fromComposer?: true } }
 // Prepared transport bytes only; coaching state and assessment remain server-owned.
 type IntentImages = { scope: string; files: Record<string, Blob> }
 type IntentImageStore = { put(key: string, value: IntentImages): Promise<void>; get(key: string): Promise<IntentImages | undefined>; remove(key: string): Promise<void>; clearScope(scope: string): Promise<void> }
@@ -244,7 +244,7 @@ export function createQuestionLearningSession(target: SessionTarget, storage: St
       value.body = form
     }
     if (!current(ticket) || !owner.active || revision !== intentGeneration) return null
-    return { path: value.path, body: value.body, stream: value.stream === true }
+    return { path: value.path, body: value.body, stream: value.stream === true, ...(typeof value.preserveComposer === 'boolean' ? { preserveComposer: value.preserveComposer } : {}), ...(typeof value.submittedAnswer?.questionId === 'string' && typeof value.submittedAnswer.requestId === 'string' ? { submittedAnswer: { questionId: value.submittedAnswer.questionId, requestId: value.submittedAnswer.requestId, ...(value.submittedAnswer.fromComposer === true ? { fromComposer: true } : {}) } } : {}) }
   }
   function clearIntent() {
     intentGeneration++

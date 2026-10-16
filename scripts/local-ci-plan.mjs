@@ -140,6 +140,16 @@ const coachPromptFiles = new Set([
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
 ])
+// Fixed synthetic logs/screenshots inspected for #1055; adjacent files stay unknown.
+const photoPracticeEvidenceFiles = new Set([
+  'docs/acceptance/issue1055/before.log',
+  'docs/acceptance/issue1055/dialogue.log',
+  'docs/acceptance/issue1055/browser.log',
+  'docs/acceptance/issue1055/pg-browser.log',
+  'docs/acceptance/issue1055/cards-390.png',
+  'docs/acceptance/issue1055/cards-1440.png',
+  'docs/acceptance/issue1055/manifest.json',
+])
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
 const issue984TextbookReviewEvidenceFiles = new Set([
@@ -286,7 +296,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1066-synthetic-evidence\/(?:(?:structured-output|structured-content-review|long-geometry)\.json|(?:long-full-map-(?:1440|390)|long-last-step-390|long-source-diagram-1440)\.png)$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
-  if (issue984TextbookReviewEvidenceFiles.has(file)) return []
+  if (issue984TextbookReviewEvidenceFiles.has(file) || photoPracticeEvidenceFiles.has(file)) return []
   if (/^docs\/acceptance\/issue984-grade9-content-tabs\/visuals\/(?:mock|masked)-tabs-(?:320|390|430|1024|1440)(?:-scrolled|-source)?\.png$/.test(file)) return []
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []

@@ -87,7 +87,7 @@ test('documentation and CI configuration avoid business regression', () => {
     assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
     assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
   }
-  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'REGRESSION.mjs', 'REGRESSION.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
+  for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'CONTRACT.mjs', 'CONTRACT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'REGRESSION.mjs', 'REGRESSION.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
   assert.equal(classify(['scripts/local-ci.sh', '.github/workflows/deploy-production.yml', 'docs/local-ci.md']), 'config')
 })
 test('#1066 registers only exact synthetic review evidence without narrowing business gates', () => {
@@ -106,6 +106,14 @@ test('fixed English visual evidence is documentation without exempting unknown f
   assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
   assert.equal(classify([...evidence, 'frontend/src/views/student/VocabularyCoach.vue']), 'frontend')
   for (const path of [prefix + 'run.mjs', prefix + 'other.json', prefix + 'recovery-fixed-other.json', prefix + 'recovery-merged-other.json', prefix + 'student-recovery-merged-999-smart-blue.png', prefix + 'student-recovery-fixed-999-garden.png', prefix + 'student-baseline-999-garden.png', prefix + 'unregistered.png', 'docs/acceptance/unregistered-visuals/image.png']) assert.equal(classify([path]), 'full', path)
+})
+test('#1055 registers only inspected synthetic card evidence and preserves business scope', () => {
+  const prefix = 'docs/acceptance/issue1055/'
+  const files = ['before.log', 'dialogue.log', 'browser.log', 'pg-browser.log', 'cards-390.png', 'cards-1440.png', 'manifest.json'].map(file => prefix + file)
+  assert.equal(classify(files), 'docs')
+  assert.equal(classify([...files, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...files, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning')
+  for (const file of ['run.mjs', 'unknown.json', 'other.png']) assert.equal(classify([prefix + file]), 'full')
 })
 test('#984 textbook review evidence allows only the committed redacted readback and screenshots', () => {
   const prefix = 'docs/acceptance/issue984-textbook-review-evidence/'

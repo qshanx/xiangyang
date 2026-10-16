@@ -73,6 +73,7 @@
     "test/photo-region-selection.browser.integration.spec.mjs",
     "test/photo-protected-merge-navigation.browser.integration.spec.mjs",
     "test/photo-session-math.browser.integration.spec.mjs",
+    "test/photo-practice-cards.browser.integration.spec.mjs",
     "test/photo-page-order.browser.integration.spec.mjs",
     "test/photo-region-unlink.browser.integration.spec.mjs",
     "test/learning-project-layout.browser.integration.spec.mjs",

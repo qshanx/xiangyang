@@ -664,3 +664,28 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 4
   } finally { await fixture.close() }
  }))
 }
+test('拍题单空公共回退不绕过待发送图片，卡内Enter与提交按钮使用同一门禁', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+ const round = { id: 'public-image-blank', prompt: '填写分解结果。', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
+ const fixture = await openMapFixture(browser, { phase: 'practice', dialoguePractice: { status: 'active', rounds: [round] } }, { actorId: 41 })
+ const { page } = fixture
+ try {
+  await page.type('[aria-label="给教练的消息"]', '(x-3)^2')
+  const chooser = page.waitForFileChooser()
+  await page.click('[aria-label="上传解题图片"]')
+  await (await chooser).accept([fileURLToPath(new URL('../../docs/acceptance/photo-two-entry/images/B-02.png', import.meta.url))])
+  await page.waitForSelector('.coaching-image-draft img')
+  await page.waitForSelector('.input-row button[type=submit]:not(:disabled)')
+  assert.equal(await page.$eval('.question-card > button.primary', el => el.disabled), true)
+  await page.focus('[aria-label="题卡答案"]'); await page.keyboard.press('Enter'); await fixture.settled()
+  assert.deepEqual(fixture.actionRequests, [], 'Enter不得将独立图片说明当作无图作答发送')
+  assert.ok(await page.$('.coaching-image-draft img'))
+  await page.click('.coaching-image-draft button')
+  await page.waitForSelector('.question-card > button.primary:not(:disabled)')
+  await page.focus('[aria-label="题卡答案"]'); await page.keyboard.press('Enter')
+  await page.waitForSelector('.stage-next:not(:disabled)')
+  assert.equal(fixture.actionRequests.length, 1)
+  assert.equal(fixture.actionRequests[0].body.action, 'dialogue_answer')
+  assert.equal(fixture.actionRequests[0].body.message, '(x-3)^2')
+  assert.equal(await page.$eval('[aria-label="给教练的消息"]', el => el.value), '')
+ } finally { await fixture.close() }
+}))

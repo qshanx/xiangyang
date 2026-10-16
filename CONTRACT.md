@@ -8,6 +8,18 @@
 - 旧 `GET /student/wrong-questions` 增加 `notebookId:number|null`；旧题未归本为 null，不按前端学科猜测关联。
 - 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `/student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
 
+## 拍题错题练习评估投影（#1055，兼容增量）
+
+原 coaching 快照的 `dialoguePractice.rounds[].responses[]` 在 `{answer,verdict,feedback}` 上追加可选 `requestId`，来自该次已保存评估，不暴露题目参考答案、rubric 或内部收据。既有所有权、版本与暂停协议不变。暂停可以消费未评估请求并保存用户消息，但没有对应 response，因此消息或 pending 消失不构成评估完成证据。
+
+题卡恢复在接受快照后按当前待确认 `dialogue_answer` 的题号和字符串 requestId 匹配真实评估：开放题仅清除已评估的本次草稿；关闭题显示权威最后一次答案。暂停 intent 在本地保留被替换作答的最小题号/requestId，另以可选 `fromComposer:true` 标记明确公共输入来源；同一请求已评估时清空已提交公共文字并显式持久化空草稿，独立聊天及来源未知的旧作答/暂停记录保守保留。作答 intent 的本地 `preserveComposer` 使用三态：true 为卡内，false 为明确公共框，缺字段为旧版未知；持久化/恢复保留显式布尔值，不能将缺字段推断成公共框。未知来源重试结构化题的安全讨论快照只恢复题卡，不将旧答灌入公共框。上述本地元数据不进入 HTTP body，刷新后仍能核对暂停预读与提交之间完成的评估。同文不同请求与缺少旧字段均不据此清除。旧客户端忽略增量字段，新客户端对缺字段保守保留，无数据库迁移或历史回填；先更新后端或同步更新，回滚先前端后后端。
+
+默认 start_practice / replace_without_assessment 都要求 ask、完整新题和 assessment=null；合法JSON但缺少新题同样进入既有一次协议修复，固定原因码 replace_without_assessment.question_required，耗尽后沿拍题owner安全讨论；owner最终保存前的兜底仍保留。随机单选/填空要求在既有模型协议内校验；显式题型、证明/解释及一次独立正确后的非选择检验继续优先。校验标准化 questionType 与 responseMode，不把旧无类型 open 当作默认填空。不匹配只使用既有一次修复，分析服务仍返回原 503 / wrong_question_ai_unavailable / dialogue_invalid_payload 形状；拍题 owner 按 #1066 将耗尽协议修复转为成功的安全讨论快照，保留未评估 draftAnswer，不伪造 response。网络/权限/判分不可用仍保留待确认请求；固定诊断原因码新增 `question.responseMode.selected_required`，不携带模型正文或学生数据。无 HTTP 字段、Schema 或迁移变化；旧客户端继续按原错误消息恢复，回滚后端即可撤回此校验。
+
+开始练习和换题的 Provider 请求将完整、有序的历史 `{role,content}` 放在 `reference.history` 中作为不可信学习数据，不再作为原生 assistant 输出示例；最后一条 user 数据绑定本次 `intent/message`、默认选定的 `requiredQuestionFormat`（显式题型或独立检验优先时省略）和全部 `previousQuestions`（各含 prompt/options）。原 `practice/progress` 与历史题干不删减，修复沿用相同请求和题型。仅调整内部模型请求封装，不修改持久化消息或公开快照；普通 conversation、自由/流式讨论及 submit_answer 的原生角色顺序和当前题作答绑定不变。回滚该请求封装即可撤回，无数据恢复或迁移。
+
+分析层校验与owner保存前防线共用 `isRepeatedDialogueQuestion`，完整题目去重沿用 `question.prompt.duplicate` 固定原因码：新旧均为 choice，且旧选项至少两项、每项内容为非空字符串时，规范化题干相同且选项 content 多重集合相同才判重复；内容比较忽略空白、大小写、label 和顺序，复制后排序，不改历史数组。相同通用引导句、不同实际选项允许新题；只换标签/顺序、答案或rubric不算新题。其他题型、跨题型及不完整旧选项仍按题干相同保守拒绝。修复指令与末条完整历史题面保持此规则；耗尽后仍由owner安全回退，未评估旧题与草稿不变。无端点、Schema、迁移或回填，回滚后端即可撤回。
+
 ## 学生私人学习项目（2026-09-10）
 
 - `GET /student/learning-projects`：当前学生的 `{id,name,kbIds,requirements,version}[]`；private/no-store。
@@ -929,7 +941,7 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 既有批次收录请求中的 `targetNotebookId` 接受正整数或 null：null 表示先进入总错题本、暂不归档；具体 ID 仍须为当前学生本人拥有的本，并与批次的目标及 expectedBatchRevision 一致。undefined、0、负数或越权 ID 不能被当作 null 兜底。服务端幂等重放保留原收录结果；后续通过既有 notebook questions PATCH 只改变本内归属。此为 additive 请求兼容，原传具体本的客户端继续有效，无数据库迁移。
 
 - 交互题卡支持 single_choice、multiple_choice、true_false、fill_blank。选择题2至8个连续A-H选项；多空提供唯一 id 的 blanks，题目明确要求时 requireReason=true。可见协议不携带答案/rubric。answer 沿用字符串，多空/理由编码为 `{answers:[{id,value}],reason?}`；原始提交整体保存，不截成首空。
-- 拍题辅导复合答案的可读展示只消费既有 `messages.roundId` 关联，不按答案相同或当前题猜测历史归属。提供方在 `question-coaching.service.ts` 的既有 `CoachingState` 投影中，仅以用户 `requestId` 精确匹配唯一私有作答收据且原答一致时补全此可选关联；不改存储消息或原始收据，不向公开 responses 增加私有 requestId。无证据或关联冲突时不猜测。前端气泡与朗读消息源复用同一可读投影，原始答案/理由留在原响应与收据。请求、路由、Schema 和状态owner 不变；旧客户端忽略该既有可选字段仍有效，撤回展示与投影即可回退，无数据恢复步骤。实际HTTP序列化与历史/冲突/普通JSON保护由既有 question-coaching 和 photo-session-math 测试验证；本项目该兼容端尚无独立运行时网络schema，不能将内部类型或单测冒称为完整机器契约覆盖。
+- 拍题辅导复合答案的可读展示只消费既有 `messages.roundId` 关联，不按答案相同或当前题猜测历史归属。提供方在 `question-coaching.service.ts` 的既有 `CoachingState` 投影中，仅以用户 `requestId` 精确匹配唯一私有作答收据且原答一致时补全此可选关联；不改存储消息或原始收据，公开 responses 的可选 requestId 仅用于 #1055 已评估作答的精确恢复核对，不暴露标准答案或rubric；此处 messages.roundId 的可读展示关联不依赖它。无证据或关联冲突时不猜测。前端气泡与朗读消息源复用同一可读投影，原始答案/理由留在原响应与收据。请求、路由、Schema 和状态owner 不变；旧客户端忽略该既有可选字段仍有效，撤回展示与投影即可回退，无数据恢复步骤。实际HTTP序列化与历史/冲突/普通JSON保护由既有 question-coaching 和 photo-session-math 测试验证；本项目该兼容端尚无独立运行时网络schema，不能将内部类型或单测冒称为完整机器契约覆盖。
 - 判断题语义由 `wrong-question-card-protocol.ts` 的 `readCoachJudgment` 统一校验；明确的对/错与正确/错误归一，未知、重复或矛盾选项不猜测，新生成坏协议进入既有一次修复。历史判断的原标签提交仍兼容明确唯一映射，原答/理由与旧判定不回写；需要理由时不能把模型 incorrect/unclear 提升为正确。
 - 自然会话显式提交仍走 conversation_send，绑定 questionMessageId/questionId/questionType；开放任务使用 private open 身份与现有对话输入。只有当前已完成的 practice 题目可被核对。practiceSubmissions 持久保存后派生 canComplete；普通发送与模型自然语言“答对”不能赋予完成资格。同键不同内容冲突；失败保留原答案，同键恢复不重复保存或判分。
 - 自然会话新增 conversation_complete，拍题辅导新增 complete，均复用现有 coaching action。至少一条真实显式提交已保存且正确才能完成；保存确认后返回错题本。公开 completion 仅含 completedAt，不暴露内部完成请求键；列表追加可选 coachingCompletedAt。该事实不是 isMastered、原题订正或正式成绩。旧 review 记录可读，课程反思流程不变。

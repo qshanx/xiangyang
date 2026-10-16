@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ServiceUnavailableException } f
 import { readFile } from 'node:fs/promises'
 import type { CoachTarget, QuestionCoachingStore } from './question-coaching.store'
 import type { ConversationStream, WrongQuestionConversation } from '../wrong-question-conversation'
-import { dialogueProgress, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
+import { dialogueProgress, isRepeatedDialogueQuestion, publicDialoguePractice, startsGuidedRound, type DialoguePractice } from '../wrong-question-dialogue-practice'
 import { readCoachJudgment, validateCoachAnswer } from '../wrong-question-card-protocol'
 import { validatedSourceImageData } from '../wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText, type UploadedWrongQuestionCard, type UploadedWrongQuestionGeometryDiagram } from '../student-wrong-question-ai-analysis.service'
@@ -407,7 +407,7 @@ export class QuestionCoachingService {
     const nextQuestion = progress.stop ? null : result.question
     if (nextQuestion) {
       if (progress.correctStreak === 1 && nextQuestion.responseMode !== 'open') throw new ServiceUnavailableException('下一题需要检验独立解释或运用，请重试')
-      if (practice.rounds.some(round => normalized(round.question.prompt) === normalized(nextQuestion.prompt))) throw new ServiceUnavailableException('新题与之前的练习重复，请重试')
+      if (practice.rounds.some(round => isRepeatedDialogueQuestion(nextQuestion, round.question))) throw new ServiceUnavailableException('新题与之前的练习重复，请重试')
       // A key hint in this turn also disqualifies the immediately proposed task
       // from being counted as an independent success. The model flag alone is
       // not trusted for a newly started practice: explicit guidance in its
@@ -525,5 +525,3 @@ export function appendModelMessages(state: CoachingState, row: any, map: string)
 export function compactModelMessages(messages: CoachingModelMessage[]) { return messages.length <= 32 ? messages : [...messages.slice(0, 2), ...messages.slice(-30)] }
 
 function learningCommand(body: any) { if (!body || !Number.isSafeInteger(body.version) || body.version < 0 || typeof body.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId)) throw new BadRequestException('学习请求格式不正确') }
-
-function normalized(value: string) { return value.replace(/\s+/g, '').toUpperCase() }

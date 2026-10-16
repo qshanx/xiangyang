@@ -180,7 +180,7 @@ test('photo four-step private state, concurrent start/edit, attachments and link
     assert.equal(discussed.canComplete, false); assert.equal(discussed.dialoguePractice.rounds.length, 0)
     assert.match(discussed.messages.at(-1).content, /可以先讨论/)
     generation = 'replacement'
-    const replacement = await post(userId, actionPath, { action: 'dialogue_adjust', message: '换一道', version: discussed.version, requestId: 'http-after-fallback-replace' })
+    const replacement = await post(userId, actionPath, { action: 'dialogue_adjust', message: '换一道开放解释题', version: discussed.version, requestId: 'http-after-fallback-replace' })
     assert.equal(replacement.status, 201)
     const replaced = await replacement.json() as any
     assert.equal(replaced.dialoguePractice.rounds.length, 1); assert.equal(replaced.dialoguePractice.rounds[0].id, 'http-after-fallback-replace')

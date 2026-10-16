@@ -108,6 +108,17 @@ test('photo retries retain the original version and intent',async()=>{
 
 })
 
+test('card answer retries preserve the separate composer by source even after remount',async()=>{
+ const storage=memory(),target=targets[1],session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',6));session.remember('practice','A')
+ const intent={path:'/action',body:session.command('answer','A',{questionId:'round-1'}),stream:false,preserveComposer:true}
+ await session.persistIntent(intent)
+ const restored=createQuestionLearningSession(target,storage)
+ assert.deepEqual(await restored.restoreIntent(),intent)
+ assert.equal(restored.draft('practice'),'A')
+ assert.equal('preserveComposer' in (await restored.restoreIntent()).body,false,'本地来源信息不改变业务请求协议')
+})
+
 test('multipart persistence restores the same image and cannot write after stop or identity change',async()=>{
   for(const cancel of [session=>session.stop(),session=>session.dispose(),()=>invalidateSessionEpoch()]){
    const storage=memory(),images=imageStore(),gate=deferred(),put=images.put
@@ -269,4 +280,38 @@ test('uncollected photo session retains its identity when explicitly collected',
  assert.equal(session.accept(collected),collected)
  assert.equal(session.draft('guide'),'我的想法')
  assert.throws(()=>session.accept({...collected,sessionId:'another'}),/不完整/)
+})
+
+test('暂停替换作答后的本地评估身份可重载，不进入后端命令',async()=>{
+ const storage=memory(),target={kind:'photo-session',id:'photo-pause'}
+ const session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',6))
+ const intent={path:'/action',body:session.command('pause',''),stream:false,submittedAnswer:{questionId:'round-1',requestId:'original-answer'}}
+ await session.persistIntent(intent)
+ const restored=await createQuestionLearningSession(target,storage).restoreIntent()
+ assert.deepEqual(restored,intent)
+ assert.equal('submittedAnswer' in restored.body,false)
+})
+
+for (const fromComposer of [true, undefined]) test(`pause recovery persists original composer source ${fromComposer === true ? 'known' : 'legacy unknown'} locally`, async () => {
+ const storage=memory(),target={kind:'photo-session',id:'source-recovery'}
+ const session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',3))
+ const submittedAnswer={questionId:'round-1',requestId:'original-answer',...(fromComposer === true ? {fromComposer:true} : {})}
+ const intent={path:'/action',body:session.command('pause',''),stream:false,submittedAnswer}
+ await session.persistIntent(intent)
+ const restored=await createQuestionLearningSession(target,storage).restoreIntent()
+ assert.deepEqual(restored.submittedAnswer,submittedAnswer)
+ assert.equal('submittedAnswer' in restored.body,false)
+ assert.equal('fromComposer' in restored.body,false)
+})
+
+for(const source of [false,undefined])test(`restored answer source ${source===false?'explicit composer':'legacy unknown'} keeps its identity without guessing`,async()=>{
+ const storage=memory(),target=targets[1],session=createQuestionLearningSession(target,storage)
+ session.accept(snapshot(target,'practice',6));session.remember('practice','独立草稿')
+ const intent={path:'/action',body:session.command('answer','8',{questionId:'round-1'}),stream:false,...(source===false?{preserveComposer:false}:{})}
+ await session.persistIntent(intent)
+ const restored=createQuestionLearningSession(target,storage),actual=await restored.restoreIntent()
+ assert.deepEqual(actual,intent);assert.equal(actual.preserveComposer,source);assert.equal(restored.draft('practice'),'独立草稿')
+ assert.equal('preserveComposer' in actual.body,false)
 })

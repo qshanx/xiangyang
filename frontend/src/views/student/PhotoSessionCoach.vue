@@ -15,7 +15,7 @@
             <div class="rich-copy" v-html="renderRichMarkdown(round.prompt)" /><WrongQuestionGeometryDiagram v-if="round.diagram" :diagram="round.diagram" />
             <CoachQuestionAnswer v-if="questionForRound(round)" :question="questionForRound(round)!" v-model="answers[round.id]" :disabled="snapshot?.historicalVersion || busy || !!pending || round.closed || phase !== 'practice'" @submit="answerRound(round)" />
             <p v-if="round.closed">{{ round.responses.length ? '已作答，反馈保留在对话中' : '已换题，未计作答' }}</p>
-            <template v-else-if="phase === 'practice'"><p v-if="!questionForRound(round)">在下方输入答案或证明过程，写好后点击“提交答案”；“发送”用于和教练讨论。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || (!questionForRound(round) && (!!image || imagePreparing || imageOptimizationFailed)) || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? '正在提交…' : '提交答案'}}</button></template>
+            <template v-else-if="phase === 'practice'"><p v-if="!questionForRound(round)">在下方输入答案或证明过程，写好后点击“提交答案”；“发送”用于和教练讨论。</p><button class="primary" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imageRestoreFailed || voiceInputState !== 'idle' || (!roundAnswer(round).fromCard && (!!image || imagePreparing || imageOptimizationFailed)) || !roundAnswerComplete(round)" @click="answerRound(round)">{{busy && pending?.body?.questionId===round.id ? '正在提交…' : '提交答案'}}</button></template>
           </section>
           <article v-if="snapshot.reflection"><h2>我的反思</h2><div class="rich-copy" v-html="renderRichMarkdown(snapshot.reflection)" /></article>
           <article v-if="streamed && !mapGenerating" class="message"><div class="rich-copy" v-html="renderStreamingMarkdown(visibleAssistantContent(streamed))" /></article>
@@ -49,7 +49,7 @@ import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { renderRichMarkdown, renderStreamingMarkdown } from '@/utils/richMarkdown'
 import 'katex/dist/katex.min.css'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
-import { readAiCoachQuestion, isAiCoachAnswerComplete, aiCoachAnswerParts, splitAiCoachMessage, displayAiCoachAnswer, type AiCoachQuestion, type AiCoachBlank } from '@/utils/aiCoachQuestion'
+import { readAiCoachQuestion, isAiCoachAnswerComplete, aiCoachAnswerParts, encodeAiCoachAnswer, splitAiCoachMessage, displayAiCoachAnswer, type AiCoachQuestion, type AiCoachBlank } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
@@ -61,7 +61,7 @@ import ReadAloudOptions from '@/components/ReadAloudOptions.vue'
 import LearningMapSteps from '@/components/student/LearningMapSteps.vue'
 import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
-type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
+type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string;requestId?:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
 type Snapshot = { historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
@@ -94,7 +94,6 @@ const imagePreparing=ref(false), imageOptimizing=ref(false), imageOptimizationFa
 const imagePreview=ref('')
 watch(image,file=>{if(imagePreview.value)URL.revokeObjectURL(imagePreview.value);imagePreview.value=file?URL.createObjectURL(file):''},{flush:'sync'})
 answers.value = session.readCards()
-watch(answers, value => session.saveCards(value), { deep: true, flush: 'sync' })
 function questionForRound(round:Round):AiCoachQuestion|undefined {
   // Old open rounds remain conversations; do not infer blanks from visual underscores.
   const type=round.questionType || (round.responseMode === 'judgment' ? 'true_false' : round.options.length ? round.multiple ? 'multiple_choice' : 'single_choice' : undefined)
@@ -107,7 +106,16 @@ function visibleUserAnswer(message:Snapshot['messages'][number]) {
   const question=questionForRound(round)
   return question ? displayAiCoachAnswer(question,message.content) : message.content
 }
-function roundAnswerComplete(round:Round) { const question=questionForRound(round);return question ? isAiCoachAnswerComplete(question,answers.value[round.id]||'') : !!input.value.trim() && input.value.length <= 4000 }
+function roundAnswer(round:Round) {
+  const question=questionForRound(round),card=answers.value[round.id]||''
+  if(!question)return {answer:input.value.trim(),fromCard:false}
+  const parts=aiCoachAnswerParts(question,card)
+  if(parts.values.some(value=>!!value.trim())||parts.reason.trim())return {answer:card,fromCard:true}
+  // Keep the existing voice/public input path for a single simple blank only.
+  const publicBlank=question.type==='fill_blank'&&(question.blanks?.length||1)===1&&!question.requireReason
+  return publicBlank?{answer:encodeAiCoachAnswer(question,[input.value.trim()]),fromCard:false}:{answer:card,fromCard:true}
+}
+function roundAnswerComplete(round:Round) { const question=questionForRound(round),answer=roundAnswer(round).answer;return question ? isAiCoachAnswerComplete(question,answer) : !!answer && answer.length <= 4000 }
 type Intent = LearningIntent
 const pending = ref<Intent|null>(null)
 const canPrepareMap = computed(() => !!snapshot.value && !snapshot.value.historicalVersion && phase.value === 'guide' && !snapshot.value.learningMap && !pending.value && !snapshot.value.dialoguePending && !busy.value)
@@ -163,13 +171,24 @@ function discardUnrestorableImage(){if(disposed||!authorized||busy.value||snapsh
 const persistIntent=session.persistIntent
 async function restoreIntent(){const value=await session.restoreIntent();pending.value=value;if(value?.body instanceof FormData)image.value=value.body.get('file') as File}
 watch(input,()=>{voiceDraftRevision.value++;remember()},{flush:'sync'})
+watch(answers,()=>{if(authorized&&!disposed)session.saveCards(answers.value)},{deep:true,flush:'sync'})
 function apply(raw:any) {
   const value = raw.data || raw
   const accepted=session.accept(value as Snapshot);if(!accepted)return
   snapshot.value = accepted
-  for(const round of value.dialoguePractice?.rounds || []) if(round.responses.length) answers.value[round.id] = round.responses.at(-1).answer
-  const draftRound=value.dialoguePractice?.rounds.at(-1)
-  if(value.dialoguePractice?.draftAnswer&&draftRound&&!draftRound.closed&&questionForRound(draftRound))answers.value[draftRound.id]=value.dialoguePractice.draftAnswer
+  const directAnswer=pending.value?.body?.action==='dialogue_answer'
+  const submitted=directAnswer?pending.value!.body:pending.value?.submittedAnswer
+  const fromComposer=directAnswer?pending.value!.preserveComposer===false:submitted?.fromComposer===true
+  for(const round of accepted.dialoguePractice?.rounds || []) {
+    if(fromComposer && submitted?.questionId===round.id && !round.closed && !Object.prototype.hasOwnProperty.call(answers.value,round.id))answers.value[round.id]=''
+    if(round.closed && round.responses.length) answers.value[round.id] = round.responses.at(-1)!.answer
+    if(typeof submitted?.requestId==='string' && round.id===submitted.questionId && round.responses.some(response=>response.requestId===submitted.requestId)){
+      if(!round.closed)answers.value[round.id]=''
+      if(fromComposer){input.value='';session.remember(phase.value,'')}
+    }
+  }
+  const draftRound=accepted.dialoguePractice?.rounds.at(-1)
+  if(accepted.dialoguePractice?.draftAnswer && draftRound && !draftRound.closed && questionForRound(draftRound) && !Object.prototype.hasOwnProperty.call(answers.value,draftRound.id) && !(fromComposer && submitted?.questionId===draftRound.id))answers.value[draftRound.id]=accepted.dialoguePractice.draftAnswer
 }
 async function load() {
   const loaded = await session.perform(signal => request.get(base,{signal}), {
@@ -178,7 +197,7 @@ async function load() {
       if(pending.value && (conflicted.value || pending.value.body?.action==='dialogue_chat')){
         const body=pending.value.body, requestId=body instanceof FormData?body.get('requestId'):body.requestId
         if(snapshot.value?.dialoguePending?.requestId!==requestId){
-          if(snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){input.value='';image.value=null;session.remember(phase.value,'')}
+          if(body.action!=='dialogue_answer'&&!pending.value.submittedAnswer&&snapshot.value?.messages.some(message=>message.role==='user'&&message.requestId===requestId)){if(!pending.value.preserveComposer){input.value='';session.remember(phase.value,'')}image.value=null}
           clearPending()
         }
       }
@@ -191,12 +210,12 @@ async function load() {
   if(loaded && snapshot.value && !autoMapChecked){autoMapChecked=true;if(canPrepareMap.value)void prepareMap()}
   return loaded
 }
-async function execute(path:string,body:any,stream=false) {
+async function execute(path:string,body:any,stream=false,preserveComposer?:boolean) {
   if (snapshot.value?.historicalVersion) return
   if(imageRestoreFailed.value){error.value='请先重新选择图片，或明确放弃待发送图片。';return}
   if(busy.value || pending.value)return
   voiceInput.cancel()
-  const intent={path,body,stream}; pending.value=intent
+  const intent={path,body,stream,...(typeof preserveComposer==='boolean'?{preserveComposer}:{})}; pending.value=intent
   try{if(await persistIntent(intent))await run(intent)}catch{if(body instanceof FormData){pending.value=null;conflicted.value=false;imageRestoreFailed.value=true;error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重新选择图片，或明确放弃后继续。'}else{clearPending();error.value='本浏览器暂时无法保存重试记录，图片和文字仍保留，请释放存储空间后重试。'}}
 }
 async function run(intent:Intent) {
@@ -215,13 +234,13 @@ async function run(intent:Intent) {
         if(!snapshot.value?.completion)throw new Error('完成状态尚未确认，请同步记录后重试。')
         session.clearCompletion();await router.push(bookReturnPath());return
       }
-      if(intent.body?.action==='dialogue_answer'&&snapshot.value?.dialoguePractice?.draftAnswer){
+      if(intent.body?.action==='dialogue_answer'&&snapshot.value?.dialoguePractice?.draftAnswer&&!snapshot.value.dialoguePractice.rounds.some(round=>round.id===intent.body.questionId&&round.responses.some(response=>response.requestId===intent.body.requestId))){
         const round=snapshot.value.dialoguePractice.rounds.find(round=>round.id===intent.body.questionId)
-        if(round&&questionForRound(round))answers.value[round.id]=snapshot.value.dialoguePractice.draftAnswer
-        else input.value=snapshot.value.dialoguePractice.draftAnswer
+        if(intent.preserveComposer!==false&&round&&questionForRound(round)){if(!Object.prototype.hasOwnProperty.call(answers.value,round.id))answers.value[round.id]=snapshot.value.dialoguePractice.draftAnswer}
+        else if(!input.value){const question=round&&questionForRound(round);input.value=question?aiCoachAnswerParts(question,snapshot.value.dialoguePractice.draftAnswer).values[0]||'':snapshot.value.dialoguePractice.draftAnswer}
       }
       else if(phase.value!==previousPhase) input.value=session.draft(phase.value)
-      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_answer'].includes(intent.body.action)){input.value='';image.value=null}
+      else if(intent.path==='/image'||intent.path==='/reflection'||!['navigate','dialogue_pause','dialogue_resume','dialogue_answer'].includes(intent.body.action)){if(!intent.preserveComposer)input.value='';image.value=null}
       remember(); await nextTick(); if(conversation.value)conversation.value.scrollTop=conversation.value.scrollHeight
     },
     failed(e) { const status=e?.response?.status || e?.status;if(intent.body?.action==='complete'&&[400,409].includes(status)){clearPending();session.clearCompletion()}else if(status===400)clearPending();else conflicted.value=status===409;error.value=e?.response?.data?.message || e?.message || '请求尚未确认，输入已保留，请重试原请求。' },
@@ -250,7 +269,9 @@ async function pausePractice(){
     apply(value)
     // Only the owner's pause command may consume a saved, unassessed answer.
     // Keep the original request locally until the replacement receipt is durable.
-    const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value)}
+    const original=pending.value?.body
+    const submittedAnswer=original?.action==='dialogue_answer'?{questionId:original.questionId,requestId:original.requestId,...(pending.value?.preserveComposer===false?{fromComposer:true as const}:{})}:pending.value?.submittedAnswer
+    const intent:Intent={path:'/action',stream:false,body:session.command('pause',snapshot.value!.dialoguePending?.message || input.value),...(submittedAnswer?{submittedAnswer}:{})}
     if(!await persistIntent(intent) || !current(ticket))return
     pending.value=intent;busy.value=false;await run(intent)
   }catch(e:any){if(current(ticket))error.value=e?.response?.data?.message || '暂停尚未保存，原请求与输入保留，请重试。'}
@@ -269,7 +290,7 @@ async function completeQuestion(){
  try{await execute('/action',session.completionCommand())}catch{error.value='本浏览器暂时无法保存完成请求，请释放存储空间后重试。'}
 }
 function retryDialogue(){const value=snapshot.value?.dialoguePending;if(value)void execute('/action',{...value,version:snapshot.value!.version,...(value.action==='navigate'?{viewPhase:'practice'}:{})})}
-function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||round.closed||phase.value!=='practice'||!roundAnswerComplete(round))return;const question=questionForRound(round);if(!question&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;const answer=question?answers.value[round.id]||'':input.value.trim();if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}void act('answer',answer,{questionId:round.id})}
+function answerRound(round:Round){if(!snapshot.value||snapshot.value.historicalVersion||busy.value||pending.value||imageRestoreFailed.value||voiceInputState.value!=='idle'||round.closed||phase.value!=='practice'||!roundAnswerComplete(round))return;const question=questionForRound(round),source=roundAnswer(round),answer=source.answer;if(!source.fromCard&&(image.value||imagePreparing.value||imageOptimizationFailed.value))return;if(question&&answer.length>2000){error.value='题卡答案过长，请缩短答案，详细过程可以在对话框补充。';return}if(question&&!source.fromCard)answers.value[round.id]='';void execute('/action',session.command('answer',answer,{questionId:round.id}),false,source.fromCard)}
 async function acceptImage(file?:File) {
   if(!file || snapshot.value?.historicalVersion || busy.value || pending.value || imagePreparing.value || voiceInputState.value !== 'idle')return
   image.value=file;imageOptimizationFailed.value=false;imageRestoreFailed.value=false;imagePreparing.value=true;imageOptimizing.value=false;error.value=''
@@ -318,6 +339,7 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .rich-copy :deep(.katex-display) { max-width:100%; overflow:auto; }
 .question-card { padding:20px; border:1px solid var(--color-border); border-radius:12px; }
 .question-card > .primary { margin-top:12px; }
+:deep(.coach-card-answer .el-input__inner),:deep(.coach-card-answer .el-textarea__inner) { border-color:color-mix(in srgb,var(--color-control-border) 80%,var(--color-text-primary)); }
 .composer { padding:12px 20px; }
 .coaching-image-draft img { display:block; max-width:min(220px,100%); max-height:96px; object-fit:contain; margin-bottom:8px; border:1px solid var(--color-border); border-radius:8px; }
 .learning-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }

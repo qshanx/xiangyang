@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, beforeEach } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { dialogueProgress, publicDialoguePractice, validateDialogueTurn } from '../src/student/wrong-question-dialogue-practice'
@@ -135,7 +135,7 @@ for(const defect of ['type','judgment'])for(const repairFails of [false,true])te
   async saveImageAndState(){throw new Error('unused')},async readImage(){throw new Error('unused')},async readSourceImage(){throw new Error('unused')},
  }
  const service=new QuestionCoachingService(store,coach)
- const command={action:'navigate',viewPhase:'practice',message:'',version:0,requestId:'type-start-0001'}
+ const command={action:'navigate',viewPhase:'practice',message:defect==='type'?'请出单选题':'请出判断题',version:0,requestId:'type-start-0001'}
  const snapshot=await service.learningAction(8,target,command)
  assert.equal(requests.length,2,'初稿加一次内部修复，无第三次生成')
  assert.match(requests[1].messages.at(-1).content,defect==='type'?/本次校验原因码：question\.type_mode\.mismatch/:/本次校验原因码：payload\.invalid/)
@@ -157,7 +157,7 @@ for(const defect of ['type','judgment'])for(const repairFails of [false,true])te
  const answer={action:'dialogue_answer',questionId:round.id,message,version:snapshot.version,requestId:'type-answer-0001'}
  const submitted=await service.learningAction(8,target,answer)
  assert.equal(submitted.canComplete,true)
- assert.deepEqual(submitted.dialoguePractice!.rounds[0].responses,[{answer:message,verdict:'correct',feedback:'选择正确。'}])
+ assert.deepEqual(submitted.dialoguePractice!.rounds[0].responses,[{answer:message,verdict:'correct',feedback:'选择正确。',requestId:answer.requestId}])
  assert.equal(state.dialoguePractice.rounds[0].responses[0].independent,true)
  assert.equal(state.learningRequests.filter((receipt:any)=>receipt.requestId===answer.requestId).length,1)
  assert.equal(requests.length,3,'题卡保存后合法选项可正常提交核对')
@@ -170,7 +170,7 @@ test('photo card reason protocol gives every structured type an explicit flag an
   {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
   {} as any,{complete:async(r:any)=>{request=r;return {content:JSON.stringify(ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
  )
- await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习，请出开放解释题',practice:{status:'active',target:'',rounds:[]}})
  const prompt=request.messages[0].content as string
  assert.match(prompt,/requireReason 是 single_choice、multiple_choice、true_false、fill_blank 四种结构化题卡的共同字段/)
  assert.match(prompt,/题干要求说明理由时设为 true，不需要理由时设为 false/)
@@ -199,6 +199,66 @@ for (const requireReason of [true,false]) test(`photo card reason protocol prese
  const snapshot=publicDialoguePractice({status:'active',target:'判断',rounds:[{id:'judgment-1',question:turn.question!,hinted:false,closed:false,responses:[]}]})!
  assert.equal(snapshot.rounds[0].requireReason,requireReason)
  assert.equal(validateDialogueTurn({...ask,question:{...question,requireReason:undefined}},'').question?.requireReason,undefined,'old payload remains compatible')
+})
+// Keep unrelated protocol fixtures on their existing open-card path.
+beforeEach(t => { if ('mock' in t) t.mock.method(Math,'random',()=>0.9) })
+test('按需题卡随机建议单选或填空，不跟随原题类型；普通追问不出题', async t => {
+ const requests:any[]=[]
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{
+   requests.push(r)
+   const reference=JSON.parse(r.messages.find((item:any)=>item.role==='user').content)
+   const choice=reference.suggestedQuestionFormat==='single_choice'
+   return {content:JSON.stringify({...ask,question:choice?{responseMode:'choice',prompt:'2+3=（ ）',answer:'A',rubric:'加法',multiple:false,options:[{label:'A',content:'5'},{label:'B',content:'6'}]}:{questionType:'fill_blank',responseMode:'open',prompt:'2+3=（ ）',answer:'5',rubric:'加法',options:[]}})}
+  }} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const random=t.mock.method(Math,'random',()=>0.1)
+ const context={intent:'start_practice',message:'开始练习',question:{type:'single_choice'},practice:{status:'active' as const,target:'',rounds:[]}}
+ assert.equal((await service.dialoguePracticeTurn(context)).question?.responseMode,'choice')
+ random.mock.mockImplementation(()=>0.9)
+ assert.equal((await service.dialoguePracticeTurn(context)).question?.responseMode,'open')
+ random.mock.mockImplementation(()=>0.1)
+ assert.equal((await service.dialoguePracticeTurn({...context,progress:{correctStreak:1}})).question?.responseMode,'open')
+ const followup=await service.dialoguePracticeTurn({...context,intent:'conversation',message:'为什么中间项是正号？'})
+ assert.equal(followup.question,null);assert.equal(followup.assessment,null)
+ assert.deepEqual(requests.map(request=>JSON.parse(request.messages.find((item:any)=>item.role==='user').content).suggestedQuestionFormat),['single_choice','fill_blank','fill_blank',undefined])
+})
+for(const selected of ['choice','open'] as const) test(`默认新题必须采用随机选定的${selected}题型，模型偏离时沿用一次修复`,async t=>{
+ t.mock.method(Math,'random',()=>selected==='choice'?0.1:0.9)
+ const requests:any[]=[]
+ const choice={...ask,question:{responseMode:'choice',prompt:'2+3=（ ）',answer:'A',rubric:'加法',multiple:false,options:[{label:'A',content:'5'},{label:'B',content:'6'}]}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);const mode=requests.length===1?(selected==='choice'?'open':'choice'):selected;return {content:JSON.stringify(mode==='choice'?choice:{...ask,question:{...ask.question,questionType:'fill_blank'}})}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(result.question?.responseMode,selected)
+ assert.equal(result.question?.questionType,selected==='choice'?'single_choice':'fill_blank')
+ assert.equal(requests.length,2,'偏离题型不能静默接受；复用已有一次修复预算')
+})
+test('随机单选修复后仍给填空时拒绝，不改变题型或无限重试',async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ let calls=0
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ await assert.rejects(()=>service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道',practice:{status:'active',target:'',rounds:[]}}),error=>{
+  assert.deepEqual((error as any).getResponse().errors.validationDiagnostic,{initial:'question.responseMode.selected_required',repair:'question.responseMode.selected_required'});return true
+ })
+ assert.equal(calls,2)
+})
+for(const explicit of [{message:'请出单选题',random:0.9,mode:'choice'},{message:'请出一道证明题，解释理由',random:0.1,mode:'open'}]) test(`显式要求优先于默认随机：${explicit.message}`,async t=>{
+ t.mock.method(Math,'random',()=>explicit.random)
+ let calls=0
+ const response=explicit.mode==='choice'?{...ask,question:{responseMode:'choice',prompt:'2+3=（ ）',answer:'A',rubric:'加法',multiple:false,options:[{label:'A',content:'5'},{label:'B',content:'6'}]}}:ask
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async()=>{calls++;return {content:JSON.stringify(response)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:explicit.message,practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(result.question?.responseMode,explicit.mode);assert.equal(calls,1)
 })
 test('错题评估要求分别核验最终答案与等价步骤，不把最终错答归因给每一步', async () => {
  let request:any
@@ -255,7 +315,7 @@ for (const fenced of [false, true]) test(`生产首题含 options 数组时保�
   {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
   {} as any,{complete:async()=>{calls++;const content=JSON.stringify(payload);return {content:fenced?'```json\n'+content+'\n```':content}}} as any,{resolve:()=> 'coach-deepseek'} as any,
  )
- const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习，请出开放解释题',practice:{status:'active',target:'',rounds:[]}})
  assert.equal(result.decision,'ask');assert.equal(result.question?.prompt,payload.question.prompt)
  assert.equal(calls,1,'完整 JSON 不应进入修复重试')
 })
@@ -266,7 +326,7 @@ test('几何图校验失败时修复请求指出图形问题，而不是重复�
   {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
   {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?invalid:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
  )
- await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习，请出开放解释题',practice:{status:'active',target:'',rounds:[]}})
  assert.match(requests[1].messages.at(-1).content,/练习图形无效/)
  assert.match(requests[1].messages.at(-1).content,/不依赖示意图/)
 })
@@ -276,7 +336,7 @@ test('开始动作收到合法 JSON 但只有解释时必须修复出题', async
   {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
   {} as any,{complete:async()=>({content:JSON.stringify(++calls===1?{...ask,decision:'explain',question:null}:ask)})} as any,{resolve:()=> 'coach-deepseek'} as any,
  )
- const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习，请出开放解释题',practice:{status:'active',target:'',rounds:[]}})
  assert.equal(calls,2)
  assert.equal(result.question?.prompt,ask.question.prompt)
 })
@@ -289,7 +349,7 @@ test('换题重复历史题干时给模型明确反馈并修复成新题，保�
   {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
   {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?{...ask,question:{...ask.question,prompt:' '+ask.question.prompt.replace(/x/g,'X')+' '}}:fresh)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
  )
- const result=await service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道',practice})
+ const result=await service.dialoguePracticeTurn({intent:'replace_without_assessment',message:'换一道开放解释题',practice})
  assert.equal(requests.length,2,'重复题应进入一次有界修复，而非直接交给保存层报错')
  assert.equal(result.question?.prompt,fresh.question.prompt)
  assert.match(requests[1].messages.at(-1).content,/重复.*历史|历史.*重复/)
@@ -366,7 +426,7 @@ test('提交后下一题：内部修复成功后保存完整判断理由收据�
  assert.equal(calls,2)
  assert.equal(canCompleteCoaching(f.row.coachingState),true,'结构化练习收据满足拍题完成门槛；本夹具的legacy自然会话投影不属于拍题页面')
  assert.equal(result.dialoguePractice?.rounds[0].closed,true)
- assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:message,verdict:'correct',feedback:'判断及理由正确。'}])
+ assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:message,verdict:'correct',feedback:'判断及理由正确。',requestId:body.requestId}])
  assert.equal(result.dialoguePractice?.rounds[1].responseMode,'open')
  assert.equal(f.row.coachingState.dialoguePending,undefined)
  assert.equal(f.row.coachingState.learningRequests.filter((receipt:any)=>receipt.requestId===body.requestId).length,1)
@@ -434,7 +494,7 @@ test('字段校验原因进入一次有界修复，正确修复稿保持完整�
   {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
   {} as any,{complete:async(request:any)=>{requests.push(request);return {content:JSON.stringify(requests.length===1?{...ask,question:{...ask.question,answer:null}}:ask)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
  )
- const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice})
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习，请出开放解释题',practice})
  assert.equal(requests.length,2)
  assert.match(requests[1].messages.at(-1).content,/question\.answer\.invalid_text/)
  assert.deepEqual(result.question,ask.question)
@@ -626,7 +686,7 @@ test('本题作答完整性：绑定原题和本轮原话，缺步骤及检验�
  assert.equal(requests.length,1)
  assert.equal(result.dialoguePractice?.rounds.length,1)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
- assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:'7',verdict:'unclear',feedback}])
+ assert.deepEqual(result.dialoguePractice?.rounds[0].responses,[{answer:'7',verdict:'unclear',feedback,requestId:'complete-partial-0001'}])
  assert.deepEqual(result.dialoguePractice?.progress,{correctStreak:0,incorrectStreak:0,assessed:1,stop:null})
  assert.equal(result.dialoguePractice?.canContinue,false)
  assert.deepEqual((await f.service.coaching(8,7)).dialoguePractice,result.dialoguePractice)
@@ -682,6 +742,7 @@ for(const guided of [false,true]) test(`本题作答完整性：unclear 同键�
  assert.equal(f.calls.length,calls);assert.equal(f.row.coachingState.dialoguePractice.rounds[0].responses.length,1)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
  assert.equal(result.dialoguePractice?.rounds[0].hinted,guided)
+ assert.equal(result.dialoguePractice?.rounds[0].responses[0].requestId,body.requestId)
  await f.command('dialogue_pause');result=await f.command('dialogue_resume')
  assert.equal(result.dialoguePractice?.rounds[0].id,questionId)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
@@ -957,4 +1018,171 @@ test('新版普通对话不作为提交，即使模型给评估也不累计作�
  const result=await f.command('dialogue_chat','我没懂')
  assert.equal(result.dialoguePractice?.progress.assessed,0)
  assert.equal(result.dialoguePractice?.rounds[0].closed,false)
+})
+
+test('公开练习投影以评估 requestId 区分同文作答，缺少旧字段不伪造评估身份且不暴露题解',()=>{
+ const responses=[{answer:'8',verdict:'unclear',quote:'8',feedback:'请补充步骤',requestId:'assessed-0001'},{answer:'8',verdict:'unclear',quote:'8',feedback:'旧记录'}]
+ const state:any={status:'active',target:'计算',rounds:[{id:'one',question:{...ask.question,answer:'私有参考答案',rubric:'私有判据'},hinted:false,closed:false,responses}]}
+ const result=publicDialoguePractice(state)!
+ assert.equal(result.rounds[0].responses[0].requestId,'assessed-0001')
+ assert.equal(result.rounds[0].responses[1].requestId,undefined)
+ assert.equal(result.rounds[0].closed,false)
+ assert.doesNotMatch(JSON.stringify(result),/私有参考答案|私有判据|"quote"/)
+ assert.equal(publicDialoguePractice(undefined),undefined)
+})
+
+test('默认填空不接受无questionType的旧open讨论，修复后才提供共享题卡',async t=>{
+ t.mock.method(Math,'random',()=>0.9)
+ const requests:any[]=[]
+ const typed={...ask,question:{...ask.question,questionType:'fill_blank',blanks:[{id:'blank-1',label:'答案'}],requireReason:true}}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[{id:1,provider:'deepseek',modelCode:'deepseek-flash'}]},$executeRaw:async()=>undefined} as any,
+  {} as any,{complete:async(r:any)=>{requests.push(r);return {content:JSON.stringify(requests.length===1?ask:typed)}}} as any,{resolve:()=> 'coach-deepseek'} as any,
+ )
+ const result=await service.dialoguePracticeTurn({intent:'start_practice',message:'开始练习',practice:{status:'active',target:'',rounds:[]}})
+ assert.equal(requests.length,2)
+ assert.match(requests[1].messages.at(-1).content,/question.responseMode.selected_required/)
+ assert.equal(result.question?.questionType,'fill_blank')
+ assert.deepEqual(result.question?.blanks,typed.question.blanks)
+ assert.equal(result.question?.requireReason,true)
+})
+
+// The real provider echoed these plain assistant replies during structured
+// generation. History remains complete learning data, not JSON output examples.
+const generationHistory = [
+ {role:'user',content:'我会先核对中间项的正负号。'},
+ {role:'assistant',content:'请作答。'},
+ {role:'user',content:'换一道'},
+ {role:'assistant',content:'这道练习暂时没准备好。可以继续和教练讨论，或换一道练习。'},
+]
+function historyProvider(drafts: string[]) {
+ process.env.ENCRYPTION_KEY ||= 'dialogue-history-test-key-32-characters'
+ const requests:any[]=[]
+ const model={id:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions',isActive:1,encryptedApiKey:encrypt('synthetic-history-protocol')}
+ const service=new StudentWrongQuestionAiAnalysisService(
+  {aiModel:{findMany:async()=>[model]},$executeRaw:async()=>undefined} as any,
+  {get:()=>new DeepSeekAdapter()} as any,{} as any,ChatGatewayRouting.disabled(),async(_url,init)=>{
+   requests.push(JSON.parse(init!.body as string))
+   assert.ok(requests.length<=drafts.length,'不得增加模型调用或隐蔽重试')
+   return new Response(JSON.stringify({choices:[{message:{content:drafts[requests.length-1]}}]}),{status:200})
+  },
+ )
+ return {service,requests}
+}
+for(const intent of ['start_practice','replace_without_assessment'])for(const questionType of ['fill_blank','single_choice'])test(`结构化出题历史数据：${intent}/${questionType} 及一次修复保留上下文但不示范纯文本回复`,async t=>{
+ t.mock.method(Math,'random',()=>questionType==='fill_blank'?0.9:0.1)
+ const question=questionType==='fill_blank'
+  ?{...ask.question,prompt:'分解因式 $x^2+10x+25$。',questionType,responseMode:'open',multiple:false,options:[],answer:'(x+5)^2',blanks:[{id:'answer',label:'分解结果'}]}
+  :{...ask.question,prompt:'选择 $x^2+10x+25$ 的分解结果。',questionType,responseMode:'choice',multiple:false,answer:'A',options:[{label:'A',content:'$(x+5)^2$'},{label:'B',content:'$(x-5)^2$'}]}
+ const context:any={intent,message:intent==='start_practice'?'开始练习':'换一道',messages:structuredClone(generationHistory),question:{title:'分解因式'},progress:{correctStreak:0},practice:{status:'active',target:ask.target,rounds:[{id:'old',question:ask.question,closed:true,hinted:false,responses:[]}]}}
+ const before=structuredClone(context)
+ const f=historyProvider(['请作答。',JSON.stringify({...ask,question})])
+ const result=await f.service.dialoguePracticeTurn(context,true)
+ assert.equal(result.question?.questionType,questionType)
+ assert.equal(f.requests.length,2)
+ const initial=f.requests[0].messages,repair=f.requests[1].messages
+ assert.deepEqual(initial.map((m:any)=>m.role),['system','user','user'])
+ const reference=JSON.parse(initial[1].content)
+ assert.deepEqual(reference.history,generationHistory)
+ assert.deepEqual(reference.practice,context.practice,'全部历史题仍参与重复检查')
+ assert.deepEqual(reference.progress,context.progress)
+ assert.deepEqual(reference.question,context.question)
+ assert.equal(reference.suggestedQuestionFormat,questionType)
+ assert.deepEqual(JSON.parse(initial.at(-1).content),{intent,message:context.message,requiredQuestionFormat:questionType,previousQuestions:context.practice.rounds.map((round:any)=>({prompt:round.question.prompt,options:round.question.options||[]}))})
+ assert.match(initial[0].content,new RegExp('本轮默认新题由服务端选定为 '+questionType))
+ assert.deepEqual(repair.slice(0,-1),initial,'修复不重抽题型或丢失历史')
+ assert.match(repair.at(-1).content,/本次校验原因码：json\.invalid/)
+ assert.deepEqual(context,before,'请求封装不改写持久化输入')
+})
+for(const intent of ['conversation','submit_answer'])test(`结构化出题隔离边界：${intent} 保留原生历史与当前作答绑定`,async()=>{
+ const message=intent==='conversation'?'为什么中间项不同？':'中间项不同'
+ const context:any={intent,message,messages:structuredClone(generationHistory),practice:{status:'active',target:ask.target,rounds:[{id:'bound',question:ask.question,closed:false,hinted:false,responses:[]}]}}
+ const before=structuredClone(context)
+ const f=historyProvider([JSON.stringify({...ask,decision:'explain',question:null,assessment:intent==='submit_answer'?{verdict:'correct',quote:message,feedback:'理由正确。'}:null})])
+ await f.service.dialoguePracticeTurn(context,true)
+ assert.equal(f.requests.length,1)
+ const messages=f.requests[0].messages,reference=JSON.parse(messages[1].content)
+ assert.deepEqual(messages.slice(2,-1),generationHistory)
+ assert.equal(reference.history,undefined)
+ if(intent==='conversation')assert.equal(messages.at(-1).content,message)
+ else {
+  const bound=JSON.parse(messages.at(-1).content)
+  assert.equal(bound.studentAnswer,message);assert.equal(bound.currentQuestion.id,'bound')
+  assert.equal(bound.currentQuestion.prompt,ask.question.prompt)
+  assert.equal(reference.practice.rounds[0].question.answer,undefined)
+  assert.equal(reference.practice.rounds[0].question.rubric,undefined)
+ }
+ assert.deepEqual(context,before)
+})
+
+
+// Minimal public question data from the long-history real-model failure:
+// the generic stem is identical, while the mathematical options are new.
+const historicalChoiceQuestion = {responseMode:'choice',questionType:'single_choice',multiple:false,prompt:'下列因式分解中，正确的是（　）',answer:'C',rubric:'核对中间项',options:[
+ {label:'A',content:'$x^2-10x+25=(x+5)^2$'}, {label:'B',content:'$x^2-4x+16=(x-2)^2$'},
+ {label:'C',content:'$x^2-8x+16=(x-4)^2$'}, {label:'D',content:'$x^2-12x+36=(x+6)^2$'},
+]}
+const freshChoiceQuestion = {...historicalChoiceQuestion,options:[
+ {label:'A',content:'$x^2-8x+16=(x+4)^2$'}, {label:'B',content:'$x^2-6x+3=(x-3)^2$'},
+ {label:'C',content:'$x^2-6x+9=(x-3)^2$'}, {label:'D',content:'$x^2-10x+25=(x+5)^2$'},
+]}
+function choiceHistoryContext(question:any=historicalChoiceQuestion) {
+ return {intent:'replace_without_assessment',message:'换一道',messages:structuredClone(generationHistory),progress:{correctStreak:0},practice:{status:'active' as const,target:ask.target,rounds:[{id:'previous-choice',question:structuredClone(question),closed:true,hinted:false,responses:[]}]}}
+}
+test('完整选择题去重：真实失败稿同通用题干但新数学选项直接生成，不消耗修复',async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ const f=historyProvider([JSON.stringify({...ask,question:freshChoiceQuestion}),JSON.stringify({...ask,question:freshChoiceQuestion})])
+ const context=choiceHistoryContext(),before=structuredClone(context)
+ const result=await f.service.dialoguePracticeTurn(context,true)
+ assert.deepEqual(result.question?.options,freshChoiceQuestion.options)
+ assert.equal(f.requests.length,1,'新完整题目不应因为通用引导句相同而修复/回退')
+ assert.deepEqual(JSON.parse(f.requests[0].messages.at(-1).content).previousQuestions,[{prompt:historicalChoiceQuestion.prompt,options:historicalChoiceQuestion.options}])
+ assert.deepEqual(context,before)
+})
+for(const defect of ['relabel','missing','empty','partial','invalid','non-choice'])test(`完整选择题去重：${defect} 仍拒绝相同历史题目且只修复一次`,async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ let previous:any=structuredClone(historicalChoiceQuestion),question:any=structuredClone(historicalChoiceQuestion)
+ if(defect==='relabel')question={...question,prompt:' '+question.prompt+' ',answer:'B',rubric:'修改参考判据不能变成新题',options:[...question.options].reverse().map((option:any,index:number)=>({label:String.fromCharCode(65+index),content:' '+option.content.toUpperCase()+' '}))}
+ if(defect==='missing')previous.options=undefined
+ if(defect==='empty')previous.options=[]
+ if(defect==='partial')previous.options=previous.options.slice(0,1)
+ if(defect==='invalid')previous.options[0].content=7
+ if(defect==='non-choice')previous={...previous,responseMode:'open',questionType:undefined,options:[]}
+ const context=choiceHistoryContext(previous),before=structuredClone(context)
+ const f=historyProvider([JSON.stringify({...ask,question}),JSON.stringify({...ask,question})])
+ await assert.rejects(()=>f.service.dialoguePracticeTurn(context,true),(error:any)=>{
+  assert.deepEqual(error.validationDiagnostic,{initial:'question.prompt.duplicate',repair:'question.prompt.duplicate'});return true
+ })
+ assert.equal(f.requests.length,2)
+ assert.deepEqual(context,before)
+})
+for(const fresh of [false,true])test(`完整选择题去重：拍题owner ${fresh?'保存合法新选项':'真重复有界安全回退'}，无评估且重放不再调用模型`,async t=>{
+ t.mock.method(Math,'random',()=>0.1)
+ const target={kind:'photo-session' as const,id:'complete-question-duplicate'}
+ let state:any={...newCoaching(),dialoguePractice:choiceHistoryContext().practice}
+ state.dialoguePractice.rounds[0].closed=false
+ const before=structuredClone(state.dialoguePractice)
+ const draft=JSON.stringify({...ask,question:fresh?freshChoiceQuestion:historicalChoiceQuestion})
+ const f=historyProvider([draft,draft])
+ const store:QuestionCoachingStore={
+  async load(userId,requested){assert.equal(userId,8);assert.deepEqual(requested,target);return{id:target.id,userId,target,coachingState:structuredClone(state),question:{title:'分解因式',options:[],knowledgePoints:[]},userAnswer:'B',correctAnswer:'A',difficulty:null,hasSourceImage:false,readConversation:async()=>null,readTraining:async()=>null,readHistory:async()=>[]}},
+  async compareAndSwap(userId,requested,expected,next){assert.equal(userId,8);assert.deepEqual(requested,target);assert.deepEqual(state,expected);state=JSON.parse(JSON.stringify(next));return structuredClone(state)},
+  async saveImageAndState(){throw Error('unused')},async readImage(){throw Error('unused')},async readSourceImage(){throw Error('unused')},
+ }
+ const service=new QuestionCoachingService(store,f.service),command={action:'dialogue_adjust',message:'换一道',version:0,requestId:'full-duplicate-0001'}
+ const result=await service.learningAction(8,target,command)
+ assert.equal(f.requests.length,fresh?1:2)
+ assert.equal(result.dialoguePending,undefined);assert.equal(result.canComplete,false)
+ if(fresh){
+  assert.equal(state.dialoguePractice.rounds.length,2)
+  assert.deepEqual(state.dialoguePractice.rounds[0],{...before.rounds[0],closed:true})
+  assert.deepEqual(state.dialoguePractice.rounds[1].question.options,freshChoiceQuestion.options)
+  assert.equal(result.dialoguePractice!.rounds[1].id,command.requestId)
+  assert.deepEqual(result.dialoguePractice!.rounds[1].responses,[])
+ }else{
+  assert.deepEqual(state.dialoguePractice.rounds,before.rounds)
+  assert.match(result.messages.at(-1)!.content,/暂时没准备好/)
+ }
+ assert.equal(result.dialoguePractice!.progress.assessed,0)
+ assert.deepEqual(await service.learningAction(8,target,command),result);assert.equal(f.requests.length,fresh?1:2)
 })

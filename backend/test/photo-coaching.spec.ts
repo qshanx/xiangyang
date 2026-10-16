@@ -98,7 +98,7 @@ for (const target of [{ kind: 'photo-session', id: 'receipt-projection' }, { kin
       assert.deepEqual(body.messages.map((message: any) => message.content), state.messages.map((message: any) => message.content), 'raw compound answers and reasons must remain unchanged')
       assert.equal(body.messages[13].imageId, 9)
       assert.equal(body.version, before.version)
-      for (const item of body.dialoguePractice.rounds) for (const receipt of item.responses) assert.equal(Object.prototype.hasOwnProperty.call(receipt, 'requestId'), false, 'private receipt keys remain absent after real HTTP serialization')
+      for (const item of body.dialoguePractice.rounds) assert.deepEqual(item.responses.map((receipt: any) => receipt.requestId), state.dialoguePractice.rounds.find((round: any) => round.id === item.id)!.responses.map((receipt: any) => receipt.requestId), 'only the existing assessment request identity is projected for exact recovery')
       assert.doesNotMatch(JSON.stringify(body), /PRIVATE_REFERENCE|PRIVATE_RUBRIC|PRIVATE_MODEL_CONTEXT/)
       assert.deepEqual(state, before, 'reading history cannot migrate, mutate or regrade stored state')
       assert.equal(writes, 0); assert.equal(f.calls.length, 0)
@@ -420,4 +420,35 @@ for (const [provider, modelCode, destination] of [
   await run()
   assert.equal((await common.coaching(8, target)).version, 1)
   assert.deepEqual(urls, [destination, destination]); assert.equal(llmCalls, 0)
+})
+
+for (const collected of [false,true]) for (const repairSucceeds of [false,true]) test(`拍题换题缺少新题沿用一次repair (${collected?'已收录':'独立会话'},${repairSucceeds?'修复成功':'安全回退'})`,async t=>{
+  t.mock.method(Math,'random',()=>0.9)
+  const target:CoachTarget=collected?{kind:'wrong-question',id:7}:{kind:'photo-session',id:'missing-replacement'},f=fixture(target,collected)
+  const before=await f.common.learningAction(8,target,{action:'navigate',message:'',viewPhase:'practice',version:0,requestId:'replacement-before'})
+  process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
+  const requests:any[]=[]
+  const missing={hintProvided:false,target:'平方公式',reply:'这里先说明概念。',decision:'explain',reason:'继续练习',question:null,assessment:null}
+  const repaired={...missing,reply:'请作答。',decision:'ask',question:{responseMode:'open',questionType:'fill_blank',prompt:'计算 $3+5=$（ ）。',answer:'8',rubric:'相加得到8',options:[],multiple:false,blanks:[{id:'blank-1',label:'答案'}],requireReason:false}}
+  const model={id:9,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions',isActive:1,allowStudentSelect:1,connectionStatus:1,encryptedApiKey:encrypt('synthetic-missing-replacement')}
+  const coach=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[model]},$executeRaw:async()=>1} as any,
+    {get:()=>new DeepSeekAdapter()} as any,{} as any,ChatGatewayRouting.disabled(),async(_url,init)=>{
+      requests.push(JSON.parse(init!.body as string))
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(repairSucceeds&&requests.length===2?repaired:missing)}}]}),{status:200})
+    })
+  const common=new QuestionCoachingService(f.store,coach)
+  const command={action:'dialogue_adjust',message:'换一道',version:before.version,requestId:'replacement-missing'}
+  const after=await common.learningAction(8,target,command)
+  assert.equal(requests.length,2,'合法JSON但缺新题仍须使用且仅使用一次协议修复')
+  assert.match(requests[1].messages.at(-1).content,/replace_without_assessment\.question_required/)
+  assert.equal(after.dialoguePending,undefined);assert.equal(after.canComplete,false)
+  assert.equal(after.dialoguePractice?.progress.assessed,0)
+  if(repairSucceeds){
+    assert.equal(after.dialoguePractice?.rounds.length,2);assert.equal(after.dialoguePractice?.rounds[0].closed,true)
+    assert.equal(after.dialoguePractice?.rounds[1].questionType,'fill_blank');assert.equal(after.dialoguePractice?.rounds[1].responses.length,0)
+  }else{
+    assert.deepEqual(after.dialoguePractice?.rounds,before.dialoguePractice?.rounds)
+    assert.match(after.messages.at(-1)!.content,/继续和教练讨论.*换一道练习/)
+  }
+  assert.deepEqual(await common.learningAction(8,target,command),after);assert.equal(requests.length,2,'重放不追加模型调用')
 })
