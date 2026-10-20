@@ -26,6 +26,9 @@ import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-t
 import { DocumentParserService } from '../src/document-parser/document-parser.service'
 import { OcrService } from '../src/ocr/ocr.service'
 import { TUTOR_QUALITY_FEEDBACK } from '../src/learning-core/public/v1'
+import { BlockifyService } from '../src/blockify/blockify.service'
+import { EmbeddingService } from '../src/rag/embedding.service'
+import { DocumentVersionQualityReviewService } from '../src/knowledge-admin/document-version-quality-review.service'
 
 const databaseUrl = process.env.ISSUE1074_DATABASE_URL
 
@@ -38,6 +41,33 @@ if (databaseUrl) {
 
 const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds))
+const fixtureVectorGate = { failuresRemaining: 0, vectors: new Map<string, number[]>() }
+
+function fixtureQualityReview(prisma: PrismaClient) {
+  return {
+    async review(versionRef: string) {
+      if (fixtureVectorGate.failuresRemaining > 0) {
+        fixtureVectorGate.failuresRemaining -= 1
+        throw new Error('issue1074_fixture_vector_gate_failure')
+      }
+      const version = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef } })
+      const existing = await prisma.documentVersionQualityReview.findUnique({ where: { documentVersionId: version.id } })
+      if (!existing) {
+        await prisma.documentVersionQualityReview.create({
+          data: {
+            documentVersionId: version.id,
+            modelAlias: 'issue1074-fixture-vector',
+            policyVersion: 'issue1074-fixture-policy',
+            status: 'approved',
+            sampleRefs: [],
+            result: { fixture: true },
+          },
+        })
+      }
+      return { status: 'approved' as const, modelAlias: 'issue1074-fixture-vector', policyVersion: 'issue1074-fixture-policy' }
+    },
+  }
+}
 
 function compiler() {
   return new DocumentVersionArtifactCompiler({
@@ -83,7 +113,7 @@ async function twoPagePdf(pageTexts: string[]) {
   return Buffer.from(await pdf.save())
 }
 
-function sidecars(sourceHash: string, pageTexts: string[]) {
+function sidecars(sourceHash: string, pageTexts: string[], edition = 'fixture-r1') {
   const outline = [{
     chapterNo: 1, chapterLabel: '第一章', chapterTitle: '图形初步', pageStart: 1, pageEnd: 2, confidence: 'high',
     sections: [{ sectionNo: '1', sectionCode: '1-1', sectionTitle: '图形的全等', pageNumber: 1 }],
@@ -123,7 +153,7 @@ function sidecars(sourceHash: string, pageTexts: string[]) {
     }] }] },
   }
   return {
-    manifest: { schemaVersion: 1, source: { sha256: sourceHash, pageCount: 2, grade: 7, subject: 'math', volume: 'upper' }, review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }, pages: pageTexts.map((text, index) => ({ pageNumber: index + 1, text })), outline },
+    manifest: { schemaVersion: 1, source: { sha256: sourceHash, pageCount: 2, grade: 7, subject: 'math', volume: 'upper', edition }, review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }, pages: pageTexts.map((text, index) => ({ pageNumber: index + 1, text })), outline },
     bookPackage,
     questionCards: { schemaVersion: 'xiangyang.textbook-question-cards/v2', packageRef: bookPackage.textbook.textbookRef, sourceSha256: sourceHash, cards: [card] },
   }
@@ -147,10 +177,36 @@ async function eventually<T>(operation: () => Promise<T | undefined>, message: s
   controllers: [KnowledgeAdminController],
   providers: [
     { provide: 'PRISMA', useFactory: () => new PrismaClient({ datasources: { db: { url: databaseUrl } } }) },
-    { provide: KnowledgeAdminService, useValue: {} },
+    {
+      provide: KnowledgeAdminService,
+      useFactory: (prisma: PrismaClient) => new KnowledgeAdminService(
+        prisma,
+        {} as DocumentParserService,
+        new BlockifyService(prisma),
+        {} as any,
+        {} as any,
+        {} as DocumentImportService,
+      ),
+      inject: ['PRISMA'],
+    },
     { provide: TUTOR_QUALITY_FEEDBACK, useValue: {} },
     { provide: DocumentParserService, useValue: {} },
     { provide: OcrService, useValue: {} },
+    { provide: EmbeddingService, useValue: {
+      isLexicalMode: () => false,
+      getTarget: () => ({ model: 'issue1074-fixture-vector', dimension: 2 }),
+      embedTexts: async (texts: string[]) => {
+        return texts.map((text, index) => {
+          const vector = index % 2 === 0 ? [1, 0] : [0, 1]
+          fixtureVectorGate.vectors.set(text, vector)
+          return vector
+        })
+      },
+      embedText: async (text: string) => [...fixtureVectorGate.vectors.entries()].find(([content]) => content.startsWith(text))?.[1] || [1, 0],
+      cosineSimilarity: (left: number[], right: number[]) => left.reduce((sum, value, index) => sum + value * right[index], 0)
+        / Math.sqrt(left.reduce((sum, value) => sum + value * value, 0) * right.reduce((sum, value) => sum + value * value, 0)),
+    } },
+    { provide: DocumentVersionQualityReviewService, useFactory: fixtureQualityReview, inject: ['PRISMA'] },
     { provide: DOCUMENT_VERSION_CURSOR_CODEC, useFactory: () => new DocumentVersionCursorCodec('issue1074-http-reader-cursor-secret') },
     { provide: DOCUMENT_VERSION_SOURCE_STORAGE, useFactory: () => {
       const root = process.env.ISSUE1074_SOURCE_ROOT!
@@ -169,6 +225,7 @@ class StructuredRagHttpModule {}
 
 test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version', { skip: !databaseUrl, timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'issue1074-structured-rag-'))
+  fixtureVectorGate.vectors.clear()
   const previousRoot = process.env.ISSUE1074_SOURCE_ROOT
   const previousIncoming = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
   const previousCwd = process.cwd()
@@ -233,6 +290,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
 
     const version = await eventually(async () => {
       const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId }, include: { source: true } })
+      if (row?.status === 'failed') throw new Error(`verified textbook import failed: ${row.failureCode || 'unknown'}`)
       return row?.status === 'ready' ? row : undefined
     }, 'verified textbook import did not become ready')
     assert.equal(version.documentKind, 'textbook')
@@ -246,6 +304,18 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(outline.status, 200)
     assert.equal(outline.body.items[0].title, '图形初步')
     assert.equal(outline.body.items[0].sections[0].title, '图形的全等')
+
+    const contentPreview = await json(await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, { headers }))
+    assert.equal(contentPreview.status, 200)
+    assert.equal(contentPreview.body.source, 'version_blocks')
+    assert.equal(contentPreview.body.totalRows, 5)
+    assert.equal(contentPreview.body.totalChunks, 2)
+    assert.ok(contentPreview.body.blocks.some((block: any) => block.source?.figureRefs?.includes('figure:1')))
+    assert.deepEqual(
+      [...new Set(contentPreview.body.contents.map((content: any) => content.contentType))].sort(),
+      ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
+    )
+    assert.equal(contentPreview.body.contents.find((content: any) => content.metadata?.structuredKind === 'question_card')?.metadata?.questionCard?.scoring?.answerKey, null)
 
     const [contents, blocks, chunks] = await Promise.all([
       prisma.documentVersionContent.findMany({ where: { documentVersionId: version.id }, orderBy: { sortOrder: 'asc' } }),
@@ -276,12 +346,50 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: replayForm })).status, 201)
     await wait(120)
     assert.equal(await prisma.knowledgeDocumentVersion.count({ where: { documentId } }), 1)
+
+    // The second reviewed manifest is allowed to reuse the immutable source
+    // root. Fail its vector gate after artifacts are written, then submit the
+    // same receipt again: the old ready generation must remain current and a
+    // later retry generation must become ready without rewriting the failure.
+    fixtureVectorGate.failuresRemaining = 1
+    const revised = sidecars(sourceHash, pages, 'fixture-r2')
+    const failedForm = new FormData()
+    failedForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
+    failedForm.set('manifest', new Blob([JSON.stringify(revised.manifest)], { type: 'application/json' }), 'manifest.json')
+    failedForm.set('bookPackage', new Blob([JSON.stringify(revised.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
+    failedForm.set('questionCards', new Blob([JSON.stringify(revised.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
+    assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: failedForm })).status, 201)
+    const failed = await eventually(async () => {
+      const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, status: 'failed' }, orderBy: { generation: 'desc' } })
+      return row || undefined
+    }, 'failed revision was not recorded')
+    assert.equal(failed.generation, version.generation + 1)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, version.id)
+    const failedReceipt = await prisma.documentVersionWriteReceipt.findFirstOrThrow({ where: { documentId, versionRef: failed.versionRef, status: 'failed' } })
+
+    const recoveredForm = new FormData()
+    recoveredForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
+    recoveredForm.set('manifest', new Blob([JSON.stringify(revised.manifest)], { type: 'application/json' }), 'manifest.json')
+    recoveredForm.set('bookPackage', new Blob([JSON.stringify(revised.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
+    recoveredForm.set('questionCards', new Blob([JSON.stringify(revised.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
+    assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: recoveredForm })).status, 201)
+    const recovered = await eventually(async () => {
+      const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, status: 'ready', generation: failed.generation + 1 } })
+      return row || undefined
+    }, 'failed receipt recovery did not create a ready retry generation')
+    assert.equal((await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: failed.id } })).status, 'failed')
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, recovered.id)
+    const recoveredReceipt = await prisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: failedReceipt.id } })
+    assert.equal(recoveredReceipt.status, 'ready')
+    assert.equal(recoveredReceipt.versionRef, recovered.versionRef)
   } finally {
     await app?.close()
     if (targetKbId) await prisma.knowledgeBase.deleteMany({ where: { id: targetKbId } }).catch(() => undefined)
     if (sourceKbId) await prisma.knowledgeBase.deleteMany({ where: { id: sourceKbId } }).catch(() => undefined)
     if (userId) await prisma.user.deleteMany({ where: { id: userId } }).catch(() => undefined)
     await prisma.$disconnect()
+    fixtureVectorGate.failuresRemaining = 0
+    fixtureVectorGate.vectors.clear()
     process.chdir(previousCwd)
     if (previousRoot === undefined) delete process.env.ISSUE1074_SOURCE_ROOT
     else process.env.ISSUE1074_SOURCE_ROOT = previousRoot

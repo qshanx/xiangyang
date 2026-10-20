@@ -62,6 +62,12 @@ export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 export AI_METRICS_TEST_DATABASE_URL="$regression_url"
 export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
+# #1074 exercises its authenticated Nest HTTP import/read/recovery path against
+# a separate current-schema database, rather than sharing fixture state with
+# the broad regression suite.
+"$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex issue1074_structured_rag
+export ISSUE1074_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/issue1074_structured_rag"
+DATABASE_URL="$ISSUE1074_DATABASE_URL" ./node_modules/.bin/prisma db push --schema prisma/schema.prisma --skip-generate >/dev/null
 # Version protection and review tests require a dedicated vocabulary database.
 # Do not enable unrelated suites when a module supplied its selected test files.
 selected_vocabulary=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.some(file => ["test/vocabulary-version-protection.postgres.spec.ts", "test/vocabulary-context-review.postgres.spec.ts"].includes(file)) ? "1" : "0")')

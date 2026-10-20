@@ -65,12 +65,12 @@
 
 ## 2026-10-21 同回执失败恢复
 
-向量门禁等编译后阶段失败时，旧版本保持 `failed` 供审计，现有 ready 指针不变。相同的已审核教材回执再次提交时，服务仅在该回执仍指向同一失败版本时将其重新打开为 `accepted`，并用持久化的恢复后回执状态生成新的版本幂等键和 generation；即使在重开回执和新 generation 之间中断，下一次同回执请求也会使用相同的恢复身份继续。它不复写失败版本、不切换旧 ready，也不把失败回执当作成功重放。定向单测和后端构建已通过；真实隔离 PostgreSQL/HTTP 恢复仍与 V-02 一起执行。
+向量门禁等编译后阶段失败时，旧版本保持 `failed` 供审计，现有 ready 指针不变。相同的已审核教材回执再次提交时，服务仅在该回执仍指向同一失败版本时将其重新打开为 `accepted`，并用持久化的恢复后回执状态生成新的版本幂等键和 generation；即使在重开回执和新 generation 之间中断，下一次同回执请求也会使用相同的恢复身份继续。它不复写失败版本、不切换旧 ready，也不把失败回执当作成功重放。该恢复已由下述真实隔离 PostgreSQL/HTTP 用例覆盖。
 
 ## 2026-10-21 V-02/V-03 实际隔离入库验收
 
 `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts` 已在一次临时 loopback PostgreSQL 和实际 Nest HTTP 服务上执行通过。夹具先将双页 PDF 放入 ZIP，通过 `POST /knowledge-admin/:sourceKbId/source-bundles` 建立 immutable source bundle；随后目标库只上传 `manifest`、`book-package.v2.json` 与 `question-cards.v2.json` 到 verified-import 路由。导入最终为 ready，并通过版本和目录接口读回。
 
-该次读回验证了 5 条私有 contents（两条 `PAGE`、原文块、AI 知识点、无答案题卡）、2 条可检索 blocks/2 条 chunks（原文块与已来源校验的知识点）、图形关系、`answerKey:null`、题卡未进入 chunk、无权限读取为 403，以及相同导入重放仍只有一个 generation。运行中发现 `TEXTBOOK_*` 内容类型超过旧的 `VARCHAR(20)`，因此新增迁移 `20261021010000_expand_document_version_content_type` 将 `rag.document_version_contents.content_type` 扩至 `VARCHAR(40)`；另以先降至 20、再执行该迁移的临时数据库确认字段为 40。macOS 的 `/var` 与 `/private/var` 同一路径别名也已在来源文件边界按 canonical path 校验，仍拒绝符号链接和根目录逃逸。
+该次读回验证了 5 条私有 contents（两条 `PAGE`、原文块、AI 知识点、无答案题卡）、2 条可检索 blocks/2 条 chunks（原文块与已来源校验的知识点）、图形关系、`answerKey:null`、题卡未进入 chunk、无权限读取为 403，以及相同导入重放仍只有一个 generation。它还通过正式 `GET /knowledge-admin/documents/:id/content` 读取 root 指向的 ready generation，返回 `version_blocks` 和同版本私有 contents，未回退 legacy 表。随后以同一 immutable 原件提交一个新的审核 revision，在产物写入后有意让向量门禁失败：旧 ready generation 保持 current，失败 generation 保留；再次提交同一回执会创建下一 generation 并恢复为 ready，失败版本不被覆盖。运行中发现 `TEXTBOOK_*` 内容类型超过旧的 `VARCHAR(20)`，因此新增迁移 `20261021010000_expand_document_version_content_type` 将 `rag.document_version_contents.content_type` 扩至 `VARCHAR(40)`；另以先降至 20、再执行该迁移的临时数据库确认字段为 40。macOS 的 `/var` 与 `/private/var` 同一路径别名也已在来源文件边界按 canonical path 校验，仍拒绝符号链接和根目录逃逸。
 
 此验收使用合成的双页教材包，证明正式接口和数据库契约，不替代这份 210 页 V17 包的服务器导入、向量生成、生产读回或人工核准。
