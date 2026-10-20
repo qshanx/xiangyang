@@ -354,7 +354,8 @@ export async function readStructuredTextbookPackageV2(input: {
       return page
     })
     const cardPageSet = new Set(cardPages)
-    if (sourceBlockRefs.flatMap(ref => blockMap.get(ref)!.physicalPageNumbers).some(page => !cardPageSet.has(page))) invalid('QUESTION_BLOCK_PAGE_LINK')
+    const boundBlockPages = [...new Set(sourceBlockRefs.flatMap(ref => blockMap.get(ref)!.physicalPageNumbers))].sort((left, right) => left - right)
+    if (!samePages([...cardPageSet].sort((left, right) => left - right), boundBlockPages)) invalid('QUESTION_BLOCK_PAGE_LINK')
     const sourceText = sourcePageRefs.map(ref => sourcePages[sourcePageNumberByRef.get(ref)! - 1].originalText).join('\n')
     const questionTexts = [card.display.stem, ...card.display.parts.map(part => part.text), ...card.display.options.map(option => option.text)]
     if (questionTexts.some(value => !sourceText.includes(value))) invalid('QUESTION_TEXT_LINK')
@@ -447,7 +448,10 @@ export async function readStructuredTextbookPackageV2(input: {
     ...cards.map(card => {
       const lesson = lessonMap.get(card.lessonRef)!
       const chapter = lessonChapter.get(card.lessonRef)!
-      const pages = card.bindings.sourcePageRefs.map(ref => sourcePages.find(page => page.sourcePageRef === ref)!.physicalPageNumber)
+      // The sidecar's source-page order is untrusted.  The normalized page
+      // set was matched to actual blocks above, so derive a stable primary
+      // page and metadata from those blocks rather than client ordering.
+      const pages = [...new Set(card.bindings.sourceBlockRefs.flatMap(ref => blockMap.get(ref)!.physicalPageNumbers))].sort((left, right) => left - right)
       return {
         type: 'TEXTBOOK_QUESTION_CARD', pageNumber: pages[0], title: `${lesson.title} · ${card.display.sequenceLabel}`, content: questionCardContent(card),
         metadata: {

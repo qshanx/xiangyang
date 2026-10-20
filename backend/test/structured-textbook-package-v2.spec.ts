@@ -152,7 +152,7 @@ test('structured textbook package rejects question text that cannot be read on i
   }
 })
 
-test('structured textbook package rejects a question whose text is not in its bound source blocks', async () => {
+test('structured textbook package rejects unnecessary source pages on a question', async () => {
   const question = {
     questionRef: 'question:1', lessonRef: 'lesson:1',
     display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: pageTexts[1], parts: [], options: [], figureRefs: [] },
@@ -163,6 +163,27 @@ test('structured textbook package rejects a question whose text is not in its bo
     scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
   }
   const mismatch = await read(['source-page:001'], { mutateBook: book => { book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1'] }, cards: [question] })
+  try {
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_PAGE_LINK/)
+  } finally {
+    await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('structured textbook package rejects question text that is not in its bound source blocks', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: '教材正文', parts: [], options: [], figureRefs: [] },
+    classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const mismatch = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.sourceBlocks[0].originalText = '第 1 页'
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [question] })
   try {
     await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_TEXT_LINK/)
   } finally {
