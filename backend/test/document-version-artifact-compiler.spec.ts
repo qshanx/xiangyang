@@ -70,6 +70,20 @@ test('compiler refuses a silently dropped semantic support block even when other
   }
 })
 
+test('compiler preserves but does not require a pending AI knowledge-point candidate to enter retrieval', async () => {
+  const result = await compiler({ blockify: {
+    blockify: async () => [
+      { blockIndex: 0, blockType: 'body', content: '经过来源校验的教材正文。', normalizedContent: '经过来源校验的教材正文。', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: { charCount: 12 }, source: { pageNumber: 2, textbookBlockKey: 'source:1', contentRole: 'explanation' } },
+      { blockIndex: 1, blockType: 'body', content: '待复核的 AI 整理。', normalizedContent: '待复核的 AI 整理。', isPreviewVisible: true, isRagEligible: false, qualityLevel: 'PASS', issueReasons: [], stats: { charCount: 9 }, source: { pageNumber: 2, textbookBlockKey: 'knowledge:1', contentRole: 'knowledge_point_ai_summary', structuredKind: 'knowledge_point', ragEligible: false } },
+    ],
+    buildChunksFromBlocks: () => [{ content: '经过来源校验的教材正文。', metadata: {}, blockIdRange: { blockIndices: [0] } }],
+  } }).compile(input)
+  assert.equal(result.ok, true)
+  if (!result.ok) return
+  assert.deepEqual(result.candidate.blocks.map(block => block.blockIndex), [0])
+  assert.equal(result.candidate.contents.length, 2)
+})
+
 test('compiler produces lossless private artifact candidates, manifest, stable structure hash, and root projection without persistence', async () => {
   const result = await compiler().compile(input)
   assert.equal(result.ok, true)

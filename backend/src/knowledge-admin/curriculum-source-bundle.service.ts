@@ -377,11 +377,18 @@ export class CurriculumSourceBundleService {
     return matches[0]
   }
 
-  /** Extracts only the hash-pinned textbook member from an immutable source bundle. */
-  async extractVerifiedTextbookSource(input: { knowledgeBaseId: number; bundleRef: string; manifestPath: string }) {
+  /**
+   * Extracts only the hash-pinned textbook PDF from an immutable source bundle.
+   * A target KB may reuse a bundle from another KB only when their textbook
+   * identity is identical; this avoids a repeat multi-hundred-MB upload while
+   * preserving both the source hash and archive provenance in the new version.
+   */
+  async extractVerifiedTextbookSource(input: { knowledgeBaseId: number; bundleRef: string; manifestPath: string; sourceKnowledgeBaseId?: number }) {
     if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !/^curriculum-source-bundle:[0-9a-f-]{36}$/.test(input.bundleRef)) {
       throw new BadRequestException('教材资料包引用不合法')
     }
+    const sourceKnowledgeBaseId = input.sourceKnowledgeBaseId === undefined ? input.knowledgeBaseId : input.sourceKnowledgeBaseId
+    if (!Number.isSafeInteger(sourceKnowledgeBaseId) || sourceKnowledgeBaseId < 1) throw new BadRequestException('原始资料知识库标识不合法')
     let expectedHash = ''
     try {
       expectedHash = JSON.parse(await readFile(input.manifestPath, 'utf8'))?.source?.sha256 || ''
@@ -389,15 +396,31 @@ export class CurriculumSourceBundleService {
       throw new BadRequestException('教材识别清单不是有效 JSON')
     }
     if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new BadRequestException('教材识别清单缺少有效原文件哈希')
+    const [targetKnowledgeBase, sourceKnowledgeBase] = await Promise.all([
+      this.prisma.knowledgeBase.findUnique({ where: { id: input.knowledgeBaseId }, select: { id: true, gradeId: true, subjectId: true, textbookId: true } }),
+      this.prisma.knowledgeBase.findUnique({ where: { id: sourceKnowledgeBaseId }, select: { id: true, gradeId: true, subjectId: true, textbookId: true } }),
+    ])
+    if (!targetKnowledgeBase || !sourceKnowledgeBase) throw new NotFoundException('目标或原始资料知识库不存在')
+    // Older textbook KBs may predate the textbookId backfill. The reviewed
+    // PDF hash remains mandatory, so allow that one missing catalog pointer
+    // only when grade and subject are still identical; disagreeing populated
+    // pointers always fail closed.
+    const sameTextbook = targetKnowledgeBase.gradeId !== null && targetKnowledgeBase.subjectId !== null
+      && targetKnowledgeBase.gradeId === sourceKnowledgeBase.gradeId
+      && targetKnowledgeBase.subjectId === sourceKnowledgeBase.subjectId
+      && (targetKnowledgeBase.textbookId === null || sourceKnowledgeBase.textbookId === null || targetKnowledgeBase.textbookId === sourceKnowledgeBase.textbookId)
+    if (!sameTextbook) throw new ConflictException('只能复用同年级、学科一致且教材目录不冲突的原始资料包')
     const bundle = await this.prisma.curriculumSourceBundle.findFirst({
-      where: { knowledgeBaseId: input.knowledgeBaseId, bundleRef: input.bundleRef },
-      select: { archivePath: true, contentFingerprint: true, manifest: true },
+      where: { knowledgeBaseId: sourceKnowledgeBaseId, bundleRef: input.bundleRef },
+      select: { archivePath: true, archiveSha256: true, contentFingerprint: true, manifest: true },
     })
     if (!bundle || !bundle.manifest || typeof bundle.manifest !== 'object' || !Array.isArray((bundle.manifest as any).files)) {
       throw new NotFoundException('原始资料包不存在或不属于当前知识库')
     }
-    const record = (bundle.manifest as any).files.find((file: any) => basename(file?.path || '') === '高清教材.pdf' && file?.sha256 === expectedHash && Number.isSafeInteger(file?.sizeBytes) && file.sizeBytes > 0) as SourceFileRecord | undefined
-    if (!record) throw new BadRequestException('资料包中没有与教材识别清单一致的高清教材.pdf')
+    const records = (bundle.manifest as any).files.filter((file: any) => extname(String(file?.path || '')).toLowerCase() === '.pdf'
+      && file?.sha256 === expectedHash && Number.isSafeInteger(file?.sizeBytes) && file.sizeBytes > 0) as SourceFileRecord[]
+    if (records.length !== 1) throw new BadRequestException('资料包中没有唯一匹配教材识别清单的 PDF 原件')
+    const record = records[0]
     const incomingRoot = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT || join(process.cwd(), 'uploads')
     const destinationDir = join(incomingRoot, 'curriculum_textbook_sources', bundle.contentFingerprint)
     await mkdir(destinationDir, { recursive: true })
@@ -411,7 +434,19 @@ export class CurriculumSourceBundleService {
     } else {
       await this.extractSourceMember(bundle.archivePath, record, destination)
     }
-    return { path: destination, originalname: basename(record.path), size: record.sizeBytes } as SourceArchive
+    return {
+      path: destination,
+      originalname: basename(record.path),
+      size: record.sizeBytes,
+      sourceBundleProvenance: {
+        sourceKnowledgeBaseId,
+        bundleRef: input.bundleRef,
+        archiveSha256: bundle.archiveSha256,
+        contentFingerprint: bundle.contentFingerprint,
+        sourceMemberPath: record.path,
+        sourceMemberSha256: record.sha256,
+      },
+    } as SourceArchive & { sourceBundleProvenance: Record<string, unknown> }
   }
 
   /**

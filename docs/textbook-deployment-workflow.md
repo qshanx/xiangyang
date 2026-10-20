@@ -7,6 +7,10 @@
 1. **发布代码**：按 `scripts/verified-pr.sh` 和 `.github/workflows/deploy-production.yml` 的现有门禁，发布精确 main SHA。保存该 SHA、成功的 signed local-CI 记录、Actions run URL 和生产备份路径。代码发布失败即停止；不能把旧代码的验收报告算到新 SHA。
 2. **确认数据目标**：在生产服务器核对原 PDF 与 manifest 的 SHA-256、目标知识库/文档根/课程归属、当前 ready version ref、现有备份。八上数学原 PDF SHA-256 为 `aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7`，188 页。源文件哈希、目标 ID 或备份不符即停止；不再上传原件或新建文档根。
 3. **版本化导入**：在服务器的已发布后端目录，使用现有 `node dist/knowledge-admin/verified-textbook-import.cli.js --knowledge-base-id 56 --target-document-id 392 --source <服务器现有PDF路径> --manifest <服务器现有manifest路径>`。保留返回的 command/version ref；相同输入重跑应复用版本。不要用 SQL 改 current pointer，也不要恢复 staging 整库覆盖生产。
+
+### 已归档原书的结构化快速入库
+
+对已完成 Agent 逐页阅读的教材，使用受认证的 `POST /knowledge-admin/:kbId/source-bundles/:bundleRef/verified-textbook-import`，提交 `manifest`、`bookPackage` 和 `questionCards` 三个 JSON；`sourceKnowledgeBaseId` 仅在原 PDF 归档于另一知识库时填写。服务端在同年级、学科一致且已填教材目录不冲突时，从 immutable archive 中以 manifest SHA 唯一提取 PDF，不重新上传原书。它拒绝缺失任一结构文件、210 页原文不一致、题卡/知识点/图形引用无效或多份 PDF 命中；成功后仍走同一版本化质量、向量和检索校验，返回 `building` 不等于已可供学生或 AI 教练使用。题卡会持久化在版本内，但待人工语义复核前不进入通用 RAG、不写公开题库或评分。
 4. **计划与自动验收**：先运行 `node scripts/textbook-deployment-verify.mjs --config <批次配置.json> --cases <本册Benchmark.json>`；默认只校验合同并输出五段工作流计划，**不访问生产、不运行用例**。实际发布后，在能访问服务器原件的发布主机上，使用 `XIANGYANG_ACCEPTANCE_ADMIN_TOKEN` 与 `XIANGYANG_ACCEPTANCE_TOKEN` 环境变量提供验收账号，显式运行 `node scripts/textbook-deployment-verify.mjs --config <批次配置.json> --cases <本册Benchmark.json> --execute --report <报告.json>`。执行时才校验服务器文件、健康、教师复核 API 与真实学生 RAG；缺少凭据或本册用例时失败关闭。脚本只做发布后读验，不触发识别或重复导入。配置结构可参考 [批次样例](textbook-deployment-grade8-math.example.json)，Benchmark 合同见 [独立标准](textbook-deployment-benchmark.md)。
 5. **浏览器复核**：管理员实际打开 `/teacher/textbook-knowledge-review`，选定试点，抽查首/中/末小节完整正文、原 PDF 页和刷新后状态；学生实际打开问答页并点击来源。将截图/录屏或验收记录关联到 Issue #937。脚本的 API 检查不能替代浏览器和人工内容判断；在这两项证据缺失时只标记“候选已上架”，不标记“完整验收”。
 

@@ -29,8 +29,9 @@ const allowedFileTypes = ['.pdf', '.docx', '.doc', '.txt', '.md', '.xlsx', '.xls
 
 function verifiedTextbookFileFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
   const ext = extname(file.originalname).toLowerCase()
-  if ((file.fieldname === 'source' && ext === '.pdf') || (file.fieldname === 'manifest' && ext === '.json')) cb(null, true)
-  else cb(new BadRequestException('已审核教材导入仅接受 source PDF 与 manifest JSON'), false)
+  if ((file.fieldname === 'source' && ext === '.pdf')
+    || (['manifest', 'bookPackage', 'questionCards'].includes(file.fieldname) && ext === '.json')) cb(null, true)
+  else cb(new BadRequestException('已审核教材导入仅接受 source PDF，以及 manifest、结构包和题卡 JSON'), false)
 }
 
 function curriculumSourceArchiveFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
@@ -249,21 +250,42 @@ export class KnowledgeAdminController {
   }
 
   @Post(':id/source-bundles/:bundleRef/verified-textbook-import') @Permission('knowledge_base:edit')
-  @UseInterceptors(FileInterceptor('manifest', {
-    storage: fileStorage(),
+  @UseInterceptors(FileFieldsInterceptor([
+    { name: 'manifest', maxCount: 1 },
+    { name: 'bookPackage', maxCount: 1 },
+    { name: 'questionCards', maxCount: 1 },
+  ], {
+    storage: verifiedTextbookStorage(),
     fileFilter: verifiedTextbookFileFilter,
-    limits: { fileSize: 64 * 1024 * 1024 },
+    limits: { fileSize: 64 * 1024 * 1024, files: 3 },
   }))
   async importVerifiedTextbookFromSourceBundle(
     @Param('id', ParseIntPipe) id: number,
     @Param('bundleRef') bundleRef: string,
-    @UploadedFile() manifest: Express.Multer.File,
+    @UploadedFiles() files: { manifest?: Express.Multer.File[]; bookPackage?: Express.Multer.File[]; questionCards?: Express.Multer.File[] },
     @Req() req: any,
   ) {
+    const manifest = files?.manifest?.[0]
+    const bookPackage = files?.bookPackage?.[0]
+    const questionCards = files?.questionCards?.[0]
     if (!manifest) throw new BadRequestException('请上传教材识别清单 JSON')
     if (!this.curriculumSourceBundles || !this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '教材资料包导入 capability 未装配' }, 503)
-    const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({ knowledgeBaseId: id, bundleRef, manifestPath: manifest.path })
-    const prepared = await this.verifiedTextbookImport.prepare({ knowledgeBaseId: id, actorId: req.user.id, source: source as Express.Multer.File, manifest }, 'approved')
+    const rawSourceKnowledgeBaseId = req.body?.sourceKnowledgeBaseId
+    const sourceKnowledgeBaseId = rawSourceKnowledgeBaseId === undefined || rawSourceKnowledgeBaseId === ''
+      ? undefined
+      : Number(rawSourceKnowledgeBaseId)
+    if (sourceKnowledgeBaseId !== undefined && (!Number.isSafeInteger(sourceKnowledgeBaseId) || sourceKnowledgeBaseId < 1)) {
+      throw new BadRequestException('sourceKnowledgeBaseId 必须是正整数')
+    }
+    const source = await this.curriculumSourceBundles.extractVerifiedTextbookSource({
+      knowledgeBaseId: id, bundleRef, manifestPath: manifest.path,
+      ...(sourceKnowledgeBaseId === undefined ? {} : { sourceKnowledgeBaseId }),
+    })
+    const prepared = await this.verifiedTextbookImport.prepare({
+      knowledgeBaseId: id, actorId: req.user.id, source: source as unknown as Express.Multer.File, manifest,
+      ...(bookPackage ? { bookPackage } : {}), ...(questionCards ? { questionCards } : {}),
+      ...(source.sourceBundleProvenance ? { sourceBundleProvenance: source.sourceBundleProvenance } : {}),
+    }, 'approved')
     void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => this.logger.error(`教材 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`))
     return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
   }
@@ -272,18 +294,22 @@ export class KnowledgeAdminController {
   @UseInterceptors(FileFieldsInterceptor([
     { name: 'source', maxCount: 1 },
     { name: 'manifest', maxCount: 1 },
+    { name: 'bookPackage', maxCount: 1 },
+    { name: 'questionCards', maxCount: 1 },
   ], {
     storage: verifiedTextbookStorage(),
     fileFilter: verifiedTextbookFileFilter,
-    limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
+    limits: { fileSize: 2000 * 1024 * 1024, files: 4 },
   }))
   importVerifiedTextbook(
     @Param('id', ParseIntPipe) id: number,
-    @UploadedFiles() files: { source?: Express.Multer.File[]; manifest?: Express.Multer.File[] },
+    @UploadedFiles() files: { source?: Express.Multer.File[]; manifest?: Express.Multer.File[]; bookPackage?: Express.Multer.File[]; questionCards?: Express.Multer.File[] },
     @Req() req: any,
   ) {
     const source = files?.source?.[0]
     const manifest = files?.manifest?.[0]
+    const bookPackage = files?.bookPackage?.[0]
+    const questionCards = files?.questionCards?.[0]
     if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
     if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
     const targetDocumentId = req.body?.targetDocumentId as string | undefined
@@ -294,7 +320,11 @@ export class KnowledgeAdminController {
     if (mode === 'teacher_reviewable' && !(req.user?.roles || []).includes('admin_super') && !(req.user?.permissions || []).includes('course:edit')) {
       throw new ForbiddenException('待复核教材同步课程需要课程编辑权限')
     }
-    const input = { knowledgeBaseId: id, actorId: req.user.id, source, manifest, ...(targetId === undefined ? {} : { targetDocumentId: targetId }) }
+    const input = {
+      knowledgeBaseId: id, actorId: req.user.id, source, manifest,
+      ...(bookPackage ? { bookPackage } : {}), ...(questionCards ? { questionCards } : {}),
+      ...(targetId === undefined ? {} : { targetDocumentId: targetId }),
+    }
     return mode === 'teacher_reviewable'
       ? this.verifiedTextbookImport.importTeacherReviewable(input)
       : this.verifiedTextbookImport.import(input)

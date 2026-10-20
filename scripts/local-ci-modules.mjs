@@ -8,6 +8,7 @@ export const learningTestFile = file => learningTest.test(file.split('/').at(-1)
 const textbookTest = /(?:grade8-math-course-bootstrap|grade[0-9].*-review-|textbook|reviewed-lesson-knowledge-point-catalog|curriculum-source-bundle|document-version|knowledge-document|knowledge-admin-vector|rag-version-consistency|retrieval-textbook)/i
 const textbookSource = /^backend\/src\/(?:courses-admin\/(?:verified-textbook-course-bootstrap\.service|grade8-math-course-bootstrap|staged-textbook-course-bootstrap|textbook-knowledge-point-candidate-supply|staged-textbook-knowledge-base-isolation|chat-textbook-knowledge-point-candidate-generator|reviewed-lesson-knowledge-point-catalog|textbook-knowledge-review\.service|textbook-knowledge-review\.controller|textbook-structured-content|textbook-structure-candidate-storage)\.ts$|knowledge-admin\/(?:verified-textbook-import\.service|staged-textbook-markdown-catalog)\.ts$)/
 const textbookScripts = new Set([
+  'scripts/build-grade7-math-visual-rag-package.mjs',
   'backend/scripts/compile-grade8-math-wholebook.js',
   'backend/scripts/policies/grade8-math-wholebook/bookend-source.json',
   'backend/scripts/policies/grade8-math-wholebook/chapter1-2-source-audit.json',

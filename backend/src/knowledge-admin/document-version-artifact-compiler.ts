@@ -32,6 +32,16 @@ export type ParsedDocumentCandidate = {
    * chapter tree. Generic uploads still use OutlineService's extractor.
    */
   reviewedOutline?: OutlineEntry[]
+  /**
+   * Server-generated, namespaced facts about a structured textbook package.
+   * They are persisted with the immutable version manifest; upload clients
+   * still cannot supply arbitrary artifact metadata.
+   */
+  artifactMetadata?: {
+    structuredTextbook?: Record<string, unknown>
+    /** Immutable curriculum archive that supplied the retained source PDF. */
+    sourceBundle?: Record<string, unknown>
+  }
 }
 
 export type DocumentVersionArtifactCompileInput = {
@@ -171,12 +181,17 @@ export class DocumentVersionArtifactCompiler {
       // source provenance but must not fail an otherwise usable textbook.
       const trustedBlocks = extractedBlocks.map(block => this.withTrustedTextbookSource(block))
       const blocks = trustedBlocks
-        .filter(block => block.isRagEligible && block.source.sourceOnly !== true)
+        .filter(block => block.isRagEligible && block.source.sourceOnly !== true && block.source.ragEligible !== false)
       if (blocks.some(block => block.qualityLevel === 'FAILED')) return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
       const chunks = this.dependencies.blockify.buildChunksFromBlocks(blocks, { docType: parsed.candidate.documentType || input.documentKind })
       if (parsed.candidate.contents.length === 0 || blocks.length === 0 || chunks.length === 0) return { ok: false, failureCode: 'NO_USABLE_CHUNKS' }
       const contributed = new Set(chunks.flatMap(chunk => chunk.blockIdRange.blockIndices))
-      if (trustedBlocks.some(block => readSemanticTextbookBlockType(block.source) && !contributed.has(block.blockIndex))) {
+      // Pending AI knowledge-point candidates are persisted for review with
+      // `ragEligible:false`.  This narrowly excludes that derived record
+      // type from the source-text contribution gate; all other semantic
+      // textbook blocks remain protected against silent retrieval loss.
+      const pendingKnowledgePoint = (block: BlockCandidate) => block.source.structuredKind === 'knowledge_point' && block.source.ragEligible === false
+      if (trustedBlocks.some(block => !pendingKnowledgePoint(block) && readSemanticTextbookBlockType(block.source) && !contributed.has(block.blockIndex))) {
         return { ok: false, failureCode: 'QUALITY_GATE_FAILED' }
       }
 
@@ -235,9 +250,18 @@ export class DocumentVersionArtifactCompiler {
       return { sectionKey: `section:${outlineKey}:${section.sectionNo}`, outlineKey, sectionNo: section.sectionNo, sectionTitle: section.sectionTitle,
         pageNumber: section.pageNumber, sortOrder: sectionIndex, contentHash: hash(section.sectionTitle) }
     }))
-    const manifest = input.documentKind === 'textbook'
+    const baseManifest = input.documentKind === 'textbook'
       ? { schemaVersion: 'document-version-artifact-compiler/v1', contents: contents.length, blocks: versionBlocks.length, chunks: versionChunks.length, outlines: versionOutlines.length, sections: sections.length, parserVersion, outline: versionOutlines.length, section: sections.length }
       : { schemaVersion: 'document-version-artifact-compiler/v1', contents: contents.length, blocks: versionBlocks.length, chunks: versionChunks.length, outlines: 0, sections: 0, parserVersion, outline: 'not_applicable', section: 'not_applicable' }
+    const manifest = {
+      ...baseManifest,
+      ...(parsed.artifactMetadata?.structuredTextbook
+        ? { structuredTextbook: parsed.artifactMetadata.structuredTextbook }
+        : {}),
+      ...(parsed.artifactMetadata?.sourceBundle
+        ? { sourceBundle: parsed.artifactMetadata.sourceBundle }
+        : {}),
+    }
     const qualityStatus = versionBlocks.some(block => block.qualityLevel === 'WARNING') ? 2 : 1
     return {
       contents, blocks: versionBlocks, chunks: versionChunks, outlines: versionOutlines, sections, manifest,
@@ -303,7 +327,9 @@ export class DocumentVersionArtifactCompiler {
       ? block.source
       : {}
     const { textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
-      contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages, ...baseSource } = source
+      contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages,
+      sourceBlockRefs: _sourceBlockRefs, figureRefs: _figureRefs, structuredKind: _structuredKind,
+      questionRef: _questionRef, ragEligible: _ragEligible, ...baseSource } = source
     return { ...block, source: { ...baseSource, ...readTextbookBlockSourceMetadata(source) } }
   }
 
@@ -312,7 +338,10 @@ export class DocumentVersionArtifactCompiler {
       ? value as Record<string, unknown>
       : {}
     const { textbookBlockKeys: _textbookBlockKeys, textbookBlockKey: _textbookBlockKey, knowledgePointKeys: _knowledgePointKeys,
-      contentRoles: _contentRoles, contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages, ...rest } = metadata
+      contentRoles: _contentRoles, contentRole: _contentRole, sourceOnly: _sourceOnly, sourcePages: _sourcePages,
+      sourceBlockRefs: _sourceBlockRefs, figureRefs: _figureRefs, structuredKinds: _structuredKinds,
+      structuredKind: _structuredKind, questionRefs: _questionRefs, questionRef: _questionRef,
+      ragEligible: _ragEligible, ...rest } = metadata
     return rest
   }
 
@@ -328,10 +357,18 @@ export class DocumentVersionArtifactCompiler {
     const textbookBlockKeys = unique(contributors.map(source => source.textbookBlockKey))
     const knowledgePointKeys = unique(contributors.flatMap(source => source.knowledgePointKeys || []))
     const contentRoles = unique(contributors.map(source => source.contentRole))
+    const sourceBlockRefs = unique(contributors.flatMap(source => source.sourceBlockRefs || []))
+    const figureRefs = unique(contributors.flatMap(source => source.figureRefs || []))
+    const structuredKinds = unique(contributors.map(source => source.structuredKind))
+    const questionRefs = unique(contributors.map(source => source.questionRef))
     return {
       ...(textbookBlockKeys.length > 0 ? { textbookBlockKeys } : {}),
       ...(knowledgePointKeys.length > 0 ? { knowledgePointKeys } : {}),
       ...(contentRoles.length > 0 ? { contentRoles } : {}),
+      ...(sourceBlockRefs.length > 0 ? { sourceBlockRefs } : {}),
+      ...(figureRefs.length > 0 ? { figureRefs } : {}),
+      ...(structuredKinds.length > 0 ? { structuredKinds } : {}),
+      ...(questionRefs.length > 0 ? { questionRefs } : {}),
     }
   }
 

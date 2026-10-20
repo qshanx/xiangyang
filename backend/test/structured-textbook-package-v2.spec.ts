@@ -1,0 +1,195 @@
+import * as assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { readStructuredTextbookPackageV2 } from '../src/knowledge-admin/structured-textbook-package-v2'
+
+const SOURCE_HASH = 'a'.repeat(64)
+const pageTexts = ['第 1 页教材正文', '第 2 页教材正文']
+const reviewedOutline = [{
+  chapterNo: 1,
+  chapterLabel: '',
+  chapterTitle: '第一章',
+  pageStart: 1,
+  pageEnd: 2,
+  confidence: 'high' as const,
+  sections: [{ sectionNo: '1', sectionCode: '1-1', sectionTitle: '第一节', pageNumber: 1 }],
+}]
+
+function bookPackage(sourcePageRefs: string[]) {
+  return {
+    schemaVersion: 'xiangyang.textbook-knowledge-package/v2',
+    packageScope: 'local_structured_candidate_only',
+    textbook: { textbookRef: 'grade7-math-upper', sourceSha256: SOURCE_HASH, physicalPageCount: 2, sourceReview: { allPhysicalPagesVisuallyReviewed: true } },
+    limits: { humanApproval: false, runtimeImported: false, embeddingsGenerated: false, studentAiCoachValidated: false, productionEnabled: false },
+    contracts: { aiCoach: { questionCardRule: '题卡仅供后续受控调用' }, wrongBook: { textbookQuestionImmutable: true, noGeneratedAnswerKey: true } },
+    sourceCatalog: {
+      sourcePages: pageTexts.map((originalText, index) => ({ physicalPageNumber: index + 1, sourcePageRef: `source-page:${String(index + 1).padStart(3, '0')}`, originalText })),
+      figures: [],
+      sourceBlocks: [{
+        sourceBlockRef: 'source-block:1', lessonRef: 'lesson:1', physicalPageNumbers: [1], sourcePageRefs,
+        category: 'explanation', originalText: pageTexts[0], figureRefs: [],
+      }],
+    },
+    structure: { chapters: [{
+      chapterRef: 'chapter:1', title: '第一章', lessons: [{
+        lessonRef: 'lesson:1', sectionCode: '1-1', title: '第一节', sourcePageRefs: ['source-page:001'], sourceReviewState: 'source_checked',
+        originalTextbookContent: { allSourceBlockRefs: ['source-block:1'] }, knowledgePoints: [],
+        thinkingAndExercises: { questionRefs: [], exerciseBlockRefs: [], sourceQuestionCount: 0 },
+      }],
+    }] },
+  }
+}
+
+async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) => void; cards?: any[] } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'structured-textbook-package-'))
+  const bookPath = join(root, 'book.json')
+  const questionPath = join(root, 'questions.json')
+  const book = bookPackage(sourcePageRefs)
+  input.mutateBook?.(book)
+  await writeFile(bookPath, JSON.stringify(book))
+  await writeFile(questionPath, JSON.stringify({ schemaVersion: 'xiangyang.textbook-question-cards/v2', packageRef: 'grade7-math-upper', sourceSha256: SOURCE_HASH, cards: input.cards || [] }))
+  return {
+    root,
+    result: () => readStructuredTextbookPackageV2({ bookPackagePath: bookPath, questionCardsPath: questionPath, source: { sha256: SOURCE_HASH, pageCount: 2 }, pageTexts, reviewedOutline }),
+  }
+}
+
+test('structured textbook package requires each source block page reference to match its physical page', async () => {
+  const valid = await read(['source-page:001'])
+  const mismatch = await read(['source-page:002'])
+  try {
+    const parsed = await valid.result()
+    assert.equal(parsed.contents[0].pageNumber, 1)
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_SOURCE_BLOCK_PAGE_LINK/)
+  } finally {
+    await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
+  }
+})
+
+test('structured textbook package rejects source block text that is not on its declared page', async () => {
+  const mismatch = await read(['source-page:001'], { mutateBook: book => { book.sourceCatalog.sourceBlocks[0].originalText = pageTexts[1] } })
+  try {
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_SOURCE_BLOCK_TEXT_LINK/)
+  } finally {
+    await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('structured textbook package keeps source-block figure references and rejects inconsistent question bindings', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '例 1', sourceColumn: '例题', stem: '题干', parts: [], options: [], figureRefs: ['figure:1'] },
+    classification: { kind: 'example', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: true, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
+    bindings: { sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:002'], knowledgePointRefs: [], figureRefs: ['figure:1'], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const figure = { figureRef: 'figure:1', physicalPageNumber: 1 }
+  const valid = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [figure]
+    book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:1']
+  } })
+  const cardMismatch = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [figure]
+    book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:1']
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [question] })
+  try {
+    const parsed = await valid.result()
+    assert.deepEqual(parsed.contents[0].metadata?.figureRefs, ['figure:1'])
+    await assert.rejects(cardMismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_PAGE_LINK/)
+  } finally {
+    await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(cardMismatch.root, { recursive: true, force: true })])
+  }
+})
+
+test('structured textbook package rejects question text that cannot be read on its declared source page', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: '教材页中不存在的题干', parts: [], options: [], figureRefs: [] },
+    classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
+    bindings: { sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const mismatch = await read(['source-page:001'], { mutateBook: book => { book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1'] }, cards: [question] })
+  try {
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_TEXT_LINK/)
+  } finally {
+    await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('structured textbook package rejects a question whose text is not in its bound source blocks', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: pageTexts[1], parts: [], options: [], figureRefs: [] },
+    classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
+    bindings: { sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001', 'source-page:002'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const mismatch = await read(['source-page:001'], { mutateBook: book => { book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1'] }, cards: [question] })
+  try {
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_TEXT_LINK/)
+  } finally {
+    await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('structured textbook package rejects a source block that links a figure from another physical page', async () => {
+  const mismatch = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [{ figureRef: 'figure:2', physicalPageNumber: 2 }]
+    book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:2']
+  } })
+  try {
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_SOURCE_BLOCK_FIGURE_PAGE_LINK/)
+  } finally {
+    await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('structured textbook package anchors chapter and lesson metadata to the reviewed outline', async () => {
+  const valid = await read(['source-page:001'], { mutateBook: book => { book.structure.chapters[0].lessons[0].sectionCode = 'client-tampered-code' } })
+  const mismatch = await read(['source-page:001'], { mutateBook: book => { book.structure.chapters[0].title = '第二章' } })
+  try {
+    const parsed = await valid.result()
+    assert.equal(parsed.contents[0].metadata?.sectionCode, '1-1')
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_STRUCTURE_OUTLINE_CHAPTER_LINK/)
+  } finally {
+    await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
+  }
+})
+
+test('knowledge-point candidates keep an exact textbook excerpt and stay out of retrieval until semantic mapping is reviewed', async () => {
+  const valid = await read(['source-page:001'], { mutateBook: book => {
+    book.structure.chapters[0].lessons[0].knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:1', lessonRef: 'lesson:1', name: '教材材料待归纳',
+      textbookDefinition: pageTexts[0], sourceBlockRefs: ['source-block:1'], figureRefs: [],
+      sourceGroundingState: 'lesson_source_checked_semantic_mapping_pending', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '待独立语义复核。', learningGoal: '核对教材依据。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+  } })
+  const mismatch = await read(['source-page:001'], { mutateBook: book => {
+    book.structure.chapters[0].lessons[0].knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:1', lessonRef: 'lesson:1', name: '教材材料待归纳',
+      textbookDefinition: '不在教材依据中的概念解释', sourceBlockRefs: ['source-block:1'], figureRefs: [],
+      sourceGroundingState: 'lesson_source_checked_semantic_mapping_pending', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '待独立语义复核。', learningGoal: '核对教材依据。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+  } })
+  try {
+    const parsed = await valid.result()
+    const point = parsed.contents.find(content => content.type === 'TEXTBOOK_KNOWLEDGE_POINT')
+    assert.equal(point?.metadata?.ragEligible, false)
+    assert.match(point?.content || '', /教材依据（原文摘录）/)
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_KNOWLEDGE_POINT_DEFINITION_LINK/)
+  } finally {
+    await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
+  }
+})
