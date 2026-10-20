@@ -199,16 +199,26 @@ export class DocumentVersionWriteCutover {
    * by the existing receipt-bound versioning flow. */
   async compileVerifiedTextbook(commandRef: string, parsed: ParsedDocumentCandidate, promotionWork?: DocumentPromotionWork): Promise<AcceptedWriteCommand> {
     if (!commandRef || !this.documentImport) throw new ConflictException('版本化在线编译 capability 未装配')
-    const receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+    let receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!receipt || receipt.entryKind !== 'verified_import') throw new ConflictException('已审核教材 receipt 不存在')
-    if (receipt.status === 'ready' || receipt.status === 'failed') return this.summary(receipt, true)
+    if (receipt.status === 'ready') return this.summary(receipt, true)
+    let retryStateVersion: number | undefined
+    if (receipt.status === 'failed') {
+      if (!this.versioning) throw new ConflictException('版本化 receipt recovery capability 未装配')
+      const recovered = await this.versioning.recoverFailedReceiptBound(commandRef, receipt.stateVersion)
+      receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+      if (!receipt || receipt.entryKind !== 'verified_import' || receipt.status !== 'accepted' || receipt.stateVersion !== recovered.stateVersion) {
+        throw new ConflictException('已审核教材 receipt recovery 已变化')
+      }
+      retryStateVersion = recovered.stateVersion
+    }
     if (!receipt.stagingObjectRef || !receipt.documentId) throw new ConflictException('已审核教材 staging 状态不可用')
     const compiled = await this.documentImport.compileVerifiedTextbookCandidate({
       documentId: receipt.documentId,
       stagingObjectRef: receipt.stagingObjectRef,
       parsed,
       promotionWork,
-      receipt: { commandRef, expectedStateVersion: receipt.stateVersion, reclaim: receipt.status === 'building' },
+      receipt: { commandRef, expectedStateVersion: receipt.stateVersion, reclaim: receipt.status === 'building', ...(retryStateVersion === undefined ? {} : { retryStateVersion }) },
     })
     if (compiled.status !== 'ready') throw new ConflictException(`已审核教材候选未通过: ${compiled.failureCode}`)
     const completed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })

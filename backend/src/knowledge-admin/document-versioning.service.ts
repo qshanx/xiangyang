@@ -276,6 +276,47 @@ export class DocumentVersioningService {
     })
   }
 
+  /**
+   * A receipt-bound attempt can fail after its immutable version was created
+   * (for example at the vector gate).  Preserve that failed generation for
+   * audit, leave the current ready pointer untouched, and reopen only the
+   * receipt so the caller can create a fresh generation with a retry-specific
+   * idempotency key.
+   */
+  async recoverFailedReceiptBound(commandRef: string, expectedReceiptStateVersion: number): Promise<{ stateVersion: number }> {
+    const db = this.prisma as any
+    return db.$transaction(async (tx: any) => {
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
+      const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef } })
+      if (!receipt || receipt.status !== 'failed' || receipt.stateVersion !== expectedReceiptStateVersion || !receipt.documentId || !receipt.versionRef) {
+        throw new ConflictException('receipt recovery 不可用')
+      }
+      const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
+      if (!version || version.documentId !== receipt.documentId || version.status !== 'failed') {
+        throw new ConflictException('receipt/failed version 已漂移')
+      }
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
+      const reopened = await tx.documentVersionWriteReceipt.updateMany({
+        where: {
+          id: receipt.id,
+          status: 'failed',
+          stateVersion: expectedReceiptStateVersion,
+          versionRef: receipt.versionRef,
+        },
+        data: {
+          status: 'accepted',
+          versionRef: null,
+          leaseTokenHash: null,
+          leaseExpiresAt: null,
+          terminalAt: null,
+          stateVersion: { increment: 1 },
+        },
+      })
+      if (reopened.count !== 1) throw new ConflictException('receipt recovery 已过期或状态已变化')
+      return { stateVersion: expectedReceiptStateVersion + 1 }
+    })
+  }
+
   async inspectStagingSource(input: { documentId: number; stagingObjectRef: string }) {
     if (!Number.isInteger(input.documentId) || input.documentId < 1 || !input.stagingObjectRef || !this.sourceStorage?.inspectStaging) throw new ConflictException('source staging inspection capability 未装配或输入不合法')
     const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: input.documentId }, select: { fileName: true, fileType: true, fileSizeBytes: true, fileHash: true } })

@@ -110,6 +110,53 @@ test('write cutover is disabled unless its environment value is exactly enabled'
   assert.equal(DocumentVersionWriteCutover.isEnabled('enabled'), true)
 })
 
+test('failed verified textbook receipt reopens once and compiles a fresh generation with the same command', async () => {
+  const failed = {
+    id: 1, commandRef: 'document-write:retry', entryKind: 'verified_import', documentId: 71,
+    sourceSha256: 'a'.repeat(64), stagingObjectRef: 'staging/textbook.pdf', status: 'failed',
+    stateVersion: 4, versionRef: 'document-version:71:1', leaseTokenHash: null, leaseExpiresAt: null,
+  }
+  const accepted = { ...failed, status: 'accepted', stateVersion: 5, versionRef: null }
+  const ready = { ...accepted, status: 'ready', stateVersion: 8, versionRef: 'document-version:71:2' }
+  let current: any = failed
+  const calls: Array<{ method: string; input?: any }> = []
+  const service = new DocumentVersionWriteCutover({
+    documentVersionWriteReceipt: { findUnique: async () => current },
+  } as any, {} as any, {
+    compileVerifiedTextbookCandidate: async (input: any) => {
+      calls.push({ method: 'compile', input })
+      current = ready
+      return { status: 'ready', versionRef: ready.versionRef }
+    },
+  } as any, {
+    recoverFailedReceiptBound: async (commandRef: string, stateVersion: number) => {
+      calls.push({ method: 'recover', input: { commandRef, stateVersion } })
+      assert.equal(commandRef, failed.commandRef)
+      assert.equal(stateVersion, failed.stateVersion)
+      current = accepted
+      return { stateVersion: accepted.stateVersion }
+    },
+  } as any)
+
+  const result = await service.compileVerifiedTextbook(failed.commandRef, { fullText: '教材', contents: [], pageCount: 1, documentType: 'textbook' } as any)
+
+  assert.deepEqual(calls.map(call => call.method), ['recover', 'compile'])
+  assert.deepEqual(calls[1].input.receipt, {
+    commandRef: failed.commandRef,
+    expectedStateVersion: accepted.stateVersion,
+    reclaim: false,
+    retryStateVersion: accepted.stateVersion,
+  })
+  assert.deepEqual(result, {
+    commandRef: failed.commandRef,
+    documentId: 71,
+    versionRef: ready.versionRef,
+    status: 'ready',
+    duplicate: false,
+    sourceHash: failed.sourceSha256,
+  })
+})
+
 test('ready verified replay classification rejects changed actor, manifest and target without writes', async () => {
   let receipt: any
   const service = new DocumentVersionWriteCutover({ documentVersionWriteReceipt: { findUnique: async () => receipt } } as any, {} as any)
@@ -364,6 +411,69 @@ test('PostgreSQL reclaim atomically replaces an expired receipt/version lease an
   } finally {
     if (kbId) { await prisma.documentVersionWriteReceipt.deleteMany({ where: { knowledgeBaseId: kbId } }); await prisma.knowledgeDocumentVersion.deleteMany({ where: { document: { knowledgeBaseId: kbId } } }); await prisma.documentVersionSourceReservation.deleteMany({ where: { knowledgeBaseId: kbId } }); await prisma.knowledgeDocument.deleteMany({ where: { knowledgeBaseId: kbId } }); await prisma.knowledgeBase.deleteMany({ where: { id: kbId } }) }
     if (userId) await prisma.user.deleteMany({ where: { id: userId } }); await prisma.$disconnect()
+  }
+})
+
+test('PostgreSQL failed receipt recovery retains the failed generation and begins a fresh retry generation', async (t) => {
+  if (!issue128DatabaseUrl) { t.skip('ISSUE_B2B_DATABASE_URL is required for the PostgreSQL contract'); return }
+  const prisma = new PrismaClient({ datasources: { db: { url: issue128DatabaseUrl } } })
+  const suffix = randomUUID().replace(/-/g, '')
+  let fixture: Awaited<ReturnType<typeof createReceiptBoundBuildingAttempt>> | undefined
+  try {
+    fixture = await createReceiptBoundBuildingAttempt(prisma, `retry-${suffix}`)
+    const versioning = new DocumentVersioningService(prisma, {
+      stageImmutable: async () => ({ storageObjectRef: `immutable/retry/${suffix}`, sha256: fixture!.sourceHash, sizeBytes: 1 }),
+      authorizeCleanup: async storageObjectRef => ({ storageObjectRef, authorizationRef: 'test' }),
+      cleanupUnbound: async () => undefined,
+    } as any)
+    await versioning.markFailed(fixture.version.versionRef, fixture.attemptToken, fixture.version.stateVersion, 'VECTOR_GENERATION_FAILED', {
+      commandRef: fixture.receipt.commandRef,
+      expectedReceiptStateVersion: fixture.receipt.stateVersion,
+      leaseToken: fixture.attemptToken,
+    })
+    const failedReceipt = await prisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: fixture.receipt.id } })
+    const recovered = await versioning.recoverFailedReceiptBound(fixture.receipt.commandRef, failedReceipt.stateVersion)
+    const reopened = await prisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: fixture.receipt.id } })
+    const failedVersion = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: fixture.version.id } })
+    assert.equal(reopened.status, 'accepted')
+    assert.equal(reopened.versionRef, null)
+    assert.equal(reopened.terminalAt, null)
+    assert.equal(reopened.stateVersion, recovered.stateVersion)
+    assert.equal(failedVersion.status, 'failed')
+    assert.equal(failedVersion.generation, fixture.version.generation)
+    await assert.rejects(versioning.recoverFailedReceiptBound(fixture.receipt.commandRef, failedReceipt.stateVersion), /receipt recovery 不可用/)
+
+    const retry = await versioning.beginReceiptBound({
+      documentId: fixture.document.id,
+      createdById: fixture.user.id,
+      idempotencyKey: `issue128-retry:${suffix}:${recovered.stateVersion}`,
+      documentKind: 'generic',
+      retrievalMode: 'lexical',
+      policyFingerprint: hash(`retry-policy:${suffix}`),
+      source: {
+        storageObjectRef: `staging/retry/${suffix}`,
+        fileName: 'source.txt',
+        mediaType: 'text/plain',
+        sizeBytes: 1,
+        sha256: fixture.sourceHash,
+      },
+      commandRef: fixture.receipt.commandRef,
+      expectedReceiptStateVersion: recovered.stateVersion,
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+    })
+    const [buildingReceipt, freshVersion, root] = await Promise.all([
+      prisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: fixture.receipt.id } }),
+      prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: retry.versionRef } }),
+      prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: fixture.document.id } }),
+    ])
+    assert.equal(retry.generation, fixture.version.generation + 1)
+    assert.equal(buildingReceipt.status, 'building')
+    assert.equal(buildingReceipt.versionRef, retry.versionRef)
+    assert.equal(freshVersion.status, 'building')
+    assert.equal(root.currentReadyVersionId, null)
+  } finally {
+    if (fixture) await removeReceiptBoundAttempt(prisma, fixture.kb.id, fixture.user.id)
+    await prisma.$disconnect()
   }
 })
 

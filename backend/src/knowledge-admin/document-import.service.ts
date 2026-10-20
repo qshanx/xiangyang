@@ -44,7 +44,7 @@ type VersionedCandidateCompileInput = {
   /** Only the verified-textbook command path may supply this pure candidate. */
   parsed?: ParsedDocumentCandidate
   promotionWork?: DocumentPromotionWork
-  receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean }
+  receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean; retryStateVersion?: number }
   onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
 }
 
@@ -236,7 +236,7 @@ export class DocumentImportService {
     const beginInput = {
       documentId: input.documentId,
       createdById: document.uploadedById,
-      idempotencyKey: this.versionedImportIdempotencyKey(input.documentId, source.sha256, policyFingerprint, compiled.candidate),
+      idempotencyKey: this.versionedImportIdempotencyKey(input.documentId, source.sha256, policyFingerprint, compiled.candidate, input.receipt?.retryStateVersion),
       documentKind,
       retrievalMode: retrieval.mode,
       ...(retrieval.mode === 'vector' ? { retrievalModelAlias: retrieval.model, retrievalDimension: retrieval.dimension } : {}),
@@ -402,7 +402,7 @@ export class DocumentImportService {
   }
 
   /** Artifact metadata such as source pages is part of an immutable revision. */
-  private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate): string {
+  private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate, retryStateVersion?: number): string {
     const artifactFingerprint = createHash('sha256').update(JSON.stringify({
       parserVersion: this.parserVersion(candidate) || null,
       structureContentHash: candidate.structureContentHash,
@@ -413,7 +413,9 @@ export class DocumentImportService {
       sections: candidate.sections.map(item => ({ outlineKey: item.outlineKey, sectionNo: item.sectionNo, contentHash: item.contentHash, pageNumber: item.pageNumber })),
     })).digest('hex')
     const keyFingerprint = createHash('sha256').update(JSON.stringify({ sourceHash, policyFingerprint, artifactFingerprint })).digest('hex')
-    return `document-version-import:v2:${documentId}:${keyFingerprint}`
+    return retryStateVersion === undefined
+      ? `document-version-import:v2:${documentId}:${keyFingerprint}`
+      : `document-version-import:v2:${documentId}:${keyFingerprint}:retry:${retryStateVersion}`
   }
 
   private bindCandidate(
