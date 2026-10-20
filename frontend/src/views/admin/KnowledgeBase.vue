@@ -363,7 +363,7 @@
           <el-button size="small" :type="previewShowFormatted ? 'primary' : 'default'" @click="previewShowFormatted = true">📖 阅读预览</el-button>
           <el-button size="small" :type="!previewShowFormatted ? 'primary' : 'default'" @click="previewShowFormatted = false">📝 原始文本</el-button>
           <el-divider direction="vertical" />
-          <el-button v-if="!previewEditing" size="small" plain @click="startEdit">✏️ 内容编辑</el-button>
+          <el-button v-if="!previewEditing && !isVersionedPreview" size="small" plain @click="startEdit">✏️ 内容编辑</el-button>
           <template v-if="previewEditing">
             <el-button size="small" type="primary" @click="saveEdit" :loading="previewSaving">💾 保存</el-button>
             <el-button size="small" @click="cancelEdit">取消</el-button>
@@ -375,6 +375,7 @@
           <el-button v-if="!previewEditing" size="small" @click="copyPreviewText">{{ previewCopied ? '✅' : '📋' }}</el-button>
           <el-button v-if="previewDataSource === 'preview'" size="small" type="primary" @click="confirmUpload" :loading="uploadConfirmLoading">💾 保存到知识库</el-button>
           <span v-if="previewEditing" class="pv-edit-hint">编辑后保存将重新生成片段和向量</span>
+          <span v-else-if="isVersionedPreview" class="pv-edit-hint">该教材为已发布版本；请通过新的审核导入生成下一版本</span>
         </div>
       </div>
       <!-- 内容区 -->
@@ -522,6 +523,7 @@ const previewWarning = ref('')
 const previewEditing = ref(false)
 const previewEditText = ref('')
 const previewSaving = ref(false)
+const isVersionedPreview = computed(() => Boolean(previewFileInfo.value?.versionRef))
 const selectedOutlineDocId = ref<number | null>(null)
 const openingOutlinePage = ref('')
 const readerBlobUrl = ref('')
@@ -1259,6 +1261,7 @@ function closePreview() {
 }
 
 function startEdit() {
+  if (isVersionedPreview.value) return
   // 编辑时使用全量原始文本（包含完整内容便于修改）
   previewEditText.value = rawText.value || previewText.value || ''
   previewEditing.value = true
@@ -1270,6 +1273,10 @@ function cancelEdit() {
 }
 
 async function saveEdit() {
+  if (isVersionedPreview.value) {
+    ElMessage.warning('已发布教材不能直接编辑；请通过审核导入生成新版本')
+    return
+  }
   if (!previewEditText.value || !previewFileInfo.value) return
   previewSaving.value = true
   try {

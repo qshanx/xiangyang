@@ -57,6 +57,21 @@ test('document preview reads current ready version blocks and never falls back t
   assert.equal(legacyRead, false)
 })
 
+test('versioned document content cannot be saved through the legacy editor', async () => {
+  const prisma: any = {
+    knowledgeDocument: { findUnique: async () => ({ ...versionedDocument(), knowledgeBaseId: 11 }) },
+  }
+  const service = new KnowledgeAdminService(
+    prisma, {} as any, {} as any, {} as any, {} as any, {} as any,
+    { authorizeDocument: async () => undefined } as any,
+  )
+
+  await assert.rejects(
+    service.saveDocumentContent(63, '不应写入旧表'),
+    (error: any) => error?.status === 409 && error?.message === 'versioned_document_content_immutable',
+  )
+})
+
 test('document preview rejects a broken current version instead of exposing legacy content', async () => {
   let legacyRead = false
   const prisma: any = {

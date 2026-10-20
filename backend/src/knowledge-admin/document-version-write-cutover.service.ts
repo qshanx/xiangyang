@@ -169,24 +169,28 @@ export class DocumentVersionWriteCutover {
     }
   }
 
-  /** The only online claim/reclaim/compile use case. */
+  /** The only online receipt recovery/compile use case. */
   async compile(commandRef: string, now = new Date()): Promise<AcceptedWriteCommand> {
     if (!commandRef || !this.documentImport) throw new ConflictException('版本化 online compiler 未装配')
-    const receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+    let receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!receipt) throw new ConflictException('online receipt 不存在')
     if (receipt.status === 'ready' || receipt.status === 'failed') return this.summary(receipt, true)
     if (receipt.entryKind === 'archive') throw new ConflictException('archive receipt 没有可编译的文档成员')
     if (receipt.entryKind === 'verified_import') throw new ConflictException('已审核教材必须携带页级候选内容')
+    let retryStateVersion = receipt.status === 'accepted' && receipt.stateVersion > 1 ? receipt.stateVersion : undefined
+    if (receipt.status === 'building') {
+      if (!this.versioning) throw new ConflictException('版本化 receipt recovery capability 未装配')
+      const recovered = await this.versioning.recoverExpiredReceiptBound(commandRef, receipt.stateVersion, now)
+      receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+      if (!receipt || receipt.status !== 'accepted' || receipt.stateVersion !== recovered.stateVersion) {
+        throw new ConflictException('online receipt recovery 已变化')
+      }
+      retryStateVersion = recovered.stateVersion
+    }
     if (!receipt.stagingObjectRef || !receipt.documentId) throw new ConflictException('online receipt staging 状态不可用')
-    const reclaim = receipt.status === 'building'
-    // The importer invokes the receipt-bound reclaim atomically with the
-    // compiler's resulting worker attempt; it is never resumed naked.
-    void now
-    const claimed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
-    if (!claimed || !claimed.stagingObjectRef || !claimed.documentId) throw new ConflictException('online receipt claim 已变化')
     const compiled = await (this.documentImport as any).compileVersionedCandidate({
-      documentId: claimed.documentId, stagingObjectRef: claimed.stagingObjectRef,
-      receipt: { commandRef, expectedStateVersion: claimed.stateVersion, reclaim },
+      documentId: receipt.documentId, stagingObjectRef: receipt.stagingObjectRef,
+      receipt: { commandRef, expectedStateVersion: receipt.stateVersion, ...(retryStateVersion === undefined ? {} : { retryStateVersion }) },
     })
     if (compiled.status !== 'ready') throw new ConflictException('版本化候选未完成')
     const completed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
@@ -217,23 +221,27 @@ export class DocumentVersionWriteCutover {
       }
       retryStateVersion = recovered.stateVersion
     }
+    if (receipt.status === 'building') {
+      if (!this.versioning) throw new ConflictException('版本化 receipt recovery capability 未装配')
+      const recovered = await this.versioning.recoverExpiredReceiptBound(commandRef, receipt.stateVersion)
+      receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+      if (!receipt || receipt.entryKind !== 'verified_import' || receipt.status !== 'accepted' || receipt.stateVersion !== recovered.stateVersion) {
+        throw new ConflictException('已审核教材 receipt recovery 已变化')
+      }
+      retryStateVersion = recovered.stateVersion
+    }
     if (!receipt.stagingObjectRef || !receipt.documentId) throw new ConflictException('已审核教材 staging 状态不可用')
     const compiled = await this.documentImport.compileVerifiedTextbookCandidate({
       documentId: receipt.documentId,
       stagingObjectRef: receipt.stagingObjectRef,
       parsed,
       promotionWork,
-      receipt: { commandRef, expectedStateVersion: receipt.stateVersion, reclaim: receipt.status === 'building', ...(retryStateVersion === undefined ? {} : { retryStateVersion }) },
+      receipt: { commandRef, expectedStateVersion: receipt.stateVersion, ...(retryStateVersion === undefined ? {} : { retryStateVersion }) },
     })
     if (compiled.status !== 'ready') throw new ConflictException(`已审核教材候选未通过: ${compiled.failureCode}`)
     const completed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!completed) throw new ConflictException('已审核教材 receipt 在编译后丢失')
     return this.summary(completed, false)
-  }
-
-  async reclaim(commandRef: string, expectedReceiptStateVersion: number, now = new Date()) {
-    if (!this.versioning) throw new ConflictException('版本化 receipt reclaim capability 未装配')
-    return this.versioning.reclaimReceiptBound(commandRef, expectedReceiptStateVersion, now)
   }
 
   /** Archive bytes are identity-only. Once its members are accepted, discard them without giving callers storage access. */

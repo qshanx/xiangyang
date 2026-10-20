@@ -187,6 +187,16 @@ test('private versioned candidate terminal replay does not write artifacts or al
   assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'begin'])
 })
 
+test('private versioned candidate rejects a building attempt without a worker token', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() }, { versionRef: 'document-version:9:1', stateVersion: 3, status: 'building' })
+
+  await assert.rejects(
+    (harness.service as any).compileVersionedCandidate({ documentId: 9, stagingObjectRef: 'staging/math.pdf' }),
+    /版本 worker attempt 缺少令牌/,
+  )
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'begin'])
+})
+
 test('verified textbook recovery binds its fresh generation to the recovered receipt state', async () => {
   const harness = versionedHarness({ ok: true, candidate: genericCandidate() })
   const parsed = { fullText: '第一页', contents: [], pageCount: 1, documentType: 'textbook', parserVersion: 'codex-verified-textbook/v1' }

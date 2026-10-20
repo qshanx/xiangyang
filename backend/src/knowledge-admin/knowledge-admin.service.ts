@@ -1890,6 +1890,9 @@ export class KnowledgeAdminService {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
     if (!text || text.trim().length === 0) throw new BadRequestException('内容不能为空')
+    if (doc.currentReadyVersionId) {
+      throw new ConflictException('versioned_document_content_immutable')
+    }
 
     // 1. 清除旧数据（幂等）
     await this.prisma.documentContent.deleteMany({ where: { documentId: docId } })

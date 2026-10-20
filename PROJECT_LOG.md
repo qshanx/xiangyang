@@ -1203,3 +1203,7 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 ## [2026-10-21] fix | #1074 版本正文预览复用知识库资源授权
 
 版本正文预览原先只验证全局 `knowledge_base:view`，拥有该能力却没有目标知识库 grant 的管理员仍可读取 ready generation 的私有 blocks、contents 与题卡 JSON。现在该入口在版本 ready 校验后复用 `DocumentVersionReaderService` 的目标知识库 user/role grant 规则；无 grant 固定 403，legacy 预览路径不变。隔离 PostgreSQL/Nest HTTP 用例用真实 `BlockifyService` 编译结构包，证明来源正文和知识点按生产最小块策略合并为 1 条 RAG chunk、题卡仍排除；另以仅有全局查看权限的用户确认正文拒绝。类型检查、版本读侧/内容读侧 9 项及完整隔离用例通过。此记录不代表 210 页 V17 包已经写入服务器、生成生产向量或接通 AI 教练。
+
+## [2026-10-21] fix | #1074 版本教材编辑与中断恢复闭环
+
+已发布版本此前仍能走 legacy 正文保存，接口返回成功但当前读取固定指向版本私有产物，形成不可见的读写分裂。现在管理端隐藏编辑入口，服务端对 versioned root 固定返回 `409 versioned_document_content_immutable`。另将“产物已写入、promotion 前 worker 中断”的过期租约恢复改为：保留旧 generation 并标记 `receipt_lease_expired`，原子重开同一 receipt，派生新 generation 写入；不复写稳定 artifact ref。实际隔离 PostgreSQL/Nest HTTP 用例覆盖两页结构包、真实 Blockify、产物后中断、租约过期和同回执恢复；类型检查与 29 项定向单测通过（7 项未配置数据库合同用例跳过）。真实 210 页 V17 包的服务器导入、生产向量、AI 教练和人工核准仍未由此完成。

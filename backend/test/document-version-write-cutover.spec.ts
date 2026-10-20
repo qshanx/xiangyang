@@ -144,7 +144,6 @@ test('failed verified textbook receipt reopens once and compiles a fresh generat
   assert.deepEqual(calls[1].input.receipt, {
     commandRef: failed.commandRef,
     expectedStateVersion: accepted.stateVersion,
-    reclaim: false,
     retryStateVersion: accepted.stateVersion,
   })
   assert.deepEqual(result, {
@@ -182,8 +181,46 @@ test('reopened verified textbook receipt resumes with its persisted retry genera
   assert.deepEqual(calls[0].input.receipt, {
     commandRef: reopened.commandRef,
     expectedStateVersion: reopened.stateVersion,
-    reclaim: false,
     retryStateVersion: reopened.stateVersion,
+  })
+  assert.equal(result.versionRef, ready.versionRef)
+})
+
+test('expired verified textbook receipt is terminalized before retrying with a fresh generation', async () => {
+  const building = {
+    id: 1, commandRef: 'document-write:expired', entryKind: 'verified_import', documentId: 71,
+    sourceSha256: 'a'.repeat(64), stagingObjectRef: 'staging/textbook.pdf', status: 'building',
+    stateVersion: 3, versionRef: 'document-version:71:2', leaseTokenHash: 'lease', leaseExpiresAt: new Date(0),
+  }
+  const accepted = { ...building, status: 'accepted', stateVersion: 4, versionRef: null, leaseTokenHash: null, leaseExpiresAt: null }
+  const ready = { ...accepted, status: 'ready', stateVersion: 7, versionRef: 'document-version:71:3' }
+  let current: any = building
+  const calls: Array<{ method: string; input?: any }> = []
+  const service = new DocumentVersionWriteCutover({
+    documentVersionWriteReceipt: { findUnique: async () => current },
+  } as any, {} as any, {
+    compileVerifiedTextbookCandidate: async (input: any) => {
+      calls.push({ method: 'compile', input })
+      current = ready
+      return { status: 'ready', versionRef: ready.versionRef }
+    },
+  } as any, {
+    recoverExpiredReceiptBound: async (commandRef: string, stateVersion: number) => {
+      calls.push({ method: 'recoverExpired', input: { commandRef, stateVersion } })
+      assert.equal(commandRef, building.commandRef)
+      assert.equal(stateVersion, building.stateVersion)
+      current = accepted
+      return { stateVersion: accepted.stateVersion }
+    },
+  } as any)
+
+  const result = await service.compileVerifiedTextbook(building.commandRef, { fullText: '教材', contents: [], pageCount: 1, documentType: 'textbook' } as any)
+
+  assert.deepEqual(calls.map(call => call.method), ['recoverExpired', 'compile'])
+  assert.deepEqual(calls[1].input.receipt, {
+    commandRef: building.commandRef,
+    expectedStateVersion: accepted.stateVersion,
+    retryStateVersion: accepted.stateVersion,
   })
   assert.equal(result.versionRef, ready.versionRef)
 })

@@ -44,7 +44,7 @@ type VersionedCandidateCompileInput = {
   /** Only the verified-textbook command path may supply this pure candidate. */
   parsed?: ParsedDocumentCandidate
   promotionWork?: DocumentPromotionWork
-  receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean; retryStateVersion?: number }
+  receipt?: { commandRef: string; expectedStateVersion: number; retryStateVersion?: number }
   onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
 }
 
@@ -252,13 +252,12 @@ export class DocumentImportService {
       },
     }
     const attempt = input.receipt
-      ? input.receipt.reclaim
-        ? await this.versioning.reclaimReceiptBound(input.receipt.commandRef, input.receipt.expectedStateVersion)
-        : await this.versioning.beginReceiptBound({ ...beginInput, commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion, leaseExpiresAt: new Date(Date.now() + 5 * 60_000) })
+      ? await this.versioning.beginReceiptBound({ ...beginInput, commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion, leaseExpiresAt: new Date(Date.now() + 5 * 60_000) })
       : await this.versioning.begin(beginInput)
-    if (attempt.status !== 'building' || !attempt.attemptToken) {
+    if (attempt.status !== 'building') {
       return { status: 'ready', versionRef: attempt.versionRef }
     }
+    if (!attempt.attemptToken) throw new ConflictException('版本 worker attempt 缺少令牌')
 
     const writeInput: any = this.bindCandidate(
       compiled.candidate,

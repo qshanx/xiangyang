@@ -374,6 +374,61 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const recoveredReceipt = await prisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: failedReceipt.id } })
     assert.equal(recoveredReceipt.status, 'ready')
     assert.equal(recoveredReceipt.versionRef, recovered.versionRef)
+
+    // Simulate a worker death after immutable contents/blocks/chunks have
+    // committed but before the document pointer is promoted.  Its retry must
+    // preserve that stranded generation as failed and compile a fresh one,
+    // never re-inserting the same stable artifact refs.
+    const interrupted = sidecars(sourceHash, pages, 'fixture-r3')
+    const versioning = app.get(DocumentVersioningService)
+    const promoteDocument = versioning.promoteDocument.bind(versioning)
+    let interruptPromotion = true
+    ;(versioning as any).promoteDocument = async (...args: any[]) => {
+      if (interruptPromotion) {
+        interruptPromotion = false
+        throw new Error('issue1074_fixture_interrupted_after_artifacts')
+      }
+      return promoteDocument(...args)
+    }
+    try {
+      const interruptedForm = new FormData()
+      interruptedForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
+      interruptedForm.set('manifest', new Blob([JSON.stringify(interrupted.manifest)], { type: 'application/json' }), 'manifest.json')
+      interruptedForm.set('bookPackage', new Blob([JSON.stringify(interrupted.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
+      interruptedForm.set('questionCards', new Blob([JSON.stringify(interrupted.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
+      assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: interruptedForm })).status, 201)
+      await eventually(async () => interruptPromotion === false ? true : undefined, 'post-artifact promotion was not interrupted')
+    } finally {
+      ;(versioning as any).promoteDocument = promoteDocument
+    }
+    const stranded = await eventually(async () => {
+      const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, status: 'building', generation: recovered.generation + 1 } })
+      if (!row) return undefined
+      return (await prisma.documentVersionContent.count({ where: { documentVersionId: row.id } })) > 0 ? row : undefined
+    }, 'post-artifact interruption was not persisted')
+    const strandedReceipt = await prisma.documentVersionWriteReceipt.findFirstOrThrow({ where: { documentId, versionRef: stranded.versionRef, status: 'building' } })
+    await prisma.documentVersionWriteReceipt.update({ where: { id: strandedReceipt.id }, data: { leaseExpiresAt: new Date(0) } })
+
+    const resumedForm = new FormData()
+    resumedForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
+    resumedForm.set('manifest', new Blob([JSON.stringify(interrupted.manifest)], { type: 'application/json' }), 'manifest.json')
+    resumedForm.set('bookPackage', new Blob([JSON.stringify(interrupted.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
+    resumedForm.set('questionCards', new Blob([JSON.stringify(interrupted.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
+    assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: resumedForm })).status, 201)
+    const resumed = await eventually(async () => {
+      const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, status: 'ready', generation: stranded.generation + 1 } })
+      return row || undefined
+    }, 'expired receipt did not publish a fresh generation')
+    const [failedAfterInterruption, resumedReceipt] = await Promise.all([
+      prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: stranded.id } }),
+      prisma.documentVersionWriteReceipt.findUniqueOrThrow({ where: { id: strandedReceipt.id } }),
+    ])
+    assert.equal(failedAfterInterruption.status, 'failed')
+    assert.equal(failedAfterInterruption.failureCode, 'receipt_lease_expired')
+    assert.equal(await prisma.documentVersionContent.count({ where: { documentVersionId: stranded.id } }), 5)
+    assert.equal(resumedReceipt.status, 'ready')
+    assert.equal(resumedReceipt.versionRef, resumed.versionRef)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, resumed.id)
   } finally {
     await app?.close()
     if (targetKbId) await prisma.knowledgeBase.deleteMany({ where: { id: targetKbId } }).catch(() => undefined)
