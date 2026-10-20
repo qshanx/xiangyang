@@ -301,10 +301,12 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
 
   private async resolveIncomingFile(root: string, incomingPath: string) {
     const resolved = resolve(incomingPath)
-    if (!this.isInside(root, resolved)) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_ESCAPE')
     const stat = await fs.lstat(resolved)
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_FILE_INVALID')
     const actual = await fs.realpath(resolved)
+    // macOS exposes temporary files through both /var and /private/var.
+    // Compare canonical paths so an in-root upload is not rejected merely
+    // because the configured root was realpathed before the incoming file.
     if (!this.isInside(root, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_ESCAPE')
     return actual
   }

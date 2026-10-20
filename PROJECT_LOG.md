@@ -1197,3 +1197,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 ## [2026-10-21] fix | #1074 同回执教材版本恢复
 
 版本化教材在向量门禁失败后原先将同一回执当作终态，重试无法继续。现在只要回执仍严格关联同一失败 generation，恢复会保留失败版本和当前 ready 指针，把回执重开为 `accepted`，并以持久化恢复状态派生新幂等键创建后续 generation；即使重开后进程中断，下一次同回执请求仍派生相同恢复身份。它不复写历史版本，也不把失败当成 ready。定向 23 项（16 通过、7 个未配置隔离 PostgreSQL 的合同用例跳过）和 backend build 通过；实际隔离 PostgreSQL/HTTP 导入与读回仍待执行。
+
+2026-10-21 #1074 以临时 loopback PostgreSQL 和实际 Nest HTTP 执行了结构化教材来源包上传、verified-import、ready 版本/目录读回、无权限拒绝和同包重放。双页夹具写入 5 条私有 contents（含原页、原文块、来源校验的知识点和无答案题卡）及 2 条可检索 blocks/chunks；题卡不进 RAG，图形关系和 `answerKey:null` 保留。验收暴露并修正两项真实写入边界：macOS `/var`/`/private/var` 临时文件别名改为在拒绝符号链接后按 canonical path 核验根目录；教材 `TEXTBOOK_*` 类型超过旧的 `rag.document_version_contents.content_type VARCHAR(20)`，迁移 `20261021010000_expand_document_version_content_type` 扩至 40 并已以旧长度模拟升级验证。该证据是合成包的正式接口/数据库验收，不是 210 页 V17 包的服务器导入、向量、AI 教练或人工核准。
