@@ -345,6 +345,7 @@ export async function readStructuredTextbookPackageV2(input: {
     const sourceBlockRefs = strings(card.bindings.sourceBlockRefs, 'QUESTION_BLOCKS', 500)
     if (sourceBlockRefs.length === 0) invalid('QUESTION_BLOCKS')
     sourceBlockRefs.forEach(ref => { if (!blockMap.has(ref)) invalid('QUESTION_BLOCK_REF') })
+    if (sourceBlockRefs.some(ref => blockMap.get(ref)!.lessonRef !== card.lessonRef)) invalid('QUESTION_BLOCK_LESSON_LINK')
     const sourcePageRefs = strings(card.bindings.sourcePageRefs, 'QUESTION_PAGES', 100)
     if (sourcePageRefs.length === 0) invalid('QUESTION_PAGES')
     const cardPages = sourcePageRefs.map(ref => {
@@ -364,7 +365,13 @@ export async function readStructuredTextbookPackageV2(input: {
     // review sections and integrated practice keep their original directory
     // identity instead of being fabricated into semantic knowledge points.
     if (text(card.bindings.moduleRef, 'QUESTION_MODULE_REF', 160) !== card.lessonRef) invalid('QUESTION_MODULE_LINK')
-    strings(card.bindings.knowledgePointRefs, 'QUESTION_KNOWLEDGE_POINTS', 100).forEach(ref => { if (!pointMap.has(ref)) invalid('QUESTION_KNOWLEDGE_POINT_REF') })
+    const knowledgePointRefs = strings(card.bindings.knowledgePointRefs, 'QUESTION_KNOWLEDGE_POINTS', 100)
+    const knowledgePoints = knowledgePointRefs.map(ref => {
+      const point = pointMap.get(ref)
+      if (!point) invalid('QUESTION_KNOWLEDGE_POINT_REF')
+      if (point.lessonRef !== card.lessonRef) invalid('QUESTION_KNOWLEDGE_POINT_LESSON_LINK')
+      return point
+    })
     const figureRefs = optionalStrings(card.bindings.figureRefs, 'QUESTION_FIGURES', 200)
     if (!sameStrings([...displayFigureRefs].sort(), [...figureRefs].sort())) invalid('QUESTION_FIGURE_LINK')
     figureRefs.forEach(ref => {
@@ -374,6 +381,8 @@ export async function readStructuredTextbookPackageV2(input: {
       if (!sourceBlockRefs.some(blockRef => blockMap.get(blockRef)!.figureRefs?.includes(ref))) invalid('QUESTION_FIGURE_BLOCK_LINK')
     })
     if (!['source_checked', 'needs_review'].includes(card.bindings.knowledgePointBindingState)) invalid('QUESTION_BINDING_STATE')
+    if (card.bindings.knowledgePointBindingState === 'source_checked'
+      && knowledgePoints.some(point => !point.sourceBlockRefs.some(ref => sourceBlockRefs.includes(ref)))) invalid('QUESTION_KNOWLEDGE_POINT_BLOCK_LINK')
     if (!['knowledge_point_ready', 'source_ready_knowledge_point_pending_review'].includes(card.availability)) invalid('QUESTION_AVAILABILITY')
     // A question can have source-checked knowledge-point references while
     // still await editorial review (for example when it spans two lessons).

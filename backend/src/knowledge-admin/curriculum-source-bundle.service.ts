@@ -401,14 +401,17 @@ export class CurriculumSourceBundleService {
       this.prisma.knowledgeBase.findUnique({ where: { id: sourceKnowledgeBaseId }, select: { id: true, gradeId: true, subjectId: true, textbookId: true } }),
     ])
     if (!targetKnowledgeBase || !sourceKnowledgeBase) throw new NotFoundException('目标或原始资料知识库不存在')
-    // Older textbook KBs may predate the textbookId backfill. The reviewed
-    // PDF hash remains mandatory, so allow that one missing catalog pointer
-    // only when grade and subject are still identical; disagreeing populated
-    // pointers always fail closed.
+    // A reviewed manifest hash is supplied with the incoming sidecar and
+    // therefore cannot establish catalogue identity by itself.  Reusing an
+    // archive across KBs needs an explicit server-side textbook identity.
+    // Missing backfill data is a migration prerequisite, never a reason to
+    // treat every same-grade/same-subject edition as interchangeable.
     const sameTextbook = targetKnowledgeBase.gradeId !== null && targetKnowledgeBase.subjectId !== null
       && targetKnowledgeBase.gradeId === sourceKnowledgeBase.gradeId
       && targetKnowledgeBase.subjectId === sourceKnowledgeBase.subjectId
-      && (targetKnowledgeBase.textbookId === null || sourceKnowledgeBase.textbookId === null || targetKnowledgeBase.textbookId === sourceKnowledgeBase.textbookId)
+      && targetKnowledgeBase.textbookId !== null
+      && sourceKnowledgeBase.textbookId !== null
+      && targetKnowledgeBase.textbookId === sourceKnowledgeBase.textbookId
     if (!sameTextbook) throw new ConflictException('只能复用同年级、学科一致且教材目录不冲突的原始资料包')
     const bundle = await this.prisma.curriculumSourceBundle.findFirst({
       where: { knowledgeBaseId: sourceKnowledgeBaseId, bundleRef: input.bundleRef },

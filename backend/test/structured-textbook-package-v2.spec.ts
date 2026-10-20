@@ -42,7 +42,7 @@ function bookPackage(sourcePageRefs: string[]) {
   }
 }
 
-async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) => void; cards?: any[] } = {}) {
+async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) => void; cards?: any[]; reviewedOutline?: typeof reviewedOutline } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'structured-textbook-package-'))
   const bookPath = join(root, 'book.json')
   const questionPath = join(root, 'questions.json')
@@ -52,7 +52,7 @@ async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) 
   await writeFile(questionPath, JSON.stringify({ schemaVersion: 'xiangyang.textbook-question-cards/v2', packageRef: 'grade7-math-upper', sourceSha256: SOURCE_HASH, cards: input.cards || [] }))
   return {
     root,
-    result: () => readStructuredTextbookPackageV2({ bookPackagePath: bookPath, questionCardsPath: questionPath, source: { sha256: SOURCE_HASH, pageCount: 2 }, pageTexts, reviewedOutline }),
+    result: () => readStructuredTextbookPackageV2({ bookPackagePath: bookPath, questionCardsPath: questionPath, source: { sha256: SOURCE_HASH, pageCount: 2 }, pageTexts, reviewedOutline: input.reviewedOutline || reviewedOutline }),
   }
 }
 
@@ -194,6 +194,55 @@ test('source questions retain their original lesson module when no knowledge-poi
     await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_MODULE_LINK/)
   } finally {
     await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
+  }
+})
+
+test('source questions reject a cross-lesson block or a source-checked point without a shared source block', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: pageTexts[0], parts: [], options: [], figureRefs: [] },
+    classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: false, allowWrongBookAttempt: false },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: ['knowledge-point:other-source'], figureRefs: [], knowledgePointBindingState: 'source_checked' },
+    availability: 'knowledge_point_ready',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const mismatchedPoint = await read(['source-page:001'], { mutateBook: book => {
+    const lesson = book.structure.chapters[0].lessons[0]
+    book.sourceCatalog.sourceBlocks.push({ sourceBlockRef: 'source-block:2', lessonRef: 'lesson:1', physicalPageNumbers: [1], sourcePageRefs: ['source-page:001'], category: 'explanation', originalText: pageTexts[0], figureRefs: [] })
+    lesson.originalTextbookContent.allSourceBlockRefs.push('source-block:2')
+    lesson.knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:other-source', lessonRef: 'lesson:1', name: '另一段教材依据', textbookDefinition: pageTexts[0], sourceBlockRefs: ['source-block:2'], figureRefs: [],
+      sourceGroundingState: 'source_checked', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '仅依据另一教材块。', learningGoal: '核对来源。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+    lesson.thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [question] })
+  const crossLessonOutline = [{
+    ...reviewedOutline[0],
+    sections: [
+      reviewedOutline[0].sections[0],
+      { sectionNo: '2', sectionCode: '1-2', sectionTitle: '第二节', pageNumber: 2 },
+    ],
+  }]
+  const crossLesson = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.sourceBlocks.push({ sourceBlockRef: 'source-block:2', lessonRef: 'lesson:2', physicalPageNumbers: [2], sourcePageRefs: ['source-page:002'], category: 'exercise', originalText: pageTexts[1], figureRefs: [] })
+    book.structure.chapters[0].lessons.push({
+      lessonRef: 'lesson:2', sectionCode: '1-2', title: '第二节', sourcePageRefs: ['source-page:002'], sourceReviewState: 'source_checked',
+      originalTextbookContent: { allSourceBlockRefs: ['source-block:2'] }, knowledgePoints: [],
+      thinkingAndExercises: { questionRefs: [], exerciseBlockRefs: ['source-block:2'], sourceQuestionCount: 0 },
+    })
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [{
+    ...question,
+    display: { ...question.display, stem: pageTexts[1] },
+    bindings: { ...question.bindings, sourceBlockRefs: ['source-block:2'], sourcePageRefs: ['source-page:002'], knowledgePointRefs: [], knowledgePointBindingState: 'needs_review' },
+  }], reviewedOutline: crossLessonOutline })
+  try {
+    await assert.rejects(mismatchedPoint.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_KNOWLEDGE_POINT_BLOCK_LINK/)
+    await assert.rejects(crossLesson.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_LESSON_LINK/)
+  } finally {
+    await Promise.all([rm(mismatchedPoint.root, { recursive: true, force: true }), rm(crossLesson.root, { recursive: true, force: true })])
   }
 })
 
