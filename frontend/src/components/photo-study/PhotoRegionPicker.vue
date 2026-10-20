@@ -12,7 +12,12 @@
         <button v-for="corner in manualSingle || simple ? corners : []" :key="corner" type="button" class="gesture-handle corner" :class="corner" :style="handleStyle(corner)" :aria-label="cornerLabels[corner]" :disabled="editingDisabled" @pointerdown="startPointer($event, corner)"><span aria-hidden="true"></span></button>
       </template>
     </div>
-    <div v-if="simple && !visibleRegions.length" class="simple-empty"><button type="button" :disabled="saving" @click="$emit('add-region')">手动框选题目</button></div>
+    <div v-if="simple" class="simple-actions" :class="{ 'simple-empty': !visibleRegions.length }" aria-label="手动调整题框">
+      <button type="button" data-testid="photo-manual-add" :disabled="saving" @click="$emit('add-region')">＋ 手动加框</button>
+      <button v-if="canSplitCurrent" type="button" data-testid="photo-split-candidate" :disabled="editingDisabled" @click="$emit('split-region', currentCandidate!.id)">拆成两题</button>
+      <p v-if="currentCandidate">模型框不对时：先拆分或加框，再拖动边框微调；不需要的题取消收录即可。</p>
+      <p v-else>在原图上新增题框后，拖动边框调整范围。</p>
+    </div>
     <div v-if="!manualSingle && !simple" class="region-tools">
       <div class="region-heading"><strong>题目范围</strong><span v-if="saving || draft" role="status">未保存</span><span v-else>已保存</span></div>
       <p v-if="!currentCandidate">选择题框，或手动添加题目区域。</p>
@@ -27,11 +32,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { FullScreen, Rank } from '@element-plus/icons-vue'
 import { displayedImageBounds, naturalRectToDisplay, type CandidateView, type Rect } from '@/modules/photo-study'
 const props = defineProps<{ page: { id: string; width: number; height: number }; imageUrl: string; candidates: CandidateView[]; candidateId: string | null; saving: boolean; manualSingle?: boolean; simple?: boolean; activateOnSelect?: boolean }>()
-const emit = defineEmits<{ 'select-candidate': [string]; 'activate-candidate': [string]; 'change-region': [string, number, Rect]; 'add-region': []; 'add-material': [string] }>()
+const emit = defineEmits<{ 'select-candidate': [string]; 'activate-candidate': [string]; 'change-region': [string, number, Rect]; 'add-region': []; 'split-region': [string]; 'add-material': [string] }>()
 const stage = ref<HTMLElement | null>(null), size = ref({ width: 0, height: 0 }), draft = ref<Rect | null>(null), activeRegionIndex = ref(0)
 let observer: ResizeObserver | null = null
 const currentCandidate = computed(() => props.candidates.find(item => item.id === props.candidateId) || null)
 const editingDisabled = computed(() => props.saving || !!currentCandidate.value?.wrongQuestionId || !!currentCandidate.value?.sessionId)
+const canSplitCurrent = computed(() => !!currentCandidate.value && currentCandidate.value.regions.filter(region => region.pageId === props.page.id && (!region.role || region.role === 'stem')).length === 1 && currentCandidate.value.regions.length === 1)
 const pageRegions = computed(() => currentCandidate.value?.regions.map((region, index) => ({ ...region, index })).filter(region => region.pageId === props.page.id) || [])
 const region = computed(() => pageRegions.value[activeRegionIndex.value])
 const currentRect = computed(() => draft.value || region.value?.rect || null)
@@ -124,7 +130,7 @@ onMounted(() => { observer = new ResizeObserver(entries => { const box = entries
 onUnmounted(() => { observer?.disconnect(); stage.value?.removeEventListener('keydown', keydown) })
 </script>
 <style scoped>
-.region-picker{display:grid;gap:16px;min-width:0}.region-stage{position:relative;width:100%;aspect-ratio:4/3;max-height:70vh;background:#111;overflow:hidden;border-radius:12px}.region-stage img{width:100%;height:100%;object-fit:contain}.region-box{position:absolute;border:2px solid var(--color-primary);background:#ff950033;color:#fff;text-align:left;cursor:pointer;min-width:24px;min-height:24px}.region-box.active{border-width:3px;touch-action:none;cursor:move}.region-box span{display:inline-grid;place-items:center;background:var(--color-primary);color:#111;min-width:26px;height:26px;font-weight:700}.gesture-handle{position:absolute;display:grid;place-items:center;width:44px;height:44px;border:2px solid #fff;border-radius:8px;background:var(--color-primary);color:#111;touch-action:none;cursor:grab}.gesture-handle svg{width:22px;height:22px}.region-tools{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:16px}.region-heading{display:flex;justify-content:space-between}.region-heading span{color:var(--color-text-secondary)}.region-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.region-fields label{display:grid;gap:4px}.region-fields input{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:8px;font:inherit}.region-buttons{display:flex;flex-wrap:wrap;gap:8px}.region-buttons button{min-height:44px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.region-tools p{font-size:13px;color:var(--color-text-secondary)}.region-box:disabled{cursor:wait}.region-box:disabled,.gesture-handle:disabled{opacity:.6}button:focus-visible,input:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+.region-picker{display:grid;gap:16px;min-width:0}.region-stage{position:relative;width:100%;aspect-ratio:4/3;max-height:70vh;background:#111;overflow:hidden;border-radius:12px}.region-stage img{width:100%;height:100%;object-fit:contain}.region-box{position:absolute;border:2px solid var(--color-primary);background:#ff950033;color:#fff;text-align:left;cursor:pointer;min-width:24px;min-height:24px}.region-box.active{z-index:2;border-width:3px;touch-action:none;cursor:move}.region-box span{display:inline-grid;place-items:center;background:var(--color-primary);color:#111;min-width:26px;height:26px;font-weight:700}.gesture-handle{position:absolute;z-index:3;display:grid;place-items:center;width:44px;height:44px;border:2px solid #fff;border-radius:8px;background:var(--color-primary);color:#111;touch-action:none;cursor:grab}.gesture-handle svg{width:22px;height:22px}.region-tools{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:16px}.region-heading{display:flex;justify-content:space-between}.region-heading span{color:var(--color-text-secondary)}.region-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.region-fields label{display:grid;gap:4px}.region-fields input{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:8px;font:inherit}.region-buttons{display:flex;flex-wrap:wrap;gap:8px}.region-buttons button{min-height:44px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.region-tools p{font-size:13px;color:var(--color-text-secondary)}.region-box:disabled{cursor:wait}.region-box:disabled,.gesture-handle:disabled{opacity:.6}button:focus-visible,input:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
 @media(max-width:390px){.region-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .manual-picker .region-stage{aspect-ratio:auto;height:clamp(240px,calc(100svh - 240px),560px);max-height:none}
 .manual-picker .region-box{touch-action:none;cursor:move;padding:0}
@@ -142,8 +148,6 @@ onUnmounted(() => { observer?.disconnect(); stage.value?.removeEventListener('ke
 .region-index{position:absolute;left:4px;display:grid;place-items:center;box-sizing:border-box;width:24px;height:24px;border-radius:5px;background:var(--color-bg-card);color:var(--color-text-primary);border:1px solid var(--color-control-border);font-size:13px;font-weight:700;pointer-events:none}
 .region-index.active{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-text-on-bright)}
 .simple-picker .gesture-handle.resize::after,.simple-picker .corner span{filter:none}
-.simple-empty{display:flex;justify-content:center}
-.simple-empty button{min-height:44px;padding:0 16px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}
-.simple-picker .gesture-handle:disabled,.simple-empty button:disabled{opacity:.55;cursor:default}
+.simple-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.simple-actions button{min-height:44px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.simple-actions p{flex-basis:100%;margin:0;color:var(--color-text-secondary);font-size:13px;line-height:1.5}.simple-picker .gesture-handle:disabled,.simple-actions button:disabled{opacity:.55;cursor:default}
 @media(max-width:767px){.simple-picker .region-stage{height:clamp(240px,calc(100svh - 290px),480px)}}
 </style>
