@@ -19,7 +19,7 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
   const candidate = { id: 'candidate-a', revision: 1, selected: true, status: 'ready', regions: [{ pageId: 'page-a', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, wrongQuestionId: null, error: null }
   const batch = { id: 'archive-batch', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', status: 'draft', acquisitionStatus: 'ended', targetNotebookId: null, pages: [{ id: 'page-a', width: 1, height: 1, order: 0 }], candidates: [candidate] }
   const writes = [], question = { id: 42, notebookId: null, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' }
-  let collectCount = 0, archiveFails = true, releaseArchiveFailure
+  let collectCount = 0, archiveFails = true, releaseArchiveFailure, classificationFails = true, savedSubject = '数学'
   try {
     const page = await browser.newPage(); page.setDefaultTimeout(6000)
     await page.setViewport({ width: 390, height: 844 })
@@ -30,6 +30,10 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
       if (!path.startsWith('/api/')) return void request.continue()
       const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
       if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path === '/api/student/wrong-questions') {
+        if (classificationFails) { classificationFails = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '分类暂不可用' }) }) }
+        return void reply([{ id: 42, subject: savedSubject }])
+      }
       if (path === '/api/student/wrong-question-notebooks') {
         if (request.method() === 'POST') { const book = { id: 8, name: JSON.parse(request.postData()).name, count: 0 }; books.push(book); return void reply(book) }
         return void reply(books)
@@ -56,6 +60,12 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
     assert.match(await page.$eval('.candidate-subject', e => e.textContent), /数学/)
     await page.click('.collection-primary')
     await page.waitForSelector('[aria-label="归档已收录错题"]')
+    await page.waitForSelector('[aria-label="已收录题目的学科分类"] button')
+    assert.match(await page.$eval('.subject-summary', e => e.textContent), /学科分类暂未读取/)
+    await page.click('.subject-summary button')
+    await page.waitForFunction(() => document.querySelector('.subject-summary')?.textContent.includes('数学 · 1 题'))
+    assert.match(await page.$eval('.archive-actions label', e => e.textContent), /个人错题本（可选整理）/)
+    assert.match(await page.$eval('.collection-archive', e => e.textContent), /无需再选择学科/)
     assert.equal(question.notebookId, null, '尚未归档也已收录')
     assert.equal(collectCount, 1)
     assert.ok(await page.$('.archive-actions .el-select'), '归档选择器使用正式 Element Plus 控件')
@@ -125,7 +135,10 @@ test('先无目标本收录，再选已有或新建本归档，失败保留题�
     assert.deepEqual(question, { id: 42, notebookId: 8, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' })
     assert.equal(collectCount, 1, '归档重试不重新收录')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    savedSubject = null
     await page.reload(); await page.waitForSelector('[aria-label="归档已收录错题"]')
+    await page.waitForFunction(() => document.querySelector('.subject-summary')?.textContent.includes('未分类错题 · 1 题'))
+    assert.doesNotMatch(await page.$eval('.subject-summary', e => e.textContent), /数学/)
     assert.match(await page.$eval('.collection-result h2', e => e.textContent), /已加入1题/)
     assert.equal(collectCount, 1)
   } finally { await browser.close() }

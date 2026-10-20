@@ -72,13 +72,67 @@ test('adding a sorted-first region selects the new candidate and leaves four ori
    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    return reply([])
   })
-  await page.goto(`${base}/student/photo-study?batch=add-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('.region-tools button')
-  await page.$$eval('.region-tools button', buttons => buttons.find(button => button.textContent === '添加题目区域').click())
-  await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 5 && !document.querySelector('.region-fields input')?.disabled)
+  await page.goto(`${base}/student/photo-study?batch=add-batch`); await page.waitForSelector('[data-testid="photo-manual-add"]')
+  await page.click('[data-testid="photo-manual-add"]')
+  await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 5 && document.querySelector('.region-box.active'))
   assert.equal(await page.$eval('.candidate-card:first-child .candidate-title', node => node.getAttribute('aria-pressed')), 'true', 'the new sorted-first candidate must be selected without a manual reselection')
   const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().includes('/candidates/'))
-  await page.$eval('.region-fields input', input => { input.value = '80'; input.dispatchEvent(new Event('change', { bubbles: true })) }); await saved
-  assert.deepEqual(targets, ['new-candidate']); assert.equal(batch.candidates[0].regions[0].rect.x, 80)
+  const corner = await (await page.$('[aria-label="调整题框左上角"]')).boundingBox()
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2); await page.mouse.down()
+  await page.mouse.move(corner.x + corner.width / 2 + 30, corner.y + corner.height / 2 + 20, { steps: 3 }); await page.mouse.up(); await saved
+  assert.deepEqual(targets, ['new-candidate']); assert.ok(batch.candidates[0].regions[0].rect.x > 0 && batch.candidates[0].regions[0].rect.y > 0, 'the new frame must remain directly adjustable in the compact review')
   assert.deepEqual(batch.candidates.slice(1), originals, 'all original regions must remain intact')
+ } finally { await browser.close() }
+})
+
+test('splitting a merged automatic frame replaces it with two editable successor frames', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const merged = { id: 'merged', revision: 1, status: 'located', selected: true, wrongQuestionId: null, card: { title: '两道待拆分题', type: 'short_answer', subject: '数学', userAnswer: '', options: [] }, regions: [{ pageId: 'p1', rect: { x: 100, y: 200, width: 300, height: 400 } }] }
+ const batch = { id: 'split-batch', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'ended', status: 'draft', pages: [{ id: 'p1', order: 0, width: 1000, height: 1200 }], candidates: [structuredClone(merged)] }
+ const structures = []
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 1000 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (request.method() === 'PATCH' && path.endsWith('/candidates/merged')) { batch.candidates[0].card = JSON.parse(request.postData()).patch.card; batch.candidates[0].revision++; batch.revision++; return reply(batch) }
+   if (request.method() === 'POST' && path.endsWith('/structure')) {
+    const body = JSON.parse(request.postData()); structures.push(body)
+    batch.candidates = body.groups.map((group, index) => ({ ...structuredClone(merged), id: index ? 'lower-successor' : 'upper-successor', revision: 1, regions: group.regions }))
+    batch.revision++; return reply(batch)
+   }
+   if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/split-batch')) return reply(batch)
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?batch=split-batch`); await page.waitForSelector('[data-testid="photo-split-candidate"]')
+  assert.ok((await page.$$eval('.simple-actions button', buttons => buttons.map(button => button.getBoundingClientRect().height))).every(height => height >= 44), 'manual frame controls must retain 44px touch targets')
+  await page.click('.correction-toggle'); await page.waitForSelector('.card-fields textarea')
+  await page.type('.card-fields textarea', '（人工核对中）')
+  await page.waitForFunction(() => document.querySelector('[data-testid="photo-split-candidate"]')?.disabled && document.querySelector('[data-testid="photo-manual-add"]')?.disabled)
+  assert.equal(structures.length, 0, 'an unsaved question draft must block structure changes')
+  assert.equal(await page.$eval('[aria-label="调整题框左上角"]', node => node.disabled), true, 'unsaved text also protects frame dragging')
+  await page.click('.advanced-toggle')
+  const cardSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/merged'))
+  await page.$$eval('.card-fields button', buttons => buttons.find(button => button.textContent === '保存修改').click())
+  await cardSaved; await page.waitForFunction(() => !document.querySelector('.advanced-toggle')?.disabled)
+  await page.click('.advanced-toggle')
+  await page.waitForSelector('[data-testid="photo-split-candidate"]:not(:disabled)')
+  const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/structure'))
+  await page.click('[data-testid="photo-split-candidate"]'); await saved
+  await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 2 && document.querySelector('.region-box.active'))
+  assert.equal(structures.length, 1)
+  assert.deepEqual(structures[0].candidates, [{ id: 'merged', expectedRevision: 2 }], 'only the saved source revision may be superseded')
+  assert.deepEqual(structures[0].groups.map(group => group.regions[0].rect), [
+   { x: 100, y: 200, width: 300, height: 200 },
+   { x: 100, y: 400, width: 300, height: 200 },
+  ])
+  assert.equal(await page.$eval('.candidate-card:first-child .candidate-title', node => node.getAttribute('aria-pressed')), 'true', 'the first successor must be selected for immediate adjustment')
  } finally { await browser.close() }
 })
