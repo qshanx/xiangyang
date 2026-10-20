@@ -157,6 +157,37 @@ test('failed verified textbook receipt reopens once and compiles a fresh generat
   })
 })
 
+test('reopened verified textbook receipt resumes with its persisted retry generation after an interrupted request', async () => {
+  const reopened = {
+    id: 1, commandRef: 'document-write:reopened', entryKind: 'verified_import', documentId: 71,
+    sourceSha256: 'a'.repeat(64), stagingObjectRef: 'staging/textbook.pdf', status: 'accepted',
+    stateVersion: 5, versionRef: null, leaseTokenHash: null, leaseExpiresAt: null,
+  }
+  const ready = { ...reopened, status: 'ready', stateVersion: 8, versionRef: 'document-version:71:2' }
+  let current: any = reopened
+  const calls: Array<{ method: string; input?: any }> = []
+  const service = new DocumentVersionWriteCutover({
+    documentVersionWriteReceipt: { findUnique: async () => current },
+  } as any, {} as any, {
+    compileVerifiedTextbookCandidate: async (input: any) => {
+      calls.push({ method: 'compile', input })
+      current = ready
+      return { status: 'ready', versionRef: ready.versionRef }
+    },
+  } as any)
+
+  const result = await service.compileVerifiedTextbook(reopened.commandRef, { fullText: '教材', contents: [], pageCount: 1, documentType: 'textbook' } as any)
+
+  assert.deepEqual(calls.map(call => call.method), ['compile'])
+  assert.deepEqual(calls[0].input.receipt, {
+    commandRef: reopened.commandRef,
+    expectedStateVersion: reopened.stateVersion,
+    reclaim: false,
+    retryStateVersion: reopened.stateVersion,
+  })
+  assert.equal(result.versionRef, ready.versionRef)
+})
+
 test('ready verified replay classification rejects changed actor, manifest and target without writes', async () => {
   let receipt: any
   const service = new DocumentVersionWriteCutover({ documentVersionWriteReceipt: { findUnique: async () => receipt } } as any, {} as any)

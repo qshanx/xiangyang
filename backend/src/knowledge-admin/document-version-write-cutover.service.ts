@@ -202,7 +202,12 @@ export class DocumentVersionWriteCutover {
     let receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!receipt || receipt.entryKind !== 'verified_import') throw new ConflictException('已审核教材 receipt 不存在')
     if (receipt.status === 'ready') return this.summary(receipt, true)
-    let retryStateVersion: number | undefined
+    // An initial receipt starts at state 1.  Any accepted receipt with a
+    // later state was durably reopened from a failed generation, so derive
+    // its retry identity from persisted state as well as this request path.
+    let retryStateVersion = receipt.status === 'accepted' && receipt.stateVersion > 1
+      ? receipt.stateVersion
+      : undefined
     if (receipt.status === 'failed') {
       if (!this.versioning) throw new ConflictException('版本化 receipt recovery capability 未装配')
       const recovered = await this.versioning.recoverFailedReceiptBound(commandRef, receipt.stateVersion)
