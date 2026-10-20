@@ -13,8 +13,8 @@
       </template>
     </div>
     <div v-if="simple" class="simple-actions" :class="{ 'simple-empty': !visibleRegions.length }" aria-label="手动调整题框">
-      <button type="button" data-testid="photo-manual-add" :disabled="saving" @click="$emit('add-region')">＋ 手动加框</button>
-      <button v-if="canSplitCurrent" type="button" data-testid="photo-split-candidate" :disabled="editingDisabled" @click="$emit('split-region', currentCandidate!.id)">拆成两题</button>
+      <el-button native-type="button" data-testid="photo-manual-add" :disabled="saving" @click="$emit('add-region')">＋ 手动加框</el-button>
+      <el-button v-if="canSplitCurrent" native-type="button" data-testid="photo-split-candidate" :disabled="editingDisabled" @click="$emit('split-region', currentCandidate!.id)">拆成两题</el-button>
       <p v-if="currentCandidate">模型框不对时：先拆分或加框，再拖动边框微调；不需要的题取消收录即可。</p>
       <p v-else>在原图上新增题框后，拖动边框调整范围。</p>
     </div>
@@ -148,6 +148,6 @@ onUnmounted(() => { observer?.disconnect(); stage.value?.removeEventListener('ke
 .region-index{position:absolute;left:4px;display:grid;place-items:center;box-sizing:border-box;width:24px;height:24px;border-radius:5px;background:var(--color-bg-card);color:var(--color-text-primary);border:1px solid var(--color-control-border);font-size:13px;font-weight:700;pointer-events:none}
 .region-index.active{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-text-on-bright)}
 .simple-picker .gesture-handle.resize::after,.simple-picker .corner span{filter:none}
-.simple-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.simple-actions button{min-height:44px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.simple-actions p{flex-basis:100%;margin:0;color:var(--color-text-secondary);font-size:13px;line-height:1.5}.simple-picker .gesture-handle:disabled,.simple-actions button:disabled{opacity:.55;cursor:default}
+.simple-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.simple-actions .el-button{min-height:44px;height:auto;margin-left:0;white-space:normal}.simple-actions p{flex-basis:100%;margin:0;color:var(--color-text-secondary);font-size:13px;line-height:1.5}.simple-picker .gesture-handle:disabled{opacity:.55;cursor:default}
 @media(max-width:767px){.simple-picker .region-stage{height:clamp(240px,calc(100svh - 290px),480px)}}
 </style>

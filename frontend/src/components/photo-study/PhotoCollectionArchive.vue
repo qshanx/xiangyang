@@ -2,7 +2,7 @@
   <section v-if="wrongQuestionIds.length" class="collection-archive" aria-label="归档已收录错题">
     <div class="subject-summary" aria-label="已收录题目的学科分类">
       <p v-if="classificationState === 'loading'" role="status">正在确认已保存的学科分类…</p>
-      <p v-else-if="classificationState === 'failed'" role="status">题目已收录，学科分类暂未读取。<button type="button" @click="loadClassification">重试读取分类</button></p>
+      <p v-else-if="classificationState === 'failed'" role="status">题目已收录，学科分类暂未读取。<el-button native-type="button" @click="loadClassification">重试读取分类</el-button></p>
       <template v-else><p>已自动按学科分类</p><ul><li v-for="group in classification" :key="group.subject">{{ group.subject }} · {{ group.count }} 题</li></ul></template>
     </div>
     <p>题目已进入总错题本，无需再选择学科。下方可选择个人错题本整理，例如“第一次月考”；也可以稍后整理。</p>
@@ -79,7 +79,7 @@ async function archive() {
 .collection-archive p { margin:0; line-height:1.6; overflow-wrap:anywhere; }
 .subject-summary ul { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 0; padding:0; list-style:none; }
 .subject-summary li { padding:4px 10px; border-radius:8px; background:var(--color-bg-page); border:1px solid var(--color-border); }
-.subject-summary button { min-height:44px; margin-left:8px; padding:0 12px; font:inherit; color:var(--color-text-primary); background:var(--color-bg-card); border:1px solid var(--color-control-border); border-radius:8px; cursor:pointer; }
+.subject-summary .el-button { min-height:44px; height:auto; margin-left:8px; white-space:normal; }
 .archive-actions { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
 label { display:grid; gap:6px; width:280px; max-width:100%; min-width:0; }
 .archive-actions > .el-button { --el-button-outline-color:var(--color-focus-ring); min-height:44px; height:auto; max-width:100%; margin-left:0; white-space:normal; }
