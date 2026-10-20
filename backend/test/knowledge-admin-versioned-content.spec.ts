@@ -38,9 +38,12 @@ test('document preview reads current ready version blocks and never falls back t
     documentVersionChunk: { count: async () => 1 },
     documentBlock: { findMany: async () => { legacyRead = true; throw new Error('must not read legacy block') } },
   }
-  const service = new KnowledgeAdminService(prisma, {} as any, { generatePreviewText: () => '版本化预览' } as any, {} as any, {} as any, {} as any)
+  const service = new KnowledgeAdminService(
+    prisma, {} as any, { generatePreviewText: () => '版本化预览' } as any, {} as any, {} as any, {} as any,
+    { authorizeDocument: async () => undefined } as any,
+  )
 
-  const result: any = await service.getDocumentContent(63)
+  const result: any = await service.getDocumentContent(63, undefined, 7)
 
   assert.equal(result.source, 'version_blocks')
   assert.equal(result.fileInfo.versionRef, 'document-version:63:2')

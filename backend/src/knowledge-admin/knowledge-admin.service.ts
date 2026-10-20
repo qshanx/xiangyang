@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import * as path from 'path'
@@ -15,6 +15,7 @@ import { KnowledgeDocumentProcessingService } from './knowledge-document-process
 import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
 import { AcceptedWriteCommand, DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
+import { DocumentVersionReaderService } from './document-version-reader.service'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
@@ -167,6 +168,7 @@ export class KnowledgeAdminService {
     private readonly embedder: EmbeddingService,
     private readonly outlineService: OutlineService,
     private readonly documentImport: DocumentImportService,
+    @Optional() private readonly documentVersionReader?: DocumentVersionReaderService,
     @Optional() private readonly documentVersionWriteCutover?: DocumentVersionWriteCutover,
     @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly documentVersionSourceStorage?: DocumentVersionSourceStorage,
     @Optional() private readonly documentProcessing?: KnowledgeDocumentProcessingService,
@@ -1670,7 +1672,7 @@ export class KnowledgeAdminService {
   }
 
   /** 获取文档解析后的文本内容（用于预览） */
-  async getDocumentContent(docId: number, format?: string) {
+  async getDocumentContent(docId: number, format?: string, actorId?: number) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId },
       select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true, currentReadyVersionId: true },
     })
@@ -1686,6 +1688,10 @@ export class KnowledgeAdminService {
         select: { id: true, versionRef: true },
       })
       if (!version) throw new ConflictException('versioned_document_content_not_ready')
+      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
+        throw new ForbiddenException('无权读取该知识库的文档版本')
+      }
+      await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`)
 
       const [blocks, contents, actualChunkCount] = await Promise.all([
         this.prisma.documentVersionBlock.findMany({

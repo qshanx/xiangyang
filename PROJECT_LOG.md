@@ -1199,3 +1199,7 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 版本化教材在向量门禁失败后原先将同一回执当作终态，重试无法继续。现在只要回执仍严格关联同一失败 generation，恢复会保留失败版本和当前 ready 指针，把回执重开为 `accepted`，并以持久化恢复状态派生新幂等键创建后续 generation；即使重开后进程中断，下一次同回执请求仍派生相同恢复身份。它不复写历史版本，也不把失败当成 ready。定向 23 项（16 通过、7 个未配置隔离 PostgreSQL 的合同用例跳过）和 backend build 通过；实际隔离 PostgreSQL/HTTP 导入与读回仍待执行。
 
 2026-10-21 #1074 以临时 loopback PostgreSQL 和实际 Nest HTTP 执行了结构化教材来源包上传、verified-import、ready 版本/目录读回、无权限拒绝和同包重放。双页夹具写入 5 条私有 contents（含原页、原文块、来源校验的知识点和无答案题卡）及 2 条可检索 blocks/chunks；题卡不进 RAG，图形关系和 `answerKey:null` 保留。正式 `GET /knowledge-admin/documents/:id/content` 从 root 当前 ready generation 读回版本私有 blocks/contents，不会回退 legacy 表；同一原件的后续审核 revision 在向量门禁故意失败后保留旧 current 和失败 generation，同回执重试创建下一 ready generation。验收暴露并修正两项真实写入边界：macOS `/var`/`/private/var` 临时文件别名改为在拒绝符号链接后按 canonical path 核验根目录；教材 `TEXTBOOK_*` 类型超过旧的 `rag.document_version_contents.content_type VARCHAR(20)`，迁移 `20261021010000_expand_document_version_content_type` 扩至 40 并已以旧长度模拟升级验证。用于旧快照升级校验的 photo-study 临时 PostgreSQL 脚本也显式按顺序应用这一迁移。该证据是合成包的正式接口/数据库验收，不是 210 页 V17 包的服务器导入、向量、AI 教练或人工核准。
+
+## [2026-10-21] fix | #1074 版本正文预览复用知识库资源授权
+
+版本正文预览原先只验证全局 `knowledge_base:view`，拥有该能力却没有目标知识库 grant 的管理员仍可读取 ready generation 的私有 blocks、contents 与题卡 JSON。现在该入口在版本 ready 校验后复用 `DocumentVersionReaderService` 的目标知识库 user/role grant 规则；无 grant 固定 403，legacy 预览路径不变。隔离 PostgreSQL/Nest HTTP 用例用真实 `BlockifyService` 编译结构包，证明来源正文和知识点按生产最小块策略合并为 1 条 RAG chunk、题卡仍排除；另以仅有全局查看权限的用户确认正文拒绝。类型检查、版本读侧/内容读侧 9 项及完整隔离用例通过。此记录不代表 210 页 V17 包已经写入服务器、生成生产向量或接通 AI 教练。

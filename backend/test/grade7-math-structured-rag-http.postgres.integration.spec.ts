@@ -69,34 +69,12 @@ function fixtureQualityReview(prisma: PrismaClient) {
   }
 }
 
-function compiler() {
+function compiler(blockify: BlockifyService) {
   return new DocumentVersionArtifactCompiler({
     parser: { parse: async () => ({ kind: 'failed', failureCode: 'unused' }) },
     blockify: {
-      blockify: async (candidate, options) => candidate.contents.map((content, blockIndex) => ({
-        blockIndex,
-        blockType: content.type,
-        content: content.content,
-        normalizedContent: content.content,
-        isPreviewVisible: true,
-        isRagEligible: content.metadata?.sourceOnly !== true && content.metadata?.ragEligible !== false,
-        qualityLevel: 'PASS' as const,
-        issueReasons: [],
-        stats: { fixture: true },
-        source: {
-          parser: options.parser,
-          parseVersion: options.parseVersion,
-          pageNumber: content.pageNumber,
-          rawStartOffset: 0,
-          rawEndOffset: content.content.length,
-          ...(content.metadata || {}),
-        },
-      })),
-      buildChunksFromBlocks: blocks => blocks.map(block => ({
-        content: block.content,
-        metadata: { fixture: 'issue1074' },
-        blockIdRange: { blockIndices: [block.blockIndex] },
-      })),
+      blockify: async (candidate, options) => (await blockify.blockify(candidate, options)) as any,
+      buildChunksFromBlocks: (blocks, options) => blockify.buildChunksFromBlocks(blocks as any, options),
     },
     outline: { extractOutlineFromPages: () => [] },
     now: () => new Date('2026-10-21T00:00:00.000Z'),
@@ -177,17 +155,19 @@ async function eventually<T>(operation: () => Promise<T | undefined>, message: s
   controllers: [KnowledgeAdminController],
   providers: [
     { provide: 'PRISMA', useFactory: () => new PrismaClient({ datasources: { db: { url: databaseUrl } } }) },
+    { provide: BlockifyService, useFactory: (prisma: PrismaClient) => new BlockifyService(prisma), inject: ['PRISMA'] },
     {
       provide: KnowledgeAdminService,
-      useFactory: (prisma: PrismaClient) => new KnowledgeAdminService(
+      useFactory: (prisma: PrismaClient, blockify: BlockifyService, reader: DocumentVersionReaderService) => new KnowledgeAdminService(
         prisma,
         {} as DocumentParserService,
-        new BlockifyService(prisma),
+        blockify,
         {} as any,
         {} as any,
         {} as DocumentImportService,
+        reader,
       ),
-      inject: ['PRISMA'],
+      inject: ['PRISMA', BlockifyService, DocumentVersionReaderService],
     },
     { provide: TUTOR_QUALITY_FEEDBACK, useValue: {} },
     { provide: DocumentParserService, useValue: {} },
@@ -212,7 +192,7 @@ async function eventually<T>(operation: () => Promise<T | undefined>, message: s
       const root = process.env.ISSUE1074_SOURCE_ROOT!
       return new LocalDocumentVersionSourceStorage({ incomingRoot: join(root, 'incoming'), stagingRoot: join(root, 'staging'), sourceRoot: join(root, 'source') })
     } },
-    { provide: DOCUMENT_VERSION_ARTIFACT_COMPILER, useFactory: compiler },
+    { provide: DOCUMENT_VERSION_ARTIFACT_COMPILER, useFactory: compiler, inject: [BlockifyService] },
     DocumentVersioningService,
     DocumentImportService,
     DocumentVersionWriteCutover,
@@ -232,6 +212,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined
   let userId: number | undefined
+  let outsiderId: number | undefined
   let sourceKbId: number | undefined
   let targetKbId: number | undefined
   try {
@@ -243,6 +224,8 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const suffix = createHash('sha256').update(`${process.pid}-${Date.now()}`).digest('hex').slice(0, 12)
     const user = await prisma.user.create({ data: { username: `i1074-${suffix}`, password: 'synthetic', name: 'Issue 1074 fixture' } })
     userId = user.id
+    const outsider = await prisma.user.create({ data: { username: `i1074-outsider-${suffix}`, password: 'synthetic', name: 'Issue 1074 outsider fixture' } })
+    outsiderId = outsider.id
     const grade = await prisma.grade.create({ data: { code: `i1074g${suffix}`, name: '七年级' } })
     const subject = await prisma.subject.create({ data: { code: `i1074m${suffix}`, name: '数学' } })
     const textbook = await prisma.textbook.create({ data: { name: `issue1074-textbook-${suffix}` } })
@@ -255,7 +238,11 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
 
     app = await NestFactory.create(StructuredRagHttpModule, { logger: false, abortOnError: false })
     app.use((req: any, _res: any, next: () => void) => {
-      req.user = { id: user.id, roles: req.headers['x-test-role'] === 'admin_super' ? ['admin_super'] : [], permissions: req.headers['x-test-permission'] ? ['knowledge_base:edit', 'knowledge_base:view'] : [] }
+      req.user = {
+        id: req.headers['x-test-user'] === 'outsider' ? outsider.id : user.id,
+        roles: req.headers['x-test-role'] === 'admin_super' ? ['admin_super'] : [],
+        permissions: req.headers['x-test-permission'] ? ['knowledge_base:view'] : [],
+      }
       next()
     })
     app.useGlobalGuards(new PermissionGuard(new Reflector()))
@@ -309,13 +296,18 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(contentPreview.status, 200)
     assert.equal(contentPreview.body.source, 'version_blocks')
     assert.equal(contentPreview.body.totalRows, 5)
-    assert.equal(contentPreview.body.totalChunks, 2)
+    assert.equal(contentPreview.body.totalChunks, 1)
     assert.ok(contentPreview.body.blocks.some((block: any) => block.source?.figureRefs?.includes('figure:1')))
     assert.deepEqual(
       [...new Set(contentPreview.body.contents.map((content: any) => content.contentType))].sort(),
       ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
     )
     assert.equal(contentPreview.body.contents.find((content: any) => content.metadata?.structuredKind === 'question_card')?.metadata?.questionCard?.scoring?.answerKey, null)
+
+    const globallyPermittedOutsider = await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, {
+      headers: { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view' },
+    })
+    assert.equal(globallyPermittedOutsider.status, 403)
 
     const [contents, blocks, chunks] = await Promise.all([
       prisma.documentVersionContent.findMany({ where: { documentVersionId: version.id }, orderBy: { sortOrder: 'asc' } }),
@@ -324,7 +316,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     ])
     assert.equal(contents.length, 5)
     assert.equal(blocks.length, 2)
-    assert.equal(chunks.length, 2)
+    assert.equal(chunks.length, 1)
     assert.deepEqual(
       [...new Set(contents.map(content => content.contentType))].sort(),
       ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
@@ -386,7 +378,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     await app?.close()
     if (targetKbId) await prisma.knowledgeBase.deleteMany({ where: { id: targetKbId } }).catch(() => undefined)
     if (sourceKbId) await prisma.knowledgeBase.deleteMany({ where: { id: sourceKbId } }).catch(() => undefined)
-    if (userId) await prisma.user.deleteMany({ where: { id: userId } }).catch(() => undefined)
+    await prisma.user.deleteMany({ where: { id: { in: [userId, outsiderId].filter((id): id is number => id !== undefined) } } }).catch(() => undefined)
     await prisma.$disconnect()
     fixtureVectorGate.failuresRemaining = 0
     fixtureVectorGate.vectors.clear()

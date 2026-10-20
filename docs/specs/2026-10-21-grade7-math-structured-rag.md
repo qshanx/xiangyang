@@ -7,7 +7,7 @@
 ## 用户故事
 
 - 有 `knowledge_base:edit` 权限的管理员可复用同教材的已归档 PDF，只上传小型清单和结构 JSON，得到一个可读回的版本化教材文档。
-- 有查看权限的管理员可用既有文档版本、目录和内容读取接口核对当前版本及其来源，而不会把来源库的旧 OCR 文档当成目标教材库的新版本。
+- 同时拥有查看权限和目标知识库授权的管理员可用既有文档版本、目录和内容读取接口核对当前版本及其来源，而不会把来源库的旧 OCR 文档当成目标教材库的新版本。
 
 ## 验收标准
 
@@ -25,7 +25,7 @@
 
 **用户功能：** 受权管理员导入可信包后，在同一版本化文档读回原页、经过原页验证的正文块、附原文依据的 AI 知识点文章、章节/知识点/图形关系和独立题卡 JSON。
 
-**最低保证：** 原页保持 `sourceOnly`；原文块的图形引用进入版本块和检索元数据；原文依据已核对的 AI 整理保留 `pending_human_review`，并作为带 `knowledgePointKeys` 的候选 RAG 块；题卡 `answerKey:null`、`ragEligible:false`，不进入通用 RAG 块或公开题库。管理员文档预览在 root 指向 ready version 时，只读取该版本私有的 blocks、contents 或 chunks；缺失时明确失败，不能回退到 legacy 旧内容。
+**最低保证：** 原页保持 `sourceOnly`；原文块的图形引用进入版本块和检索元数据；原文依据已核对的 AI 整理保留 `pending_human_review`，并作为带 `knowledgePointKeys` 的候选 RAG 块；题卡 `answerKey:null`、`ragEligible:false`，不进入通用 RAG 块或公开题库。管理员文档预览在 root 指向 ready version 时，只读取该版本私有的 blocks、contents 或 chunks；除全局 `knowledge_base:view` 外，读取前必须复用目标知识库的 user/role grant 校验，缺失或未授权时明确失败，不能回退到 legacy 旧内容。
 
 **受保护行为：** 题卡没有答案、评分或 AI 教练可调用资格时不得显示为可评分练习；AI 整理不得伪装成原书或人工审核结果；稳定引用不得在编译阶段丢失。
 
@@ -46,7 +46,7 @@
 | 验证 | 身份、环境与样本 | 操作步骤 | 通过标准 | 失败判据与恢复 | 层级与证据 |
 | --- | --- | --- | --- | --- | --- |
 | V-01 → AC-01 | 本地 backend；固定两页结构包、一个正文块、一个图形和一个题卡。 | 分别篡改正文块页码、正文块文本、跨页正文块、课时页集/正文块集合、题卡来源页、正文块、知识点和图形关系后调用结构包解析器。 | 每个篡改以精确 `STRUCTURED_TEXTBOOK_PACKAGE_*` 错误拒绝；未篡改包保留原文块图形引用。 | 任一篡改被接受、或出现 version/chunk 写入即失败；改回同一输入后可重新解析。 | 单测；保存精确提交、TAP 原始输出和包摘要。 |
-| V-02 → AC-02 | 本地隔离 PostgreSQL、实际 Nest 服务、具查看/编辑权限的合成管理员；通过 V-01 的小型可信包。 | 经正式 HTTP 导入 → 等待版本 ready → 用版本、目录、内容读取接口回读 contents/blocks/chunks。 | 原页、正文块、带原文依据的 AI 知识点、图形引用和题卡 JSON 的数量/稳定引用与包一致；知识点摘要在候选 RAG 中可检索，题卡不在通用 chunk，答案为 null。 | 当前版本未 ready、引用丢失、知识点未进入候选 chunk、题卡进入 chunk、刷新后读回漂移均失败；编译失败后保留旧 ready，再提交同一回执验证恢复。 | 真实后端＋数据库；记录版本引用、脱敏 HTTP 收据、表计数和读回 JSON。 |
+| V-02 → AC-02 | 本地隔离 PostgreSQL、实际 Nest 服务、具查看/编辑权限与目标知识库 grant 的合成管理员；另有仅具全局查看权限、没有该 grant 的用户；通过 V-01 的小型可信包。 | 经正式 HTTP 导入 → 等待版本 ready → 用版本、目录、内容读取接口回读 contents/blocks/chunks；使用生产 `BlockifyService` 编译；再以无 grant 用户读取内容。 | 原页、正文块、带原文依据的 AI 知识点、图形引用和题卡 JSON 的数量/稳定引用与包一致；知识点摘要在候选 RAG 中可检索，题卡不在通用 chunk，答案为 null；无 grant 用户为 403。 | 当前版本未 ready、引用丢失、知识点未进入候选 chunk、题卡进入 chunk、越权读取、刷新后读回漂移均失败；编译失败后保留旧 ready，再提交同一回执验证恢复。 | 真实后端＋数据库；记录版本引用、脱敏 HTTP 收据、表计数和读回 JSON。 |
 | V-03 → AC-03 | 本地临时隔离 PostgreSQL、实际 Nest 服务，已有同教材身份的 immutable source bundle；管理员与无权限读取夹具各一。 | 先经正式 HTTP 上传 ZIP 原件，再由目标库的来源归档路由只提交 manifest/sidecars；轮询当前版本，并重放同一成功包。 | 管理员不重传 PDF 即创建同一 source hash 的 ready 版本；无权限读取为 403，重试不多建版本。 | 任何路径重新上传 PDF、越权成功、覆盖旧 ready、或重试增加 generation 都失败；失败后修正输入并可安全重试。 | 真实 HTTP＋临时隔离数据库；不使用 `local-staging` 快照或生产凭据。 |
 
 ## 范围外与上线记录
@@ -71,6 +71,6 @@
 
 `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts` 已在一次临时 loopback PostgreSQL 和实际 Nest HTTP 服务上执行通过。夹具先将双页 PDF 放入 ZIP，通过 `POST /knowledge-admin/:sourceKbId/source-bundles` 建立 immutable source bundle；随后目标库只上传 `manifest`、`book-package.v2.json` 与 `question-cards.v2.json` 到 verified-import 路由。导入最终为 ready，并通过版本和目录接口读回。
 
-该次读回验证了 5 条私有 contents（两条 `PAGE`、原文块、AI 知识点、无答案题卡）、2 条可检索 blocks/2 条 chunks（原文块与已来源校验的知识点）、图形关系、`answerKey:null`、题卡未进入 chunk、无权限读取为 403，以及相同导入重放仍只有一个 generation。它还通过正式 `GET /knowledge-admin/documents/:id/content` 读取 root 指向的 ready generation，返回 `version_blocks` 和同版本私有 contents，未回退 legacy 表。随后以同一 immutable 原件提交一个新的审核 revision，在产物写入后有意让向量门禁失败：旧 ready generation 保持 current，失败 generation 保留；再次提交同一回执会创建下一 generation 并恢复为 ready，失败版本不被覆盖。运行中发现 `TEXTBOOK_*` 内容类型超过旧的 `VARCHAR(20)`，因此新增迁移 `20261021010000_expand_document_version_content_type` 将 `rag.document_version_contents.content_type` 扩至 `VARCHAR(40)`；另以先降至 20、再执行该迁移的临时数据库确认字段为 40。macOS 的 `/var` 与 `/private/var` 同一路径别名也已在来源文件边界按 canonical path 校验，仍拒绝符号链接和根目录逃逸。
+该次读回验证了 5 条私有 contents（两条 `PAGE`、原文块、AI 知识点、无答案题卡）、2 条可检索 blocks/1 条由生产 `BlockifyService` 依最小块阈值归并的 chunk（原文块与已来源校验的知识点）、图形关系、`answerKey:null`、题卡未进入 chunk、无目标知识库 grant 的全局查看用户读取为 403，以及相同导入重放仍只有一个 generation。它还通过正式 `GET /knowledge-admin/documents/:id/content` 读取 root 指向的 ready generation，返回 `version_blocks` 和同版本私有 contents，未回退 legacy 表。随后以同一 immutable 原件提交一个新的审核 revision，在产物写入后有意让向量门禁失败：旧 ready generation 保持 current，失败 generation 保留；再次提交同一回执会创建下一 generation 并恢复为 ready，失败版本不被覆盖。运行中发现 `TEXTBOOK_*` 内容类型超过旧的 `VARCHAR(20)`，因此新增迁移 `20261021010000_expand_document_version_content_type` 将 `rag.document_version_contents.content_type` 扩至 `VARCHAR(40)`；另以先降至 20、再执行该迁移的临时数据库确认字段为 40。macOS 的 `/var` 与 `/private/var` 同一路径别名也已在来源文件边界按 canonical path 校验，仍拒绝符号链接和根目录逃逸。
 
 此验收使用合成的双页教材包，证明正式接口和数据库契约，不替代这份 210 页 V17 包的服务器导入、向量生成、生产读回或人工核准。

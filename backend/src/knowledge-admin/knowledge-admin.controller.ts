@@ -505,8 +505,8 @@ export class KnowledgeAdminController {
   }
 
   @Get('documents/:docId/content') @Permission('knowledge_base:view')
-  getDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Query('format') format?: string) {
-    return this.service.getDocumentContent(docId, format)
+  getDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Query('format') format?: string, @Req() req?: any) {
+    return this.service.getDocumentContent(docId, format, req?.user?.id)
   }
 
   @Get('documents/:docId/file') @Permission('knowledge_base:view')
