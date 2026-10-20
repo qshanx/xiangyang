@@ -1687,11 +1687,17 @@ export class KnowledgeAdminService {
       })
       if (!version) throw new ConflictException('versioned_document_content_not_ready')
 
-      const [blocks, actualChunkCount] = await Promise.all([
+      const [blocks, contents, actualChunkCount] = await Promise.all([
         this.prisma.documentVersionBlock.findMany({
           where: { documentVersionId: version.id },
           orderBy: { blockIndex: 'asc' },
           take: 5000,
+        }),
+        this.prisma.documentVersionContent.findMany({
+          where: { documentVersionId: version.id },
+          orderBy: { sortOrder: 'asc' },
+          take: 5000,
+          select: { contentRef: true, contentType: true, pageNumber: true, sheetName: true, rowIndex: true, title: true, content: true, charCount: true, metadata: true, sortOrder: true },
         }),
         this.prisma.documentVersionChunk.count({ where: { documentVersionId: version.id } }),
       ])
@@ -1706,9 +1712,11 @@ export class KnowledgeAdminService {
         return {
           source: 'version_blocks',
           totalBlocks: blocks.length,
+          totalRows: contents.length,
           totalChunks: actualChunkCount,
           fileInfo,
           blocks: blocks.map(block => ({
+            blockRef: block.blockRef,
             blockIndex: block.blockIndex,
             blockType: block.blockType,
             content: block.content,
@@ -1716,18 +1724,20 @@ export class KnowledgeAdminService {
             isPreviewVisible: block.isPreviewVisible,
             isRagEligible: block.isRagEligible,
             qualityLevel: block.qualityLevel,
+            issueReasons: block.issueReasons,
+            stats: block.stats,
+            source: block.source,
           })),
+          // The reader keeps its existing fast preview blocks, but the same
+          // authorized response must also expose the version-private source
+          // pages, pending knowledge points and immutable question cards.
+          // Without this, a ready generation is only partially auditable.
+          contents,
           plainText: rawText,
           previewText,
         }
       }
 
-      const contents = await this.prisma.documentVersionContent.findMany({
-        where: { documentVersionId: version.id },
-        orderBy: { sortOrder: 'asc' },
-        take: 5000,
-        select: { contentType: true, pageNumber: true, sheetName: true, rowIndex: true, title: true, content: true, charCount: true, metadata: true, sortOrder: true },
-      })
       if (contents.length > 0) {
         const rawText = contents.map(content => {
           const prefix = content.sheetName ? `[${content.sheetName}#${content.rowIndex}] ` : content.pageNumber ? `[第${content.pageNumber}页] ` : content.title ? `[${content.title}] ` : ''

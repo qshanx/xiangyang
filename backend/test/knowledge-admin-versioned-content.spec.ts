@@ -24,10 +24,17 @@ test('document preview reads current ready version blocks and never falls back t
     documentVersionBlock: { findMany: async (query: any) => {
       versionBlockQuery = query
       return [{
-      blockIndex: 0, blockType: 'TEXTBOOK_SOURCE_BLOCK', content: '第 9 页教材原文', normalizedContent: '第 9 页教材原文',
-      isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS',
+      blockRef: 'block:63:0', blockIndex: 0, blockType: 'TEXTBOOK_SOURCE_BLOCK', content: '第 9 页教材原文', normalizedContent: '第 9 页教材原文',
+      isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: {}, source: { sourcePageRefs: ['source-page:009'] },
       }]
     } },
+    documentVersionContent: { findMany: async () => [{
+      contentRef: 'content:63:source-page:009', contentType: 'TEXTBOOK_SOURCE_PAGE', pageNumber: 9, sheetName: null, rowIndex: null,
+      title: '原书第 9 页', content: '第 9 页完整原书内容', charCount: 10, metadata: { sourceOnly: true, sourcePageRef: 'source-page:009' }, sortOrder: 0,
+    }, {
+      contentRef: 'content:63:question:1', contentType: 'TEXTBOOK_QUESTION_CARD', pageNumber: 9, sheetName: null, rowIndex: null,
+      title: '原书题卡', content: '教材原题 JSON', charCount: 8, metadata: { questionRef: 'question:1', ragEligible: false }, sortOrder: 1,
+    }] },
     documentVersionChunk: { count: async () => 1 },
     documentBlock: { findMany: async () => { legacyRead = true; throw new Error('must not read legacy block') } },
   }
@@ -38,8 +45,12 @@ test('document preview reads current ready version blocks and never falls back t
   assert.equal(result.source, 'version_blocks')
   assert.equal(result.fileInfo.versionRef, 'document-version:63:2')
   assert.equal(result.totalChunks, 1)
+    assert.equal(result.totalRows, 2)
   assert.equal(result.plainText, '第 9 页教材原文')
   assert.equal(versionBlockQuery.take, 5000)
+    assert.deepEqual(result.blocks[0].source, { sourcePageRefs: ['source-page:009'] })
+    assert.equal(result.contents[0].contentRef, 'content:63:source-page:009')
+    assert.equal(result.contents[1].metadata.questionRef, 'question:1')
   assert.equal(legacyRead, false)
 })
 
