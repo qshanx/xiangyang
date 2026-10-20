@@ -174,6 +174,7 @@ export class VerifiedTextbookImportService {
     const manifest = this.normalizeManifest(value, mode)
     const parser = mode === 'candidate' ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
     const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
+    if (structured && !reviewedOutline?.length) throw new BadRequestException('结构化教材包必须提供已审核章节目录')
     const structuredPackage = structured
       ? await readStructuredTextbookPackageV2({
         ...structured,

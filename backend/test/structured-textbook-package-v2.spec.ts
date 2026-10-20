@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { readStructuredTextbookPackageV2 } from '../src/knowledge-admin/structured-textbook-package-v2'
 
 const SOURCE_HASH = 'a'.repeat(64)
-const pageTexts = ['第 1 页教材正文', '第 2 页教材正文']
+const pageTexts = ['第 1 页教材正文 如图1-1，教材正文', '第 2 页教材正文']
 const reviewedOutline = [{
   chapterNo: 1,
   chapterLabel: '',
@@ -42,7 +42,7 @@ function bookPackage(sourcePageRefs: string[]) {
   }
 }
 
-async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) => void; cards?: any[]; reviewedOutline?: typeof reviewedOutline } = {}) {
+async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) => void; cards?: any[]; reviewedOutline?: typeof reviewedOutline | null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'structured-textbook-package-'))
   const bookPath = join(root, 'book.json')
   const questionPath = join(root, 'questions.json')
@@ -52,7 +52,7 @@ async function read(sourcePageRefs: string[], input: { mutateBook?: (book: any) 
   await writeFile(questionPath, JSON.stringify({ schemaVersion: 'xiangyang.textbook-question-cards/v2', packageRef: 'grade7-math-upper', sourceSha256: SOURCE_HASH, cards: input.cards || [] }))
   return {
     root,
-    result: () => readStructuredTextbookPackageV2({ bookPackagePath: bookPath, questionCardsPath: questionPath, source: { sha256: SOURCE_HASH, pageCount: 2 }, pageTexts, reviewedOutline: input.reviewedOutline || reviewedOutline }),
+    result: () => readStructuredTextbookPackageV2({ bookPackagePath: bookPath, questionCardsPath: questionPath, source: { sha256: SOURCE_HASH, pageCount: 2 }, pageTexts, reviewedOutline: input.reviewedOutline === null ? undefined : input.reviewedOutline || reviewedOutline }),
   }
 }
 
@@ -115,7 +115,7 @@ test('structured textbook package keeps source-block figure references and rejec
     availability: 'source_ready_knowledge_point_pending_review',
     scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
   }
-  const figure = { figureRef: 'figure:1', physicalPageNumber: 1 }
+  const figure = { figureRef: 'figure:1', physicalPageNumber: 1, printedFigureTokens: ['图1-1'] }
   const valid = await read(['source-page:001'], { mutateBook: book => {
     book.sourceCatalog.figures = [figure]
     book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:1']
@@ -131,6 +131,37 @@ test('structured textbook package keeps source-block figure references and rejec
     await assert.rejects(cardMismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_PAGE_LINK/)
   } finally {
     await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(cardMismatch.root, { recursive: true, force: true })])
+  }
+})
+
+test('structured textbook package requires a reviewed directory and an explicitly named figure for a question', async () => {
+  const noOutline = await read(['source-page:001'], { reviewedOutline: null })
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '例 1', sourceColumn: '例题', stem: '如图1-1，教材正文', parts: [], options: [], figureRefs: ['figure:1'] },
+    classification: { kind: 'example', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: true, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: ['figure:1'], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const named = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [{ figureRef: 'figure:1', physicalPageNumber: 1, printedFigureTokens: ['图1-1'] }]
+    book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:1']
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [question] })
+  const unnamed = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [{ figureRef: 'figure:1', physicalPageNumber: 1, printedFigureTokens: ['图1-1'] }]
+    book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:1']
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [{ ...question, display: { ...question.display, stem: '教材正文' } }] })
+  try {
+    await assert.rejects(noOutline.result(), /STRUCTURED_TEXTBOOK_PACKAGE_REVIEWED_OUTLINE/)
+    const parsed = await named.result()
+    assert.equal(parsed.contents.find(content => content.type === 'TEXTBOOK_QUESTION_CARD')?.pageNumber, 1)
+    await assert.rejects(unnamed.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_FIGURE_EXPLICIT_LINK/)
+  } finally {
+    await Promise.all([rm(noOutline.root, { recursive: true, force: true }), rm(named.root, { recursive: true, force: true }), rm(unnamed.root, { recursive: true, force: true })])
   }
 })
 

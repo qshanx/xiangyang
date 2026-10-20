@@ -15,7 +15,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 const SOURCE_ROLES = new Set(['explanation', 'activity', 'example', 'solution', 'exercise', 'review'])
-const OUTPUT_DIR = 'structured-rag-v15-visual-source-checked'
+const OUTPUT_DIR = 'structured-rag-v17-visual-source-checked'
 
 function usage() {
   throw new Error('usage: node scripts/build-grade7-math-visual-rag-package.mjs --batch /absolute/batch')
@@ -32,6 +32,10 @@ function cleanText(value) { return typeof value === 'string' && value.trim() ? v
 function sourceRole(value, fallback = 'explanation') { return SOURCE_ROLES.has(value) ? value : fallback }
 function asArray(value) { return Array.isArray(value) ? value : [] }
 function compactText(value) { return String(value || '').replace(/\s+/g, '') }
+function figureTokens(value) {
+  return [...String(value || '').matchAll(/图\s*\d+\s*[-－–—]\s*\d+/g)]
+    .map(match => compactText(match[0]).replace(/[－–—]/g, '-'))
+}
 
 function exactSlice(page, start, end, text, label) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || page.text.slice(start, end) !== text) {
@@ -210,12 +214,19 @@ async function main() {
 
   const figures = []
   const figureAliases = new Map()
+  const figureTokensByRef = new Map()
+  const figureByRef = new Map()
   const attachFigure = ({ proposalRef, aliases = [], pageNumber, blockIds }) => {
     const blockRefs = asArray(blockIds).map(id => blockRefByProposalRef.get(id)).filter(Boolean)
     if (!blockRefs.length) return undefined
     const figureRef = `figure:visual:${proposalRef}`.slice(0, 200)
-    figures.push({ figureRef, physicalPageNumber: pageNumber })
-    for (const alias of [proposalRef, ...aliases].filter(Boolean)) {
+    const identifiers = [proposalRef, ...aliases].filter(Boolean)
+    const printedFigureTokens = [...new Set(identifiers.flatMap(figureTokens))]
+    const figure = { figureRef, physicalPageNumber: pageNumber, ...(printedFigureTokens.length ? { printedFigureTokens } : {}) }
+    figures.push(figure)
+    figureByRef.set(figureRef, figure)
+    figureTokensByRef.set(figureRef, printedFigureTokens)
+    for (const alias of identifiers) {
       if (!figureAliases.has(alias)) figureAliases.set(alias, figureRef)
     }
     for (const blockRef of blockRefs) {
@@ -339,15 +350,28 @@ async function main() {
       skippedCards.push({ questionRef, physicalPageNumber: pageNumber, reason: '题干、子问或选项缺少绑定原文块关系' }); return
     }
     const declaredFigureRefs = asArray(figureProposalRefs).map(ref => figureAliases.get(ref)).filter(Boolean)
-    const figureTokens = [...questionStem.matchAll(/图\s*\d+\s*[-－–—]\s*\d+/g)].map(match => compactText(match[0]).replace(/[－–—]/g, '-'))
+    const questionFigureTokens = new Set([questionText, questionStem, ...parts.map(part => part.text), ...choices.map(option => option.text)].flatMap(figureTokens))
     // Do not attach every page figure to a question merely because its source
     // block is broad.  Only infer a figure when the question itself names the
     // printed figure number; otherwise an unlinked image remains a review item.
-    const inferredFigureRefs = figureTokens.length
-      ? blockRefs.flatMap(ref => sourceBlockByRef.get(ref)?.figureRefs || [])
-        .filter(ref => figureTokens.some(token => compactText(ref).replace(/[－–—]/g, '-').includes(token)))
-      : []
-    const figureRefs = [...new Set([...declaredFigureRefs, ...inferredFigureRefs])]
+    // A visual reader's block-to-figure relation is exact but some legacy
+    // proposals omitted the printed figure number.  We may restore that label
+    // only when the question names exactly one figure and exactly one figure
+    // is related to all its bound source blocks; broad or multi-figure blocks
+    // stay unattached for reviewer follow-up.
+    const relatedFigureRefs = [...new Set(blockRefs.flatMap(ref => sourceBlockByRef.get(ref)?.figureRefs || []))]
+    const candidateFigureRefs = [...new Set([...declaredFigureRefs.filter(ref => relatedFigureRefs.includes(ref)), ...relatedFigureRefs])]
+    const namedFigureRefs = candidateFigureRefs.filter(ref => (figureTokensByRef.get(ref) || []).some(token => questionFigureTokens.has(token)))
+    if (namedFigureRefs.length === 0 && questionFigureTokens.size === 1 && candidateFigureRefs.length === 1) {
+      const figureRef = candidateFigureRefs[0]
+      const token = [...questionFigureTokens][0]
+      const knownTokens = figureTokensByRef.get(figureRef) || []
+      if (knownTokens.length === 0) {
+        figureTokensByRef.set(figureRef, [token])
+        figureByRef.get(figureRef).printedFigureTokens = [token]
+      }
+    }
+    const figureRefs = candidateFigureRefs.filter(ref => (figureTokensByRef.get(ref) || []).some(token => questionFigureTokens.has(token)))
     const lessonPoints = knowledgePointsByLesson.get(lessonRefs[0]) || []
     const prompt = [questionStem, ...parts.map(part => part.text), ...choices.map(option => option.text)].join('\n')
     // Only a direct shared textbook block proves a question-to-point link.

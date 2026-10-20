@@ -15,7 +15,7 @@ type SourceBlock = {
   originalText: string
   figureRefs?: string[]
 }
-type Figure = { figureRef: string; physicalPageNumber: number; crop?: { normalizedLTRB?: number[] } }
+type Figure = { figureRef: string; physicalPageNumber: number; printedFigureTokens?: string[]; crop?: { normalizedLTRB?: number[] } }
 type KnowledgePoint = {
   knowledgePointRef: string
   lessonRef: string
@@ -113,6 +113,9 @@ function sameStrings(left: string[], right: string[]) { return left.length === r
 function samePages(left: number[], right: number[]) { return left.length === right.length && left.every((value, index) => value === right[index]) }
 function heading(value: string) { return value.replace(/\s+/g, '').replace(/^\d+[.、．)）-]*/, '') }
 function pageRef(pageNumber: number) { return `source-page:${String(pageNumber).padStart(3, '0')}` }
+function figureTokens(value: string) {
+  return [...value.matchAll(/图\s*\d+\s*[-－–—]\s*\d+/g)].map(match => match[0].replace(/\s+/g, '').replace(/[－–—]/g, '-'))
+}
 
 type ReviewedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sections'>
 
@@ -168,7 +171,9 @@ function normalizePackage(value: unknown, source: SourceIdentity, pageTexts: str
     text(figure.figureRef, 'FIGURE_REF', 200)
     if (!Number.isSafeInteger(figure.physicalPageNumber) || figure.physicalPageNumber < 1 || figure.physicalPageNumber > source.pageCount) invalid('FIGURE_PAGE')
     if (figure.crop?.normalizedLTRB && (!Array.isArray(figure.crop.normalizedLTRB) || figure.crop.normalizedLTRB.length !== 4 || figure.crop.normalizedLTRB.some(value => typeof value !== 'number' || value < 0 || value > 1))) invalid('FIGURE_CROP')
-    return figure
+    const printedFigureTokens = optionalStrings(figure.printedFigureTokens || [], 'FIGURE_TOKENS', 30)
+    if (printedFigureTokens.some(token => figureTokens(token).length !== 1)) invalid('FIGURE_TOKEN')
+    return { ...figure, printedFigureTokens }
   }), figure => figure.figureRef, 'FIGURE_DUPLICATE')
 
   if (!Array.isArray(pkg.sourceCatalog?.sourceBlocks) || pkg.sourceCatalog.sourceBlocks.length === 0) invalid('SOURCE_BLOCKS')
@@ -312,6 +317,10 @@ export async function readStructuredTextbookPackageV2(input: {
   pageTexts: string[]
   reviewedOutline?: ReviewedOutline[]
 }): Promise<StructuredTextbookPackageV2> {
+  // The package's own chapter/lesson declarations are untrusted.  A reviewed
+  // directory is the external source that prevents a source block from being
+  // reassigned to a different lesson by a crafted sidecar.
+  if (!input.reviewedOutline?.length) invalid('REVIEWED_OUTLINE')
   const [book, questions] = await Promise.all([
     json(input.bookPackagePath, 'BOOK_READ'),
     json(input.questionCardsPath, 'QUESTION_READ'),
@@ -375,11 +384,13 @@ export async function readStructuredTextbookPackageV2(input: {
     })
     const figureRefs = optionalStrings(card.bindings.figureRefs, 'QUESTION_FIGURES', 200)
     if (!sameStrings([...displayFigureRefs].sort(), [...figureRefs].sort())) invalid('QUESTION_FIGURE_LINK')
+    const questionFigureTokens = new Set(questionTexts.flatMap(figureTokens))
     figureRefs.forEach(ref => {
       const figure = figures.get(ref)
       if (!figure) invalid('QUESTION_FIGURE_REF')
       if (!cardPageSet.has(figure.physicalPageNumber)) invalid('QUESTION_FIGURE_PAGE_LINK')
       if (!sourceBlockRefs.some(blockRef => blockMap.get(blockRef)!.figureRefs?.includes(ref))) invalid('QUESTION_FIGURE_BLOCK_LINK')
+      if (!figure.printedFigureTokens?.some(token => questionFigureTokens.has(token))) invalid('QUESTION_FIGURE_EXPLICIT_LINK')
     })
     if (!['source_checked', 'needs_review'].includes(card.bindings.knowledgePointBindingState)) invalid('QUESTION_BINDING_STATE')
     if (card.bindings.knowledgePointBindingState === 'source_checked'
