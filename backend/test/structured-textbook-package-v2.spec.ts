@@ -77,6 +77,34 @@ test('structured textbook package rejects source block text that is not on its d
   }
 })
 
+test('structured textbook package requires a source block to be split at physical-page boundaries', async () => {
+  const mismatch = await read(['source-page:001', 'source-page:002'], { mutateBook: book => {
+    book.sourceCatalog.sourceBlocks[0].physicalPageNumbers = [1, 2]
+    book.sourceCatalog.sourceBlocks[0].originalText = pageTexts[0]
+  } })
+  try {
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_SOURCE_BLOCK_SINGLE_PAGE/)
+  } finally {
+    await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('structured textbook package rejects a block outside its lesson page set or omitted from that lesson block set', async () => {
+  const wrongPage = await read(['source-page:002'], { mutateBook: book => {
+    book.sourceCatalog.sourceBlocks[0].physicalPageNumbers = [2]
+    book.sourceCatalog.sourceBlocks[0].originalText = pageTexts[1]
+  } })
+  const omitted = await read(['source-page:001'], { mutateBook: book => {
+    book.structure.chapters[0].lessons[0].originalTextbookContent.allSourceBlockRefs = []
+  } })
+  try {
+    await assert.rejects(wrongPage.result(), /STRUCTURED_TEXTBOOK_PACKAGE_LESSON_BLOCK_PAGE_LINK/)
+    await assert.rejects(omitted.result(), /STRUCTURED_TEXTBOOK_PACKAGE_LESSON_BLOCK_SET/)
+  } finally {
+    await Promise.all([rm(wrongPage.root, { recursive: true, force: true }), rm(omitted.root, { recursive: true, force: true })])
+  }
+})
+
 test('structured textbook package keeps source-block figure references and rejects inconsistent question bindings', async () => {
   const question = {
     questionRef: 'question:1', lessonRef: 'lesson:1',
@@ -191,5 +219,26 @@ test('knowledge-point candidates keep an exact textbook excerpt and stay out of 
     await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_KNOWLEDGE_POINT_DEFINITION_LINK/)
   } finally {
     await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
+  }
+})
+
+test('source-grounded AI knowledge points are retrievable and mark their source blocks', async () => {
+  const valid = await read(['source-page:001'], { mutateBook: book => {
+    book.structure.chapters[0].lessons[0].knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:1', lessonRef: 'lesson:1', name: '教材知识点',
+      textbookDefinition: pageTexts[0], sourceBlockRefs: ['source-block:1'], figureRefs: [],
+      sourceGroundingState: 'source_checked', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '仅依据关联教材原文的教学说明。', learningGoal: '说明教材知识点。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+  } })
+  try {
+    const parsed = await valid.result()
+    const source = parsed.contents.find(content => content.type === 'TEXTBOOK_SOURCE_BLOCK')
+    const point = parsed.contents.find(content => content.type === 'TEXTBOOK_KNOWLEDGE_POINT')
+    assert.deepEqual(source?.metadata?.knowledgePointKeys, ['knowledge-point:1'])
+    assert.notEqual(point?.metadata?.ragEligible, false)
+    assert.match(point?.content || '', /复核状态/)
+  } finally {
+    await rm(valid.root, { recursive: true, force: true })
   }
 })

@@ -128,7 +128,11 @@ function canonicalLessons(outline: ReviewedOutline[] | undefined, sourcePageCoun
       title: section.sectionTitle,
       sectionCode: section.sectionCode || `${chapter.chapterNo}-${section.sectionNo}`,
       pageStart: section.pageNumber || chapter.pageStart || 1,
-      pageEnd: chapter.sections[index + 1]?.pageNumber ? chapter.sections[index + 1].pageNumber! - 1 : (chapter.pageEnd || sourcePageCount),
+      // A printed page can contain the end of one lesson and the heading or
+      // opening material of the next.  Boundary pages therefore belong to
+      // both adjacent lesson page sets; blocks remain individually anchored
+      // to their one physical page.
+      pageEnd: chapter.sections[index + 1]?.pageNumber || (chapter.pageEnd || sourcePageCount),
     })),
   }))
   if (chapters.some(chapter => chapter.pageStart < 1 || chapter.pageEnd < chapter.pageStart || chapter.pageEnd > sourcePageCount || chapter.lessons.length === 0)) invalid('REVIEWED_OUTLINE')
@@ -173,6 +177,10 @@ function normalizePackage(value: unknown, source: SourceIdentity, pageTexts: str
     text(block.sourceBlockRef, 'SOURCE_BLOCK_REF', 200); text(block.lessonRef, 'SOURCE_BLOCK_LESSON', 160); text(block.originalText, 'SOURCE_BLOCK_TEXT')
     const physicalPageNumbers = positivePages(block.physicalPageNumbers, 'SOURCE_BLOCK_PAGES', source.pageCount)
     const sourcePageRefs = strings(block.sourcePageRefs, 'SOURCE_BLOCK_PAGE_REFS')
+    // A source block is the smallest auditable RAG unit.  Splitting a
+    // cross-page paragraph at ingestion keeps its primary page unambiguous;
+    // the page reader retains the unsplit original page text separately.
+    if (physicalPageNumbers.length !== 1 || sourcePageRefs.length !== 1) invalid('SOURCE_BLOCK_SINGLE_PAGE')
     const referencedPhysicalPages = sourcePageRefs.map(ref => {
       const page = sourcePageNumberByRef.get(ref)
       if (page === undefined) invalid('SOURCE_BLOCK_PAGE_REF')
@@ -217,6 +225,7 @@ function normalizePackage(value: unknown, source: SourceIdentity, pageTexts: str
         || lessonPageRefs.some(ref => {
           const pageNumber = sourcePageNumberByRef.get(ref)!
           return pageNumber < canonicalChapter.pageStart || pageNumber > canonicalChapter.pageEnd
+            || pageNumber < canonicalLesson.pageStart || pageNumber > canonicalLesson.pageEnd
         }))) invalid('LESSON_OUTLINE_LINK')
       // The package still carries the display code for audit readability, but
       // retrieval always uses the reviewed directory's stable section code.
@@ -227,7 +236,10 @@ function normalizePackage(value: unknown, source: SourceIdentity, pageTexts: str
         if (!block || block.lessonRef !== normalizedLesson.lessonRef) invalid('LESSON_BLOCK_REF')
       })
       optionalStrings(normalizedLesson.thinkingAndExercises.questionRefs, 'LESSON_QUESTIONS')
-      optionalStrings(normalizedLesson.thinkingAndExercises.exerciseBlockRefs, 'LESSON_EXERCISES').forEach(ref => { if (!sourceBlockMap.has(ref)) invalid('LESSON_EXERCISE_REF') })
+      optionalStrings(normalizedLesson.thinkingAndExercises.exerciseBlockRefs, 'LESSON_EXERCISES').forEach(ref => {
+        const block = sourceBlockMap.get(ref)
+        if (!block || block.lessonRef !== normalizedLesson.lessonRef) invalid('LESSON_EXERCISE_REF')
+      })
       lessons.push(normalizedLesson)
       for (const rawPoint of normalizedLesson.knowledgePoints) {
         const point = record(rawPoint, 'KNOWLEDGE_POINT') as unknown as KnowledgePoint
@@ -257,6 +269,18 @@ function normalizePackage(value: unknown, source: SourceIdentity, pageTexts: str
   unique(lessons, lesson => lesson.lessonRef, 'LESSON_DUPLICATE')
   unique(knowledgePoints, point => point.knowledgePointRef, 'KNOWLEDGE_POINT_DUPLICATE')
   if (sourceBlocks.some(block => !lessons.some(lesson => lesson.lessonRef === block.lessonRef))) invalid('SOURCE_BLOCK_ORPHAN')
+  // The block's lesson field alone is untrusted package input.  Reconcile it
+  // with the lesson's declared complete block set and source-page set before
+  // constructing retrieval metadata, so a block cannot be moved across a
+  // chapter/lesson merely by rewriting its lessonRef.
+  for (const lesson of lessons) {
+    const declaredBlockRefs = strings(lesson.originalTextbookContent.allSourceBlockRefs, 'LESSON_BLOCKS').sort()
+    const actualBlocks = sourceBlocks.filter(block => block.lessonRef === lesson.lessonRef)
+    const actualBlockRefs = actualBlocks.map(block => block.sourceBlockRef).sort()
+    if (!sameStrings(declaredBlockRefs, actualBlockRefs)) invalid('LESSON_BLOCK_SET')
+    const lessonPageRefs = new Set(strings(lesson.sourcePageRefs, 'LESSON_PAGES'))
+    if (actualBlocks.some(block => !lessonPageRefs.has(block.sourcePageRefs[0]))) invalid('LESSON_BLOCK_PAGE_LINK')
+  }
   return { pkg, lessons, knowledgePoints, sourceBlocks, figures, sourcePages }
 }
 
@@ -265,7 +289,8 @@ function knowledgePointContent(point: KnowledgePoint) {
     `【AI整理｜知识点】${point.name}`,
     '【教材依据（原文摘录）】', point.textbookDefinition,
     '【学习目标】', point.aiExplanation.learningGoal,
-    '【AI整理说明｜待人工语义复核】', point.aiExplanation.article,
+    '【AI整理说明】', point.aiExplanation.article,
+    '【复核状态】', point.aiExplanation.reviewState,
   ].join('\n')
 }
 
@@ -399,7 +424,9 @@ export async function readStructuredTextbookPackageV2(input: {
           chapterPath: chapter.chapterTitle, sectionPath: lesson.title, sectionCode: lesson.sectionCode,
           structuredKind: 'knowledge_point', textbookRef: pkg.textbook.textbookRef, chapterRef: chapter.chapterRef, lessonRef: lesson.lessonRef,
           sourceBlockRefs: point.sourceBlockRefs, figureRefs: point.figureRefs, sourceGroundingState: point.sourceGroundingState,
-          reviewState: point.reviewState, ragEligible: false, knowledgePoint: point,
+          reviewState: point.reviewState,
+          ...(point.sourceGroundingState === 'source_checked' ? {} : { ragEligible: false }),
+          knowledgePoint: point,
         },
       }
     }),

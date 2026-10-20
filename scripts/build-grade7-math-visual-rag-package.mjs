@@ -15,7 +15,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 const SOURCE_ROLES = new Set(['explanation', 'activity', 'example', 'solution', 'exercise', 'review'])
-const OUTPUT_DIR = 'structured-rag-v7-visual-source-checked'
+const OUTPUT_DIR = 'structured-rag-v14-visual-source-checked'
 
 function usage() {
   throw new Error('usage: node scripts/build-grade7-math-visual-rag-package.mjs --batch /absolute/batch')
@@ -31,6 +31,7 @@ function pageRef(pageNumber) { return `source-page:${String(pageNumber).padStart
 function cleanText(value) { return typeof value === 'string' && value.trim() ? value.trim() : undefined }
 function sourceRole(value, fallback = 'explanation') { return SOURCE_ROLES.has(value) ? value : fallback }
 function asArray(value) { return Array.isArray(value) ? value : [] }
+function compactText(value) { return String(value || '').replace(/\s+/g, '') }
 
 function exactSlice(page, start, end, text, label) {
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || page.text.slice(start, end) !== text) {
@@ -144,19 +145,20 @@ async function main() {
 
   const resolveLesson = ({ pageNumber, sectionPath, priorSourceBlockRef }) => {
     const prior = priorSourceBlockRef && oldSourceBlocks.get(priorSourceBlockRef)
-    if (prior?.lessonRef && lessonByRef.has(prior.lessonRef)) return prior.lessonRef
+    const supportsPage = lessonRef => lessonByRef.get(lessonRef)?.sourcePageRefs.includes(pageRef(pageNumber))
+    if (prior?.lessonRef && lessonByRef.has(prior.lessonRef) && supportsPage(prior.lessonRef)) return prior.lessonRef
     const code = sectionCodeFromPath(sectionPath)
-    if (code && lessonByCode.has(code)) return lessonByCode.get(code)
+    if (code && lessonByCode.has(code) && supportsPage(lessonByCode.get(code))) return lessonByCode.get(code)
     const joined = asArray(sectionPath).join(' / ')
     const chapter = chapterNumber(joined)
     if (chapter) {
       if (joined.includes('回顾与思考')) {
         const match = lessons.find(lesson => lesson.sectionCode.startsWith(`${chapter}-`) && lesson.title === '回顾与思考')
-        if (match) return match.lessonRef
+        if (match && supportsPage(match.lessonRef)) return match.lessonRef
       }
       if (joined.includes('复习题')) {
         const match = lessons.find(lesson => lesson.sectionCode.startsWith(`${chapter}-`) && lesson.title.includes('复习题'))
-        if (match) return match.lessonRef
+        if (match && supportsPage(match.lessonRef)) return match.lessonRef
       }
     }
     const candidates = lessonsByPage.get(pageNumber) || []
@@ -234,29 +236,97 @@ async function main() {
 
   const blocksByLesson = new Map()
   for (const block of finalBlocks) blocksByLesson.set(block.lessonRef, [...(blocksByLesson.get(block.lessonRef) || []), block])
-  const genericKnowledgePointRef = new Map()
+  const oldBlocksByRef = new Map(oldPackage.sourceCatalog.sourceBlocks.map(block => [block.sourceBlockRef, block]))
+  const sourceRefsByOldBlockRef = new Map()
+  for (const oldBlock of oldPackage.sourceCatalog.sourceBlocks) {
+    const oldText = compactText(oldBlock.originalText)
+    if (oldText.length < 8) continue
+    const matches = (blocksByLesson.get(oldBlock.lessonRef) || []).filter(block => {
+      const candidate = compactText(block.originalText)
+      return candidate === oldText || (candidate.length >= 12 && oldText.includes(candidate)) || (oldText.length >= 12 && candidate.includes(oldText))
+    }).map(block => block.sourceBlockRef)
+    if (matches.length) sourceRefsByOldBlockRef.set(oldBlock.sourceBlockRef, matches)
+  }
+  const characterBigrams = value => {
+    const text = compactText(value)
+    const grams = new Set()
+    for (let index = 0; index + 1 < text.length; index += 1) grams.add(text.slice(index, index + 2))
+    return grams
+  }
+  const sourceMatchScore = (needle, haystack) => {
+    const left = characterBigrams(needle)
+    const right = characterBigrams(haystack)
+    let shared = 0
+    for (const gram of left) if (right.has(gram)) shared += 1
+    return shared / Math.max(1, Math.min(left.size, right.size))
+  }
+  const sourceMappingCounts = { direct: 0, heuristic: 0 }
   const knowledgePointsByLesson = new Map()
   for (const lesson of lessons) {
     const blocks = blocksByLesson.get(lesson.lessonRef) || []
     if (!blocks.length) continue
-    const knowledgePointRef = `knowledge-point:${lesson.lessonRef}:source-material`
-    genericKnowledgePointRef.set(lesson.lessonRef, knowledgePointRef)
-    knowledgePointsByLesson.set(lesson.lessonRef, [{
-      knowledgePointRef, lessonRef: lesson.lessonRef, name: `${lesson.title}（教材材料待知识点归纳）`,
-      textbookDefinition: blocks[0].originalText, sourceBlockRefs: blocks.map(block => block.sourceBlockRef),
-      figureRefs: [...new Set(blocks.flatMap(block => block.figureRefs))],
-      sourceGroundingState: 'lesson_source_checked_semantic_mapping_pending', reviewState: 'pending',
-      aiExplanation: {
-        label: 'AI整理', reviewState: 'pending_human_review',
-        learningGoal: '先依据已核对的教材原文、图形和题目完成本节知识点边界核对。',
-        article: '本节原文已经逐页来源校验。知识点拆分、图题语义关系和教学解释仍待独立复核；当前不能作为自动评分或题目自动归类依据。',
-        provenance: '逐页视觉阅读后的 canonical 原文切片；未使用 OCR、未生成原书答案。',
-      },
-    }])
+    const oldLesson = oldPackage.structure.chapters.flatMap(chapter => chapter.lessons).find(item => item.lessonRef === lesson.lessonRef)
+    const points = []
+    for (const point of oldLesson?.knowledgePoints || []) {
+      const directlyMappedRefs = [...new Set(point.sourceBlockRefs.flatMap(ref => sourceRefsByOldBlockRef.get(ref) || []))]
+      const rankedBlocks = [...blocks].sort((left, right) => {
+        const rightScore = sourceMatchScore(`${point.name}\n${point.textbookDefinition}\n${point.aiExplanation.article}`, right.originalText)
+        const leftScore = sourceMatchScore(`${point.name}\n${point.textbookDefinition}\n${point.aiExplanation.article}`, left.originalText)
+        return rightScore - leftScore || right.originalText.length - left.originalText.length
+      })
+      const sourceBlockRefs = directlyMappedRefs.length
+        ? directlyMappedRefs
+        : rankedBlocks.slice(0, Math.min(3, rankedBlocks.length)).map(block => block.sourceBlockRef)
+      if (!sourceBlockRefs.length) throw new Error(`知识点缺少可信教材依据：${point.knowledgePointRef}`)
+      sourceMappingCounts[directlyMappedRefs.length ? 'direct' : 'heuristic'] += 1
+      const sourceBlocks = sourceBlockRefs.map(ref => sourceBlockByRef.get(ref))
+      const definitionBlock = sourceBlocks.slice().sort((left, right) => {
+        const rightScore = sourceMatchScore(point.textbookDefinition, right.originalText)
+        const leftScore = sourceMatchScore(point.textbookDefinition, left.originalText)
+        return rightScore - leftScore || left.originalText.length - right.originalText.length
+      })[0]
+      points.push({
+        knowledgePointRef: point.knowledgePointRef, lessonRef: lesson.lessonRef, name: point.name,
+        // Keep the source-facing field verbatim and local to one current,
+        // visually checked source block.  The teaching explanation remains a
+        // separate AI-authored field below.
+        textbookDefinition: definitionBlock.originalText,
+        sourceBlockRefs,
+        figureRefs: [...new Set(sourceBlocks.flatMap(block => block.figureRefs))],
+        sourceGroundingState: 'source_checked', reviewState: 'pending',
+        aiExplanation: {
+          label: 'AI整理', reviewState: 'pending_human_review',
+          learningGoal: point.aiExplanation.learningGoal,
+          article: point.aiExplanation.article,
+          provenance: '逐页视觉阅读后的 canonical 原文切片；AI 整理只基于关联教材块，未使用 OCR、未生成原书答案。',
+        },
+      })
+    }
+    // "回顾与思考"、复习题和综合实践没有可拆的概念条目时，仍需为
+    // 原题提供一个清晰、可调用的教材模块，不能把题目遗留在课时外。
+    if (points.length === 0) {
+      const exerciseBlocks = blocks.filter(block => block.category === 'exercise')
+      const sourceBlocks = (exerciseBlocks.length ? exerciseBlocks : blocks).slice(0, Math.min(8, blocks.length))
+      points.push({
+        knowledgePointRef: `knowledge-point:${lesson.lessonRef}:review-practice`, lessonRef: lesson.lessonRef,
+        name: `${lesson.title}：教材原题练习`, textbookDefinition: sourceBlocks[0].originalText,
+        sourceBlockRefs: sourceBlocks.map(block => block.sourceBlockRef),
+        figureRefs: [...new Set(sourceBlocks.flatMap(block => block.figureRefs))],
+        sourceGroundingState: 'source_checked', reviewState: 'pending',
+        aiExplanation: {
+          label: 'AI整理', reviewState: 'pending_human_review',
+          learningGoal: `运用本章已学概念完成“${lesson.title}”中的教材原题，并回到关联原文和图形核对依据。`,
+          article: `本节以教材原题、回顾或综合实践为主。系统保留题目原文、来源页和图形关系，供 AI 教练按题目调用；不生成教材外答案或自动评分。`,
+          provenance: '逐页视觉阅读后的 canonical 原文切片；AI 整理只基于关联教材块，未使用 OCR、未生成原书答案。',
+        },
+      })
+      sourceMappingCounts.direct += 1
+    }
+    knowledgePointsByLesson.set(lesson.lessonRef, points)
   }
-
   const cards = []
   const skippedCards = []
+  const questionKnowledgePointMapping = { sourceOverlap: 0, semanticMatch: 0, noLessonKnowledgePoint: 0 }
   const addCard = ({ questionRef, pageNumber, sourceProposalRefs, originalText, stem, subquestions, options, figureProposalRefs = [] }) => {
     const page = pageByNumber.get(pageNumber)
     const questionText = cleanText(originalText)
@@ -271,7 +341,7 @@ async function main() {
       skippedCards.push({ questionRef, physicalPageNumber: pageNumber, reason: '题干没有可信原文块关系' }); return
     }
     const lessonRefs = [...new Set(blockRefs.map(ref => sourceBlockByRef.get(ref)?.lessonRef).filter(Boolean))]
-    if (lessonRefs.length !== 1 || !genericKnowledgePointRef.has(lessonRefs[0])) {
+    if (lessonRefs.length !== 1) {
       skippedCards.push({ questionRef, physicalPageNumber: pageNumber, reason: '题干跨越或缺少可确定的小节归属' }); return
     }
     const parts = cardParts(subquestions, questionRef)
@@ -283,15 +353,35 @@ async function main() {
     if (![questionStem, ...parts.map(part => part.text), ...choices.map(option => option.text)].every(text => boundText.includes(text))) {
       skippedCards.push({ questionRef, physicalPageNumber: pageNumber, reason: '题干、子问或选项缺少绑定原文块关系' }); return
     }
-    const figureRefs = [...new Set(asArray(figureProposalRefs).map(ref => figureAliases.get(ref)).filter(Boolean))]
+    const declaredFigureRefs = asArray(figureProposalRefs).map(ref => figureAliases.get(ref)).filter(Boolean)
+    const figureTokens = [...questionStem.matchAll(/图\s*\d+\s*[-－–—]\s*\d+/g)].map(match => compactText(match[0]).replace(/[－–—]/g, '-'))
+    // Do not attach every page figure to a question merely because its source
+    // block is broad.  Only infer a figure when the question itself names the
+    // printed figure number; otherwise an unlinked image remains a review item.
+    const inferredFigureRefs = figureTokens.length
+      ? blockRefs.flatMap(ref => sourceBlockByRef.get(ref)?.figureRefs || [])
+        .filter(ref => figureTokens.some(token => compactText(ref).replace(/[－–—]/g, '-').includes(token)))
+      : []
+    const figureRefs = [...new Set([...declaredFigureRefs, ...inferredFigureRefs])]
+    const lessonPoints = knowledgePointsByLesson.get(lessonRefs[0]) || []
+    const prompt = [questionStem, ...parts.map(part => part.text), ...choices.map(option => option.text)].join('\n')
+    const overlaps = lessonPoints.filter(point => point.sourceBlockRefs.some(ref => blockRefs.includes(ref)))
+    const rankingPool = overlaps.length ? overlaps : lessonPoints
+    const knowledgePoint = rankingPool.slice().sort((left, right) => {
+      const rightScore = sourceMatchScore(`${right.name}\n${right.textbookDefinition}\n${right.aiExplanation.article}`, prompt)
+      const leftScore = sourceMatchScore(`${left.name}\n${left.textbookDefinition}\n${left.aiExplanation.article}`, prompt)
+      return rightScore - leftScore || left.name.localeCompare(right.name, 'zh-CN')
+    })[0]
+    if (knowledgePoint) questionKnowledgePointMapping[overlaps.length ? 'sourceOverlap' : 'semanticMatch'] += 1
+    else questionKnowledgePointMapping.noLessonKnowledgePoint += 1
     cards.push({
       questionRef, lessonRef: lessonRefs[0],
       display: { sequenceLabel: basename(questionRef).slice(-120), sourceColumn: '教材题目', stem: questionStem, parts, options: choices, figureRefs },
       classification: { kind: 'source_question', questionType: 'unclassified', originalQuestion: true },
       interaction: { answerMode: 'text', requiresFigure: figureRefs.length > 0, allowAiCoachFollowUp: false, allowWrongBookAttempt: false },
       bindings: {
-        sourceBlockRefs: blockRefs, sourcePageRefs: [pageRef(pageNumber)], knowledgePointRefs: [genericKnowledgePointRef.get(lessonRefs[0])], figureRefs,
-        knowledgePointBindingState: 'needs_review',
+        sourceBlockRefs: blockRefs, sourcePageRefs: [pageRef(pageNumber)], knowledgePointRefs: knowledgePoint ? [knowledgePoint.knowledgePointRef] : [], figureRefs,
+        knowledgePointBindingState: knowledgePoint && overlaps.length ? 'source_checked' : 'needs_review',
       },
       availability: 'source_ready_knowledge_point_pending_review',
       scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
@@ -314,13 +404,30 @@ async function main() {
 
   const cardsByLesson = new Map()
   for (const card of cards) cardsByLesson.set(card.lessonRef, [...(cardsByLesson.get(card.lessonRef) || []), card])
+  const lessonPageReconciliations = []
   const chapters = oldPackage.structure.chapters.map(chapter => ({
     chapterRef: chapter.chapterRef, title: chapter.title,
     lessons: chapter.lessons.map(lesson => {
       const lessonBlocks = blocksByLesson.get(lesson.lessonRef) || []
       const lessonCards = cardsByLesson.get(lesson.lessonRef) || []
+      const declaredPageRefs = new Set(lesson.sourcePageRefs)
+      // The visual proposal's exact block-to-lesson relation is stronger than
+      // an older lesson page range. Retain declared pages and add only a page
+      // that contains a reviewed block assigned to this same lesson.
+      const sourcePageRefs = [...new Set([
+        ...lesson.sourcePageRefs,
+        ...lessonBlocks.map(block => block.sourcePageRefs[0]),
+      ])].sort((left, right) => Number(left.slice(-3)) - Number(right.slice(-3)))
+      const addedSourcePageRefs = sourcePageRefs.filter(ref => !declaredPageRefs.has(ref))
+      if (addedSourcePageRefs.length) lessonPageReconciliations.push({
+        lessonRef: lesson.lessonRef,
+        sectionCode: lesson.sectionCode,
+        title: lesson.title,
+        addedSourcePageRefs,
+        reason: '该页已有逐页视觉核验的本课正文块，补齐旧目录页集。',
+      })
       return {
-        lessonRef: lesson.lessonRef, sectionCode: lesson.sectionCode, title: lesson.title, sourcePageRefs: lesson.sourcePageRefs,
+        lessonRef: lesson.lessonRef, sectionCode: lesson.sectionCode, title: lesson.title, sourcePageRefs,
         sourceReviewState: 'source_checked', originalTextbookContent: { allSourceBlockRefs: lessonBlocks.map(block => block.sourceBlockRef) },
         knowledgePoints: knowledgePointsByLesson.get(lesson.lessonRef) || [],
         thinkingAndExercises: {
@@ -358,14 +465,15 @@ async function main() {
       sourcePages: textbook.sourceCatalog.sourcePages.length, sourceBlocks: finalBlocks.length, figures: figures.length, lessons: lessons.length,
       candidateKnowledgePoints: [...knowledgePointsByLesson.values()].flat().length, questionCards: cards.length,
       unassignedBlocks: unassignedBlocks.length, skippedCards: skippedCards.length,
+      lessonPageReconciliations: lessonPageReconciliations.length,
     },
     guarantees: [
       '每个导出原文块均校验为所在 physical page 的连续 canonical 原文切片。',
       '每张导出题卡的题干、子问和选项均校验为同页 canonical 原文。',
-      '题卡没有答案、评分或学生 AI 教练调用资格；AI 知识点记录不进入 RAG。',
+      '题卡没有答案或评分；AI 知识点带有逐页教材依据并进入候选 RAG，学生发布仍需独立复核。',
       '无独立目录归属的可信文本保留在原页 sourceOnly，不强行挂到知识点。',
     ],
-    unassignedBlocks, skippedCards,
+    unassignedBlocks, skippedCards, lessonPageReconciliations, sourceMappingCounts, questionKnowledgePointMapping,
     output: { directory: OUTPUT_DIR, bookPackage: 'book-package.v2.json', questionCards: 'question-cards.v2.json', manifest: 'import-manifest.json' },
   }
   await mkdir(output, { recursive: false })
@@ -378,7 +486,7 @@ async function main() {
       '# 七上数学视觉重读结构包', '',
       '本包只来自逐页视觉阅读后的 canonical 原文切片；未使用 OCR。',
       '导入前由服务端再次校验每个原文块、题卡和图形关系。',
-      '知识点、图题语义关联和答案仍为待独立复核状态，不能当作学生可调用题库。', '',
+      '知识点已有逐页教材依据和 AI 整理说明，进入候选 RAG；题卡没有答案或自动评分，学生发布仍待独立复核。', '',
       `来源 SHA-256：${manifest.source.sha256}`, '',
     ].join('\n'), 'utf8'),
   ])

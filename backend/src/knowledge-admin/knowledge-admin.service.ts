@@ -1672,9 +1672,97 @@ export class KnowledgeAdminService {
   /** 获取文档解析后的文本内容（用于预览） */
   async getDocumentContent(docId: number, format?: string) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId },
-      select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true },
+      select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true, currentReadyVersionId: true },
     })
     if (!doc) throw new NotFoundException('文档不存在')
+
+    // A versioned document must never fall through to legacy tables: the
+    // latter can contain an older generation with different textbook pages.
+    // Read the root's current ready generation only, and surface an integrity
+    // failure instead of presenting stale content as the active textbook.
+    if (doc.currentReadyVersionId) {
+      const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { id: doc.currentReadyVersionId, documentId: doc.id, status: 'ready' },
+        select: { id: true, versionRef: true },
+      })
+      if (!version) throw new ConflictException('versioned_document_content_not_ready')
+
+      const [blocks, actualChunkCount] = await Promise.all([
+        this.prisma.documentVersionBlock.findMany({
+          where: { documentVersionId: version.id },
+          orderBy: { blockIndex: 'asc' },
+          take: 5000,
+        }),
+        this.prisma.documentVersionChunk.count({ where: { documentVersionId: version.id } }),
+      ])
+      const fileInfo = {
+        id: doc.id, fileName: doc.fileName, fileType: doc.fileType,
+        chunkStatus: doc.chunkStatus, failureReason: doc.failureReason,
+        versionRef: version.versionRef,
+      }
+      if (blocks.length > 0) {
+        const previewText = this.blockifyService.generatePreviewText(blocks as any)
+        const rawText = blocks.map(block => block.content).join('\n')
+        return {
+          source: 'version_blocks',
+          totalBlocks: blocks.length,
+          totalChunks: actualChunkCount,
+          fileInfo,
+          blocks: blocks.map(block => ({
+            blockIndex: block.blockIndex,
+            blockType: block.blockType,
+            content: block.content,
+            normalizedContent: block.normalizedContent,
+            isPreviewVisible: block.isPreviewVisible,
+            isRagEligible: block.isRagEligible,
+            qualityLevel: block.qualityLevel,
+          })),
+          plainText: rawText,
+          previewText,
+        }
+      }
+
+      const contents = await this.prisma.documentVersionContent.findMany({
+        where: { documentVersionId: version.id },
+        orderBy: { sortOrder: 'asc' },
+        take: 5000,
+        select: { contentType: true, pageNumber: true, sheetName: true, rowIndex: true, title: true, content: true, charCount: true, metadata: true, sortOrder: true },
+      })
+      if (contents.length > 0) {
+        const rawText = contents.map(content => {
+          const prefix = content.sheetName ? `[${content.sheetName}#${content.rowIndex}] ` : content.pageNumber ? `[第${content.pageNumber}页] ` : content.title ? `[${content.title}] ` : ''
+          return prefix + content.content
+        }).join('\n')
+        return {
+          source: 'version_document_content',
+          totalRows: contents.length,
+          totalChunks: actualChunkCount,
+          fileInfo,
+          contents,
+          plainText: rawText,
+          previewText: this.parser.generatePreviewFromContents(contents as any, doc.fileName),
+        }
+      }
+
+      const chunks = await this.prisma.documentVersionChunk.findMany({
+        where: { documentVersionId: version.id },
+        orderBy: { chunkIndex: 'asc' },
+        select: { chunkIndex: true, content: true },
+        take: 5000,
+      })
+      if (chunks.length > 0) {
+        const rawText = chunks.map(chunk => chunk.content).join('\n\n---\n\n')
+        return {
+          source: 'version_chunks',
+          totalChunks: chunks.length,
+          fileInfo,
+          contents: chunks.map(chunk => ({ content: chunk.content, sectionIndex: chunk.chunkIndex })),
+          plainText: rawText,
+          previewText: rawText,
+        }
+      }
+      throw new ConflictException('versioned_document_content_not_ready')
+    }
 
     // ★ 实际 KnowledgeChunk 数量（用于前端"Chunk:"显示，不与 DocumentContent 行数混淆）
     const actualChunkCount = await this.prisma.knowledgeChunk.count({ where: { documentId: docId } })
