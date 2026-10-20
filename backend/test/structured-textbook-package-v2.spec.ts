@@ -111,7 +111,7 @@ test('structured textbook package keeps source-block figure references and rejec
     display: { sequenceLabel: '例 1', sourceColumn: '例题', stem: '题干', parts: [], options: [], figureRefs: ['figure:1'] },
     classification: { kind: 'example', questionType: 'short_answer', originalQuestion: true },
     interaction: { answerMode: 'text', requiresFigure: true, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
-    bindings: { sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:002'], knowledgePointRefs: [], figureRefs: ['figure:1'], knowledgePointBindingState: 'needs_review' },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:002'], knowledgePointRefs: [], figureRefs: ['figure:1'], knowledgePointBindingState: 'needs_review' },
     availability: 'source_ready_knowledge_point_pending_review',
     scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
   }
@@ -140,7 +140,7 @@ test('structured textbook package rejects question text that cannot be read on i
     display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: '教材页中不存在的题干', parts: [], options: [], figureRefs: [] },
     classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
     interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
-    bindings: { sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
     availability: 'source_ready_knowledge_point_pending_review',
     scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
   }
@@ -158,7 +158,7 @@ test('structured textbook package rejects a question whose text is not in its bo
     display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: pageTexts[1], parts: [], options: [], figureRefs: [] },
     classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
     interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
-    bindings: { sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001', 'source-page:002'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001', 'source-page:002'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
     availability: 'source_ready_knowledge_point_pending_review',
     scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
   }
@@ -167,6 +167,33 @@ test('structured textbook package rejects a question whose text is not in its bo
     await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_TEXT_LINK/)
   } finally {
     await rm(mismatch.root, { recursive: true, force: true })
+  }
+})
+
+test('source questions retain their original lesson module when no knowledge-point relation is proven', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '复习题 1', sourceColumn: '复习题', stem: pageTexts[0], parts: [], options: [], figureRefs: [] },
+    classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: false, allowWrongBookAttempt: false },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:1'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const valid = await read(['source-page:001'], { mutateBook: book => {
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [question] })
+  const mismatch = await read(['source-page:001'], { mutateBook: book => {
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [{ ...question, bindings: { ...question.bindings, moduleRef: 'lesson:other' } }] })
+  try {
+    const parsed = await valid.result()
+    const card = parsed.contents.find(content => content.type === 'TEXTBOOK_QUESTION_CARD')
+    assert.equal(card?.metadata?.moduleRef, 'lesson:1')
+    assert.deepEqual(card?.metadata?.knowledgePointKeys, [])
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_MODULE_LINK/)
+  } finally {
+    await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
   }
 })
 

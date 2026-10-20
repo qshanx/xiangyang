@@ -48,7 +48,7 @@ type QuestionCard = {
   display: { sequenceLabel: string; sourceColumn: string; stem: string; parts: Array<{ partRef: string; label?: string; text: string }>; options: Array<{ key: string; text: string }>; figureRefs: string[] }
   classification: { kind: string; questionType: string; originalQuestion: boolean }
   interaction: { answerMode: string; requiresFigure: boolean; allowAiCoachFollowUp: boolean; allowWrongBookAttempt: boolean }
-  bindings: { sourceBlockRefs: string[]; sourcePageRefs: string[]; knowledgePointRefs: string[]; figureRefs: string[]; knowledgePointBindingState: string }
+  bindings: { moduleRef: string; sourceBlockRefs: string[]; sourcePageRefs: string[]; knowledgePointRefs: string[]; figureRefs: string[]; knowledgePointBindingState: string }
   availability: 'knowledge_point_ready' | 'source_ready_knowledge_point_pending_review'
   scoring: { mode: string; originalAnswerState: string; answerKey: null; sourceSolutionBlockRefs: string[]; aiAnswerState: string }
 }
@@ -359,6 +359,11 @@ export async function readStructuredTextbookPackageV2(input: {
     if (questionTexts.some(value => !sourceText.includes(value))) invalid('QUESTION_TEXT_LINK')
     const boundSourceText = sourceBlockRefs.map(ref => blockMap.get(ref)!.originalText).join('\n')
     if (questionTexts.some(value => !boundSourceText.includes(value))) invalid('QUESTION_BLOCK_TEXT_LINK')
+    // A lesson is the stable calling module for every source question.  It is
+    // intentionally distinct from an optional knowledge-point relation:
+    // review sections and integrated practice keep their original directory
+    // identity instead of being fabricated into semantic knowledge points.
+    if (text(card.bindings.moduleRef, 'QUESTION_MODULE_REF', 160) !== card.lessonRef) invalid('QUESTION_MODULE_LINK')
     strings(card.bindings.knowledgePointRefs, 'QUESTION_KNOWLEDGE_POINTS', 100).forEach(ref => { if (!pointMap.has(ref)) invalid('QUESTION_KNOWLEDGE_POINT_REF') })
     const figureRefs = optionalStrings(card.bindings.figureRefs, 'QUESTION_FIGURES', 200)
     if (!sameStrings([...displayFigureRefs].sort(), [...figureRefs].sort())) invalid('QUESTION_FIGURE_LINK')
@@ -440,7 +445,7 @@ export async function readStructuredTextbookPackageV2(input: {
           textbookBlockKey: `question-card:${card.questionRef}`, knowledgePointKeys: card.bindings.knowledgePointRefs, contentRole: 'question_card', sourcePages: pages,
           chapterPath: chapter.chapterTitle, sectionPath: lesson.title, sectionCode: lesson.sectionCode,
           structuredKind: 'question_card', textbookRef: pkg.textbook.textbookRef, chapterRef: chapter.chapterRef, lessonRef: lesson.lessonRef,
-          questionRef: card.questionRef, sourceBlockRefs: card.bindings.sourceBlockRefs, figureRefs: card.bindings.figureRefs,
+          questionRef: card.questionRef, moduleRef: card.bindings.moduleRef, sourceBlockRefs: card.bindings.sourceBlockRefs, figureRefs: card.bindings.figureRefs,
           availability: card.availability, knowledgePointBindingState: card.bindings.knowledgePointBindingState, ragEligible: false,
           questionCard: card,
         },

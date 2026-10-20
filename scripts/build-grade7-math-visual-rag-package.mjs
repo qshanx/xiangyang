@@ -15,7 +15,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 const SOURCE_ROLES = new Set(['explanation', 'activity', 'example', 'solution', 'exercise', 'review'])
-const OUTPUT_DIR = 'structured-rag-v14-visual-source-checked'
+const OUTPUT_DIR = 'structured-rag-v15-visual-source-checked'
 
 function usage() {
   throw new Error('usage: node scripts/build-grade7-math-visual-rag-package.mjs --batch /absolute/batch')
@@ -260,7 +260,7 @@ async function main() {
     for (const gram of left) if (right.has(gram)) shared += 1
     return shared / Math.max(1, Math.min(left.size, right.size))
   }
-  const sourceMappingCounts = { direct: 0, heuristic: 0 }
+  const sourceMappingCounts = { direct: 0, semanticMappingPending: 0 }
   const knowledgePointsByLesson = new Map()
   for (const lesson of lessons) {
     const blocks = blocksByLesson.get(lesson.lessonRef) || []
@@ -278,7 +278,10 @@ async function main() {
         ? directlyMappedRefs
         : rankedBlocks.slice(0, Math.min(3, rankedBlocks.length)).map(block => block.sourceBlockRef)
       if (!sourceBlockRefs.length) throw new Error(`知识点缺少可信教材依据：${point.knowledgePointRef}`)
-      sourceMappingCounts[directlyMappedRefs.length ? 'direct' : 'heuristic'] += 1
+      const sourceGroundingState = directlyMappedRefs.length
+        ? 'source_checked'
+        : 'lesson_source_checked_semantic_mapping_pending'
+      sourceMappingCounts[directlyMappedRefs.length ? 'direct' : 'semanticMappingPending'] += 1
       const sourceBlocks = sourceBlockRefs.map(ref => sourceBlockByRef.get(ref))
       const definitionBlock = sourceBlocks.slice().sort((left, right) => {
         const rightScore = sourceMatchScore(point.textbookDefinition, right.originalText)
@@ -293,40 +296,22 @@ async function main() {
         textbookDefinition: definitionBlock.originalText,
         sourceBlockRefs,
         figureRefs: [...new Set(sourceBlocks.flatMap(block => block.figureRefs))],
-        sourceGroundingState: 'source_checked', reviewState: 'pending',
+        sourceGroundingState, reviewState: 'pending',
         aiExplanation: {
           label: 'AI整理', reviewState: 'pending_human_review',
           learningGoal: point.aiExplanation.learningGoal,
           article: point.aiExplanation.article,
-          provenance: '逐页视觉阅读后的 canonical 原文切片；AI 整理只基于关联教材块，未使用 OCR、未生成原书答案。',
+          provenance: sourceGroundingState === 'source_checked'
+            ? '逐页视觉阅读后的 canonical 原文切片；AI 整理只基于关联教材块，未使用 OCR、未生成原书答案。'
+            : '课时原页已逐页核对；当前 AI 知识点与具体教材块的语义关系仍待人工复核，未进入候选 RAG。',
         },
       })
-    }
-    // "回顾与思考"、复习题和综合实践没有可拆的概念条目时，仍需为
-    // 原题提供一个清晰、可调用的教材模块，不能把题目遗留在课时外。
-    if (points.length === 0) {
-      const exerciseBlocks = blocks.filter(block => block.category === 'exercise')
-      const sourceBlocks = (exerciseBlocks.length ? exerciseBlocks : blocks).slice(0, Math.min(8, blocks.length))
-      points.push({
-        knowledgePointRef: `knowledge-point:${lesson.lessonRef}:review-practice`, lessonRef: lesson.lessonRef,
-        name: `${lesson.title}：教材原题练习`, textbookDefinition: sourceBlocks[0].originalText,
-        sourceBlockRefs: sourceBlocks.map(block => block.sourceBlockRef),
-        figureRefs: [...new Set(sourceBlocks.flatMap(block => block.figureRefs))],
-        sourceGroundingState: 'source_checked', reviewState: 'pending',
-        aiExplanation: {
-          label: 'AI整理', reviewState: 'pending_human_review',
-          learningGoal: `运用本章已学概念完成“${lesson.title}”中的教材原题，并回到关联原文和图形核对依据。`,
-          article: `本节以教材原题、回顾或综合实践为主。系统保留题目原文、来源页和图形关系，供 AI 教练按题目调用；不生成教材外答案或自动评分。`,
-          provenance: '逐页视觉阅读后的 canonical 原文切片；AI 整理只基于关联教材块，未使用 OCR、未生成原书答案。',
-        },
-      })
-      sourceMappingCounts.direct += 1
     }
     knowledgePointsByLesson.set(lesson.lessonRef, points)
   }
   const cards = []
   const skippedCards = []
-  const questionKnowledgePointMapping = { sourceOverlap: 0, semanticMatch: 0, noLessonKnowledgePoint: 0 }
+  const questionKnowledgePointMapping = { sourceOverlap: 0, lessonModuleOnly: 0 }
   const addCard = ({ questionRef, pageNumber, sourceProposalRefs, originalText, stem, subquestions, options, figureProposalRefs = [] }) => {
     const page = pageByNumber.get(pageNumber)
     const questionText = cleanText(originalText)
@@ -365,23 +350,25 @@ async function main() {
     const figureRefs = [...new Set([...declaredFigureRefs, ...inferredFigureRefs])]
     const lessonPoints = knowledgePointsByLesson.get(lessonRefs[0]) || []
     const prompt = [questionStem, ...parts.map(part => part.text), ...choices.map(option => option.text)].join('\n')
-    const overlaps = lessonPoints.filter(point => point.sourceBlockRefs.some(ref => blockRefs.includes(ref)))
-    const rankingPool = overlaps.length ? overlaps : lessonPoints
-    const knowledgePoint = rankingPool.slice().sort((left, right) => {
+    // Only a direct shared textbook block proves a question-to-point link.
+    // A same-lesson semantic resemblance stays available through moduleRef for
+    // a reviewer, but must not be persisted as a factual point relation.
+    const overlaps = lessonPoints.filter(point => point.sourceGroundingState === 'source_checked' && point.sourceBlockRefs.some(ref => blockRefs.includes(ref)))
+    const knowledgePoint = overlaps.slice().sort((left, right) => {
       const rightScore = sourceMatchScore(`${right.name}\n${right.textbookDefinition}\n${right.aiExplanation.article}`, prompt)
       const leftScore = sourceMatchScore(`${left.name}\n${left.textbookDefinition}\n${left.aiExplanation.article}`, prompt)
       return rightScore - leftScore || left.name.localeCompare(right.name, 'zh-CN')
     })[0]
-    if (knowledgePoint) questionKnowledgePointMapping[overlaps.length ? 'sourceOverlap' : 'semanticMatch'] += 1
-    else questionKnowledgePointMapping.noLessonKnowledgePoint += 1
+    if (knowledgePoint) questionKnowledgePointMapping.sourceOverlap += 1
+    else questionKnowledgePointMapping.lessonModuleOnly += 1
     cards.push({
       questionRef, lessonRef: lessonRefs[0],
       display: { sequenceLabel: basename(questionRef).slice(-120), sourceColumn: '教材题目', stem: questionStem, parts, options: choices, figureRefs },
       classification: { kind: 'source_question', questionType: 'unclassified', originalQuestion: true },
       interaction: { answerMode: 'text', requiresFigure: figureRefs.length > 0, allowAiCoachFollowUp: false, allowWrongBookAttempt: false },
       bindings: {
-        sourceBlockRefs: blockRefs, sourcePageRefs: [pageRef(pageNumber)], knowledgePointRefs: knowledgePoint ? [knowledgePoint.knowledgePointRef] : [], figureRefs,
-        knowledgePointBindingState: knowledgePoint && overlaps.length ? 'source_checked' : 'needs_review',
+        moduleRef: lessonRefs[0], sourceBlockRefs: blockRefs, sourcePageRefs: [pageRef(pageNumber)], knowledgePointRefs: knowledgePoint ? [knowledgePoint.knowledgePointRef] : [], figureRefs,
+        knowledgePointBindingState: knowledgePoint ? 'source_checked' : 'needs_review',
       },
       availability: 'source_ready_knowledge_point_pending_review',
       scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
@@ -470,7 +457,7 @@ async function main() {
     guarantees: [
       '每个导出原文块均校验为所在 physical page 的连续 canonical 原文切片。',
       '每张导出题卡的题干、子问和选项均校验为同页 canonical 原文。',
-      '题卡没有答案或评分；AI 知识点带有逐页教材依据并进入候选 RAG，学生发布仍需独立复核。',
+      '题卡没有答案或评分；每题以原课时为模块，只有直接教材块关系的知识点进入候选 RAG，学生发布仍需独立复核。',
       '无独立目录归属的可信文本保留在原页 sourceOnly，不强行挂到知识点。',
     ],
     unassignedBlocks, skippedCards, lessonPageReconciliations, sourceMappingCounts, questionKnowledgePointMapping,
