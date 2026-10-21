@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T00:06:47.514Z",
+  "generatedAt": "2026-10-21T00:35:22.083Z",
   "command": "node --test test/grade9-textbook-review.browser.integration.spec.mjs",
   "runtime": "current Vue page served by Vite with intercepted safe fixture APIs; no production writes",
   "fixtures": {
@@ -102,7 +102,24 @@
         "scrollHeight": 5812,
         "clientHeight": 591
       },
-      "closeAction": "header-close-button",
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 8,
+          "y": 8.4375,
+          "width": 304,
+          "height": 869.390625
+        },
+        "closeButton": {
+          "x": 264,
+          "y": 8.4375,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
       "noHorizontalOverflow": true
     },
     {
@@ -132,7 +149,24 @@
         "scrollHeight": 5812,
         "clientHeight": 591
       },
-      "closeAction": "header-close-button",
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 8,
+          "y": 8.4375,
+          "width": 374,
+          "height": 848.28125
+        },
+        "closeButton": {
+          "x": 334,
+          "y": 8.4375,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
       "noHorizontalOverflow": true
     },
     {
@@ -162,7 +196,24 @@
         "scrollHeight": 4200,
         "clientHeight": 591
       },
-      "closeAction": "header-close-button",
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 8,
+          "y": 8.4375,
+          "width": 414,
+          "height": 830.28125
+        },
+        "closeButton": {
+          "x": 374,
+          "y": 8.4375,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
       "noHorizontalOverflow": true
     },
     {
@@ -192,7 +243,24 @@
         "scrollHeight": 2944,
         "clientHeight": 648
       },
-      "closeAction": "header-close-button",
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 76.796875,
+          "y": 18,
+          "width": 870.390625,
+          "height": 805.59375
+        },
+        "closeButton": {
+          "x": 899.1875,
+          "y": 18,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
       "noHorizontalOverflow": true
     },
     {
@@ -222,7 +290,24 @@
         "scrollHeight": 2944,
         "clientHeight": 648
       },
-      "closeAction": "header-close-button",
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 140,
+          "y": 18,
+          "width": 1160,
+          "height": 805.59375
+        },
+        "closeButton": {
+          "x": 1252,
+          "y": 18,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
       "noHorizontalOverflow": true
     },
     {
@@ -341,125 +426,25 @@
   ],
   "screenshots": [
     {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-70-320.png",
-      "sha256": "b6a263986685d8f106bb59087cf332537d4b709f8a6c2166dc1fa455842c60f6"
+      "path": "versioned-preview-screenshots/versioned-preview-320.png",
+      "sha256": "6ea28ad2e047e58650056b46350190eb906c7efd8bb0033a258d142bc8a19c93"
     },
     {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/versioned-preview-320.png",
-      "sha256": "4dad2373bd8ad707732affa593c504537ac8363c5563f341b2e9069a5970b2e2"
+      "path": "versioned-preview-screenshots/versioned-preview-390.png",
+      "sha256": "3ba4e4f50d7869b32969ea8a6761e4f8bb55a748727872dfe1e11dde9b9d2cef"
     },
     {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-73-320.png",
-      "sha256": "5f5d2a111b22d62c16e55872defa354ace71c68d7293355904c7d6a1d87f3a32"
+      "path": "versioned-preview-screenshots/versioned-preview-430.png",
+      "sha256": "6f898ba977a6dc7ff357c85bb480848de2fe32d4bfb844d8651492928b1b3ed3"
     },
     {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-70-390.png",
-      "sha256": "c148a771913f51367c135b10ac9be779c018814f922a60d7bec03fd1a78f9bd0"
+      "path": "versioned-preview-screenshots/versioned-preview-1024.png",
+      "sha256": "ff1e9de3b7c567cc964840aac2e7ca1b447c7f8e7b368bf3124ebd9561b15d50"
     },
     {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/versioned-preview-390.png",
-      "sha256": "44db298513f8231c7bc84c7659c7580a3a6da09364d0cfbb63e9df3666ec0715"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-73-390.png",
-      "sha256": "76296f0d60eeba02b33f509b4e9ecf533a365482a04a7b66ea0215930c47d1c6"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-70-430.png",
-      "sha256": "b21b09d557500190c6125c9122e8b347443a918ff5b4212eaba84aaad0fc3ec3"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/versioned-preview-430.png",
-      "sha256": "bb75bc11212a0c827060cbc16008b57156133979cc7208dcf72bdd769be96993"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-73-430.png",
-      "sha256": "bafbdfa5e98a0435183f78ff84b224cb61e2a69372aba553aa4bd6c9dbca6ecc"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-70-1024.png",
-      "sha256": "f0db6306d84d0c93d9528acbfb39bae31571273c7d9949db941228e1b86ffd8d"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/versioned-preview-1024.png",
-      "sha256": "1d676c5580c5ec4ce9bdce3755bedca4e64c6ec398636554abca1c7b0154e936"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-73-1024.png",
-      "sha256": "955ab36b11047712ee38d75cac8c92e09c0b9ec701dfd466d4b011c90a81697e"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-70-1440.png",
-      "sha256": "b9554e2411f2a98c9cefb6eb904fe9dfb44c20cddc1fd5928b8db77cb9cbfce9"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/versioned-preview-1440.png",
-      "sha256": "b6a36c3e1669cda59f53c344f174bba99a1b655e52a41a24f6e60f6956ce8db7"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/kb-73-1440.png",
-      "sha256": "12733f3d164086df2ebc9535eb1413879b4e542d8511621bb8ec9a2eb7791997"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-320.png",
-      "sha256": "2ecd864f1aeb3fcdcec8f3206d27e8712dac2c75e95ab4f7170d502eb1ee9bc3"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-81-320.png",
-      "sha256": "d8475ea2c6144930623d64f94d89e12cf53791b4c4d05c5f184ad4c9f5a130d8"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-390.png",
-      "sha256": "751cd7328bb215f2714fc6b9797ca65bd52dea126ce290d82e5f3ad012904b63"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-81-390.png",
-      "sha256": "15de8f2ed4696b491aa056fb67fa5749bf489ce329dc734f1295a12c1ce57bfa"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-430.png",
-      "sha256": "cb86c1feedd4dcbc5a28b999023d8366500e149317b4b9c3ebb7374e55769096"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-81-430.png",
-      "sha256": "55ce84eb785014d263c6c55a3a89ffabf8e84c2341c9126094d4d1ed5f544d97"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-1024.png",
-      "sha256": "5aa9513a1eae4d0e40d1e71234b9099e5a0591ca3ac60f29136b033215780052"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-81-1024.png",
-      "sha256": "a90ba65301692addd238befebbb0a358748c2ca49d61503f19d668d88d30315e"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-1440.png",
-      "sha256": "aeca31cfe3c5d47b09bad18862cb28ca9aa14a66844f1eabb0d0417b9d80941c"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-81-1440.png",
-      "sha256": "83eb5db93e086c56e52439d4da4dbfc3663216be2d326927f2d2a969733f5b4f"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-structured-320.png",
-      "sha256": "de3c5d0937e9d9bf6764db3ccbe722e1d9ba6b375c5d73967482c6756a7ada08"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-structured-390.png",
-      "sha256": "724c56b4702e26199fc485dcfc51d408fd77ec70be5666bff33533e65fe0079c"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-structured-430.png",
-      "sha256": "0f44c914123e3b548952c5e98e593a1f5347c2b2c9b539a465f73e3cd9726c5d"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-structured-1024.png",
-      "sha256": "3bfd52855ce32d77089e8a72bdcf9508f7824a92928b52f934310a426088bb0d"
-    },
-    {
-      "path": "/private/tmp/issue1074-versioned-preview/screenshots/course-78-structured-1440.png",
-      "sha256": "3ae6785b6b9ab0f50f442f07eccb126de3f649ec923a8e464431f18aed911de9"
+      "path": "versioned-preview-screenshots/versioned-preview-1440.png",
+      "sha256": "9b42e232a091ef52cbd934345a9d9f4373ef14a52ff3f52d399a7fa9319a2911"
     }
   ],
-  "rawLog": "/private/tmp/issue1074-versioned-preview/test.tap"
+  "rawLog": "versioned-preview-browser.tap"
 }

@@ -12,7 +12,7 @@ GRADE9_TEXTBOOK_UI_EVIDENCE='<本目录>/versioned-preview-browser-evidence.json
 node --test --experimental-strip-types test/grade9-textbook-review.browser.integration.spec.mjs
 ```
 
-真实 Vue 页面由 Vite 启动；浏览器请求使用受控的本地 fixture API，不访问生产服务或写入任何业务数据。测试总计 1/1 通过，控制了已发布教材的 `versionRef`，在 320、390、430、1024、1440px 五种宽度逐一验证：
+真实 Vue 页面由 Vite 启动；浏览器请求使用受控的本地 fixture API，不访问生产服务或写入任何业务数据。测试总计 1/1 通过，控制了已发布教材的 `versionRef`。每次截图前，测试会等待淡入结束，并确认弹窗 `opacity: 1`、`visibility: visible`、`pointer-events: auto`，以及标题关闭按钮有实际可点击尺寸；关闭通过真实坐标点击完成。在 320、390、430、1024、1440px 五种宽度逐一验证：
 
 | 宽度 | 内容编辑入口 | 只读下一版本提示 | 实际滚动 | 弹窗和页面横向溢出 | 关闭 |
 | --- | --- | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ node --test --experimental-strip-types test/grade9-textbook-review.browser.integ
 | 1024px | 隐藏 | 可见 | 0 → 2296px | 无 | 标题关闭按钮 |
 | 1440px | 隐藏 | 可见 | 0 → 2296px | 无 | 标题关闭按钮 |
 
-截图由同一次运行生成，SHA-256 与完整 DOM 检查结果见 [JSON 证据](versioned-preview-browser-evidence.json)：
+截图、SHA-256 与完整 DOM 检查结果见 [JSON 证据](versioned-preview-browser-evidence.json)，原始执行输出见 [TAP](versioned-preview-browser.tap)：
 
 ![320px](versioned-preview-screenshots/versioned-preview-320.png)
 

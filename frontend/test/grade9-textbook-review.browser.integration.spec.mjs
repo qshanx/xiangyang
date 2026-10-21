@@ -269,14 +269,49 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       })
       assert.equal(opened, true, `已发布教材在 ${width}px 应可打开预览`)
       await managementPage.waitForFunction(() => document.querySelector('.pv-dialog-custom')?.textContent?.includes('已发布版本'))
-      const state = await managementPage.$eval('.pv-dialog-custom', dialog => ({
-        text: dialog.textContent || '',
-        scrollWidth: dialog.scrollWidth,
-        clientWidth: dialog.clientWidth,
-      }))
+      await managementPage.waitForFunction(() => {
+        const dialog = document.querySelector('.pv-dialog-custom')
+        const closeButton = dialog?.querySelector('.el-dialog__headerbtn')
+        if (!(dialog instanceof HTMLElement) || !(closeButton instanceof HTMLElement)) return false
+        const style = getComputedStyle(dialog)
+        const closeStyle = getComputedStyle(closeButton)
+        const rect = dialog.getBoundingClientRect()
+        const closeRect = closeButton.getBoundingClientRect()
+        return style.opacity === '1'
+          && style.visibility !== 'hidden'
+          && style.pointerEvents !== 'none'
+          && rect.width > 0
+          && rect.height > 0
+          && closeStyle.visibility !== 'hidden'
+          && closeStyle.pointerEvents !== 'none'
+          && closeRect.width > 0
+          && closeRect.height > 0
+      })
+      await new Promise(resolve => setTimeout(resolve, 350))
+      const state = await managementPage.$eval('.pv-dialog-custom', dialog => {
+        const closeButton = dialog.querySelector('.el-dialog__headerbtn')
+        const style = getComputedStyle(dialog)
+        const rect = dialog.getBoundingClientRect()
+        const closeRect = closeButton?.getBoundingClientRect()
+        return {
+          text: dialog.textContent || '',
+          scrollWidth: dialog.scrollWidth,
+          clientWidth: dialog.clientWidth,
+          visual: {
+            opacity: style.opacity,
+            visibility: style.visibility,
+            pointerEvents: style.pointerEvents,
+            bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+            closeButton: closeRect ? { x: closeRect.x, y: closeRect.y, width: closeRect.width, height: closeRect.height } : null,
+          },
+        }
+      })
       assert.doesNotMatch(state.text, /内容编辑/, `已发布版本在 ${width}px 不得显示内容编辑入口`)
       assert.match(state.text, /已发布版本；请通过新的审核导入生成下一版本/, `已发布版本在 ${width}px 应说明下一步`)
       assert.ok(state.scrollWidth <= state.clientWidth + 1, `预览弹窗在 ${width}px 横向溢出`)
+      assert.equal(state.visual.opacity, '1', `预览弹窗在 ${width}px 截图前应完全可见`)
+      assert.equal(state.visual.visibility, 'visible', `预览弹窗在 ${width}px 截图前应可见`)
+      assert.ok(state.visual.closeButton?.width && state.visual.closeButton.height, `预览弹窗在 ${width}px 应有可点击关闭按钮`)
       const scroll = await managementPage.$eval('.pv-body-wrap', body => {
         const before = body.scrollTop
         body.scrollTop = body.scrollHeight
@@ -286,7 +321,10 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       assert.ok(scroll.after > scroll.before, `预览正文在 ${width}px 应实际滚动`)
       await assertViewportFits(managementPage, `已发布教材预览 @ ${width}px`)
       await capture(managementPage, `versioned-preview-${width}.png`)
-      await managementPage.$eval('.pv-dialog-custom .el-dialog__headerbtn', button => (button instanceof HTMLElement ? button : null)?.click())
+      await managementPage.mouse.click(
+        state.visual.closeButton.x + state.visual.closeButton.width / 2,
+        state.visual.closeButton.y + state.visual.closeButton.height / 2,
+      )
       await managementPage.waitForFunction(() => !document.querySelector('.pv-dialog-custom'))
       checks.push({
         surface: 'versioned-textbook-preview',
@@ -294,7 +332,8 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
         contentEditHidden: true,
         readonlyNextVersionHint: true,
         previewScroll: scroll,
-        closeAction: 'header-close-button',
+        dialogVisual: state.visual,
+        closeAction: 'header-close-button-pointer',
         noHorizontalOverflow: true,
       })
     }
