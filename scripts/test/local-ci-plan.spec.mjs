@@ -214,6 +214,8 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
   const evidence = [
     prefix + 'versioned-preview-browser-evidence.json',
     prefix + 'versioned-preview-browser.tap',
+    prefix + 'isolated-postgres-http-readback.redacted.json',
+    prefix + 'isolated-postgres-http.tap',
     ...[320, 390, 430, 1024, 1440].map(width => `${prefix}versioned-preview-screenshots/versioned-preview-${width}.png`),
   ]
   assert.equal(classify(evidence), 'docs')

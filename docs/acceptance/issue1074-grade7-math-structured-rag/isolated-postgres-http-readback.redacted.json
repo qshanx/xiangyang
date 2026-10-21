@@ -1,0 +1,85 @@
+{
+  "evidenceSchema": "xiangyang.issue1074.isolated-http-readback/v1",
+  "commit": "00fb01acdf54f1b560df3e9b8baa5da00a799b0e",
+  "environment": {
+    "database": "isolated local PostgreSQL only",
+    "service": "Nest HTTP fixture with deterministic vector and quality gates",
+    "sourcePdf": "synthetic two-page fixture"
+  },
+  "sourceBundle": {
+    "status": 201,
+    "bundleRef": "curriculum-source-bundle:78b5acb0-c135-4910-a41b-39e5a883280d"
+  },
+  "verifiedImport": {
+    "accepted": {
+      "httpStatus": 201,
+      "documentId": 1,
+      "importStatus": "building"
+    },
+    "readyVersion": {
+      "versionRef": "document-version:1:1",
+      "generation": 1,
+      "status": "ready"
+    },
+    "reads": {
+      "versions": {
+        "status": 200,
+        "count": 1,
+        "versionRef": "document-version:1:1"
+      },
+      "outline": {
+        "status": 200,
+        "chapter": "图形初步",
+        "section": "图形的全等"
+      },
+      "content": {
+        "status": 200,
+        "source": "version_blocks",
+        "totalRows": 5,
+        "totalChunks": 1,
+        "contentTypes": [
+          "PAGE",
+          "TEXTBOOK_KNOWLEDGE_POINT",
+          "TEXTBOOK_QUESTION_CARD",
+          "TEXTBOOK_SOURCE_BLOCK"
+        ],
+        "questionAnswerKey": null
+      },
+      "globallyPermittedOutsiderStatus": 403,
+      "unauthenticatedVersionReadStatus": 403
+    },
+    "database": {
+      "contents": 5,
+      "ragEligibleBlocks": 2,
+      "chunks": 1,
+      "chunkHasQuestionCard": false
+    }
+  },
+  "recovery": {
+    "failedRevision": {
+      "versionRef": "document-version:1:2",
+      "generation": 2,
+      "status": "failed",
+      "receiptId": 2
+    },
+    "retriedRevision": {
+      "versionRef": "document-version:1:3",
+      "generation": 3,
+      "status": "ready",
+      "receiptId": 2
+    },
+    "interruptedRevision": {
+      "versionRef": "document-version:1:4",
+      "generation": 4,
+      "status": "failed",
+      "failureCode": "receipt_lease_expired",
+      "receiptId": 3
+    },
+    "resumedRevision": {
+      "versionRef": "document-version:1:5",
+      "generation": 5,
+      "status": "ready",
+      "receiptId": 3
+    }
+  }
+}
