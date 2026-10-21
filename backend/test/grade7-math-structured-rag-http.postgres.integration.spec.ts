@@ -398,6 +398,26 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const lessonModules = contents.filter(content => (content.metadata as any)?.structuredKind === 'lesson_module')
     assert.deepEqual(lessonModules.map(content => (content.metadata as any)?.lessonModuleRole), ['knowledge', 'thinking_exchange', 'worked_example', 'practice'])
     assert.ok(lessonModules.every(content => (content.metadata as any)?.ragEligible === false))
+    const lessonModuleEntities = lessonModules.map(content => {
+      const metadata = content.metadata as any
+      return {
+        contentRef: content.contentRef,
+        lessonModuleRole: metadata.lessonModuleRole,
+        ragEligible: metadata.ragEligible,
+        nodes: (metadata.lessonModule?.nodes || []).map((node: any) => ({
+          nodeRef: node.nodeRef,
+          order: node.order,
+          kind: node.kind,
+          entityRef: node.entityRef,
+          sourceBlockRefs: node.sourceBlockRefs,
+          figureRefs: node.figureRefs,
+          contentRole: node.contentRole ?? null,
+        })),
+      }
+    })
+    assert.deepEqual(lessonModuleEntities.map(module => module.nodes.map(node => node.entityRef)), [
+      ['knowledge-point:1'], [], [], ['question:1'],
+    ])
 
     const blockedReader = await fetch(`${api}/knowledge-admin/documents/${documentId}/versions?limit=10`)
     assert.equal(blockedReader.status, 403)
@@ -574,6 +594,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
           chunks: chunks.length,
           chunkHasQuestionCard: chunks.some(chunk => String(chunk.content).includes('【教材原题】')),
           stableEntities,
+          lessonModules: lessonModuleEntities,
         },
       },
       recovery: {
