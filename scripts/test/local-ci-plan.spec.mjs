@@ -213,12 +213,14 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
   const prefix = 'docs/acceptance/issue1074-grade7-math-structured-rag/'
   const evidence = [
     prefix + 'versioned-preview-browser-evidence.json',
+    prefix + 'versioned-preview-browser.tap',
     ...[320, 390, 430, 1024, 1440].map(width => `${prefix}versioned-preview-screenshots/versioned-preview-${width}.png`),
   ]
   assert.equal(classify(evidence), 'docs')
   assert.equal(classify([...evidence, 'frontend/src/views/admin/KnowledgeBase.vue']), 'frontend')
   for (const path of [
     prefix + 'other.json',
+    prefix + 'other.tap',
     prefix + 'versioned-preview-screenshots/versioned-preview-667.png',
     prefix + 'versioned-preview-screenshots/other.png',
     prefix + 'versioned-preview-screenshots/versioned-preview-320-copy.png',

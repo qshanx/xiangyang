@@ -262,6 +262,7 @@ const issue984TextbookReviewEvidenceFiles = new Set([
 // 新文件或其他格式仍必须由 CI 规划器显式分类，不能借此放宽范围。
 const issue1074VersionedPreviewEvidenceFiles = new Set([
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser.tap',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-320.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-390.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-430.png',
