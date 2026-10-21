@@ -519,6 +519,7 @@ test('page-reviewed manifest stays knowledge-point-pending and supports an expli
   } as any)
 
   try {
+    const legacy = await (service as any).readCandidate(manifestPath, 'approved')
     const prepared = await service.prepare({
       knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
       source: { path: sourcePath, originalname: 'book.pdf' } as Express.Multer.File,
@@ -529,6 +530,8 @@ test('page-reviewed manifest stays knowledge-point-pending and supports an expli
     assert.equal(prepared.candidate.parserVersion, 'codex-page-reviewed-textbook/v1')
     assert.equal(prepared.candidate.contents[0].metadata?.knowledgePointReviewStatus, 'pending')
     assert.equal(prepared.candidate.reviewedOutline?.length, 1)
+    assert.equal(accepted.reviewFingerprint, legacy.reviewFingerprint, 'existing receipt identity must remain replay-compatible after generation metadata is added')
+    assert.equal(prepared.candidate.artifactMetadata?.verifiedTextbook?.reviewFingerprint, legacy.reviewFingerprint)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
