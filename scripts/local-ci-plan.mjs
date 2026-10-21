@@ -31,6 +31,8 @@ const ciFiles = new Set([
   'scripts/textbook-upload.mjs', 'scripts/textbook-upload-contract.cjs',
   'scripts/textbook-upload-server.cjs', 'scripts/textbook-upload-askpass.cjs',
   'scripts/test/textbook-upload.spec.mjs', 'scripts/test/textbook-upload.postgres.spec.mjs',
+  'scripts/import-verified-textbook-from-source-bundle.mjs',
+  'scripts/test/import-verified-textbook-from-source-bundle.spec.mjs',
   'docs/textbook-deployment-grade8-math.example.json',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',

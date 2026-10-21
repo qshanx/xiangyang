@@ -77,6 +77,7 @@ test('planner verifies the complete working tree diff against the real baseline'
 })
 
 test('documentation and CI configuration avoid business regression', () => {
+  assert.equal(classify(['scripts/import-verified-textbook-from-source-bundle.mjs', 'scripts/test/import-verified-textbook-from-source-bundle.spec.mjs']), 'config')
   assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/references/agent-recognition.md']), 'docs')
   assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/references/agent-recognition.md', 'scripts/pr-agent-review.mjs']), 'config')
   assert.equal(classify(['docs/local-ci.md', 'AGENTS.md']), 'docs')
