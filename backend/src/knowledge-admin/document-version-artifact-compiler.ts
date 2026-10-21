@@ -41,6 +41,8 @@ export type ParsedDocumentCandidate = {
     structuredTextbook?: Record<string, unknown>
     /** Immutable curriculum archive that supplied the retained source PDF. */
     sourceBundle?: Record<string, unknown>
+    /** Receipt revision identity injected only by the verified-textbook ingress. */
+    verifiedTextbook?: Record<string, unknown>
   }
 }
 
@@ -260,6 +262,9 @@ export class DocumentVersionArtifactCompiler {
         : {}),
       ...(parsed.artifactMetadata?.sourceBundle
         ? { sourceBundle: parsed.artifactMetadata.sourceBundle }
+        : {}),
+      ...(parsed.artifactMetadata?.verifiedTextbook
+        ? { verifiedTextbook: parsed.artifactMetadata.verifiedTextbook }
         : {}),
     }
     const qualityStatus = versionBlocks.some(block => block.qualityLevel === 'WARNING') ? 2 : 1

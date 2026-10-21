@@ -39,6 +39,15 @@ type VerifiedTextbookImportInput = {
   sourceBundleProvenance?: Record<string, unknown>
 }
 
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>
+    return `{${Object.keys(object).sort().map(key => `${JSON.stringify(key)}:${stableJson(object[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
 @Injectable()
 export class VerifiedTextbookImportService {
@@ -108,7 +117,11 @@ export class VerifiedTextbookImportService {
           sourceBundle: input.sourceBundleProvenance,
         }
       }
-      const acceptInput = { knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId }
+      const acceptInput = {
+        knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path,
+        fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash,
+        reviewFingerprint: this.attachRevisionFingerprint(parsed.candidate), targetDocumentId: input.targetDocumentId,
+      }
       if (mode === 'teacher_reviewable') {
         if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
         const readyReplay = await this.cutover.hasReadyVerifiedTextbookReplay({ ...acceptInput, sourceSizeBytes: input.source.size })
@@ -153,7 +166,7 @@ export class VerifiedTextbookImportService {
         fileName: `${parsed.source.grade}年级-${parsed.source.subject}-${parsed.source.volume}-RAG识别清单.json`,
         fileType: 'json',
         expectedSourceHash: parsed.manifestHash,
-        reviewFingerprint: parsed.reviewFingerprint,
+        reviewFingerprint: this.attachRevisionFingerprint(parsed.candidate),
       })
       accepted = true
       const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate, source: parsed.source, knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId })
@@ -167,7 +180,7 @@ export class VerifiedTextbookImportService {
     path: string,
     mode: ImportMode,
     structured?: { bookPackagePath: string; questionCardsPath: string },
-  ): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
+  ): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; candidate: ParsedDocumentCandidate }> {
     let value: unknown
     let raw: Buffer
     try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
@@ -202,7 +215,21 @@ export class VerifiedTextbookImportService {
       ...(reviewedOutline ? { reviewedOutline } : {}),
       ...(structuredPackage ? { artifactMetadata: structuredPackage.artifactMetadata } : {}),
     }
-    return { sourceHash: manifest.source.sha256, manifestHash, source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
+    return { sourceHash: manifest.source.sha256, manifestHash, source: manifest.source, candidate: parsed }
+  }
+
+  /**
+   * The receipt and the version generation must describe the exact same
+   * revision.  Keep the receipt fingerprint in server-owned candidate metadata
+   * so the later artifact compiler persists it into the immutable manifest.
+   */
+  private attachRevisionFingerprint(candidate: ParsedDocumentCandidate): string {
+    const reviewFingerprint = createHash('sha256').update(stableJson(candidate)).digest('hex')
+    candidate.artifactMetadata = {
+      ...candidate.artifactMetadata,
+      verifiedTextbook: { reviewFingerprint },
+    }
+    return reviewFingerprint
   }
 
   private normalizeManifest(value: unknown, mode: ImportMode = 'approved'): VerifiedTextbookManifest {

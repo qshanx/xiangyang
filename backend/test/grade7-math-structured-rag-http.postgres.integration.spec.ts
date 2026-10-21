@@ -309,6 +309,23 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     )
     assert.equal(contentPreview.body.contents.find((content: any) => content.metadata?.structuredKind === 'question_card')?.metadata?.questionCard?.scoring?.answerKey, null)
 
+    const legacyRowsBefore = await Promise.all([
+      prisma.documentContent.count({ where: { documentId } }),
+      prisma.documentBlock.count({ where: { documentId } }),
+      prisma.knowledgeChunk.count({ where: { documentId } }),
+    ])
+    const immutableSave = await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, {
+      method: 'PUT', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ text: '不应写入旧内容表' }),
+    })
+    assert.equal(immutableSave.status, 409)
+    assert.deepEqual(await Promise.all([
+      prisma.documentContent.count({ where: { documentId } }),
+      prisma.documentBlock.count({ where: { documentId } }),
+      prisma.knowledgeChunk.count({ where: { documentId } }),
+    ]), legacyRowsBefore)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, version.id)
+
     const globallyPermittedOutsider = await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, {
       headers: { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view' },
     })
@@ -344,6 +361,23 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     await wait(120)
     assert.equal(await prisma.knowledgeDocumentVersion.count({ where: { documentId } }), 1)
 
+    // A revision that changes only retained figure metadata must get a new
+    // receipt and a new immutable generation instead of colliding with the
+    // first generation's artifact idempotency key.
+    const figureRevision = sidecars(sourceHash, pages)
+    ;(figureRevision.bookPackage.sourceCatalog.figures[0] as any).crop = { normalizedLTRB: [0.1, 0.2, 0.8, 0.9] }
+    const figureRevisionForm = new FormData()
+    figureRevisionForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
+    figureRevisionForm.set('manifest', new Blob([JSON.stringify(figureRevision.manifest)], { type: 'application/json' }), 'manifest.json')
+    figureRevisionForm.set('bookPackage', new Blob([JSON.stringify(figureRevision.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
+    figureRevisionForm.set('questionCards', new Blob([JSON.stringify(figureRevision.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
+    assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: figureRevisionForm })).status, 201)
+    const figureVersion = await eventually(async () => {
+      const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, generation: version.generation + 1, status: 'ready' } })
+      return row || undefined
+    }, 'figure-only revision did not publish a new generation')
+    assert.deepEqual((figureVersion.artifactManifest as any)?.structuredTextbook?.figures?.[0]?.crop?.normalizedLTRB, [0.1, 0.2, 0.8, 0.9])
+
     // The second reviewed manifest is allowed to reuse the immutable source
     // root. Fail its vector gate after artifacts are written, then submit the
     // same receipt again: the old ready generation must remain current and a
@@ -360,8 +394,8 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
       const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, status: 'failed' }, orderBy: { generation: 'desc' } })
       return row || undefined
     }, 'failed revision was not recorded')
-    assert.equal(failed.generation, version.generation + 1)
-    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, version.id)
+    assert.equal(failed.generation, figureVersion.generation + 1)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, figureVersion.id)
     const failedReceipt = await prisma.documentVersionWriteReceipt.findFirstOrThrow({ where: { documentId, versionRef: failed.versionRef, status: 'failed' } })
 
     const recoveredForm = new FormData()
@@ -457,6 +491,8 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
             totalChunks: contentPreview.body.totalChunks,
             contentTypes: [...new Set(contentPreview.body.contents.map((content: any) => content.contentType))].sort(),
             questionAnswerKey: contentPreview.body.contents.find((content: any) => content.metadata?.structuredKind === 'question_card')?.metadata?.questionCard?.scoring?.answerKey,
+            immutableLegacySaveStatus: immutableSave.status,
+            legacyRowsBeforeAndAfter: legacyRowsBefore,
           },
           globallyPermittedOutsiderStatus: globallyPermittedOutsider.status,
           unauthenticatedVersionReadStatus: blockedReader.status,
@@ -469,6 +505,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
         },
       },
       recovery: {
+        figureRevision: { versionRef: figureVersion.versionRef, generation: figureVersion.generation, status: figureVersion.status },
         failedRevision: { versionRef: failed.versionRef, generation: failed.generation, status: failed.status, receiptId: failedReceipt.id },
         retriedRevision: { versionRef: recovered.versionRef, generation: recovered.generation, status: recovered.status, receiptId: recoveredReceipt.id },
         interruptedRevision: { versionRef: stranded.versionRef, generation: stranded.generation, status: failedAfterInterruption.status, failureCode: failedAfterInterruption.failureCode, receiptId: strandedReceipt.id },

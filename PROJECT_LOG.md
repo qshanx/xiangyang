@@ -1215,3 +1215,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 前端发布的源码归档原先经 `git archive | tar` 在 `pipefail` 下运行；macOS 上 tar 已成功解包后，git 仍可能因管道关闭返回 141，从而错误中止发布。现改为先把同一 commit 的 frontend 与唯一公共契约写入 release 内临时 tar，再解包并删除临时文件；前端归档上下文测试已验证仍不带入 backend runtime、私有输入或遗漏公共契约。
 
 独立复审发现知识点能引用不在其依据正文块内的其他物理页图形并进入候选 RAG，现固定要求每个知识点图形同时属于其 `sourceBlockRefs`；否则 `KNOWLEDGE_POINT_FIGURE_BLOCK_LINK` 失败关闭。原始 16/16 结构包 TAP 与两页合成包摘要已保留在 `docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2-evidence.md`。此修复保证图形关系可追溯，仍不代表 V17 整包生产入库、向量、AI 教练引用或人工核准已经完成。
+
+再次复审发现回执的审核身份包含结构包图形目录，而 generation 幂等键未包含版本 artifact manifest；仅修订图形裁剪会被旧 generation 键挡住。现将服务端注入的回执修订指纹持久化到不可变版本 manifest，并将 manifest 纳入 generation 幂等身份。同一套真实 HTTP/隔离 PostgreSQL 回归新增“仅图形裁剪”版本，确认其创建新 ready generation；版本化文档的 legacy `PUT /content` 返回409，并确认三张 legacy 内容表计数未变化。浏览器验收记录也补齐实际执行提交。该修复仍只覆盖本地两页合成合同；V17 服务器导入、生产向量、AI 教练和人工核准仍待后续回读。

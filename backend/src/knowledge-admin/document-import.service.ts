@@ -18,6 +18,15 @@ import {
 import { EmbeddingService } from '../rag/embedding.service'
 import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
 
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>
+    return `{${Object.keys(object).sort().map(key => `${JSON.stringify(key)}:${stableJson(object[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 export type DocumentImportStrategy = 'standard' | 'automatic' | 'ocr'
 
 export type DocumentImportResult = {
@@ -402,8 +411,9 @@ export class DocumentImportService {
 
   /** Artifact metadata such as source pages is part of an immutable revision. */
   private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate, retryStateVersion?: number): string {
-    const artifactFingerprint = createHash('sha256').update(JSON.stringify({
+    const artifactFingerprint = createHash('sha256').update(stableJson({
       parserVersion: this.parserVersion(candidate) || null,
+      manifest: candidate.manifest,
       structureContentHash: candidate.structureContentHash,
       contents: candidate.contents.map(item => ({ sortOrder: item.sortOrder, contentHash: item.contentHash, metadata: item.metadata })),
       blocks: candidate.blocks.map(item => ({ blockIndex: item.blockIndex, contentHash: item.contentHash, source: item.source })),
