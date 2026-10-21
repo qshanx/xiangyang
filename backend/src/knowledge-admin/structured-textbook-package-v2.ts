@@ -264,7 +264,10 @@ function normalizePackage(value: unknown, source: SourceIdentity, pageTexts: str
         // generated definition from being displayed under an original-text
         // heading merely because a knowledge-point record exists.
         if (!pointBlocks.some(block => block.originalText.includes(point.textbookDefinition))) invalid('KNOWLEDGE_POINT_DEFINITION_LINK')
-        optionalStrings(point.figureRefs, 'KNOWLEDGE_POINT_FIGURES').forEach(ref => { if (!figures.has(ref)) invalid('KNOWLEDGE_POINT_FIGURE_REF') })
+        optionalStrings(point.figureRefs, 'KNOWLEDGE_POINT_FIGURES').forEach(ref => {
+          if (!figures.has(ref)) invalid('KNOWLEDGE_POINT_FIGURE_REF')
+          if (!pointBlocks.some(block => block.figureRefs?.includes(ref))) invalid('KNOWLEDGE_POINT_FIGURE_BLOCK_LINK')
+        })
         if (!point.aiExplanation || point.aiExplanation.label !== 'AI整理' || point.aiExplanation.reviewState !== 'pending_human_review') invalid('KNOWLEDGE_POINT_AI_STATE')
         text(point.aiExplanation.article, 'KNOWLEDGE_POINT_AI_ARTICLE'); text(point.aiExplanation.learningGoal, 'KNOWLEDGE_POINT_AI_GOAL', 1_000); text(point.aiExplanation.provenance, 'KNOWLEDGE_POINT_AI_PROVENANCE', 1_000)
         knowledgePoints.push(point)

@@ -370,3 +370,33 @@ test('source-grounded AI knowledge points are retrievable and mark their source 
     await rm(valid.root, { recursive: true, force: true })
   }
 })
+
+test('knowledge-point figures must be anchored in the point source blocks', async () => {
+  const valid = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [{ figureRef: 'figure:1', physicalPageNumber: 1, printedFigureTokens: ['图1-1'] }]
+    book.sourceCatalog.sourceBlocks[0].figureRefs = ['figure:1']
+    book.structure.chapters[0].lessons[0].knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:1', lessonRef: 'lesson:1', name: '教材图形知识点',
+      textbookDefinition: pageTexts[0], sourceBlockRefs: ['source-block:1'], figureRefs: ['figure:1'],
+      sourceGroundingState: 'source_checked', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '只引用同一教材块中的图形。', learningGoal: '核对图形来源。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+  } })
+  const mismatch = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.figures = [{ figureRef: 'figure:other-page', physicalPageNumber: 2, printedFigureTokens: ['图1-2'] }]
+    book.structure.chapters[0].lessons[0].knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:1', lessonRef: 'lesson:1', name: '教材图形知识点',
+      textbookDefinition: pageTexts[0], sourceBlockRefs: ['source-block:1'], figureRefs: ['figure:other-page'],
+      sourceGroundingState: 'source_checked', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '错误引用其他物理页图形。', learningGoal: '核对图形来源。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+  } })
+  try {
+    const parsed = await valid.result()
+    const point = parsed.contents.find(content => content.type === 'TEXTBOOK_KNOWLEDGE_POINT')
+    assert.deepEqual(point?.metadata?.figureRefs, ['figure:1'])
+    await assert.rejects(mismatch.result(), /STRUCTURED_TEXTBOOK_PACKAGE_KNOWLEDGE_POINT_FIGURE_BLOCK_LINK/)
+  } finally {
+    await Promise.all([rm(valid.root, { recursive: true, force: true }), rm(mismatch.root, { recursive: true, force: true })])
+  }
+})
