@@ -290,11 +290,31 @@ test('source questions reject a cross-lesson block or a source-checked point wit
     display: { ...question.display, stem: pageTexts[1] },
     bindings: { ...question.bindings, sourceBlockRefs: ['source-block:2'], sourcePageRefs: ['source-page:002'], knowledgePointRefs: [], knowledgePointBindingState: 'needs_review' },
   }], reviewedOutline: crossLessonOutline })
+  const crossLessonSolution = await read(['source-page:001'], { mutateBook: book => {
+    book.sourceCatalog.sourceBlocks.push({ sourceBlockRef: 'source-block:2', lessonRef: 'lesson:2', physicalPageNumbers: [1], sourcePageRefs: ['source-page:001'], category: 'exercise', originalText: pageTexts[0], figureRefs: [] })
+    book.structure.chapters[0].lessons.push({
+      lessonRef: 'lesson:2', sectionCode: '1-2', title: '第二节', sourcePageRefs: ['source-page:001'], sourceReviewState: 'source_checked',
+      originalTextbookContent: { allSourceBlockRefs: ['source-block:2'] }, knowledgePoints: [],
+      thinkingAndExercises: { questionRefs: [], exerciseBlockRefs: ['source-block:2'], sourceQuestionCount: 0 },
+    })
+    book.structure.chapters[0].lessons[0].thinkingAndExercises.questionRefs = ['question:1']
+  }, cards: [{
+    ...question,
+    bindings: { ...question.bindings, knowledgePointRefs: [], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { ...question.scoring, sourceSolutionBlockRefs: ['source-block:2'] },
+  }], reviewedOutline: [{
+    ...reviewedOutline[0], sections: [
+      reviewedOutline[0].sections[0],
+      { sectionNo: '2', sectionCode: '1-2', sectionTitle: '第二节', pageNumber: 1 },
+    ],
+  }] })
   try {
     await assert.rejects(mismatchedPoint.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_KNOWLEDGE_POINT_BLOCK_LINK/)
     await assert.rejects(crossLesson.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_BLOCK_LESSON_LINK/)
+    await assert.rejects(crossLessonSolution.result(), /STRUCTURED_TEXTBOOK_PACKAGE_QUESTION_SOLUTION_LESSON_LINK/)
   } finally {
-    await Promise.all([rm(mismatchedPoint.root, { recursive: true, force: true }), rm(crossLesson.root, { recursive: true, force: true })])
+    await Promise.all([rm(mismatchedPoint.root, { recursive: true, force: true }), rm(crossLesson.root, { recursive: true, force: true }), rm(crossLessonSolution.root, { recursive: true, force: true })])
   }
 })
 

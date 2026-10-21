@@ -286,6 +286,17 @@ export class KnowledgeAdminController {
       ...(bookPackage ? { bookPackage } : {}), ...(questionCards ? { questionCards } : {}),
       ...(source.sourceBundleProvenance ? { sourceBundleProvenance: source.sourceBundleProvenance } : {}),
     }, 'approved')
+    if (prepared.receipt.duplicate && prepared.receipt.status === 'ready') {
+      const completed = await this.verifiedTextbookImport.compilePrepared(prepared)
+      return {
+        status: completed.status,
+        knowledgeBaseId: id,
+        bundleRef,
+        documentId: prepared.receipt.documentId,
+        versionRef: completed.versionRef,
+        reused: completed.reused,
+      }
+    }
     void this.verifiedTextbookImport.compilePrepared(prepared).catch(error => this.logger.error(`教材 RAG 编译失败：${error instanceof Error ? error.message : 'unknown_error'}`))
     return { status: 'building', knowledgeBaseId: id, bundleRef, documentId: prepared.receipt.documentId }
   }

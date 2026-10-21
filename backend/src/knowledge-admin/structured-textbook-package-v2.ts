@@ -407,6 +407,7 @@ export async function readStructuredTextbookPackageV2(input: {
     card.scoring.sourceSolutionBlockRefs.forEach(ref => {
       const block = blockMap.get(ref)
       if (!block) invalid('QUESTION_SOLUTION_REF')
+      if (block.lessonRef !== card.lessonRef) invalid('QUESTION_SOLUTION_LESSON_LINK')
       if (block.physicalPageNumbers.some(page => !cardPageSet.has(page))) invalid('QUESTION_SOLUTION_PAGE_LINK')
     })
     return card

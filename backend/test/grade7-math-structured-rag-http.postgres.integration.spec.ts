@@ -357,8 +357,11 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     replayForm.set('manifest', new Blob([JSON.stringify(payload.manifest)], { type: 'application/json' }), 'manifest.json')
     replayForm.set('bookPackage', new Blob([JSON.stringify(payload.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
     replayForm.set('questionCards', new Blob([JSON.stringify(payload.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
-    assert.equal((await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: replayForm })).status, 201)
-    await wait(120)
+    const successfulReplay = await json(await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: replayForm }))
+    assert.equal(successfulReplay.status, 201)
+    assert.equal(successfulReplay.body.status, 'ready')
+    assert.equal(successfulReplay.body.versionRef, version.versionRef)
+    assert.equal(successfulReplay.body.reused, true)
     assert.equal(await prisma.knowledgeDocumentVersion.count({ where: { documentId } }), 1)
 
     // A revision that changes only retained figure metadata must get a new
@@ -481,6 +484,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
       verifiedImport: {
         accepted: { httpStatus: accepted.status, documentId, importStatus: accepted.body.status },
         readyVersion: { versionRef: version.versionRef, generation: version.generation, status: version.status },
+        successfulReplay: { httpStatus: successfulReplay.status, status: successfulReplay.body.status, versionRef: successfulReplay.body.versionRef, reused: successfulReplay.body.reused },
         reads: {
           versions: { status: versions.status, count: versions.body.items.length, versionRef: versions.body.items[0].versionRef },
           outline: { status: outline.status, chapter: outline.body.items[0].title, section: outline.body.items[0].sections[0].title },
