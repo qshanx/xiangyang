@@ -1,6 +1,6 @@
 {
   "evidenceSchema": "xiangyang.issue1074.isolated-http-readback/v1",
-  "commit": "2b00c3f990431a4e8fc0fa47e77f6277dab38d7a",
+  "commit": "e40d1e0b267404b6a9d2a8e02c399ecc83868863",
   "environment": {
     "database": "isolated local PostgreSQL only",
     "service": "Nest HTTP fixture with deterministic vector and quality gates",
@@ -8,7 +8,7 @@
   },
   "sourceBundle": {
     "status": 201,
-    "bundleRef": "curriculum-source-bundle:79358cd2-f010-4b5d-a116-f1c756d42632"
+    "bundleRef": "curriculum-source-bundle:1cd68e1a-4a34-4fbf-af47-a4fac91c3c0c"
   },
   "verifiedImport": {
     "accepted": {
@@ -26,6 +26,13 @@
       "status": "ready",
       "versionRef": "document-version:1:1",
       "reused": true
+    },
+    "historicalReplay": {
+      "httpStatus": 201,
+      "status": "ready",
+      "versionRef": "document-version:1:1",
+      "reused": true,
+      "currentVersionRef": "document-version:1:2"
     },
     "reads": {
       "versions": {

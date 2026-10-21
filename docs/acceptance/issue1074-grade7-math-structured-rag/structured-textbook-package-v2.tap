@@ -2,97 +2,97 @@ TAP version 13
 # Subtest: structured textbook package requires each source block page reference to match its physical page
 ok 1 - structured textbook package requires each source block page reference to match its physical page
   ---
-  duration_ms: 7.631625
+  duration_ms: 23.672875
   type: 'test'
   ...
 # Subtest: structured textbook package rejects source block text that is not on its declared page
 ok 2 - structured textbook package rejects source block text that is not on its declared page
   ---
-  duration_ms: 1.574041
+  duration_ms: 7.7835
   type: 'test'
   ...
 # Subtest: structured textbook package requires a source block to be split at physical-page boundaries
 ok 3 - structured textbook package requires a source block to be split at physical-page boundaries
   ---
-  duration_ms: 2.285417
+  duration_ms: 4.03075
   type: 'test'
   ...
 # Subtest: structured textbook package rejects a block outside its lesson page set or omitted from that lesson block set
 ok 4 - structured textbook package rejects a block outside its lesson page set or omitted from that lesson block set
   ---
-  duration_ms: 2.545166
+  duration_ms: 4.883
   type: 'test'
   ...
 # Subtest: structured textbook package keeps source-block figure references and rejects inconsistent question bindings
 ok 5 - structured textbook package keeps source-block figure references and rejects inconsistent question bindings
   ---
-  duration_ms: 3.316209
+  duration_ms: 8.881083
   type: 'test'
   ...
 # Subtest: structured textbook package requires a reviewed directory and an explicitly named figure for a question
 ok 6 - structured textbook package requires a reviewed directory and an explicitly named figure for a question
   ---
-  duration_ms: 3.689583
+  duration_ms: 8.159083
   type: 'test'
   ...
 # Subtest: structured textbook package rejects question text that cannot be read on its declared source page
 ok 7 - structured textbook package rejects question text that cannot be read on its declared source page
   ---
-  duration_ms: 1.667708
+  duration_ms: 5.102666
   type: 'test'
   ...
 # Subtest: structured textbook package rejects unnecessary source pages on a question
 ok 8 - structured textbook package rejects unnecessary source pages on a question
   ---
-  duration_ms: 3.215791
+  duration_ms: 2.441667
   type: 'test'
   ...
 # Subtest: structured textbook package rejects question text that is not in its bound source blocks
 ok 9 - structured textbook package rejects question text that is not in its bound source blocks
   ---
-  duration_ms: 1.226875
+  duration_ms: 2.434291
   type: 'test'
   ...
 # Subtest: source questions retain their original lesson module when no knowledge-point relation is proven
 ok 10 - source questions retain their original lesson module when no knowledge-point relation is proven
   ---
-  duration_ms: 2.160291
+  duration_ms: 6.955958
   type: 'test'
   ...
 # Subtest: source questions reject a cross-lesson block or a source-checked point without a shared source block
 ok 11 - source questions reject a cross-lesson block or a source-checked point without a shared source block
   ---
-  duration_ms: 4.158792
+  duration_ms: 4.202958
   type: 'test'
   ...
 # Subtest: structured textbook package rejects a source block that links a figure from another physical page
 ok 12 - structured textbook package rejects a source block that links a figure from another physical page
   ---
-  duration_ms: 1.121084
+  duration_ms: 2.354583
   type: 'test'
   ...
 # Subtest: structured textbook package anchors chapter and lesson metadata to the reviewed outline
 ok 13 - structured textbook package anchors chapter and lesson metadata to the reviewed outline
   ---
-  duration_ms: 1.750042
+  duration_ms: 11.068875
   type: 'test'
   ...
 # Subtest: knowledge-point candidates keep an exact textbook excerpt and stay out of retrieval until semantic mapping is reviewed
 ok 14 - knowledge-point candidates keep an exact textbook excerpt and stay out of retrieval until semantic mapping is reviewed
   ---
-  duration_ms: 4.246084
+  duration_ms: 2.702
   type: 'test'
   ...
 # Subtest: source-grounded AI knowledge points are retrievable and mark their source blocks
 ok 15 - source-grounded AI knowledge points are retrievable and mark their source blocks
   ---
-  duration_ms: 1.255167
+  duration_ms: 0.8305
   type: 'test'
   ...
 # Subtest: knowledge-point figures must be anchored in the point source blocks
 ok 16 - knowledge-point figures must be anchored in the point source blocks
   ---
-  duration_ms: 2.216917
+  duration_ms: 3.343333
   type: 'test'
   ...
 1..16
@@ -103,4 +103,4 @@ ok 16 - knowledge-point figures must be anchored in the point source blocks
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 1925.795167
+# duration_ms 3822.471417
