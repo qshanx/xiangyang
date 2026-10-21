@@ -349,6 +349,56 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.ok(chunks.some(chunk => (chunk.metadata as any)?.knowledgePointKeys?.includes('knowledge-point:1')))
     assert.ok(!chunks.some(chunk => String(chunk.content).includes('【教材原题】')))
 
+    const stableEntities = {
+      contents: contents.map(content => {
+        const metadata = content.metadata as any
+        return {
+          contentRef: content.contentRef, contentType: content.contentType, pageNumber: content.pageNumber,
+          structuredKind: metadata?.structuredKind ?? null, textbookBlockKey: metadata?.textbookBlockKey ?? null,
+          textbookRef: metadata?.textbookRef ?? null, chapterRef: metadata?.chapterRef ?? null, lessonRef: metadata?.lessonRef ?? null,
+          knowledgePointKeys: metadata?.knowledgePointKeys ?? [], sourceBlockRefs: metadata?.sourceBlockRefs ?? [],
+          figureRefs: metadata?.figureRefs ?? [], questionRef: metadata?.questionRef ?? null,
+          answerKey: metadata?.questionCard?.scoring?.answerKey ?? null,
+        }
+      }),
+      blocks: blocks.map(block => {
+        const source = block.source as any
+        return {
+          blockRef: block.blockRef, blockIndex: block.blockIndex, ragEligible: block.isRagEligible,
+          structuredKind: source?.structuredKind ?? null, textbookBlockKey: source?.textbookBlockKey ?? null,
+          knowledgePointKeys: source?.knowledgePointKeys ?? [], sourceBlockRefs: source?.sourceBlockRefs ?? [],
+          figureRefs: source?.figureRefs ?? [], questionRef: source?.questionRef ?? null,
+        }
+      }),
+      chunks: chunks.map(chunk => {
+        const metadata = chunk.metadata as any
+        return {
+          chunkRef: chunk.chunkRef, chunkIndex: chunk.chunkIndex,
+          textbookBlockKeys: metadata?.textbookBlockKeys ?? [], knowledgePointKeys: metadata?.knowledgePointKeys ?? [],
+          sourceBlockRefs: metadata?.sourceBlockRefs ?? [], figureRefs: metadata?.figureRefs ?? [],
+          structuredKinds: metadata?.structuredKinds ?? [], questionRefs: metadata?.questionRefs ?? [],
+        }
+      }),
+    }
+    assert.deepEqual(stableEntities.contents.map(content => content.contentRef), [
+      `document-content-version:${version.versionRef}:0`,
+      `document-content-version:${version.versionRef}:1`,
+      `document-content-version:${version.versionRef}:2`,
+      `document-content-version:${version.versionRef}:3`,
+      `document-content-version:${version.versionRef}:4`,
+    ])
+    assert.deepEqual(stableEntities.blocks.map(block => block.blockIndex), [2, 3])
+    assert.deepEqual(stableEntities.blocks.map(block => block.blockRef), stableEntities.blocks.map(block => `document-block-version:${version.versionRef}:${block.blockIndex}`))
+    assert.deepEqual(stableEntities.chunks.map(chunk => chunk.chunkRef), [`document-chunk-version:${version.versionRef}:0`])
+    const sourceBlockEntity = stableEntities.contents.find(content => content.structuredKind === 'source_block')!
+    const knowledgePointEntity = stableEntities.contents.find(content => content.structuredKind === 'knowledge_point')!
+    const questionCardEntity = stableEntities.contents.find(content => content.structuredKind === 'question_card')!
+    assert.deepEqual(sourceBlockEntity.figureRefs, ['figure:1'])
+    assert.deepEqual(knowledgePointEntity.sourceBlockRefs, ['source-block:1'])
+    assert.deepEqual(questionCardEntity.sourceBlockRefs, ['source-block:1'])
+    assert.deepEqual(questionCardEntity.figureRefs, ['figure:1'])
+    assert.equal(questionCardEntity.answerKey, null)
+
     const blockedReader = await fetch(`${api}/knowledge-admin/documents/${documentId}/versions?limit=10`)
     assert.equal(blockedReader.status, 403)
 
@@ -523,6 +573,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
           ragEligibleBlocks: blocks.filter(block => block.isRagEligible).length,
           chunks: chunks.length,
           chunkHasQuestionCard: chunks.some(chunk => String(chunk.content).includes('【教材原题】')),
+          stableEntities,
         },
       },
       recovery: {
