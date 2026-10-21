@@ -11,7 +11,12 @@ const receipt = path.join(backup || '', 'ocr.json')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 600000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const json = file => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
 function write(file, data) {
-  fs.writeFileSync(file + '.next', data, { mode: 0o600 })
+  const owner = fs.existsSync(file) ? fs.statSync(file) : null
+  const descriptor = fs.openSync(file + '.next', 'wx', 0o600)
+  try {
+    fs.writeFileSync(descriptor, data)
+    if (owner) fs.fchownSync(descriptor, owner.uid, owner.gid)
+  } finally { fs.closeSync(descriptor) }
   fs.renameSync(file + '.next', file)
 }
 function validState(state) {
