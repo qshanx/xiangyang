@@ -300,12 +300,12 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const contentPreview = await json(await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, { headers }))
     assert.equal(contentPreview.status, 200)
     assert.equal(contentPreview.body.source, 'version_blocks')
-    assert.equal(contentPreview.body.totalRows, 5)
+    assert.equal(contentPreview.body.totalRows, 9)
     assert.equal(contentPreview.body.totalChunks, 1)
     assert.ok(contentPreview.body.blocks.some((block: any) => block.source?.figureRefs?.includes('figure:1')))
     assert.deepEqual(
       [...new Set(contentPreview.body.contents.map((content: any) => content.contentType))].sort(),
-      ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
+      ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_LESSON_MODULE', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
     )
     assert.equal(contentPreview.body.contents.find((content: any) => content.metadata?.structuredKind === 'question_card')?.metadata?.questionCard?.scoring?.answerKey, null)
 
@@ -336,12 +336,12 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
       prisma.documentVersionBlock.findMany({ where: { documentVersionId: version.id }, orderBy: { blockIndex: 'asc' } }),
       prisma.documentVersionChunk.findMany({ where: { documentVersionId: version.id }, orderBy: { chunkIndex: 'asc' } }),
     ])
-    assert.equal(contents.length, 5)
+    assert.equal(contents.length, 9)
     assert.equal(blocks.length, 2)
     assert.equal(chunks.length, 1)
     assert.deepEqual(
       [...new Set(contents.map(content => content.contentType))].sort(),
-      ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
+      ['PAGE', 'TEXTBOOK_KNOWLEDGE_POINT', 'TEXTBOOK_LESSON_MODULE', 'TEXTBOOK_QUESTION_CARD', 'TEXTBOOK_SOURCE_BLOCK'],
     )
     assert.equal(blocks.filter(block => block.isRagEligible).length, 2)
     assert.ok(contents.some(content => (content.metadata as any)?.structuredKind === 'question_card' && (content.metadata as any)?.questionCard?.scoring?.answerKey === null))
@@ -380,13 +380,10 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
         }
       }),
     }
-    assert.deepEqual(stableEntities.contents.map(content => content.contentRef), [
-      `document-content-version:${version.versionRef}:0`,
-      `document-content-version:${version.versionRef}:1`,
-      `document-content-version:${version.versionRef}:2`,
-      `document-content-version:${version.versionRef}:3`,
-      `document-content-version:${version.versionRef}:4`,
-    ])
+    assert.deepEqual(
+      stableEntities.contents.map(content => content.contentRef),
+      Array.from({ length: 9 }, (_, index) => `document-content-version:${version.versionRef}:${index}`),
+    )
     assert.deepEqual(stableEntities.blocks.map(block => block.blockIndex), [2, 3])
     assert.deepEqual(stableEntities.blocks.map(block => block.blockRef), stableEntities.blocks.map(block => `document-block-version:${version.versionRef}:${block.blockIndex}`))
     assert.deepEqual(stableEntities.chunks.map(chunk => chunk.chunkRef), [`document-chunk-version:${version.versionRef}:0`])
@@ -398,6 +395,29 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.deepEqual(questionCardEntity.sourceBlockRefs, ['source-block:1'])
     assert.deepEqual(questionCardEntity.figureRefs, ['figure:1'])
     assert.equal(questionCardEntity.answerKey, null)
+    const lessonModules = contents.filter(content => (content.metadata as any)?.structuredKind === 'lesson_module')
+    assert.deepEqual(lessonModules.map(content => (content.metadata as any)?.lessonModuleRole), ['knowledge', 'thinking_exchange', 'worked_example', 'practice'])
+    assert.ok(lessonModules.every(content => (content.metadata as any)?.ragEligible === false))
+    const lessonModuleEntities = lessonModules.map(content => {
+      const metadata = content.metadata as any
+      return {
+        contentRef: content.contentRef,
+        lessonModuleRole: metadata.lessonModuleRole,
+        ragEligible: metadata.ragEligible,
+        nodes: (metadata.lessonModule?.nodes || []).map((node: any) => ({
+          nodeRef: node.nodeRef,
+          order: node.order,
+          kind: node.kind,
+          entityRef: node.entityRef,
+          sourceBlockRefs: node.sourceBlockRefs,
+          figureRefs: node.figureRefs,
+          contentRole: node.contentRole ?? null,
+        })),
+      }
+    })
+    assert.deepEqual(lessonModuleEntities.map(module => module.nodes.map(node => node.entityRef)), [
+      ['knowledge-point:1'], [], [], ['question:1'],
+    ])
 
     const blockedReader = await fetch(`${api}/knowledge-admin/documents/${documentId}/versions?limit=10`)
     assert.equal(blockedReader.status, 403)
@@ -533,7 +553,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     ])
     assert.equal(failedAfterInterruption.status, 'failed')
     assert.equal(failedAfterInterruption.failureCode, 'receipt_lease_expired')
-    assert.equal(await prisma.documentVersionContent.count({ where: { documentVersionId: stranded.id } }), 5)
+    assert.equal(await prisma.documentVersionContent.count({ where: { documentVersionId: stranded.id } }), 9)
     assert.equal(resumedReceipt.status, 'ready')
     assert.equal(resumedReceipt.versionRef, resumed.versionRef)
     assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, resumed.id)
@@ -574,6 +594,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
           chunks: chunks.length,
           chunkHasQuestionCard: chunks.some(chunk => String(chunk.content).includes('【教材原题】')),
           stableEntities,
+          lessonModules: lessonModuleEntities,
         },
       },
       recovery: {
