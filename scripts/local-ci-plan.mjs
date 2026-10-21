@@ -80,6 +80,7 @@ export function textbookIngestionPartial(files) {
       || textbookCiPolicyFiles.has(file)
       || textbookModuleRunnerFiles.has(file)
       || file === 'deploy/scripts/deploy-domestic.sh'
+      || issue1074VersionedPreviewEvidenceFiles.has(file)
       || /^(docs\/.*\.md|README\.md|AGENTS\.md|PROJECT_LOG\.md)$/.test(file))
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
@@ -257,6 +258,16 @@ const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-selected.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-pdf-open.png',
 ])
+// #1074 已发布教材只读预览的五档截图与固定 DOM 记录，只作为验收材料；
+// 新文件或其他格式仍必须由 CI 规划器显式分类，不能借此放宽范围。
+const issue1074VersionedPreviewEvidenceFiles = new Set([
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-320.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-390.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-430.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-1024.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-1440.png',
+])
 // These exact entrypoints execute the backend regression suite, including the
 // disposable report DB. Do not infer a scope for arbitrary backend scripts.
 const backendTestRunners = new Set([
@@ -296,7 +307,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1066-synthetic-evidence\/(?:(?:structured-output|structured-content-review|long-geometry)\.json|(?:long-full-map-(?:1440|390)|long-last-step-390|long-source-diagram-1440)\.png)$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
-  if (issue984TextbookReviewEvidenceFiles.has(file) || photoPracticeEvidenceFiles.has(file)) return []
+  if (issue984TextbookReviewEvidenceFiles.has(file) || issue1074VersionedPreviewEvidenceFiles.has(file) || photoPracticeEvidenceFiles.has(file)) return []
   if (/^docs\/acceptance\/issue984-grade9-content-tabs\/visuals\/(?:mock|masked)-tabs-(?:320|390|430|1024|1440)(?:-scrolled|-source)?\.png$/.test(file)) return []
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []

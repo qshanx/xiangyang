@@ -209,6 +209,22 @@ test('#984 textbook review evidence allows only the committed redacted readback 
     prefix + 'collect-evidence.mjs',
   ]) assert.equal(classify([path]), 'full', path)
 })
+test('#1074 versioned preview evidence keeps only its fixed screenshots outside business CI routing', () => {
+  const prefix = 'docs/acceptance/issue1074-grade7-math-structured-rag/'
+  const evidence = [
+    prefix + 'versioned-preview-browser-evidence.json',
+    ...[320, 390, 430, 1024, 1440].map(width => `${prefix}versioned-preview-screenshots/versioned-preview-${width}.png`),
+  ]
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'frontend/src/views/admin/KnowledgeBase.vue']), 'frontend')
+  for (const path of [
+    prefix + 'other.json',
+    prefix + 'versioned-preview-screenshots/versioned-preview-667.png',
+    prefix + 'versioned-preview-screenshots/other.png',
+    prefix + 'versioned-preview-screenshots/versioned-preview-320-copy.png',
+  ]) assert.equal(classify([path]), 'full', path)
+})
+
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')
