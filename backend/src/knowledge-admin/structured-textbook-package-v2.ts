@@ -53,6 +53,26 @@ type QuestionCard = {
   scoring: { mode: string; originalAnswerState: string; answerKey: null; sourceSolutionBlockRefs: string[]; aiAnswerState: string }
 }
 
+type LessonModuleRole = 'knowledge' | 'thinking_exchange' | 'worked_example' | 'practice'
+type LessonModuleNode = {
+  nodeRef: string
+  order: number
+  kind: 'knowledge_point' | 'source_block' | 'question_card'
+  entityRef: string
+  sourceBlockRefs: string[]
+  figureRefs: string[]
+  contentRole?: string
+}
+type LessonModule = {
+  moduleRef: string
+  lessonRef: string
+  role: LessonModuleRole
+  title: string
+  order: number
+  sourcePageNumbers: number[]
+  nodes: LessonModuleNode[]
+}
+
 type StructuredPackage = {
   schemaVersion: 'xiangyang.textbook-knowledge-package/v2'
   packageScope: 'local_structured_candidate_only'
@@ -77,6 +97,12 @@ export type StructuredTextbookPackageV2 = {
 
 const MAX_JSON_BYTES = 16 * 1024 * 1024
 const SOURCE_ROLES = new Set(['explanation', 'activity', 'example', 'solution', 'exercise', 'review'])
+const LESSON_MODULES: Array<{ role: LessonModuleRole; title: string }> = [
+  { role: 'knowledge', title: '知识点' },
+  { role: 'thinking_exchange', title: '思考与交流' },
+  { role: 'worked_example', title: '例题与解答' },
+  { role: 'practice', title: '思考与练习' },
+]
 
 function invalid(code: string): never { throw new Error(`STRUCTURED_TEXTBOOK_PACKAGE_${code}`) }
 function record(value: unknown, code: string): Record<string, unknown> {
@@ -115,6 +141,74 @@ function heading(value: string) { return value.replace(/\s+/g, '').replace(/^\d+
 function pageRef(pageNumber: number) { return `source-page:${String(pageNumber).padStart(3, '0')}` }
 function figureTokens(value: string) {
   return [...value.matchAll(/图\s*\d+\s*[-－–—]\s*\d+/g)].map(match => match[0].replace(/\s+/g, '').replace(/[－–—]/g, '-'))
+}
+
+function lessonModules(input: {
+  lessons: Lesson[]
+  knowledgePoints: KnowledgePoint[]
+  cards: QuestionCard[]
+  sourceBlocks: SourceBlock[]
+  sourcePageNumberByRef: Map<string, number>
+}): LessonModule[] {
+  const sourceBlockOrder = new Map(input.sourceBlocks.map((block, index) => [block.sourceBlockRef, index]))
+  const sourceBlockMap = new Map(input.sourceBlocks.map(block => [block.sourceBlockRef, block]))
+  const byLesson = <T extends { lessonRef: string }>(items: T[], lessonRef: string) => items.filter(item => item.lessonRef === lessonRef)
+  const bySourceOrder = <T>(items: T[], sourceRefs: (item: T) => string[]) => [...items].sort((left, right) => {
+    const earliest = (item: T) => Math.min(...sourceRefs(item).map(ref => sourceBlockOrder.get(ref) ?? Number.MAX_SAFE_INTEGER))
+    return earliest(left) - earliest(right)
+  })
+  const pageNumbers = (lesson: Lesson, nodes: LessonModuleNode[]) => {
+    const pages = nodes.flatMap(node => node.sourceBlockRefs.flatMap(ref => sourceBlockMap.get(ref)?.physicalPageNumbers || []))
+    if (pages.length) return [...new Set(pages)].sort((left, right) => left - right)
+    return lesson.sourcePageRefs.map(ref => input.sourcePageNumberByRef.get(ref)!).sort((left, right) => left - right)
+  }
+  const sourceNode = (moduleRef: string, order: number, block: SourceBlock): LessonModuleNode => ({
+    nodeRef: `${moduleRef}:node:${order}`,
+    order,
+    kind: 'source_block',
+    entityRef: block.sourceBlockRef,
+    sourceBlockRefs: [block.sourceBlockRef],
+    figureRefs: block.figureRefs || [],
+    contentRole: block.category,
+  })
+  const knowledgeNode = (moduleRef: string, order: number, point: KnowledgePoint): LessonModuleNode => ({
+    nodeRef: `${moduleRef}:node:${order}`,
+    order,
+    kind: 'knowledge_point',
+    entityRef: point.knowledgePointRef,
+    sourceBlockRefs: point.sourceBlockRefs,
+    figureRefs: point.figureRefs,
+  })
+  const questionNode = (moduleRef: string, order: number, card: QuestionCard): LessonModuleNode => ({
+    nodeRef: `${moduleRef}:node:${order}`,
+    order,
+    kind: 'question_card',
+    entityRef: card.questionRef,
+    sourceBlockRefs: card.bindings.sourceBlockRefs,
+    figureRefs: card.bindings.figureRefs,
+  })
+
+  return input.lessons.flatMap(lesson => LESSON_MODULES.map(({ role, title }, index) => {
+    const moduleRef = `${lesson.lessonRef}:module:${role}`
+    const lessonBlocks = input.sourceBlocks.filter(block => block.lessonRef === lesson.lessonRef)
+    const nodes = role === 'knowledge'
+      ? byLesson(input.knowledgePoints, lesson.lessonRef).map((point, nodeIndex) => knowledgeNode(moduleRef, nodeIndex + 1, point))
+      : role === 'thinking_exchange'
+        ? lessonBlocks.filter(block => block.category === 'activity').map((block, nodeIndex) => sourceNode(moduleRef, nodeIndex + 1, block))
+        : role === 'worked_example'
+          ? lessonBlocks.filter(block => block.category === 'example' || block.category === 'solution').map((block, nodeIndex) => sourceNode(moduleRef, nodeIndex + 1, block))
+          : [
+              ...lessonBlocks.filter(block => block.category === 'exercise' || block.category === 'review').map(block => ({ kind: 'source' as const, block })),
+              ...bySourceOrder(byLesson(input.cards, lesson.lessonRef), card => card.bindings.sourceBlockRefs).map(card => ({ kind: 'card' as const, card })),
+            ].sort((left, right) => {
+              const leftRef = left.kind === 'source' ? left.block.sourceBlockRef : left.card.bindings.sourceBlockRefs[0]
+              const rightRef = right.kind === 'source' ? right.block.sourceBlockRef : right.card.bindings.sourceBlockRefs[0]
+              return (sourceBlockOrder.get(leftRef) ?? Number.MAX_SAFE_INTEGER) - (sourceBlockOrder.get(rightRef) ?? Number.MAX_SAFE_INTEGER)
+            }).map((entry, nodeIndex) => entry.kind === 'source'
+              ? sourceNode(moduleRef, nodeIndex + 1, entry.block)
+              : questionNode(moduleRef, nodeIndex + 1, entry.card))
+    return { moduleRef, lessonRef: lesson.lessonRef, role, title, order: index + 1, sourcePageNumbers: pageNumbers(lesson, nodes), nodes }
+  }))
 }
 
 type ReviewedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sections'>
@@ -313,6 +407,17 @@ function questionCardContent(card: QuestionCard) {
   ].filter(Boolean).join('\n')
 }
 
+function lessonModuleContent(module: LessonModule) {
+  const nodes = module.nodes.map(node => `${node.order}. ${node.kind}: ${node.entityRef}`)
+  return [
+    `【教材模块】${module.title}`,
+    `【模块类型】${module.role}`,
+    `【课时】${module.lessonRef}`,
+    '【内容节点】',
+    ...(nodes.length ? nodes : ['（本课时没有此类教材节点）']),
+  ].join('\n')
+}
+
 export async function readStructuredTextbookPackageV2(input: {
   bookPackagePath: string
   questionCardsPath: string
@@ -417,6 +522,7 @@ export async function readStructuredTextbookPackageV2(input: {
     const declared = optionalStrings(lesson.thinkingAndExercises.questionRefs, 'LESSON_QUESTIONS')
     if (!sameStrings([...declared].sort(), [...new Set(cards.filter(card => card.lessonRef === lesson.lessonRef).map(card => card.questionRef))].sort())) invalid('LESSON_QUESTION_SET')
   }
+  const modules = lessonModules({ lessons, knowledgePoints, cards, sourceBlocks, sourcePageNumberByRef })
 
   const pointKeysByBlock = new Map<string, string[]>()
   // A lesson-level candidate is visible to reviewers but has not yet earned a
@@ -479,6 +585,21 @@ export async function readStructuredTextbookPackageV2(input: {
         },
       }
     }),
+    ...modules.map(module => {
+      const lesson = lessonMap.get(module.lessonRef)!
+      const chapter = lessonChapter.get(module.lessonRef)!
+      return {
+        type: 'TEXTBOOK_LESSON_MODULE', pageNumber: module.sourcePageNumbers[0], title: `${lesson.title} · ${module.title}`, content: lessonModuleContent(module),
+        metadata: {
+          textbookBlockKey: `lesson-module:${module.moduleRef}`, knowledgePointKeys: module.nodes.filter(node => node.kind === 'knowledge_point').map(node => node.entityRef),
+          contentRole: 'lesson_module_index', sourcePages: module.sourcePageNumbers,
+          chapterPath: chapter.chapterTitle, sectionPath: lesson.title, sectionCode: lesson.sectionCode,
+          structuredKind: 'lesson_module', textbookRef: pkg.textbook.textbookRef, chapterRef: chapter.chapterRef, lessonRef: lesson.lessonRef,
+          moduleRef: module.moduleRef, lessonModuleRole: module.role, ragEligible: false,
+          lessonModule: { schemaVersion: 'xiangyang.textbook-lesson-module-index/v1', ...module },
+        },
+      }
+    }),
   ]
   const availability = cards.reduce<Record<string, number>>((counts, card) => ({ ...counts, [card.availability]: (counts[card.availability] || 0) + 1 }), {})
   return {
@@ -487,7 +608,7 @@ export async function readStructuredTextbookPackageV2(input: {
       structuredTextbook: {
         schemaVersion: 'xiangyang.structured-textbook-rag/v1', textbookRef: pkg.textbook.textbookRef,
         packageSha256: hash(book.raw), questionCardsSha256: hash(questions.raw), packageScope: pkg.packageScope,
-        counts: { sourcePages: sourcePages.length, sourceBlocks: sourceBlocks.length, figures: figures.size, lessons: lessons.length, knowledgePoints: knowledgePoints.length, questionCards: cards.length, questionAvailability: availability },
+        counts: { sourcePages: sourcePages.length, sourceBlocks: sourceBlocks.length, figures: figures.size, lessons: lessons.length, lessonModules: modules.length, knowledgePoints: knowledgePoints.length, questionCards: cards.length, questionAvailability: availability },
         figures: [...figures.values()],
         sourceReview: 'approved_physical_pages', knowledgePointReview: 'pending_human_review',
         questionCardRule: pkg.contracts.aiCoach.questionCardRule,

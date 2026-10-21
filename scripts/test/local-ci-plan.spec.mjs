@@ -305,10 +305,12 @@ test('#650 partial exception matches only reviewed contents and rejects widened 
   }
 })
 
-test('textbook ingestion maps only textbook scripts, tests and its selected-test runner to textbook plus config CI', () => {
+test('textbook ingestion maps only textbook-owned changes to textbook plus config CI', () => {
   const files = [
     'backend/scripts/reconcile-grade7-upper-math-textbook-review.ts',
     'backend/src/courses-admin/grade8-math-course-bootstrap.ts',
+    'backend/src/knowledge-admin/structured-textbook-package-v2.ts',
+    'backend/src/knowledge-admin/verified-textbook-import.service.ts',
     'backend/scripts/import-grade8-upper-english-review-candidate.ts',
     'backend/test/grade7-upper-math-review-reconciliation.spec.ts',
     'backend/scripts/test-with-isolated-postgres.sh',
@@ -316,10 +318,12 @@ test('textbook ingestion maps only textbook scripts, tests and its selected-test
     'scripts/test/local-ci-modules.spec.mjs',
     'deploy/scripts/verify-grade7-math-review-ingress.cjs',
     'deploy/scripts/deploy-domestic.sh',
+    'ARCHITECTURE.md',
     'PROJECT_LOG.md',
   ]
   assert.equal(classify(files), 'full')
   assert.equal(textbookIngestionPartial(files), true)
+  assert.equal(textbookIngestionPartial([...files, 'backend/src/knowledge-admin/document-version-artifact-compiler.ts']), false)
   assert.equal(textbookIngestionPartial([...files, 'backend/src/auth/auth.service.ts']), false)
   assert.equal(textbookIngestionPartial([...files, 'backend/prisma/migrations/example/migration.sql']), false)
   assert.equal(textbookIngestionPartial([...files, 'frontend/src/views/student/AiTeacher.vue']), false)

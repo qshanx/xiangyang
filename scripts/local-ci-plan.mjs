@@ -75,7 +75,7 @@ const textbookModuleRunnerFiles = new Set([
   // The shared isolated DB runner only changes test selection behavior here.
   'backend/scripts/test-with-isolated-postgres.sh',
 ])
-const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/courses-admin\/grade8-math-course-bootstrap\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
+const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/(?:courses-admin\/grade8-math-course-bootstrap|knowledge-admin\/(?:structured-textbook-package-v2|verified-textbook-import\.service))\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
 export function textbookIngestionPartial(files) {
   return files.some(file => textbookImportPath.test(file))
     && files.every(file => textbookImportPath.test(file)
@@ -83,7 +83,7 @@ export function textbookIngestionPartial(files) {
       || textbookModuleRunnerFiles.has(file)
       || file === 'deploy/scripts/deploy-domestic.sh'
       || issue1074VersionedPreviewEvidenceFiles.has(file)
-      || /^(docs\/.*\.md|README\.md|AGENTS\.md|PROJECT_LOG\.md)$/.test(file))
+      || /^(docs\/.*\.md|README\.md|AGENTS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file))
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
 // 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。

@@ -206,11 +206,33 @@ export class VerifiedTextbookImportService {
       ...(reviewedOutline ? { reviewedOutline } : {}),
       ...(structuredPackage ? { artifactMetadata: structuredPackage.artifactMetadata } : {}),
     }
-    // Keep this established receipt identity byte-for-byte compatible. It is
-    // calculated before source-bundle provenance is server-attached, exactly
-    // as prior verified imports did, so a ready historical receipt replays
-    // rather than becoming a second generation after an upgrade.
-    return { sourceHash: manifest.source.sha256, manifestHash, source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
+    // The lesson module index is a derived reading projection.  It must not
+    // alter the established receipt identity: submitting an already-ready
+    // package after this projection is introduced must still resolve to the
+    // historical immutable version rather than replace the current one.
+    return { sourceHash: manifest.source.sha256, manifestHash, source: manifest.source, reviewFingerprint: this.reviewFingerprint(parsed), candidate: parsed }
+  }
+
+  private reviewFingerprint(candidate: ParsedDocumentCandidate) {
+    const contents = candidate.contents.filter(content => content.type !== 'TEXTBOOK_LESSON_MODULE')
+    const structuredTextbook = candidate.artifactMetadata?.structuredTextbook as Record<string, unknown> | undefined
+    const counts = structuredTextbook?.counts as Record<string, unknown> | undefined
+    const artifactMetadata = structuredTextbook && counts && Object.prototype.hasOwnProperty.call(counts, 'lessonModules')
+      ? {
+          ...candidate.artifactMetadata,
+          structuredTextbook: (() => {
+            const { lessonModules: _lessonModules, ...legacyCounts } = counts
+            return { ...structuredTextbook, counts: legacyCounts }
+          })(),
+        }
+      : candidate.artifactMetadata
+    const receiptCandidate: ParsedDocumentCandidate = {
+      ...candidate,
+      fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'),
+      contents,
+      ...(artifactMetadata ? { artifactMetadata } : {}),
+    }
+    return createHash('sha256').update(JSON.stringify(receiptCandidate)).digest('hex')
   }
 
   /**

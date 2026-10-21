@@ -68,6 +68,47 @@ test('structured textbook package requires each source block page reference to m
   }
 })
 
+test('structured textbook package derives the four ordered lesson modules from source roles and question cards', async () => {
+  const question = {
+    questionRef: 'question:1', lessonRef: 'lesson:1',
+    display: { sequenceLabel: '练习 1', sourceColumn: '练习', stem: pageTexts[0], parts: [], options: [], figureRefs: [] },
+    classification: { kind: 'exercise', questionType: 'short_answer', originalQuestion: true },
+    interaction: { answerMode: 'text', requiresFigure: false, allowAiCoachFollowUp: true, allowWrongBookAttempt: true },
+    bindings: { moduleRef: 'lesson:1', sourceBlockRefs: ['source-block:exercise'], sourcePageRefs: ['source-page:001'], knowledgePointRefs: [], figureRefs: [], knowledgePointBindingState: 'needs_review' },
+    availability: 'source_ready_knowledge_point_pending_review',
+    scoring: { mode: 'unscored', originalAnswerState: 'not_recorded', answerKey: null, sourceSolutionBlockRefs: [], aiAnswerState: 'not_generated' },
+  }
+  const valid = await read(['source-page:001'], { mutateBook: book => {
+    const lesson = book.structure.chapters[0].lessons[0]
+    book.sourceCatalog.sourceBlocks.push(
+      { sourceBlockRef: 'source-block:activity', lessonRef: 'lesson:1', physicalPageNumbers: [1], sourcePageRefs: ['source-page:001'], category: 'activity', originalText: pageTexts[0], figureRefs: [] },
+      { sourceBlockRef: 'source-block:example', lessonRef: 'lesson:1', physicalPageNumbers: [1], sourcePageRefs: ['source-page:001'], category: 'example', originalText: pageTexts[0], figureRefs: [] },
+      { sourceBlockRef: 'source-block:solution', lessonRef: 'lesson:1', physicalPageNumbers: [1], sourcePageRefs: ['source-page:001'], category: 'solution', originalText: pageTexts[0], figureRefs: [] },
+      { sourceBlockRef: 'source-block:exercise', lessonRef: 'lesson:1', physicalPageNumbers: [1], sourcePageRefs: ['source-page:001'], category: 'exercise', originalText: pageTexts[0], figureRefs: [] },
+    )
+    lesson.originalTextbookContent.allSourceBlockRefs.push('source-block:activity', 'source-block:example', 'source-block:solution', 'source-block:exercise')
+    lesson.knowledgePoints = [{
+      knowledgePointRef: 'knowledge-point:1', lessonRef: 'lesson:1', name: '教材知识点', textbookDefinition: pageTexts[0], sourceBlockRefs: ['source-block:1'], figureRefs: [],
+      sourceGroundingState: 'source_checked', reviewState: 'pending',
+      aiExplanation: { label: 'AI整理', article: '只依据教材原文整理。', learningGoal: '理解教材知识点。', reviewState: 'pending_human_review', provenance: '逐页来源校验。' },
+    }]
+    lesson.thinkingAndExercises = { questionRefs: ['question:1'], exerciseBlockRefs: ['source-block:exercise'], sourceQuestionCount: 1 }
+  }, cards: [question] })
+  try {
+    const parsed = await valid.result()
+    const modules = parsed.contents.filter(content => content.type === 'TEXTBOOK_LESSON_MODULE')
+    assert.equal(modules.length, 4)
+    assert.deepEqual(modules.map(module => module.metadata?.lessonModuleRole), ['knowledge', 'thinking_exchange', 'worked_example', 'practice'])
+    assert.ok(modules.every(module => module.metadata?.ragEligible === false))
+    assert.deepEqual((modules[0].metadata?.lessonModule as any).nodes.map((node: any) => node.entityRef), ['knowledge-point:1'])
+    assert.deepEqual((modules[1].metadata?.lessonModule as any).nodes.map((node: any) => node.entityRef), ['source-block:activity'])
+    assert.deepEqual((modules[2].metadata?.lessonModule as any).nodes.map((node: any) => node.entityRef), ['source-block:example', 'source-block:solution'])
+    assert.deepEqual((modules[3].metadata?.lessonModule as any).nodes.map((node: any) => node.entityRef), ['source-block:exercise', 'question:1'])
+  } finally {
+    await rm(valid.root, { recursive: true, force: true })
+  }
+})
+
 test('structured textbook package rejects source block text that is not on its declared page', async () => {
   const mismatch = await read(['source-page:001'], { mutateBook: book => { book.sourceCatalog.sourceBlocks[0].originalText = pageTexts[1] } })
   try {
