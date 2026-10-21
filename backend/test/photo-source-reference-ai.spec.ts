@@ -4,19 +4,76 @@ import * as assert from 'node:assert/strict'
 import sharp = require('sharp')
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { cropRegions } from '../src/student/photo-study/photo-regions'
 
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
 const answer = { solvable: true, correctAnswer: 'x=2，y=1', analysis: '相加得x=2，代回得y=1。' }
 const image = { mimeType: 'image/png', data: Buffer.from('synthetic-source-image') }
-function fixture(respond: (count: number) => unknown = count => count === 1 ? source() : answer, initial: any = flash) {
+function fixture(respond: (count: number) => unknown = count => count === 1 ? source() : answer, initial: any = flash, ocr?: any) {
   let model = { ...initial }
   const prisma = { aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => model[key] === value) ? [model] : [], findUnique: async () => model }, $executeRaw: async () => 1 }
-  const service = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled())
+  const service = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled(), undefined, undefined, ocr)
   const requests: any[] = []
   ;(service as any).requests.complete = async (request: any) => { requests.push(request); const result = respond(requests.length); return typeof result === 'string' ? result : JSON.stringify(result) }
   return { service, requests, replace: (next: any) => { model = next } }
 }
+
+test('OCR-grounded page location uses actual line coordinates and rejects a crop swallowing another question anchor', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+    { id: 2, text: 'first student work', confidence: 0.8, rect: { x: 100, y: 200, width: 300, height: 50 } },
+    { id: 3, text: '(3) next independent question', confidence: 0.9, rect: { x: 100, y: 300, width: 300, height: 30 } },
+  ]
+  let groups = [{ anchorLineId: 1, lineIds: [1, 2], materialRects: [] }, { anchorLineId: 3, lineIds: [3], materialRects: [] }]
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result.map(item => item.rect), [{ x: 84, y: 130, width: 332, height: 140 }, { x: 84, y: 280, width: 332, height: 70 }])
+  assert.match(requests[0].messages[0].content, /anchorLineId/)
+  const misclassified = fixture(() => ({ kind: 'single', questionCount: 1, question: source() }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  await assert.rejects(misclassified.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+  groups = [{ anchorLineId: 1, lineIds: [1, 2, 3], materialRects: [] }, { anchorLineId: 3, lineIds: [3], materialRects: [] }]
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+  groups = [{ anchorLineId: 1, lineIds: [1, 999], materialRects: [] }]
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+})
+
+test('OCR page furniture is excluded from question grouping without discarding numeric student answers', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(10) calculate', confidence: 0.9, rect: { x: 580, y: 760, width: 200, height: 35 } },
+    { id: 2, text: '42', confidence: 0.9, rect: { x: 590, y: 840, width: 60, height: 25 } },
+    { id: 3, text: '3', confidence: 0.9, rect: { x: 545, y: 983, width: 12, height: 12 } },
+  ]
+  let ids = [1, 2]
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: [{ anchorLineId: 1, lineIds: ids, materialRects: [] }] }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.ok(result[0].rect.y + result[0].rect.height >= 865, 'numeric work stays inside the crop')
+  const sent = requests[0].messages[1].content[0].text
+  assert.ok(!sent.includes('"id":3,'), 'isolated centered page number must not be offered as question work')
+  ids = [1, 2, 3]
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+})
+
+test('OCR-grounded crops never shrink observed glyph bounds when adjacent OCR boxes slightly overlap', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+    { id: 2, text: 'student work last row', confidence: 0.8, rect: { x: 100, y: 280, width: 300, height: 20 } },
+    { id: 3, text: '(3) next fraction', confidence: 0.9, rect: { x: 100, y: 295, width: 300, height: 35 } },
+  ]
+  const { service } = fixture(() => ({ kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: [1, 2], materialRects: [] },
+    { anchorLineId: 3, lineIds: [3], materialRects: [] },
+  ] }), flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.ok(result[0].rect.y + result[0].rect.height >= 301, 'first OCR glyph bounds retain a pixel guard, not the next top')
+  assert.ok(result[1].rect.y <= 294, 'fraction numerator bounds retain a pixel guard, not a guessed midpoint')
+})
 
 test('source returns after one call and persists raw cases separately from rendered cases', async () => {
   const { service, requests } = fixture()
@@ -51,6 +108,50 @@ test('whole-page single returns source without reference; regions do not create 
   const multiple = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 20, pageHeight: 30, questions: [{ rect: { x: 0, y: 0, width: 1000, height: 400 }, materialRects: [] }, { rect: { x: 0, y: 500, width: 1000, height: 500 }, materialRects: [] }] }))
   assert.ok((await multiple.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })).every(region => !region.source))
   assert.equal(multiple.requests.length, 1)
+})
+
+test('automatic worksheet crops stop before the next same-column question without clipping another column or shared material', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  // Captured failure pattern: questions 2/3 extend into independently located
+  // questions 4/5. The long left-column answer is not bounded by right-column 4.
+  const material = { x: 50, y: 40, width: 900, height: 50 }
+  const rects = [
+    { x: 540, y: 140, width: 300, height: 170 },
+    { x: 170, y: 280, width: 300, height: 180 },
+    { x: 540, y: 280, width: 300, height: 100 },
+    { x: 170, y: 440, width: 300, height: 100 },
+    { x: 170, y: 100, width: 300, height: 170 },
+  ]
+  const original = structuredClone(rects)
+  const { service } = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 1000,
+    questions: rects.map(rect => ({ rect, materialRects: [material] })) }))
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result.map(item => item.rect), [
+    { x: 524, y: 120, width: 332, height: 160 },
+    { x: 154, y: 275, width: 332, height: 165 },
+    { x: 524, y: 280, width: 332, height: 120 },
+    { x: 154, y: 440, width: 332, height: 120 },
+    { x: 154, y: 80, width: 332, height: 195 },
+  ])
+  assert.ok(result.every(item => !item.source && JSON.stringify(item.materialRects) === JSON.stringify([material])))
+  assert.deepEqual(rects, original, 'model result and source coordinates remain immutable')
+})
+
+test('automatic multi-question crops retain edge glyphs with bounded whitespace, not the neighbouring question', async () => {
+  const data = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="1000" height="1000" fill="white"/><rect x="100" y="184" width="8" height="10"/><rect x="100" y="312" width="8" height="6"/></svg>')).png().toBuffer()
+  const rects = [{ x: 100, y: 200, width: 300, height: 100 }, { x: 100, y: 320, width: 300, height: 100 }]
+  const { service } = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 1000,
+    questions: rects.map(rect => ({ rect, materialRects: [] })) }))
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result.map(item => item.rect), [
+    { x: 84, y: 180, width: 332, height: 130 },
+    { x: 84, y: 310, width: 332, height: 130 },
+  ], 'small localization error must not cut a fraction numerator; padding meets only in the gap')
+  for (const item of result) {
+    const cropped = await cropRegions([{ pageId: 'paper', rect: item.rect }], [{ id: 'paper', width: 1000, height: 1000, data }])
+    const pixels = await sharp(cropped.data).greyscale().raw().toBuffer()
+    assert.ok(pixels.filter(value => value < 128).length >= 40, 'edge numerator pixels survive the actual crop')
+  }
 })
 
 test('model version, endpoint, activity and model identity changes fail before dispatch', async () => {
