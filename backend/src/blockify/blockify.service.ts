@@ -203,7 +203,7 @@ export class BlockifyService {
       ? configuredMax
       : 1200
     const MIN = options.minChunkSize || 200
-    const eligible = blocks.filter(b => b.isRagEligible && b.source.sourceOnly !== true)
+    const eligible = blocks.filter(b => b.isRagEligible && b.source.sourceOnly !== true && b.source.ragEligible !== false)
     if (eligible.length === 0) return []
 
     type ChunkContributor = { start: number; end: number; blockIndex: number }
@@ -742,10 +742,11 @@ export class BlockifyService {
       const sameKnowledgePointKeys = this.sameStringList(current.source.knowledgePointKeys, next.source.knowledgePointKeys)
       const sameContentRole = current.source.contentRole === next.source.contentRole
       const sameSourceOnly = current.source.sourceOnly === next.source.sourceOnly
+      const sameRagEligible = current.source.ragEligible === next.source.ragEligible
       const sameSourcePages = JSON.stringify(current.source.sourcePages) === JSON.stringify(next.source.sourcePages)
 
       if (current.blockType === next.blockType && !isBoundary && sameSourcePage && sameSection
-        && sameTextbookBlockKey && sameKnowledgePointKeys && sameContentRole && sameSourceOnly && sameSourcePages) {
+        && sameTextbookBlockKey && sameKnowledgePointKeys && sameContentRole && sameSourceOnly && sameRagEligible && sameSourcePages) {
         current.content += '\n\n' + next.content
         current.source.rawEndOffset = next.source.rawEndOffset
       } else {
@@ -991,7 +992,7 @@ export class BlockifyService {
     return blocks.map(block => ({
       ...block,
       isPreviewVisible: PREVIEW_VISIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
-      isRagEligible: block.source.sourceOnly !== true && RAG_ELIGIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
+      isRagEligible: block.source.sourceOnly !== true && block.source.ragEligible !== false && RAG_ELIGIBLE_TYPES.has(block.blockType) && block.qualityLevel !== 'FAILED',
     }))
   }
 

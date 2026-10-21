@@ -526,6 +526,8 @@ test('ready receipt projection repair rejects superseded pointers and identity m
   await service.reconcileReadyImport(input)
   assert.equal(writes, 1)
   root.currentReadyVersionId = 19
+  assert.equal(await service.reconcileReadyImport({ ...input, allowHistoricalReplay: true }), false)
+  assert.equal(writes, 1)
   await assert.rejects(service.reconcileReadyImport(input), /匹配的当前 ready/)
   root.currentReadyVersionId = 18
   await assert.rejects(service.reconcileReadyImport({ ...input, actorId: 8 }), /匹配的当前 ready/)

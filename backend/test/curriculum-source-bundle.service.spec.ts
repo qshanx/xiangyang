@@ -85,12 +85,17 @@ test('verified textbook source is extracted only when the reviewed manifest hash
   zip.writeZip(archivePath)
   await writeFile(manifestPath, JSON.stringify({ source: { sha256 } }))
   const fingerprint = 'e'.repeat(64)
-  const service = new CurriculumSourceBundleService({ curriculumSourceBundle: {
-    findFirst: async () => ({ archivePath, contentFingerprint: fingerprint, manifest: { files: [{ path: '三年级上册数学资料包/高清教材.pdf', sha256, sizeBytes: content.length }] } }),
-  } }) as any
+  const service = new CurriculumSourceBundleService({
+    knowledgeBase: { findUnique: async ({ where }: any) => where.id === 58
+      ? { id: 58, gradeId: 3, subjectId: 2, textbookId: 7 }
+      : { id: where.id, gradeId: 3, subjectId: 2, textbookId: 7 } },
+    curriculumSourceBundle: {
+      findFirst: async () => ({ archivePath, archiveSha256: 'a'.repeat(64), contentFingerprint: fingerprint, manifest: { files: [{ path: '三年级上册数学资料包/高清教材.pdf', sha256, sizeBytes: content.length }] } }),
+    },
+  }) as any
   try {
     process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = incomingRoot
-    const source = await service.extractVerifiedTextbookSource({ knowledgeBaseId: 58, bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', manifestPath })
+    const source = await service.extractVerifiedTextbookSource({ knowledgeBaseId: 58, sourceKnowledgeBaseId: 51, bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', manifestPath })
     assert.equal(source.originalname, '高清教材.pdf')
     assert.match(source.path, new RegExp(`^${incomingRoot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/curriculum_textbook_sources/`))
     assert.deepEqual(await readFile(source.path), content)
@@ -99,6 +104,56 @@ test('verified textbook source is extracted only when the reviewed manifest hash
     else process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = previousIncomingRoot
     await rm(root, { recursive: true, force: true })
     await rm(join(process.cwd(), 'uploads', 'curriculum_textbook_sources', fingerprint), { recursive: true, force: true })
+  }
+})
+
+test('a source bundle cannot cross knowledge bases when either textbook catalogue identity is missing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'curriculum-textbook-source-missing-identity-'))
+  const manifestPath = join(root, 'manifest.json')
+  await writeFile(manifestPath, JSON.stringify({ source: { sha256: 'a'.repeat(64) } }))
+  const service = new CurriculumSourceBundleService({
+    knowledgeBase: { findUnique: async ({ where }: any) => where.id === 63
+      ? { id: 63, gradeId: 6, subjectId: 2, textbookId: 7 }
+      : { id: 51, gradeId: 6, subjectId: 2, textbookId: null } },
+    curriculumSourceBundle: { findFirst: async () => { throw new Error('missing catalogue identity must reject before archive lookup') } },
+  }) as any
+  try {
+    await assert.rejects(
+      service.extractVerifiedTextbookSource({
+        knowledgeBaseId: 63, sourceKnowledgeBaseId: 51,
+        bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111', manifestPath,
+      }),
+      /同年级、学科一致且教材目录不冲突/,
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a source bundle from another knowledge base is reusable only for the identical textbook directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'curriculum-textbook-source-identity-'))
+  const manifestPath = join(root, 'manifest.json')
+  await writeFile(manifestPath, JSON.stringify({ source: { sha256: 'a'.repeat(64) } }))
+  const service = new CurriculumSourceBundleService({
+    knowledgeBase: {
+      findUnique: async ({ where }: any) => where.id === 63
+        ? { id: 63, gradeId: 6, subjectId: 2, textbookId: 7 }
+        : { id: 51, gradeId: 6, subjectId: 2, textbookId: 8 },
+    },
+    curriculumSourceBundle: { findFirst: async () => { throw new Error('identity mismatch must reject before archive lookup') } },
+  }) as any
+  try {
+    await assert.rejects(
+      service.extractVerifiedTextbookSource({
+        knowledgeBaseId: 63,
+        sourceKnowledgeBaseId: 51,
+        bundleRef: 'curriculum-source-bundle:11111111-1111-4111-8111-111111111111',
+        manifestPath,
+      }),
+      /同年级、学科一致且教材目录不冲突/,
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })
 

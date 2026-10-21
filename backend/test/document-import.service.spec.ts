@@ -129,6 +129,7 @@ function versionedHarness(compileResult: any, attempt: any = { versionRef: 'docu
       }
     },
     begin: async (input: any) => { calls.push({ method: 'begin', input }); return attempt },
+    beginReceiptBound: async (input: any) => { calls.push({ method: 'beginReceiptBound', input }); return attempt },
     writeArtifacts: async (input: any) => { calls.push({ method: 'writeArtifacts', input }); return { stateVersion: 2 } },
     promoteDocument: async (input: any) => { calls.push({ method: 'promoteDocument', input }); return { versionRef: input.versionRef, status: 'ready' as const } },
   }
@@ -184,6 +185,33 @@ test('private versioned candidate terminal replay does not write artifacts or al
 
   assert.deepEqual(result, { status: 'ready', versionRef: 'document-version:9:1' })
   assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'begin'])
+})
+
+test('private versioned candidate rejects a building attempt without a worker token', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() }, { versionRef: 'document-version:9:1', stateVersion: 3, status: 'building' })
+
+  await assert.rejects(
+    (harness.service as any).compileVersionedCandidate({ documentId: 9, stagingObjectRef: 'staging/math.pdf' }),
+    /版本 worker attempt 缺少令牌/,
+  )
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'begin'])
+})
+
+test('verified textbook recovery binds its fresh generation to the recovered receipt state', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() })
+  const parsed = { fullText: '第一页', contents: [], pageCount: 1, documentType: 'textbook', parserVersion: 'codex-verified-textbook/v1' }
+
+  await harness.service.compileVerifiedTextbookCandidate({
+    documentId: 9,
+    stagingObjectRef: 'staging/math.pdf',
+    parsed,
+    receipt: { commandRef: 'document-write:retry', expectedStateVersion: 5, retryStateVersion: 5 },
+  })
+
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'beginReceiptBound', 'writeArtifacts', 'promoteDocument'])
+  assert.match(harness.calls[2].input.idempotencyKey, /^document-version-import:v2:9:[a-f0-9]{64}:retry:5$/)
+  assert.equal(harness.calls[2].input.commandRef, 'document-write:retry')
+  assert.equal(harness.calls[2].input.expectedReceiptStateVersion, 5)
 })
 
 test('private versioned candidate rejects an untrusted staging ref before compiling or writing', async () => {

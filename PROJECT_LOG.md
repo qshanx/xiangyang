@@ -1178,3 +1178,50 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 结果页从既有本人错题列表按已收录 ID 回读学科并独立展示，未知归未分类、回读失败可重试；个人本标注“可选整理”和同名选项的“个人错题本”后缀，不改变收录或归档命令。隔离本地 5266 的已收录题实际显示“数学 · 1题”，同名个人本可辨识；未替代整卷自动定位验收。前端组件 CI、固定版本与后续交付证据留在 #1066；本轮未提交或发布生产。
 
 正式 Standards / Spec 审查要求新增普通动作沿用 Element Plus，已将加框、拆框与分类重试改为 el-button，并保留44px尺寸及草稿禁用条件。补录真实加框201、范围PATCH200、structure200与刷新GET200的前后坐标，原已收录题身份/学习关联未变；双主题五宽的题框及分类截图和范围记录留在 #1066。自动整卷定位仍不属于本增量。
+## 2026-10-20 #1074 七上数学结构化教材 RAG 入库入口
+
+七上数学 Agent 逐页阅读产物接入版本化 verified-import：服务端仅在原书 SHA、210 页原文、章节/知识点/题卡/图形引用全部互相一致时，把原文块、待人工语义复核的 AI 知识点文章、图形目录和不可变题卡写入同一 document version。原页仍是 `sourceOnly` 对照；题卡无答案键、不进通用 RAG chunk、不自动进入公开题库或评分。为避免重传同一原书，来源包入口可在同年级、学科一致且已有教材目录不冲突时复用另一知识库的 immutable archive，仍由 manifest SHA 唯一锁定 PDF 并记录来源包 provenance。实际包纯校验与版本 artifact 编译已使用七上数学 210 页样本通过；真实数据库写入、向量完成、生产 AI 教练引用和人工语义核准待部署后分别回读，不能由本记录替代。
+
+独立审查发现正文块曾可分别通过页码和来源页引用校验却互相指向不同物理页；现将两组页集合逐项对齐，任一错页以 `SOURCE_BLOCK_PAGE_LINK` 失败关闭，并补充最小包正反例。教师阅读页面仍是另一套既有候选适配，不把这次版本化 RAG 写入冒充为已完成页面展示。
+
+随后以完整包运行更严格的逐字来源核验，发现候选正文和题卡大量不能在其声明页找到，不满足原书事实的最低要求；这些候选已从可导入范围移出，改由逐页视觉重读提案重建。服务端新增正文文本、题卡正文块/页/图形互相对齐的失败关闭校验；原文块图形引用同时进入检索元数据。没有向知识库、向量、题库或生产数据库写入任何不可信候选。
+
+视觉重读后的 `structured-rag-v7-visual-source-checked` 包覆盖 210 个物理页，含 1159 个精确原文切片、310 个图形关系、38 个课时、488 张无答案题卡和 36 个待语义归纳的课时级候选知识点；61 个边界不清的片段维持原页 `sourceOnly`，第142、156、165页的3张候选题因缺少精确正文块关系不导出。服务端还将同一视觉重读目录写入 import manifest，拒绝包内章节/小节名称、范围或题目绑定正文块与审核目录不一致的输入。服务端解析与实际 artifact 编译读到 1898 contents、1159 blocks、104 个仅来自原文的 RAG chunks、8 outlines、38 sections 和 488 cards。候选知识点/题卡均不进入通用 RAG 或 AI 教练题库。V-02/V-03、服务器数据库写入、向量、AI 教练及人工语义核准均未执行，不能据此声称已上线。
+
+2026-10-21 复审继续收紧 #1074：结构包必须有审核目录；可检索正文块必须恰好绑定一个物理页和一个来源页，且与所属课时的完整正文块集、课时页集和审核目录共同校验；跨页块、跨课时块和缺失/额外块都失败关闭。题卡来源页集合必须精确等于绑定正文块页集合，主页面由核验后的正文块稳定推导；题卡只可绑定本课时正文块；标记 `source_checked` 的知识点还必须与题卡共享同一教材块。题卡图形需同时有题干明确图号和同一正文块关系，其他图形仅保留原文块关联。复用 immutable source bundle 时，目标与来源库须具有相同且非空的教材目录身份，缺失回填也拒绝跨库取原书。视觉重读构建器不再盲信旧候选的课时标签：第74页“习题”按真实页集归入 `2-4`，第159–160页复习题按真实页集归入 `5-5`。最新 `structured-rag-v17-visual-source-checked` 为210页、1159原文块、310图形、38课时、85个直接原文块映射的候选 RAG 知识点、1个待语义映射知识点和488无答案题卡；实际 service parser/artifact compiler 得到1943 contents、1244 blocks、138 RAG chunks（102原文块、36知识点）、8 outlines、38 sections，题卡零进入 RAG。管理员文档内容预览在 root 指向 ready version 后仅读取该版本私有 blocks/contents/chunks，版本不完整即409，不能落回 legacy 旧文本。以上仍只完成本地解析、编译和定向回归；V-02/V-03、服务器数据库、向量、AI教练引用、阅读页面和人工语义核准尚未执行。
+
+## [2026-10-21] fix | #1074 七上数学结构化 RAG 由占位候选升级为可检索知识点
+
+七上数学视觉重读包升级到 `structured-rag-v17-visual-source-checked`：210 个物理页、1159 个单页可追溯原文块、310 个图形锚点、38 个课时、86 条 AI 知识点和488张不可变题卡。仅85条有直接教材块映射的知识点写入候选 RAG 和原文块 `knowledgePointKeys`；1条仅课时级原页证据的语义关系维持待核、不可检索。复习和综合实践以既有课时目录作为调用模块，不制造知识点；488 题都有唯一模块，168题有直接块支撑的知识点关系，其余320题待人工归属。题卡仍无答案、评分或公开发布资格，且不进入 RAG；310 个图形保留在原文块，只有9道题同时具备明确图号和唯一块图形关系才绑定图形。实际解析和 artifact 编译得到1943个contents、1244个RAG blocks、138个chunks（102个原文、36个知识点）、8章和38节。此为本地包编译证据；真实 PostgreSQL/HTTP 入库、向量生成、服务器读回、AI教练使用和人工语义核准仍待执行。
+
+## [2026-10-21] fix | #1074 同回执教材版本恢复
+
+版本化教材在向量门禁失败后原先将同一回执当作终态，重试无法继续。现在只要回执仍严格关联同一失败 generation，恢复会保留失败版本和当前 ready 指针，把回执重开为 `accepted`，并以持久化恢复状态派生新幂等键创建后续 generation；即使重开后进程中断，下一次同回执请求仍派生相同恢复身份。它不复写历史版本，也不把失败当成 ready。定向 23 项（16 通过、7 个未配置隔离 PostgreSQL 的合同用例跳过）和 backend build 通过；实际隔离 PostgreSQL/HTTP 导入与读回仍待执行。
+
+2026-10-21 #1074 以临时 loopback PostgreSQL 和实际 Nest HTTP 执行了结构化教材来源包上传、verified-import、ready 版本/目录读回、无权限拒绝和同包重放。双页夹具写入 5 条私有 contents（含原页、原文块、来源校验的知识点和无答案题卡）及 2 条可检索 blocks/chunks；题卡不进 RAG，图形关系和 `answerKey:null` 保留。正式 `GET /knowledge-admin/documents/:id/content` 从 root 当前 ready generation 读回版本私有 blocks/contents，不会回退 legacy 表；同一原件的后续审核 revision 在向量门禁故意失败后保留旧 current 和失败 generation，同回执重试创建下一 ready generation。验收暴露并修正两项真实写入边界：macOS `/var`/`/private/var` 临时文件别名改为在拒绝符号链接后按 canonical path 核验根目录；教材 `TEXTBOOK_*` 类型超过旧的 `rag.document_version_contents.content_type VARCHAR(20)`，迁移 `20261021010000_expand_document_version_content_type` 扩至 40 并已以旧长度模拟升级验证。用于旧快照升级校验的 photo-study 临时 PostgreSQL 脚本也显式按顺序应用这一迁移。该证据是合成包的正式接口/数据库验收，不是 210 页 V17 包的服务器导入、向量、AI 教练或人工核准。
+
+## [2026-10-21] fix | #1074 版本正文预览复用知识库资源授权
+
+版本正文预览原先只验证全局 `knowledge_base:view`，拥有该能力却没有目标知识库 grant 的管理员仍可读取 ready generation 的私有 blocks、contents 与题卡 JSON。现在该入口在版本 ready 校验后复用 `DocumentVersionReaderService` 的目标知识库 user/role grant 规则；无 grant 固定 403，legacy 预览路径不变。隔离 PostgreSQL/Nest HTTP 用例用真实 `BlockifyService` 编译结构包，证明来源正文和知识点按生产最小块策略合并为 1 条 RAG chunk、题卡仍排除；另以仅有全局查看权限的用户确认正文拒绝。类型检查、版本读侧/内容读侧 9 项及完整隔离用例通过。此记录不代表 210 页 V17 包已经写入服务器、生成生产向量或接通 AI 教练。
+
+## [2026-10-21] fix | #1074 版本教材编辑与中断恢复闭环
+
+已发布版本此前仍能走 legacy 正文保存，接口返回成功但当前读取固定指向版本私有产物，形成不可见的读写分裂。现在管理端隐藏编辑入口，服务端对 versioned root 固定返回 `409 versioned_document_content_immutable`。另将“产物已写入、promotion 前 worker 中断”的过期租约恢复改为：保留旧 generation 并标记 `receipt_lease_expired`，原子重开同一 receipt，派生新 generation 写入；不复写稳定 artifact ref。实际隔离 PostgreSQL/Nest HTTP 用例覆盖两页结构包、真实 Blockify、产物后中断、租约过期和同回执恢复；类型检查与 29 项定向单测通过（7 项未配置数据库合同用例跳过）。真实 210 页 V17 包的服务器导入、生产向量、AI 教练和人工核准仍未由此完成。
+
+同一版本预览在真实 Vue + Chromium 的 320/390/430/1024/1440px 五种宽度专项复验：五档均隐藏旧“内容编辑”入口、显示“通过新的审核导入生成下一版本”提示、正文实际滚动到底、标题关闭按钮可用，弹窗与页面均无横向溢出。截图前明确等待弹窗淡入结束，并记录 `opacity: 1`、可见性、可交互状态和关闭按钮几何尺寸；关闭经真实坐标点击完成。受控 fixture 不访问生产或写入业务数据；截图、DOM 指标、SHA-256 及原始 TAP 见 `docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.md`。该页面验证不替代 V17 的生产导入、向量、AI 教练真实检索或人工内容核准。
+
+为使 #1074 的后端合同可独立复核，隔离 PostgreSQL/Nest HTTP 验收现保存原始 TAP 及脱敏读回：来源归档与 verified-import 均为 201，初始 `building` generation 读回 ready，版本/目录/正文读回为 200、无目标知识库 grant 为403；两种失败恢复分别留下 `failed` 和 `failed(receipt_lease_expired)` generation，重试建立新 ready generation。精确版本、HTTP/数据库读回在 `docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-evidence.md`；它仍是两页合成夹具，不能替代 V17 的生产导入、生产向量、AI 教练实测或人工核准。
+
+前端发布的源码归档原先经 `git archive | tar` 在 `pipefail` 下运行；macOS 上 tar 已成功解包后，git 仍可能因管道关闭返回 141，从而错误中止发布。现改为先把同一 commit 的 frontend 与唯一公共契约写入 release 内临时 tar，再解包并删除临时文件；前端归档上下文测试已验证仍不带入 backend runtime、私有输入或遗漏公共契约。
+
+独立复审发现知识点能引用不在其依据正文块内的其他物理页图形并进入候选 RAG，现固定要求每个知识点图形同时属于其 `sourceBlockRefs`；否则 `KNOWLEDGE_POINT_FIGURE_BLOCK_LINK` 失败关闭。原始 16/16 结构包 TAP 与两页合成包摘要已保留在 `docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2-evidence.md`。此修复保证图形关系可追溯，仍不代表 V17 整包生产入库、向量、AI 教练引用或人工核准已经完成。
+
+再次复审发现回执的审核身份包含结构包图形目录，而 generation 幂等键未包含版本 artifact manifest；仅修订图形裁剪会被旧 generation 键挡住。现将服务端注入的回执修订指纹持久化到不可变版本 manifest，并将 manifest 纳入 generation 幂等身份。同一套真实 HTTP/隔离 PostgreSQL 回归新增“仅图形裁剪”版本，确认其创建新 ready generation；版本化文档的 legacy `PUT /content` 返回409，并确认三张 legacy 内容表计数未变化。浏览器验收记录也补齐实际执行提交。该修复仍只覆盖本地两页合成合同；V17 服务器导入、生产向量、AI 教练和人工核准仍待后续回读。
+
+随后复审确认不能更改既有成功回执的 canonical identity。回执指纹恢复为升级前的 `JSON.stringify(parsed)` 哈希（在来源包 provenance 追加前计算），并把这个既有值写入新版 artifact manifest 参与 generation 幂等；因此历史 ready 回执仍返回既有版本，图形裁剪等真正的审核修订仍建立新 generation。定向 47 项与最新两页真实 HTTP/隔离 PostgreSQL 用例均通过；生产 V17 入库、向量、AI 教练与人工核准依然未完成。
+## [2026-10-21] fix | #1074 结构化教材重放与题卡解答来源闭合
+
+完成的同包教材导入不再仅回应 `building`：来源归档路由同步复用既有 ready 回执，并返回同一 `versionRef` 与 `reused:true`。题卡的解答来源块新增与题卡课时一致的失败关闭校验，不能再引用同页但其他课时的正文。当前提交的结构包专项 16/16、真实 Nest HTTP＋临时 PostgreSQL 1/1 通过；后者读回 5 条版本私有内容、2 个可检索块/1 个 chunk、题卡不入 RAG、旧编辑接口 409、无目标授权 403，并覆盖成功重放、图形修订、向量失败恢复和租约过期恢复。该证据只覆盖合成两页夹具；210 页 V17 的生产入库、生产向量、AI 教练实际引用和人工语义核准仍待正式发布后执行。
+## [2026-10-21] fix | #1074 历史教材回执重放不再误修复新版投影
+
+最终 Spec 审查发现：同一原件的修订 B 已 ready 后，历史成功包 A 的重放仍试图修复 current projection，因 A 不再为 current 而错误 409。现保留 receipt、操作者、知识库、来源哈希与版本的一致性校验；历史 ready 回执直接返回自身版本，只有 current ready 回执修复派生知识库投影。新增真实 HTTP 顺序为 A ready → 图形修订 B ready → 重放 A，读回 A 的 versionRef 与 `reused:true`，current 仍为 B、版本数仍为 2。67 项定向服务/结构包回归和更新的隔离 PostgreSQL/Nest HTTP 1/1 均通过；生产 V17 入库与其余上线验收仍待后续正式步骤。

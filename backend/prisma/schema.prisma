@@ -1239,7 +1239,7 @@ model DocumentVersionContent {
   id Int @id @default(autoincrement())
   contentRef String @unique @map("content_ref") @db.VarChar(160)
   documentVersionId Int @map("document_version_id")
-  contentType String @map("content_type") @db.VarChar(20)
+  contentType String @map("content_type") @db.VarChar(40)
   content String @db.Text
   contentHash String @map("content_hash") @db.VarChar(64)
   pageNumber Int? @map("page_number")

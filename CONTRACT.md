@@ -641,11 +641,17 @@ B1 历史迁移只 expand；`audit-document-version-backfill.ts` 继续强制 po
 
 stable ref 固定为 `document-version:<documentId>:<generation>`、`document-outline-version:<versionRef>:<chapterNo>`、`document-section-version:<outlineRef>:<sectionNo>`，不得以数字内部主键作为长期身份。分页 cursor 是绑定 actor/document/(version)/view/sort/limit/last key 的 HMAC opaque token，续页重新读取；签名配置或底层读取不可用为 `503`。畸形 ID/ref/cursor/limit 为 `400`，不存在 document/version 为 `404`，cross-document ref、非 ready compare 或不合法版本数据为 `409`。
 
+`GET /knowledge-admin/documents/:documentId/content` 仍是管理员复核当前版本正文的既有入口。除全局 `knowledge_base:view` 外，它在读取 ready generation 的私有 blocks、contents 或 chunks 前，复用同一目标知识库资源授权；全局权限不构成跨知识库正文读取资格。没有目标知识库 user/role `view|edit|manage|audit` grant 时返回 `403`，版本不完整返回既有 `409`，不得退回 legacy 内容表。
+
+`PUT /knowledge-admin/documents/:documentId/content` 仅维护无 ready generation 的 legacy 文档。已发布版本根固定返回 `409 versioned_document_content_immutable`，管理端不得显示旧文本编辑入口；教材正文修改必须经审核导入创建下一 immutable generation，不能向 legacy 内容、chunk 或向量表写出一个读取不到的副本。
+
 ### 默认关闭的创建入口切换
 
 DOCUMENT_VERSIONING_WRITE_CUTOVER 只有精确 enabled 才打开；缺失、空或非法值均保持 legacy。enabled 时 POST /knowledge-admin/:kbId/documents 返回既有 201 { total, docs, duplicates?, message? }，新 root 固定 chunkStatus:0,totalChunks:0，不返回 version/source ref 或声称 ready。confirm 仅在 receipt-bound promote 成功后返回既有固定 201 payload，embedStatus:0 不表示 retrieval ready。ZIP 结构合法时返回 201 { total, docs, members }，members 按 archive position 原序且逐项为 accepted/duplicate/failed；仅全部成员因稳定 identity conflict 无法受理时返回 409。异 fingerprint、lease、attempt 或 pointer CAS conflict 均为 409；不安全 source/preview 和 archive 输入为 400，未授权为 403。
 
 enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路径，文件读取不可直接传给 sendFile。versioned root delete 在任何 source cleanup 前稳定返回 409 versioned_document_delete_not_supported；完整删除生命周期不在本票。
+
+receipt-bound worker 在私有产物写入后中断且租约到期时，不得直接续写原 generation：服务把该 generation 固化为 `failed(receipt_lease_expired)` 供审计，将同一 receipt 原子重开为 `accepted`，并以重开后的 receipt state 派生新的幂等键/ generation。旧 ready 指针保持不变；同一回执的重放只会继续这个新 generation，避免稳定 artifact ref 的重复写入。
 
 ### 受控 generation-1 回填
 

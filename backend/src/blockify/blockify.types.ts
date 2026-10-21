@@ -45,6 +45,16 @@ export interface BlockSource {
   sourcePages?: number[];
   /** Immutable raw-page comparison material; never eligible for RAG. */
   sourceOnly?: true;
+  /** Structured records may be kept for an editor without becoming answer retrieval material. */
+  ragEligible?: false;
+  /** Source blocks connected to a derived knowledge point or question card. */
+  sourceBlockRefs?: string[];
+  /** Original-page figure/crop references required to read a mathematical item. */
+  figureRefs?: string[];
+  /** Stable structured package entity type. */
+  structuredKind?: string;
+  /** Immutable textbook question-card reference. */
+  questionRef?: string;
   rawStartOffset: number;
   rawEndOffset: number;
   /** 从大段切分而来 */
@@ -58,6 +68,7 @@ export interface BlockSource {
 export type TextbookBlockSourceMetadata = Pick<
   BlockSource,
   'textbookBlockKey' | 'knowledgePointKeys' | 'contentRole' | 'sourceOnly' | 'sourcePages'
+  | 'ragEligible' | 'sourceBlockRefs' | 'figureRefs' | 'structuredKind' | 'questionRef'
 >;
 
 /**
@@ -79,6 +90,10 @@ export function readTextbookBlockSourceMetadata(value: unknown): TextbookBlockSo
   const textbookBlockKey = text(metadata.textbookBlockKey);
   const knowledgePointKeys = strings(metadata.knowledgePointKeys);
   const contentRole = text(metadata.contentRole);
+  const sourceBlockRefs = strings(metadata.sourceBlockRefs);
+  const figureRefs = strings(metadata.figureRefs);
+  const structuredKind = text(metadata.structuredKind);
+  const questionRef = text(metadata.questionRef);
   const sourcePages = Array.isArray(metadata.sourcePages) && metadata.sourcePages.length > 0
     && metadata.sourcePages.every(page => Number.isSafeInteger(page) && page > 0)
     ? [...new Set(metadata.sourcePages as number[])].sort((a, b) => a - b) : undefined;
@@ -88,6 +103,11 @@ export function readTextbookBlockSourceMetadata(value: unknown): TextbookBlockSo
     ...(contentRole ? { contentRole } : {}),
     ...(sourcePages ? { sourcePages } : {}),
     ...(metadata.sourceOnly === true ? { sourceOnly: true } : {}),
+    ...(metadata.ragEligible === false ? { ragEligible: false } : {}),
+    ...(sourceBlockRefs ? { sourceBlockRefs } : {}),
+    ...(figureRefs ? { figureRefs } : {}),
+    ...(structuredKind ? { structuredKind } : {}),
+    ...(questionRef ? { questionRef } : {}),
   };
 }
 
@@ -103,7 +123,7 @@ export function readSemanticTextbookBlockType(value: unknown): BlockType | undef
   const source = readTextbookBlockSourceMetadata(value);
   if (!source.textbookBlockKey || source.sourceOnly) return undefined;
   if (source.contentRole === 'exercise') return BlockType.EXERCISE;
-  return ['explanation', 'activity', 'example', 'solution', 'review'].includes(source.contentRole || '')
+  return ['explanation', 'activity', 'example', 'solution', 'review', 'knowledge_point_ai_summary'].includes(source.contentRole || '')
     ? BlockType.BODY : undefined;
 }
 

@@ -8,6 +8,7 @@ import { DocumentVersionWriteCutover, type AcceptedWriteCommand } from './docume
 import type { DocumentPromotionWork } from './document-versioning.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile, type Grade9TeacherReviewableSource } from './grade9-teacher-reviewable-course-sync.service'
 import { readGrade9MathStructureDrafts, structureDraftHash, type Grade9MathStructureDraft } from './grade9-math-structured-manifest'
+import { readStructuredTextbookPackageV2 } from './structured-textbook-package-v2'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
@@ -25,6 +26,18 @@ type VerifiedTextbookManifest = {
 
 type PreparedVerifiedTextbook = { receipt: AcceptedWriteCommand; candidate: ParsedDocumentCandidate; source: VerifiedTextbookManifest['source']; knowledgeBaseId: number; actorId: number }
 type ImportMode = 'approved' | 'candidate' | 'teacher_reviewable'
+type VerifiedTextbookImportInput = {
+  knowledgeBaseId: number
+  actorId: number
+  source: Express.Multer.File
+  manifest: Express.Multer.File
+  targetDocumentId?: number
+  /** Both generated files are required together and are validated server-side against the page manifest. */
+  bookPackage?: Express.Multer.File
+  questionCards?: Express.Multer.File
+  /** Server-resolved immutable archive provenance; never received as a client file. */
+  sourceBundleProvenance?: Record<string, unknown>
+}
 
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
 @Injectable()
@@ -35,7 +48,7 @@ export class VerifiedTextbookImportService {
     @Optional() private readonly grade9CourseSync?: Grade9TeacherReviewableCourseSyncService,
   ) {}
 
-  async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
+  async import(input: VerifiedTextbookImportInput) {
     return this.compilePrepared(await this.prepare(input, 'approved'))
   }
 
@@ -45,7 +58,7 @@ export class VerifiedTextbookImportService {
    * visibly pending.  Its supported scope is explicitly enumerated in
    * normalizeManifest; other pending manifests remain private candidates.
    */
-  async importTeacherReviewable(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }) {
+  async importTeacherReviewable(input: VerifiedTextbookImportInput) {
     const prepared = await this.prepare(input, 'teacher_reviewable')
     const sync = this.grade9CourseSync!
     let course: Awaited<ReturnType<Grade9TeacherReviewableCourseSyncService['sync']>> | undefined
@@ -63,25 +76,43 @@ export class VerifiedTextbookImportService {
   }
 
   /** Candidate imports are restricted to inactive knowledge bases and can never be student-visible. */
-  async importCandidate(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
+  async importCandidate(input: VerifiedTextbookImportInput) {
     if (!this.prisma) throw new ConflictException('候选教材导入 capability 未装配')
     const knowledgeBase = await this.prisma.knowledgeBase.findUnique({ where: { id: input.knowledgeBaseId }, select: { isActive: true } })
     if (!knowledgeBase || knowledgeBase.isActive !== 0) throw new BadRequestException('候选教材只能导入未启用的知识库')
     return this.importInternal(input, 'candidate')
   }
 
-  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, mode: ImportMode) {
+  private async importInternal(input: VerifiedTextbookImportInput, mode: ImportMode) {
     return this.compilePrepared(await this.prepare(input, mode))
   }
 
-  async prepare(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File; targetDocumentId?: number }, mode: ImportMode = 'approved'): Promise<PreparedVerifiedTextbook> {
+  async prepare(input: VerifiedTextbookImportInput, mode: ImportMode = 'approved'): Promise<PreparedVerifiedTextbook> {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
+    if (Boolean(input.bookPackage) !== Boolean(input.questionCards)) {
+      throw new BadRequestException('结构化教材包和题卡 JSON 必须同时上传')
+    }
+    if ((input.bookPackage && input.bookPackage.size > 16 * 1024 * 1024) || (input.questionCards && input.questionCards.size > 16 * 1024 * 1024)) {
+      throw new BadRequestException('结构化教材包或题卡 JSON 不能超过 16MB')
+    }
     let accepted = false
     try {
-      const parsed = await this.readCandidate(input.manifest.path, mode)
-      const acceptInput = { knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash, reviewFingerprint: parsed.reviewFingerprint, targetDocumentId: input.targetDocumentId }
+      const parsed = await this.readCandidate(input.manifest.path, mode, input.bookPackage && input.questionCards
+        ? { bookPackagePath: input.bookPackage.path, questionCardsPath: input.questionCards.path }
+        : undefined)
+      if (input.sourceBundleProvenance) {
+        parsed.candidate.artifactMetadata = {
+          ...parsed.candidate.artifactMetadata,
+          sourceBundle: input.sourceBundleProvenance,
+        }
+      }
+      const acceptInput = {
+        knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path,
+        fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash,
+        reviewFingerprint: this.attachRevisionFingerprint(parsed.candidate, parsed.reviewFingerprint), targetDocumentId: input.targetDocumentId,
+      }
       if (mode === 'teacher_reviewable') {
         if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')
         const readyReplay = await this.cutover.hasReadyVerifiedTextbookReplay({ ...acceptInput, sourceSizeBytes: input.source.size })
@@ -93,6 +124,8 @@ export class VerifiedTextbookImportService {
       return { receipt, candidate: parsed.candidate, source: parsed.source, knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId }
     } finally {
       await unlink(input.manifest.path).catch(() => undefined)
+      if (input.bookPackage) await unlink(input.bookPackage.path).catch(() => undefined)
+      if (input.questionCards) await unlink(input.questionCards.path).catch(() => undefined)
       if (!accepted) await unlink(input.source.path).catch(() => undefined)
     }
   }
@@ -124,7 +157,7 @@ export class VerifiedTextbookImportService {
         fileName: `${parsed.source.grade}年级-${parsed.source.subject}-${parsed.source.volume}-RAG识别清单.json`,
         fileType: 'json',
         expectedSourceHash: parsed.manifestHash,
-        reviewFingerprint: parsed.reviewFingerprint,
+        reviewFingerprint: this.attachRevisionFingerprint(parsed.candidate, parsed.reviewFingerprint),
       })
       accepted = true
       const completed = await this.compilePrepared({ receipt, candidate: parsed.candidate, source: parsed.source, knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId })
@@ -134,23 +167,63 @@ export class VerifiedTextbookImportService {
     }
   }
 
-  private async readCandidate(path: string, mode: ImportMode): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
+  private async readCandidate(
+    path: string,
+    mode: ImportMode,
+    structured?: { bookPackagePath: string; questionCardsPath: string },
+  ): Promise<{ sourceHash: string; manifestHash: string; source: VerifiedTextbookManifest['source']; reviewFingerprint: string; candidate: ParsedDocumentCandidate }> {
     let value: unknown
     let raw: Buffer
     try { raw = await readFile(path); value = JSON.parse(raw.toString('utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
     const manifest = this.normalizeManifest(value, mode)
     const parser = mode === 'candidate' ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
-    const pageContents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser)
+    const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
+    if (structured && !reviewedOutline?.length) throw new BadRequestException('结构化教材包必须提供已审核章节目录')
+    const structuredPackage = structured
+      ? await readStructuredTextbookPackageV2({
+        ...structured,
+        source: { sha256: manifest.source.sha256, pageCount: manifest.source.pageCount },
+        pageTexts: manifest.pages.map(page => page.text),
+        reviewedOutline,
+      }).catch(error => {
+        throw new BadRequestException(error instanceof Error ? error.message : '结构化教材包无效')
+      })
+      : undefined
+    const pageContents = this.contentsFromPages(manifest.pages, manifest.outline, manifest.source, parser, Boolean(structuredPackage))
       .map(page => ({ ...page, metadata: { ...page.metadata, knowledgePointReviewStatus: 'pending', sourceReviewStatus: manifest.review.status } }))
     const manifestHash = createHash('sha256').update(raw).digest('hex')
     const contents = manifest.structureSections
       ? this.structuredContents(manifest, pageContents, manifestHash)
-      : pageContents
+      : [...pageContents, ...(structuredPackage?.contents || [])]
     // A candidate remains non-student-visible, but a reviewer-supplied directory
     // is still the authoritative structural boundary for its RAG compilation.
-    const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
-    const parsed: ParsedDocumentCandidate = { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser, ...(reviewedOutline ? { reviewedOutline } : {}) }
+    const parsed: ParsedDocumentCandidate = {
+      fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'),
+      contents,
+      pageCount: manifest.source.pageCount,
+      documentType: 'textbook',
+      parserVersion: structuredPackage ? 'codex-structured-textbook-rag/v2' : parser,
+      ...(reviewedOutline ? { reviewedOutline } : {}),
+      ...(structuredPackage ? { artifactMetadata: structuredPackage.artifactMetadata } : {}),
+    }
+    // Keep this established receipt identity byte-for-byte compatible. It is
+    // calculated before source-bundle provenance is server-attached, exactly
+    // as prior verified imports did, so a ready historical receipt replays
+    // rather than becoming a second generation after an upgrade.
     return { sourceHash: manifest.source.sha256, manifestHash, source: manifest.source, reviewFingerprint: createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), candidate: parsed }
+  }
+
+  /**
+   * The receipt and generation must describe the exact same revision. Preserve
+   * the established receipt fingerprint, then make it server-owned immutable
+   * artifact metadata for generation idempotency.
+   */
+  private attachRevisionFingerprint(candidate: ParsedDocumentCandidate, reviewFingerprint: string): string {
+    candidate.artifactMetadata = {
+      ...candidate.artifactMetadata,
+      verifiedTextbook: { reviewFingerprint },
+    }
+    return reviewFingerprint
   }
 
   private normalizeManifest(value: unknown, mode: ImportMode = 'approved'): VerifiedTextbookManifest {
@@ -254,9 +327,15 @@ export class VerifiedTextbookImportService {
    * provenance page number, but emit separate content candidates at the
    * reviewed in-page headings so RAG never labels "回顾与思考" as "复习题".
    */
-  private contentsFromPages(pages: VerifiedPage[], outline: VerifiedOutline[] | undefined, source: VerifiedTextbookManifest['source'], parser: string): ParsedDocumentCandidate['contents'] {
+  private contentsFromPages(
+    pages: VerifiedPage[],
+    outline: VerifiedOutline[] | undefined,
+    source: VerifiedTextbookManifest['source'],
+    parser: string,
+    sourceOnly = false,
+  ): ParsedDocumentCandidate['contents'] {
     const baseMetadata = { grade: source.grade, subject: source.subject, volume: source.volume, edition: source.edition || null, sourceSha256: source.sha256, parser }
-    if (!outline) return pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], ...baseMetadata } }))
+    if (!outline) return pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], ...baseMetadata, ...(sourceOnly ? { sourceOnly: true } : {}) } }))
 
     const bindings = new Map<number, Array<{ chapterPath: string; sectionPath: string; sectionCode: string; sectionTitle: string }>>()
     const fallback = new Map<number, { chapterPath: string; sectionPath: string; sectionCode: string; sectionTitle: string }>()
@@ -286,6 +365,7 @@ export class VerifiedTextbookImportService {
         pageType: page.pageType || 'body',
         ...(binding ? { chapterPath: binding.chapterPath, sectionPath: binding.sectionPath, sectionCode: binding.sectionCode } : { sectionPath: page.sectionPath || [] }),
         ...baseMetadata,
+        ...(sourceOnly ? { sourceOnly: true } : {}),
       })
       if (starts.length <= 1) {
         const binding = starts[0] || fallback.get(page.pageNumber)
