@@ -8,7 +8,9 @@ import { spawnSync } from 'node:child_process'
 const source = resolve('.')
 const contract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
 const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
-  .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive '))
+  .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
+    || line.startsWith('tar -xf "$archive_file" ')
+    || line === 'rm -f "$archive_file"')
 
 function filesBelow(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -46,13 +48,17 @@ function missingExternalImports(staged) {
 }
 
 test('a frontend-only release archive reproduces the missing public type dependency', t => {
-  const staged = stageArchive(t, 'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend | tar -x -C "$release_dir"')
+  const staged = stageArchive(t, 'archive_file="$release_dir/.frontend-source.tar"\ngit -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend > "$archive_file"\ntar -xf "$archive_file" -C "$release_dir"')
   assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3)])
 })
 
 test('the actual frontend release archive resolves external imports without backend runtime or private inputs', t => {
-  assert.equal(archiveLines.length, 1, 'Update staging if the deployment archive command changes shape')
-  const staged = stageArchive(t, archiveLines[0])
+  assert.deepEqual(archiveLines, [
+    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts > "$archive_file"',
+    'tar -xf "$archive_file" -C "$release_dir"',
+    'rm -f "$archive_file"',
+  ], 'Update staging if the deployment archive command changes shape')
+  const staged = stageArchive(t, `archive_file="$release_dir/.frontend-source.tar"\n${archiveLines.join('\n')}`)
   assert.deepEqual(missingExternalImports(staged), [])
   const backendFiles = filesBelow(join(staged, 'backend')).map(file => relative(staged, file))
   assert.deepEqual(backendFiles, [contract])

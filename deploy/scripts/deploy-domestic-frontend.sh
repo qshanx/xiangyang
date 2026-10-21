@@ -84,7 +84,10 @@ mkdir -p "$release_dir" "$backup_dir" "$frontend_dir" "$public_frontend_dir"
 chmod 700 "$backup_dir"
 # Frontend type checking imports this public contract using its repository path.
 # Include only that contract from the same commit, not backend runtime files.
-git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts | tar -x -C "$release_dir"
+archive_file="$release_dir/.frontend-source.tar"
+git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts > "$archive_file"
+tar -xf "$archive_file" -C "$release_dir"
+rm -f "$archive_file"
 
 (
   cd "$release_dir/frontend"

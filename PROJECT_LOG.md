@@ -1211,3 +1211,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 同一版本预览在真实 Vue + Chromium 的 320/390/430/1024/1440px 五种宽度专项复验：五档均隐藏旧“内容编辑”入口、显示“通过新的审核导入生成下一版本”提示、正文实际滚动到底、标题关闭按钮可用，弹窗与页面均无横向溢出。截图前明确等待弹窗淡入结束，并记录 `opacity: 1`、可见性、可交互状态和关闭按钮几何尺寸；关闭经真实坐标点击完成。受控 fixture 不访问生产或写入业务数据；截图、DOM 指标、SHA-256 及原始 TAP 见 `docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.md`。该页面验证不替代 V17 的生产导入、向量、AI 教练真实检索或人工内容核准。
 
 为使 #1074 的后端合同可独立复核，隔离 PostgreSQL/Nest HTTP 验收现保存原始 TAP 及脱敏读回：来源归档与 verified-import 均为 201，初始 `building` generation 读回 ready，版本/目录/正文读回为 200、无目标知识库 grant 为403；两种失败恢复分别留下 `failed` 和 `failed(receipt_lease_expired)` generation，重试建立新 ready generation。精确版本、HTTP/数据库读回在 `docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-evidence.md`；它仍是两页合成夹具，不能替代 V17 的生产导入、生产向量、AI 教练实测或人工核准。
+
+前端发布的源码归档原先经 `git archive | tar` 在 `pipefail` 下运行；macOS 上 tar 已成功解包后，git 仍可能因管道关闭返回 141，从而错误中止发布。现改为先把同一 commit 的 frontend 与唯一公共契约写入 release 内临时 tar，再解包并删除临时文件；前端归档上下文测试已验证仍不带入 backend runtime、私有输入或遗漏公共契约。
