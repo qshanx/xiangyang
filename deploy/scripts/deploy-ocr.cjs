@@ -48,7 +48,10 @@ const {createCanvas}=require('@napi-rs/canvas');
   const f=new FormData();f.set('file',new Blob([c.toBuffer('image/png')],{type:'image/png'}),'probe.png');
   const r=await fetch('http://127.0.0.1:3090/ocr',{method:'POST',headers:{'x-xiangyang-photo-layout':'1'},body:f,signal:AbortSignal.timeout(25000)}),v=await r.json(),l=v.layout;
   if(!r.ok||v.success!==true||v.pages!==1||l?.version!==1||l.coordinateSpace!=='normalized_1000'||l.lines.length<2||!l.lines.every(a=>a.rect.width>0&&a.rect.height>0&&a.rect.x+a.rect.width<=1000&&a.rect.y+a.rect.height<=1000))throw Error('OCR layout capability missing');
-  console.log('OCR_LAYOUT_V1_OK');return;
+  const legacy=new FormData();legacy.set('file',new Blob([c.toBuffer('image/png')],{type:'image/png'}),'probe.png');
+  const old=await fetch('http://127.0.0.1:3090/ocr',{method:'POST',body:legacy,signal:AbortSignal.timeout(25000)}),text=await old.json();
+  if(!old.ok||text.success!==true||text.pages!==1||typeof text.text!=='string'||!text.text.trim())throw Error('Legacy OCR unavailable');
+  console.log('OCR_LAYOUT_V1_AND_TEXT_OK');return;
  }catch(e){last=e;await new Promise(r=>setTimeout(r,500))}
  throw last;
 })().catch(()=>{console.error('OCR_LAYOUT_PROBE_FAILED');process.exitCode=1});`

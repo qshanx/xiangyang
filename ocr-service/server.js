@@ -227,7 +227,8 @@ async function recognizeImages(pageImages, pageCount) {
     recognizeTesseract: async (images) => {
       const { createWorker } = require('tesseract.js');
       return recognizePageImages(images, {
-        createWorker,
+        createWorker: languages => createWorker(languages, 1, process.env.OCR_TESSDATA_DIR
+          ? { langPath: process.env.OCR_TESSDATA_DIR, gzip: false, cacheMethod: 'none' } : {}),
         timeoutMs: 60000,
         onPage: ({ pageNumber, text, error }) => {
           if (error?.message === 'TIMEOUT') console.warn(`[OCR] page ${pageNumber} timeout`);
