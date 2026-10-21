@@ -1,6 +1,6 @@
 # 七上数学结构化 RAG：隔离 HTTP 入库证据
 
-关联 #1074。此记录对应提交 `8a91d15fc095f9f8adac1567be3f8ee3c22e52c0`，在 `127.0.0.1` 的临时 PostgreSQL 数据库和真实 Nest HTTP 服务上执行；它不访问生产数据库，也不使用真实教材或用户数据。
+关联 #1074。原始运行发生在提交 `8a91d15fc095f9f8adac1567be3f8ee3c22e52c0`，在 `127.0.0.1` 的临时 PostgreSQL 数据库和真实 Nest HTTP 服务上执行；它不访问生产数据库，也不使用真实教材或用户数据。固定快照可通过 [源码指纹清单](source-snapshot-fingerprints.json) 逐项复算运行所依赖的服务和测试文件；任一 SHA-256 不一致即本记录失效，必须重跑。
 
 执行时只选择 `grade7-math-structured-rag-http.postgres.integration.spec.ts`，测试先上传合成两页 PDF 的 ZIP 来源包，再向目标知识库提交 manifest、结构化教材包和题卡 JSON。原始执行输出见 [TAP](isolated-postgres-http.tap)，逐次运行的脱敏 HTTP/数据库读回见 [JSON](isolated-postgres-http-readback.redacted.json)。
 
@@ -16,4 +16,4 @@
 
 ## 证据适用性
 
-实际 HTTP 用例、TAP 和 JSON 在上述固定提交执行。后续只允许在 `docs/acceptance/issue1074-grade7-math-structured-rag/` 增补该次运行的说明；若提交中出现任何 `backend/`、测试夹具或版本化导入实现改动，必须重新执行本用例并生成新的固定提交、TAP 和读回 JSON，不能沿用本证据。合并复核可通过 `git diff --name-only 8a91d15fc095f9f8adac1567be3f8ee3c22e52c0..HEAD -- backend` 核对这一前提。
+实际 HTTP 用例、TAP 和 JSON 在上述固定提交执行。后续只允许在 `docs/acceptance/issue1074-grade7-math-structured-rag/` 增补该次运行的说明；若提交中出现任何版本化导入实现或测试夹具变动，必须重新执行本用例并生成新的 TAP、读回 JSON 和源码指纹，不能沿用本证据。合并复核不依赖快照外的 Git 历史，而是按 [源码指纹清单](source-snapshot-fingerprints.json) 对固定快照中的实际文件复算 SHA-256。
