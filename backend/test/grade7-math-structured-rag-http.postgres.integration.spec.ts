@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -42,6 +42,11 @@ if (databaseUrl) {
 const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds))
 const fixtureVectorGate = { failuresRemaining: 0, vectors: new Map<string, number[]>() }
+
+async function writeIssue1074Evidence(value: unknown) {
+  const path = process.env.ISSUE1074_EVIDENCE_PATH
+  if (path) await writeFile(path, `${JSON.stringify(value, null, 2)}\n`)
+}
 
 function fixtureQualityReview(prisma: PrismaClient) {
   return {
@@ -429,6 +434,47 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(resumedReceipt.status, 'ready')
     assert.equal(resumedReceipt.versionRef, resumed.versionRef)
     assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, resumed.id)
+
+    await writeIssue1074Evidence({
+      evidenceSchema: 'xiangyang.issue1074.isolated-http-readback/v1',
+      commit: process.env.ISSUE1074_EVIDENCE_COMMIT || 'unspecified',
+      environment: {
+        database: 'isolated local PostgreSQL only',
+        service: 'Nest HTTP fixture with deterministic vector and quality gates',
+        sourcePdf: 'synthetic two-page fixture',
+      },
+      sourceBundle: { status: archived.status, bundleRef: archived.body.bundleRef },
+      verifiedImport: {
+        accepted: { httpStatus: accepted.status, documentId, importStatus: accepted.body.status },
+        readyVersion: { versionRef: version.versionRef, generation: version.generation, status: version.status },
+        reads: {
+          versions: { status: versions.status, count: versions.body.items.length, versionRef: versions.body.items[0].versionRef },
+          outline: { status: outline.status, chapter: outline.body.items[0].title, section: outline.body.items[0].sections[0].title },
+          content: {
+            status: contentPreview.status,
+            source: contentPreview.body.source,
+            totalRows: contentPreview.body.totalRows,
+            totalChunks: contentPreview.body.totalChunks,
+            contentTypes: [...new Set(contentPreview.body.contents.map((content: any) => content.contentType))].sort(),
+            questionAnswerKey: contentPreview.body.contents.find((content: any) => content.metadata?.structuredKind === 'question_card')?.metadata?.questionCard?.scoring?.answerKey,
+          },
+          globallyPermittedOutsiderStatus: globallyPermittedOutsider.status,
+          unauthenticatedVersionReadStatus: blockedReader.status,
+        },
+        database: {
+          contents: contents.length,
+          ragEligibleBlocks: blocks.filter(block => block.isRagEligible).length,
+          chunks: chunks.length,
+          chunkHasQuestionCard: chunks.some(chunk => String(chunk.content).includes('【教材原题】')),
+        },
+      },
+      recovery: {
+        failedRevision: { versionRef: failed.versionRef, generation: failed.generation, status: failed.status, receiptId: failedReceipt.id },
+        retriedRevision: { versionRef: recovered.versionRef, generation: recovered.generation, status: recovered.status, receiptId: recoveredReceipt.id },
+        interruptedRevision: { versionRef: stranded.versionRef, generation: stranded.generation, status: failedAfterInterruption.status, failureCode: failedAfterInterruption.failureCode, receiptId: strandedReceipt.id },
+        resumedRevision: { versionRef: resumed.versionRef, generation: resumed.generation, status: resumed.status, receiptId: resumedReceipt.id },
+      },
+    })
   } finally {
     await app?.close()
     if (targetKbId) await prisma.knowledgeBase.deleteMany({ where: { id: targetKbId } }).catch(() => undefined)
