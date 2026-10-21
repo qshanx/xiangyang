@@ -1207,3 +1207,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 ## [2026-10-21] fix | #1074 版本教材编辑与中断恢复闭环
 
 已发布版本此前仍能走 legacy 正文保存，接口返回成功但当前读取固定指向版本私有产物，形成不可见的读写分裂。现在管理端隐藏编辑入口，服务端对 versioned root 固定返回 `409 versioned_document_content_immutable`。另将“产物已写入、promotion 前 worker 中断”的过期租约恢复改为：保留旧 generation 并标记 `receipt_lease_expired`，原子重开同一 receipt，派生新 generation 写入；不复写稳定 artifact ref。实际隔离 PostgreSQL/Nest HTTP 用例覆盖两页结构包、真实 Blockify、产物后中断、租约过期和同回执恢复；类型检查与 29 项定向单测通过（7 项未配置数据库合同用例跳过）。真实 210 页 V17 包的服务器导入、生产向量、AI 教练和人工核准仍未由此完成。
+
+同一版本预览在真实 Vue + Chromium 的 320/390/430/1024/1440px 五种宽度专项复验：五档均隐藏旧“内容编辑”入口、显示“通过新的审核导入生成下一版本”提示、正文实际滚动到底、标题关闭按钮可用，弹窗与页面均无横向溢出。受控 fixture 不访问生产或写入业务数据；截图、DOM 指标及 SHA-256 见 `docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.md`。该页面验证不替代 V17 的生产导入、向量、AI 教练真实检索或人工内容核准。

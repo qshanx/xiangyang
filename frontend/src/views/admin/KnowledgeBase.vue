@@ -335,7 +335,7 @@
     </template>
 
     <!-- 文档预览弹窗（自动挂载到 body） -->
-    <el-dialog v-model="previewVisible" width="85vw" top="2vh" :before-close="closePreview" destroy-on-close class="pv-dialog-custom" style="max-width:1160px;min-width:760px">
+    <el-dialog v-model="previewVisible" width="85vw" top="2vh" :before-close="closePreview" destroy-on-close class="pv-dialog-custom" style="max-width:1160px">
       <template #header>
         <div class="pv-header-wrap">
           <div class="pv-title-row">
@@ -1686,6 +1686,19 @@ async function copyPreviewText() {
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
 .pv-edit-textarea textarea { min-height: 60vh; padding: 16px; }
 .pv-edit-hint { font-size: 12px; color: var(--color-warning); background: var(--color-primary-bg); padding: 2px 8px; border-radius: 4px; }
+
+@media (max-width: 767px) {
+  :global(.pv-dialog-custom.el-dialog) { width: calc(100vw - 16px) !important; margin: 1vh 8px 0 !important; }
+  .pv-header-wrap { padding: 14px 16px 4px; }
+  .pv-title-text { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+  .pv-toolbar { align-items: flex-start; padding: 8px 16px; }
+  .pv-toolbar-left, .pv-toolbar-right { flex-wrap: wrap; max-width: 100%; }
+  .pv-toolbar-right :deep(.el-input) { max-width: 100%; }
+  .pv-body-wrap { max-height: 70vh; padding: 16px 0; }
+  .pv-reader-inner { padding: 24px 20px; font-size: 14px; line-height: 1.8; }
+  .pv-content-raw { box-sizing: border-box; padding: 18px 20px; font-size: 12px; overflow-wrap: anywhere; }
+  .pv-edit-hint { max-width: 100%; line-height: 1.5; }
+}
 
 /* ─── 拖拽上传区域 ─── */
 .upload-zone { border: 2px dashed var(--color-border); border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all .2s; background: var(--color-bg); }
