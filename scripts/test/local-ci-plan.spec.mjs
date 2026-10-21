@@ -216,6 +216,7 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
     prefix + 'versioned-preview-browser.tap',
     prefix + 'isolated-postgres-http-readback.redacted.json',
     prefix + 'isolated-postgres-http.tap',
+    prefix + 'source-snapshot-fingerprints.json',
     prefix + 'structured-textbook-package-v2.tap',
     ...[320, 390, 430, 1024, 1440].map(width => `${prefix}versioned-preview-screenshots/versioned-preview-${width}.png`),
   ]
