@@ -1,6 +1,6 @@
 # 七上数学结构化 RAG：隔离 HTTP 入库证据
 
-关联 #1074。此记录对应提交 `03bbae9848543667175c9205352da222c5b7dd34`，在 `127.0.0.1` 的临时 PostgreSQL 数据库和真实 Nest HTTP 服务上执行；它不访问生产数据库，也不使用真实教材或用户数据。
+关联 #1074。此记录对应提交 `2bb5e10c9300a7a955b5025fed667e47a25c05c1`，在 `127.0.0.1` 的临时 PostgreSQL 数据库和真实 Nest HTTP 服务上执行；它不访问生产数据库，也不使用真实教材或用户数据。
 
 执行时只选择 `grade7-math-structured-rag-http.postgres.integration.spec.ts`，测试先上传合成两页 PDF 的 ZIP 来源包，再向目标知识库提交 manifest、结构化教材包和题卡 JSON。原始执行输出见 [TAP](isolated-postgres-http.tap)，逐次运行的脱敏 HTTP/数据库读回见 [JSON](isolated-postgres-http-readback.redacted.json)。
 

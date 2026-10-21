@@ -3,7 +3,7 @@ TAP version 13
 # Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
 ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
   ---
-  duration_ms: 826.781625
+  duration_ms: 935.345958
   type: 'test'
   ...
 1..1
@@ -14,4 +14,4 @@ ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads 
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 6199.189875
+# duration_ms 7673.539833

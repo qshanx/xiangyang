@@ -1217,3 +1217,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 独立复审发现知识点能引用不在其依据正文块内的其他物理页图形并进入候选 RAG，现固定要求每个知识点图形同时属于其 `sourceBlockRefs`；否则 `KNOWLEDGE_POINT_FIGURE_BLOCK_LINK` 失败关闭。原始 16/16 结构包 TAP 与两页合成包摘要已保留在 `docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2-evidence.md`。此修复保证图形关系可追溯，仍不代表 V17 整包生产入库、向量、AI 教练引用或人工核准已经完成。
 
 再次复审发现回执的审核身份包含结构包图形目录，而 generation 幂等键未包含版本 artifact manifest；仅修订图形裁剪会被旧 generation 键挡住。现将服务端注入的回执修订指纹持久化到不可变版本 manifest，并将 manifest 纳入 generation 幂等身份。同一套真实 HTTP/隔离 PostgreSQL 回归新增“仅图形裁剪”版本，确认其创建新 ready generation；版本化文档的 legacy `PUT /content` 返回409，并确认三张 legacy 内容表计数未变化。浏览器验收记录也补齐实际执行提交。该修复仍只覆盖本地两页合成合同；V17 服务器导入、生产向量、AI 教练和人工核准仍待后续回读。
+
+随后复审确认不能更改既有成功回执的 canonical identity。回执指纹恢复为升级前的 `JSON.stringify(parsed)` 哈希（在来源包 provenance 追加前计算），并把这个既有值写入新版 artifact manifest 参与 generation 幂等；因此历史 ready 回执仍返回既有版本，图形裁剪等真正的审核修订仍建立新 generation。定向 47 项与最新两页真实 HTTP/隔离 PostgreSQL 用例均通过；生产 V17 入库、向量、AI 教练与人工核准依然未完成。
