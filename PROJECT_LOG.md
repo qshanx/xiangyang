@@ -1219,3 +1219,6 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 再次复审发现回执的审核身份包含结构包图形目录，而 generation 幂等键未包含版本 artifact manifest；仅修订图形裁剪会被旧 generation 键挡住。现将服务端注入的回执修订指纹持久化到不可变版本 manifest，并将 manifest 纳入 generation 幂等身份。同一套真实 HTTP/隔离 PostgreSQL 回归新增“仅图形裁剪”版本，确认其创建新 ready generation；版本化文档的 legacy `PUT /content` 返回409，并确认三张 legacy 内容表计数未变化。浏览器验收记录也补齐实际执行提交。该修复仍只覆盖本地两页合成合同；V17 服务器导入、生产向量、AI 教练和人工核准仍待后续回读。
 
 随后复审确认不能更改既有成功回执的 canonical identity。回执指纹恢复为升级前的 `JSON.stringify(parsed)` 哈希（在来源包 provenance 追加前计算），并把这个既有值写入新版 artifact manifest 参与 generation 幂等；因此历史 ready 回执仍返回既有版本，图形裁剪等真正的审核修订仍建立新 generation。定向 47 项与最新两页真实 HTTP/隔离 PostgreSQL 用例均通过；生产 V17 入库、向量、AI 教练与人工核准依然未完成。
+## [2026-10-21] fix | #1074 结构化教材重放与题卡解答来源闭合
+
+完成的同包教材导入不再仅回应 `building`：来源归档路由同步复用既有 ready 回执，并返回同一 `versionRef` 与 `reused:true`。题卡的解答来源块新增与题卡课时一致的失败关闭校验，不能再引用同页但其他课时的正文。当前提交的结构包专项 16/16、真实 Nest HTTP＋临时 PostgreSQL 1/1 通过；后者读回 5 条版本私有内容、2 个可检索块/1 个 chunk、题卡不入 RAG、旧编辑接口 409、无目标授权 403，并覆盖成功重放、图形修订、向量失败恢复和租约过期恢复。该证据只覆盖合成两页夹具；210 页 V17 的生产入库、生产向量、AI 教练实际引用和人工语义核准仍待正式发布后执行。
