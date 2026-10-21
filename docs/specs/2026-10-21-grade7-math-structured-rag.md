@@ -47,7 +47,7 @@
 | --- | --- | --- | --- | --- | --- |
 | V-01 → AC-01 | 本地 backend；固定两页结构包、一个正文块、一个图形和一个题卡。 | 分别篡改正文块页码、正文块文本、跨页正文块、课时页集/正文块集合、题卡来源页、正文块、知识点和图形关系后调用结构包解析器。 | 每个篡改以精确 `STRUCTURED_TEXTBOOK_PACKAGE_*` 错误拒绝；未篡改包保留原文块图形引用。 | 任一篡改被接受、或出现 version/chunk 写入即失败；改回同一输入后可重新解析。 | 单测；保存精确提交、TAP 原始输出和包摘要。 |
 | V-02 → AC-02 | 本地隔离 PostgreSQL、实际 Nest 服务、具查看/编辑权限与目标知识库 grant 的合成管理员；另有仅具全局查看权限、没有该 grant 的用户；通过 V-01 的小型可信包。 | 经正式 HTTP 导入 → 等待版本 ready → 用版本、目录、内容读取接口回读 contents/blocks/chunks；使用生产 `BlockifyService` 编译；再以无 grant 用户读取内容。另在私有产物落库后模拟 worker 中断、使 lease 过期并重放同一回执。 | 原页、正文块、带原文依据的 AI 知识点、图形引用和题卡 JSON 的数量/稳定引用与包一致；知识点摘要在候选 RAG 中可检索，题卡不在通用 chunk，答案为 null；无 grant 用户为 403。中断 generation 留为 failed，重试写入新 generation。 | 当前版本未 ready、引用丢失、知识点未进入候选 chunk、题卡进入 chunk、越权读取、刷新后读回漂移、或者在已落库的 generation 上重复写入均失败。 | 真实后端＋数据库；记录版本引用、脱敏 HTTP 收据、表计数和读回 JSON。 |
-| V-03 → AC-03 | 本地临时隔离 PostgreSQL、实际 Nest 服务，已有同教材身份的 immutable source bundle；管理员与无权限读取夹具各一。 | 先经正式 HTTP 上传 ZIP 原件，再由目标库的来源归档路由只提交 manifest/sidecars；轮询当前版本，并重放同一成功包。 | 管理员不重传 PDF 即创建同一 source hash 的 ready 版本；无权限读取为 403；完成包重放直接返回既有 `ready` 版本引用且不多建版本。 | 任何路径重新上传 PDF、越权成功、覆盖旧 ready、重放回应 building、或重试增加 generation 都失败；失败后修正输入并可安全重试。 | 真实 HTTP＋临时隔离数据库；不使用 `local-staging` 快照或生产凭据。 |
+| V-03 → AC-03 | 本地临时隔离 PostgreSQL、实际 Nest 服务，已有同教材身份的 immutable source bundle；管理员与无权限读取夹具各一。 | 先经正式 HTTP 上传 ZIP 原件，再由目标库的来源归档路由只提交 manifest/sidecars；轮询当前版本，并在同版本和较新修订已 ready 后分别重放旧成功包。 | 管理员不重传 PDF 即创建同一 source hash 的 ready 版本；无权限读取为 403；完成包重放直接返回该包既有 `ready` 版本引用，即使已有较新 current version，也不多建版本。 | 任何路径重新上传 PDF、越权成功、覆盖当前 ready、重放回应 building、历史重放因投影修复返回冲突、或重试增加 generation 都失败；失败后修正输入并可安全重试。 | 真实 HTTP＋临时隔离数据库；不使用 `local-staging` 快照或生产凭据。 |
 
 ## 范围外与上线记录
 

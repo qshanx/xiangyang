@@ -381,6 +381,22 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     }, 'figure-only revision did not publish a new generation')
     assert.deepEqual((figureVersion.artifactManifest as any)?.structuredTextbook?.figures?.[0]?.crop?.normalizedLTRB, [0.1, 0.2, 0.8, 0.9])
 
+    // A successful historical receipt is still an immutable replay target
+    // after a newer revision has become current. It must return its own ready
+    // version without attempting to repair the newer root projection.
+    const historicalReplayForm = new FormData()
+    historicalReplayForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
+    historicalReplayForm.set('manifest', new Blob([JSON.stringify(payload.manifest)], { type: 'application/json' }), 'manifest.json')
+    historicalReplayForm.set('bookPackage', new Blob([JSON.stringify(payload.bookPackage)], { type: 'application/json' }), 'book-package.v2.json')
+    historicalReplayForm.set('questionCards', new Blob([JSON.stringify(payload.questionCards)], { type: 'application/json' }), 'question-cards.v2.json')
+    const historicalReplay = await json(await fetch(`${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`, { method: 'POST', headers, body: historicalReplayForm }))
+    assert.equal(historicalReplay.status, 201)
+    assert.equal(historicalReplay.body.status, 'ready')
+    assert.equal(historicalReplay.body.versionRef, version.versionRef)
+    assert.equal(historicalReplay.body.reused, true)
+    assert.equal(await prisma.knowledgeDocumentVersion.count({ where: { documentId } }), 2)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, figureVersion.id)
+
     // The second reviewed manifest is allowed to reuse the immutable source
     // root. Fail its vector gate after artifacts are written, then submit the
     // same receipt again: the old ready generation must remain current and a
@@ -485,6 +501,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
         accepted: { httpStatus: accepted.status, documentId, importStatus: accepted.body.status },
         readyVersion: { versionRef: version.versionRef, generation: version.generation, status: version.status },
         successfulReplay: { httpStatus: successfulReplay.status, status: successfulReplay.body.status, versionRef: successfulReplay.body.versionRef, reused: successfulReplay.body.reused },
+        historicalReplay: { httpStatus: historicalReplay.status, status: historicalReplay.body.status, versionRef: historicalReplay.body.versionRef, reused: historicalReplay.body.reused, currentVersionRef: figureVersion.versionRef },
         reads: {
           versions: { status: versions.status, count: versions.body.items.length, versionRef: versions.body.items[0].versionRef },
           outline: { status: outline.status, chapter: outline.body.items[0].title, section: outline.body.items[0].sections[0].title },

@@ -73,7 +73,7 @@ export class DocumentVersionWriteCutover {
 
   async reconcileReadyVerifiedTextbook(receipt: AcceptedWriteCommand, context: { knowledgeBaseId: number; actorId: number }) {
     if (!this.versioning || !receipt.versionRef || receipt.status !== 'ready' || !receipt.duplicate) throw new ConflictException('当前 ready 导入投影修复 capability 未装配')
-    await this.versioning.reconcileReadyImport({ ...context, commandRef: receipt.commandRef, documentId: receipt.documentId, versionRef: receipt.versionRef, sourceHash: receipt.sourceHash })
+    return this.versioning.reconcileReadyImport({ ...context, commandRef: receipt.commandRef, documentId: receipt.documentId, versionRef: receipt.versionRef, sourceHash: receipt.sourceHash, allowHistoricalReplay: true })
   }
 
   async accept(input: OnlineWriteInput): Promise<AcceptedWriteCommand> {
