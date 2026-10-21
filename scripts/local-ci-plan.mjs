@@ -265,6 +265,7 @@ const issue1074VersionedPreviewEvidenceFiles = new Set([
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser.tap',
   'docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-readback.redacted.json',
   'docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http.tap',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2.tap',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-320.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-390.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-430.png',

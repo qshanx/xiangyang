@@ -1213,3 +1213,5 @@ f131de5f 在不启动 staging、不同步快照的前提下，以 `local-ci --pa
 为使 #1074 的后端合同可独立复核，隔离 PostgreSQL/Nest HTTP 验收现保存原始 TAP 及脱敏读回：来源归档与 verified-import 均为 201，初始 `building` generation 读回 ready，版本/目录/正文读回为 200、无目标知识库 grant 为403；两种失败恢复分别留下 `failed` 和 `failed(receipt_lease_expired)` generation，重试建立新 ready generation。精确版本、HTTP/数据库读回在 `docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-evidence.md`；它仍是两页合成夹具，不能替代 V17 的生产导入、生产向量、AI 教练实测或人工核准。
 
 前端发布的源码归档原先经 `git archive | tar` 在 `pipefail` 下运行；macOS 上 tar 已成功解包后，git 仍可能因管道关闭返回 141，从而错误中止发布。现改为先把同一 commit 的 frontend 与唯一公共契约写入 release 内临时 tar，再解包并删除临时文件；前端归档上下文测试已验证仍不带入 backend runtime、私有输入或遗漏公共契约。
+
+独立复审发现知识点能引用不在其依据正文块内的其他物理页图形并进入候选 RAG，现固定要求每个知识点图形同时属于其 `sourceBlockRefs`；否则 `KNOWLEDGE_POINT_FIGURE_BLOCK_LINK` 失败关闭。原始 16/16 结构包 TAP 与两页合成包摘要已保留在 `docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2-evidence.md`。此修复保证图形关系可追溯，仍不代表 V17 整包生产入库、向量、AI 教练引用或人工核准已经完成。
