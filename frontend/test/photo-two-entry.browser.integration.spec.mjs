@@ -5,6 +5,121 @@ import { join } from 'node:path'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const fixture = new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)
 const image = readFileSync(fixture), png = image.toString('base64')
+
+for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) test(`multiline rich question keeps reading order ${width} ${theme}`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const title = [
+    '1. **Look!** A happy elephant walks beside the river.',
+    '2. Read *carefully* and choose the matching description.',
+    '3. Count the animals: $2+3=5$.',
+    '4. 请按顺序阅读每一句，再核对完整题面和选项。',
+    '5. The panda sits under a tree; the bird stays above it.',
+  ].join('\n')
+  const candidates = [1, 2].map(n => ({ id: `rich-c${n}`, revision: 1, selected: true, status: 'ready', wrongQuestionId: null, sessionId: null, error: null, verification: null,
+    regions: [{ pageId: 'rich-p1', rect: { x: 80, y: n * 400, width: 860, height: 300 } }],
+    recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' },
+    card: { title: n === 1 ? title : 'Choose the animal under the tree.', type: 'single_choice', subject: '英语', userAnswer: '', options: [{ label: 'A', content: 'The panda' }, { label: 'B', content: 'The bird' }] },
+  }))
+  const batch = { id: 'rich-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'ended', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [{ id: 'rich-p1', order: 0, width: 1024, height: 1536 }], candidates }
+  const writes = [], errors = []
+  let page
+  try {
+    page = await browser.newPage(); page.setDefaultTimeout(8000)
+    await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+    await page.evaluateOnNewDocument(value => { localStorage.setItem('xy-token', 'photo-rich-layout-fixture'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', value) }, theme)
+    await page.setRequestInterception(true)
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (request.method() !== 'GET') writes.push(path)
+      if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+      if (path.endsWith('/rich-batch')) return void reply(batch)
+      if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
+      if (path.includes('/candidates/') && request.method() === 'PATCH') { const item = candidates.find(candidate => path.endsWith(`/${candidate.id}`)), body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, item.revision); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
+      return void reply([])
+    })
+    const url = `${base}/student/photo-study?mode=collect&batch=rich-batch&candidate=rich-c1&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`
+    await page.goto(url)
+    const preview = '.candidate-card.active .manual-title-preview'
+    await page.waitForSelector(`${preview} .katex`); await page.waitForSelector('.region-stage img')
+    await page.evaluate(() => document.fonts.ready)
+    async function snapshot(state) { if (process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, `photo-rich-${width}-${theme}-${state}.png`) }) } }
+    async function clickVisible(selector) {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const rect = await page.$eval(selector, node => {
+          const box = node.getBoundingClientRect(), footer = document.querySelector('.review-footer'), body = document.querySelector('.content-body').getBoundingClientRect()
+          const bottom = footer && getComputedStyle(footer).position === 'fixed' && !footer.contains(node) ? footer.getBoundingClientRect().top - 8 : innerHeight
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.top, bottom: box.bottom, min: Math.max(0, body.top), max: bottom, hit: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), disabled: node.disabled }
+        })
+        if (rect.top >= rect.min && rect.bottom <= rect.max && rect.hit && !rect.disabled) { await page.mouse.click(rect.x, rect.y); return }
+        await page.mouse.move(width - 15, 250)
+        await page.mouse.wheel({ deltaY: rect.top < rect.min ? Math.max(-400, rect.top - rect.min - 20) : Math.min(400, rect.bottom - rect.max + 20) })
+        await new Promise(resolve => setTimeout(resolve, 60))
+      }
+      assert.fail(`ordinary scrolling cannot reach ${selector}`)
+    }
+    async function readingOrder(selector) {
+      const layout = await page.$eval(selector, node => {
+        const container = node.getBoundingClientRect(), breaks = [...node.querySelectorAll('br')]
+        const lines = Array.from({ length: breaks.length + 1 }, (_, index) => {
+          const range = document.createRange()
+          if (index) range.setStartAfter(breaks[index - 1]); else range.setStart(node, 0)
+          if (index < breaks.length) range.setEndBefore(breaks[index]); else range.setEnd(node, node.childNodes.length)
+          const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), rectangles = []
+          while (walker.nextNode()) {
+            const text = walker.currentNode
+            if (!range.intersectsNode(text) || !text.textContent.trim() || text.parentElement.closest('.katex-mathml')) continue
+            const glyphs = document.createRange(); glyphs.setStart(text, text.textContent.search(/\S/)); glyphs.setEnd(text, text.textContent.trimEnd().length)
+            rectangles.push(...[...glyphs.getClientRects()].filter(rect => rect.width > 1 && rect.height > 1))
+          }
+          return { left: rectangles[0]?.left, top: Math.min(...rectangles.map(rect => rect.top)), bottom: Math.max(...rectangles.map(rect => rect.bottom)), right: Math.max(...rectangles.map(rect => rect.right)) }
+        })
+        return { lines, left: container.left, right: container.right, width: container.width, scrollWidth: node.scrollWidth, clientWidth: node.clientWidth }
+      })
+      assert.equal(layout.lines.length, 5, 'all five explicit lines retain their text segments')
+      for (const [index, line] of layout.lines.entries()) {
+        assert.ok(Math.abs(line.left - layout.left) < 2, `line ${index + 1} starts at the question left edge: ${JSON.stringify(layout)}`)
+        assert.ok(line.right <= layout.right + 1, `visible emphasis and formula stay inside the question: ${JSON.stringify(layout)}`)
+        if (index) assert.ok(line.top >= layout.lines[index - 1].bottom - 1, `line ${index + 1} follows the previous line vertically: ${JSON.stringify(layout)}`)
+      }
+      assert.ok(layout.width > 200); assert.ok(layout.scrollWidth <= layout.clientWidth + 1)
+    }
+    await page.$eval(preview, node => node.scrollIntoView({ block: 'center' })); await snapshot('preview')
+    await readingOrder(preview)
+    assert.equal(await page.$eval(`${preview} strong`, node => node.textContent), 'Look!')
+    assert.equal(await page.$eval(`${preview} em`, node => node.textContent), 'carefully')
+    assert.equal(await page.$eval('.app-main-layout', node => node.dataset.studentStyle), theme)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
+    assert.deepEqual(await page.$$eval('.manual-option-preview b', nodes => nodes.map(node => node.textContent)), ['A', 'B'])
+    await clickVisible('.candidate-card:last-child .candidate-summary')
+    await page.waitForFunction(() => document.querySelector('.candidate-card.active .manual-title-preview')?.textContent === 'Choose the animal under the tree.')
+    await clickVisible('.candidate-card:first-child .candidate-summary'); await page.waitForSelector(`${preview} .katex`)
+    await clickVisible('.candidate-card.active .correction-toggle'); await page.waitForSelector('.card-fields textarea')
+    assert.equal(await page.$eval('.card-fields textarea', node => node.value), title, 'editing retains the complete original source')
+    await clickVisible('.candidate-card.active .correction-toggle'); await page.waitForSelector(`${preview} .katex`)
+    await readingOrder(preview)
+    const checkbox = '.candidate-card.active .candidate-top input'
+    for (const selected of [false, true]) {
+      const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/rich-c1') && JSON.parse(response.request().postData()).patch.selected === selected)
+      await clickVisible(checkbox); await saved
+      await page.waitForFunction(value => document.querySelector('.candidate-card.active .candidate-top input')?.checked === value && !document.querySelector('.candidate-card.active .candidate-top input')?.disabled && document.querySelector('.collection-primary')?.textContent.includes(value ? '2道' : '1道'), {}, selected)
+    }
+    await page.$eval('.collection-primary', node => node.scrollIntoView({ block: 'center' }))
+    const actionable = await page.$eval('.collection-primary', node => { const rect = node.getBoundingClientRect(); return !node.disabled && rect.top >= 0 && rect.bottom <= innerHeight && node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)) })
+    assert.equal(actionable, true, 'the original collection action remains reachable and unobscured'); await snapshot('actions')
+    assert.equal(writes.some(path => /\/(verify|collect|recognize)$/.test(path)), false, 'reading and editing do not confirm, collect or re-recognize')
+    await clickVisible('.photo-header button'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    assert.equal(new URL(page.url()).searchParams.get('book'), 'list'); assert.deepEqual(errors, [])
+  } catch (error) {
+    if (page && process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, `photo-rich-${width}-${theme}-failed.png`) }).catch(() => {}) }
+    throw error
+  } finally { await browser.close() }
+})
+
 test('new WrongBook capture defaults to solving before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })

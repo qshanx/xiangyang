@@ -1,5 +1,12 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-PHOTO-RICH-LAYOUT-001
+
+- 范围：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-05；[授权与保护项](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6341463173)。
+- 资产：`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `multiline rich question keeps reading order`，沿已有 browser 清单执行。真实生产页面/渲染器，合成题面和受控 HTTP，不读取原始试卷或生产学生数据。
+- garden/smart-blue × 320/390/430/1024/1440px：按实际可见字形位置验证换行顺序、行首对齐及行内强调/公式，不以 textContent 或 CSS 字符串代替布局。检查候选切换、完整题面编辑回看、勾选、收录操作可达与返回，浏览不自动核对/识别/收录。
+- 原 d99b78de 构建在 390px 的新增断言失败：第二行横向偏移、前三行同时从相同高度开始；截图复现窄列。最终修复结果、截图与精确提交 CI 追加 #1066，不将受控页面验收写成真实模型或正式站验收。
+
 ## TEST-PHOTO-OCR-RELEASE-001
 
 - 范围：[OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-01 至 AC-04，关联 #1066。

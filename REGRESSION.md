@@ -4,6 +4,12 @@
 
 ## 模块到下游
 
+### #1066 收录核对的多行题干排版
+
+- `PhotoStudy.vue` → `PhotoBatchReview.vue` 的收录题干预览；只恢复局部普通文本排版，题面数据、富文本渲染器、选项、解题核对分支及后端均不变。
+- TEST-PHOTO-RICH-LAYOUT-001 通过生产页面的真实字形坐标捕获多行英文/中文、强调和公式被横向分列；五种手机/桌面宽度、双主题、编辑回看与原操作在既有 `photo-two-entry.browser.integration.spec.mjs` 中验证。
+- 最终执行默认 `bash scripts/local-ci.sh`，按可信基线的实际增量选择前端学习模块，保留其语音浏览器保护；本项无新增数据库或模型行为，不能将布局通过等同于整页识题/答案正确。
+
 ### #1066 OCR 坐标与发布兼容
 
 - `ocr-service/photo-layout.js` → HTTP 提供者 → `backend/src/ocr/ocr.service.ts` → 拍题定位/人工核对；无数据库迁移，旧文本服务与评测试卷地址为受保护项。
