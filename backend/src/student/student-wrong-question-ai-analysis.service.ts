@@ -8,7 +8,7 @@ import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
-import { WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
+import { WRONG_QUESTION_CHAT_DIAGRAM_PROMPT, WRONG_QUESTION_FREE_DISCUSSION_PROMPT, WRONG_QUESTION_PRESENTATION_RULES, WRONG_QUESTION_LEARNING_MAP_PROMPT, WRONG_QUESTION_LEARNING_MAP_DIAGRAM_PROMPT, WRONG_QUESTION_LEARNING_MAP_STREAM_PROMPT, FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, PHOTO_STUDY_RECOGNITION, PHOTO_STUDY_SOURCE_RECOGNITION, PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, PHOTO_STUDY_TASK_BOUNDARY_RULES, FIXED_WRONG_QUESTION_VARIANTS, WRONG_QUESTION_GEOMETRY_DIAGRAM_SCHEMA } from './wrong-question-coach-instructions'
 import { readTeachBack, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 export type { WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -20,6 +20,7 @@ import { recognitionPreview, type RecognitionPreview } from './wrong-question-re
 import type { Rect } from './photo-study/photo-study.types'
 import { normalizedRectToPixels } from './photo-study/photo-regions'
 import { photoSubject } from './photo-study/photo-subject'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-study/photo-choice-options'
 import { OcrService } from '../ocr/ocr.service'
 import type { PhotoImageLayout } from '../ocr/photo-image-layout'
 import { groundedPhotoRegions } from './photo-study/photo-grounded-regions'
@@ -267,6 +268,8 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private photoRecognitionCard(parsed: any): UploadedWrongQuestionCard {
     this.assertPhotoStudyReadableText(parsed)
+    // Check the original payload before the legacy card reader truncates options.
+    if (!validPhotoChoiceOptions(parsed?.options ?? [])) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
     const evidence = parsed?.recognitionEvidence
     const missing = Array.isArray(evidence?.missing) ? evidence.missing.filter((value: unknown) => typeof value === 'string').slice(0, 20) : ['模型未提供完整性依据']
     const complete = evidence?.complete === true && !missing.length
@@ -281,6 +284,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   private async reviewPhotoStudyQuestionWithModel(card: UploadedWrongQuestionCard, model: any, systemPrompt: string, signal?: AbortSignal, strictIntake = false): Promise<{ correctAnswer: string; analysis: string }> {
+    if (!validPhotoChoiceOptions(card.options)) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
     this.assertPhotoStudyOfficialDestination(model)
     return this.measureAttempt('recognition_review', randomUUID(), 1, model, async () => {
       const content = await this.requests.complete({ model, purpose: 'recognition', signal, maxTokens: 6000, temperature: 0.2, messages: [
@@ -327,6 +331,7 @@ export class StudentWrongQuestionAiAnalysisService {
         } catch { /* Optional encoding must not block an otherwise valid original request. */ }
       }
       signal?.throwIfAborted()
+      locationPrompt += `\n${PHOTO_STUDY_TASK_BOUNDARY_RULES}`
       const content = await this.requests.complete({ model, purpose: 'recognition', signal, maxTokens: UPLOADED_COACH_RECOGNITION_MAX_TOKENS, temperature: 0.2, messages: [
         { role: 'system', content: layout?.lines.length ? locationPrompt : (recognizeSingle ? `${instruction.systemPrompt}\n【整页首次判读协议，替代上方根对象格式】先检查整张图片的独立题目数量，不把多道独立题合并成一道。仅能明确确认整张图片只有一道独立题时，直接识别整张原图并输出 {"kind":"single","questionCount":1,"question":上述完整题卡对象}，包含该题全部小问、图表及完整性依据；题干不完整仍在question中如实标记，不猜造。若有多道独立题，或不能确认只有一道，则仅定位各独立题及共用材料，输出下述坐标对象并加上 "kind":"regions"；此分支不识别或求解，不包含question字段。\n` : '') + locationPrompt.replace('{"coordinateSpace"', recognizeSingle ? '{"kind":"regions","coordinateSpace"' : '{"coordinateSpace"') },
         { role: 'user', content: [

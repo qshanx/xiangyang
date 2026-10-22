@@ -91,7 +91,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
       const card = structuredClone(nextSource), hold = sourceHold
       sourceRequests.push(body)
       if (hold) await hold
-      result = body.messages[0].content.includes('整页首次判读协议') ? { kind: 'single', questionCount: 1, question: card } : card
+      result = body.messages[0].content.includes('整页首次判读协议') && card.kind !== 'regions' ? { kind: 'single', questionCount: 1, question: card } : card
     } else {
       const input = JSON.parse(body.messages[1].content)
       referenceRequests.push({ body, signal: options!.signal! })
@@ -139,7 +139,7 @@ async function fixture(provider: 'deepseek' | 'zhipu' = 'deepseek') {
   const verify = async (batch: BatchView) => photos.verifyCandidate(user.id, batch.candidates[0].id, verification, batch.candidates[0].revision, batch.revision, `verify-${randomUUID()}`)
   const command = (batch: BatchView) => ({ expectedBatchRevision: batch.revision, targetNotebookId: book.id, candidates: batch.candidates.map(candidate => ({ id: candidate.id, expectedRevision: candidate.revision })) })
   const restart = () => { const worker = new PhotoReferenceService(prisma, ai); workers.push(worker); return worker }
-  return { prisma, user, other, book, ai, refs, photos, recognition, collection, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, failSource: () => { sourceFailure = true },
+  return { prisma, user, other, book, ai, refs, photos, recognition, collection, image, sourceRequests, referenceRequests, responses, unexpectedReferenceRequests, stage, task, budget, verify, command, restart, setSource: (card: unknown) => { nextSource = card }, failSource: () => { sourceFailure = true },
     async close() {
       await Promise.all(workers.map(worker => worker.onModuleDestroy()))
       await prisma.photoStudyReceipt.deleteMany({ where: { userId: user.id } })
@@ -152,6 +152,168 @@ type Fixture = Awaited<ReturnType<typeof fixture>>
 async function scenario(t: TestContext, name: string, run: (f: Fixture) => Promise<void>, provider: 'deepseek' | 'zhipu' = 'deepseek') {
   await t.test(name, async () => { const f = await fixture(provider); try { await run(f) } finally { await f.close() } })
 }
+
+test('five independent choice questions persist their own options, references and idempotent collections', { skip: !url, timeout: 30_000 }, async () => {
+  const f = await fixture()
+  try {
+    // Synthetic text and controlled provider output exercise the real service/PG path, not image-model accuracy.
+    const questions = [
+      { title: '1. What is the plural of dog?', contents: ['dog', 'dogs', 'doges'], userAnswer: 'A', correctAnswer: 'B' },
+      { title: '2. The sky is ___ today.', contents: ['slow', 'small', 'blue'], userAnswer: 'B', correctAnswer: 'C' },
+      { title: '3. I ___ a red pencil.', contents: ['have', 'has', 'having'], userAnswer: 'C', correctAnswer: 'A' },
+      { title: '4. Which word is a color?', contents: ['apple', 'green', 'chair'], userAnswer: 'A', correctAnswer: 'B' },
+      { title: '5. Two plus one is ___.', contents: ['two', 'four', 'three'], userAnswer: 'B', correctAnswer: 'C' },
+    ].map(question => ({ ...question, options: question.contents.map((content, index) => ({ label: 'ABC'[index], content })), analysis: `Independent reference for ${question.title}` }))
+    let batch = await f.photos.createBatch(f.user.id, 'collect', 'five-choice-batch', f.book.id)
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, 'five-choice-page')
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, 'five-choice-end')
+    f.setSource({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 80, pageHeight: 60,
+      questions: questions.map((_, index) => ({ rect: { x: 100, y: index * 200 + 20, width: 800, height: 150 }, materialRects: [] })) })
+    batch = await f.recognition.locate(f.user.id, batch.pages[0].id, batch.revision)
+    assert.equal(batch.candidates.length, 5)
+    assert.equal(new Set(batch.candidates.map(candidate => candidate.id)).size, 5)
+    assert.ok(batch.candidates.every(candidate => candidate.status === 'located' && candidate.card === null))
+    assert.equal(await f.prisma.photoStudyCandidate.count({ where: { batchId: batch.id } }), 5)
+    const candidateIds = batch.candidates.map(candidate => candidate.id)
+
+    for (const [index, question] of questions.entries()) {
+      const candidate = batch.candidates.find(candidate => candidate.id === candidateIds[index])!
+      const response = deferred<unknown>()
+      f.responses.set(question.title, [response])
+      f.setSource({ title: question.title, type: 'single_choice', options: question.options, subject: '英语', userAnswer: question.userAnswer,
+        correctAnswer: question.userAnswer, analysis: 'Untrusted answer written on the source image', stepHints: [], difficulty: 1, knowledgePoints: [], pitfalls: [], variants: [],
+        recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
+      const recognized = await f.recognition.recognize(f.user.id, candidate.id, candidate.revision)
+      assert.equal(recognized.status, 'source_ready')
+      assert.equal(recognized.card!.title, question.title)
+      assert.deepEqual(recognized.card!.options, question.options)
+      assert.equal(recognized.card!.userAnswer, question.userAnswer)
+      assert.equal(recognized.referenceAnswer, undefined)
+      const raw = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+      assert.equal((raw.rawCard as any).correctAnswer, '')
+      assert.equal((raw.rawCard as any).analysis, '')
+      await eventually(async () => f.referenceRequests.length === index + 1, 'independent question reference was not dispatched')
+      const input = JSON.parse(f.referenceRequests[index].body.messages[1].content)
+      assert.deepEqual(Object.keys(input).sort(), ['diagramDescription', 'options', 'title', 'type'])
+      assert.equal(input.title, question.title)
+      assert.deepEqual(input.options, question.options)
+      response.resolve({ solvable: true, correctAnswer: question.correctAnswer, analysis: question.analysis })
+      await eventually(async () => (await f.task(candidate.id)).status === 'ready', 'independent question reference was not persisted')
+      await eventually(async () => !(await f.budget(batch.id)).busyUntil, 'reference did not release the batch model budget')
+      batch = await f.photos.readBatch(f.user.id, batch.id)
+    }
+
+    for (const [index, question] of questions.entries()) {
+      const candidate = batch.candidates.find(candidate => candidate.id === candidateIds[index])!
+      assert.deepEqual(candidate.card!.options.map(option => option.label), ['A', 'B', 'C'])
+      assert.equal(candidate.card!.title, question.title)
+      assert.equal(candidate.card!.userAnswer, question.userAnswer)
+      assert.deepEqual(candidate.referenceAnswer, { value: question.correctAnswer, source: 'model_reference' })
+      batch = await f.photos.verifyCandidate(f.user.id, candidate.id, verification, candidate.revision, batch.revision, `verify-choice-${index}`)
+    }
+    const command = f.command(batch)
+    const collected = await f.collection.collect(f.user.id, batch.id, command, 'collect-five-choices')
+    assert.equal(collected.length, 5)
+    assert.ok(collected.every(result => result.wrongQuestionId && result.error === null), JSON.stringify(collected))
+    assert.equal(new Set(collected.map(result => result.wrongQuestionId)).size, 5)
+    assert.deepEqual(await f.collection.collect(f.user.id, batch.id, command, 'collect-five-choices'), collected)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 5)
+
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(batch.status, 'completed')
+    assert.deepEqual(batch.candidates.map(candidate => candidate.id), candidateIds)
+    for (const [index, question] of questions.entries()) {
+      const candidate = batch.candidates[index], result = collected.find(result => result.candidateId === candidate.id)!
+      assert.equal(candidate.status, 'collected')
+      assert.equal(candidate.wrongQuestionId, result.wrongQuestionId)
+      assert.equal(candidate.card!.title, question.title)
+      assert.deepEqual(candidate.card!.options, question.options)
+      assert.equal(candidate.card!.userAnswer, question.userAnswer)
+      const saved = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: result.wrongQuestionId! } })
+      assert.equal((saved.uploadCoachCard as any).title, question.title)
+      assert.deepEqual((saved.uploadCoachCard as any).options, question.options)
+      assert.equal(saved.userAnswer, question.userAnswer)
+      assert.equal(saved.correctAnswer, question.correctAnswer)
+      assert.equal((saved.uploadCoachCard as any).analysis, question.analysis)
+      assert.equal(saved.notebookId, f.book.id)
+    }
+    assert.equal(f.sourceRequests.length, 6, 'one location request and one recognition request per independent question')
+    assert.equal(f.referenceRequests.length, 5)
+    assert.deepEqual(f.unexpectedReferenceRequests, [])
+  } finally { await f.close() }
+})
+
+test('historical verified choice cards cannot bypass option validation through cached references or solutions', { skip: !url, timeout: 30_000 }, async t => {
+  const variants = [
+    { name: 'repeated-ABC', labels: ['A', 'B', 'C', 'A', 'B', 'C'] },
+    { name: 'case-colliding-labels', labels: ['A', 'a', 'C'] },
+    { name: 'over-eight-options', labels: [...'ABCDEFGHI'] },
+  ]
+  for (const variant of variants) for (const cached of ['card', 'solution'] as const) await scenario(t, `${variant.name}-${cached}`, async f => {
+    const options = ['A', 'B', 'C'].map(label => ({ label, content: `Synthetic answer ${label}` }))
+    const staged = await f.stage('crop', false, { title: 'Choose the synthetic answer marked A.', type: 'single_choice', options, userAnswer: 'B' })
+    staged.response.resolve({ solvable: true, correctAnswer: 'A', analysis: 'Synthetic independent explanation.' })
+    await eventually(async () => (await f.task(staged.candidate.id)).budgetReleased === true, 'reference worker did not finish before the legacy-state fixture')
+    const checked = await f.verify(await f.photos.readBatch(f.user.id, staged.batch.id))
+    const candidate = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: staged.candidate.id } })
+    // Seed a historical ready/verified row that predates intake validation; no production API admits this write.
+    const invalidOptions = variant.labels.map((label, index) => ({ label, content: `Legacy option ${index + 1}` }))
+    await f.prisma.photoStudyReceipt.delete({ where: receiptWhere(f.user.id, candidate.id) })
+    await f.prisma.photoStudyCandidate.update({ where: { id: candidate.id }, data: {
+      status: 'ready', card: { ...(candidate.card as any), options: invalidOptions, correctAnswer: cached === 'card' ? 'A' : '', analysis: cached === 'card' ? 'Cached card reference.' : '' },
+      ...(cached === 'solution' ? { solution: { candidateId: candidate.id, revision: candidate.revision, answer: 'A', explanation: 'Cached solution reference.' } } : {}),
+    } })
+    const before = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+    assert.equal((before.verification as any).complete, true)
+    assert.equal((before.verification as any).structureConfirmed, true)
+    const calls = f.referenceRequests.length
+    await assert.rejects(f.collection.solve(f.user.id, candidate.id, candidate.revision, 'legacy-invalid-solve'), /选项|独立题/)
+    const rejected = await f.collection.collect(f.user.id, checked.id, f.command(checked), 'legacy-invalid-collect')
+    assert.equal(rejected[0].wrongQuestionId, null)
+    assert.match(rejected[0].error!, /选项|独立题/)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    const after = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+    assert.equal(after.wrongQuestionId, null)
+    assert.equal(after.revision, before.revision)
+    assert.deepEqual(after.card, before.card)
+    assert.deepEqual(after.solution, before.solution)
+    assert.equal(f.referenceRequests.length, calls, 'invalid cached cards must fail before calling the model')
+    assert.deepEqual(f.unexpectedReferenceRequests, [])
+  })
+})
+
+test('historical source-ready choice cards cannot enroll using a matching ready reference with repeated options', { skip: !url, timeout: 30_000 }, async () => {
+  const f = await fixture()
+  try {
+    const options = ['A', 'B', 'C'].map(label => ({ label, content: `Synthetic answer ${label}` }))
+    const staged = await f.stage('crop', false, { title: 'Choose the synthetic answer marked A.', type: 'single_choice', options, userAnswer: 'B' })
+    staged.response.resolve({ solvable: true, correctAnswer: 'A', analysis: 'Synthetic independent explanation.' })
+    await eventually(async () => (await f.task(staged.candidate.id)).budgetReleased === true, 'reference worker did not finish before the legacy-state fixture')
+    const checked = await f.verify(await f.photos.readBatch(f.user.id, staged.batch.id))
+    const candidate = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: staged.candidate.id } }), task = await f.task(candidate.id)
+    assert.equal(candidate.status, 'source_ready')
+    assert.equal(task.status, 'ready')
+    const invalidOptions = [...options, ...options]
+    // Old accepted source and its matching durable reference both contain the merged option groups.
+    await f.prisma.photoStudyCandidate.update({ where: { id: candidate.id }, data: { card: { ...(candidate.card as any), options: invalidOptions } } })
+    await f.prisma.photoStudyReceipt.update({ where: receiptWhere(f.user.id, candidate.id), data: { result: { ...task, source: {
+      ...task.source, rawCard: { ...task.source.rawCard, options: invalidOptions }, displayCard: { ...task.source.displayCard, options: invalidOptions },
+    } } } })
+    const calls = f.referenceRequests.length
+    await assert.rejects(f.collection.solve(f.user.id, candidate.id, candidate.revision, 'legacy-source-invalid-solve'), /选项|独立题/)
+    const rejected = await f.collection.collect(f.user.id, checked.id, f.command(checked), 'legacy-source-invalid-collect')
+    assert.equal(rejected[0].wrongQuestionId, null)
+    assert.match(rejected[0].error!, /选项|独立题/)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    const saved = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+    assert.equal(saved.status, 'source_ready')
+    assert.equal(saved.wrongQuestionId, null)
+    assert.equal(saved.solution, null)
+    assert.equal(saved.revision, candidate.revision)
+    assert.equal(f.referenceRequests.length, calls)
+    assert.deepEqual(f.unexpectedReferenceRequests, [])
+  } finally { await f.close() }
+})
 
 test('manual source edits survive reference and provider failures through retry and collection', { skip: !url, timeout: 30_000 }, async t => {
   for (const edit of ['question', 'answer', 'subject'] as const) for (const failure of ['unsolvable', 'connection'] as const) await scenario(t, `${edit}-${failure}`, async f => {

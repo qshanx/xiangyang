@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { validateRegions } from '../src/student/photo-study/photo-regions'
 import { PhotoStudyController } from '../src/student/photo-study/photo-study.controller'
 import { PhotoStudyService } from '../src/student/photo-study/photo-study.service'
+import { PhotoRecognitionService } from '../src/student/photo-study/photo-recognition.service'
 import { createPrismaPhotoCollectionOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -17,6 +18,26 @@ process.env.ENCRYPTION_KEY ||= 'photo-recognition-test-encryption-key-32-charact
 const batchId = '00000000-0000-4000-8000-000000000001'
 const pageId = '00000000-0000-4000-8000-000000000002'
 const foreignPageId = '00000000-0000-4000-8000-000000000003'
+
+test('photo recognition owner cannot accept duplicate or oversized options from a source or legacy card', async () => {
+  for (const sourceFirst of [false, true]) for (const labels of [['A', 'B', 'a'], 'ABCDEFGHI'.split('')]) {
+    const card = { title: 'Choose one answer.', type: 'single_choice', options: labels.map(label => ({ label, content: `Choice ${label}` })), correctAnswer: 'A', analysis: 'Reference', recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' } }
+    const batch = { id: batchId, userId: 7, revision: 1, contractVersion: sourceFirst ? 2 : 1, status: 'draft', candidates: [] }
+    const page = { id: pageId, batchId, width: 100, height: 100, mimeType: 'image/png', data: Buffer.from('synthetic-page'), batch }
+    const writes: any[] = []
+    const tx = { photoStudyPage: { findFirst: async () => page }, photoStudyBatch: { updateMany: async () => ({ count: 1 }) }, photoStudyCandidate: { create: async ({ data }: any) => { writes.push(data); return { id: 'candidate', ...data } } } }
+    const prisma = { ...tx, $transaction: async (action: (tx: any) => Promise<unknown>) => action(tx) }
+    const detected = [{ rect: { x: 0, y: 0, width: 100, height: 100 }, materialRects: [], recognizedCard: card, ...(sourceFirst ? { source: { rawCard: card, displayCard: card, requiresReference: true } } : {}) }]
+    let references = 0
+    const service = new PhotoRecognitionService(prisma as any, { locateUploadedQuestionImage: async () => detected, locatePhotoStudyQuestionSource: async () => detected } as any,
+      { readBatch: async () => ({ candidates: writes }) } as any,
+      sourceFirst ? { withBudget: async (_user: number, _batch: string, _version: number, action: () => Promise<unknown>) => action(), createPending: async () => { references++ }, wake: () => {} } as any : undefined)
+    await service.locate(7, pageId, 1)
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].status, 'needs_review')
+    assert.equal(references, 0)
+  }
+})
 
 test('manual candidate preserves ordered material from owned pages', () => {
   const pages = [

@@ -4,6 +4,12 @@
 
 ## 模块到下游
 
+### #1066 独立选择题与选项卡
+
+- 当前调用核对：`rg -n 'photoRecognitionCard|reviewPhotoStudyQuestionWithModel|requireReady|requireVerified|resolveReference' backend/src/student/student-wrong-question-ai-analysis.service.ts backend/src/student/photo-study`；定位结果由识别 owner 保存候选，参考服务与收录服务消费同一题卡，客户端 `PhotoStudy`/`PhotoBatchReview` 按 candidate 显示及提交。
+- 关联 TEST-PHOTO-INDEPENDENT-CHOICE-001。定位、源识别及参考/收录的单题选项约束变更须联动后端学习模块和前端学习模块；缓存参考与旧候选不能绕过新写入校验。原作答、共享材料、人工调整、版本/幂等及语音入口为保护项。
+- 回归入口：`bash scripts/local-ci.sh`；原图真实模型及完整用户路径按 Spec 的 V-PHOTO-CHOICE-03 另验，不用合成分组或浏览器响应夹具代替。
+
 ### #1066 收录核对的多行题干排版
 
 - `PhotoStudy.vue` → `PhotoBatchReview.vue` 的收录题干预览；只恢复局部普通文本排版，题面数据、富文本渲染器、选项、解题核对分支及后端均不变。

@@ -2,6 +2,8 @@
 
 ## 拍题文字坐标接口（#1066，兼容增量）
 
+拍题单题卡继续使用既有 `title`、`type`、`options`、`userAnswer` 字段及独立 candidate 身份，不增加子题或 HTTP 字段。每张题卡的选项标签按去除首尾空白及大小写归一后必须唯一，最多八项；源响应在旧通用解析截断前检查，识别、参考及收录新动作同样核对，拒绝混题选项，不能静默删项或将原作答作为参考答案。合法非选择题仍允许空选项。存量已完成学习/收录事实不回写；坏草稿沿已有编辑/结构修订后重新核对。无 Schema 迁移，回滚应用即可撤回这一限制；实际原图自动分题质量仍须独立验收。
+
 机器契约：[photo-layout.schema.json](ocr-service/photo-layout.schema.json)，版本 1；提供者为既有 OCR 服务，消费者为 OcrService 与拍题定位服务。请求为既有 POST OCR 端点的 multipart 图片，并带 `x-xiangyang-photo-layout: 1`。布局只接受单张 PNG/JPEG/WebP，沿用 10MiB 上传硬上限；成功响应含 `success=true`、`pages=1` 及符合 Schema 的 `layout`。无此请求头的文本/PDF调用保持原协议。服务端与消费者都拒绝非法坐标，模型只选已有行 ID；完整字段与约束不在本文复制。
 
 独立 `PHOTO_LAYOUT_SERVICE_URL` 只影响拍题坐标，缺省复用 `OCR_SERVICE_URL`。拍题调用拒绝重定向、有 20 秒预算，非成功/非法响应返回不可用，调用方显式取消继续抛取消。OCR 不可用仍可使用现有无坐标定位，不能据此声称已受 OCR 约束。布局服务不写业务数据；手动修正、最终收录及原权限协议不变。

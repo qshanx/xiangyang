@@ -1,5 +1,13 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-PHOTO-INDEPENDENT-CHOICE-001
+
+- 状态：局部实现与确定性回归，原图实际模型路径未验证；来源：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-06、[五道独立选择题确认](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6342238353)。
+- 集成/回归保护：`backend/test/photo-source-reference-ai.spec.ts`、`backend/test/photo-recognition.spec.ts` 通过实际服务验证单题原始选项在截断前拒绝重复标签、大小写重复及超限；合成五组定位结果只证明裁图/字段映射，不作为自动分题质量证据。
+- 集成/关键链路：`backend/test/photo-source-first.postgres.integration.spec.ts` 的 `five independent choice questions persist their own options, references and idempotent collections` 使用真实业务服务和隔离 PostgreSQL，受控模型返回；检查五个独立候选、选项/原答/独立参考归属、逐题核对、五个错题 ID、重放及重读。历史缓存卡与参考任务绕过同一规则需拒绝新增消费。
+- E2E/回归保护：`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `five independent choice questions keep their own option cards` 在五宽度、双主题检查五题各自三个选项卡、切换/编辑/刷新、勾选数量、收录清单及回执；受控 HTTP 不证明数据库或模型拆题。
+- 执行：默认 `bash scripts/local-ci.sh` 自动选择受影响后端/前端学习模块；实际退出码、提交和失败记录追加 #1066。用户原图仅在私有临时位置处理，不入 Git；真实模型完整路径等待可用隔离配置，未验收不得以夹具结果替代。
+
 ## TEST-PHOTO-RICH-LAYOUT-001
 
 - 范围：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-05；[授权与保护项](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6341463173)。

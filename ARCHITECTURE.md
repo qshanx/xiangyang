@@ -2,6 +2,8 @@
 
 ## 拍题 OCR 坐标约束（#1066，修复候选，未发布）
 
+同一栏目下的独立选择任务仍逐题生成 candidate，每题沿已有单题 card、reference 和收录目标流转；不引入组内子题 Schema。定位模型按独立作答任务区分共享栏目与依赖小问，OCR 字母/编号不作为确定的题目身份。拍题专用解析、识别及参考/收录消费入口复核单组选项，避免重复标签或超限选项被旧通用解析截断后继续使用；历史题卡不回填，只在新的消费动作中拒绝坏结构。收录页面按各 candidate 的 options 显示选项卡，前端不从混合 title 临时拆出新的学习对象。验证与未完成原图路径见 TEST-PHOTO-INDEPENDENT-CHOICE-001。
+
 拍题定位通过现有 OcrService 的只读 `recognizeImageLayout` 调用既有 OCR HTTP 服务；不调用教材入库，也不写知识库、题目或学习事实。契约入口见 [CONTRACT](CONTRACT.md)，本切片验收见 [OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md)。OCR 返回真实文字碎片坐标，定位模型选择行 ID；`photo-grounded-regions.ts` 校验重复 ID、锚点和跨题覆盖，业务服务再生成像素题框。文字碎片不等于独立题目，OCR 字符识别不作为参考答案真值。坐标不可用时仍沿用既有定位分支；无法可靠分题时保留人工调整，不承诺自动全对。
 
 Linux 使用可强制结束的子进程运行现有 Tesseract；20 秒预算包含模型初始化，取消时 SIGKILL 回收进程。macOS 保留 Vision 优先及同预算回退。图片处理不新增数据库、外部供应商或学习状态 owner。

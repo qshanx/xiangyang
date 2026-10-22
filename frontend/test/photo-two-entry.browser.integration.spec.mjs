@@ -120,6 +120,147 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
   } finally { await browser.close() }
 })
 
+// Synthetic independent questions exercise the rendered API contract, not model segmentation or database persistence.
+for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) test(`five independent choice questions keep their own option cards ${width} ${theme}`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const questions = [
+    { title: 'We packed ____ umbrella for the walk.', options: ['a', 'an', 'the'] },
+    { title: 'The little boat moves very ____.', options: ['quietly', 'green', 'round'] },
+    { title: 'There are three ____ near the gate.', options: ['buses', 'bus', 'a bus'] },
+    { title: 'Whose bag is this? It is ____.', options: ['mine', 'I', 'me'] },
+    { title: '____ they ride bikes? Yes, they ____.', options: ['Can; can', 'Does; does', 'Is; is'] },
+  ]
+  const candidates = questions.map((question, index) => ({ id: `choices-c${index + 1}`, revision: 1, selected: true, status: 'ready', wrongQuestionId: null, sessionId: null, error: null, verification: null,
+    regions: [{ pageId: 'choices-p1', role: 'stem', rect: { x: 80, y: 100 + index * 260, width: 860, height: 230 } }],
+    recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank', source: 'image' },
+    card: { title: question.title, type: 'single_choice', subject: '英语', userAnswer: '', options: question.options.map((content, index) => ({ label: String.fromCharCode(65 + index), content })) },
+  }))
+  const batch = { id: 'choices-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'ended', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [{ id: 'choices-p1', order: 0, width: 1024, height: 1536 }], candidates }
+  const manifests = [], receipts = [], checks = [], errors = []
+  let page
+  try {
+    page = await browser.newPage(); page.setDefaultTimeout(8000)
+    await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+    await page.evaluateOnNewDocument(value => { localStorage.setItem('xy-token', 'photo-choice-cards-fixture'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', value) }, theme)
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      try {
+        if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+        if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+        if (path.endsWith('/choices-batch') && request.method() === 'GET') return void reply(batch)
+        if (path === '/api/student/photo-study/draft') return void reply(null)
+        if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
+        const candidate = candidates.find(item => path.includes(`/candidates/${item.id}`))
+        if (candidate && request.method() === 'PATCH') {
+          const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision)
+          Object.assign(candidate, body.patch)
+          if (body.patch.card) Object.assign(candidate, { status: 'located', recognitionEvidence: null, verification: null })
+          candidate.revision++; batch.revision++; return void reply(batch)
+        }
+        if (path.endsWith('/recognize')) {
+          assert.equal(candidate.id, 'choices-c5'); assert.equal(candidate.status, 'located')
+          assert.equal(JSON.parse(request.postData()).expectedRevision, candidate.revision)
+          candidate.status = 'ready'; candidate.recognitionEvidence = { complete: true, missing: [], answerStatus: 'blank', source: 'user' }
+          candidate.revision++; batch.revision++; return void reply(candidate)
+        }
+        if (path.endsWith('/verify')) {
+          const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, candidate.revision); assert.equal(body.expectedBatchRevision, batch.revision)
+          assert.deepEqual(body.verification, { complete: true, structureConfirmed: true, missing: [], answerStatus: 'blank', source: candidate.id === 'choices-c5' ? 'user' : 'image' })
+          checks.push(candidate.id); candidate.verification = body.verification; candidate.revision++; batch.revision++; return void reply(batch)
+        }
+        if (path.endsWith('/collect')) {
+          const body = JSON.parse(request.postData()); assert.equal(body.expectedBatchRevision, batch.revision); assert.ok(body.requestId)
+          assert.deepEqual(body.candidates, candidates.map(item => ({ id: item.id, expectedRevision: item.revision })))
+          assert.ok(candidates.every(item => item.selected && item.verification?.structureConfirmed)); assert.equal(manifests.length, 0)
+          manifests.push(body)
+          for (const [index, item] of candidates.entries()) { item.status = 'collected'; item.wrongQuestionId = 80 + index; item.revision++; receipts.push({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null }) }
+          batch.status = 'completed'; batch.revision++; return void reply(receipts)
+        }
+        if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
+        return void reply([])
+      } catch (error) { errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
+    })
+    async function clickVisible(selector) {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const rect = await page.$eval(selector, node => {
+          const box = node.getBoundingClientRect(), footer = document.querySelector('.review-footer'), body = document.querySelector('.content-body').getBoundingClientRect()
+          const bottom = footer && getComputedStyle(footer).position === 'fixed' && !footer.contains(node) ? footer.getBoundingClientRect().top - 8 : innerHeight
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.top, bottom: box.bottom, min: Math.max(0, body.top), max: bottom, hit: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)), disabled: node.disabled }
+        })
+        if (rect.top >= rect.min && rect.bottom <= rect.max && rect.hit && !rect.disabled) { await page.mouse.click(rect.x, rect.y); return }
+        await page.mouse.move(width - 15, 250); await page.mouse.wheel({ deltaY: rect.top < rect.min ? Math.max(-400, rect.top - rect.min - 20) : Math.min(400, rect.bottom - rect.max + 20) })
+        await new Promise(resolve => setTimeout(resolve, 60))
+      }
+      assert.fail(`ordinary scrolling cannot reach ${selector}`)
+    }
+    async function screenshot(state) { if (process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, `photo-choices-${width}-${theme}-${state}.png`) }) } }
+    const trace = step => { if (process.env.PHOTO_REVIEW_TRACE) process.stdout.write(`choice ${width} ${theme}: ${step}\n`) }
+    async function refresh() {
+      const dialogs = [], accept = dialog => { dialogs.push(dialog.type()); void dialog.accept() }
+      page.on('dialog', accept)
+      try { await page.reload({ waitUntil: 'domcontentloaded' }) } finally { page.off('dialog', accept) }
+      assert.ok(dialogs.every(type => type === 'beforeunload'), 'refresh may confirm leaving a pending viewport save')
+    }
+    async function assertQuestion(index, options = questions[index].options) {
+      await page.waitForFunction(title => document.querySelector('.candidate-card.active .manual-title-preview')?.textContent === title, {}, questions[index].title)
+      assert.equal(await page.$$eval('.candidate-card', nodes => nodes.length), 5)
+      assert.equal(await page.$$eval('.candidate-detail', nodes => nodes.length), 1)
+      assert.deepEqual(await page.$$eval('.manual-option-preview', nodes => nodes.map(node => ({ label: node.querySelector('b').textContent, content: node.querySelector('.manual-rich').textContent }))), options.map((content, index) => ({ label: String.fromCharCode(65 + index), content })), 'only this question contributes its three unique A/B/C options')
+      const cards = await page.$$eval('.manual-option-preview', nodes => nodes.map(node => { const box = node.getBoundingClientRect(), parent = node.parentElement.getBoundingClientRect(), style = getComputedStyle(node); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, parentWidth: parent.width, border: parseFloat(style.borderTopWidth), borderStyle: style.borderTopStyle, radius: parseFloat(style.borderTopLeftRadius), padding: parseFloat(style.paddingLeft), background: style.backgroundColor, questionBackground: getComputedStyle(node.closest('.candidate-card')).backgroundColor, tag: node.tagName, overflow: node.scrollWidth > node.clientWidth + 1 } }))
+      for (const [index, card] of cards.entries()) {
+        assert.ok(card.border >= 1 && card.borderStyle === 'solid' && card.radius >= 8 && card.padding >= 8, 'each option has a visible card boundary and reading space')
+        assert.equal(card.background, card.questionBackground, 'the option surface follows the current question theme')
+        assert.equal(card.tag, 'SPAN', 'recognition cards do not introduce answer submission controls')
+        assert.ok(card.width > 200 && card.width <= card.parentWidth + 1); assert.equal(card.overflow, false)
+        if (index) assert.ok(card.top >= cards[index - 1].bottom + 4, 'options remain separate vertical cards')
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
+    }
+    const url = `${base}/student/photo-study?mode=collect&batch=choices-batch&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`
+    await page.goto(url); await page.waitForSelector('.collection-review .manual-options'); await page.waitForSelector('.region-stage img')
+    assert.equal(await page.$eval('.app-main-layout', node => node.dataset.studentStyle), theme)
+    await page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent.includes('5道'))
+    for (let index = 0; index < questions.length; index++) {
+      await clickVisible(`.candidate-card:nth-child(${index + 1}) .candidate-summary`); await assertQuestion(index)
+      if (index === 0 || index === 4) { await page.$eval('.manual-options', node => node.scrollIntoView({ block: 'center' })); await screenshot(`question-${index + 1}`) }
+    }
+    trace('edit-open'); await clickVisible('.candidate-card.active .correction-toggle'); await clickVisible('.candidate-card.active .advanced-toggle')
+    const editedOption = '.candidate-card.active .card-fields .card-grid:last-of-type label:last-child input'
+    trace('option-input'); await clickVisible(editedOption); await page.keyboard.press('Home'); await page.keyboard.down('Shift'); await page.keyboard.press('End'); await page.keyboard.up('Shift'); await page.keyboard.type('Are; are')
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/choices-c5') && !!JSON.parse(response.request().postData()).patch.card)
+    trace('option-save'); await page.keyboard.press('Tab'); await saved; trace('option-saved')
+    await page.waitForFunction(() => !document.querySelector('.save-status') && !document.querySelector('.candidate-card.active .correction-toggle')?.disabled)
+    if (batch.viewState?.selectedCandidateId !== 'choices-c5') await page.waitForResponse(response => response.url().endsWith('/presentation') && JSON.parse(response.request().postData()).viewState?.selectedCandidateId === 'choices-c5')
+    trace('reload-edited'); await refresh(); await page.waitForSelector('.collection-review .manual-options')
+    await assertQuestion(4, ['Can; can', 'Does; does', 'Are; are'])
+    assert.deepEqual(candidates.slice(0, 4).map(item => item.card.options.map(option => option.content)), questions.slice(0, 4).map(item => item.options), 'editing question five preserves the other four option sets')
+    const checkbox = '.candidate-card.active .candidate-top input'
+    trace('selection'); for (const selected of [false, true]) {
+      const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/choices-c5') && JSON.parse(response.request().postData()).patch.selected === selected)
+      await clickVisible(checkbox); await saved
+      await page.waitForFunction(value => document.querySelector('.candidate-card.active .candidate-top input')?.checked === value && !document.querySelector('.collection-primary')?.disabled && document.querySelector('.collection-primary')?.textContent.includes(value ? '5道' : '4道'), {}, selected)
+    }
+    assert.equal(manifests.length, 0); assert.deepEqual(checks, [], 'switching, editing and selection do not collect or confirm any question')
+    trace('collect'); await clickVisible('.collection-primary')
+    await page.waitForFunction(() => document.querySelector('.collection-result')?.textContent.replace(/\s/g, '').includes('已加入5题'))
+    assert.deepEqual(checks, candidates.map(item => item.id)); assert.equal(manifests.length, 1)
+    assert.equal(new Set(manifests[0].candidates.map(item => item.id)).size, 5); assert.equal(new Set(receipts.map(item => item.wrongQuestionId)).size, 5)
+    assert.deepEqual(receipts.map(item => item.candidateId), candidates.map(item => item.id)); assert.equal(await page.$('.candidate-list,.collection-primary'), null)
+    await refresh(); await page.waitForFunction(() => document.querySelector('.collection-result')?.textContent.replace(/\s/g, '').includes('已加入5题'))
+    assert.equal(manifests.length, 1, 'refreshing the saved receipt does not repeat collection'); await screenshot('receipt')
+    await clickVisible('.photo-header button'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    assert.equal(new URL(page.url()).searchParams.get('book'), 'list'); assert.deepEqual(errors, [])
+  } catch (error) {
+    if (page && process.env.PHOTO_REVIEW_SCREENSHOTS) { mkdirSync(process.env.PHOTO_REVIEW_SCREENSHOTS, { recursive: true }); await page.screenshot({ path: join(process.env.PHOTO_REVIEW_SCREENSHOTS, `photo-choices-${width}-${theme}-failed.png`) }).catch(() => {}) }
+    throw error
+  } finally { await browser.close() }
+})
+
 test('new WrongBook capture defaults to solving before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })

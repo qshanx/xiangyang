@@ -41,6 +41,34 @@ test('OCR-grounded page location uses actual line coordinates and rejects a crop
   await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
 })
 
+test('OCR location preserves five independent choice tasks under one shared section instruction', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const shared = { x: 100, y: 50, width: 700, height: 40 }
+  const lines = [{ id: 1, text: 'Read the notice and choose an answer for each question.', confidence: 0.95, rect: shared }]
+  const groups = Array.from({ length: 5 }, (_, index) => {
+    const y = 150 + index * 150, anchorLineId = 2 + index * 4
+    lines.push({ id: anchorLineId, text: `${index + 1}. Choose the word for sentence ${index + 1}.`, confidence: 0.95, rect: { x: 100, y, width: 650, height: 30 } })
+    for (const [offset, label] of ['A', 'B', 'C'].entries()) lines.push({ id: anchorLineId + offset + 1, text: `${label}. word ${index + 1}-${label}`, confidence: 0.95, rect: { x: 120 + offset * 220, y: y + 45, width: 180, height: 30 } })
+    return { anchorLineId, lineIds: [anchorLineId, anchorLineId + 1, anchorLineId + 2, anchorLineId + 3], materialRects: [shared] }
+  })
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const located = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(located.length, 5)
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].messages[0].content, /独立作答任务/)
+  assert.match(requests[0].messages[0].content, /每小题各有自己一套 A\/B\/C/)
+  assert.match(requests[0].messages[0].content, /共用说明、阅读材料或图表不是另一道题/)
+  assert.match(requests[0].messages[0].content, /必须沿用前一小问结果的相互依赖小问才保留同题/)
+  for (const [index, item] of located.entries()) {
+    assert.equal(item.source, undefined, 'each crop is recognized separately, never as a compound source card')
+    assert.deepEqual(item.materialRects, [shared])
+    const own = lines.filter(line => groups[index].lineIds.includes(line.id))
+    assert.ok(own.every(line => item.rect.x <= line.rect.x && item.rect.y <= line.rect.y && item.rect.x + item.rect.width >= line.rect.x + line.rect.width && item.rect.y + item.rect.height >= line.rect.y + line.rect.height))
+    if (index < located.length - 1) assert.ok(item.rect.y + item.rect.height < located[index + 1].rect.y, 'adjacent tasks and their option groups do not mix')
+  }
+})
+
 test('OCR page furniture is excluded from question grouping without discarding numeric student answers', async () => {
   const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [
@@ -147,6 +175,21 @@ test('source returns after one call and persists raw cases separately from rende
   assert.equal(requests[1].temperature, 0.2)
 })
 
+test('photo source rejects mixed choice groups before option truncation on crop and whole-page paths', async () => {
+  const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
+  for (const labels of [['A', 'B', 'A', 'B'], ['A', 'B', 'a'], 'ABCDEFGHI'.split('')]) {
+    const card = { ...source(), title: 'Choose one answer.', type: 'single_choice', options: labels.map(label => ({ label, content: `Choice ${label}` })) }
+    for (const wholePage of [false, true]) {
+      const { service, requests } = fixture(() => wholePage ? { kind: 'single', questionCount: 1, question: card } : card)
+      await assert.rejects(wholePage ? service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }) : service.recognizePhotoStudyQuestionSource(image), /选项|独立题/)
+      assert.equal(requests.length, 1, 'invalid single-card structure never starts reference solving')
+    }
+  }
+  const options = 'ABCDEFGH'.split('').map(label => ({ label, content: `Choice ${label}` }))
+  const { service } = fixture(() => ({ ...source(), type: 'single_choice', options }))
+  assert.deepEqual((await service.recognizePhotoStudyQuestionSource(image)).rawCard.options, options)
+})
+
 test('whole-page single returns source without reference; regions do not create source', async () => {
   const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
   const single = fixture(() => ({ kind: 'single', questionCount: 1, question: source() }))
@@ -157,6 +200,17 @@ test('whole-page single returns source without reference; regions do not create 
   const multiple = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 20, pageHeight: 30, questions: [{ rect: { x: 0, y: 0, width: 1000, height: 400 }, materialRects: [] }, { rect: { x: 0, y: 500, width: 1000, height: 500 }, materialRects: [] }] }))
   assert.ok((await multiple.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })).every(region => !region.source))
   assert.equal(multiple.requests.length, 1)
+})
+
+test('photo reference rejects historical mixed choice cards before provider dispatch', async () => {
+  for (const labels of [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')]) {
+    const { service, requests } = fixture()
+    const recognized = await service.recognizePhotoStudyQuestionSource(image)
+    const card = { ...recognized.rawCard, type: 'single_choice' as const, options: labels.map(label => ({ label, content: `Choice ${label}` })) }
+    await assert.rejects(service.reviewPhotoStudySource(card, recognized.model), /选项/)
+    await assert.rejects(service.reviewPhotoStudyQuestion(card), /选项/)
+    assert.equal(requests.length, 1, 'neither source receipt nor edited-card review may dispatch the mixed card')
+  }
 })
 
 test('automatic worksheet crops stop before the next same-column question without clipping another column or shared material', async () => {

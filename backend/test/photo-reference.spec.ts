@@ -247,3 +247,35 @@ test('persisted JSON object key order does not change the reference fingerprint'
   assert.deepEqual(f.task().reference, reference)
   await f.owner.onModuleDestroy()
 })
+
+test('mixed choice sources cannot stage, resume or expose a historical ready reference', async () => {
+  for (const labels of [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')]) {
+    const options = labels.map(label => ({ label, content: `Choice ${label}` }))
+    const f = fixture()
+    const budget: PhotoReferenceBudget = { startedAt: Date.now(), deadlineAt: Date.now() + 45_000, token: 'test' }
+    for (const key of ['rawCard', 'displayCard'] as const) {
+      const invalid = clone(source)
+      invalid[key].options = options
+      await assert.rejects(f.owner.createPending(f.prisma, { userId: 7, batchId: 'batch', candidateId: 'candidate', source: invalid, regions }, budget), /选项/)
+      assert.equal(f.task(), undefined)
+    }
+    await f.stage()
+    for (const card of [f.candidate.card, f.task().source.rawCard, f.task().source.displayCard]) {
+      card.type = 'single_choice'; card.options = clone(options)
+    }
+    // Matching historical source and candidate must fail on options, not a stale-source mismatch.
+    f.task().status = 'ready'; f.task().reference = reference
+    const current = await f.owner.readCurrent(7, 'candidate')
+    assert.equal(current?.status, 'failed')
+    assert.equal(current?.reference, undefined)
+    assert.match(current!.error!, /选项/)
+    await assert.rejects(f.owner.waitForReference(7, 'candidate'), /选项/)
+    await assert.rejects(f.owner.requireReady(f.prisma, f.candidate), /选项/)
+    f.task().status = 'pending'; delete f.task().reference
+    await f.owner.recover()
+    await until(() => f.task().status === 'failed' && f.task().budgetReleased)
+    assert.match(f.task().error, /选项/)
+    assert.equal(f.calls(), 0)
+    await f.owner.onModuleDestroy()
+  }
+})
