@@ -644,18 +644,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (generatingQuestion) reference.history = Array.isArray(messages) ? messages : []
     // Suggest a fresh format for an on-demand card, independent of the source
     // question. Explicit requests and the existing independent-check rule win.
-    if (context.intent !== 'conversation') {
-      const recentDefaultFormats = context.practice.rounds
-        .map(round => round.question.questionType)
-        .filter((format): format is 'single_choice' | 'fill_blank' => format === 'single_choice' || format === 'fill_blank')
-        .slice(-2)
-      const forcedFormat = recentDefaultFormats.length === 2 && recentDefaultFormats[0] === recentDefaultFormats[1]
-        ? recentDefaultFormats[0] === 'single_choice' ? 'fill_blank' : 'single_choice'
-        : undefined
-      reference.suggestedQuestionFormat = (context.progress as any)?.correctStreak === 1
-        ? 'fill_blank'
-        : forcedFormat || (Math.random() >= 0.5 ? 'fill_blank' : 'single_choice')
-    }
+    if (context.intent !== 'conversation') reference.suggestedQuestionFormat = (context.progress as any)?.correctStreak === 1 || Math.random() >= 0.5 ? 'fill_blank' : 'single_choice'
     const newQuestionFormat = ['start_practice', 'replace_without_assessment'].includes(String(context.intent))
       && (context.progress as any)?.correctStreak !== 1
       && !/选择|单选|多选|填空|判断|证明|解释|开放|(?:说明|写出).*(?:理由|过程)|single_choice|fill_blank|short_answer|proof|essay/i.test(message)

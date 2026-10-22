@@ -8,13 +8,13 @@ import { spawnSync } from 'node:child_process'
 for (const failure of ['none', 'build', 'start', 'probe', 'foreign']) test(`OCR release ${failure}: capability before URL switch and reversible candidate`, () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ocr-release-')))
   try {
-    const root = join(dir, 'xiangyang-source'), release = join(dir, 'xiangyang-releases', 'a'.repeat(40)), backup = join(dir, 'xiangyang-backups', 'case')
+    const release = join(dir, 'xiangyang-releases', 'a'.repeat(40)), root = release, backup = join(dir, 'xiangyang-backups', 'case')
     for (const folder of [root+'/deploy/scripts', dir+'/xiangyang-ocr', dir+'/xiangyang/backend', release+'/ocr-service', backup, dir+'/bin']) mkdirSync(folder, {recursive:true})
     const script = readFileSync(new URL('./deploy-ocr.cjs', import.meta.url), 'utf8').replaceAll('/data/',dir+'/').replaceAll('\\/data\\/',dir.replaceAll('/','\\/')+'\\/')
     writeFileSync(root+'/deploy/scripts/deploy-ocr.cjs', script)
     const previous = {slot:'a',port:3092,container:'xiangyang-ocr-a',image:'xiangyang/ocr:'+'b'.repeat(40)}
     writeFileSync(dir+'/xiangyang-ocr/state.json',JSON.stringify(previous))
-    const original = 'OTHER=synthetic-private\nOCR_SERVICE_URL=http://127.0.0.1:3092/ocr\n'
+    const original = 'OTHER=synthetic-private\nOCR_SERVICE_URL=http://localhost:3090/ocr\nPHOTO_LAYOUT_SERVICE_URL=http://127.0.0.1:3092/ocr\n'
     writeFileSync(dir+'/xiangyang/backend/.env',original)
     writeFileSync(dir+'/bin/docker', `#!/usr/bin/env node
 const fs=require('fs'),p=process.env.FIXTURE,a=process.argv.slice(2),failure=process.env.FAILURE;
@@ -36,6 +36,8 @@ if(a[0]==='exec'){
     assert.doesNotMatch(started.stdout+started.stderr,/synthetic-private/)
     if(failure==='none'){
       assert.match(readFileSync(dir+'/xiangyang/backend/.env','utf8'),/127\.0\.0\.1:3093\/ocr/)
+      assert.match(readFileSync(dir+'/xiangyang/backend/.env','utf8'),/^OCR_SERVICE_URL=http:\/\/localhost:3090\/ocr$/m, 'paper assessment keeps its approved endpoint')
+      assert.match(readFileSync(dir+'/xiangyang/backend/.env','utf8'),/^PHOTO_LAYOUT_SERVICE_URL=http:\/\/127\.0\.0\.1:3093\/ocr$/m)
       const commands=readFileSync(dir+'/commands','utf8').trim().split('\n').map(JSON.parse)
       const launch=commands.find(a=>a[0]==='run')
       assert.ok(launch.includes('127.0.0.1:3093:3090'))

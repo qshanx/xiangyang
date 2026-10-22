@@ -30,8 +30,8 @@ function owned(container) {
   return true
 }
 function urlLine(text) {
-  const matches = text.match(/^\s*OCR_SERVICE_URL\s*=.*$/gm) || []
-  if (matches.length > 1) throw Error('Duplicate OCR_SERVICE_URL')
+  const matches = text.match(/^[ \t]*PHOTO_LAYOUT_SERVICE_URL[ \t]*=.*$/gm) || []
+  if (matches.length > 1) throw Error('Duplicate PHOTO_LAYOUT_SERVICE_URL')
   return matches[0] ?? null
 }
 function replaceUrl(line) {
@@ -58,7 +58,7 @@ const {createCanvas}=require('@napi-rs/canvas');
 function verify(container) { execFileSync('docker', ['exec', container, 'node', '-e', probe], { timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }) }
 
 try {
-  if (root !== '/data/xiangyang-source' || process.env.OCR_RELEASE_ENTRY !== 'domestic'
+  if (root !== release || process.env.OCR_RELEASE_ENTRY !== 'domestic'
     || !/^\/data\/xiangyang-releases\/[a-f0-9]{40}$/.test(release || '') || !/^\/data\/xiangyang-backups\/[^/]+$/.test(backup || '')
     || !['start', 'rollback'].includes(action)) throw Error('Use the domestic release entrypoint')
   if (action === 'start') {
@@ -78,7 +78,7 @@ try {
       '--memory', '1g', '--cpus', '2', '--pids-limit', '128', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
       '--read-only', '--tmpfs', '/tmp:rw,nosuid,size=256m', '-p', `127.0.0.1:${next.port}:3090`, next.image)
     verify(next.container)
-    replaceUrl(`OCR_SERVICE_URL=http://127.0.0.1:${next.port}/ocr`)
+    replaceUrl(`PHOTO_LAYOUT_SERVICE_URL=http://127.0.0.1:${next.port}/ocr`)
     write(stateFile, JSON.stringify(next))
   } else {
     const saved = json(receipt)

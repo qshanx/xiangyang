@@ -24,14 +24,21 @@ test('photo OCR consumes the serialized provider contract without inventing miss
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())))
   const previous = process.env.OCR_SERVICE_URL
+  const previousLayout = process.env.PHOTO_LAYOUT_SERVICE_URL
+  delete process.env.PHOTO_LAYOUT_SERVICE_URL
   process.env.OCR_SERVICE_URL = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/ocr`
   t.after(() => { if (previous === undefined) delete process.env.OCR_SERVICE_URL; else process.env.OCR_SERVICE_URL = previous })
+  t.after(() => { if (previousLayout === undefined) delete process.env.PHOTO_LAYOUT_SERVICE_URL; else process.env.PHOTO_LAYOUT_SERVICE_URL = previousLayout })
   const service = new OcrService({} as any, {} as any, {} as any, {} as any)
   const image = { mimeType: 'image/png', data: Buffer.from('synthetic-png-input') }
   assert.deepEqual(await service.recognizeImageLayout(image), layout)
+  process.env.PHOTO_LAYOUT_SERVICE_URL = process.env.OCR_SERVICE_URL
+  process.env.OCR_SERVICE_URL = 'http://localhost:3090/ocr'
+  const isolated = new OcrService({} as any, {} as any, {} as any, {} as any)
+  assert.deepEqual(await isolated.recognizeImageLayout(image), layout, 'layout uses the candidate endpoint without changing the legacy endpoint')
   layout = { ...layout, lines: [{ ...layout.lines[0], rect: { x: 990, y: 0, width: 20, height: 20 } }] }
   assert.equal(await service.recognizeImageLayout(image), null, 'out-of-page coordinates cannot become a guessed question')
   const controller = new AbortController(); controller.abort(new Error('left page'))
   await assert.rejects(service.recognizeImageLayout(image, controller.signal), /left page/)
-  assert.equal(calls, 2, 'cancelled work never dispatches the image')
+  assert.equal(calls, 3, 'cancelled work never dispatches the image')
 })

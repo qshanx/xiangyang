@@ -36,6 +36,7 @@ import { readPhotoImageLayout, type PhotoImageLayout } from './photo-image-layou
 export class OcrService {
   private readonly logger = new Logger(OcrService.name)
   private readonly OCR_SERVICE_URL: string
+  private readonly PHOTO_LAYOUT_SERVICE_URL: string
   private readonly OCR_TIMEOUT_MS: number
 
   constructor(
@@ -45,6 +46,7 @@ export class OcrService {
     private readonly blockifyService: BlockifyService,
   ) {
     this.OCR_SERVICE_URL = process.env.OCR_SERVICE_URL || ''
+    this.PHOTO_LAYOUT_SERVICE_URL = process.env.PHOTO_LAYOUT_SERVICE_URL || this.OCR_SERVICE_URL
     this.OCR_TIMEOUT_MS = Math.max(60_000, Number(process.env.OCR_TIMEOUT_MS) || 1_800_000)
     if (this.OCR_SERVICE_URL) {
       this.logger.log(`[OcrService] OCR 服务地址: ${this.OCR_SERVICE_URL}`)
@@ -58,7 +60,7 @@ export class OcrService {
    */
   async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoImageLayout | null> {
     signal?.throwIfAborted()
-    if (!this.OCR_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
+    if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
     const controller = new AbortController()
     const cancel = () => controller.abort(signal?.reason)
     signal?.addEventListener('abort', cancel, { once: true })
@@ -67,7 +69,7 @@ export class OcrService {
       const form = new FormData()
       const extension = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice(6)
       form.set('file', new Blob([new Uint8Array(image.data)], { type: image.mimeType }), `question.${extension}`)
-      const response = await fetch(this.OCR_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': '1' }, redirect: 'error', signal: controller.signal })
+      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': '1' }, redirect: 'error', signal: controller.signal })
       if (!response.ok) return null
       const bytes = await response.arrayBuffer()
       if (bytes.byteLength > 2 * 1024 * 1024) return null
