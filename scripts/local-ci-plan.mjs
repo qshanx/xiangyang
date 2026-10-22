@@ -8,6 +8,7 @@ import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 const ciFiles = new Set([
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
+  'scripts/test/pr-agent-review-scope.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
   'scripts/product-usage-review.mjs', 'scripts/test/product-usage-review.spec.mjs',
   'scripts/wrongbook-eval/teaching-replay.mjs', 'scripts/wrongbook-eval/teaching-replay.test.mjs',

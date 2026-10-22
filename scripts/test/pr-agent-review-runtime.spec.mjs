@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { review, verify, invokeCodex } from '../pr-agent-review.mjs'
+import { review, verify, invokeCodex, captureReviewSkill, reviewContext } from '../pr-agent-review.mjs'
 
 test('fresh CLI reviewers are automatic, failure blocks, and changed Issue invalidates receipt', async () => {
   const root = mkdtempSync(join(tmpdir(), 'review-runtime-'))
+  const skillRoot = mkdtempSync(join(tmpdir(), 'review-skills-'))
   const savedPath = process.env.PATH
   const previousMode = process.env.REVIEW_FIXTURE_MODE
   const previousIssue = process.env.REVIEW_FIXTURE_ISSUE
@@ -23,15 +24,26 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
     git('init'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'Fixture')
     writeFileSync(join(root, '.gitignore'), '.runtime/\n')
     writeFileSync(join(root, 'AGENTS.md'), 'Scoped changes only.\n')
-    const contractPath = 'docs/agents/spec-contract.md', lessonsPath = 'docs/agents/pr-review-lessons.md'
+    const contractPath = 'docs/agents/spec-contract.md', lessonsPath = 'docs/agents/pr-review-lessons.md', methodPath = 'docs/agents/pr-agent-review.md'
     const baseContract = 'Baseline verification contract: execute the protected behavior.\n'
     const currentContract = 'LESSON-001: exercise the branch and assert the restored result.\n'
     const currentLessons = 'LESSON-001 Seen 3; LESSON-002 candidate Seen 2; Done right: read authoritative state.\n'
+    const currentMethod = 'Review method fixture: approved requirements and formal standards govern; candidate lessons are review clues. Read current and baseline materials, map behavior changes, and preserve existing contracts.\n'
+    const modulePath = 'docs/agents/fixture/AGENTS.md', contextPath = 'docs/agents/fixture/CONTEXT.md', taskPath = 'docs/specs/task.md'
+    mkdirSync(join(root, 'docs/agents/fixture'))
+    writeFileSync(join(root, modulePath), 'Baseline module: retain card input.\n')
+    writeFileSync(join(root, contextPath), 'Card input is separate from global chat.\n')
     writeFileSync(join(root, contractPath), baseContract)
     git('add', '.'); git('commit', '-m', 'baseline'); git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-    writeFileSync(join(root, 'docs/specs/task.md'), 'AC-01: fixed public behavior\n')
+    const task = 'AC-01: fixed public behavior\nAC-02: outside current scope\n```review-scope\n' + JSON.stringify({ moduleEntrypoints: [modulePath], preservedBehaviors: [
+      { id: 'PB-01', acIds: ['AC-01'], behavior: 'Retain card input', source: 'Confirmed baseline rule', verification: 'Same input test passes before and after' },
+      { id: 'PB-02', acIds: ['AC-02'], behavior: 'Another independent path', source: 'Separate AC-02', verification: 'Other path test' },
+    ], noPreservationReason: '' }) + '\n```\n'
+    writeFileSync(join(root, taskPath), task)
+    writeFileSync(join(root, modulePath), 'Current module: retain card input and baseline protected actions.\n')
     writeFileSync(join(root, contractPath), currentContract)
     writeFileSync(join(root, lessonsPath), currentLessons)
+    writeFileSync(join(root, methodPath), currentMethod)
     git('add', '.'); git('commit', '-m', 'implement fixture')
     const body = join(root, '.runtime-body.md')
     // Body is deliberately outside the tracked tree, as in normal verified-pr usage.
@@ -41,6 +53,14 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
     const comments = [[{ id: 101, body: 'original failure retained\n' + '证据'.repeat(600_000) }]]
     const commentsFile = join(root, '.runtime/comments.json')
     mkdirSync(join(root, '.runtime'))
+    const skillPath = 'engineering/pr-review/SKILL.md', verificationPath = 'engineering/pr-review/verification.md', attachmentPath = 'engineering/shared/evidence.md'
+    mkdirSync(join(skillRoot, 'engineering/pr-review'), { recursive: true }); mkdirSync(join(skillRoot, 'engineering/shared'))
+    writeFileSync(join(skillRoot, skillPath), '# Local PR review\nRead [verification](verification.md), think before inspecting the implementation, then review it.\n')
+    writeFileSync(join(skillRoot, verificationPath), 'Use [evidence guidance](../shared/evidence.md).\n')
+    writeFileSync(join(skillRoot, attachmentPath), 'Keep original failures and separate facts from assumptions.\n')
+    writeFileSync(join(skillRoot, 'LICENSE'), 'Fixture permission notice.\n')
+    writeFileSync(join(skillRoot, 'ignored.json'), '{"not":"markdown"}\n')
+    symlinkSync(skillRoot, join(root, '.runtime/pr-review-skills'), 'dir')
     writeFileSync(commentsFile, JSON.stringify(comments))
     process.env.REVIEW_FIXTURE_COMMENTS_FILE = commentsFile
     writeFileSync(join(root, 'bin/gh'), '#!/bin/sh\ncase "$1" in repo) echo fixture/repo;; issue) echo "{\\"number\\":1012,\\"body\\":\\"${REVIEW_FIXTURE_ISSUE:-fixed}\\"}";; api) cat "$REVIEW_FIXTURE_COMMENTS_FILE";; *) exit 1;; esac\n', { mode: 0o755 })
@@ -52,19 +72,42 @@ let input='';for await(const chunk of process.stdin)input+=chunk;
 if(input.length>1048576){process.stderr.write('input too large');process.exit(97);}
 const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
 const snapshot=process.argv[process.argv.indexOf('-C')+1];
+const context=JSON.parse(readFileSync(snapshot+'/.pr-review-input/context.json','utf8'));
+const skillMetadata=context.reviewSkill,skillDirectory=snapshot+'/.pr-review-input/skills/';
+if(Object.hasOwn(context,'changeUnits')||!skillMetadata||Object.hasOwn(skillMetadata,'files')){process.stderr.write('first-stage context leaks patch units or full Skill package');process.exit(91);}
+if(skillMetadata.entrypoint!=='${skillPath}'||!input.includes('.pr-review-input/skills/'+skillMetadata.entrypoint)||!input.includes('verification.md')||!input.includes('.pr-review-input/context.json')||!input.includes('在审查日志中写出不依赖实现的简短独立思路')||!input.includes('此前不得读取 requirements.json、diff.patch 或实现源码')||!input.includes('禁止直接输出整份 requirements.json')||!input.includes('只核查已有执行证据')){process.stderr.write('local review Skill or execution adaptation missing');process.exit(94);}
+const skillText=readFileSync(skillDirectory+skillMetadata.entrypoint,'utf8');
+const verificationFile=require('node:path').resolve(skillDirectory,require('node:path').dirname(skillMetadata.entrypoint),skillText.match(/\\[verification\\]\\(([^)]+)\\)/)[1]);
+const verificationText=readFileSync(verificationFile,'utf8');
+const relativeAttachment=require('node:path').resolve(require('node:path').dirname(verificationFile),verificationText.match(/\\[evidence guidance\\]\\(([^)]+)\\)/)[1]);
+const attachmentText=readFileSync(relativeAttachment,'utf8');
 const material=JSON.parse(readFileSync(snapshot+'/.pr-review-input/requirements.json','utf8'));
+const skill=material.reviewSkill,expectedContext={...material,reviewSkill:{...skill}};
+delete expectedContext.changeUnits;delete expectedContext.reviewSkill.files;
+if(JSON.stringify(context)!==JSON.stringify(expectedContext)){process.stderr.write('first-stage context differs from complete captured project inputs');process.exit(90);}
+for(const file of skill.files){const frozen=skillDirectory+file.path;if(require('node:fs').lstatSync(frozen).isSymbolicLink()||readFileSync(frozen,'utf8')!==file.content){process.stderr.write('Skill must be frozen as captured ordinary files');process.exit(93);}}
+if(attachmentText!==skill.files.find(file=>file.path==='${attachmentPath}').content){process.stderr.write('frozen relative Skill link broken');process.exit(92);}
+appendFileSync(${JSON.stringify(join(root, '.runtime/skill-materials'))},JSON.stringify(skill)+'\\n');
 const patch=readFileSync(snapshot+'/.pr-review-input/diff.patch','utf8');
 const standards=material.standards,baselineStandards=material.baselineStandards;
-if(!standards.some(item=>item.path==='docs/agents/spec-contract.md')||!standards.some(item=>item.path==='docs/agents/pr-review-lessons.md')||!baselineStandards.some(item=>item.path==='docs/agents/spec-contract.md')||!input.includes('baselineStandards')||!input.includes('LESSON-001')||!input.includes('候选条目仅是风险线索')||!input.includes('Done right')){process.stderr.write('missing review lessons or baseline policy');process.exit(99);}
+const requiredSources=['${contractPath}','${lessonsPath}','${methodPath}'];
+if(requiredSources.some(path=>!standards.some(item=>item.path===path)||!input.includes(path))||!baselineStandards.some(item=>item.path==='${contractPath}')||!input.includes('baselineStandards')){process.stderr.write('missing review method, source routing or baseline policy');process.exit(99);}
+const method=standards.find(item=>item.path==='${methodPath}');
+if(method.content!==readFileSync(snapshot+'/${methodPath}','utf8').trim()){process.stderr.write('review method snapshot differs from captured input');process.exit(95);}
 appendFileSync(${JSON.stringify(join(root, '.runtime/materials'))},JSON.stringify({standards,baselineStandards})+'\\n');
+if(material.reviewScope.preservedBehaviors.length!==1||material.reviewScope.preservedBehaviors[0].id!=='PB-01'||!material.baselineSpecs.length||!material.modules.some(item=>item.path==='${modulePath}')||!material.baselineModules.some(item=>item.path==='${modulePath}')||!material.changeUnits.length||['specs/baselineSpecs','modules/baselineModules','reviewScope','changeUnits'].some(key=>!input.includes(key))){process.stderr.write('missing scope input or source routing');process.exit(96);}
 if(require('node:crypto').createHash('sha256').update(JSON.stringify(material)).digest('hex')!==identity.requirementsHash||material.issues[0].comments[0].body!==JSON.parse(readFileSync(process.env.REVIEW_FIXTURE_COMMENTS_FILE,'utf8'))[0][0].body||!patch.includes('fixed public behavior')){process.stderr.write('incomplete immutable review input');process.exit(98);}
 appendFileSync(${JSON.stringify(join(root, '.runtime/input-lengths'))},JSON.stringify({prompt:input.length,requirements:JSON.stringify(material).length})+'\\n');
 const spec=input.includes('审查轴：Spec。');
+if(spec&&process.env.REVIEW_FIXTURE_MODE==='mutate-skill')appendFileSync(${JSON.stringify(join(skillRoot, skillPath))},'Skill changed during review.\\n');
 appendFileSync(${JSON.stringify(join(root, '.runtime/calls'))},(spec?'spec':'standards')+'\\n');
 appendFileSync(${JSON.stringify(join(root, '.runtime/argv'))},JSON.stringify(process.argv.slice(2))+'\\n');
 if(process.env.REVIEW_FIXTURE_MODE==='cli-fail'){process.stderr.write('unsupported model fixture');process.exit(2);}
 const failed=process.env.REVIEW_FIXTURE_MODE==='fail'&&spec;
-const report={...identity,verdict:failed?'fail':'pass',findings:[],criteria:spec?[{id:'AC-01',verdict:failed?'not_verified':'pass',evidence:'fixed fixture public result'}]:[],limitations:[]};
+const report={...identity,verdict:failed?'fail':'pass',findings:[],criteria:spec?[{id:'AC-01',verdict:failed?'not_verified':'pass',evidence:'fixed fixture public result'}]:[],changes:spec?material.changeUnits.map(unit=>({unitIds:[unit.id],behavior:'Fixture scope behavior',kind:'supporting',acIds:['AC-01'],basis:'Confirmed fixture AC-01',necessity:'Required fixture implementation and evidence',verdict:'pass',evidence:'Fixture matched fixed diff'})):[],preservedBehaviors:spec?material.reviewScope.preservedBehaviors.map(item=>({id:item.id,verdict:'pass',evidence:'Same baseline and current protected action'})):[],limitations:[]};
+if(spec&&process.env.REVIEW_FIXTURE_MODE==='missing-change')report.changes.pop();
+if(spec&&process.env.REVIEW_FIXTURE_MODE==='missing-pb')report.preservedBehaviors=[];
+if(spec&&process.env.REVIEW_FIXTURE_MODE==='changed-expectation')report.preservedBehaviors[0]={id:'PB-01',verdict:'not_verified',evidence:'Test expectation changed without independent decision'};
 writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(report));
 `, { mode: 0o755 })
     // Extensionless fake CLI defaults to CJS, so use require rather than import.
@@ -109,14 +152,34 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
       assert.ok(input.requirements > 1048576)
     }
     const capturedRequirements = JSON.parse(readFileSync(join(receipt, '../requirements.json'), 'utf8'))
+    const capturedContext = JSON.parse(readFileSync(join(receipt, '../context.json'), 'utf8'))
+    assert.equal(Object.hasOwn(capturedContext, 'changeUnits'), false)
+    assert.equal(Object.hasOwn(capturedContext.reviewSkill, 'files'), false)
+    assert.deepEqual({ ...capturedContext, changeUnits: capturedRequirements.changeUnits, reviewSkill: capturedRequirements.reviewSkill }, capturedRequirements, 'first-stage context retains every project input without exposing patch units or the entire Skill package')
+    const expectedSkill = captureReviewSkill(root)
+    assert.equal(expectedSkill.sourceRoot, realpathSync(skillRoot))
+    assert.deepEqual(expectedSkill.files.map(file => file.path), ['LICENSE', skillPath, verificationPath, attachmentPath])
+    assert.deepEqual(capturedRequirements.reviewSkill, expectedSkill)
+    for (const skill of readFileSync(join(root, '.runtime/skill-materials'), 'utf8').trim().split('\n').map(JSON.parse)) {
+      assert.deepEqual(skill, expectedSkill, 'both reviewers must read the frozen Skill, verification and relative attachment')
+    }
+    const skillContext = reviewContext(root).reviewSkill
+    assert.equal(skillContext.status, 'configured')
+    assert.equal(skillContext.sourceRoot, expectedSkill.sourceRoot)
+    assert.match(skillContext.sha256, /^[0-9a-f]{64}$/)
     assert.deepEqual(capturedRequirements.issues[0].comments, comments[0])
+    assert.deepEqual(capturedRequirements.baselineSpecs, [{ path: taskPath, absent: true }])
+    assert.equal(capturedRequirements.modules.find(item => item.path === modulePath).content, 'Current module: retain card input and baseline protected actions.')
+    assert.equal(capturedRequirements.baselineModules.find(item => item.path === modulePath).content, 'Baseline module: retain card input.')
+    assert.equal(capturedRequirements.modules.find(item => item.path === contextPath).content, 'Card input is separate from global chat.')
+    assert.deepEqual(capturedRequirements.reviewScope.preservedBehaviors.map(item => item.id), ['PB-01'])
     const expectedMaterials = {
-      standards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: currentContract.trim() }, { path: lessonsPath, content: currentLessons.trim() }],
+      standards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: currentContract.trim() }, { path: lessonsPath, content: currentLessons.trim() }, { path: methodPath, content: currentMethod.trim() }],
       baselineStandards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: baseContract.trim() }],
     }
     assert.deepEqual({ standards: capturedRequirements.standards, baselineStandards: capturedRequirements.baselineStandards }, expectedMaterials)
     for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').map(JSON.parse)) {
-      assert.deepEqual(material, expectedMaterials, 'both reviewer processes must receive current and base materials, including the newly added lesson book')
+      assert.deepEqual(material, expectedMaterials, 'both reviewer processes must receive current and base materials, including the newly added lesson book and method document')
     }
     assert.deepEqual(runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
     for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
@@ -150,6 +213,47 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     assert.throws(() => verify(root, body, receipt), /requirementsHash/)
     let current = await review(root, body)
     assert.equal(calls(), 18, 'Issue changes must rerun even at identical HEAD')
+    for (const path of [skillPath, verificationPath, attachmentPath, 'LICENSE']) {
+      const previousHash = JSON.parse(readFileSync(current, 'utf8')).requirementsHash
+      writeFileSync(join(skillRoot, path), readFileSync(join(skillRoot, path), 'utf8') + 'Updated local review guidance.\n')
+      assert.throws(() => verify(root, body, current), /requirementsHash/)
+      const before = calls()
+      current = await review(root, body)
+      assert.equal(calls(), before + 2, path + ' changes must rerun both reviewers at identical HEAD')
+      assert.notEqual(JSON.parse(readFileSync(current, 'utf8')).requirementsHash, previousHash)
+      assert.deepEqual(JSON.parse(readFileSync(join(current, '../requirements.json'), 'utf8')).reviewSkill, captureReviewSkill(root))
+    }
+    assert.notEqual(reviewContext(root).reviewSkill.sha256, skillContext.sha256)
+    for (const path of [skillPath, verificationPath]) {
+      const content = readFileSync(join(skillRoot, path), 'utf8'), before = calls()
+      rmSync(join(skillRoot, path))
+      await assert.rejects(review(root, body), error => error.message.includes(path))
+      assert.throws(() => verify(root, body, current), error => error.message.includes(path))
+      assert.equal(calls(), before, 'a required Skill source cannot silently fall back to the old prompt')
+      assert.equal(reviewContext(root).reviewSkill.status, 'unavailable', 'context remains readable when the Skill is unavailable')
+      writeFileSync(join(skillRoot, path), content)
+    }
+    const sourceLink = join(root, '.runtime/pr-review-skills'), beforeMissingSkill = calls()
+    rmSync(sourceLink)
+    await assert.rejects(review(root, body), /PR review Skill 根目录/)
+    symlinkSync(join(skillRoot, 'missing'), sourceLink, 'dir')
+    await assert.rejects(review(root, body), /PR review Skill 根目录/)
+    assert.throws(() => verify(root, body, current), /PR review Skill 根目录/)
+    assert.equal(reviewContext(root).reviewSkill.status, 'unavailable')
+    assert.equal(calls(), beforeMissingSkill, 'missing or broken configured link stops before invoking reviewers')
+    rmSync(sourceLink); symlinkSync(skillRoot, sourceLink, 'dir')
+    for (const [name, target] of [['linked.md', join(skillRoot, skillPath)], ['linked-directory', root]]) {
+      symlinkSync(target, join(skillRoot, name))
+      await assert.rejects(review(root, body), /Skill 包内不能含软链接/)
+      rmSync(join(skillRoot, name))
+    }
+    const unchangedSkill = readFileSync(join(skillRoot, skillPath), 'utf8')
+    writeFileSync(body, readFileSync(body, 'utf8') + 'Review source race fixture.\n')
+    process.env.REVIEW_FIXTURE_MODE = 'mutate-skill'
+    await assert.rejects(review(root, body), /requirementsHash/, 'a Skill changed during review must invalidate the result at final verification')
+    process.env.REVIEW_FIXTURE_MODE = 'pass'
+    writeFileSync(join(skillRoot, skillPath), unchangedSkill)
+    current = await review(root, body)
     const interrupted = join(root, '.runtime/pr-agent-review', git('rev-parse', 'HEAD') + '-' + Date.now())
     cpSync(join(current, '..'), interrupted, { recursive: true })
     rmSync(join(interrupted, 'receipt.json'))
@@ -179,8 +283,9 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     const beforeAltered = calls()
     current = await review(root, body)
     assert.equal(calls(), beforeAltered + 2, 'complete altered identity must agree with its captured materials')
-    for (const [file, value] of [['requirements.json', '{}'], ['diff.patch', 'tampered'], ['identity.json', '{'], ['identity.json', '{}']]) {
+    for (const [file, value] of [['requirements.json', '{}'], ['context.json', '{}'], ['diff.patch', 'tampered'], ['identity.json', '{'], ['identity.json', '{}']]) {
       writeFileSync(join(current, '..', file), value)
+      if (file === 'context.json') assert.throws(() => verify(root, body, current), /最新/, 'a tampered first-stage context must invalidate the receipt')
       const before = calls()
       current = await review(root, body)
       assert.equal(calls(), before + 2, file + ' damage must not reuse an older success')
@@ -207,7 +312,15 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     const beforeMain = calls()
     current = await review(root, body)
     assert.equal(calls(), beforeMain + 2, 'main changes must rerun even when merge base stays the same')
-    for (const path of [contractPath, lessonsPath]) {
+    for (const [mode, pattern] of [['missing-change', /全部 changeUnits/], ['missing-pb', /保护行为/], ['changed-expectation', /保护行为/]]) {
+      process.env.REVIEW_FIXTURE_MODE = mode
+      // New input prevents a previous valid receipt from hiding the controlled bad output.
+      writeFileSync(body, readFileSync(body, 'utf8') + `\nfixture ${mode}\n`)
+      await assert.rejects(review(root, body), pattern)
+    }
+    process.env.REVIEW_FIXTURE_MODE = 'pass'
+    current = await review(root, body)
+    for (const path of [contractPath, lessonsPath, methodPath, modulePath, contextPath, taskPath]) {
       const previousReceipt = current
       const previousHash = JSON.parse(readFileSync(current, 'utf8')).requirementsHash
       writeFileSync(join(root, path), readFileSync(join(root, path), 'utf8') + 'Updated evidence for this review.\n')
@@ -218,33 +331,37 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
       assert.equal(calls(), before + 2, path + ' changes must rerun both reviewers')
       assert.notEqual(JSON.parse(readFileSync(current, 'utf8')).requirementsHash, previousHash, path + ' content must participate in requirementsHash')
       const requirements = JSON.parse(readFileSync(join(current, '../requirements.json'), 'utf8'))
-      assert.equal(requirements.standards.find(item => item.path === path).content, readFileSync(join(root, path), 'utf8').trim())
+      assert.equal([...requirements.standards, ...requirements.modules, ...requirements.specs].find(item => item.path === path).content, readFileSync(join(root, path), 'utf8').trim())
       for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
         assert.deepEqual(material, { standards: requirements.standards, baselineStandards: requirements.baselineStandards })
       }
     }
     const baseWithLessons = git('rev-parse', 'HEAD')
     git('update-ref', 'refs/remotes/origin/main', baseWithLessons)
-    writeFileSync(join(root, 'docs/specs/task.md'), 'AC-01: fixed public behavior and follow-up\n')
+    writeFileSync(join(root, 'docs/specs/task.md'), task + 'Follow-up fixed public behavior.\n')
     git('add', 'docs/specs/task.md'); git('commit', '-m', 'follow-up review fixture')
     current = await review(root, body)
     const withBaselineLessons = JSON.parse(readFileSync(join(current, '../requirements.json'), 'utf8'))
-    for (const path of [contractPath, lessonsPath]) {
-      assert.equal(withBaselineLessons.baselineStandards.find(item => item.path === path).content, git('show', `${baseWithLessons}:${path}`))
+    assert.equal(withBaselineLessons.baselineSpecs[0].content, git('show', `${baseWithLessons}:${taskPath}`))
+    assert.equal(withBaselineLessons.baselineModules.find(item => item.path === modulePath).content, git('show', `${baseWithLessons}:${modulePath}`))
+    for (const path of [contractPath, lessonsPath, methodPath, modulePath, taskPath]) {
+      assert.equal([...withBaselineLessons.baselineStandards, ...withBaselineLessons.baselineModules, ...withBaselineLessons.baselineSpecs].find(item => item.path === path).content, git('show', `${baseWithLessons}:${path}`))
     }
     for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
-      assert.deepEqual(material.baselineStandards, withBaselineLessons.baselineStandards, 'existing base lesson evidence must reach both reviewers')
+      assert.deepEqual(material.baselineStandards, withBaselineLessons.baselineStandards, 'existing baseline lesson and method evidence must reach both reviewers')
     }
-    writeFileSync(join(root, 'bin/git'), `#!/usr/bin/env node
-if(process.argv[2]==='show'&&process.argv[3]===${JSON.stringify(`${baseWithLessons}:${lessonsPath}`)}){process.stderr.write('fixture baseline lesson read failed');process.exit(73);}
+    for (const path of [lessonsPath, methodPath, modulePath, taskPath]) {
+      writeFileSync(join(root, 'bin/git'), `#!/usr/bin/env node
+if(process.argv[2]==='show'&&process.argv[3]===${JSON.stringify(`${baseWithLessons}:${path}`)}){process.stderr.write('fixture baseline source read failed');process.exit(73);}
 require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.argv.slice(2),{stdio:'inherit'});
 `, { mode: 0o755 })
-    const beforeUnreadableBase = calls()
-    await assert.rejects(review(root, body), /fixture baseline lesson read failed/)
-    assert.throws(() => verify(root, body, current), /fixture baseline lesson read failed/)
-    assert.equal(calls(), beforeUnreadableBase, 'an existing unreadable base lesson must not be mistaken for an absent new file')
+      const beforeUnreadableBase = calls()
+      await assert.rejects(review(root, body), /fixture baseline source read failed/)
+      assert.throws(() => verify(root, body, current), /fixture baseline source read failed/)
+      assert.equal(calls(), beforeUnreadableBase, 'an existing unreadable baseline must not be mistaken for an absent new file')
+    }
     rmSync(join(root, 'bin/git'))
-    for (const path of [contractPath, lessonsPath]) {
+    for (const path of [contractPath, lessonsPath, methodPath, modulePath, taskPath]) {
       const content = readFileSync(join(root, path), 'utf8')
       rmSync(join(root, path)); git('add', path); git('commit', '-m', 'remove required material fixture')
       const before = calls()
@@ -253,6 +370,20 @@ require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.
       assert.equal(calls(), before, 'missing current material must stop before invoking reviewers')
       writeFileSync(join(root, path), content); git('add', path); git('commit', '-m', 'restore required material fixture')
     }
+    const beforeMigrationTask = readFileSync(join(root, taskPath), 'utf8'), beforeMigrationModule = readFileSync(join(root, modulePath), 'utf8')
+    const migratedModulePath = 'docs/agents/renamed-fixture/AGENTS.md'
+    mkdirSync(join(root, 'docs/agents/renamed-fixture'))
+    writeFileSync(join(root, migratedModulePath), beforeMigrationModule)
+    writeFileSync(join(root, taskPath), beforeMigrationTask.replace(modulePath, migratedModulePath))
+    rmSync(join(root, modulePath)); git('add', '.'); git('commit', '-m', 'approved module entrypoint migration fixture')
+    current = await review(root, body)
+    const migrated = JSON.parse(readFileSync(join(current, '../requirements.json'), 'utf8'))
+    assert.deepEqual(migrated.modules.find(item => item.path === modulePath), { path: modulePath, absent: true }, 'baseline-only module may be retired while preserving its baseline evidence')
+    assert.equal(migrated.baselineModules.find(item => item.path === modulePath).content, git('show', `${baseWithLessons}:${modulePath}`))
+    assert.deepEqual(migrated.baselineModules.find(item => item.path === migratedModulePath), { path: migratedModulePath, absent: true })
+    assert.equal(migrated.modules.find(item => item.path === migratedModulePath).content, beforeMigrationModule.trim())
+    writeFileSync(join(root, taskPath), beforeMigrationTask); writeFileSync(join(root, modulePath), beforeMigrationModule)
+    rmSync(join(root, migratedModulePath)); git('add', '.'); git('commit', '-m', 'restore module entrypoint fixture')
     const contract = readFileSync(join(root, contractPath), 'utf8')
     rmSync(join(root, contractPath)); git('add', contractPath); git('commit', '-m', 'missing baseline contract fixture')
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
@@ -273,6 +404,7 @@ require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.
     if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
     if (previousComments === undefined) delete process.env.REVIEW_FIXTURE_COMMENTS_FILE; else process.env.REVIEW_FIXTURE_COMMENTS_FILE = previousComments
     rmSync(root, { recursive: true, force: true })
+    rmSync(skillRoot, { recursive: true, force: true })
   }
 })
 

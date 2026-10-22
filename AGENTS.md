@@ -9,7 +9,7 @@
 - 课时五步、阶段进度、课前/课后评测、反思及投影 → [课程五步入口](docs/agents/lesson-five-step/AGENTS.md)。
 - 普通 AI 教练、私人学习项目、指令选择、流式交互及共享题卡 → [AI 教练入口](docs/agents/ai-coach/AGENTS.md)。课程与教练复用根 `CONTEXT.md`。
 - 涉及需求、流程或验收时，先读 [产品规则入口](docs/product/README.md) 的当前主题、替代范围及确认来源，再核对关联 Issue 的后续决定；草案、历史记录与源码现状不能单独批准业务变化。
-- 开工前核对当前分支、HEAD 与任务主干基线；新工作树核对上述入口是否齐备。共享目录或旧快照的未提交规则不会自动进入另一工作树；保留他人在制改动，在独立分支整理所需增量。
+- 开工前核对当前分支、HEAD 与任务主干基线；接续任务使用 `node scripts/pr-agent-review.mjs context` 核对工作树及规则版本，命令缺失时按[审核流程](docs/agents/pr-agent-review.md)核验旧入口。新工作树核对上述入口是否齐备。共享目录或旧快照的未提交规则不会自动进入另一工作树；保留他人在制改动，在独立分支整理所需增量。
 - 本地完整服务联调或验收先读 [隔离环境手册](docs/README-dev.md) 与 [任务占用/版本规则](docs/agents/staging-ownership.md)，统一经 `bash scripts/local-staging.sh <sync|start|status|stop>` 操作；不直接组合日常 `.env` 启动整套服务，不接管其他任务的实例。
 - 教材 PDF 识别、完整正文、RAG、人工复核或入库续跑先读项目 [教材 Skill](skills/xiangyang-textbook-rag-ingestion/SKILL.md)，按实际能力及本次授权执行；Skill 不自动授予生产写入、发布或人工验收权限。
 
@@ -45,6 +45,12 @@
 - 创建 PR 前核对关联 Issue 已存在且 PR 描述包含关联编号。
 - PR 描述说明最终行为、影响范围、验证结果和仍未完成的验收；不把聊天历史当作 PR 描述。
 - 无法确定应关联哪个 Issue 时，先创建或补充 Issue，再创建 PR。
+
+## Code Review Rules
+
+- 本地自动审查显式读取 PR review Skill，再按 [项目审查适配](docs/agents/pr-agent-review.md) 读取本项目资料，使用双轴进程和 JSON 回执；本机 Skill 软链接不能被云端进程直接读取，事件触发状态按该文档核验。
+- 正式验收依据为 [Spec 合同](docs/agents/spec-contract.md)、本 PR 关联 Issue／Spec 的已确认要求及受影响模块入口；重点核对改动范围与原有行为保护，遵循方法文档的证据要求。
+- 读取 [PR 工程错题本](docs/agents/pr-review-lessons.md) 及其正式标准指针；候选只提供复核线索，累计到门槛只触发升级建议，未经确认不增加正式阻断规则。
 
 ## CI 执行位置
 

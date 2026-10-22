@@ -1,3 +1,39 @@
+## [2026-10-22] governance | #1078 提交授权与人工实测边界
+
+阿磊要求提交本轮防越界与 Skill 接入增量，继续关联 #1078，并在其实际测试确认后再关闭。既有本地与真实模型合成证据保留，不作为人工验收或 PR 事件验收。提交前默认规划发现新增范围回归未登记，按 [Issue 记录](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6343466578) 仅补该精确文件的 config 分类，并保护相邻未知路径仍阻断；后续精确提交与检查结果追加 Issue，不扩修业务或安装 Hook。
+
+## [2026-10-22] verification | #1078 本地 Skill 真实模型正反实测
+
+阿磊要求实测并明确授权发送指定审查材料至已登录 OpenAI/Codex 服务。经 local-ci 定向入口，以真实 CLI 0.163.0-alpha.11.1 和现有 gpt-6.1-sol/high 跑固定合成需求、真实项目规则及 Skill：正常修改两轴 pass，顺带破坏提交功能两轴 fail。原始行为命令与模型日志保留于 `.runtime/pr-scope-evidence/live-model-1792678310546/`；这不是真实 PR 或产品验收。
+
+独立日志复核发现，两轴实际先读取了含 changeUnits.patch 的完整需求，之后才形成独立思路；读取链路成立但顺序要求未通过。按 [Issue 修正计划](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6342981148) 增加不含差异单元和整个 Skill 库正文的前置上下文，保留完整材料、指纹及双轴，配置回归 `20261022-222149-19818` 为 285/285、零失败或跳过。
+
+同例真实复测 `20261022-222355-71110` 通过，正常 head `807e9126` 两轴 pass，越界 head `4a76945e` 两轴 fail，Spec 明确拒绝 AC-01/PB-SUBMIT；四份进程日志独立核对均先完成方法/上下文阅读与独立方案，再读差异和源码。证据归档 `.runtime/pr-scope-evidence/live-model-1792679043662/`，临时探针已移出日常套件。TEST-PR-SKILL-LIVE-001 保留首轮读序失败及修复结果；顺序是本次行为观测，不是强制隔离；未证明真实 PR 事件或产品验收，未提交、推送、发布。
+
+## [2026-10-22] governance | #1078 本地自动审查复用 PR review Skill
+
+阿磊进一步确认现有自动审查应先读取本地 PR review Skill，再沿项目入口读取工程错题本和正式标准；[AC-11～12](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6342002019)在实现前登记。仅在独立任务工作树配置被 Git 忽略的插件 skills 根软链接，宿主固定方法和附件文本，两轴显式读取，项目文档只承担路由和输出适配；没有改写外部 Skill 或新增错题本。Skill 内容变化使旧凭据失效，缺必要附件或断链停止；实际检查由 TEST-PR-SKILL-001 记录。
+
+独立静态复核修正了提示语要求读取整个 Skill 包的问题：版本固定仍覆盖完整包，Agent 必读入口/必要附件，其余按需。最终 config 285/285、0 fail/skip/cancel（`20261022-213851-85125`），初轮 `20261022-213615-23557` 同样通过；实际安装包 context 为 configured、46 个 Markdown/LICENSE 文件。全仓文档审计仍退出 1、298 fail、5 unverified、1 warning，无新增失败，不冒充全仓文档通过。受控进程证明接线、快照和失效机制，真实模型及 PR 自动事件未验；文件指纹和 docs 检查定位归档 `.runtime/pr-scope-evidence/skill-routing-manifest.json`。
+
+原生云端配置失败保留于下节。现有 create/merge 入口与 PR 更新事件分开，后续推送自动唤起本机审查仍未验证，本轮未安装事件接收器或 Hook，未提交、推送、建 PR 或部署。此前获准协调的聊天现已归档，发送更新返回 archived，未自动恢复该聊天；范围继续留在 #1078。
+
+## [2026-10-22] governance | #1078 原生 PR 事件审查接入（部分完成）
+
+阿磊明确触发点为创建或更新 PR，目标先登记 [AC-09～10](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6341368380)。本地 `AGENTS.md` 新增 `Code Review Rules` 路由既有方法、正式标准和工程错题本，说明原生 PR 意见与本地双轴 JSON 的不同职责；不新增 Actions、Git Hook 或第二套标准。规则尚未发布，GitHub main 当次读取错题本为 404，未冒充云端已采用。
+
+已连接仓库设置中，触发时机保存后显示“每次推送时”；范围“所有 PR”两次保存均失败，仍显示“遵循个人偏好”，而个人自动审查关闭。随后完整重载和重取页面均超时，保留原错误截图；未改全局个人偏好，也未宣称全部启用或真实事件通过。TEST-PR-EVENT-001 管设置回读与事件验收边界，文档检查实际结果继续追加 #1078。运行器代码未改，沿用前轮对应配置回归；本轮仍未提交、推送或合入。
+
+## [2026-10-22] governance | #1078 防止局部修复连带改变其他行为
+
+近月复盘核对了 #1038 无关管理标签撤回、#1033 合法数值清洗及 #1055 owner 入口遗漏卡内填写三种失守方式。按阿磊确认，基于 `e772703a` 在独立工作树补固定范围合同、Spec 回执差异/保护项覆盖，以及接续任务的只读版本核对；复用现有双轴、经验输入和 CI，不修改学生业务或已有规则的效力。范围与验收见 [Issue 补充](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6339509974)，TEST-PR-SCOPE-001 管对应验证。本增量不包含当前批次 AC-01～04 的提交/PR 操作。
+
+独立代码审查发现并修正了合法模块入口改名被当前缺源检查误拦的问题，保留当前声明缺源拒绝。初轮 config 285/285、0 fail/skip（`.runtime/local-ci/20261022-193249-24651/`）；此前临时探针证明同一遗漏保护 B 的回执在旧校验器接受、新版拒绝。六例独立 Agent 缩小场景得到预期的三拒绝/三通过；受控 CLI 仅证明捕获、传递与失败关闭，未执行正式模型 CLI、真实业务或宿主 Hook 验收，未提交/推送/发布。证据归档 `.runtime/pr-scope-evidence/`，TEST-PR-SCOPE-001 管对应结果。
+
+初轮 docs 的仓库安全与空白检查通过（`.runtime/local-ci/20261022-193501-69549/`）。全仓文档审计初轮及方法接入后均与干净基线相同：退出 1，299 fail、5 unverified、1 warning，无新增；基线包含 API 路径及历史删除项误判，本轮不扩修无关文档。不将历史事故或模拟回执计作三次有效复验；初轮工作树指纹与检查定位归档 `.runtime/pr-scope-evidence/final-manifest.json`。
+
+后续按阿磊确认复用向阳既有方法、正式标准与工程错题本，[接入澄清](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6340646401)先于实现登记。运行器必读项目方法文档并将当前/base 内容绑定需求指纹，短启动提示只保留执行边界、路由与输出职责；候选升级建议和确认后的正式标准继续分开。独立复核修正了当前缺失被提示语误称为基线缺失的问题，中止记录 `20261022-202808-48978` 保留；重跑 config 为 285/285、0 fail/skip（`20261022-202852-66964`）。本轮文件指纹与收尾检查定位归档 `.runtime/pr-scope-evidence/method-routing-manifest.json`，实际状态继续追加 #1078。未修改外部 Skill、另建错题本、提交或合入。
+
 ## [2026-10-15] fix | #1055 换题缺题也进入一次协议修复
 
 主线继承的start-only校验遗漏replace_without_assessment，合法explain/null会绕过repair，在owner最终保存前503；原题与pending保留，既非允许讨论/停止，也不解释此前8次HTTP201安全回退。e9精确CI、真实页面与正式双轴均通过后由窄查发现，旧审查不为本补丁背书。先以provider/owner永久用例复现，再将换题ask/完整question/assessment=null要求接入既有一次repair和安全讨论，保留owner兜底及调用预算；后端组件诊断红为800pass/4目标fail/19环境skip，绿为804pass/0fail/19环境skip，构建通过，四个同例确已收集；报告231418-4108与231759-15192均不签发布证明。最终版本CI/页面/复审/PR与生成稳定性限制继续登记Issue #1055，未发布生产或关闭需求。

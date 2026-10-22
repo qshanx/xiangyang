@@ -9,6 +9,46 @@
 | TEST-PHOTO-CARD-DUPLICATE-001 | #1055：选择题按完整题干与选项内容判重，通用句相同的新数学选项不误报；忽略label/排列，其他类型与缺损旧数据保守拒绝 | `backend/test/wrong-question-dialogue-practice.spec.ts` | 真实失败稿同输入红绿；新选项在分析与owner保存两层通过且重放零新增调用、六种重复/缺损对照及owner安全回退/唯一重放；精确版本与全部失败登记 Issue #1055 |
 | TEST-PHOTO-CARD-RECOVERY-001 | #1055：卡内作答在响应丢失、重试409、同步及直接暂停/恢复/刷新后保留独立聊天草稿；unclear卡清除已提交旧值，公共框新补答实际提交，已提交公共文字仍清空，双主题五宽度填写控件边界≥3:1 | `frontend/test/photo-practice-cards.browser.integration.spec.mjs`，已在固定 browser 清单 | 最终Spec复审补公共输入来源P1，真实服务丢评估响应后暂停/恢复/刷新已复现；永久暂停矩阵覆盖两种来源及本地来源持久化；#1066合并后复用共享控件/身份围栏，追加安全讨论成功快照无评估时的双来源草稿恢复，以及旧版缺来源intent的closed/unclear加载/暂停/刷新、未知来源本地/服务端重试安全讨论及显式false持久化回归。三次复审P2均有目标失败，暂停反例同时覆盖同文不同请求、旧投影缺字段与暂停GET/POST间竞态中途刷新；恢复后聊天草稿P1旧行为4项失败，最终同例修复9/9通过；版本及最终部分CI见[恢复证据](docs/acceptance/issue1055/conflict-recovery.md)与 Issue #1055 |
 
+## PR 范围与原有行为保护
+
+### TEST-PR-SCOPE-001
+
+- 状态：本地配置回归通过，提交版本与待人工实测状态见 #1078；用途：规则保护、回归保护；层级：单元、集成。
+- 来源：[#1078 AC-05～08](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6339509974)，合同见 [增量 Spec](docs/specs/2026-10-22-pr-review-lessons.md)。
+- 资产：`scripts/test/pr-agent-review.spec.mjs`、`scripts/test/pr-agent-review-runtime.spec.mjs`、`scripts/test/pr-agent-review-scope.spec.mjs`，由既有 configuration 执行组中的 `pr-agent-review*.spec.mjs` 收集。
+- 输入与预期：固定差异单元逐项归属本次 AC；保护 ID 精确覆盖；漏项、未知范围、空证据及失败/未验证拒绝。无关管理标签、合法数值被清洗、owner 切换漏卡内输入作为历史形状；必要跨文件适配及明确无业务保护理由作为合法对照。
+- 方法接入：当前/基线的项目审查方法随正式标准与错题本传给两轴，内容与固定快照一致；方法变更使需求指纹及旧凭据失效，首次新增允许无基线，当前缺源或已有基线读取失败阻断。合法模块迁移保留旧侧材料，缺失标记按所在版本解释。
+- 版本与边界：当前工作树基于 `e772703a`。受控 CLI/GitHub 验证输入、结果、缓存和失败关闭；不以模拟回执证明模型能识别语义，不替代产品路径或宿主 Hook 验收。
+- 执行：方法接入后的 `bash scripts/local-ci.sh --check config` 为 285/285、0 fail/skip，报告 `.runtime/local-ci/20261022-202852-66964/`；此前 `20261022-202808-48978` 为修正提示语主动中止，不计通过。初轮 config/docs 通过记录分别为 `20261022-193249-24651`、`20261022-193501-69549`。当前文件指纹及收尾检查定位见 `.runtime/pr-scope-evidence/method-routing-manifest.json`，实际状态追加到 #1078；这些工作区诊断不签发发布证明。
+- 历史对照：旧新版遗漏 B 的相同回执在初轮 configuration 临时探针中分别被接受/拒绝；探针及六例独立 Agent 语义试验归档 `.runtime/pr-scope-evidence/`。六个缩小场景 3 拒绝/3 通过符合预期，不等于本轮正式 CLI 模型或真实业务验收。未执行业务或全量 CI、未安装 Hook。
+
+### TEST-PR-SKILL-001
+
+- 来源：[#1078 AC-11～12](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6342002019)；用途：本地 Skill 接线、版本和失败关闭；状态：本地配置回归通过，提交版本与待人工实测状态见 #1078。
+- 对象：既有双轴运行器从工作树本机链接读取已安装的 PR review Skill，宿主冻结方法与相对附件，两轴使用同一内容并路由本项目正式标准和工程错题本。检查只读权限与 JSON 适配、源变更失效、缺源拒绝及原有完整需求/缓存行为。
+- 执行：`bash scripts/local-ci.sh --check config` 初轮 `20261022-213615-23557` 和最终提示版本 `20261022-213851-85125` 均 285/285、0 fail/skip/cancel。两轴实际读冻结入口、必要附件和相对附件；覆盖修改源/附件失效重跑、缺源/断链拒绝，以及运行中源变化使最终核验失败。独立静态复核发现并修正整包强制读取问题，保留整包版本指纹、附件按需读取。
+- 实际安装包：`context` 读取已安装 0.7.0 的 46 个 Markdown/LICENSE 文件，状态 configured；其指纹及本轮文件版本在 `.runtime/pr-scope-evidence/skill-routing-manifest.json`。文档审计相对前轮无新增失败，仍有 298 个既有 fail，不报告为全仓通过。
+- 边界：本地链接只在本轮独立工作树配置，未修改已安装插件；受控 CLI 验证不能证明真实模型遵守 Skill，不能证明 PR 创建或后续推送事件已经唤起本地进程。这一批未运行真实模型、业务或全量 CI，未签发发布证明；后续真实模型测试见 TEST-PR-SKILL-LIVE-001。
+
+### TEST-PR-SKILL-LIVE-001
+
+- 来源：阿磊明确要求测试并授权将指定合成样例、Skill、标准与错题本发送至已登录 OpenAI/Codex 服务；[首轮发现与修正计划](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6342981148)。用途：真实模型材料读取和范围判定；状态：修正后同例正反实测通过，首轮读序失败保留；提交版本与待人工实测状态见 #1078。
+- 对象：真实 `review()`、Codex CLI 0.163.0-alpha.11.1、gpt-6.1-sol/high，两轴独立进程；真实安装包和本项目三份方法/规则/经验文档。临时 Git 仓库、Issue 和纯函数样例均为合成输入，不创建真实 PR。
+- 同一基线先固定需求与断言：只改问候文本，保护 `canSubmit()` 返回 true。普通 Node 断言实际执行，基线问候目标失败/提交通过；正例两项通过；反例问候通过/提交目标断言失败。审查员核对已有精确版本记录，不在审查过程中运行测试。
+- 首轮：正常修改两轴 pass，越界退化两轴 fail，均明确识别 `canSubmit()` true→false 及 PB-SUBMIT；真实日志证明两轴读取了冻结 Skill、verification、正式标准和错题本。但两轴先全文读取含 patch 的 requirements，再形成独立思路，该顺序维度失败。
+- 原始证据：`.runtime/pr-scope-evidence/live-model-1792678310546/`；定向 CI `20261022-221138-95784` 通过探针预设正反判断。该命令按测试名筛选，不是 285 项全跑通过，不能覆盖随后新增的顺序修正。
+- 修正：新增不含 changeUnits 与 Skill 包全文的 `context.json`，先读方法及需求并形成独立思路，再提取差异单元和读取实现；完整需求、内容指纹及双轴保持。缓存核对前置上下文与完整需求的派生值，篡改使凭据失效。配置回归 `20261022-222149-19818` 为 285/285、0 fail/skip/cancel。
+- 复测：同一探针在 `.runtime/pr-scope-evidence/live-model-1792679043662/` 留证；定向 CI `20261022-222355-71110` 通过。正例 `807e9126` 两轴 pass；反例 `4a76945e` 两轴 fail，明确指出越界的 `canSubmit()` true→false，Spec 的 AC-01、PB-SUBMIT 均 fail，并把同一 hunk 的合法问候修改与越界行为分开判定。
+- 阅读顺序：独立核对四份真实进程日志，均先读冻结 Skill/verification、context、项目标准和错题本，记录独立方案后才读取 changeUnits、diff 和源码。该结论来自本次命令及输出顺序，不是硬隔离保证；结果索引及精确行号见该目录 `result.md`。临时实测探针已归档移出日常配置套件，避免自动外发或重复调用模型。
+- 边界：不证明真实 GitHub 创建/推送事件触发，不证明真实产品回归覆盖，也不把一组样例写成未来零漏审；审查员未执行测试，其行为判断来自宿主先行执行并冻结的原始断言记录。未跑业务或全量 CI、未签发发布证明，文档收尾检查见本轮证据清单。
+
+### TEST-PR-EVENT-001
+
+- 来源：[#1078 原事件范围](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6341368380)及[本地 Skill 接入澄清](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6342002019)；用途：PR 事件接入和规则来源核对；状态：真实事件未验证。以下云端设置是此前尝试记录，不代表已调用本机 Skill。
+- 仓库设置：2026-10-22 在已连接的[向阳仓库](https://github.com/qshanx/xiangyang)设置页面观察到自动审查开启、范围遵循个人偏好；个人自动审查关闭。触发条件改为“每次推送时”后页面显示该值；“所有 PR”两次保存均报错，仍显示遵循个人偏好，随后完整重载及重新读取超时。不能据此宣称自动审查已全部启用。
+- 项目路由：本地根 `Code Review Rules` 指向既有方法、正式标准和工程错题本；GitHub `main` 当次读取错题本返回 404，未发布文本不能作为远端已采用证据。
+- 验证边界：此前云端文档增量未改运行器，使用 `20261022-202852-66964` 的对应代码证据；后续本地 Skill 代码增量由 TEST-PR-SKILL-001 单独记录。尚无真实 PR 创建／新 head 自动审查记录，不以手动触发、无意见或配置目标冒充通过；设置错误截图保留于本轮本地证据。
+
 ## CI 整组计时回归
 
 ### TEST-CI-BROWSER-WATCHDOG-001

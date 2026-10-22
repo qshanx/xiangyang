@@ -2,8 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseReviewSources, validateReview, reviewBinary, reviewSelection } from '../pr-agent-review.mjs'
 
-const identity = { head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), requirementsHash: 'd'.repeat(64) }
-const pass = () => ({ ...identity, standards: { verdict: 'pass', findings: [] }, spec: { verdict: 'pass', findings: [] }, criteria: [{ id: 'AC-01', verdict: 'pass', evidence: 'fixture public command output' }], limitations: [] })
+const identity = { head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), requirementsHash: 'd'.repeat(64), reviewPolicyHash: 'e'.repeat(64) }
+const scope = { changeUnits: [], preservedBehaviors: [] }
+const pass = () => {
+  const standards = { ...identity, verdict: 'pass', findings: [], criteria: [], changes: [], preservedBehaviors: [], limitations: [] }
+  const spec = { ...standards, criteria: [{ id: 'AC-01', verdict: 'pass', evidence: 'fixture public command output' }] }
+  return { ...identity, standards, spec, criteria: spec.criteria, changes: [], preservedBehaviors: [], limitations: [] }
+}
 
 test('review selection is explicit and validates input without guessing model availability', () => {
   assert.deepEqual(reviewSelection({}), { model: 'gpt-6.1-sol', reasoningEffort: 'high' })
@@ -28,15 +33,15 @@ test('review source requires linked Issue, tracked Spec and explicit AC scope', 
 })
 
 test('zero process exit or overall pass does not override blockers, missing evidence or stale identity', () => {
-  assert.doesNotThrow(() => validateReview(pass(), identity, ['AC-01']))
+  assert.doesNotThrow(() => validateReview(pass(), identity, ['AC-01'], scope))
   const rejected = [
     { ...pass(), head: 'e'.repeat(40) },
-    { ...pass(), standards: { verdict: 'fail', findings: [{ priority: 'P1', message: 'missing version protection', evidence: 'fixture' }] } },
-    { ...pass(), spec: { verdict: 'pass', findings: [{ priority: 'P1', message: 'missing path', evidence: 'fixture' }] } },
+    { ...pass(), standards: { ...pass().standards, verdict: 'fail', findings: [{ priority: 'P1', message: 'missing version protection', evidence: 'fixture' }] } },
+    { ...pass(), spec: { ...pass().spec, findings: [{ priority: 'P1', message: 'missing path', evidence: 'fixture' }] } },
     { ...pass(), criteria: [] },
     { ...pass(), criteria: [{ id: 'AC-01', verdict: 'not_verified', evidence: 'not run' }] },
     { ...pass(), criteria: [{ id: 'AC-01', verdict: 'pass', evidence: '' }] },
     { ...pass(), criteria: [...pass().criteria, ...pass().criteria] },
   ]
-  for (const report of rejected) assert.throws(() => validateReview(report, identity, ['AC-01']))
+  for (const report of rejected) assert.throws(() => validateReview(report, identity, ['AC-01'], scope))
 })
