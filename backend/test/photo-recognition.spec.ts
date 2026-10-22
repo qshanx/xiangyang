@@ -198,6 +198,36 @@ test('photo recognition uses one complete card protocol with evidence in the dis
 const completePhotoCard = { title: '求 $1+1$ 的值', type: 'short_answer', subject: '数学', difficulty: 1, options: [], userAnswer: '2', correctAnswer: '2', analysis: '', variants: [],
   recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
 
+test('incomplete option labels retain knowledge metadata without producing a complete photo card', async () => {
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let calls = 0
+  ;(service as any).requests.complete = async () => {
+    calls++
+    return JSON.stringify({ ...completePhotoCard, type: 'single_choice', knowledgePoints: ['整数加法'], options: [{ key: 'A', text: '2' }, { key: 'B', text: '3' }] })
+  }
+  const card = await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
+  assert.deepEqual(card.knowledgePoints, ['整数加法'])
+  assert.deepEqual(card.options, [], 'unknown option fields do not become a new accepted alias')
+  assert.equal(card.recognitionEvidence?.complete, false)
+  assert.deepEqual(card.recognitionEvidence?.missing, ['选项不完整'])
+  assert.equal(calls, 1)
+})
+
+test('missing labels cannot hide repeated readable labels before photo card parsing', async () => {
+  const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
+    {} as any, {} as any, ChatGatewayRouting.disabled())
+  let calls = 0
+  ;(service as any).requests.complete = async () => {
+    calls++
+    return JSON.stringify({ ...completePhotoCard, type: 'single_choice', options: [{ label: 'A', content: '2' }, { key: 'B', text: '3' }, { label: ' a ', content: '4' }] })
+  }
+  await assert.rejects(service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') }), /选项/)
+  assert.equal(calls, 1)
+})
+
 test('page intake recognizes a confirmed single question in one official model call with the whole image', async () => {
   const image = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#ffffff' } }).png().toBuffer()
   const model = { id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }

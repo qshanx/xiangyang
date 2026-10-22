@@ -145,7 +145,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
       const task = taskFrom(receipt.result)
       if (!task) continue
       const candidate = byId.get(task.candidateId)
-      const invalidOptions = !sourceOptionsValid(task.source) || candidate && !validPhotoChoiceOptions((candidate.card as unknown as UploadedWrongQuestionCard)?.options)
+      const invalidOptions = !sourceOptionsValid(task.source) || candidate?.card != null && !validPhotoChoiceOptions((candidate.card as unknown as UploadedWrongQuestionCard).options)
       result.set(task.candidateId, invalidOptions ? { ...view(task), status: 'failed', reference: undefined, error: PHOTO_CHOICE_OPTIONS_ERROR }
         : matches(candidate || null, task, userId) ? view(task) : { ...view(task), status: 'cancelled', reference: undefined, error: staleMessage })
     }
@@ -171,7 +171,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
   async requireReady(tx: Tx, candidate: Candidate, binding: PhotoReferenceBinding): Promise<{ correctAnswer: string; analysis: string }>
   async requireReady(tx: Tx, candidate: Candidate, binding?: PhotoReferenceBinding): Promise<{ correctAnswer: string; analysis: string } | undefined>
   async requireReady(tx: Tx, candidate: Candidate, binding?: PhotoReferenceBinding): Promise<{ correctAnswer: string; analysis: string } | undefined> {
-    if (!validPhotoChoiceOptions((candidate.card as UploadedWrongQuestionCard)?.options)) throw new ConflictException(PHOTO_CHOICE_OPTIONS_ERROR)
+    if (candidate.card != null && !validPhotoChoiceOptions((candidate.card as UploadedWrongQuestionCard).options)) throw new ConflictException(PHOTO_CHOICE_OPTIONS_ERROR)
     const userId = candidate.batch.userId
     // Consumers hold the candidate row and fence the batch in their short transaction.
     // Do not take a task lock here: cancellation may already hold the batch row.
@@ -219,7 +219,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
       if (!task || !active(task)) return undefined
       if (task.status === 'running' && (task.leaseUntil || 0) > now && task.budget.deadlineAt > now) return undefined
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true } })
-      if (!sourceOptionsValid(task.source) || candidate && !validPhotoChoiceOptions((candidate.card as unknown as UploadedWrongQuestionCard)?.options)) {
+      if (!sourceOptionsValid(task.source) || candidate?.card != null && !validPhotoChoiceOptions((candidate.card as unknown as UploadedWrongQuestionCard).options)) {
         const next: Task = { ...task, status: 'failed', reference: undefined, error: PHOTO_CHOICE_OPTIONS_ERROR }
         await tx.photoStudyReceipt.update({ where: taskKey(userId, candidateId), data: { result: json(next) } })
         return next

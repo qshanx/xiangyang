@@ -269,9 +269,13 @@ export class StudentWrongQuestionAiAnalysisService {
   private photoRecognitionCard(parsed: any): UploadedWrongQuestionCard {
     this.assertPhotoStudyReadableText(parsed)
     // Check the original payload before the legacy card reader truncates options.
-    if (!validPhotoChoiceOptions(parsed?.options ?? [])) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
+    const options = parsed?.options ?? []
+    if (Array.isArray(options) && (options.length > 8 || !validPhotoChoiceOptions(options.filter(option => typeof option?.label === 'string' && option.label.trim())))) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
     const evidence = parsed?.recognitionEvidence
     const missing = Array.isArray(evidence?.missing) ? evidence.missing.filter((value: unknown) => typeof value === 'string').slice(0, 20) : ['模型未提供完整性依据']
+    // Knowledge-tag enrichment also reads this card; retain its metadata while
+    // incomplete options keep the question in review instead of becoming ready.
+    if (!validPhotoChoiceOptions(options) && !missing.includes('选项不完整')) missing.push('选项不完整')
     const complete = evidence?.complete === true && !missing.length
     const answerStatus = ['readable', 'blank', 'not_provided', 'unreadable', 'partial'].includes(evidence?.answerStatus) ? evidence.answerStatus : 'unreadable'
     return { ...uploadCardBase({ ...parsed, title: parsed?.title || '题干未拍到，请补拍' }), userAnswer: typeof parsed?.userAnswer === 'string' ? parsed.userAnswer : '', recognitionEvidence: { complete, missing, answerStatus, source: 'image' }, variants: [] }
