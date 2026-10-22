@@ -2,10 +2,11 @@
 
 ## TEST-PHOTO-OCR-RELEASE-001
 
-- 范围：[OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-OCR-01 至 AC-OCR-04，关联 #1066。
+- 范围：[OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-01 至 AC-04，关联 #1066。
 - 提供者测试：`ocr-service/test/photo-layout.test.js`；消费者/分组测试：`backend/test/photo-ocr-layout.spec.ts`、`backend/test/photo-source-reference-ai.spec.ts`；发布补偿：`deploy/scripts/ocr-release.spec.mjs`；CI 路径分流：`scripts/test/local-ci-plan.spec.mjs`；本地端点隔离：`scripts/test/local-staging.spec.mjs`。
 - 2026-10-21 已记录的版本 `0f501190`：Linux ARM64 实际容器断网运行新旧 HTTP 协议通过；原始 12,288,079 字节试卷的 OCR 碎片识别约 4.8 秒、52 个碎片，仍有一处宽手写碎片需人工核对。该直接 OCR 实验不经 10MiB HTTP 上传，不证明端侧压缩、实际模型分题或学生收录路径。原图不入 Git。证据与限制见 [Issue 记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6316723922)。
 - 本轮精确版本的默认部分 CI、审查及后续补测结果追加同一 Issue。未执行生产、AMD64 镜像或完整真实模型 UI 专项，不以组件通过关闭原十项体验需求。
+- macOS Vision 的整页/分块去重尚未以原图完成质量验收：整页宽行可能覆盖细粒度分块结果。Linux 碎片测试不证明该平台效果；仍须人工核对题框，不宣称跨平台自动分题已通过。
 
 | TEST-ID | 目标 | 文件 | 当前证据 |
 | --- | --- | --- | --- |
