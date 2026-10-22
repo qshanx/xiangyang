@@ -75,6 +75,28 @@ test('OCR-grounded crops never shrink observed glyph bounds when adjacent OCR bo
   assert.ok(result[1].rect.y <= 294, 'fraction numerator bounds retain a pixel guard, not a guessed midpoint')
 })
 
+test('OCR padding cannot swallow a diagonally adjacent anchor and preserves observed glyphs', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  for (const [x, y] of [[405, 185], [85, 185], [405, 135], [85, 135]]) {
+    for (const reversed of [false, true]) {
+      const lines = [
+        { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+        { id: 2, text: '(2)', confidence: 0.9, rect: { x, y, width: 10, height: 10 } },
+      ]
+      const ordered = reversed ? [...lines].reverse() : lines
+      const { service } = fixture(() => ({ kind: 'regions', questions: ordered.map(line => ({ anchorLineId: line.id, lineIds: [line.id], materialRects: [] })) }), flash,
+        { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+      const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+      for (const [index, item] of result.entries()) {
+        const own = ordered[index].rect, other = ordered[1 - index].rect
+        const cx = other.x + other.width / 2, cy = other.y + other.height / 2
+        assert.ok(!(cx > item.rect.x && cx < item.rect.x + item.rect.width && cy > item.rect.y && cy < item.rect.y + item.rect.height), `padding swallowed other anchor at ${x},${y}`)
+        assert.ok(item.rect.x <= own.x && item.rect.y <= own.y && item.rect.x + item.rect.width >= own.x + own.width && item.rect.y + item.rect.height >= own.y + own.height, 'all observed glyph bounds survive')
+      }
+    }
+  }
+})
+
 test('source returns after one call and persists raw cases separately from rendered cases', async () => {
   const { service, requests } = fixture()
   const result = await service.recognizePhotoStudyQuestionSource(image)

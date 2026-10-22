@@ -369,7 +369,9 @@ export class StudentWrongQuestionAiAnalysisService {
         // Detector edges are approximate, especially above fraction numerators.
         // Share only the gap between neighbours; never pad across another crop.
         const horizontal = Math.round(pageWidth * 0.016), vertical = Math.round(pageHeight * 0.02)
-        return separated.map(item => {
+        const anchors: Rect[] = layout?.lines.length ? parsed.questions.map((group: { anchorLineId: number }) =>
+          normalizedRectToPixels(layout.lines.find(line => line.id === group.anchorLineId)!.rect, pageWidth, pageHeight)) : []
+        return separated.map((item, index) => {
           const rect = item.rect
           let x = Math.max(0, rect.x - horizontal), y = Math.max(0, rect.y - vertical)
           let right = Math.min(pageWidth, rect.x + rect.width + horizontal), bottom = Math.min(pageHeight, rect.y + rect.height + vertical)
@@ -392,7 +394,16 @@ export class StudentWrongQuestionAiAnalysisService {
             x = Math.min(x, Math.max(0, rect.x - guardX)); y = Math.min(y, Math.max(0, rect.y - guardY))
             right = Math.max(right, Math.min(pageWidth, rect.x + rect.width + guardX)); bottom = Math.max(bottom, Math.min(pageHeight, rect.y + rect.height + guardY))
           }
-          return { ...item, rect: { x, y, width: right - x, height: bottom - y } }
+          const padded = { x, y, width: right - x, height: bottom - y }
+          const swallowsAnchor = (candidate: Rect) => anchors.some((anchor, otherIndex) => {
+            const cx = anchor.x + anchor.width / 2, cy = anchor.y + anchor.height / 2
+            return index !== otherIndex && cx > candidate.x && cx < candidate.x + candidate.width && cy > candidate.y && cy < candidate.y + candidate.height
+          })
+          // Diagonal neighbours also constrain whitespace. Keep the observed
+          // bounds if padding introduces a collision; never crop away glyphs.
+          const safe = swallowsAnchor(padded) ? rect : padded
+          if (swallowsAnchor(safe)) throw new WrongQuestionAnalysisUnavailableError('AI 分题与文字位置不一致，请手动调整题目区域')
+          return { ...item, rect: safe }
         })
       } catch { throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选') }
     })
