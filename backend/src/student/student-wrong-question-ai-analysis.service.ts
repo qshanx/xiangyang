@@ -402,7 +402,7 @@ export class StudentWrongQuestionAiAnalysisService {
           // Diagonal neighbours also constrain whitespace. Keep the observed
           // bounds if padding introduces a collision; never crop away glyphs.
           const safe = swallowsAnchor(padded) ? rect : padded
-          if (swallowsAnchor(safe)) throw new WrongQuestionAnalysisUnavailableError('AI 分题与文字位置不一致，请手动调整题目区域')
+          if (swallowsAnchor(safe) || item.materialRects.some(swallowsAnchor)) throw new WrongQuestionAnalysisUnavailableError('AI 分题与文字位置不一致，请手动调整题目区域')
           return { ...item, rect: safe }
         })
       } catch { throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的题目区域，请手动框选') }

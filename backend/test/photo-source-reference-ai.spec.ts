@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict'
 import sharp = require('sharp')
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
-import { cropRegions } from '../src/student/photo-study/photo-regions'
+import { cropRegions, validateLocatedQuestions } from '../src/student/photo-study/photo-regions'
 
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
@@ -94,6 +94,33 @@ test('OCR padding cannot swallow a diagonally adjacent anchor and preserves obse
         assert.ok(item.rect.x <= own.x && item.rect.y <= own.y && item.rect.x + item.rect.width >= own.x + own.width && item.rect.y + item.rect.height >= own.y + own.height, 'all observed glyph bounds survive')
       }
     }
+  }
+})
+
+test('OCR material crops reject other question anchors but retain legitimate shared diagrams', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+    { id: 2, text: '(2) next', confidence: 0.9, rect: { x: 100, y: 400, width: 300, height: 30 } },
+  ]
+  const shared = { x: 50, y: 30, width: 900, height: 50 }
+  const groups = lines.map(line => ({ anchorLineId: line.id, lineIds: [line.id], materialRects: [shared] }))
+  const { service } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  for (const group of groups) {
+    group.materialRects = [{ x: 0, y: 0, width: 1000, height: 1000 }]
+    await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/, 'whole-page material must not bypass cross-question protection')
+    group.materialRects = [shared]
+  }
+  const located = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  const page = { id: 'paper', width: 1000, height: 1000, data }
+  const regions = validateLocatedQuestions(located, page)
+  for (const [index, item] of located.entries()) {
+    assert.deepEqual(item.materialRects, [shared], 'legal shared diagram must not be dropped')
+    const cropped = await cropRegions(regions[index], [page])
+    const metadata = await sharp(cropped.data).metadata()
+    assert.equal(metadata.width, shared.width)
+    assert.equal(metadata.height, shared.height + item.rect.height, 'shared diagram remains in actual composite')
   }
 })
 
