@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { changes } from './local-ci-plan.mjs'
 import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
+import { revokedComponents } from './local-ci-proof.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const file = '.runtime/local-ci/coverage.json'
@@ -30,6 +31,7 @@ try {
       break
     }
     case 'verify': {
+      if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，请重新运行本地 CI。')
       const proof = read(file)
       if (proof.sha !== git('rev-parse', 'HEAD') || proof.tree !== git('rev-parse', 'HEAD^{tree}')
         || proof.node !== process.version || proof.scope !== readFileSync('.runtime/local-ci/scope', 'utf8').trim()) {

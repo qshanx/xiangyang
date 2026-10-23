@@ -50,16 +50,18 @@ if ! printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);pr
 fi
 export LOCAL_CI_SCOPE=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).scope))')
 export LOCAL_CI_COMPONENTS=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);console.log((p.components || [p.scope]).join(","))})')
-source scripts/local-ci-env.sh
 if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
   exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh "$@"
 fi
 mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退出后请检查 .runtime/local-ci/lock。' >&2; exit 1; }
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
+retry_failed=false
+if node --input-type=module -e 'import {revokedComponents} from "./scripts/local-ci-proof.mjs"; process.exit(revokedComponents() === null ? 1 : 0)'; then retry_failed=true; fi
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
   rm -f "$state/success" "$state/scope" "$state/coverage.json"
 fi
+source scripts/local-ci-env.sh
 was_clean=false
 clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"
@@ -70,7 +72,7 @@ failed=0
 photo_study_checked=false
 frontend_modules_checked=false
 export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
-if [[ "$diagnostic" == true || "${1:-}" == --full ]]; then export LOCAL_CI_FORCE_RUN=1; fi
+if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true ]]; then export LOCAL_CI_FORCE_RUN=1; fi
 step() {
   local label="$1"; shift
   local started=$SECONDS

@@ -36,7 +36,7 @@ function fixture(t, components, { commitChange = true } = {}) {
     'local-ci-frontend-suites.json', 'core-learning-suites.json']) {
     put(`scripts/${name}`, readFileSync(new URL(`../${name}`, import.meta.url)))
   }
-  put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\nexport CHROME_EXECUTABLE_PATH="$PWD/bin/chrome"\n')
+  put('scripts/local-ci-env.sh', 'if [[ -f .runtime/fail-env ]]; then echo "synthetic prerequisite failure" >&2; exit 1; fi\nexport PATH="$PWD/bin:$PATH"\nexport CHROME_EXECUTABLE_PATH="$PWD/bin/chrome"\n')
   put('scripts/repository-safety-check.sh', 'exit 0\n')
   put('scripts/run-core-learning-browser.sh', 'node scripts/fixture-browser.cjs\n')
   put('scripts/fixture-browser.cjs', `
@@ -187,4 +187,81 @@ test('a browser failure blocks the default gate and a later dirty pass still can
   assert.equal(f.events().filter(event => event.phase === 'browser').length, 2)
   assert.equal(f.success(), false)
   assert.notEqual(f.gate('--verify').status, 0)
+})
+
+test('shared revocation invalidates another worktree stamp and cached stages at the same SHA', t => {
+  const components = ['frontend-photo-study', 'frontend-wrongbook']
+  const f = fixture(t, components)
+  f.assertPass(f.gate())
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'xiangyang-ci-focused-peer-')))
+  t.after(() => rmSync(other, { recursive: true, force: true }))
+  f.git('worktree', 'add', '--detach', other, 'HEAD')
+  const gate = (...args) => spawnSync('bash', ['scripts/local-ci.sh', ...args], {
+    cwd: other, encoding: 'utf8', timeout: 30000,
+    env: { ...fixtureEnv, PATH: `${join(other, 'bin')}:${fixtureEnv.PATH}`,
+      GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: other },
+  })
+  const events = () => readFileSync(join(other, '.runtime/events.jsonl'), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line))
+  const success = () => existsSync(join(other, '.runtime/local-ci/success'))
+  const proofFile = join(f.root, '.git/local-ci-proofs', `${f.git('rev-parse', 'HEAD')}.json`)
+  const proof = () => JSON.parse(readFileSync(proofFile, 'utf8'))
+
+  // Both worktrees first acquire their own real stage evidence and local stamp.
+  f.assertPass(gate('--partial', components.join(','), '--reason', 'same-SHA worktree fixture'))
+  assert.deepEqual(events().map(event => event.phase), ['install', 'unit', 'build', 'browser'])
+  assert.equal(f.success(), true)
+  assert.equal(success(), true)
+  f.assertPass(gate('--verify'))
+  f.put('.runtime/fail-browser', 'fail\n')
+  assert.equal(f.git('status', '--porcelain'), '')
+  const diagnosed = f.gate('--check', 'frontend-wrongbook')
+  assert.equal(diagnosed.status, 1, diagnosed.stdout + diagnosed.stderr)
+  assert.equal(proof().state, 'revoked')
+
+  // The peer still has its old success and stage cache, but neither may override
+  // the shared failure. An ignored marker exposes any accidental cache reuse.
+  writeFileSync(join(other, '.runtime/fail-browser'), 'fail\n')
+  assert.notEqual(gate('--verify').status, 0)
+  const failed = gate()
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr)
+  assert.match(failed.stdout, /FAIL student-learning-browser/)
+  assert.deepEqual(events().slice(4).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.deepEqual(events().at(-1).components, components)
+  assert.equal(success(), false)
+  assert.equal(proof().state, 'revoked')
+
+  rmSync(join(other, '.runtime/fail-browser'))
+  f.assertPass(gate())
+  assert.deepEqual(events().slice(7).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.equal(success(), true)
+  assert.equal(proof().state, 'success')
+  assert.deepEqual(proof().components, components, 'revalidation must retain both required groups')
+  f.assertPass(gate('--verify'))
+})
+
+test('a clean diagnostic prerequisite failure revokes old success before stage execution', t => {
+  const f = fixture(t, ['frontend-wrongbook'])
+  f.assertPass(f.gate())
+  const proofFile = join(f.root, '.git/local-ci-proofs', `${f.git('rev-parse', 'HEAD')}.json`)
+  const proof = () => JSON.parse(readFileSync(proofFile, 'utf8'))
+  assert.equal(f.success(), true)
+  assert.equal(proof().state, 'success')
+  f.put('.runtime/fail-env', 'fail\n')
+  assert.equal(f.git('status', '--porcelain'), '')
+  const failed = f.gate('--check', 'frontend-wrongbook')
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr)
+  assert.match(failed.stderr, /synthetic prerequisite failure/)
+  assert.equal(f.events().length, 4, 'prerequisite failure must occur before any new stage execution')
+  assert.equal(f.success(), false)
+  assert.equal(proof().state, 'revoked')
+  assert.notEqual(f.gate('--verify').status, 0)
+
+  rmSync(join(f.root, '.runtime/fail-env'))
+  f.assertPass(f.gate())
+  assert.deepEqual(f.events().slice(4).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.equal(f.success(), true)
+  assert.equal(proof().state, 'success')
+  assert.deepEqual(proof().components, ['frontend-wrongbook'])
+  f.assertPass(f.gate('--verify'))
 })
