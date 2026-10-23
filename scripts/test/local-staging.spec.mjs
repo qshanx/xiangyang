@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, read
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 
 const urls = {
   backend: 'http://127.0.0.1:3011/api/health',
@@ -339,8 +340,8 @@ test('staging builds before stopping the running service and fails early for emp
     for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist']) installModule('ocr-service', name)
     mkdirSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build'), { recursive: true })
     writeFileSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build/pdf.mjs'), 'export {}')
-    writeFileSync(join(root, 'backend/package.json'), JSON.stringify({ name: 'fixture-backend', version: '1.0.0', dependencies: { '@nestjs/core': '1.0.0', '@prisma/client': '1.0.0' } }))
-    lockTree('backend', ['@nestjs/core', '@prisma/client'])
+    writeFileSync(join(root, 'backend/package.json'), JSON.stringify({ name: 'fixture-backend', version: '1.0.0', dependencies: { '@nestjs/core': '1.0.0', '@prisma/client': '1.0.0', '@modelcontextprotocol/sdk': '1.0.0' } }))
+    lockTree('backend', ['@nestjs/core', '@prisma/client', '@modelcontextprotocol/sdk'])
     // A successful cached builder must not let incomplete runtime dependencies reach stop.
     writeFileSync(join(root, 'scripts/local-ci.sh'), 'echo cache-hit >> "$STUB_LOG"\nexit 0\n')
     const missingBackend = run()
@@ -348,6 +349,28 @@ test('staging builds before stopping the running service and fails early for emp
     assert.match(missingBackend.stderr, /backend 启动依赖缺失或损坏/)
     assert.equal(existsSync(log), false, 'missing backend dependencies must fail even when the builder would hit its cache')
     for (const name of ['@nestjs/core', '@prisma/client']) installModule('backend', name)
+    // Derive the contract from real runtime imports, excluding TypeScript-only imports.
+    const backendLoad = createRequire(new URL('../../backend/package.json', import.meta.url))
+    const ts = backendLoad('typescript')
+    const sdkImports = new Set()
+    for (const file of ['main.ts', 'mcp/mcp-business-data.service.ts']) {
+      const source = readFileSync(new URL(`../../backend/src/${file}`, import.meta.url), 'utf8')
+      const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+      for (const statement of ast.statements) {
+        if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly
+          && statement.moduleSpecifier.text.startsWith('@modelcontextprotocol/sdk/')) sdkImports.add(statement.moduleSpecifier.text)
+      }
+    }
+    assert.ok(sdkImports.size > 0)
+    for (const name of sdkImports) assert.doesNotThrow(() => backendLoad(name), `locked SDK must provide ${name}`)
+    installModule('backend', '@modelcontextprotocol/sdk')
+    const sdkRoot = join(root, 'backend/node_modules/@modelcontextprotocol/sdk')
+    writeFileSync(join(sdkRoot, 'package.json'), JSON.stringify({ name: '@modelcontextprotocol/sdk', version: '1.0.0', exports: { './*': './*' } }))
+    for (const name of [...sdkImports, '@modelcontextprotocol/sdk/client/index.js']) {
+      const file = join(root, 'backend/node_modules', name)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'module.exports = {}')
+    }
     // Package metadata alone remains valid while the page's actual module entry is missing.
     rmSync(join(root, 'frontend/node_modules/@element-plus/icons-vue/index.js'))
     const metadataTree = spawnSync('npm', ['ls', '--all', '--offline'], { cwd: join(root, 'frontend'), encoding: 'utf8' })
@@ -357,6 +380,17 @@ test('staging builds before stopping the running service and fails early for emp
     assert.match(missingIconEntry.stderr, /frontend 启动依赖缺失或损坏/)
     assert.equal(existsSync(log), false, 'a missing page dependency entry must fail before a cached build or stop')
     installModule('frontend', '@element-plus/icons-vue')
+    for (const name of sdkImports) {
+      const file = join(root, 'backend/node_modules', name)
+      rmSync(file)
+      const metadata = spawnSync('npm', ['ls', '--all', '--offline'], { cwd: join(root, 'backend'), encoding: 'utf8' })
+      assert.equal(metadata.status, 0, metadata.stdout + metadata.stderr)
+      const missingSdk = run()
+      assert.notEqual(missingSdk.status, 0)
+      assert.match(missingSdk.stderr, /backend 启动依赖缺失或损坏/, name)
+      assert.equal(existsSync(log), false, `${name} must fail before a cached build or stop`)
+      writeFileSync(file, 'module.exports = {}')
+    }
     writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
     const failed = run()
     assert.equal(failed.status, 31, failed.stdout + failed.stderr)

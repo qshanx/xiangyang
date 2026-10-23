@@ -484,6 +484,6 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 ## 构建缓存与 staging（#1083）
 
-`TEST-BUILD-CACHE-001`：`scripts/test/local-ci-build.spec.mjs` 覆盖输入失效（含前端消费的学习报告与 Agent 公共契约新增/修改/删除）、输出恢复、损坏缓存、失败/并发/构建中变化拒绝、前后端发布接线；`scripts/local-ci-contract.test.mjs` 保护仅构建不签发或替换 CI 证明；`scripts/test/local-staging.spec.mjs` 保护元数据完整但模块入口缺失、空依赖及编译失败均不停止现有服务，配置资产通过 `bash scripts/local-ci.sh --check config` 执行。`frontend/test/local-staging-dependencies.spec.mjs` 在 frontend 组件用真实 Vite 验证 CJS 完整但浏览器 ESM 入口或静态子依赖缺失仍拒绝，并检查临时缓存清理。实际结果见 #1083，本条不代表线上发布验收。
+`TEST-BUILD-CACHE-001`：`scripts/test/local-ci-build.spec.mjs` 覆盖输入失效（含前端消费的学习报告与 Agent 公共契约新增/修改/删除）、输出恢复、损坏缓存、失败/并发/构建中变化拒绝、前后端发布接线；`scripts/local-ci-contract.test.mjs` 保护仅构建不签发或替换 CI 证明；`scripts/test/local-staging.spec.mjs` 保护元数据完整但模块入口缺失（含从真实 MCP 运行时导入提取的逐个服务端子路径）、空依赖及编译失败均不停止现有服务，配置资产通过 `bash scripts/local-ci.sh --check config` 执行。`frontend/test/local-staging-dependencies.spec.mjs` 在 frontend 组件用真实 Vite 验证 CJS 完整但浏览器 ESM 入口或静态子依赖缺失仍拒绝，并检查临时缓存清理。实际结果见 #1083，本条不代表线上发布验收。
 
 `TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。

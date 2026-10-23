@@ -321,8 +321,10 @@ OCR_DEPS
 const { createRequire } = require('node:module')
 const load = createRequire(process.argv[2])
 for (const name of Object.keys(load(process.argv[2]).dependencies)) {
-  // The MCP SDK exports subpaths only; load its client entry used by the backend.
-  load(name === '@modelcontextprotocol/sdk' ? '@modelcontextprotocol/sdk/client/index.js' : name)
+  // The SDK has no root export; load the server entries used by main and the MCP service.
+  if (name === '@modelcontextprotocol/sdk') {
+    for (const entry of ['server/mcp.js', 'server/streamableHttp.js', 'server/auth/router.js', 'server/auth/middleware/bearerAuth.js', 'server/auth/errors.js']) load(`${name}/${entry}`)
+  } else load(name)
 }
 BACKEND_DEPS
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
