@@ -82,7 +82,7 @@ bash scripts/local-release.sh domestic-frontend "$release_sha"
 
 上传包仅含目标组件的 `dist`，清单绑定仓库、SHA、Git tree、目标、构建开关、Node 版本、签发人、有效期和逐文件 SHA256，并携带服务器可独立验签的同版本 CI 成功证明。本机在发送前查询最新 local-ci 状态；服务器校验的是签名快照，不自行请求 GitHub API。包有效期不超过 7 天且不超过 CI 证明到期时间，传输上限 128 MiB、接收时限 5 分钟，解压 JSON 上限 256 MiB（当前前端公开资源约 66 MiB，需计入视频等静态文件）；文件路径限定在 backend/frontend 的 dist 内，禁止链接、隐藏文件、原生 `.node`、密钥/数据库扩展名和路径逃逸。Mac 的 node_modules、Prisma 二进制及开发配置不会上传。完整包摘要通过受限 SSH 参数锁定；包被替换、缺失、签名/CI 证明过期或参数不匹配均失败，不能退回服务器编译。
 
-仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入新的发布目录。后端仍安装 Linux 依赖、生成 Prisma、备份及迁移数据库；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
+仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入空的 dist。完整发布沿用 `/data/xiangyang-releases/<SHA>`，保持 OCR/Pi 的路径和镜像身份契约；重复同 SHA 时只先清理该源码发布副本的 backend/frontend dist，不清理正在运行的应用目录。后端仍安装 Linux 依赖、生成 Prisma、备份及迁移数据库；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
 
 首次启用须将经审查版本的 `deploy/server-bootstrap/domestic-release.sh` 安装到服务器 `/usr/local/sbin/xiangyang-release`（root:root，0750），保留原有 `domestic *` / `domestic-frontend *` sudoers 范围，不授予通用 shell。安装前备份原程序；安装后只读执行 `sudo -n /usr/local/sbin/xiangyang-release domestic artifact-protocol`，应返回 `xiangyang-artifact-v1`。旧入口不能证明支持协议时，工作流停止，不能以“发布成功”掩盖重复编译。服务器升级和首次实际发布须已有授权。当前本机受限 SSH 登录已确认成功；只读协议探测返回旧版“非法 Git SHA”，说明固定入口尚未升级。管理员认证现已拒绝，阿磊确认服务器暂时连不上；恢复有效管理员通道后再升级，不借用受限发布入口扩大权限。
 

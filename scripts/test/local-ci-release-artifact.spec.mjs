@@ -9,6 +9,8 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { packBundle, decodeBundle, extractBundle, receiveBundle, digest, limits } from '../release-artifact.mjs'
+import { runInNewContext } from 'node:vm'
+import * as nodePath from 'node:path'
 import { issueAttestation } from '../local-ci-attestation.mjs'
 
 const project = resolve(fileURLToPath(new URL('../..', import.meta.url)))
@@ -220,6 +222,63 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     writeFileSync(artifact, 'corrupt')
     assert.notEqual(run({ TEST_STAMP: 'third' }).status, 0)
     assert.equal(readFileSync(join(f.root, 'live/frontend/dist/index.html'), 'utf8'), previous)
+  } finally { f.clean() }
+})
+
+test('full release directory satisfies the unchanged OCR and Pi identity contracts', () => {
+  const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+  const sha = 'a'.repeat(40)
+  const assignment = script.match(/^release_dir=.*$/m)[0]
+  const release = execFileSync('bash', ['-euc', assignment + '\nprintf "%s" "$release_dir"'], {
+    encoding: 'utf8', env: { ...process.env, RELEASE_PATH: '/data/xiangyang-releases', DEPLOY_SHA: sha, timestamp: 'fixture' },
+  })
+  const dockerCalls = []
+  const ocr = readFileSync(join(project, 'deploy/scripts/deploy-ocr.cjs'), 'utf8')
+  runInNewContext(ocr, {
+    __dirname: `${release}/deploy/scripts`,
+    process: { argv: ['node', 'deploy-ocr.cjs', 'start', release, '/data/xiangyang-backups/fixture'], env: { OCR_RELEASE_ENTRY: 'domestic' } },
+    console: { log() {}, error() {} },
+    require(name) {
+      if (name === 'node:path') return nodePath
+      if (name === 'node:fs') return { existsSync: () => false, readFileSync: () => '' }
+      if (name === 'node:child_process') return { execFileSync(command, args) { dockerCalls.push([command, ...args]); throw Error('stop before synthetic Docker mutation') } }
+      throw Error(`Unexpected module ${name}`)
+    },
+  })
+  assert.equal(dockerCalls.length, 1, 'OCR must accept the caller directory before its first Docker operation')
+  assert.ok(dockerCalls[0].includes(`xiangyang/ocr:${sha}`), 'OCR image identity remains the source SHA')
+  const pi = readFileSync(join(project, 'deploy/scripts/deploy-pi-report.sh'), 'utf8')
+  const guard = pi.slice(pi.indexOf('action=${1:?}'), pi.indexOf('\nruntime='))
+  const checked = spawnSync('bash', ['-euc', guard, 'fixture', 'start', release, '/data/xiangyang-backups/fixture'], { encoding: 'utf8' })
+  assert.equal(checked.status, 0, 'Pi must accept the same caller directory')
+})
+
+test('repeating a full artifact release replaces only generated dist in the owned SHA archive', () => {
+  const f = fixture()
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: f.root, encoding: 'utf8', stdio: 'pipe' }).trim()
+    for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(f.root, file, readFileSync(join(project, file)))
+    put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
+    put(f.root, '.gitignore', '**/dist/\nbundle.gz\nreleases/\nbackups/\nlive/\n')
+    for (const component of ['backend', 'frontend']) put(f.root, `${component}/package.json`, '{}')
+    git('init', '-q'); git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+    f.expected.sha = git('rev-parse', 'HEAD'); f.expected.tree = git('rev-parse', 'HEAD^{tree}')
+    const bundle = join(f.root, 'bundle.gz')
+    writeFileSync(bundle, f.pack())
+    const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const preparation = script.slice(script.indexOf('mkdir -p "$release_dir"'), script.indexOf('bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"'))
+    assert.ok(preparation.length > 100)
+    const relative = `releases/${f.expected.sha}`
+    put(f.root, 'live/backend/dist/main.js', 'running version')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      put(f.root, `${relative}/backend/dist/stale.js`, 'previous generated file')
+      put(f.root, `${relative}/frontend/dist/stale.js`, 'previous generated file')
+      const result = spawnSync('bash', ['-euc', preparation], { encoding: 'utf8', env: { ...process.env, PROJECT_DIR: f.root, DEPLOY_SHA: f.expected.sha, release_dir: join(f.root, relative), backup_dir: join(f.root, 'backups', String(attempt)), XIANGYANG_RELEASE_ARTIFACT_FILE: bundle, VITE_AI_LEARNING_ROUND_SURFACE: 'false' } })
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+      assert.equal(readFileSync(join(f.root, relative, 'backend/dist/main.js'), 'utf8'), 'console.log("fixture")')
+      for (const component of ['backend', 'frontend']) assert.equal(existsSync(join(f.root, relative, component, 'dist/stale.js')), false)
+      assert.equal(readFileSync(join(f.root, 'live/backend/dist/main.js'), 'utf8'), 'running version')
+    }
   } finally { f.clean() }
 })
 

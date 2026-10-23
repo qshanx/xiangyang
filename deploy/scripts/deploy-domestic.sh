@@ -24,7 +24,7 @@ fi
 node "$PROJECT_DIR/deploy/scripts/verify-grade7-math-review-ingress.cjs"
 
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
-release_dir="$RELEASE_PATH/$DEPLOY_SHA/domestic-$timestamp"
+release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 backup_dir="$BACKUP_PATH/${timestamp}-pre-$DEPLOY_SHA"
 backend_dir="$DEPLOY_PATH/backend"
 frontend_dir="$DEPLOY_PATH/frontend"
@@ -173,6 +173,9 @@ mkdir -p "$release_dir" "$backup_dir"
 chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
 if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  # Repeated releases keep the SHA directory required by OCR/Pi. Clear only
+  # generated output in this owned source archive, never the running app.
+  rm -rf "$release_dir/backend/dist" "$release_dir/frontend/dist"
   VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
     node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic "$release_dir"
 fi

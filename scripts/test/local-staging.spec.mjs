@@ -305,6 +305,18 @@ test('staging builds before stopping the running service and fails early for emp
     }
     mkdirSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build'), { recursive: true })
     writeFileSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build/pdf.mjs'), 'export {}')
+    writeFileSync(join(root, 'backend/package.json'), JSON.stringify({ dependencies: { '@nestjs/core': 'fixture', '@prisma/client': 'fixture' } }))
+    // A successful cached builder must not let incomplete runtime dependencies reach stop.
+    writeFileSync(join(root, 'scripts/local-ci.sh'), 'echo cache-hit >> "$STUB_LOG"\nexit 0\n')
+    const missingBackend = run()
+    assert.notEqual(missingBackend.status, 0)
+    assert.match(missingBackend.stderr, /backend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'missing backend dependencies must fail even when the builder would hit its cache')
+    for (const name of ['@nestjs/core', '@prisma/client']) {
+      mkdirSync(join(root, 'backend/node_modules', name), { recursive: true })
+      writeFileSync(join(root, 'backend/node_modules', name, 'index.js'), 'module.exports = {}')
+    }
+    writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
     const failed = run()
     assert.equal(failed.status, 31, failed.stdout + failed.stderr)
     assert.equal(readFileSync(join(root, '.local-staging/node-path'), 'utf8').trim(), join(dirname(process.execPath), 'node'), 'staging must preserve the caller Node used by local-ci')

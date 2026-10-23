@@ -291,6 +291,14 @@ const load = createRequire(process.argv[2])
 for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas']) load(name)
 load.resolve('pdfjs-dist/legacy/build/pdf.mjs')
 OCR_DEPS
+  node - "$root/backend/package.json" <<'BACKEND_DEPS' || fail 'backend 启动依赖缺失或损坏'
+const { createRequire } = require('node:module')
+const load = createRequire(process.argv[2])
+for (const name of Object.keys(load(process.argv[2]).dependencies)) {
+  // The MCP SDK exports subpaths only; load its client entry used by the backend.
+  load(name === '@modelcontextprotocol/sdk' ? '@modelcontextprotocol/sdk/client/index.js' : name)
+}
+BACKEND_DEPS
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
   local node_bin; node_bin=$(command -v node); printf '%s\n' "$node_bin" > "$node_path"; chmod 600 "$node_path"
   # Running staging shares these installed dependencies. Do not replace them
