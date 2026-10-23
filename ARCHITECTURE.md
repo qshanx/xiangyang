@@ -2,6 +2,8 @@
 
 ## AI 教练轻量 Agent（#1082，实现候选，未发布）
 
+卡片提交上下文由业务 owner 按原 presentation 身份从已授权会话的服务端消息独立恢复，不受普通 12 条/错题 14 条历史窗口影响。Agent 路径按消息 ID 去重并保留完整工具调用/结果配对；普通与配置教学的文字兼容路径通过内部 `coach-ui` 上下文保留完整公开 UI 和原始收据，不沿用普通对话裁剪或题目长度上限。该标记不属于公开协议，客户端不能指定；不传私有模型绑定或工具执行凭证。
+
 普通 V1 教练与错题自然对话复用 `CoachAgentRunner`，由模型自主选择 `search_learning_material` 和 `present_learning_ui`，也可直接回复。Runner 只持有单次执行上下文、工具声明和预算，经 ChatCompletionPort / 无状态 Gateway 访问模型；会话归属、检索授权、消息和提交仍由原业务 owner 管理。拍题专属阶段、课程五步及 V2 独立聊天不迁移到该循环；没有可用教材范围时不开放检索。
 
 `StudentCoachAgent` 在本人 ChatSession 的事务锁内保存 ChatMessage 的可空私有 `agentState`；错题沿用 conversation JSON 与原 CAS。工具执行凭证和 UI 一起保存后才发布，取消与迟到结果重验当前执行身份；卡片提交从持久化卡片还原选项或填空，绑定用户、会话、卡片、块、版本和请求身份。诊断及练习卡片收据不产生正式评分、订正、课程完成或掌握事实。

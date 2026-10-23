@@ -1,6 +1,6 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
 import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
-import { applyAgentSubmission, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
+import { applyAgentSubmission, coachAgentCardContext, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
@@ -307,6 +307,10 @@ export class WrongQuestionConversationSession {
         && accepted.messages.some(request => request.id === message.replyTo && request.role === 'user' && /学习地图/.test(request.content)))
       const recentHistory = new Set(accepted.messages.slice(-14).map(message => message.id))
       if (latestLearningMap) recentHistory.add(latestLearningMap.id)
+      const submittedSource = agentSubmission ? accepted.messages.find(message => message.role === 'assistant'
+        && message.agentState?.ui.presentations.some(card => card.id === agentSubmission!.presentationId)) : undefined
+      if (agentSubmission && !submittedSource) throw new ConflictException('原互动卡片上下文不可用，请刷新后重试')
+      if (submittedSource) recentHistory.add(submittedSource.id)
       // A retry can target an older accepted input. Keep that exact input once,
       // last in the request, independently of the recent-history window.
       const history = [...accepted.messages.filter(message => recentHistory.has(message.id) && message.id !== current.id), current]
@@ -315,7 +319,9 @@ export class WrongQuestionConversationSession {
       for (const m of history) {
         if (m.id === assistantId || !m.content && !m.imageId && !m.agentState) continue
         if (m.role === 'assistant' && m.agentState) {
-          messages.push({ role: 'assistant', content: coachAgentText(m.content, m.agentState) })
+          messages.push(m.id === submittedSource?.id
+            ? { role: 'user', content: coachAgentCardContext(m, agentSubmission!.presentationId) }
+            : { role: 'assistant', content: coachAgentText(m.content, m.agentState) })
           agentMessages.push(...coachAgentHistory(m.content, m.agentState)); continue
         }
         const maximum = m.role === 'assistant' ? 2800 : 1000

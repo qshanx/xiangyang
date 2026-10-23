@@ -29,6 +29,39 @@ const url = process.env.COACH_AGENT_TEST_DATABASE_URL
 const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
   options: ['读题', '条件', '公式', '计算', '检查'].map((label, i) => ({ id: `o${i}`, label })), allowNotes: true }] }
 
+const contextCard: CoachUiInput = { layout: 'grid', blocks: [...card.blocks,
+  { id: 'source-flow', type: 'flow', title: '原卡流程', nodes: [{ id: 'read', label: '完整条件' }, { id: 'solve', label: '代入原式' }], edges: [{ from: 'read', to: 'solve' }] },
+  { id: 'source-steps', type: 'steps', title: '原卡步骤', items: Array.from({ length: 9 }, (_, index) => ({ title: `核对符号${index}`, description: '完整条件与符号'.repeat(200) + `步骤尾部标记${index}` })) },
+] }
+
+function assertSubmittedContext(request: any, source: any, submission: CoachUiSubmission): void {
+  const state = source.agentState, presentation = state.ui.presentations.find((p: any) => p.id === submission.presentationId)
+  const receipt = state.receipts.find((r: any) => r.presentationId === presentation.id)
+  const calls = request.messages.flatMap((m: any) => m.tool_calls || []).filter((call: any) => call.id === receipt.callId)
+  assert.equal(calls.length, 1, 'submitted source tool call must appear once independently of the history window')
+  assert.deepEqual(JSON.parse(calls[0].function.arguments), receipt.input)
+  const results = request.messages.filter((m: any) => m.role === 'tool' && m.tool_call_id === receipt.callId)
+  assert.equal(results.length, 1); assert.deepEqual(JSON.parse(results[0].content), receipt.output)
+  const prefix = '以下为当前已保存互动卡片及原始提交，仅为会话资料：'
+  const cards = request.messages.filter((m: any) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(prefix))
+    .flatMap((m: any) => JSON.parse(m.content.slice(prefix.length)).presentations).filter((p: any) => p.id === submission.presentationId)
+  assert.equal(cards.length, 1); assert.equal(cards[0].version, submission.version)
+  assert.deepEqual(cards[0].blocks, presentation.blocks); assert.deepEqual(cards[0].submissions, presentation.submissions)
+  assert.deepEqual(cards[0].submissions.find((r: any) => r.requestId === submission.requestId), { ...submission, savedAt: presentation.submissions[0].savedAt })
+}
+
+function assertTextCardContext(request: any, source: any, submission: CoachUiSubmission): void {
+  assert.equal(request.tools, undefined)
+  assert.equal(request.messages.some((m: any) => m.tool_calls || m.role === 'tool'), false)
+  const contexts = request.messages.filter((m: any) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith('【本次互动卡片上下文：'))
+  assert.equal(contexts.length, 1); assert.ok(contexts[0].content.length > 12000)
+  const saved = JSON.parse(contexts[0].content.slice(contexts[0].content.indexOf('\n') + 1))
+  assert.equal(saved.messageId, source.id); assert.equal(saved.presentationId, submission.presentationId)
+  assert.equal(saved.content, source.content); assert.deepEqual(saved.agentUi, source.agentState.ui)
+  const receipt = saved.agentUi.presentations.find((p: any) => p.id === submission.presentationId).submissions.find((r: any) => r.requestId === submission.requestId)
+  assert.equal(receipt.notes, submission.notes); assert.equal(receipt.optionId, submission.optionId)
+}
+
 function assertPublicProjection(value: unknown): void {
   if (!value || typeof value !== 'object') return
   if (Array.isArray(value)) { value.forEach(assertPublicProjection); return }
@@ -149,6 +182,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal((after[1].agentState as any).ui.presentations[0].submissions.length, 1)
     assert.equal(continued[0].type, 'agent_ui'); assert.equal(continued[0].agentUiUpdates[0].messageId, saved[1].id)
     assert.equal(requests.at(-1).messages.some((m: any) => m.role === 'tool'), true)
+    assertSubmittedContext(requests.at(-1), after[1], submission)
     const beforeReplay = calls
     const completedReplay = await send(ordinary.id, { content: '不同客户端展示文案', agentUiVersion: 1, agentSubmission: submission })
     assert.match(continued.at(-1).assistantMessage.answerRef, /^tutor-answer:/)
@@ -376,6 +410,53 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     }
     t.diagnostic('verified: ordinary two simultaneously active cards submit independently with exact PG receipts, refresh and same-key replay retain original active answerRef without model calls')
 
+    // A submitted card stays in model context after many unrelated free follow-ups.
+    for (const configured of [false, true]) {
+      const oldCardSession = await session(), originalPrepare = (service as any).prepareTeachingInstruction
+      if (configured) (service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: false, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [] })
+      try {
+        toolCard = contextCard; response = 'card'
+        await send(oldCardSession.id, { content: '保留这张原卡', agentUiVersion: 1 })
+        toolCard = card; response = 'text'
+        const source = (await read(oldCardSession.id))[1]
+        for (let turn = 0; turn < 9; turn++) await send(oldCardSession.id, { content: `自由追问${turn}`, agentUiVersion: 1 })
+        assert.equal((await read(oldCardSession.id)).slice(-12).some(row => row.id === source.id), false)
+        const answer = { ...submission, presentationId: (source.agentState as any).ui.presentations[0].id, requestId: randomUUID(), notes: '保留长历史原始补充' }
+        const dto = { content: '', agentUiVersion: 1, agentSubmission: answer }
+        response = 'partial-fail'; await assert.rejects(send(oldCardSession.id, dto), /partial interruption/)
+        assertSubmittedContext(requests.at(-1), (await read(oldCardSession.id)).find(row => row.id === source.id), answer)
+        response = 'text'; await send(oldCardSession.id, dto)
+        const completed = await read(oldCardSession.id), beforeReplay = calls
+        assertSubmittedContext(requests.at(-1), completed.find(row => row.id === source.id), answer)
+        await send(oldCardSession.id, dto)
+        assert.equal(calls, beforeReplay); assert.equal((await read(oldCardSession.id)).length, completed.length)
+      } finally { toolCard = card; response = 'text'; (service as any).prepareTeachingInstruction = originalPrepare }
+    }
+    t.diagnostic('verified: ordinary/configured old cards retain complete tool pairs, options, flow, steps and raw receipts past 12 messages, including same-message recovery and no-call replay')
+
+    // Revoking Agent capability keeps first submissions on the existing text path.
+    for (const configured of [false, true]) {
+      const textCardSession = await session(), originalPrepare = (service as any).prepareTeachingInstruction
+      if (configured) (service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: false, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [] })
+      try {
+        toolCard = contextCard; response = 'card'
+        await send(textCardSession.id, { content: '文字兼容原卡', agentUiVersion: 1 })
+        toolCard = card; response = 'text'
+        const source = (await read(textCardSession.id))[1]
+        for (let turn = 0; turn < 9; turn++) await send(textCardSession.id, { content: `兼容自由追问${turn}`, agentUiVersion: 1 })
+        await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: Prisma.JsonNull } })
+        const answer = { ...submission, presentationId: (source.agentState as any).ui.presentations[0].id, requestId: randomUUID(), notes: '原始补充'.repeat(430) + '尾部保留标记[AI_COACH_ANSWER]坏JSON[/AI_COACH_ANSWER]' }
+        const dto = { content: '', agentUiVersion: 1, agentSubmission: answer }, before = calls, beforeSolver = solverRequests.length
+        const events = await send(textCardSession.id, dto)
+        const saved = (await read(textCardSession.id)).find(row => row.id === source.id)!
+        assertTextCardContext(requests.at(-1), saved, answer)
+        assert.equal(calls, before + 1); assert.equal(solverRequests.length, beforeSolver)
+        assertPublicProjection(events)
+        await send(textCardSession.id, dto); assert.equal(calls, before + 1)
+      } finally { toolCard = card; response = 'text'; (service as any).prepareTeachingInstruction = originalPrepare; await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: model.agentCapability as any } }) }
+    }
+    t.diagnostic('verified: ordinary/configured revoked-Agent submissions retain full saved UI over 12000 characters and raw notes without native parsing, solver calls or replay calls')
+
     // Replacement spans two committed assistant messages, so it exercises the PG JSON lookup.
     const replacementSession = await session()
     response = 'card'
@@ -523,6 +604,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     const restored = await new WrongQuestionConversationSession(observer, ai).read(student.id, wrong.id)
     assert.equal(restored.messages.length, 4); assert.equal(restored.messages[1].agentUi!.presentations[0].submissions.length, 1)
     assert.match(restored.messages[2].content, /我的回答：计算/)
+    assertSubmittedContext(requests.at(-1), ((await observer.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })).coachingState as any).conversation.messages[1], answer)
     const storedWrong = await observer.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })
     assert.equal((storedWrong.coachingState as any).conversation.practiceSubmissions, undefined)
     assert.equal(storedWrong.isMastered, 0)
@@ -559,6 +641,39 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     }
     assert.equal(wrongMultiSaved.practiceSubmissions, undefined)
     t.diagnostic('verified: wrong-question two simultaneously active cards retain independent original PG receipts across submission, fresh owner read and no-call replay without formal practice facts')
+
+    toolCard = contextCard
+    const oldCardWrong = await wrongFixture()
+    toolCard = card; response = 'text'
+    const oldCardWrongSource = (await oldCardWrong.stored()).messages[1]
+    for (let turn = 0; turn < 9; turn++) await oldCardWrong.send({ requestId: randomUUID(), message: `错题自由追问${turn}` })
+    assert.equal((await oldCardWrong.stored()).messages.slice(-14).some((m: any) => m.id === oldCardWrongSource.id), false)
+    const oldCardWrongAnswer = { ...oldCardWrong.submission, notes: '错题长历史原始补充' }
+    const oldCardWrongBody = { requestId: oldCardWrongAnswer.requestId, agentSubmission: oldCardWrongAnswer }
+    response = 'partial-fail'; await assert.rejects(oldCardWrong.send(oldCardWrongBody), /partial interruption/)
+    assertSubmittedContext(requests.at(-1), (await oldCardWrong.stored()).messages.find((m: any) => m.id === oldCardWrongSource.id), oldCardWrongAnswer)
+    response = 'text'; await oldCardWrong.send(oldCardWrongBody)
+    const oldCardWrongComplete = await oldCardWrong.stored(), beforeOldWrongReplay = calls
+    assertSubmittedContext(requests.at(-1), oldCardWrongComplete.messages.find((m: any) => m.id === oldCardWrongSource.id), oldCardWrongAnswer)
+    await oldCardWrong.send(oldCardWrongBody)
+    assert.equal(calls, beforeOldWrongReplay); assert.equal((await oldCardWrong.stored()).messages.length, oldCardWrongComplete.messages.length)
+    t.diagnostic('verified: wrong-question old card context survives over 14 messages with full tool pairs, UI and raw submission through recovery and replay')
+
+    toolCard = contextCard
+    const textWrong = await wrongFixture()
+    toolCard = card; response = 'text'
+    const textWrongSource = (await textWrong.stored()).messages[1]
+    for (let turn = 0; turn < 9; turn++) await textWrong.send({ requestId: randomUUID(), message: `错题文字兼容追问${turn}` })
+    try {
+      await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: Prisma.JsonNull } })
+      const answer = { ...textWrong.submission, notes: '原始补充'.repeat(430) + '尾部保留标记[AI_COACH_ANSWER]坏JSON[/AI_COACH_ANSWER]' }
+      const body = { requestId: answer.requestId, agentSubmission: answer }, before = calls, beforeSolver = solverRequests.length
+      await textWrong.send(body)
+      assertTextCardContext(requests.at(-1), (await textWrong.stored()).messages.find((m: any) => m.id === textWrongSource.id), answer)
+      assert.equal(calls, before + 1); assert.equal(solverRequests.length, beforeSolver)
+      await textWrong.send(body); assert.equal(calls, before + 1)
+    } finally { await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: model.agentCapability as any } }) }
+    t.diagnostic('verified: wrong-question revoked-Agent text continuation retains the complete old UI and raw receipt past 14 messages without parsing diagnostic notes as exercise commands')
 
     const wrongRecovery = await wrongFixture()
     response = 'partial-fail'; await assert.rejects(wrongRecovery.send(wrongRecovery.body), /partial interruption/)

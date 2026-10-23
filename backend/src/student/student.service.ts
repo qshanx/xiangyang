@@ -486,7 +486,7 @@ export class StudentService {
         }
         if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
-      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, !!dto.agentSubmission)
+      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, dto.agentSubmission)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
       if (!nativeSingleAnswer && dto.agentUiVersion === 1 && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
@@ -1166,7 +1166,7 @@ export class StudentService {
 
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
-  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string, agentSubmission?: boolean) {
+  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string, agentSubmission?: LearningUnitMessageDto['agentSubmission']) {
     // Configured coaching already resolves its materials above; share only the
     // conversation owner's history, including complete server-recognized images.
     const { options } = await this.conversation.prepare({
@@ -2418,7 +2418,7 @@ async *streamMessage(
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
-      agentSubmission: !!dto.agentSubmission,
+      agentSubmission: dto.agentSubmission,
       hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       excludeMessageId: dto[processTurn]?.userMessageId,
       beforeSequence: dto[processTurn]?.sequence,
@@ -2620,11 +2620,18 @@ async *streamMessage(
     process.agentRunId = runId
     const owner = new StudentCoachAgentOwner(this.prisma, userId, session.id, process.assistantMessageId, runId, session.selectedKbIds, signal, expectedInstructionVersionId)
     const rows = await this.prisma.chatMessage.findMany({ where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take: 12 })
-    const history: ChatCompletionMessage[] = rows.reverse().flatMap(row => row.role === 'assistant'
+    const submitted = dto.agentSubmission || initial.submission
+    if (submitted) {
+      const source = await this.prisma.chatMessage.findFirst({ where: { sessionId: session.id, role: 'assistant', sequence: { lt: process.sequence },
+        agentState: { path: ['ui', 'presentations'], array_contains: [{ id: submitted.presentationId }] } } })
+      if (!source || !readCoachAgentState(source.agentState)) throw new ConflictException('原互动卡片上下文不可用，请刷新后重试')
+      if (!rows.some(row => row.id === source.id)) rows.push(source)
+    }
+    const history: ChatCompletionMessage[] = rows.sort((a, b) => a.sequence - b.sequence).flatMap(row => row.role === 'assistant'
       ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState))
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
-    history.unshift(...(ownerContext || []).filter(row => row.contextKind || row.content.startsWith('【本会话')).map(row => ({ role: row.role, content: row.content })))
+    history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
     const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
     if (process.resumeContent !== undefined) {
