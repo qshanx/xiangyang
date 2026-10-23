@@ -286,7 +286,7 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   } finally { await browser.close() }
 })
 
-test('手机多图自动框选、点题核对与明确收录保持原图和刷新恢复可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('手机错题本进入单题收录，独立多图拍题保持原图和刷新恢复可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })
   const temp = await mkdtemp(join(tmpdir(),'mobile-release-'))
@@ -408,8 +408,8 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     await page.click('.mobile-capture-button')
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
-    assert.equal(new URL(page.url()).searchParams.get('mode'), 'teacher', '错题本拍题入口默认解题，识别题目由学生明确切换')
-    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
+    assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
+    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single')
     assert.equal(await page.$('.mode-switch'),null,'采集和核对复用正式拍题页，不引入额外步骤导航')
     checkpoint='open photo study'
     await page.goto(`${base}/student/photo-study`)
