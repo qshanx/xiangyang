@@ -74,6 +74,19 @@ test('frontend public assets, Vite config, build environment and env-file metada
   } finally { f.clean() }
 })
 
+test('first frontend build can emit the Vite declaration without changing its source inputs', () => {
+  const f = fixture('frontend')
+  try {
+    f.put('vite.config.ts', 'export default {}')
+    assert.equal(f.run({ build: () => { f.compile(); f.put('vite.config.d.ts', 'declare const config: {}; export default config') } }).cached, false)
+    assert.equal(f.run().cached, true)
+    f.put('env.d.ts', 'interface ImportMetaEnv { VITE_FEATURE: string }')
+    assert.equal(f.run().cached, false, 'source declarations still invalidate the cache')
+    f.put('vite.config.ts', 'export default { base: "/new/" }')
+    assert.equal(f.run().cached, false, 'the original config still invalidates the cache')
+  } finally { f.clean() }
+})
+
 test('failed or incomplete builds never publish a success stamp', () => {
   const f = fixture()
   try {

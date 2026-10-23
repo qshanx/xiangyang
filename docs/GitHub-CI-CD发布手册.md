@@ -76,7 +76,7 @@ bash scripts/local-release.sh domestic-frontend "$release_sha"
 # bash scripts/local-release.sh domestic-frontend "$release_sha" --via-github
 ```
 
-`--prepare` 不上传或部署；默认命令直接部署，`--via-github` 则创建附件并调度生产部署，均需要已有发布授权。提交或推送源码、登记 CI 状态不是此命令的隐式步骤。命令不会自动提交当前工作区。重复运行保留隔离 checkout 的锁定依赖和构建缓存，首次会安装依赖。源码位于 `.runtime/local-release/source`，不复制开发 `.env`，构建子进程只继承 PATH/HOME/TMPDIR 与明确的公开构建开关。默认 `VITE_AI_LEARNING_ROUND_SURFACE=false`；需开启时显式设置，接收端要求与生产配置一致。
+`--prepare` 不上传或部署；默认命令直接部署，`--via-github` 则创建附件并调度生产部署，均需要已有发布授权。提交或推送源码、登记 CI 状态不是此命令的隐式步骤。命令不会自动提交当前工作区。重复运行保留隔离 checkout 的锁定依赖和构建缓存，首次会安装依赖。源码位于 `.runtime/local-release/source`，不复制开发 `.env`，构建子进程只继承 PATH/HOME/TMPDIR 与明确的公开构建开关。默认沿用目标提交 `deploy/targets/domestic-production.env` 中的 `VITE_AI_LEARNING_ROUND_SURFACE`（当前为 `true`）；可显式设置覆盖，接收端要求与生产配置一致。
 
 直接模式优先使用 `DOMESTIC_SSH_ALIAS`；否则使用 `DOMESTIC_SSH_HOST/PORT/USER`，缺省从 GitHub production 的非敏感 Variables 读取。密钥路径可用 `DOMESTIC_SSH_IDENTITY_FILE` 指定；无 alias 且未指定时复用本机已有的 `~/.ssh/xiangyang-actions-deploy`，否则采用 SSH 默认认证。始终校验已知主机指纹，不自动登记新公钥或扩大 sudo 权限。2026-10-23 已使用这把现有密钥只读登录成功，受限账号只允许 domestic/domestic-frontend 固定入口。
 

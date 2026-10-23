@@ -28,7 +28,9 @@ function filesHash(root, names) {
 
 export function buildInputs(root, component, environment = process.env, toolchain = process.version) {
   const directory = join(root, component)
+  // tsconfig.node.json emits this declaration next to vite.config.ts on first build.
   const names = readdirSync(directory).filter(name => /^(?:package(?:-lock)?\.json|tsconfig.*\.json|nest-cli\.json|vite\.config\.[cm]?[jt]s|.*\.d\.ts|index\.html)$/.test(name))
+    .filter(name => component !== 'frontend' || name !== 'vite.config.d.ts')
   names.push('src', ...(component === 'backend' ? ['prisma/schema.prisma'] : ['public']))
   // Do not read or retain configuration secrets. Nanosecond metadata detects
   // local env-file replacement/editing, including changes with restored mtime.

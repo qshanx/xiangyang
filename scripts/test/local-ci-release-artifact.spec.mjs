@@ -258,6 +258,7 @@ test('local entry prepares, deploys directly without GitHub writes, and supports
     put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(f.root, '.gitignore', '.runtime/\n**/dist/\n**/.env\nfixture-private.pem\nbin/\ncommands\n')
     put(f.root, 'frontend/package.json', '{}')
+    put(f.root, 'deploy/targets/domestic-production.env', 'VITE_AI_LEARNING_ROUND_SURFACE=true\n')
     put(f.root, 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'export interface Report {}')
     put(f.root, 'scripts/local-ci.sh', `#!/bin/bash
 set -eu
@@ -268,7 +269,7 @@ else
   [[ "$1" == --build && -z "\${VITE_NOT_ALLOWED:-}" && ! -e frontend/.env ]]
   mkdir -p "$2/dist/assets"
   echo '<script src="/assets/app.js"></script>' > "$2/dist/index.html"
-  echo 'portable output' > "$2/dist/assets/app.js"
+  printf 'surface=%s' "$VITE_AI_LEARNING_ROUND_SURFACE" > "$2/dist/assets/app.js"
 fi
 `)
     git('init', '-q'); git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
@@ -295,9 +296,14 @@ fi
     chmodSync(join(f.root, 'bin/gh'), 0o755)
     const env = { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, DOMESTIC_SSH_HOST: 'fixture.example', DOMESTIC_SSH_PORT: '22', DOMESTIC_SSH_USER: 'xiangyang-deploy', DOMESTIC_SSH_IDENTITY_FILE: '/fixture/key', LOCAL_CI_SIGNING_KEY_FILE: join(f.root, 'fixture-private.pem'), LOCAL_CI_SIGNER_ID: 'fixture', LOCAL_CI_RUNNER_ID: 'fixture-runner', VITE_AI_LEARNING_ROUND_SURFACE: 'false', VITE_NOT_ALLOWED: 'must-not-enter-build' }
     const run = args => spawnSync('bash', [join(f.root, 'scripts/local-release.sh'), 'domestic-frontend', f.expected.sha, ...args], { env, encoding: 'utf8' })
+    delete env.VITE_AI_LEARNING_ROUND_SURFACE
     const prepared = run(['--prepare'])
     assert.equal(prepared.status, 0, prepared.stdout + prepared.stderr)
+    const preparedPath = prepared.stdout.match(/已生成本地构建包：(.+)/)[1]
+    const preparedBundle = decodeBundle(readFileSync(preparedPath), { ...f.expected, surface: 'true' })
+    assert.equal(preparedBundle.files.find(file => file.path.endsWith('assets/app.js')).bytes.toString(), 'surface=true')
     assert.equal(existsSync(join(f.root, 'commands')), false)
+    env.VITE_AI_LEARNING_ROUND_SURFACE = 'false'
     const direct = run([])
     assert.equal(direct.status, 0, direct.stdout + direct.stderr)
     assert.match(direct.stdout, /本机直传并部署成功/)

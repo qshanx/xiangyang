@@ -16,7 +16,7 @@ if [[ -z "${LOCAL_CI_SIGNING_KEY_FILE:-}" && -r "$signer_config" ]]; then
   source "$signer_config"
   set +a
 fi
-surface="${VITE_AI_LEARNING_ROUND_SURFACE:-false}"
+surface="${VITE_AI_LEARNING_ROUND_SURFACE:-$(sed -n 's/^VITE_AI_LEARNING_ROUND_SURFACE=//p' deploy/targets/domestic-production.env)}"
 [[ "$surface" == true || "$surface" == false ]] || { echo 'VITE_AI_LEARNING_ROUND_SURFACE 只能是 true 或 false' >&2; exit 2; }
 bash scripts/local-ci.sh --verify
 [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '请在目标 SHA 的干净且已验证工作区运行。' >&2; exit 1; }
