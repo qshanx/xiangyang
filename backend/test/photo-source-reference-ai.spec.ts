@@ -69,6 +69,99 @@ test('OCR location preserves five independent choice tasks under one shared sect
   }
 })
 
+async function denseGroundedFixture(refined?: unknown, options: { shared?: boolean; signal?: AbortController } = {}) {
+  const data = await sharp({ create: { width: 1000, height: 2000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const rootLines = Array.from({ length: 16 }, (_, index) => ({ id: index + 1, text: `visible task fragment ${index + 1}`, confidence: 0.9, rect: { x: 200, y: 200 + index * 12, width: 400, height: 10 } }))
+  const localLines = rootLines.map((line, index) => ({ ...line, rect: { x: 50, y: 50 + index * 50, width: 800, height: 20 } }))
+  const ids = rootLines.map(line => line.id)
+  let ocrCalls = 0
+  const initial = { kind: 'regions', questions: [{ anchorLineId: 1, lineIds: ids, materialRects: options.shared ? [{ x: 50, y: 50, width: 100, height: 100 }] : [] }] }
+  const response = refined || { kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: ids.slice(0, 8), materialRects: [] },
+    { anchorLineId: 9, lineIds: ids.slice(8), materialRects: [] },
+  ] }
+  const value = fixture(count => {
+    if (count === 1) { options.signal?.abort(new Error('cancelled by caller')); return initial }
+    return response
+  }, flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ++ocrCalls === 1 ? rootLines : localLines }) })
+  return { ...value, data, ids, ocrCalls: () => ocrCalls }
+}
+
+test('dense grounded regions receive a local visual check and map child coordinates to the original page', async () => {
+  const f = await denseGroundedFixture()
+  const result = await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data })
+  assert.equal(result.length, 2)
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.ocrCalls(), 2)
+  const preview = f.requests[1].messages[1].content.find((item: any) => item.type === 'image_url').image_url.url
+  const dimensions = await sharp(Buffer.from(preview.split(',')[1], 'base64')).metadata()
+  assert.equal(dimensions.width, 400)
+  assert.equal(dimensions.height, 380)
+  assert.deepEqual(result[0].rect, { x: 214, y: 411, width: 332, height: 154 })
+  assert.deepEqual(result[1].rect, { x: 214, y: 565, width: 332, height: 155 })
+})
+
+test('local recognition of one dependent task preserves its original full region', async () => {
+  const f = await denseGroundedFixture({ kind: 'regions', questions: [{ anchorLineId: 1, lineIds: Array.from({ length: 16 }, (_, i) => i + 1), materialRects: [] }] })
+  assert.deepEqual(await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data }), [{ rect: { x: 200, y: 400, width: 400, height: 380 }, materialRects: [] }])
+})
+
+test('invalid local grouping keeps the original candidate and never admits duplicate source IDs', async () => {
+  const f = await denseGroundedFixture({ kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: [1, 2, 9], materialRects: [] },
+    { anchorLineId: 9, lineIds: [9, 10], materialRects: [] },
+  ] })
+  assert.deepEqual(await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data }), [{ rect: { x: 200, y: 400, width: 400, height: 380 }, materialRects: [] }])
+  assert.equal(f.requests.length, 2)
+})
+
+test('dense candidates with shared materials are not recropped automatically', async () => {
+  const f = await denseGroundedFixture(undefined, { shared: true })
+  const result = await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data })
+  assert.equal(f.requests.length, 1)
+  assert.deepEqual(result[0].materialRects, [{ x: 50, y: 100, width: 100, height: 200 }])
+})
+
+test('caller cancellation prevents any local OCR or provider request after initial location', async () => {
+  const signal = new AbortController(), f = await denseGroundedFixture(undefined, { signal })
+  await assert.rejects(f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data }, signal.signal), /cancelled by caller/)
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.ocrCalls(), 1)
+})
+
+test('local visual checks are capped at two dense regions per page', async () => {
+  const data = await sharp({ create: { width: 1000, height: 4000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = Array.from({ length: 48 }, (_, index) => ({ id: index + 1, text: `task fragment ${index}`, confidence: 0.9, rect: { x: 200, y: 100 + Math.floor(index / 16) * 300 + index % 16 * 8, width: 300, height: 6 } }))
+  const groups = Array.from({ length: 3 }, (_, index) => ({ anchorLineId: 1 + index * 16, lineIds: lines.slice(index * 16, (index + 1) * 16).map(line => line.id), materialRects: [] }))
+  const local = lines.slice(0, 16).map((line, index) => ({ ...line, rect: { x: 100, y: 50 + index * 50, width: 500, height: 20 } }))
+  let ocrCalls = 0
+  const f = fixture(count => ({ kind: 'regions', questions: count === 1 ? groups : [{ anchorLineId: 1, lineIds: local.map(line => line.id), materialRects: [] }] }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ++ocrCalls === 1 ? lines : local }) })
+  assert.equal((await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })).length, 3)
+  assert.equal(f.requests.length, 3)
+  assert.equal(ocrCalls, 3)
+})
+
+test('OCR-grounded location carries visible option glyphs missing from OCR through a checked supplement region', async () => {
+  const data = await sharp({ create: { width: 1000, height: 500, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '1. Choose a word.', confidence: 0.9, rect: { x: 100, y: 100, width: 300, height: 30 } },
+    { id: 2, text: 'A. first', confidence: 0.9, rect: { x: 100, y: 180, width: 100, height: 30 } },
+    { id: 3, text: 'B. second', confidence: 0.9, rect: { x: 400, y: 180, width: 100, height: 30 } },
+    { id: 4, text: '2. Next independent task.', confidence: 0.9, rect: { x: 100, y: 400, width: 600, height: 30 } },
+  ]
+  const supplement = { x: 700, y: 175, width: 200, height: 50 }
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: [1, 2, 3], materialRects: [supplement] },
+    { anchorLineId: 4, lineIds: [4], materialRects: [] },
+  ] }), flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result[0].materialRects, [{ x: 700, y: 87, width: 200, height: 26 }])
+  assert.deepEqual(result[1].materialRects, [])
+  assert.match(requests[0].messages[0].content, /OCR漏识别但原图清楚可见的选项、题干或作答/)
+  assert.match(requests[0].messages[0].content, /不覆盖相邻独立题的题号、题干和选项/)
+})
+
 test('OCR page furniture is excluded from question grouping without discarding numeric student answers', async () => {
   const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [
