@@ -29,7 +29,10 @@ const readingPanel = ref<HTMLElement | null>(null)
 const currentStep = computed(() => props.steps?.[position.value])
 let restoring = false, readingGeneration = 0
 // This is tab-local reading position, not a learning phase or completion fact.
-watch([() => props.storageKey, () => props.content], () => {
+watch([() => props.storageKey, () => props.content], ([storageKey], [previousKey, previousContent]) => {
+  // Saving the same map can normalize escaped newlines while its steps load.
+  if (loading.value && storageKey && storageKey === previousKey && typeof previousContent === 'string'
+    && props.content.replace(/\\n(?![A-Za-z])/g, '\n') === previousContent.replace(/\\n(?![A-Za-z])/g, '\n')) return
   readingGeneration++; restoring = true
   stepMode.value = false; position.value = 0; unavailable.value = false; loading.value = false
   if (props.storageKey) {
