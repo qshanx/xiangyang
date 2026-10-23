@@ -59,3 +59,11 @@
 工作区诊断已完成后端、前端及两个入口的真实业务 PG 浏览器路径验证，分别记录如上；旧版兼容、撤销能力、替换、重放、取消和成功终态均有明确断言。最终 PR 仍以同步主线后的干净提交 `backend,frontend,gateway,config` 部分 CI 和独立 Standards/Spec 审查为门禁，准确 SHA、报告与 PR 登记 Issue #1082。没有运行未经授权的全量 CI；OCR 独立组件、真实供应商和生产环境不在本任务最终声明范围内。
 
 原始合成页面截图：[手机选择与补充](issue1082-local-agent/ordinary-choice-390.png)、[手机流程与步骤](issue1082-local-agent/wrong-flow-390.png)、[普通教练保存后续答](issue1082-local-agent/ordinary-saved.png)、[错题教练保存后续答](issue1082-local-agent/wrong-saved.png)。前两张来自受控 HTTP 的真实页面，后两张来自 `173816-57381` 的实际 Controller/owner/隔离 PG 链路，普通教练包含失败恢复后的原文前缀；图片未编辑。
+
+## 本地真实模型启用增量（2026-10-23）
+
+阿磊在本会话明确允许仅本机隔离恢复现有快照，之后进一步授权本机受控复用DeepSeek凭据、600权限私有网关配置、仅向原模型地址发送合成工具测试。恢复源SHA256为b7834cbdcd02cd21819b415554931478cb7cfa5a216f5c63f8c8ea5a3300f787，独立实例端口为52382/32382/56382/31382，网关只监听127.0.0.1:33382。未读取输出密钥、修改共享.env或连接生产；私有配置及业务快照不入Git。
+
+真实普通模型请求HTTP200，required工具探针HTTP400，脱敏错误为Thinking mode does not support this tool_choice。依据[官方思考模式文档](https://api-docs.deepseek.com/guides/thinking_mode/)与[Chat API](https://api-docs.deepseek.com/api/create-chat-completion/)，本地DeepSeek路由显式disableThinking=true。管理员正式test-agent接口在2026-10-23 22:04（上海）验证工具往返/流式通过并保存能力，图像未验证。普通教练合成会话1006实际调用present_learning_ui生成五选项/补充，选择B并补充后显示已保存；后续回复和最终自动检查结果继续记Issue。它只支持这条本地真实模型样本，不能扩大成教学质量、所有模型、错题真实模型或线上验收结论。
+
+本地真实合成会话1006的卡片选择B和补充已保存，真实模型接续准确引用“第一步关系式”原回答并继续询问，正文完成且评价入口可见。网关专项报告20261023-220521-62402全部通过（含disableThinking缺省/false/true及非法配置），没有跳过；不是最终提交证明。

@@ -238,12 +238,16 @@ function loadModelRoutes() {
     if (definition.fallbackAlias !== undefined && typeof definition.fallbackAlias !== 'string') {
       throw new Error(`Model route ${alias} has an invalid fallbackAlias`)
     }
+    if (definition.disableThinking !== undefined && typeof definition.disableThinking !== 'boolean') {
+      throw new Error(`Model route ${alias} has an invalid disableThinking`)
+    }
     routes.set(alias, {
       alias,
       model,
       endpoint,
       providerKey,
       fallbackAlias: definition.fallbackAlias,
+      disableThinking: definition.disableThinking,
     })
   }
 
@@ -471,7 +475,7 @@ function resolveTranscriptionRoute(body) {
 
 function sanitizeRequestBody(body, route) {
   const { apiKey, api_key, providerKey, provider_key, authorization, ...sanitized } = body
-  return { ...sanitized, model: route.model }
+  return { ...sanitized, model: route.model, ...(route.disableThinking ? { thinking: { type: 'disabled' } } : {}) }
 }
 
 function hasToolContext(body) {
@@ -484,7 +488,7 @@ function chatRouteRevision(route) {
   // evidence for externally managed routing too (e.g. LiteLLM configuration reloads).
   return createHmac('sha256', gatewaySecret).update(JSON.stringify({ protocol: 1, boot: gatewayBootRevision,
     backend: chatBackend, alias: route.alias, model: route.model, endpoint: route.endpoint,
-    credential: route.providerKey, fallbackAlias: route.fallbackAlias })).digest('hex')
+    credential: route.providerKey, fallbackAlias: route.fallbackAlias, disableThinking: route.disableThinking })).digest('hex')
 }
 
 function embeddingRequestBody(body, route) {

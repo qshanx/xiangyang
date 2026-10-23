@@ -12,7 +12,7 @@
 
 唯一公开协议为 `learning-core/public/v1/coach-agent-ui.ts`，包含 JSON Schema、解码、文本投影及类型。客户端显式声明 `agentUiVersion: 1`，通过新增非终态 `agent_ui` 事件及原结束/历史消息读取安全 `agentUi`；私有工具凭证不出业务层。Vue 共享组件按正文偏移渲染受控选项、填空、流程、步骤和现有数学图形，草稿按用户/会话/卡片/版本隔离。旧端继续文字投影，已有多选、判断、多空、语音和专属学习流程保持。
 
-超级管理员通过现有模型管理的合成工具探针生成可空 `AiModel.agentCapability`。准入绑定模型配置指纹、alias、Gateway route revision 和实际模型；相关配置改变后证据失效。工具调用及工具历史禁止自动 fallback；首期仅启用已验证的 direct 网关路由，未验证的 LiteLLM 转发拒绝 Agent 请求，普通聊天兼容路径保持。含图请求另验图文工具能力。关闭能力后保留 UI 历史和原始提交，不删除新增 JSONB 列；部署顺序与验收合同见 [Spec](docs/specs/2026-10-22-ai-coach-agent.md)，实际模型及完整路径验证结果登记 Issue #1082。
+超级管理员通过现有模型管理的合成工具探针生成可空 `AiModel.agentCapability`。准入绑定模型配置指纹、alias、Gateway route revision 和实际模型；相关配置改变后证据失效。工具调用及工具历史禁止自动 fallback；首期仅启用已验证的 direct 网关路由，未验证的 LiteLLM 转发拒绝 Agent 请求，普通聊天兼容路径保持。direct 路由可显式配置 `disableThinking: true`，仅该路由在上游请求中固定 `thinking.type=disabled`，并将此选项纳入 route revision；默认不改请求。DeepSeek 默认思考模式不支持 required 探针，首期工具路由使用非思考模式，不在业务 Port 中接入推理轨迹。含图请求另验图文工具能力。关闭能力后保留 UI 历史和原始提交，不删除新增 JSONB 列；部署顺序与验收合同见 [Spec](docs/specs/2026-10-22-ai-coach-agent.md)，实际模型及完整路径验证结果登记 Issue #1082。
 
 ## 拍题 OCR 坐标约束（#1066，修复候选，未发布）
 

@@ -57,6 +57,26 @@ test('gateway pins Agent route, preserves tool SSE and prevents fallback after t
   assert.equal(fallbackCalls, 1)
 })
 
+test('direct route explicitly disables provider thinking while defaults preserve the request', async t => {
+  let captured
+  const upstream = createServer(async (request, response) => {
+    let body = ''; for await (const chunk of request) body += chunk; captured = JSON.parse(body)
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    response.end('data: {"model":"synthetic-v1","choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+  })
+  const port = await listen(upstream); t.after(() => stop(upstream))
+  const env = disableThinking => ({ PROVIDER_KEY: 'synthetic-key', PROVIDER_URL: `http://127.0.0.1:${port}`,
+    AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic-v1', endpointEnv: 'PROVIDER_URL', apiKeyEnv: 'PROVIDER_KEY', ...(disableThinking !== undefined ? { disableThinking } : {}) } }) })
+  for (const value of [undefined, false, true]) {
+    const send = await startGateway(t, env(value))
+    const response = await send({ messages: [{ role: 'user', content: 'synthetic' }], thinking: { type: 'enabled' }, tool_choice: 'required', tools: [{ type: 'function', function: { name: 'echo', parameters: { type: 'object' } } }] })
+    assert.equal(response.status, 200); await response.text()
+    assert.deepEqual(captured.thinking, { type: value === true ? 'disabled' : 'enabled' })
+    assert.equal(captured.tool_choice, 'required')
+  }
+  await assert.rejects(startGateway(t, env('true')), /gateway exited/)
+})
+
 test('unverified proxy routes reject Agent probes and histories before upstream, preserving ordinary chat', async t => {
   let upstreamCalls = 0
   const upstream = createServer((_request, response) => { upstreamCalls++; response.setHeader('Content-Type', 'application/json'); response.end('{"choices":[{"message":{"content":"ordinary chat"}}]}') })

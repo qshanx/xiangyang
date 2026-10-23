@@ -14,6 +14,8 @@
 
 模型管理新增 `POST /ai-models/:id/test-agent` 和 `DELETE /ai-models/:id/agent-capability`，均要求当前 `admin_super` 和 `ai_model:edit`。前者用合成文本与图片验证同一路由的流式工具往返并保存能力证据；后者只撤销证据并审计，使后续请求使用文字兼容路径，不删除卡片、提交或模型连接。已开始的请求沿用现有取消机制。模型管理通过 [ChatModelRoute](backend/src/learning-core/public/v1/chat-model-route.ts) 解析现有别名，路由配置仍由网关适配器持有。
 
+Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableThinking`；缺省或false保持原请求，true覆盖上游 `thinking` 为 `{type:"disabled"}`，非法类型启动失败，选项参与不透明路由修订指纹。此配置由网关维护者持有，不新增业务Port字段或公开密钥；撤销选项后必须重新验证能力。
+
 部署顺序为新增列→兼容读写代码/网关→合成能力验证→按配置启用。回滚先关闭新 Agent 调用并处理在途请求，保留新 UI 的兼容读取/有效提交和新增列；不执行破坏性 down migration，不回退到泄露私有状态或不认识新 UI 的旧读取器。真实模型、浏览器、PG 与线上状态分别记入 Issue，不以协议测试代替验收。
 
 ## 拍题文字坐标接口（#1066，兼容增量）
