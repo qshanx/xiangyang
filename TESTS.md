@@ -35,7 +35,7 @@
 - 范围：[OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-01 至 AC-04，关联 #1066。
 - 提供者测试：`ocr-service/test/photo-layout.test.js`；消费者/分组测试：`backend/test/photo-ocr-layout.spec.ts`、`backend/test/photo-source-reference-ai.spec.ts`；发布补偿：`deploy/scripts/ocr-release.spec.mjs`；CI 路径分流：`scripts/test/local-ci-plan.spec.mjs`；本地端点隔离：`scripts/test/local-staging.spec.mjs`。
 - 2026-10-21 已记录的版本 `0f501190`：Linux ARM64 实际容器断网运行新旧 HTTP 协议通过；原始 12,288,079 字节试卷的 OCR 碎片识别约 4.8 秒、52 个碎片，仍有一处宽手写碎片需人工核对。该直接 OCR 实验不经 10MiB HTTP 上传，不证明端侧压缩、实际模型分题或学生收录路径。原图不入 Git。证据与限制见 [Issue 记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6316723922)。
-- 本轮精确版本的默认部分 CI、审查及后续补测结果追加同一 Issue。未执行生产、AMD64 镜像或完整真实模型 UI 专项，不以组件通过关闭原十项体验需求。
+- 精确版本的部分 CI、独立审查、AMD64 镜像及另获授权的生产运行证据统一维护在 [#1066](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6372711910)。上述测试资产不自行执行生产入口；服务/部署通过不代表完整真实模型 UI 专项，不以组件通过关闭原十项体验需求。
 - macOS Vision 的整页/分块去重尚未以原图完成质量验收：整页宽行可能覆盖细粒度分块结果。Linux 碎片测试不证明该平台效果；仍须人工核对题框，不宣称跨平台自动分题已通过。
 - 独立审查发现补白后可重新包含斜向相邻题锚点。`backend/test/photo-source-reference-ai.spec.ts` 的实际服务回归先以同输入失败，再修复通过（全文件 13/13），覆盖四个斜向及反向分组次序，并断言原字形边界完整。确定性模型夹具不替代真实模型页面验收；最终版本仍须正式部分 CI。
 - 正式 Standards/Spec 审查另发现材料框绕过，实际服务测试以整页材料先复现未拒绝，再加入最终像素材料检查；同时经实际 `cropRegions` 拼图验证合法共享图表仍保留。该次全文件 14/14；最终提交 CI 与正式复审另记 Issue。
