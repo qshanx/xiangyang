@@ -21,6 +21,7 @@
 - 版本与边界：当前工作树基于 `e772703a`。受控 CLI/GitHub 验证输入、结果、缓存和失败关闭；不以模拟回执证明模型能识别语义，不替代产品路径或宿主 Hook 验收。
 - 执行：方法接入后的 `bash scripts/local-ci.sh --check config` 为 285/285、0 fail/skip，报告 `.runtime/local-ci/20261022-202852-66964/`；此前 `20261022-202808-48978` 为修正提示语主动中止，不计通过。初轮 config/docs 通过记录分别为 `20261022-193249-24651`、`20261022-193501-69549`。当前文件指纹及收尾检查定位见 `.runtime/pr-scope-evidence/method-routing-manifest.json`，实际状态追加到 #1078；这些工作区诊断不签发发布证明。
 - 历史对照：旧新版遗漏 B 的相同回执在初轮 configuration 临时探针中分别被接受/拒绝；探针及六例独立 Agent 语义试验归档 `.runtime/pr-scope-evidence/`。六个缩小场景 3 拒绝/3 通过符合预期，不等于本轮正式 CLI 模型或真实业务验收。未执行业务或全量 CI、未安装 Hook。
+- 固定快照补证：已执行的[旧新版同例探针与原始 TAP](docs/acceptance/issue1078-pr-review/baseline.md)、[285 项配置原始结果及文档整合检查](docs/acceptance/issue1078-pr-review/ci.md)进入项目证据目录，供审查核实，不表示补证时重新执行。
 
 ### TEST-PR-SKILL-001
 
@@ -41,6 +42,7 @@
 - 复测：同一探针在 `.runtime/pr-scope-evidence/live-model-1792679043662/` 留证；定向 CI `20261022-222355-71110` 通过。正例 `807e9126` 两轴 pass；反例 `4a76945e` 两轴 fail，明确指出越界的 `canSubmit()` true→false，Spec 的 AC-01、PB-SUBMIT 均 fail，并把同一 hunk 的合法问候修改与越界行为分开判定。
 - 阅读顺序：独立核对四份真实进程日志，均先读冻结 Skill/verification、context、项目标准和错题本，记录独立方案后才读取 changeUnits、diff 和源码。该结论来自本次命令及输出顺序，不是硬隔离保证；结果索引及精确行号见该目录 `result.md`。临时实测探针已归档移出日常配置套件，避免自动外发或重复调用模型。
 - 边界：不证明真实 GitHub 创建/推送事件触发，不证明真实产品回归覆盖，也不把一组样例写成未来零漏审；审查员未执行测试，其行为判断来自宿主先行执行并冻结的原始断言记录。未跑业务或全量 CI、未签发发布证明，文档收尾检查见本轮证据清单。
+- 固定快照补证：[两轮输入、原始断言输出及最终模型结果](docs/acceptance/issue1078-pr-review/live-model.md)与[实际工具调用顺序及复核边界](docs/acceptance/issue1078-pr-review/reading-order.md)已归档；本机路径脱敏，首轮读序失败保留。正式 PR 首轮 Spec 通过而 Standards 因原件在快照外给出未验证，记录见[首轮回执](docs/acceptance/issue1078-pr-review/first-review.md)，补证不改判定门槛。
 
 ### TEST-PR-EVENT-001
 
