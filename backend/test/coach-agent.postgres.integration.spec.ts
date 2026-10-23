@@ -125,7 +125,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(continued[0].type, 'agent_ui'); assert.equal(continued[0].agentUiUpdates[0].messageId, saved[1].id)
     assert.equal(requests.at(-1).messages.some((m: any) => m.role === 'tool'), true)
     const beforeReplay = calls
-    await send(ordinary.id, { content: '不同客户端展示文案', agentUiVersion: 1, agentSubmission: submission })
+    const completedReplay = await send(ordinary.id, { content: '不同客户端展示文案', agentUiVersion: 1, agentSubmission: submission })
+    assert.match(continued.at(-1).assistantMessage.answerRef, /^tutor-answer:/)
+    assert.equal(completedReplay.at(-1).assistantMessage.answerRef, continued.at(-1).assistantMessage.answerRef)
+    assert.equal(JSON.stringify(completedReplay).includes('tutorAnswerIdentity'), false)
     assert.equal(calls, beforeReplay); assert.equal((await read(ordinary.id)).length, 4)
     await assert.rejects(send(ordinary.id, { content: '', agentUiVersion: 1, agentSubmission: { ...submission, optionId: 'o0' } }), /不同回答/)
     await assert.rejects(async () => { for await (const _ of service.streamMessage(ordinary.id, other.id, '', { content: '跨用户', agentUiVersion: 1, agentSubmission: submission })) {} }, /无权/)
@@ -304,6 +307,32 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     replyText = '一起检查符号。'
     t.diagnostic('verified: ordinary/configured diagnostic notes preserve valid, missing and malformed legacy answer markers as data through failure and same-message recovery, without solver calls')
 
+    const multipleCards = await session()
+    response = 'card'
+    await send(multipleCards.id, { content: '第一张有效卡', agentUiVersion: 1 })
+    await send(multipleCards.id, { content: '第二张有效卡', agentUiVersion: 1 })
+    const activeCards = (await read(multipleCards.id)).filter(row => row.role === 'assistant')
+      .map(row => (row.agentState as any).ui.presentations[0])
+    assert.equal(activeCards.length, 2); assert.notEqual(activeCards[0].id, activeCards[1].id)
+    assert.ok(activeCards.every(card => card.status === 'active'))
+    response = 'text'
+    const cardAnswers = activeCards.map((card, index) => ({ ...submission, presentationId: card.id, requestId: randomUUID(), optionId: `o${index}`, notes: `第${index + 1}张的独立补充` }))
+    const answers: any[][] = []
+    for (const agentSubmission of cardAnswers) answers.push(await send(multipleCards.id, { content: '', agentUiVersion: 1, agentSubmission }))
+    const multiSaved = await read(multipleCards.id), beforeMultiReplay = calls
+    for (const [index, agentSubmission] of cardAnswers.entries()) {
+      const result = await send(multipleCards.id, { content: '', agentUiVersion: 1, agentSubmission })
+      assert.equal(result.at(-1).assistantMessage.answerRef, answers[index].at(-1).assistantMessage.answerRef)
+    }
+    assert.equal(calls, beforeMultiReplay); assert.equal(multiSaved.length, 8)
+    const multiHistory = await sessions.listMessages(multipleCards.id, student.id)
+    for (const [index, card] of activeCards.entries()) {
+      const source = multiSaved.find(row => (row.agentState as any)?.ui.presentations.some((item: any) => item.id === card.id))!
+      assert.deepEqual((source.agentState as any).ui.presentations[0].submissions.map((item: any) => [item.requestId, item.optionId, item.notes]), [[cardAnswers[index].requestId, `o${index}`, `第${index + 1}张的独立补充`]])
+      assert.deepEqual(multiHistory.find(row => row.id === source.id)!.agentUi!.presentations[0].submissions, (source.agentState as any).ui.presentations[0].submissions)
+    }
+    t.diagnostic('verified: ordinary two simultaneously active cards submit independently with exact PG receipts, refresh and same-key replay retain original active answerRef without model calls')
+
     // Replacement spans two committed assistant messages, so it exercises the PG JSON lookup.
     const replacementSession = await session()
     response = 'card'
@@ -466,6 +495,28 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const submission = { ...answer, presentationId: source.messages[1].agentState.ui.presentations[0].id, requestId: randomUUID() }
       return { id: item.id, send: sendWrong, stored, submission, body: { requestId: submission.requestId, agentSubmission: submission } }
     }
+    const wrongMultiple = await wrongFixture()
+    await wrongMultiple.send({ requestId: randomUUID(), message: '再问我另一个问题' })
+    const wrongActive = (await wrongMultiple.stored()).messages.filter((m: any) => m.role === 'assistant').map((m: any) => m.agentState.ui.presentations[0])
+    assert.equal(wrongActive.length, 2); assert.notEqual(wrongActive[0].id, wrongActive[1].id)
+    assert.ok(wrongActive.every((card: any) => card.status === 'active'))
+    response = 'text'
+    const wrongAnswers = wrongActive.map((card: any, index: number) => ({ ...answer, presentationId: card.id, requestId: randomUUID(), optionId: `o${index}`, notes: `错题第${index + 1}张的补充` }))
+    for (const agentSubmission of wrongAnswers) await wrongMultiple.send({ requestId: agentSubmission.requestId, agentSubmission })
+    const wrongMultiSaved = await wrongMultiple.stored(), beforeWrongMultiReplay = calls
+    for (const agentSubmission of wrongAnswers) await wrongMultiple.send({ requestId: agentSubmission.requestId, agentSubmission })
+    assert.equal(calls, beforeWrongMultiReplay)
+    const wrongMultiHistory = await new WrongQuestionConversationSession(observer, ai).read(student.id, wrongMultiple.id)
+    assert.deepEqual(wrongMultiHistory.messages.map(m => m.id), wrongMultiSaved.messages.map((m: any) => m.id))
+    assert.equal(wrongMultiSaved.messages.length, 8)
+    for (const [index, card] of wrongActive.entries()) {
+      const source = wrongMultiSaved.messages.find((m: any) => m.agentState?.ui.presentations.some((p: any) => p.id === card.id))
+      assert.deepEqual(source.agentState.ui.presentations[0].submissions.map((item: any) => [item.requestId, item.optionId, item.notes]), [[wrongAnswers[index].requestId, `o${index}`, `错题第${index + 1}张的补充`]])
+      assert.deepEqual(wrongMultiHistory.messages.find(m => m.id === source.id)!.agentUi!.presentations[0].submissions, source.agentState.ui.presentations[0].submissions)
+    }
+    assert.equal(wrongMultiSaved.practiceSubmissions, undefined)
+    t.diagnostic('verified: wrong-question two simultaneously active cards retain independent original PG receipts across submission, fresh owner read and no-call replay without formal practice facts')
+
     const wrongRecovery = await wrongFixture()
     response = 'partial-fail'; await assert.rejects(wrongRecovery.send(wrongRecovery.body), /partial interruption/)
     const wrongFailed = await wrongRecovery.stored()

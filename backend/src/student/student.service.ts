@@ -2171,7 +2171,11 @@ async *streamMessage(
       if (existing) {
         if (existing.requestHash !== hash) throw new ConflictException('同一操作标识不能用于不同问题')
         const assistant = await tx.chatMessage.findFirst({ where: { sessionId, sequence: existing.sequence + 1, role: 'assistant' } })
-        if (assistant && !assistant.contentType?.startsWith('process_')) return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: undefined, resumeContent: undefined, replay: { user: existing, assistant } }
+        if (assistant && !assistant.contentType?.startsWith('process_')) {
+          const identity = dto.agentSubmission ? await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id }, select: { publicId: true, availability: true, deletedAt: true } }) : null
+          const answerRef = this.readActiveAnswerRef(identity)
+          return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: undefined, resumeContent: undefined, replay: { user: existing, assistant: { ...assistant, ...(answerRef ? { answerRef } : {}) } } }
+        }
         if (dto.agentSubmission && assistant && ['process_failed', 'process_stopped'].includes(assistant.contentType || '')) {
           const latest = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
           if (latest?.id !== assistant.id || await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id } })) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
