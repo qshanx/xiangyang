@@ -19,7 +19,7 @@
 
 ## 检查映射与交付顺序
 
-- AC-01/02/03：`scripts/test/local-ci-build.spec.mjs`、`local-ci-release-artifact.spec.mjs`、`local-ci-install.spec.mjs`、`local-staging.spec.mjs`、`scripts/local-ci-contract.test.mjs`；经 `bash scripts/local-ci.sh` 的 config 组件运行。生产部署脚本同时覆盖自动规划的 backend/frontend/ocr 范围。
+- AC-01/02/03：`scripts/test/local-ci-build.spec.mjs`、`local-ci-release-artifact.spec.mjs`、`local-ci-install.spec.mjs`、`local-staging.spec.mjs`、`scripts/local-ci-contract.test.mjs`；经 `bash scripts/local-ci.sh` 的 config 组件运行。`frontend/test/local-staging-dependencies.spec.mjs` 在 frontend 组件用真实 Vite 检查 ESM 入口、静态依赖缺失和临时缓存清理；配置回归固定这些预检先于 build/stop。生产部署脚本同时覆盖自动规划的 backend/frontend/ocr 范围。
 - PR 交付 AC-01/02/03 的实现和本地验证；合并后继续完成本轮已获授权的 AC-04，不把待执行部署写成通过。
 - 故障判据：命令非零即失败，保留日志；坏包在应用文件切换前拒绝，HTTP 验收失败恢复原前端；数据库不自动逆迁移。
 

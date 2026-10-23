@@ -112,7 +112,7 @@ bash scripts/local-ci.sh --build frontend
 bash scripts/local-ci.sh
 ```
 
-日常 staging `start` 先离线检查三个组件的完整安装依赖树及 Prisma Client，加载前端开发配置/插件、Sass 与后端/OCR 运行依赖，并完成后端编译，再停止旧实例并切换；依赖缺失或编译失败保留旧服务。前端预检不监听端口。首次准备或依赖/Schema 变化时先停止自己的 staging，再运行 `--build backend` 更新依赖及 Client。
+日常 staging `start` 先离线检查三个组件的完整安装依赖树及 Prisma Client，加载前端开发配置/插件、Sass 与后端/OCR 运行依赖，并完成后端编译，再停止旧实例并切换；依赖缺失或编译失败保留旧服务。前端预检使用真实 Vite 解析浏览器入口并预打包声明运行依赖，在临时目录检查静态依赖图；结束删除临时缓存，不覆盖运行中实例的 `.vite` 缓存，不监听端口。首次准备或依赖/Schema 变化时先停止自己的 staging，再运行 `--build backend` 更新依赖及 Client。
 
 仅构建输出分别在 `backend/dist` 和 `frontend/dist`；不运行测试、不签发或替换 CI 成功证明。缓存按组件保留最新一份，位于 `.runtime/build-cache/`，源码、编译配置、依赖锁、Node/npm、平台、构建参数变化会重新构建；产物缺失可从校验后的缓存恢复，缓存损坏则重建。前端真实 `.env*` 仅以文件元数据参与缓存失效，缓存不保存配置原文。构建中断若遗留 `.runtime/build-cache/<组件>.lock`，先确认对应构建进程已退出，再清理该锁；不要删除其他正在运行任务的锁。
 

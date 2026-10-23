@@ -292,13 +292,23 @@ prepare() {
   (
     cd "$root/frontend"
     VITE_API_PROXY_TARGET="http://127.0.0.1:$backend_port" node --input-type=module <<'FRONTEND_DEPS'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolveConfig } from 'vite'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { optimizeDeps, resolveConfig } from 'vite'
 const load = createRequire(`${process.cwd()}/package.json`)
-for (const name of Object.keys(load('./package.json').dependencies)) load.resolve(name)
+const dependencies = Object.keys(load('./package.json').dependencies)
+for (const name of dependencies) load.resolve(name)
 load('sass')
-// Resolve the actual development configuration and plugins without opening a port.
-await resolveConfig({}, 'serve')
+// Check browser exports and their imports without a port or the serving cache.
+const cacheDir = mkdtempSync(join(tmpdir(), 'xiangyang-staging-frontend-'))
+try {
+  const config = await resolveConfig({ cacheDir, optimizeDeps: { entries: [], include: dependencies, noDiscovery: true } }, 'serve')
+  const metadata = await optimizeDeps(config, true)
+  // Vite warns rather than throws when an explicit dependency cannot be resolved.
+  for (const name of dependencies) if (!metadata.optimized[name]) throw Error(`frontend dependency unavailable: ${name}`)
+} finally { rmSync(cacheDir, { recursive: true, force: true }) }
 FRONTEND_DEPS
   ) >/dev/null || fail 'frontend 启动依赖缺失或损坏'
   node - "$root/ocr-service/package.json" <<'OCR_DEPS' || fail 'ocr-service 启动依赖缺失或损坏'
