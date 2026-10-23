@@ -1,20 +1,19 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { changes } from './local-ci-plan.mjs'
+import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const file = '.runtime/local-ci/coverage.json'
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
-const covers = (selected, required) => selected.includes('full') || required.every(component =>
-  component === 'docs' || selected.includes(component)
-  || (['coach-prompts', 'read-aloud', 'backend-textbook', 'backend-student-learning'].includes(component) && selected.includes('backend'))
-  || (component === 'frontend-student-learning' && selected.includes('frontend')))
+const covers = (selected, required) => required.every(component =>
+  component === 'docs' || selected.some(candidate => componentCovers(candidate, component)))
 
 try {
   switch (process.argv[2]) {
     case 'select': {
       const required = read(0)
-      const components = [...new Set(process.argv[3].split(','))]
+      const components = normalizeComponents(process.argv[3].split(','))
       if (required.blocked || !covers(components, required.components)) {
         throw Error(`部分 CI 未覆盖必需范围：${required.reason || required.components.join(',')}；请使用默认自动规划。`)
       }

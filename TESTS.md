@@ -1,5 +1,11 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-CI-FOCUSED-001
+
+- 范围：#1085，本地 CI 细组选测、前端阶段复用与失败关闭。资产：`scripts/test/local-ci-modules.spec.mjs`、`local-ci-plan.spec.mjs`、`local-ci-stage-cache.spec.mjs`、`local-ci-focused-gate.spec.mjs`、`core-learning-runner.spec.mjs`，沿用 proof、serial 与入口契约测试。
+- 行为：四组明确归属、共享/未知扩大、父覆盖子、新浏览器保守纳入、多组并集仅执行一次；相同字节提交后复用，选组/源码/锁/产物/外部输入变化失效，失败/取消/损坏不复用，脏工作区不签证，干净同 SHA 诊断失败撤证且默认重跑仍阻断。
+- 执行：`bash scripts/local-ci.sh --check config`。真实 CLI、规划与证明流程配合合成重命令夹具；这是 CI 控制流验证，不是学生端浏览器、真实数据库或模型专项验收。
+
 ## TEST-PHOTO-INDEPENDENT-CHOICE-001
 
 - 状态：实现与测试资产已覆盖；真实原图专项、准确版本及执行结果以 #1066 后续记录为准；来源：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-06、[五道独立选择题确认](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6342238353)。

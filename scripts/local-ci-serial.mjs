@@ -15,6 +15,8 @@ let child
 let ownsLock = false
 let stopping = false
 let childReaped = false
+let diagnosticHead = null
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const alive = pid => {
   try { process.kill(pid, 0); return true } catch (error) {
     if (error.code === 'ESRCH') return false
@@ -59,6 +61,8 @@ try {
     }
   }
   if (!stopping) {
+    if (process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--check')
+      && !git('status', '--porcelain', '--untracked-files=normal')) diagnosticHead = git('rev-parse', 'HEAD')
     child = spawn(process.argv[2], process.argv.slice(3), {
       stdio: 'inherit', detached: true,
       env: { ...process.env, LOCAL_CI_SERIALIZED: String(process.pid) },
@@ -88,8 +92,17 @@ try {
   console.error(error.message)
   process.exitCode = 1
 } finally {
-  if (process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
-    rmSync('.runtime/local-ci/success', { force: true })
+  try {
+    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh') {
+      rmSync('.runtime/local-ci/success', { force: true })
+      // A clean diagnostic failure/cancellation invalidates earlier HEAD proof.
+      // Dirty experiments must not revoke another worktree's clean base commit.
+      if (diagnosticHead && diagnosticHead === git('rev-parse', 'HEAD')
+        && !git('status', '--porcelain', '--untracked-files=normal')) {
+        execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'], { stdio: 'inherit' })
+      }
+    }
+  } finally {
+    if (ownsLock && (!child?.pid || childReaped)) rmSync(lock, { recursive: true, force: true })
   }
-  if (ownsLock && (!child?.pid || childReaped)) rmSync(lock, { recursive: true, force: true })
 }

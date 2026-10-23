@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { hostname, release } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud', 'backend-textbook', 'backend-student-learning', 'frontend-student-learning'])
+const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud', ...moduleComponents])
 const componentScopes = new Set([...scopes].filter(scope => !['full', 'partial', 'docs'].includes(scope)))
 // Git proof records are shared by every worktree.  Checking each record with a
 // subprocess makes planning grow linearly forever, while skipping an older
@@ -94,10 +95,14 @@ export function failedComponents(scope, components) {
 }
 export function revoke() {
   const sha = git('rev-parse', 'HEAD')
-  const scope = process.env.LOCAL_CI_SCOPE || 'full'
-  save({ sha, state: 'revoked', scope,
-    components: scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope],
-    environment: environment() })
+  let scope = process.env.LOCAL_CI_SCOPE || 'full'
+  let components = scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope]
+  const previous = read(location(sha))
+  if (previous?.state === 'revoked' && previous.environment === environment()) {
+    components = normalizeComponents([...failedComponents(previous.scope, previous.components), ...failedComponents(scope, components)])
+    scope = components.includes('full') ? 'full' : 'partial'
+  }
+  save({ sha, state: 'revoked', scope, components, environment: environment() })
 }
 export function revokedComponents() {
   const proof = read(location(git('rev-parse', 'HEAD')))

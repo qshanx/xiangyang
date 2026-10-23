@@ -1,0 +1,107 @@
+{
+  "protectedBrowser": [
+    "wrong-question-coach-entry.browser.integration.spec.mjs",
+    "photo-session-math.browser.integration.spec.mjs",
+    "photo-practice-cards.browser.integration.spec.mjs"
+  ],
+  "parentOnlyBrowser": [
+    "lesson-five-step-guided.browser.integration.spec.mjs",
+    "vocabulary-coach-ordered.browser.integration.spec.mjs"
+  ],
+  "standaloneBrowser": [
+    "ai-coach-presentation.browser.integration.spec.mjs",
+    "photo-camera-live.browser.integration.spec.mjs",
+    "photo-study-camera.browser.integration.spec.mjs",
+    "photo-study-entry.browser.integration.spec.mjs",
+    "photo-study-manual-loop.browser.integration.spec.mjs",
+    "photo-study-manual.browser.integration.spec.mjs",
+    "wrong-question-cards.browser.integration.spec.mjs",
+    "wrong-question-latency.browser.integration.spec.mjs",
+    "wrong-question-natural.browser.integration.spec.mjs"
+  ],
+  "components": {
+    "frontend-wrongbook": {
+      "sources": [
+        "frontend/src/views/student/WrongBook.vue",
+        "frontend/src/views/student/components/WrongQuestionKnowledgeTags.vue",
+        "frontend/src/views/student/components/WrongQuestionThumbnail.vue"
+      ],
+      "tests": [
+        "wrong-book-compact-layout.spec.mjs"
+      ],
+      "browser": [
+        "mobile-release.browser.integration.spec.mjs",
+        "wrongbook-notebooks.browser.integration.spec.mjs",
+        "wrongbook-subject-archive.browser.integration.spec.mjs"
+      ]
+    },
+    "frontend-photo-study": {
+      "sources": [
+        "frontend/src/views/student/PhotoStudyEntry.vue",
+        "frontend/src/views/student/PhotoStudy.vue",
+        "frontend/src/views/student/PhotoSessionStudy.vue",
+        "frontend/src/views/student/PhotoSessionCoach.vue",
+        "frontend/src/views/student/DesktopPhotoStudy.vue",
+        "frontend/src/components/photo-study/PhotoBatchReview.vue",
+        "frontend/src/components/photo-study/PhotoCamera.vue",
+        "frontend/src/components/photo-study/PhotoCameraCrop.vue",
+        "frontend/src/components/photo-study/PhotoCollectionArchive.vue",
+        "frontend/src/components/photo-study/PhotoRegionPicker.vue",
+        "frontend/src/composables/usePhotoCamera.ts",
+        "frontend/src/modules/photo-camera-crop.ts",
+        "frontend/src/modules/photo-study-image.ts",
+        "frontend/src/modules/photo-study-navigation.ts",
+        "frontend/src/modules/photo-study-save.ts"
+      ],
+      "tests": [
+        "photo-camera-crop.spec.mjs"
+      ],
+      "browser": [
+        "mobile-release.browser.integration.spec.mjs",
+        "desktop-photo-study.browser.integration.spec.mjs",
+        "photo-image-optimization.browser.integration.spec.mjs",
+        "photo-inline-study.browser.integration.spec.mjs",
+        "photo-page-order.browser.integration.spec.mjs",
+        "photo-protected-merge-navigation.browser.integration.spec.mjs",
+        "photo-region-selection.browser.integration.spec.mjs",
+        "photo-region-unlink.browser.integration.spec.mjs",
+        "photo-source-first.browser.integration.spec.mjs",
+        "photo-two-entry.browser.integration.spec.mjs",
+        "wrongbook-subject-archive.browser.integration.spec.mjs"
+      ]
+    },
+    "frontend-wrong-coach": {
+      "sources": [
+        "frontend/src/views/student/WrongQuestionCoach.vue",
+        "frontend/src/views/student/components/WrongQuestionLearningHistory.vue",
+        "frontend/src/utils/wrongCoachPresentation.ts"
+      ],
+      "tests": [
+        "wrong-coach-presentation.spec.mjs"
+      ],
+      "browser": [
+        "ai-coach-formula-layout.browser.integration.spec.mjs",
+        "wrong-question-history-cards.browser.integration.spec.mjs",
+        "wrong-question-stream.browser.integration.spec.mjs",
+        "wrongbook-read-aloud.browser.integration.spec.mjs"
+      ]
+    },
+    "frontend-question-card": {
+      "sources": [
+        "frontend/src/components/student/CoachQuestionAnswer.vue",
+        "frontend/src/utils/aiCoachQuestion.ts"
+      ],
+      "tests": [
+        "ai-coach-question.spec.mjs",
+        "ai-coach-card-types.spec.mjs",
+        "ai-coach-open-question.spec.mjs",
+        "wrong-question-card-receipt.spec.mjs"
+      ],
+      "browser": [
+        "ai-coach-flow.browser.integration.spec.mjs",
+        "coach-card-types.browser.integration.spec.mjs",
+        "wrong-question-history-cards.browser.integration.spec.mjs"
+      ]
+    }
+  }
+}
