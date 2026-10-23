@@ -4,6 +4,11 @@
 
 ## 模块到下游
 
+### #1085 本地 CI 细分与复用
+
+- 路径：源码归属/测试清单 → 规划器 → 覆盖核对 → 前端并集执行 → 阶段缓存 → 干净提交证明。父组件必须覆盖其所有子组，包括尚未登记的新学习浏览器用例；数据库与真实服务仍实际执行。
+- 最小回归：TEST-CI-FOCUSED-001，通过 `bash scripts/local-ci.sh --check config` 验证控制流、失败及复用边界；无需因此启动业务全量。真实业务变更仍按默认入口选组，不能用配置夹具代替产品验收。
+
 ### #1066 独立选择题与选项卡
 
 - 当前调用核对：`rg -n 'photoRecognitionCard|reviewPhotoStudyQuestionWithModel|requireReady|requireVerified|resolveReference' backend/src/student/student-wrong-question-ai-analysis.service.ts backend/src/student/photo-study`；定位结果由识别 owner 保存候选，参考服务与收录服务消费同一题卡，客户端 `PhotoStudy`/`PhotoBatchReview` 按 candidate 显示及提交。

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const runner = fileURLToPath(new URL('../local-ci-serial.mjs', import.meta.url))
@@ -104,6 +104,8 @@ test('failed workers release the lock for a later run', async () => {
 test('cancellation revokes a pending local-ci success credential', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-serial-proof-'))
   try {
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture'], { cwd: root })
     mkdirSync(join(root, 'scripts'), { recursive: true })
     mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
     const marker = join(root, 'pid')
@@ -114,6 +116,8 @@ test('cancellation revokes a pending local-ci success credential', async () => {
     running.child.kill('SIGTERM')
     assert.notEqual((await running.done).code, 0)
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+    assert.equal(existsSync(join(root, '.git', `local-ci-run-${head}.lock`)), false)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 test('a stale lock is retained instead of starting another heavy run', async () => {
@@ -168,6 +172,8 @@ test('failed and cancelled builds preserve existing CI proof files', async () =>
   for (const cancel of [false, true]) {
     const root = mkdtempSync(join(tmpdir(), 'ci-build-proof-'))
     try {
+      execFileSync('git', ['init', '-q'], { cwd: root })
+      execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture'], { cwd: root })
       mkdirSync(join(root, 'scripts'), { recursive: true })
       mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
       for (const file of ['success', 'scope', 'coverage.json']) writeFileSync(join(root, '.runtime/local-ci', file), `existing-${file}`)

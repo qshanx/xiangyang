@@ -1,4 +1,4 @@
-import { moduleTests } from './local-ci-modules.mjs'
+import { moduleBrowserTests, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -38,10 +38,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const suites = JSON.parse(readFileSync(resolve(root, 'scripts/core-learning-suites.json'), 'utf8'))
   const name = process.argv[2]
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
-  if (process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning' && name === 'browser') {
-    const selected = new Set(moduleTests('frontend-student-learning', root))
-    suites[name] = suites[name].filter(file => selected.has(file))
+  if (name === 'browser' && (process.env.LOCAL_CI_MODULE_COMPONENTS || process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning')) {
+    const components = process.env.LOCAL_CI_MODULE_COMPONENTS ? JSON.parse(process.env.LOCAL_CI_MODULE_COMPONENTS) : ['frontend-student-learning']
+    if (!Array.isArray(components) || !components.length || components.some(c => !moduleComponents.includes(c) || !c.startsWith('frontend-'))) throw Error('无效的前端模块范围')
+    suites[name] = [...new Set(normalizeComponents(components).flatMap(c => moduleBrowserTests(c, root)))].sort()
     if (!suites[name].length) throw Error('模块缺少真实浏览器验收')
+  } else if (name === 'browser') {
+    // A parent component must also execute newly discovered learning browsers
+    // that would run in a focused child, even before the core list is updated.
+    suites[name] = [...new Set([...suites[name], ...moduleBrowserTests('frontend-student-learning', root)])].sort()
   }
   const backend = name === 'backend' || name === 'postgres'
   // Browser files each launch Chrome; serialize them to avoid competing for
@@ -52,6 +57,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     cwd: resolve(root, backend ? 'backend' : 'frontend'), name,
     logDirectory: process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'),
   })
+  writeFileSync(resolve(process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'), `${name}-files.json`), JSON.stringify(suites[name], null, 2) + '\n')
   process.stdout.write(result.output)
   const summary = `Core learning ${name}: ${result.success ? 'PASS' : 'FAIL'} — ${JSON.stringify(result.report)}\n`
   process.stdout.write(summary)

@@ -1,0 +1,192 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { runStage } from '../local-ci-stage-cache.mjs'
+
+const unit = ['npm', '--prefix', 'frontend', 'run', 'test:ci']
+const browser = ['bash', 'scripts/run-core-learning-browser.sh', 'browser']
+const script = resolve('scripts/local-ci-stage-cache.mjs')
+const tap = '# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n'
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'ci-stage-cache-'))
+  const put = (file, text) => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text) }
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' })
+  put('.gitignore', 'node_modules/\n.runtime/\nfrontend/dist/\nbin/\n.env*\n')
+  put('frontend/package.json', '{}')
+  put('frontend/package-lock.json', '{}')
+  put('frontend/node_modules/.package-lock.json', '{}')
+  put('frontend/src/page.vue', '<p>first</p>')
+  put('frontend/test/page.spec.mjs', '// test fixture')
+  put('frontend/dist/index.html', '<p>built first</p>')
+  put('scripts/local-ci.sh', '# runner fixture')
+  put('scripts/run-core-learning-browser.sh', '# browser fixture')
+  put('frontend/scripts/fake-tests.cjs', `const fs=require('node:fs');
+fs.mkdirSync('.runtime',{recursive:true});
+fs.appendFileSync('.runtime/invocations','run\\n');
+if(process.env.CACHE_TEST_MUTATE==='1'){const p='frontend/src/page.vue',s=fs.readFileSync(p);fs.writeFileSync(p,'changed while running');fs.writeFileSync(p,s);}
+if(process.env.CACHE_TEST_WAIT==='1'){fs.writeFileSync('.runtime/started','ready');setInterval(()=>{},1000);}
+else if(process.env.CACHE_TEST_FAIL==='1'){console.log('not ok 1 - deliberate failure');process.exitCode=1;}
+else if(process.env.CACHE_TEST_INCOMPLETE==='1'){console.log('no TAP summary');}
+else console.log(${JSON.stringify(tap)});
+`)
+  const entry = `#!${process.execPath}\nif(process.argv[2]==='--version'){console.log('fixture 1');}else require(process.cwd()+'/frontend/scripts/fake-tests.cjs');\n`
+  for (const binary of ['npm', 'bash', 'chrome']) { put(`bin/${binary}`, entry); execFileSync('chmod', ['+x', join(root, 'bin', binary)]) }
+  git('init', '-q'); git('config', 'user.name', 'CI Fixture'); git('config', 'user.email', 'ci-fixture@example.invalid')
+  git('add', '.'); git('commit', '-qm', 'fixture')
+  const env = { PATH: `${root}/bin:${process.env.PATH}`, LOCAL_CI_STRICT: '1', CHROME_EXECUTABLE_PATH: join(root, 'bin/chrome') }
+  const run = async (extra = {}, phase = 'frontend-student-learning', command = unit) => {
+    let output = ''
+    const stream = { write(value) { output += value.toString() } }
+    const status = await runStage(phase, command, { cwd: root, env: { ...env, ...extra }, stdout: stream, stderr: stream })
+    return { status, output }
+  }
+  const count = () => readFileSync(join(root, '.runtime/invocations'), 'utf8').trim().split('\n').length
+  const record = phase => join(root, '.runtime/local-ci/stage-cache', `${phase || 'frontend-student-learning'}.json`)
+  return { root, put, git, env, run, count, record, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+}
+
+test('unchanged dirty-to-commit input reuses successful execution without issuing a commit proof', async () => {
+  const f = fixture()
+  try {
+    f.put('frontend/src/page.vue', '<p>edited before commit</p>')
+    assert.equal((await f.run({ LOCAL_CI_REPORT: '.runtime/local-ci/first' })).status, 0)
+    f.git('add', '.'); f.git('commit', '-qm', 'same tested bytes')
+    const reused = await f.run({ LOCAL_CI_REPORT: '.runtime/local-ci/second', LOCAL_CI_SERIALIZED: 'different-parent' })
+    assert.equal(reused.status, 0); assert.match(reused.output, /^REUSE /); assert.equal(f.count(), 1)
+    const report = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/second/frontend-student-learning-execution.json')))
+    assert.equal(report.result, 'reused'); assert.match(report.sourceLog, /first\/frontend-student-learning\.log$/)
+    assert.equal(existsSync(join(f.root, '.runtime/local-ci/success')), false)
+    assert.equal(existsSync(join(f.root, '.runtime/local-ci/coverage.json')), false)
+  } finally { f.cleanup() }
+})
+
+test('source, tests, untracked input, CI runner, dependency locks and selected union each invalidate reuse', async () => {
+  const f = fixture()
+  try {
+    await f.run()
+    for (const [file, content] of [
+      ['frontend/src/page.vue', '<p>second</p>'], ['frontend/test/page.spec.mjs', '// revised test'],
+      ['frontend/src/new.ts', 'export const value=1'], ['scripts/local-ci.sh', '# revised runner'],
+      ['frontend/package-lock.json', '{"version":2}'], ['frontend/node_modules/.package-lock.json', '{"version":2}'],
+    ]) {
+      const before = f.count(); f.put(file, content)
+      assert.doesNotMatch((await f.run()).output, /^REUSE /); assert.equal(f.count(), before + 1)
+    }
+    const selection = { LOCAL_CI_TEST_FILES: '["test/page.spec.mjs"]', LOCAL_CI_MODULE_COMPONENTS: '["frontend-wrongbook"]' }
+    await f.run(selection); assert.match((await f.run(selection)).output, /^REUSE /)
+    assert.doesNotMatch((await f.run({ ...selection, LOCAL_CI_MODULE_COMPONENTS: '["frontend-photo-study"]' })).output, /^REUSE /)
+    assert.doesNotMatch((await f.run({}, 'frontend-student-learning', [...unit.slice(0, -1), 'other'])).output, /^REUSE /)
+    assert.equal(existsSync(f.record()), false)
+  } finally { f.cleanup() }
+})
+
+test('force execution exposes failures, removes old success and rejects damaged or incomplete logs', async () => {
+  const f = fixture()
+  try {
+    await f.run()
+    const forced = await f.run({ LOCAL_CI_FORCE_RUN: '1' })
+    assert.doesNotMatch(forced.output, /^REUSE /); assert.equal(f.count(), 2)
+    assert.equal((await f.run({ LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_FAIL: '1' })).status, 1)
+    assert.equal(existsSync(f.record()), false)
+    assert.doesNotMatch((await f.run()).output, /^REUSE /)
+    f.put('.runtime/local-ci/stage-cache/frontend-student-learning.log', tap + 'tampered')
+    assert.doesNotMatch((await f.run()).output, /^REUSE /)
+    f.put('.runtime/local-ci/stage-cache/frontend-student-learning.json', '{broken')
+    assert.doesNotMatch((await f.run()).output, /^REUSE /)
+    assert.equal((await f.run({ CACHE_TEST_INCOMPLETE: '1' })).status, 0)
+    assert.equal(existsSync(f.record()), false)
+  } finally { f.cleanup() }
+})
+
+test('input changes during execution, even restored bytes, fail the stage and never create reusable success', async () => {
+  const f = fixture()
+  try {
+    const result = await f.run({ CACHE_TEST_MUTATE: '1' })
+    assert.equal(result.status, 1)
+    assert.match(result.output, /阶段执行期间输入发生变化/)
+    assert.equal(existsSync(f.record()), false)
+  } finally { f.cleanup() }
+})
+
+test('browser reuse binds the built bundle and Chrome version; external state and local env files bypass it', async () => {
+  const f = fixture()
+  try {
+    const run = extra => f.run(extra, 'student-learning-browser', browser)
+    await run(); assert.match((await run()).output, /^REUSE /)
+    f.put('frontend/dist/index.html', '<p>different built bundle</p>')
+    assert.doesNotMatch((await run()).output, /^REUSE /)
+    f.put('bin/chrome', `#!${process.execPath}\nconsole.log('fixture 2')\n`)
+    assert.doesNotMatch((await run()).output, /^REUSE /)
+    assert.doesNotMatch((await run({ READ_ALOUD_REAL_SERVICE: '1' })).output, /^REUSE /)
+    assert.equal(existsSync(f.record('student-learning-browser')), false)
+    await run()
+    assert.doesNotMatch((await run({ AI_METRICS_TEST_DATABASE_URL: 'postgresql://127.0.0.1/fixture' })).output, /^REUSE /)
+    f.put('frontend/.env.local', 'PRIVATE_FIXTURE_VALUE=do-not-cache-or-report')
+    const bypassed = await run()
+    assert.doesNotMatch(bypassed.output, /REUSE|PRIVATE_FIXTURE_VALUE|do-not-cache-or-report/)
+    assert.equal(existsSync(f.record('student-learning-browser')), false)
+  } finally { f.cleanup() }
+})
+
+test('cancelling the wrapper returns failure and cannot preserve an earlier success record', async () => {
+  const f = fixture()
+  let child
+  try {
+    await f.run()
+    child = spawn(process.execPath, [script, 'frontend-student-learning', '--', ...unit], {
+      cwd: f.root, env: { ...f.env, LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_WAIT: '1' }, stdio: 'ignore',
+    })
+    const completed = new Promise(resolveResult => child.once('exit', (status, signal) => resolveResult({ status, signal })))
+    for (let attempt = 0; attempt < 100 && !existsSync(join(f.root, '.runtime/started')); attempt++) await delay(20)
+    assert.equal(existsSync(join(f.root, '.runtime/started')), true)
+    child.kill('SIGTERM')
+    const result = await completed
+    assert.equal(result.status, 143); assert.equal(existsSync(f.record()), false)
+    assert.doesNotMatch((await f.run()).output, /^REUSE /)
+  } finally { child?.kill('SIGKILL'); f.cleanup() }
+})
+
+test('external manifests, upload files and mutable tool state always execute even when the same path is reused', async () => {
+  const f = fixture()
+  try {
+    for (const key of ['TEXTBOOK_PREVIEW_MANIFEST', 'ANIMATION_MANIFEST', 'PHOTO_STUDY_BROWSER_IMAGE', 'TEST_CENTER_BROWSER_FIXTURE', 'VITE_CACHE_DIR', 'FFMPEG_PATH', 'VOICE_GLOW_VIDEO']) {
+      await f.run()
+      const file = '.runtime/external-fixture.json', extra = { [key]: join(f.root, file) }, before = f.count()
+      f.put(file, 'synthetic first input')
+      assert.doesNotMatch((await f.run(extra)).output, /^REUSE /, key)
+      assert.equal(existsSync(f.record()), false, key)
+      f.put(file, 'synthetic changed input at the same path')
+      assert.doesNotMatch((await f.run(extra)).output, /^REUSE /, key)
+      assert.equal(f.count(), before + 2, key)
+      assert.equal(existsSync(f.record()), false, key)
+    }
+  } finally { f.cleanup() }
+})
+
+test('browser service URLs and acceptance modes cannot reuse deterministic frontend results', async () => {
+  const f = fixture()
+  try {
+    for (const extra of [
+      { PHOTO_STUDY_BROWSER_BASE: 'http://127.0.0.1:55453' },
+      { PRODUCT_ANALYTICS_BROWSER_URL: 'http://127.0.0.1:55453' },
+      { PHOTO_STUDY_BROWSER_ACCEPTANCE: '1' },
+      { WRONG_QUESTION_NATURAL_ACCEPTANCE: '1' },
+      { COACH_CARD_COMPONENT_ACCEPTANCE: '1' },
+      { PHOTO_IMAGE_COMPONENT_ACCEPTANCE: '1' },
+      { LEARNING_MAP_STEPS_ACCEPTANCE: '1' },
+      { READ_ALOUD_REAL_SERVICE: '1' },
+    ]) {
+      await f.run()
+      const before = f.count()
+      assert.doesNotMatch((await f.run(extra)).output, /^REUSE /)
+      assert.doesNotMatch((await f.run(extra)).output, /^REUSE /)
+      assert.equal(f.count(), before + 2)
+      assert.equal(existsSync(f.record()), false)
+    }
+  } finally { f.cleanup() }
+})
