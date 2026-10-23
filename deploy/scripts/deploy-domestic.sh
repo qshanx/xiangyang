@@ -148,6 +148,7 @@ rollback() {
     pm2 stop "$BACKEND_PM2_NAME" || true
     exit "$exit_code"
   fi
+  OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" rollback "$release_dir" "$backup_dir" || echo "OCR rollback requires operator attention" >&2
   PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" rollback "$release_dir" "$backup_dir" || echo "Pi rollback requires operator attention" >&2
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
@@ -204,6 +205,10 @@ node "$PROJECT_DIR/deploy/scripts/sync-domestic-ai-gateway-backend-env.cjs" \
   "$domestic_gateway_env" "$backend_dir/.env"
 
 ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
+
+# New OCR capability is proven before the backend reads its endpoint on restart.
+# The previous OCR stays live; rollback restores its URL and removes only our candidate.
+OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" start "$release_dir" "$backup_dir"
 
 (
   cd "$release_dir/backend"

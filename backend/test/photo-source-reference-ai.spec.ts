@@ -4,19 +4,266 @@ import * as assert from 'node:assert/strict'
 import sharp = require('sharp')
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { cropRegions, validateLocatedQuestions } from '../src/student/photo-study/photo-regions'
 
 const flash = { id: 2, isActive: 1, allowStudentSelect: 1, provider: 'deepseek', modelCode: 'deepseek-flash', connectionStatus: 1, apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', updatedAt: new Date('2026-10-07T00:00:00.000Z'), encryptedApiKey: 'synthetic-never-dispatched' }
 const source = () => ({ title: '解方程组：\\begin{cases}x+y=3\\\\x-y=1\\end{cases}', type: 'short_answer', options: [], subject: '数学', difficulty: 1, userAnswer: '旧作答', correctAnswer: '旧答案', analysis: '旧解析', stepHints: ['旧提示'], diagramDescription: '图中AB平行CD', recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } })
 const answer = { solvable: true, correctAnswer: 'x=2，y=1', analysis: '相加得x=2，代回得y=1。' }
 const image = { mimeType: 'image/png', data: Buffer.from('synthetic-source-image') }
-function fixture(respond: (count: number) => unknown = count => count === 1 ? source() : answer, initial: any = flash) {
+function fixture(respond: (count: number) => unknown = count => count === 1 ? source() : answer, initial: any = flash, ocr?: any) {
   let model = { ...initial }
   const prisma = { aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => model[key] === value) ? [model] : [], findUnique: async () => model }, $executeRaw: async () => 1 }
-  const service = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled())
+  const service = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled(), undefined, undefined, ocr)
   const requests: any[] = []
   ;(service as any).requests.complete = async (request: any) => { requests.push(request); const result = respond(requests.length); return typeof result === 'string' ? result : JSON.stringify(result) }
   return { service, requests, replace: (next: any) => { model = next } }
 }
+
+test('OCR-grounded page location uses actual line coordinates and rejects a crop swallowing another question anchor', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+    { id: 2, text: 'first student work', confidence: 0.8, rect: { x: 100, y: 200, width: 300, height: 50 } },
+    { id: 3, text: '(3) next independent question', confidence: 0.9, rect: { x: 100, y: 300, width: 300, height: 30 } },
+  ]
+  let groups = [{ anchorLineId: 1, lineIds: [1, 2], materialRects: [] }, { anchorLineId: 3, lineIds: [3], materialRects: [] }]
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result.map(item => item.rect), [{ x: 84, y: 130, width: 332, height: 140 }, { x: 84, y: 280, width: 332, height: 70 }])
+  assert.match(requests[0].messages[0].content, /anchorLineId/)
+  const misclassified = fixture(() => ({ kind: 'single', questionCount: 1, question: source() }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  await assert.rejects(misclassified.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+  groups = [{ anchorLineId: 1, lineIds: [1, 2, 3], materialRects: [] }, { anchorLineId: 3, lineIds: [3], materialRects: [] }]
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+  groups = [{ anchorLineId: 1, lineIds: [1, 999], materialRects: [] }]
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+})
+
+test('OCR location preserves five independent choice tasks under one shared section instruction', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const shared = { x: 100, y: 50, width: 700, height: 40 }
+  const lines = [{ id: 1, text: 'Read the notice and choose an answer for each question.', confidence: 0.95, rect: shared }]
+  const groups = Array.from({ length: 5 }, (_, index) => {
+    const y = 150 + index * 150, anchorLineId = 2 + index * 4
+    lines.push({ id: anchorLineId, text: `${index + 1}. Choose the word for sentence ${index + 1}.`, confidence: 0.95, rect: { x: 100, y, width: 650, height: 30 } })
+    for (const [offset, label] of ['A', 'B', 'C'].entries()) lines.push({ id: anchorLineId + offset + 1, text: `${label}. word ${index + 1}-${label}`, confidence: 0.95, rect: { x: 120 + offset * 220, y: y + 45, width: 180, height: 30 } })
+    return { anchorLineId, lineIds: [anchorLineId, anchorLineId + 1, anchorLineId + 2, anchorLineId + 3], materialRects: [shared] }
+  })
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const located = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(located.length, 5)
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].messages[0].content, /独立作答任务/)
+  assert.match(requests[0].messages[0].content, /每小题各有自己一套 A\/B\/C/)
+  assert.match(requests[0].messages[0].content, /共用说明、阅读材料或图表不是另一道题/)
+  assert.match(requests[0].messages[0].content, /必须沿用前一小问结果的相互依赖小问才保留同题/)
+  for (const [index, item] of located.entries()) {
+    assert.equal(item.source, undefined, 'each crop is recognized separately, never as a compound source card')
+    assert.deepEqual(item.materialRects, [shared])
+    const own = lines.filter(line => groups[index].lineIds.includes(line.id))
+    assert.ok(own.every(line => item.rect.x <= line.rect.x && item.rect.y <= line.rect.y && item.rect.x + item.rect.width >= line.rect.x + line.rect.width && item.rect.y + item.rect.height >= line.rect.y + line.rect.height))
+    if (index < located.length - 1) assert.ok(item.rect.y + item.rect.height < located[index + 1].rect.y, 'adjacent tasks and their option groups do not mix')
+  }
+})
+
+async function denseGroundedFixture(refined?: unknown, options: { shared?: boolean; signal?: AbortController } = {}) {
+  const data = await sharp({ create: { width: 1000, height: 2000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const rootLines = Array.from({ length: 16 }, (_, index) => ({ id: index + 1, text: `visible task fragment ${index + 1}`, confidence: 0.9, rect: { x: 200, y: 200 + index * 12, width: 400, height: 10 } }))
+  const localLines = rootLines.map((line, index) => ({ ...line, rect: { x: 50, y: 50 + index * 50, width: 800, height: 20 } }))
+  const ids = rootLines.map(line => line.id)
+  let ocrCalls = 0
+  const initial = { kind: 'regions', questions: [{ anchorLineId: 1, lineIds: ids, materialRects: options.shared ? [{ x: 50, y: 50, width: 100, height: 100 }] : [] }] }
+  const response = refined || { kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: ids.slice(0, 8), materialRects: [] },
+    { anchorLineId: 9, lineIds: ids.slice(8), materialRects: [] },
+  ] }
+  const value = fixture(count => {
+    if (count === 1) { options.signal?.abort(new Error('cancelled by caller')); return initial }
+    return response
+  }, flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ++ocrCalls === 1 ? rootLines : localLines }) })
+  return { ...value, data, ids, ocrCalls: () => ocrCalls }
+}
+
+test('dense grounded regions receive a local visual check and map child coordinates to the original page', async () => {
+  const f = await denseGroundedFixture()
+  const result = await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data })
+  assert.equal(result.length, 2)
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.ocrCalls(), 2)
+  const preview = f.requests[1].messages[1].content.find((item: any) => item.type === 'image_url').image_url.url
+  const dimensions = await sharp(Buffer.from(preview.split(',')[1], 'base64')).metadata()
+  assert.equal(dimensions.width, 400)
+  assert.equal(dimensions.height, 380)
+  assert.deepEqual(result[0].rect, { x: 214, y: 411, width: 332, height: 154 })
+  assert.deepEqual(result[1].rect, { x: 214, y: 565, width: 332, height: 155 })
+})
+
+test('local recognition of one dependent task preserves its original full region', async () => {
+  const f = await denseGroundedFixture({ kind: 'regions', questions: [{ anchorLineId: 1, lineIds: Array.from({ length: 16 }, (_, i) => i + 1), materialRects: [] }] })
+  assert.deepEqual(await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data }), [{ rect: { x: 200, y: 400, width: 400, height: 380 }, materialRects: [] }])
+})
+
+test('invalid local grouping keeps the original candidate and never admits duplicate source IDs', async () => {
+  const f = await denseGroundedFixture({ kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: [1, 2, 9], materialRects: [] },
+    { anchorLineId: 9, lineIds: [9, 10], materialRects: [] },
+  ] })
+  assert.deepEqual(await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data }), [{ rect: { x: 200, y: 400, width: 400, height: 380 }, materialRects: [] }])
+  assert.equal(f.requests.length, 2)
+})
+
+test('dense candidates with shared materials are not recropped automatically', async () => {
+  const f = await denseGroundedFixture(undefined, { shared: true })
+  const result = await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data })
+  assert.equal(f.requests.length, 1)
+  assert.deepEqual(result[0].materialRects, [{ x: 50, y: 100, width: 100, height: 200 }])
+})
+
+test('caller cancellation prevents any local OCR or provider request after initial location', async () => {
+  const signal = new AbortController(), f = await denseGroundedFixture(undefined, { signal })
+  await assert.rejects(f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data: f.data }, signal.signal), /cancelled by caller/)
+  assert.equal(f.requests.length, 1)
+  assert.equal(f.ocrCalls(), 1)
+})
+
+test('local visual checks are capped at two dense regions per page', async () => {
+  const data = await sharp({ create: { width: 1000, height: 4000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = Array.from({ length: 48 }, (_, index) => ({ id: index + 1, text: `task fragment ${index}`, confidence: 0.9, rect: { x: 200, y: 100 + Math.floor(index / 16) * 300 + index % 16 * 8, width: 300, height: 6 } }))
+  const groups = Array.from({ length: 3 }, (_, index) => ({ anchorLineId: 1 + index * 16, lineIds: lines.slice(index * 16, (index + 1) * 16).map(line => line.id), materialRects: [] }))
+  const local = lines.slice(0, 16).map((line, index) => ({ ...line, rect: { x: 100, y: 50 + index * 50, width: 500, height: 20 } }))
+  let ocrCalls = 0
+  const f = fixture(count => ({ kind: 'regions', questions: count === 1 ? groups : [{ anchorLineId: 1, lineIds: local.map(line => line.id), materialRects: [] }] }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ++ocrCalls === 1 ? lines : local }) })
+  assert.equal((await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })).length, 3)
+  assert.equal(f.requests.length, 3)
+  assert.equal(ocrCalls, 3)
+})
+
+test('the remaining local check prioritizes a dense child over an unrelated next region', async () => {
+  const data = await sharp({ create: { width: 1000, height: 4000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const first = Array.from({ length: 32 }, (_, index) => ({ id: index + 1, text: `first section ${index}`, confidence: 0.9, rect: { x: 100, y: 100 + index * 6, width: 400, height: 5 } }))
+  const second = Array.from({ length: 16 }, (_, index) => ({ id: index + 33, text: `next section ${index}`, confidence: 0.9, rect: { x: 650, y: 650 + index * 8, width: 200, height: 6 } }))
+  // The first crop is (84,320,432,924); these rows observe the same glyphs.
+  const local = first.map((line, index) => ({ ...line, rect: { x: 37, y: 86 + index * 26, width: 926, height: 22 } }))
+  const group = (ids: number[]) => ({ anchorLineId: ids[0], lineIds: ids, materialRects: [] })
+  let ocrCalls = 0
+  const f = fixture(count => ({ kind: 'regions', questions: count === 1 ? [group(first.map(line => line.id)), group(second.map(line => line.id))]
+    : count === 2 ? [group(local.slice(0, 4).map(line => line.id)), group(local.slice(4).map(line => line.id))]
+      : [group(local.slice(4, 18).map(line => line.id)), group(local.slice(18).map(line => line.id))] }), flash,
+  { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ++ocrCalls === 1 ? [...first, ...second] : local }) })
+  const result = await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(result.length, 4)
+  assert.equal(f.requests.length, 3, 'two total local checks even when descending into a child')
+  const preview = f.requests[2].messages[1].content.find((item: any) => item.type === 'image_url').image_url.url
+  assert.ok((await sharp(Buffer.from(preview.split(',')[1], 'base64')).metadata()).width! > 300, 'the remaining check must inspect the first region child, not the narrow unrelated next region')
+  assert.equal(result.at(-1)!.rect.width, 232, 'the unrelated original region remains unchanged when the budget is used')
+})
+
+test('OCR-grounded location carries visible option glyphs missing from OCR through a checked supplement region', async () => {
+  const data = await sharp({ create: { width: 1000, height: 500, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '1. Choose a word.', confidence: 0.9, rect: { x: 100, y: 100, width: 300, height: 30 } },
+    { id: 2, text: 'A. first', confidence: 0.9, rect: { x: 100, y: 180, width: 100, height: 30 } },
+    { id: 3, text: 'B. second', confidence: 0.9, rect: { x: 400, y: 180, width: 100, height: 30 } },
+    { id: 4, text: '2. Next independent task.', confidence: 0.9, rect: { x: 100, y: 400, width: 600, height: 30 } },
+  ]
+  const supplement = { x: 700, y: 175, width: 200, height: 50 }
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: [1, 2, 3], materialRects: [supplement] },
+    { anchorLineId: 4, lineIds: [4], materialRects: [] },
+  ] }), flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result[0].materialRects, [{ x: 700, y: 87, width: 200, height: 26 }])
+  assert.deepEqual(result[1].materialRects, [])
+  assert.match(requests[0].messages[0].content, /OCR漏识别但原图清楚可见的选项、题干或作答/)
+  assert.match(requests[0].messages[0].content, /不覆盖相邻独立题的题号、题干和选项/)
+})
+
+test('OCR page furniture is excluded from question grouping without discarding numeric student answers', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(10) calculate', confidence: 0.9, rect: { x: 580, y: 760, width: 200, height: 35 } },
+    { id: 2, text: '42', confidence: 0.9, rect: { x: 590, y: 840, width: 60, height: 25 } },
+    { id: 3, text: '3', confidence: 0.9, rect: { x: 545, y: 983, width: 12, height: 12 } },
+  ]
+  let ids = [1, 2]
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: [{ anchorLineId: 1, lineIds: ids, materialRects: [] }] }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.ok(result[0].rect.y + result[0].rect.height >= 865, 'numeric work stays inside the crop')
+  const sent = requests[0].messages[1].content[0].text
+  assert.ok(!sent.includes('"id":3,'), 'isolated centered page number must not be offered as question work')
+  ids = [1, 2, 3]
+  await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/)
+})
+
+test('OCR-grounded crops never shrink observed glyph bounds when adjacent OCR boxes slightly overlap', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+    { id: 2, text: 'student work last row', confidence: 0.8, rect: { x: 100, y: 280, width: 300, height: 20 } },
+    { id: 3, text: '(3) next fraction', confidence: 0.9, rect: { x: 100, y: 295, width: 300, height: 35 } },
+  ]
+  const { service } = fixture(() => ({ kind: 'regions', questions: [
+    { anchorLineId: 1, lineIds: [1, 2], materialRects: [] },
+    { anchorLineId: 3, lineIds: [3], materialRects: [] },
+  ] }), flash, { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.ok(result[0].rect.y + result[0].rect.height >= 301, 'first OCR glyph bounds retain a pixel guard, not the next top')
+  assert.ok(result[1].rect.y <= 294, 'fraction numerator bounds retain a pixel guard, not a guessed midpoint')
+})
+
+test('OCR padding cannot swallow a diagonally adjacent anchor and preserves observed glyphs', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  for (const [x, y] of [[405, 185], [85, 185], [405, 135], [85, 135]]) {
+    for (const reversed of [false, true]) {
+      const lines = [
+        { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+        { id: 2, text: '(2)', confidence: 0.9, rect: { x, y, width: 10, height: 10 } },
+      ]
+      const ordered = reversed ? [...lines].reverse() : lines
+      const { service } = fixture(() => ({ kind: 'regions', questions: ordered.map(line => ({ anchorLineId: line.id, lineIds: [line.id], materialRects: [] })) }), flash,
+        { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+      const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+      for (const [index, item] of result.entries()) {
+        const own = ordered[index].rect, other = ordered[1 - index].rect
+        const cx = other.x + other.width / 2, cy = other.y + other.height / 2
+        assert.ok(!(cx > item.rect.x && cx < item.rect.x + item.rect.width && cy > item.rect.y && cy < item.rect.y + item.rect.height), `padding swallowed other anchor at ${x},${y}`)
+        assert.ok(item.rect.x <= own.x && item.rect.y <= own.y && item.rect.x + item.rect.width >= own.x + own.width && item.rect.y + item.rect.height >= own.y + own.height, 'all observed glyph bounds survive')
+      }
+    }
+  }
+})
+
+test('OCR material crops reject other question anchors but retain legitimate shared diagrams', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = [
+    { id: 1, text: '(1) first', confidence: 0.9, rect: { x: 100, y: 150, width: 300, height: 30 } },
+    { id: 2, text: '(2) next', confidence: 0.9, rect: { x: 100, y: 400, width: 300, height: 30 } },
+  ]
+  const shared = { x: 50, y: 30, width: 900, height: 50 }
+  const groups = lines.map(line => ({ anchorLineId: line.id, lineIds: [line.id], materialRects: [shared] }))
+  const { service } = fixture(() => ({ kind: 'regions', questions: groups }), flash,
+    { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines }) })
+  for (const group of groups) {
+    group.materialRects = [{ x: 0, y: 0, width: 1000, height: 1000 }]
+    await assert.rejects(service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /文字位置|题目区域/, 'whole-page material must not bypass cross-question protection')
+    group.materialRects = [shared]
+  }
+  const located = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  const page = { id: 'paper', width: 1000, height: 1000, data }
+  const regions = validateLocatedQuestions(located, page)
+  for (const [index, item] of located.entries()) {
+    assert.deepEqual(item.materialRects, [shared], 'legal shared diagram must not be dropped')
+    const cropped = await cropRegions(regions[index], [page])
+    const metadata = await sharp(cropped.data).metadata()
+    assert.equal(metadata.width, shared.width)
+    assert.equal(metadata.height, shared.height + item.rect.height, 'shared diagram remains in actual composite')
+  }
+})
 
 test('source returns after one call and persists raw cases separately from rendered cases', async () => {
   const { service, requests } = fixture()
@@ -41,6 +288,36 @@ test('source returns after one call and persists raw cases separately from rende
   assert.equal(requests[1].temperature, 0.2)
 })
 
+test('photo source rejects mixed choice groups before option truncation on crop and whole-page paths', async () => {
+  const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
+  for (const labels of [['A', 'B', 'A', 'B'], ['A', 'B', 'a'], 'ABCDEFGHI'.split('')]) {
+    const card = { ...source(), title: 'Choose one answer.', type: 'single_choice', options: labels.map(label => ({ label, content: `Choice ${label}` })) }
+    for (const wholePage of [false, true]) {
+      const { service, requests } = fixture(() => wholePage ? { kind: 'single', questionCount: 1, question: card } : card)
+      await assert.rejects(wholePage ? service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }) : service.recognizePhotoStudyQuestionSource(image), /选项|独立题/)
+      assert.equal(requests.length, 1, 'invalid single-card structure never starts reference solving')
+    }
+  }
+  const options = 'ABCDEFGH'.split('').map(label => ({ label, content: `Choice ${label}` }))
+  const { service } = fixture(() => ({ ...source(), type: 'single_choice', options }))
+  assert.deepEqual((await service.recognizePhotoStudyQuestionSource(image)).rawCard.options, options)
+})
+
+test('missing option bodies stay incomplete before filtering on crop and whole-page paths', async () => {
+  const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
+  for (const content of ['', '  \n ', undefined, null, 7]) for (const wholePage of [false, true]) {
+    const card = { ...source(), type: 'single_choice', knowledgePoints: ['Synthetic grammar'], options: [{ label: 'A', content: 'one' }, { label: 'B', content }, { label: 'C', content: 'three' }] }
+    const { service, requests } = fixture(() => wholePage ? { kind: 'single', questionCount: 1, question: card } : card)
+    const recognized = wholePage ? (await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }))[0].source! : await service.recognizePhotoStudyQuestionSource(image)
+    for (const parsed of [recognized.rawCard, recognized.displayCard]) {
+      assert.equal(parsed.recognitionEvidence?.complete, false, 'filtering an unreadable B must not promote A/C to a complete question')
+      assert.deepEqual(parsed.recognitionEvidence?.missing, ['选项不完整'])
+      assert.deepEqual(parsed.knowledgePoints, ['Synthetic grammar'])
+    }
+    assert.equal(requests.length, 1, 'incomplete source must not start reference solving')
+  }
+})
+
 test('whole-page single returns source without reference; regions do not create source', async () => {
   const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
   const single = fixture(() => ({ kind: 'single', questionCount: 1, question: source() }))
@@ -51,6 +328,63 @@ test('whole-page single returns source without reference; regions do not create 
   const multiple = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 20, pageHeight: 30, questions: [{ rect: { x: 0, y: 0, width: 1000, height: 400 }, materialRects: [] }, { rect: { x: 0, y: 500, width: 1000, height: 500 }, materialRects: [] }] }))
   assert.ok((await multiple.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })).every(region => !region.source))
   assert.equal(multiple.requests.length, 1)
+})
+
+test('photo reference rejects historical mixed or empty-body choice cards before provider dispatch', async () => {
+  const invalid = [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')].map(labels => labels.map(label => ({ label, content: `Choice ${label}` })))
+  invalid.push([{ label: 'A', content: 'one' }, { label: 'B', content: '  ' }, { label: 'C', content: 'three' }])
+  for (const options of invalid) {
+    const { service, requests } = fixture()
+    const recognized = await service.recognizePhotoStudyQuestionSource(image)
+    const card = { ...recognized.rawCard, type: 'single_choice' as const, options }
+    await assert.rejects(service.reviewPhotoStudySource(card, recognized.model), /选项/)
+    await assert.rejects(service.reviewPhotoStudyQuestion(card), /选项/)
+    assert.equal(requests.length, 1, 'neither source receipt nor edited-card review may dispatch the mixed card')
+  }
+})
+
+test('automatic worksheet crops stop before the next same-column question without clipping another column or shared material', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  // Captured failure pattern: questions 2/3 extend into independently located
+  // questions 4/5. The long left-column answer is not bounded by right-column 4.
+  const material = { x: 50, y: 40, width: 900, height: 50 }
+  const rects = [
+    { x: 540, y: 140, width: 300, height: 170 },
+    { x: 170, y: 280, width: 300, height: 180 },
+    { x: 540, y: 280, width: 300, height: 100 },
+    { x: 170, y: 440, width: 300, height: 100 },
+    { x: 170, y: 100, width: 300, height: 170 },
+  ]
+  const original = structuredClone(rects)
+  const { service } = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 1000,
+    questions: rects.map(rect => ({ rect, materialRects: [material] })) }))
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result.map(item => item.rect), [
+    { x: 524, y: 120, width: 332, height: 160 },
+    { x: 154, y: 275, width: 332, height: 165 },
+    { x: 524, y: 280, width: 332, height: 120 },
+    { x: 154, y: 440, width: 332, height: 120 },
+    { x: 154, y: 80, width: 332, height: 195 },
+  ])
+  assert.ok(result.every(item => !item.source && JSON.stringify(item.materialRects) === JSON.stringify([material])))
+  assert.deepEqual(rects, original, 'model result and source coordinates remain immutable')
+})
+
+test('automatic multi-question crops retain edge glyphs with bounded whitespace, not the neighbouring question', async () => {
+  const data = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="1000" height="1000" fill="white"/><rect x="100" y="184" width="8" height="10"/><rect x="100" y="312" width="8" height="6"/></svg>')).png().toBuffer()
+  const rects = [{ x: 100, y: 200, width: 300, height: 100 }, { x: 100, y: 320, width: 300, height: 100 }]
+  const { service } = fixture(() => ({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 1000,
+    questions: rects.map(rect => ({ rect, materialRects: [] })) }))
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.deepEqual(result.map(item => item.rect), [
+    { x: 84, y: 180, width: 332, height: 130 },
+    { x: 84, y: 310, width: 332, height: 130 },
+  ], 'small localization error must not cut a fraction numerator; padding meets only in the gap')
+  for (const item of result) {
+    const cropped = await cropRegions([{ pageId: 'paper', rect: item.rect }], [{ id: 'paper', width: 1000, height: 1000, data }])
+    const pixels = await sharp(cropped.data).greyscale().raw().toBuffer()
+    assert.ok(pixels.filter(value => value < 128).length >= 40, 'edge numerator pixels survive the actual crop')
+  }
 })
 
 test('model version, endpoint, activity and model identity changes fail before dispatch', async () => {

@@ -5,6 +5,7 @@ import { PHOTO_REFERENCE_PROTOCOL, photoStudySolverInput, StudentWrongQuestionAi
 import { PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT } from '../wrong-question-coach-instructions'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import type { Region } from './photo-study.types'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 type Tx = Prisma.TransactionClient
 export type PhotoReferenceBudget = { startedAt: number; deadlineAt: number; token: string }
@@ -23,6 +24,7 @@ const leaseMs = 5000
 const fingerprint = (source: PhotoStudySourceRecognition) => createHash('sha256').update(JSON.stringify({ input: photoStudySolverInput(source.rawCard), model: { id: source.model.id, provider: source.model.provider, modelCode: source.model.modelCode, apiEndpoint: source.model.apiEndpoint, updatedAt: source.model.updatedAt }, protocol: PHOTO_REFERENCE_PROTOCOL, prompt: PHOTO_STUDY_INDEPENDENT_REFERENCE_PROMPT, maxTokens: 6000, temperature: 0.2, topP: 1, thinking: 'disabled' })).digest('hex')
 const regionInput = (regions: unknown) => Array.isArray(regions) ? regions.map(region => ({ pageId: region.pageId, rect: { x: region.rect?.x, y: region.rect?.y, width: region.rect?.width, height: region.rect?.height }, role: region.role || 'stem' })) : regions
 const referenceComplete = (reference: PhotoReferenceView['reference']) => !!reference?.correctAnswer?.trim() && !!reference.analysis?.trim()
+const sourceOptionsValid = (source: PhotoStudySourceRecognition) => validPhotoChoiceOptions(source.rawCard?.options) && validPhotoChoiceOptions(source.displayCard?.options)
 function taskFrom(value: unknown): Task | undefined {
   const task = value as Task | undefined
   return task?.version === 1 && typeof task.sourceEpoch === 'string' && !!task.budget?.token ? task : undefined
@@ -120,6 +122,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
   async createPending(tx: Tx, input: { userId: number; batchId: string; candidateId: string; source: PhotoStudySourceRecognition; regions: Region[] }, budget?: PhotoReferenceBudget): Promise<PhotoReferenceBinding> {
     const card = input.source.rawCard
     if (!budget || Date.now() >= budget.deadlineAt) throw new ConflictException(timeoutMessage)
+    if (!sourceOptionsValid(input.source)) throw new BadRequestException(PHOTO_CHOICE_OPTIONS_ERROR)
     if (!input.source.requiresReference || !card.title.trim() || card.recognitionEvidence?.complete !== true || card.recognitionEvidence.missing.length || !Array.isArray(card.options) || (['choice', 'single_choice', 'multiple_choice'].includes(card.type) && (card.options.length < 2 || card.options.some(option => !option.label.trim() || !option.content.trim())))) throw new BadRequestException('完整题面校验通过后才能生成参考答案')
     await this.lock(tx, `${input.userId}:${namespace}${input.candidateId}`)
     const task: Task = { version: 1, candidateId: input.candidateId, batchId: input.batchId, sourceEpoch: randomUUID(), fingerprint: fingerprint(input.source), source: input.source, regions: input.regions, budget, status: 'pending', error: null, attempt: 0, budgetReleased: false }
@@ -141,7 +144,10 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
     for (const receipt of receipts) {
       const task = taskFrom(receipt.result)
       if (!task) continue
-      result.set(task.candidateId, matches(byId.get(task.candidateId) || null, task, userId) ? view(task) : { ...view(task), status: 'cancelled', reference: undefined, error: staleMessage })
+      const candidate = byId.get(task.candidateId)
+      const invalidOptions = !sourceOptionsValid(task.source) || candidate?.card != null && !validPhotoChoiceOptions((candidate.card as unknown as UploadedWrongQuestionCard).options)
+      result.set(task.candidateId, invalidOptions ? { ...view(task), status: 'failed', reference: undefined, error: PHOTO_CHOICE_OPTIONS_ERROR }
+        : matches(candidate || null, task, userId) ? view(task) : { ...view(task), status: 'cancelled', reference: undefined, error: staleMessage })
     }
     return result
   }
@@ -165,12 +171,14 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
   async requireReady(tx: Tx, candidate: Candidate, binding: PhotoReferenceBinding): Promise<{ correctAnswer: string; analysis: string }>
   async requireReady(tx: Tx, candidate: Candidate, binding?: PhotoReferenceBinding): Promise<{ correctAnswer: string; analysis: string } | undefined>
   async requireReady(tx: Tx, candidate: Candidate, binding?: PhotoReferenceBinding): Promise<{ correctAnswer: string; analysis: string } | undefined> {
+    if (candidate.card != null && !validPhotoChoiceOptions((candidate.card as UploadedWrongQuestionCard).options)) throw new ConflictException(PHOTO_CHOICE_OPTIONS_ERROR)
     const userId = candidate.batch.userId
     // Consumers hold the candidate row and fence the batch in their short transaction.
     // Do not take a task lock here: cancellation may already hold the batch row.
     const receipt = await tx.photoStudyReceipt.findUnique({ where: taskKey(userId, candidate.id) })
     const task = taskFrom(receipt?.result)
     if (!task) { if (binding) throw new ConflictException(staleMessage); return undefined }
+    if (!sourceOptionsValid(task.source)) throw new ConflictException(PHOTO_CHOICE_OPTIONS_ERROR)
     if (!matches(candidate, task, userId) || binding && (binding.candidateId !== candidate.id || binding.sourceEpoch !== task.sourceEpoch || binding.fingerprint !== task.fingerprint)) throw new ConflictException(staleMessage)
     if (task.status !== 'ready' || !referenceComplete(task.reference)) throw new ConflictException(task.error || '参考答案尚未完成，请稍后重试')
     return task.reference!
@@ -211,6 +219,11 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
       if (!task || !active(task)) return undefined
       if (task.status === 'running' && (task.leaseUntil || 0) > now && task.budget.deadlineAt > now) return undefined
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { batch: true } })
+      if (!sourceOptionsValid(task.source) || candidate?.card != null && !validPhotoChoiceOptions((candidate.card as unknown as UploadedWrongQuestionCard).options)) {
+        const next: Task = { ...task, status: 'failed', reference: undefined, error: PHOTO_CHOICE_OPTIONS_ERROR }
+        await tx.photoStudyReceipt.update({ where: taskKey(userId, candidateId), data: { result: json(next) } })
+        return next
+      }
       if (fingerprint(task.source) !== task.fingerprint) {
         const next: Task = { ...task, status: 'failed', error: '参考模型协议已变化，请重新识别' }
         await tx.photoStudyReceipt.update({ where: taskKey(userId, candidateId), data: { result: json(next) } })

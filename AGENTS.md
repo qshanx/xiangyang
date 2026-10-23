@@ -18,7 +18,7 @@
 - UI 开发先读 [当前设计系统](docs/ui-design-system.md) 和 [组件使用合同](frontend/src/components/README.md)，按正式组件、生产页面范例及主题适用范围实施；根目录 `design.md` 保留为 Meadow 历史设计，当前主题规则以这两个入口及实际源码为准。
 - 基础控件沿用 Element Plus；普通页头复用 `PageHeader`，需要页宽容器与正文时用 `StudentPageHeader` 默认 slot；业务共享组件按合同使用。不要推广遗留 `StudentCard`，不要把 Demo 的 `useLearningCoach` 当作生产统一层。
 - 同时审查组件选择和组件内部主题消费。默认 garden 保留黄色行动、绿色选中，smart-blue、教师/管理端、品牌与已批准的录音/手机错题本局部主题分别遵守适用范围；不得机械地把所有绿色替换为 primary。
-- 修改组件时，在关联 Issue 写明最低功能保证、受保护行为、例外及源码/单测、真实浏览器、真实后端三层证据。开发专用 `/prototype/ui-components` 示例仅在 `npm run preview:student-ui` 可用，不能当作生产路径验收。
+- 修改组件时，在关联 Issue 写明最低功能保证、受保护行为、例外及源码/单测、真实浏览器、真实后端三层证据。开发专用 `URL /prototype/ui-components` 示例仅在 `npm run preview:student-ui` 可用，不能当作生产路径验收。
 
 ## 手机端与电脑端 UI 独立验收
 
@@ -55,7 +55,7 @@
 ## CI 执行位置
 
 - CI 测试与构建统一使用本地 `bash scripts/local-ci.sh`。
-- 不得恢复 `.github/workflows/ci.yml`、`core-learning-ci.yml` 或新增替代它们的云端 CI，除非阿磊明确要求。
+- 不得恢复 `历史已移除云端工作流 .github/workflows/ci.yml`、`历史已移除云端工作流 core-learning-ci.yml` 或新增替代它们的云端 CI，除非阿磊明确要求。
 - GitHub Actions 保留部署及独立生产验收；部署必须校验对应提交的 `local-ci` 成功记录。
 
 ## 节约本地 CI 资源

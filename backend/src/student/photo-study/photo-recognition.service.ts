@@ -7,6 +7,7 @@ import { PhotoStudyService } from './photo-study.service'
 import { cropRegions, validateLocatedQuestions, validateRegions } from './photo-regions'
 import type { BatchView, CandidateView, EditableCard, Region } from './photo-study.types'
 import { PhotoReferenceService, type PhotoReferenceBudget } from './photo-reference.service'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const validId = (value: string) => { if (!idPattern.test(value)) throw new BadRequestException('编号无效'); return value }
@@ -16,6 +17,7 @@ const placeholder = /^(?:待确认|待补充|未识别|无法识别|无法辨认
 const readable = (value: unknown) => typeof value === 'string' && !!value.trim() && !placeholder.test(value.trim())
 const completeCard = (card: UploadedWrongQuestionCard): boolean => {
   if (!readable(card.title) || !readable(card.correctAnswer) || (card.analysis && !readable(card.analysis)) || !Array.isArray(card.options)) return false
+  if (!validPhotoChoiceOptions(card.options)) return false
   if (['choice', 'single_choice', 'multiple_choice'].includes(card.type)) {
     if (card.options.length < 2 || card.options.some(option => !readable(option.label) || !readable(option.content))) return false
     const labels = card.correctAnswer.toUpperCase().split(/[,，、\s]+/).filter(Boolean)
@@ -173,7 +175,7 @@ export class PhotoRecognitionService {
         throw new BadRequestException(['choice', 'single_choice', 'multiple_choice'].includes(card.type) ? '题卡校验阶段：options或correctAnswer不完整或标签不匹配，请核对选项及参考答案' : '题卡校验阶段：title或correctAnswer缺失，请补题干后重新识别')
       }
     } catch (error) {
-      const message = error instanceof BadRequestException || error instanceof ConflictException || error instanceof WrongQuestionAnalysisUnavailableError && (/官方接口|未配置可用的图片模型/.test(error.message) || ['核对参考答案阶段：correctAnswer与options标签不匹配', '题面仍缺必要条件，请补拍或补录'].includes(error.message))
+      const message = error instanceof BadRequestException || error instanceof ConflictException || error instanceof WrongQuestionAnalysisUnavailableError && (/官方接口|未配置可用的图片模型/.test(error.message) || ['核对参考答案阶段：correctAnswer与options标签不匹配', '题面仍缺必要条件，请补拍或补录', PHOTO_CHOICE_OPTIONS_ERROR].includes(error.message))
         ? error.message : '识别失败，请重试'
       return this.settleRecognition(userId, candidateId, claimed, { status: 'failed', ...(editableRecovery ? { card: editableRecovery as Prisma.InputJsonValue } : rawCard ? { card: rawCard as unknown as Prisma.InputJsonValue } : {}), ...(rawCard ? { rawCard: rawCard as unknown as Prisma.InputJsonValue, recognitionEvidence: rawCard.recognitionEvidence as unknown as Prisma.InputJsonValue } : {}), error: message })
     }
