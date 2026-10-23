@@ -1,3 +1,4 @@
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -12,7 +13,7 @@ import { StudentUploadedWrongQuestionService } from '../src/student/student-uplo
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
 import { coachAgentHistory, newCoachAgentState } from '../src/student/coach-agent-state'
-import { modelAgentFingerprint, readVerifiedCoachAgentCapability } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { coachToolFingerprint, type CoachAgentExecution } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { CoachUiInput, CoachUiSubmission } from '../src/learning-core/public/v1/coach-agent-ui'
@@ -54,7 +55,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   const other = await db.user.create({ data: { username: `agent-other-${suffix}`, password: 'synthetic-unused', name: '其他合成学生' } })
   const modelCode = `agent-${suffix}`
   let model = await db.aiModel.create({ data: { name: modelCode, provider: 'ollama', modelCode, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, allowStudentSelect: 1, connectionStatus: 1 } })
-  model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode } } })
+  model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode, evidence: syntheticAgentEvidence(modelCode) } } })
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
   let response: 'card' | 'text' | 'fail' | 'partial-fail' = 'card'
   let replyText = '一起检查符号。'
@@ -154,6 +155,24 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal((await read(recovery.id))[3].content, interrupted[3].content)
     assert.equal(calls, callsBeforeUnavailable)
     await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: model.agentCapability as any } })
+    for (const temperature of [model.temperature, 0.17]) {
+      const changed = { ...model, temperature }
+      const freshProof = { ...(model.agentCapability as any), configFingerprint: modelAgentFingerprint(changed), evidence: syntheticAgentEvidence(modelCode) }
+      await db.aiModel.update({ where: { id: model.id }, data: { temperature, agentCapability: freshProof } })
+      assert.ok(readVerifiedCoachAgentCapability(await db.aiModel.findUniqueOrThrow({ where: { id: model.id } }), modelCode))
+      await assert.rejects(send(recovery.id, retryDto), /配置已变化/)
+      const rejected = await read(recovery.id)
+      assert.equal(calls, callsBeforeUnavailable); assert.equal(rejected[3].content, interrupted[3].content)
+      assert.deepEqual((rejected[3].agentState as any).binding, (interrupted[3].agentState as any).binding)
+    }
+    await db.aiModel.update({ where: { id: model.id }, data: { temperature: model.temperature, agentCapability: model.agentCapability as any } })
+    const legacyState: any = { ...(interrupted[3].agentState as any) }; delete legacyState.binding
+    await db.chatMessage.update({ where: { id: interrupted[3].id }, data: { agentState: legacyState } })
+    await assert.rejects(send(recovery.id, retryDto), /配置已变化/)
+    const a0LegacyHistory: any = await controller.getMessages(recovery.id, req, { limit: '30', direction: 'older', agentUiVersion: '1' })
+    assert.equal(a0LegacyHistory.items.at(-1).content, interrupted[3].content); assert.equal(calls, callsBeforeUnavailable)
+    await db.chatMessage.update({ where: { id: interrupted[3].id }, data: { agentState: interrupted[3].agentState as any } })
+    t.diagnostic('A0 verified: ordinary PG recovery rejects reverified config/proof and missing legacy binding without model calls or history loss')
     const prepareBeforeClarify = (service as any).prepareTeachingInstruction
     ;(service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'clarify', message: '请重新选择' } })
     try { await assert.rejects(send(recovery.id, retryDto), /配置已变化/) }
@@ -535,6 +554,24 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     await assert.rejects(wrongRecovery.send(wrongRecovery.body), /配置已变化/)
     assert.equal(calls, beforeWrongRevokeRetry); assert.equal((await wrongRecovery.stored()).messages[3].content, '先检查条件。')
     await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: model.agentCapability as any } })
+    for (const temperature of [model.temperature, 0.17]) {
+      const changed = { ...model, temperature }
+      await db.aiModel.update({ where: { id: model.id }, data: { temperature, agentCapability: { ...(model.agentCapability as any), configFingerprint: modelAgentFingerprint(changed), evidence: syntheticAgentEvidence(modelCode) } } })
+      await assert.rejects(wrongRecovery.send(wrongRecovery.body), /配置已变化/)
+      const rejected = await wrongRecovery.stored()
+      assert.equal(calls, beforeWrongRevokeRetry); assert.equal(rejected.messages[3].content, wrongFailed.messages[3].content)
+      assert.deepEqual(rejected.messages[3].agentState.binding, wrongFailed.messages[3].agentState.binding)
+    }
+    await db.aiModel.update({ where: { id: model.id }, data: { temperature: model.temperature, agentCapability: model.agentCapability as any } })
+    const a0LegacyWrong = await db.wrongQuestion.findUniqueOrThrow({ where: { id: wrongRecovery.id } })
+    const legacyWrongState = structuredClone(a0LegacyWrong.coachingState) as any
+    delete legacyWrongState.conversation.messages[3].agentState.binding
+    await db.wrongQuestion.update({ where: { id: wrongRecovery.id }, data: { coachingState: legacyWrongState } })
+    await assert.rejects(wrongRecovery.send(wrongRecovery.body), /配置已变化/)
+    assert.equal((await new WrongQuestionConversationSession(observer, ai).read(student.id, wrongRecovery.id)).messages[3].content, '先检查条件。')
+    assert.equal(calls, beforeWrongRevokeRetry)
+    await db.wrongQuestion.update({ where: { id: wrongRecovery.id }, data: { coachingState: a0LegacyWrong.coachingState as any } })
+    t.diagnostic('A0 verified: wrong-question PG recovery rejects reverified config/proof and missing legacy binding without model calls or history loss')
     response = 'text'; await wrongRecovery.send(wrongRecovery.body)
     const wrongRecovered = await wrongRecovery.stored()
     assert.deepEqual(wrongRecovered.messages.map((m: any) => m.id), wrongFailed.messages.map((m: any) => m.id))
@@ -656,4 +693,69 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(plainWrongStored.conversation.messages[5].agentState, undefined)
     assert.deepEqual(plainWrongStored.conversation.messages[1].agentState, (wrongBeforeRevoke.coachingState as any).conversation.messages[1].agentState)
   } finally { await observer.$disconnect(); await db.$disconnect() }
+})
+
+
+test('A0 model owner atomically verifies independent primary/backup and rejects concurrent config edits', { skip: !url, timeout: 60_000 }, async t => {
+  const db = new PrismaClient({ datasources: { db: { url } } })
+  const suffix = randomUUID()
+  const operator = await db.user.create({ data: { username: `a0-${suffix}`, password: 'synthetic-unused', name: 'A0 合成核验员' } })
+  const backup = await db.aiModel.create({ data: { name: `backup-${suffix}`, provider: 'ollama', modelCode: `backup-${suffix}`, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000 } })
+  const primary = await db.aiModel.create({ data: { name: `primary-${suffix}`, provider: 'ollama', modelCode: `primary-${suffix}`, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, fallbackModelId: backup.id } })
+  const aliases = { [`ollama:${primary.modelCode}`]: 'a0-primary', [`ollama:${backup.modelCode}`]: 'a0-backup' }
+  let failure = '', changeDuringProbe: (() => Promise<void>) | undefined
+  const requests: string[] = []
+  const port: any = { complete: async () => { throw new Error('unexpected') }, async *stream(request: any) {
+    requests.push(request.modelAlias)
+    if (failure === request.modelAlias) throw new Error('synthetic capability failure')
+    yield { content: '', routeRevision: 'c'.repeat(64), model: `${request.modelAlias}-reported` }
+    if (request.toolChoice === 'required') {
+      const value = request.tools[0].function.parameters.properties.value.enum[0]
+      yield { content: '', toolCallDeltas: [{ index: 0, id: randomUUID(), function: { name: 'agent_probe_echo', arguments: JSON.stringify({ value, color: 'RED' }) } }], finishReason: 'tool_calls' }
+    } else {
+      if (request.modelAlias === 'a0-backup' && changeDuringProbe) await changeDuringProbe()
+      yield { content: JSON.parse(request.messages.at(-1).content).proof, finishReason: 'stop' }
+    }
+  } }
+  const owner = new AiModelsService(db, new AdapterRegistry(), port, new ChatGatewayRouting(true, aliases))
+  const rows = () => Promise.all([db.aiModel.findUniqueOrThrow({ where: { id: primary.id } }), db.aiModel.findUniqueOrThrow({ where: { id: backup.id } })])
+  const binding = async () => { const [p, b] = await rows(); return readVerifiedCoachAgentBinding(p, 'a0-primary', b, 'a0-backup', true) }
+  try {
+    failure = 'a0-primary'; assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, false)
+    assert.deepEqual(requests, ['a0-primary']); requests.length = 0
+    failure = 'a0-backup'; assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, false)
+    assert.equal(await binding(), null); assert.ok((await rows()).every(row => row.agentCapability === null)); requests.length = 0
+    failure = ''; assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, true)
+    assert.deepEqual(requests, ['a0-primary', 'a0-primary', 'a0-backup', 'a0-backup'])
+    const saved = (await binding())!
+    assert.ok(saved); assert.notEqual(saved.primary.capability.evidence.id, saved.backup!.capability.evidence.id)
+    assert.equal(saved.primary.capability.evidence.configuredModel, primary.modelCode)
+    assert.deepEqual(saved.backup!.capability.evidence.modelVersion, { source: 'response.model', assurance: 'reported-identifier-only', value: 'a0-backup-reported' })
+    await owner.revokeAgentCapability(backup.id, operator.id, '127.0.0.1'); assert.equal(await binding(), null)
+    assert.equal((await owner.testAgentCapability(backup.id, true, operator.id, '127.0.0.1')).success, true)
+    assert.equal(await binding(), null) // A new independent proof does not silently rebind primary.
+    assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, true)
+    assert.ok(await binding())
+    // Diagnostics remain usable before activation; runtime admission still rejects an inactive backup.
+    await db.aiModel.update({ where: { id: backup.id }, data: { isActive: 0 } })
+    assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, true)
+    assert.equal(await binding(), null)
+    await db.aiModel.update({ where: { id: backup.id }, data: { isActive: 1 } })
+    assert.ok(await binding())
+    changeDuringProbe = async () => { await db.aiModel.update({ where: { id: backup.id }, data: { temperature: 0.19 } }) }
+    assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, false)
+    assert.equal(await binding(), null)
+    changeDuringProbe = undefined
+    assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, true)
+    assert.ok(await binding())
+    const backupBeforeRelationChange = (await rows())[1].agentCapability
+    changeDuringProbe = async () => { await db.aiModel.update({ where: { id: primary.id }, data: { fallbackModelId: null } }) }
+    assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, false)
+    assert.equal(await binding(), null)
+    assert.deepEqual((await rows())[1].agentCapability, backupBeforeRelationChange) // A primary CAS conflict must not revoke an independently valid backup.
+    t.diagnostic('A0 verified: independent main/backup failures, atomic pair persistence, provenance, backup revoke/reprobe and concurrent config/relationship invalidation in isolated PG')
+  } finally {
+    await db.aiModel.delete({ where: { id: primary.id } }); await db.aiModel.delete({ where: { id: backup.id } })
+    await db.auditLog.deleteMany({ where: { userId: operator.id } }); await db.user.delete({ where: { id: operator.id } }); await db.$disconnect()
+  }
 })

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
+import type { CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 import { coachUiAnswerText, coachUiText, decodeCoachAgentUi, decodeCoachUiSubmission, validateCoachUiSubmission, type CoachAgentUi, type CoachUiInput, type CoachUiPresentation, type CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 
@@ -17,6 +18,7 @@ export function coachAgentJson(value: unknown, depth = 0): CoachAgentJson {
 }
 export type CoachAgentState = {
   version: 1; runId: string; status: 'running' | 'completed' | 'waiting' | 'stopped' | 'failed'
+  binding?: CoachAgentBinding
   submission?: CoachUiSubmission
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean }>

@@ -6,6 +6,8 @@
 
 ### #1082 AI 教练 Agent 与自主 UI
 
+- A0 独立复核资产与经 local-ci 复跑步骤见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)，对应 TEST-COACH-AGENT-A0-001；补齐主备独立探针、原子证明保存、证据来源与失效，并覆盖普通/错题实际 owner 的恢复绑定；不替代真实供应商和教学质量验收。
+
 - 改工具循环、Port 或网关时覆盖 `coach-agent-runner.spec.ts`、网关 `coach-agent.spec.mjs` 及原纯文本/多模态兼容；模型管理的合成验证不能替代实际供应商能力验证。
 - 改公开 UI 协议、持久化或提交时覆盖 `coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts` 和前端 `coach-agent-ui.spec.mjs`；真实 PG 专项仅接受本机 `coach_agent_test`，由隔离 CI runner 创建。
 - 两真实页面的受控 HTTP 浏览器在 `coach-agent-ui.browser.integration.spec.mjs`，已加入核心浏览器清单；`coach-agent-owner.browser.integration.spec.mjs` 使用实际 Controller、业务 owner 和独立 `coach_agent_browser` PostgreSQL，只有身份与上游模型是合成夹具，不拦截聊天、提交和历史请求。共享改动仍运行原单多选、判断、多空、草稿、语音及错题回归。实际模型依 [Agent Spec](docs/specs/2026-10-22-ai-coach-agent.md) VC-05/07 独立登记，不能用合成测试或构建替代。

@@ -14,6 +14,10 @@
 
 超级管理员通过现有模型管理的合成工具探针生成可空 `AiModel.agentCapability`。准入绑定模型配置指纹、alias、Gateway route revision 和实际模型；相关配置改变后证据失效。工具调用及工具历史禁止自动 fallback；首期仅启用已验证的 direct 网关路由，未验证的 LiteLLM 转发拒绝 Agent 请求，普通聊天兼容路径保持。direct 路由可显式配置 `disableThinking: true`，仅该路由在上游请求中固定 `thinking.type=disabled`，并将此选项纳入 route revision；默认不改请求。DeepSeek 默认思考模式不支持 required 探针，首期工具路由使用非思考模式，不在业务 Port 中接入推理轨迹。含图请求另验图文工具能力。关闭能力后保留 UI 历史和原始提交，不删除新增 JSONB 列；部署顺序与验收合同见 [Spec](docs/specs/2026-10-22-ai-coach-agent.md)，实际模型及完整路径验证结果登记 Issue #1082。
 
+A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备用模型时分别执行两份独立工具探针，以两行 updatedAt CAS 在同一事务保存证明，并由主证明引用备用证据身份和指纹。开始 Agent 执行时复核当前主备关系、两份证据和 alias；备用撤销、重验、配置变化使组合失效，不新增自动切备。证据 v2 记录探针/样本版本、运行来源与 configured modelCode；`response.model` 仅标为供应商报告标识，不证明不可变模型版本。本机 HTTP 合成证据禁止作为业务准入。
+
+既有普通消息/错题 owner 将模型 ID 和完整主备能力快照存入私有 `agentState.binding`。失败续答在模型调用或等待卡片结果复用前比对原快照与当前有效组合；重新核验也不能悄悄迁移旧执行。无绑定的历史仍可读，但不自动续跑。没有新增 Schema、公开 UI 字段、工具或 A1 业务入口；兼容与回滚见 [契约](CONTRACT.md)，本地证据见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。
+
 ## 拍题 OCR 坐标约束（#1066，修复候选，未发布）
 
 同一栏目下的独立选择任务仍逐题生成 candidate，每题沿已有单题 card、reference 和收录目标流转；不引入组内子题 Schema。定位模型按独立作答任务区分共享栏目与依赖小问，OCR 字母/编号不作为确定的题目身份。拍题专用解析、识别及参考/收录消费入口复核单组选项，避免重复标签或超限选项被旧通用解析截断后继续使用；历史题卡不回填，只在新的消费动作中拒绝坏结构。收录页面按各 candidate 的 options 显示选项卡，前端不从混合 title 临时拆出新的学习对象。验证与未完成原图路径见 TEST-PHOTO-INDEPENDENT-CHOICE-001。

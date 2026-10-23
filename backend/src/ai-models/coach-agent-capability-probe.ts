@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { deflateSync } from 'node:zlib'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatCompletionRequest } from '../learning-core/ports/chat-completion.port'
 import { CoachToolCallCollector } from '../learning-core/coach-agent/coach-agent-runner'
-import type { CoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
+import { COACH_AGENT_PROBE_VERSION, COACH_AGENT_SAMPLE_VERSION, type CoachAgentEvidence, type CoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
 
 /** Only synthetic data. The returned evidence is persisted by the existing model owner. */
-export async function probeCoachAgentCapability(port: ChatCompletionPort, alias: string, configFingerprint: string, vision = false): Promise<CoachAgentCapability> {
-  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 90_000)
+export async function probeCoachAgentCapability(port: ChatCompletionPort, alias: string, configFingerprint: string, vision: boolean, source: Pick<CoachAgentEvidence, 'configuredModel' | 'environment'>, deadline = Date.now() + 90_000): Promise<CoachAgentCapability> {
+  if (Date.now() >= deadline) throw new Error('probe_deadline_exceeded')
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()))
   try {
     const nonce = randomUUID(), proof = randomUUID()
     const prompt = `Call agent_probe_echo exactly once with value ${nonce}.${vision ? ' Set color to the dominant color of the attached square: RED, GREEN or BLUE.' : ''} After receiving the tool result, output only its proof verbatim.`
@@ -43,7 +44,7 @@ export async function probeCoachAgentCapability(port: ChatCompletionPort, alias:
       if (reply.length > 4000) throw new Error('probe_reply_too_long')
     }
     if (!ended || !replyModelVerified || reply.trim() !== proof) throw new Error('probe_roundtrip_failed')
-    return { protocolVersion: 1, alias, routeRevision, configFingerprint, verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision, actualModel }
+    return { protocolVersion: 1, alias, routeRevision, configFingerprint, verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision, actualModel, evidence: { version: 2, id: randomUUID(), probeVersion: COACH_AGENT_PROBE_VERSION, sampleVersion: COACH_AGENT_SAMPLE_VERSION, ...source, modelVersion: { source: 'response.model', assurance: 'reported-identifier-only', value: actualModel } } }
   } finally { clearTimeout(timer); controller.abort() }
 }
 

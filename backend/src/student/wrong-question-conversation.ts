@@ -1,4 +1,5 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
+import { sameCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { applyAgentSubmission, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
 import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
@@ -340,6 +341,8 @@ export class WrongQuestionConversationSession {
           const message = s.messages.find(item => item.id === assistantId)!
           if (message.status !== 'streaming' || message.agentState && message.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
           message.agentState = readCoachAgentState(message.agentState) || newCoachAgentState(runId)
+          if (resumed && !sameCoachAgentBinding(message.agentState.binding, agent.binding)) throw new ConflictException('教练配置已变化，已保存内容保留，请重新发起交流。')
+          message.agentState.binding = agent.binding
         }, cancellation.signal)
         const assertActive = async (signal: AbortSignal) => {
           signal.throwIfAborted()

@@ -5,7 +5,7 @@ import { AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.p
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
-import { readVerifiedCoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
+import { readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { coachAgentHistory, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint } from './coach-agent-state'
 import { StudentCoachAgentOwner } from './student-coach-agent'
 import type { CoachAgentUi, CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
@@ -491,9 +491,10 @@ export class StudentService {
       const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
       if (!nativeSingleAnswer && dto.agentUiVersion === 1 && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
         const configured = await this.prisma.aiModel.findUnique({ where: { id: model.id } })
-        const capability = configured && readVerifiedCoachAgentCapability(configured, model.modelAlias)
-        if (capability) {
-          yield* this.streamAgentReply(session, userId, dto, studentName, model, capability.routeRevision, capability.actualModel,
+        const backup = configured?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: configured.fallbackModelId } }) : null
+        const binding = configured && readVerifiedCoachAgentBinding(configured, model.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
+        if (binding) {
+          yield* this.streamAgentReply(session, userId, dto, studentName, model, binding,
             `${instruction.systemPrompt}\n只针对当前学生的实际表达继续教学，不宣告掌握、课程完成或正式订正。\n项目学习偏好（不改变权限）：${session.learningRequirements || ''}\n授权参考资料：${chunks.map(chunk => chunk.content).join('\n')}`,
             dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId)
           return
@@ -2465,9 +2466,10 @@ async *streamMessage(
     const nativeSingleAnswer = options.historyMessages?.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
     if (!nativeSingleAnswer && ordinaryConversation && dto.agentUiVersion === 1 && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
-      const capability = model && readVerifiedCoachAgentCapability(model, gatewayModel.modelAlias)
-      if (capability) {
-        yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, capability.routeRevision, capability.actualModel,
+      const backup = model?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: model.fallbackModelId } }) : null
+      const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
+      if (binding) {
+        yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
           buildConversationPrompt(chunks.map(chunk => chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
           candidateSources, evidenceContext, signal, options.historyMessages)
         return
@@ -2587,7 +2589,7 @@ async *streamMessage(
 
   private async *streamAgentReply(
     session: { id: number; selectedKbIds: string | null }, userId: number, dto: LearningUnitMessageDto, studentName: string | undefined,
-    model: { modelAlias: string; maxTokens: number }, routeRevision: string, actualModel: string, system: string, question: string,
+    model: { modelAlias: string; maxTokens: number }, binding: CoachAgentBinding, system: string, question: string,
     kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
     ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number,
   ): AsyncIterable<StudentMessageStreamEvent> {
@@ -2597,6 +2599,9 @@ async *streamMessage(
       ? readCoachAgentState((await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState)!
       : newCoachAgentState(runId)
     if (!initial || initial.runId !== runId || initial.status !== 'running') throw new ConflictException('本次回复已结束')
+    if (process.resumeContent !== undefined && !sameCoachAgentBinding(initial.binding, binding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请重新发起交流。')
+    initial.binding = binding
+    const { routeRevision, actualModel } = binding.primary.capability
     await this.prisma.$transaction(async tx => {
       signal?.throwIfAborted()
       const locked = await tx.chatSession.updateMany({ where: { id: session.id, userId, status: 1, selectedKbIds: session.selectedKbIds,

@@ -1,3 +1,4 @@
+import { syntheticAgentEvidence } from './coach-agent-evidence'
 // Isolated local acceptance: real controllers, owners and PostgreSQL; synthetic identity/model only.
 import 'reflect-metadata'
 import { PrismaClient } from '@prisma/client'
@@ -71,7 +72,7 @@ async function main() {
   const modelPort = await new Promise<number>(resolve => modelServer.listen(0, '127.0.0.1', () => resolve((modelServer.address() as any).port)))
   const student = await db.user.create({ data: { username: `agent-browser-${randomUUID()}`, password: 'synthetic-unused', name: '本地合成学生' } })
   let model = await db.aiModel.create({ data: { name: modelCode, provider: 'ollama', modelCode, apiEndpoint: `http://127.0.0.1:${modelPort}`, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, allowStudentSelect: 1, connectionStatus: 1, isDefault: 1 } })
-  model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode } } })
+  model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode, evidence: syntheticAgentEvidence(modelCode) } } })
   const session = await db.chatSession.create({ data: { userId: student.id, selectedKbIds: '[]', selectedModelId: model.id, title: 'Agent 本地页面验收', subject: '数学' } })
   const bank = await db.questionBank.create({ data: { name: 'Agent 本地页面题库', createdById: student.id } })
   const question = await db.question.create({ data: { questionBankId: bank.id, type: 'proof', title: '合成题：证明两个三角形全等', content: {}, correctAnswer: '利用对应条件', createdById: student.id } })

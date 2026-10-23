@@ -357,22 +357,42 @@ export class AiModelsService {
   async testAgentCapability(id: number, vision: boolean, operatorId: number, ip: string) {
     const model = await this.prisma.aiModel.findUnique({ where: { id } })
     if (!model) throw new NotFoundException('AI模型不存在')
-    const alias = this.agentRouting.resolve(model)
-    if (!this.agentPort || !alias || model.capability !== 'chat') throw new BadRequestException('请先为该聊天模型配置并启用既有 AI Gateway 路由。')
-    let capability: Awaited<ReturnType<typeof probeCoachAgentCapability>>
+    const backup = model.fallbackModelId == null ? null : await this.prisma.aiModel.findUnique({ where: { id: model.fallbackModelId } })
+    const models = [model, ...(backup ? [backup] : [])]
+    const aliases = models.map(item => this.agentRouting.resolve(item))
+    let failedModel = model
     try {
-      capability = await probeCoachAgentCapability(this.agentPort, alias, modelAgentFingerprint(model), vision)
+      if (!this.agentPort || (model.fallbackModelId != null && !backup) || new Set(aliases).size !== models.length
+        || models.some((item, index) => !aliases[index] || item.capability !== 'chat') || backup?.id === id) throw new Error('agent_route_unavailable')
+      const proofs: Awaited<ReturnType<typeof probeCoachAgentCapability>>[] = []
+      const deadline = Date.now() + 90_000
+      for (const [index, item] of models.entries()) {
+        try {
+          proofs.push(await probeCoachAgentCapability(this.agentPort, aliases[index]!, modelAgentFingerprint(item), vision,
+            { configuredModel: item.modelCode, environment: 'configured-gateway' }, deadline))
+        } catch (error) { failedModel = item; throw error }
+      }
+      const capability = proofs[0]
+      if (backup) capability.backup = { modelId: backup.id, alias: aliases[1]!, evidenceId: proofs[1].evidence.id, configFingerprint: proofs[1].configFingerprint }
+      await this.prisma.$transaction(async tx => {
+        // All-or-nothing, including the captured relationship; concurrent edits/revocations invalidate the probe.
+        for (const item of [...models].sort((a, b) => a.id - b.id)) {
+          const saved = await tx.aiModel.updateMany({ where: { id: item.id, updatedAt: item.updatedAt }, data: { agentCapability: proofs[models.indexOf(item)] } })
+          if (saved.count !== 1) throw new BadRequestException('模型配置已改变，请重新核验。')
+        }
+        await this.audit(operatorId, 'test_agent', id, `Agent 独立协议核验通过（模型数：${models.length}，图像：${vision}）`, ip, tx)
+      })
+      return { success: true, message: '合成工具往返与流式协议已通过。', capability, backupCapability: proofs[1] || null }
     } catch (error) {
-      await this.prisma.aiModel.updateMany({ where: { id, updatedAt: model.updatedAt }, data: { agentCapability: Prisma.JsonNull } })
-      await this.audit(operatorId, 'test_agent', id, 'Agent 合成协议核验未通过', ip)
-      return { success: false, message: (error as { code?: string })?.code === 'agent_route_unavailable'
-        ? '当前网关代理路由尚未支持 Agent 核验。请使用已配置的 direct 模型路由后重新核验。'
-        : 'Agent 协议核验未通过：请检查网关路由和模型的工具、流式及图像能力。' }
+      await this.prisma.$transaction(async tx => {
+        for (const item of models.filter(item => item.id === id || item.id === failedModel.id).sort((a, b) => a.id - b.id)) {
+          await tx.aiModel.updateMany({ where: { id: item.id, updatedAt: item.updatedAt }, data: { agentCapability: Prisma.JsonNull } })
+        }
+      })
+      await this.audit(operatorId, 'test_agent', id, 'Agent 主备独立协议核验未通过', ip)
+      return { success: false, message: error instanceof BadRequestException ? error.message
+        : 'Agent 协议核验未通过：请检查主备网关路由和模型的工具、流式及图像能力。' }
     }
-    const saved = await this.prisma.aiModel.updateMany({ where: { id, updatedAt: model.updatedAt }, data: { agentCapability: capability } })
-    if (saved.count !== 1) throw new BadRequestException('模型配置已改变，请重新核验。')
-    await this.audit(operatorId, 'test_agent', id, `Agent 合成协议核验通过（图像：${vision ? '已核验' : '未核验'}）`, ip)
-    return { success: true, message: '合成工具往返与流式协议已通过。', capability }
   }
 
   async testConnection(id: number) {

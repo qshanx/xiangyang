@@ -37,6 +37,7 @@
 ## Implementation Decisions
 
 - 唯一机器协议入口为 [coach-agent-ui.ts](../../backend/src/learning-core/public/v1/coach-agent-ui.ts)：标准 JSON Schema、运行时 decoder、公开类型共用一处。提供方保存前校验，消费者渲染前解码。
+- A0 后续确认（Issue 评论6366180779，本轮授权整合）：配置备用时分别核验主备并同事务保存组合；证据 v2 记录独立身份、探针/样本版本与模型来源，拒绝 local-synthetic-http-only 证据准入。原执行私有绑定必须与当前完整组合一致，配置改变、重新核验或缺旧绑定均保留历史并拒绝续跑；不增加自动切备。兼容、回滚及证据边界以根 CONTRACT 和 [A0 整合记录](../acceptance/2026-10-23-issue1082-a0-review.md)为准。
 - 模型网络仍经过 ChatCompletionPort 与现有网关；借鉴 Pi 最小工具循环，不引入 CLI、Shell、编码工具或第二套会话框架。
 - 普通消息增加可空私有 `agentState`，错题使用既有 conversation JSON/CAS；只公开经过校验的 `agentUi`。模型增加可空 `agentCapability`，未验证保持关闭。
 - UI 位置使用正文偏移；呈现与块有稳定身份，提交有幂等请求身份。工具不把“已持久化”报告为“学生已看见”。

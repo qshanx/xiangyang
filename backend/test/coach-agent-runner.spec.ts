@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { resolve } from 'node:path'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -10,7 +14,7 @@ import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
-import { modelAgentFingerprint, readVerifiedCoachAgentCapability } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding, sameCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionPort, ChatCompletionRequest, ChatCompletionStreamEvent } from '../src/learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
@@ -149,7 +153,7 @@ test('Agent ends a repeated correction loop within the round budget', async () =
 
 test('Agent capabilities fail closed on protocol, model configuration, alias or vision mismatch', () => {
   const model: any = { provider: 'openai', modelCode: 'synthetic', encryptedApiKey: 'synthetic-encrypted' }
-  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'synthetic-v1' }
+  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'synthetic-v1', evidence: syntheticAgentEvidence('synthetic', 'synthetic-v1') }
   assert.ok(readVerifiedCoachAgentCapability(model, 'coach'))
   assert.equal(readVerifiedCoachAgentCapability(model, 'coach', true), null)
   assert.equal(readVerifiedCoachAgentCapability(model, 'other'), null)
@@ -202,7 +206,7 @@ test('Capability probe verifies text or image together with streaming tool round
       },
       async complete() { throw new Error('probe must verify the combined streaming protocol') },
     }
-    const result = await probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), vision)
+    const result = await probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), vision, { configuredModel: 'synthetic', environment: 'configured-gateway' })
     assert.equal(result.tools, true); assert.equal(result.vision, vision); assert.equal(round, 2)
   }
 })
@@ -221,8 +225,8 @@ test('Capability probe rejects a provider supporting vision and tools only separ
   }
   const standaloneImage = await port.complete({ modelAlias: 'coach', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,synthetic' } }] }], maxTokens: 64, temperature: 0 })
   assert.equal(standaloneImage.content, 'RED')
-  assert.equal((await probeCoachAgentCapability(port, 'coach', 'c'.repeat(64))).tools, true)
-  await assert.rejects(() => probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), true), /combined_image_tools_unsupported/)
+  assert.equal((await probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), false, { configuredModel: 'synthetic', environment: 'configured-gateway' })).tools, true)
+  await assert.rejects(() => probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), true, { configuredModel: 'synthetic', environment: 'configured-gateway' }), /combined_image_tools_unsupported/)
 })
 
 test('Agent capability revocation is restricted to the active super administrator', () => {
@@ -251,4 +255,49 @@ test('Agent capability revocation clears only model evidence and audits in the s
   tx.aiModel.updateMany = async () => ({ count: 0 })
   await assert.rejects(() => new AiModelsService(prisma, {} as any).revokeAgentCapability(8, 9, '127.0.0.1'), /AI模型不存在/)
   assert.equal(audits.length, 1)
+})
+
+
+test('A0 actual Adapter/Gateway HTTP contracts with independent synthetic primary and backup', { timeout: 60_000 }, async t => {
+  // Node suppresses a nested --test run when it inherits its parent's test context.
+  const { NODE_TEST_CONTEXT: _parentTestContext, ...env } = process.env
+  const result = await promisify(execFile)(process.execPath, ['--test', '--test-reporter=tap', resolve(__dirname, 'fixtures/coach-agent-roundtrip.cjs')], { timeout: 55_000, env })
+  assert.match(result.stdout, /^# tests 8$/m)
+  assert.match(result.stdout, /^# pass 8$/m)
+  assert.match(result.stdout, /^# fail 0$/m)
+  assert.match(result.stdout, /^# skipped 0$/m)
+  t.diagnostic(result.stdout)
+})
+
+
+test('A0 provenance and independent backup proof gate admission and recovery snapshots', () => {
+  const primary: any = { id: 1, provider: 'synthetic', modelCode: 'primary', fallbackModelId: 2 }
+  const backup: any = { id: 2, provider: 'synthetic', modelCode: 'backup' }
+  const prove = (model: any) => ({ protocolVersion: 1, alias: model.modelCode, routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: true, actualModel: model.modelCode, evidence: syntheticAgentEvidence(model.modelCode) })
+  primary.agentCapability = prove(primary); backup.agentCapability = prove(backup)
+  assert.equal(readVerifiedCoachAgentBinding(primary, 'primary', backup, 'backup'), null)
+  primary.agentCapability.backup = { modelId: 2, alias: 'backup', configFingerprint: backup.agentCapability.configFingerprint, evidenceId: backup.agentCapability.evidence.id }
+  const binding = readVerifiedCoachAgentBinding(primary, 'primary', backup, 'backup')!
+  assert.ok(binding); assert.ok(sameCoachAgentBinding(JSON.parse(JSON.stringify(binding)), binding))
+  assert.equal(sameCoachAgentBinding(undefined, binding), false)
+  for (const patch of [{ evidence: undefined }, { evidence: { ...primary.agentCapability.evidence, version: 1 } },
+    { evidence: { ...primary.agentCapability.evidence, probeVersion: 'old' } }, { evidence: { ...primary.agentCapability.evidence, sampleVersion: 'old' } },
+    { evidence: { ...primary.agentCapability.evidence, configuredModel: 'different' } }, { evidence: { ...primary.agentCapability.evidence, environment: 'local-synthetic-http-only' } },
+    { evidence: { ...primary.agentCapability.evidence, modelVersion: { source: 'configuration', assurance: 'immutable', value: 'primary' } } }]) {
+    assert.equal(readVerifiedCoachAgentBinding({ ...primary, agentCapability: { ...primary.agentCapability, ...patch } }, 'primary', backup, 'backup'), null)
+  }
+  for (const changed of [{ ...backup, modelCode: 'new' }, { ...backup, isActive: 0 }, { ...backup, agentCapability: null }, { ...backup, agentCapability: prove(backup) }]) {
+    assert.equal(readVerifiedCoachAgentBinding(primary, 'primary', changed, 'backup'), null)
+  }
+  assert.equal(readVerifiedCoachAgentBinding(primary, 'primary', backup, 'primary'), null)
+  assert.equal(readVerifiedCoachAgentBinding({ ...primary, fallbackModelId: 3 }, 'primary', backup, 'backup'), null)
+  primary.agentCapability = { ...primary.agentCapability, evidence: syntheticAgentEvidence('primary') }
+  assert.equal(sameCoachAgentBinding(binding, readVerifiedCoachAgentBinding(primary, 'primary', backup, 'backup')!), false)
+})
+
+
+test('A0 pair shares one probe deadline and does not start another upstream after budget expiry', async () => {
+  const port: ChatCompletionPort = { complete: async () => { throw new Error('unexpected upstream') }, async *stream() { throw new Error('unexpected upstream') } }
+  await assert.rejects(probeCoachAgentCapability(port, 'backup', 'c'.repeat(64), false,
+    { configuredModel: 'synthetic', environment: 'configured-gateway' }, Date.now() - 1), /probe_deadline_exceeded/)
 })
