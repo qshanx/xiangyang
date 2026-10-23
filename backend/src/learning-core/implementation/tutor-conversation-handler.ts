@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import type { LearningProjects } from '../public/v1/learning-projects'
 import type { ContentCatalog } from '../content/public/v1/content-catalog.interface'
+import { decodeCoachAgentUi } from '../public/v1/coach-agent-ui'
 import { LearningCoreError } from '../public/v1/errors'
 import type {
   CloseTutorConversationCommand,
@@ -76,6 +77,7 @@ type TutorConversationContextRow = TutorConversationRow & {
 }
 
 type TutorConversationMessageRow = {
+  agentState?: unknown
   id: number
   role: string
   content: string
@@ -648,6 +650,7 @@ export class TutorConversationHandler {
       messageRef: `student-v1-message:${row.id}`,
       role: row.role,
       content: row.content,
+      ...(decodeCoachAgentUi((row.agentState as any)?.ui) ? { agentUi: decodeCoachAgentUi((row.agentState as any).ui)! } : {}),
       attachments: row.attachments,
       sources: row.sources,
       contentType: row.contentType,

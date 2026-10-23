@@ -17,7 +17,7 @@ if [[ "${1:-}" == --verify ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|browser-postgres) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -26,7 +26,7 @@ elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:sp
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|browser-postgres]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -68,6 +68,8 @@ printf '%s\n' "$plan" > "$report/plan.json"
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
+backend_browser_prepared=false
+frontend_browser_prepared=false
 step() {
   local label="$1"; shift
   echo "▶ ${label}（日志：$report/$label.log）"
@@ -135,12 +137,12 @@ backend_checks() {
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
-  step backend-build npm --prefix backend run build || true
+  if step backend-build npm --prefix backend run build; then backend_browser_prepared=true; fi
 }
 frontend_checks() {
   install_package frontend
   step frontend npm --prefix frontend run test:ci || true
-  step frontend-build npm --prefix frontend run build
+  if step frontend-build npm --prefix frontend run build; then frontend_browser_prepared=true; else return 1; fi
 }
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
@@ -153,10 +155,11 @@ module_checks() {
     step prisma npm --prefix backend run prisma:generate || exit 1
     if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
-    step backend-build npm --prefix backend run build || true
+    if step backend-build npm --prefix backend run build && [[ "$component" == backend-student-learning ]]; then backend_browser_prepared=true; fi
   else
     step "$component" npm --prefix frontend run test:ci || true
     if step frontend-build npm --prefix frontend run build; then
+      frontend_browser_prepared=true
       step student-learning-browser bash scripts/run-core-learning-browser.sh browser || true
     fi
   fi
@@ -189,6 +192,14 @@ case "$LOCAL_CI_SCOPE" in
   read-aloud) read_aloud_checks ;;
   backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
+  browser-postgres)
+    install_package backend
+    install_package frontend
+    step prisma npm --prefix backend run prisma:generate
+    step backend-build npm --prefix backend run build
+    step frontend-build npm --prefix frontend run build
+    step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
+    ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
   partial)
@@ -211,6 +222,9 @@ case "$LOCAL_CI_SCOPE" in
         *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;
       esac
     done
+    if [[ "$backend_browser_prepared" == true && "$frontend_browser_prepared" == true ]]; then
+      step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres || true
+    fi
     ;;
   full)
     backend_checks

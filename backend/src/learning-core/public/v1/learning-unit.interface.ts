@@ -1,5 +1,6 @@
 import type { LearningCoreErrorCode } from './errors'
 import type { ContentScope } from '../../content/public/v1'
+import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiSubmission } from './coach-agent-ui'
 
 export type ActorContext = {
   actorId: string
@@ -36,6 +37,8 @@ export type LearningSourceCitation = {
 }
 
 export type AskLearningCommand = {
+  agentUiVersion?: 1
+  agentSubmission?: CoachUiSubmission
   type: 'ask'
   actor: ActorContext
   context: CommandContext
@@ -223,6 +226,7 @@ export type TutorConversationMessagesQuery = {
 export type TutorConversationMessagesProjection = {
   view: 'tutor_conversation_messages'
   messages: Array<{
+    agentUi?: CoachAgentUi
     messageRef: string
     role: string
     content: string
@@ -1008,6 +1012,7 @@ export type SpacedRetestOutcome = {
 }
 
 export type LearningMessage = {
+  agentUi?: CoachAgentUi
   messageRef: string
   conversationRef: string
   role: 'user' | 'assistant'
@@ -1027,6 +1032,7 @@ export type LearningRetrievalSummary = {
 
 export type LearningStreamEvent =
   | { type: 'text_delta'; text: string; eventId?: number }
+  | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[]; eventId?: number }
   /** `outcome` is absent only for a durable journal replay: the original result was already committed. */
   | { type: 'completed'; outcome?: LearningOutcome; eventId?: number }
   | { type: 'failed'; code: LearningCoreErrorCode; message: string; eventId?: number }

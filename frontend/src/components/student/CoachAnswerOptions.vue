@@ -1,9 +1,9 @@
 <template>
   <fieldset class="coach-options" :disabled="disabled">
-    <legend>{{ judgment ? '判断题 · 选择正确或错误' : multiple ? '多选题 · 可选择多个选项' : '单选题 · 选择一个选项' }}</legend>
+    <legend>{{ legend || (judgment ? '判断题 · 选择正确或错误' : multiple ? '多选题 · 可选择多个选项' : '单选题 · 选择一个选项') }}</legend>
     <label v-for="option in options" :key="option.label" :class="{ selected: selected(option.label) }">
       <input :type="multiple ? 'checkbox' : 'radio'" :name="groupName" :checked="selected(option.label)" :value="option.label" @change="choose(option.label)" />
-      <strong v-if="!judgment">{{ option.label }}</strong><span v-html="renderRichMarkdown(option.content)" />
+      <strong v-if="!judgment">{{ option.label }}</strong><span v-html="renderOption(option.content)" />
     </label>
   </fieldset>
 </template>
@@ -11,7 +11,8 @@
 import { useId } from 'vue'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 const groupName = useId()
-const props = defineProps<{ modelValue?: string; options: Array<{ label: string; content: string }>; multiple?: boolean; judgment?: boolean; disabled?: boolean }>()
+const props = defineProps<{ modelValue?: string; options: Array<{ label: string; content: string }>; multiple?: boolean; judgment?: boolean; disabled?: boolean; legend?: string; allowImages?: boolean }>()
+const renderOption = (content: string) => props.allowImages === false ? renderRichMarkdown(content).replace(/<img\b[^>]*>/gi, '') : renderRichMarkdown(content)
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const selected = (label: string) => (props.modelValue || '').split(',').includes(label)
 function choose(label: string) {

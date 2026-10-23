@@ -33,6 +33,7 @@
 
 | TEST-ID | 目标 | 文件 | 当前证据 |
 | --- | --- | --- | --- |
+| TEST-COACH-AGENT-001 | #1082：真实工具协议、有界执行、能力准入与失效、UI/凭证原子保存、本人卡片提交/重放/刷新及两入口呈现 | `backend/test/coach-agent-runner.spec.ts`、`coach-agent-ui-contract.spec.ts`、`coach-agent-owner.spec.ts`、`coach-agent.postgres.integration.spec.ts`、`prototypes/ai-gateway-prototype/coach-agent.spec.mjs`、`frontend/test/coach-agent-ui.spec.mjs`、`coach-agent-ui.browser.integration.spec.mjs`、`coach-agent-owner.browser.integration.spec.mjs` | 本地工作区后端诊断、383项页面回归及补强终态后的2项真实业务PG浏览器通过；历史失败、版本及截图见[本地记录](docs/acceptance/2026-10-23-issue1082-local-agent.md)，最终提交CI与审查登记Issue #1082。真实供应商、教学质量及线上路径保留启用前待验 |
 | TEST-CENTER-UX-20260922 | #780：教师与学生测试中心紧凑交互、失败重试、派发/作答/复核返回和手机布局 | [历史专项记录](docs/向阳学习产品-PRD与决策过程/工作流程/09-测试上线/2026-09-22-测试中心紧凑交互验收.md)；`backend/scripts/test-test-center-browser-e2e.sh`、`frontend/test/test-center-ui.browser.integration.spec.mjs` | 登记既有 XY-TEST-CENTER-UX-20260922 r1 记录；其中构建和两组 1/1 为 2026-09-22 版本证据，AI 为固定夹具。本轮未复跑，不代表当前版本、真实模型或生产验收。 |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |

@@ -1,4 +1,8 @@
-export type ChatCompletionRole = 'system' | 'user' | 'assistant'
+export type ChatCompletionRole = 'system' | 'user' | 'assistant' | 'tool'
+
+export type ChatToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } }
+export type ChatToolDefinition = { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }
+export type ChatToolCallDelta = { index: number; id?: string; type?: 'function'; function?: { name?: string; arguments?: string } }
 
 /** OpenAI-compatible content blocks. Image data is only used by configured multimodal model aliases. */
 export type ChatCompletionContentPart =
@@ -8,6 +12,8 @@ export type ChatCompletionContentPart =
 export type ChatCompletionMessage = {
   role: ChatCompletionRole
   content: string | ChatCompletionContentPart[]
+  tool_calls?: ChatToolCall[]
+  tool_call_id?: string
 }
 
 export type ChatCompletionRequest = {
@@ -17,14 +23,26 @@ export type ChatCompletionRequest = {
   maxTokens: number
   temperature: number
   topP?: number
+  tools?: ChatToolDefinition[]
+  toolChoice?: 'auto' | 'none' | 'required'
+  /** Opaque gateway route revision verified by the administrator; never a provider URL. */
+  expectedRouteRevision?: string
 }
 
 export type ChatCompletionResult = {
   content: string
+  toolCalls?: ChatToolCall[]
+  finishReason?: string
+  routeRevision?: string
+  model?: string
 }
 
 export type ChatCompletionStreamEvent = {
   content: string
+  toolCallDeltas?: ChatToolCallDelta[]
+  finishReason?: string
+  routeRevision?: string
+  model?: string
 }
 
 export type ChatCompletionErrorCode =
@@ -37,6 +55,8 @@ export type ChatCompletionErrorCode =
   | 'upstream_stream_failed'
   | 'gateway_request_failed'
   | 'invalid_gateway_response'
+  | 'route_revision_mismatch'
+  | 'agent_route_unavailable'
 
 export class ChatCompletionError extends Error {
   constructor(

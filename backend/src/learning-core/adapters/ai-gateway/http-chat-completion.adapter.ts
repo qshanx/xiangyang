@@ -24,6 +24,8 @@ const gatewayErrorCodes = new Set<ChatCompletionErrorCode>([
   'upstream_unavailable',
   'upstream_stream_failed',
   'gateway_request_failed',
+  'route_revision_mismatch',
+  'agent_route_unavailable',
 ])
 const FIRST_CONTENT_TIMEOUT_MS = 15_000
 
@@ -40,15 +42,21 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     const data = this.parseJson(responseText)
     if (!response.ok) this.throwGatewayError(data, response.status)
 
-    const content = data?.choices?.[0]?.message?.content
-    if (typeof content !== 'string' || content.trim().length === 0) {
+    const choice = data?.choices?.[0]
+    const content = choice?.message?.content
+    const toolCalls = choice?.message?.tool_calls
+    const agent = this.isAgentRequest(request)
+    if ((typeof content !== 'string' || content.trim().length === 0) && !(agent && Array.isArray(toolCalls) && toolCalls.length > 0)) {
       throw new ChatCompletionError(
         'invalid_gateway_response',
         'AI Gateway returned an invalid chat response',
         response.status,
       )
     }
-    return { content }
+    return { content: typeof content === 'string' ? content : '', ...(agent ? {
+      ...(Array.isArray(toolCalls) ? { toolCalls } : {}), finishReason: choice?.finish_reason,
+      routeRevision: response.headers.get('x-ai-route-revision') || undefined, model: data?.model,
+    } : {}) }
   }
 
   async *stream(request: ChatCompletionRequest): AsyncIterable<ChatCompletionStreamEvent> {
@@ -62,9 +70,13 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     }
 
     const decoder = new TextDecoder()
+    const agent = this.isAgentRequest(request)
+    const routeRevision = response.headers.get('x-ai-route-revision') || undefined
+    if (agent && routeRevision) yield { content: '', routeRevision }
     let buffer = ''
     let receivedContent = false
     const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
+    try {
     while (true) {
       let readResult: ReadableStreamReadResult<Uint8Array>
       try {
@@ -88,23 +100,27 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       const lines = buffer.split('\n')
       buffer = lines.pop() || ''
       for (const line of lines) {
-        const event = this.parseStreamLine(line)
+        const event = this.parseStreamLine(line, agent)
         if (event === 'done') return
         if (event) {
-          receivedContent = true
+          receivedContent ||= !!event.content || !!event.toolCallDeltas?.length
           yield event
         }
       }
     }
     if (buffer.trim()) {
-      const event = this.parseStreamLine(buffer)
+      const event = this.parseStreamLine(buffer, agent)
       if (event === 'done') return
       if (event) {
-        receivedContent = true
+        receivedContent ||= !!event.content || !!event.toolCallDeltas?.length
         yield event
       }
     }
     throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
   }
 
   private streamTimeoutMs(): number {
@@ -140,11 +156,12 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     }
 
     try {
-      return await this.fetcher(`${baseUrl}/v1/chat/completions`, {
+      const response = await this.fetcher(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${accessSecret}`,
+          ...(request.expectedRouteRevision ? { 'X-AI-Expected-Route-Revision': request.expectedRouteRevision } : {}),
         },
         body: JSON.stringify({
           model: request.modelAlias,
@@ -153,12 +170,19 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
           temperature: request.temperature,
           top_p: request.topP ?? 1,
           stream,
+          ...(request.tools ? { tools: request.tools, parallel_tool_calls: false } : {}),
+          ...(request.toolChoice ? { tool_choice: request.toolChoice } : {}),
         }),
         timeout: this.config.timeoutMs || 45000,
         streamResponse: stream,
         signal: request.signal,
         redirect: 'error',
       })
+      if (response.ok && request.expectedRouteRevision && response.headers.get('x-ai-route-revision') !== request.expectedRouteRevision) {
+        await response.body?.cancel().catch(() => {})
+        throw new ChatCompletionError('route_revision_mismatch', 'AI Gateway route changed; verify its capabilities again')
+      }
+      return response
     } catch (error: any) {
       if (error instanceof ChatCompletionError) throw error
       if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
@@ -168,7 +192,11 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     }
   }
 
-  private parseStreamLine(line: string): ChatCompletionStreamEvent | 'done' | null {
+  private isAgentRequest(request: ChatCompletionRequest): boolean {
+    return !!request.tools?.length || !!request.expectedRouteRevision || request.messages.some(message => message.role === 'tool' || message.tool_calls?.length)
+  }
+
+  private parseStreamLine(line: string, agent = false): ChatCompletionStreamEvent | 'done' | null {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('event:')) return null
     if (!trimmed.startsWith('data:')) return null
@@ -179,8 +207,19 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned an invalid stream event')
     }
     if (data.error) this.throwGatewayError(data, 502)
-    const content = data?.choices?.[0]?.delta?.content
-    return typeof content === 'string' && content.length > 0 ? { content } : null
+    const choice = data?.choices?.[0]
+    const content = typeof choice?.delta?.content === 'string' ? choice.delta.content : ''
+    if (!agent) return content ? { content } : null
+    const deltas = choice?.delta?.tool_calls
+    if (deltas !== undefined && (!Array.isArray(deltas) || deltas.some((delta: any) => !Number.isSafeInteger(delta?.index)
+      || (delta.id !== undefined && typeof delta.id !== 'string') || (delta.type !== undefined && delta.type !== 'function')
+      || (delta.function?.name !== undefined && typeof delta.function.name !== 'string')
+      || (delta.function?.arguments !== undefined && typeof delta.function.arguments !== 'string')))) {
+      throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned invalid tool fragments')
+    }
+    if (!content && !deltas?.length && !choice?.finish_reason && typeof data.model !== 'string') return null
+    return { content, ...(deltas?.length ? { toolCallDeltas: deltas } : {}),
+      ...(choice?.finish_reason ? { finishReason: choice.finish_reason } : {}), ...(typeof data.model === 'string' ? { model: data.model } : {}) }
   }
 
   private parseJson(value: string): any {

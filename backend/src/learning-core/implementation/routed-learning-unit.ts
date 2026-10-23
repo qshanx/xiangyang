@@ -452,6 +452,7 @@ export class RoutedLearningUnit implements LearningUnit {
             yield { ...event, eventId: eventId++ }
             continue
           }
+          if (event.type === 'agent_ui') throw new LearningCoreError('dependency_unavailable', '学习轮次不支持互动卡片协议')
           if (event.type === 'completed') {
             await this.roundStreamJournal.append({ eventId, roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, roundVersion: current.round.roundVersion, correlationId: bound.context.correlationId, type: 'completed' })
             await this.roundStreamJournal.settle({ roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, state: 'completed' })

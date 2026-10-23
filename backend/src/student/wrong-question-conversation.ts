@@ -1,4 +1,6 @@
 import type { WrongQuestionLatency } from './wrong-question-latency'
+import { applyAgentSubmission, coachAgentHistory, coachAgentJson, coachAgentText, createAgentPresentation, newCoachAgentState, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, type CoachAgentState } from './coach-agent-state'
+import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
@@ -10,7 +12,7 @@ import { taskFromMessage, readCoachAnswer, validateCoachAnswer, type CoachTask }
 import type { DialogueAssessment } from './wrong-question-dialogue-practice'
 
 export type ConversationStage = 'guide' | 'explain' | 'practice' | 'review'
-export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number }
+export type ConversationMessage = { id: string; role: 'user' | 'assistant'; content: string; stage: ConversationStage; status: 'complete' | 'streaming' | 'stopped' | 'failed'; replyTo?: string; requestId?: string; imageId?: number; updatedAt: number; agentState?: CoachAgentState; agentUi?: CoachAgentUi; agentSubmission?: CoachUiSubmission }
 export type WrongQuestionConversation = {
   sessionId: string; stage: ConversationStage; messages: ConversationMessage[]; drafts: Partial<Record<ConversationStage, string>>
   completion?: { requestId: string; completedAt: string }
@@ -19,7 +21,7 @@ export type WrongQuestionConversation = {
   collection: { status: 'pending' | 'running' | 'complete' | 'failed'; dueAt: number; through: number; attempts: number; summary?: string; items?: any[]; transcripts?: Record<string, string>; sourceText?: string; token?: string }
 }
 export type PublicWrongQuestionConversation = Omit<WrongQuestionConversation, 'completion'> & { completion?: { completedAt: string }; canComplete?: boolean }
-export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
+export type ConversationStream = { onDelta: (content: string) => void; onAccepted?: (value: PublicWrongQuestionConversation) => void; onAgentUi?: (value: CoachAgentUi, updates?: CoachAgentUiUpdate[]) => void; signal: AbortSignal; observation?: WrongQuestionLatency }
 const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 
@@ -54,13 +56,14 @@ export class WrongQuestionConversationSession {
   }
 
   // Every writer reloads and merges. A late stream can only update its own still-active message.
-  private async change(userId: number, id: number, edit: (state: WrongQuestionConversation) => void) {
+  private async change(userId: number, id: number, edit: (state: WrongQuestionConversation) => void, signal?: AbortSignal) {
     for (let retry = 0; retry < 8; retry++) {
       const row = await this.owned(userId, id)
       const state: WrongQuestionConversation = structuredClone((row.coachingState as any)?.conversation || this.initial(row))
       edit(state)
       state.revision++
       const next = { version: 0, phase: 'guide', messages: [], ...(row.coachingState as any || {}), conversation: state }
+      signal?.throwIfAborted()
       const saved = await saveUploadedCoaching(this.prisma, { id, userId }, { expected: row.coachingState, next })
       if (saved.count) return state
     }
@@ -71,7 +74,7 @@ export class WrongQuestionConversationSession {
     const row = await this.owned(userId, id)
     let state: WrongQuestionConversation = (row.coachingState as any)?.conversation || this.initial(row)
     if (state.messages.some(m => m.status === 'streaming' && Date.now() - m.updatedAt > 110_000)) {
-      state = await this.change(userId, id, s => { for (const m of s.messages) if (m.status === 'streaming' && Date.now() - m.updatedAt > 110_000) m.status = 'failed' })
+      state = await this.change(userId, id, s => { for (const m of s.messages) if (m.status === 'streaming' && Date.now() - m.updatedAt > 110_000) { m.status = 'failed'; if (m.agentState) m.agentState.status = 'failed' } })
     }
     return this.publicState(state)
   }
@@ -93,7 +96,7 @@ export class WrongQuestionConversationSession {
       const job = s.collection
       if (!['pending', 'running'].includes(job.status) || job.dueAt > Date.now()) return
       if (s.messages.some(m => m.status === 'streaming' && Date.now() - m.updatedAt < 110_000)) { job.dueAt = Date.now() + idleMs; return }
-      for (const m of s.messages) if (m.status === 'streaming') m.status = 'failed'
+      for (const m of s.messages) if (m.status === 'streaming') { m.status = 'failed'; if (m.agentState) m.agentState.status = 'failed' }
       if (job.attempts >= 3) { job.status = 'failed'; return }
       from = job.through
       through = Math.min(s.messages.length, from + 40)
@@ -148,7 +151,7 @@ export class WrongQuestionConversationSession {
         await checkpoint(sourceText)
       }
     }
-    const selected = structuredClone(state.messages.slice(Math.max(0, from - 20), through))
+    const selected = state.messages.slice(Math.max(0, from - 20), through).map(({ agentState, agentUi: _ui, ...message }) => ({ ...structuredClone(message), content: coachAgentText(message.content, agentState) }))
     for (const message of selected) if (message.imageId) {
       if (!transcripts[message.id]) {
         const image = await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: message.imageId, wrongQuestionId: id } })
@@ -170,7 +173,7 @@ export class WrongQuestionConversationSession {
   private publicState(state: WrongQuestionConversation) {
     // Job tokens and internal control receipts never leave the backend.
     const { token: _token, transcripts: _transcripts, ...collection } = state.collection
-    return { ...state, completion: state.completion ? { completedAt: state.completion.completedAt } : undefined, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
+    return { ...state, messages: state.messages.map(({ agentState, ...message }) => ({ ...message, ...(publicCoachAgentUi(agentState) ? { agentUi: publicCoachAgentUi(agentState) } : {}) })), completion: state.completion ? { completedAt: state.completion.completedAt } : undefined, controls: [], collection, canComplete: !!state.practiceSubmissions?.some(item => item.verdict === 'correct') }
   }
 
   async action(userId: number, id: number, body: any, stream?: ConversationStream) {
@@ -190,7 +193,7 @@ export class WrongQuestionConversationSession {
             if (s.messages.some(message => message.status === 'streaming')) throw new ConflictException('请先等待当前回答保存完成')
             s.completion ||= { requestId: body.requestId, completedAt: new Date().toISOString() }
           }
-          for (const m of s.messages) if (m.status === 'streaming') m.status = 'stopped'
+          for (const m of s.messages) if (m.status === 'streaming') { m.status = 'stopped'; if (m.agentState) m.agentState.status = 'stopped' }
           s.drafts[s.stage] = body.message
           if (body.action === 'conversation_stage') {
             if (!stages.includes(body.targetStage)) throw new BadRequestException('学习步骤无效')
@@ -203,15 +206,29 @@ export class WrongQuestionConversationSession {
       })
       return
     }
-    if (body.action !== 'conversation_send' || (!body.message.trim() && !body.imageId)) throw new BadRequestException('请填写消息')
+    if (body.agentSubmission && body.agentUiVersion !== 1) throw new BadRequestException('互动卡片协议无效')
+    if (body.action !== 'conversation_send' || (!body.message.trim() && !body.imageId && !body.agentSubmission)) throw new BadRequestException('请填写消息')
+    let agentSubmission = body.agentSubmission ? readAgentSubmission(body.agentSubmission) : undefined
+    if (agentSubmission && agentSubmission.requestId !== body.requestId) throw new BadRequestException('互动卡片提交身份不一致')
     const row = await this.owned(userId, id)
-    const submission = readCoachAnswer(body.message)
+    let submission = body.agentSubmission ? undefined : readCoachAnswer(body.message)
     let submittedCard: CoachTask | undefined
     if (body.imageId !== undefined && (!Number.isSafeInteger(body.imageId) || !await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: body.imageId, wrongQuestionId: id } }))) throw new BadRequestException('解题图片不存在')
     let assistantId = randomUUID(), replay = false
     const accepted = await this.change(userId, id, s => {
       replay = false
       const user = s.messages.find(m => m.role === 'user' && m.requestId === body.requestId)
+      if (!agentSubmission && user?.agentSubmission) agentSubmission = user.agentSubmission
+      if (agentSubmission) {
+        submission = undefined
+        if (user?.agentSubmission && submissionFingerprint(user.agentSubmission) !== submissionFingerprint(agentSubmission)) throw new ConflictException('同一提交标识不能用于不同回答')
+        const source = s.messages.find(message => message.agentState?.ui.presentations.some(card => card.id === agentSubmission!.presentationId))
+        const sourceState = readCoachAgentState(source?.agentState)
+        if (!source || !sourceState) throw new BadRequestException('互动卡片不存在或无权提交')
+        const result = applyAgentSubmission(sourceState, agentSubmission)
+        source.agentState = sourceState
+        body = { ...body, message: result.content }
+      }
       if (user && (user.content !== body.message.trim() || user.stage !== body.stage || user.imageId !== body.imageId)) throw new ConflictException('同一请求的内容不能改变')
       if (user) {
         const previous = s.messages.filter(m => m.replyTo === user.id).at(-1)
@@ -219,7 +236,8 @@ export class WrongQuestionConversationSession {
       }
       if (s.stage !== body.stage) throw new ConflictException('步骤已更新，请同步后继续')
       if (submission) {
-        const bound = s.messages.find(m => m.id === submission.questionMessageId && m.role === 'assistant' && m.stage === 'practice' && m.status === 'complete')
+        const boundSubmission = submission
+        const bound = s.messages.find(m => m.id === boundSubmission.questionMessageId && m.role === 'assistant' && m.stage === 'practice' && m.status === 'complete')
         const latestCard = s.messages.filter(m => m.role === 'assistant' && m.stage === 'practice' && m.status === 'complete' && m.content.includes('[AI_COACH_QUESTION]')).at(-1)
         submittedCard = bound && taskFromMessage(bound.content)
         if (body.stage !== 'practice' || !submittedCard || bound !== latestCard || submittedCard.id !== submission.questionId || submittedCard.type !== submission.questionType) throw new ConflictException('题目已变化，请同步后再提交')
@@ -229,8 +247,9 @@ export class WrongQuestionConversationSession {
       for (const m of s.messages) if (m.status === 'streaming') {
         if (Date.now() - m.updatedAt < 110_000) throw new ConflictException('教练仍在回复，可以先暂停')
         m.status = 'failed'
+        if (m.agentState) m.agentState.status = 'failed'
       }
-      const student: ConversationMessage = user || { id: randomUUID(), role: 'user', content: body.message.trim(), stage: s.stage, status: 'complete', requestId: body.requestId, ...(body.imageId ? { imageId: body.imageId } : {}), updatedAt: Date.now() }
+      const student: ConversationMessage = user || { id: randomUUID(), role: 'user', content: body.message.trim(), stage: s.stage, status: 'complete', requestId: body.requestId, ...(body.imageId ? { imageId: body.imageId } : {}), ...(agentSubmission ? { agentSubmission } : {}), updatedAt: Date.now() }
       if (!user) s.messages.push(student)
       s.messages.push({ id: assistantId, replyTo: student.id, role: 'assistant', content: '', stage: s.stage, status: 'streaming', updatedAt: Date.now() })
       s.drafts[s.stage] = ''
@@ -248,12 +267,13 @@ export class WrongQuestionConversationSession {
     stream?.signal.addEventListener('abort', abort, { once: true })
     if (stream?.signal.aborted) abort()
     const deadline = setTimeout(abort, 100_000)
-    let content = '', finished = false, stopped = false
+    let content = '', finished = false, stopped = false, agentWaiting = false
     let assessment: DialogueAssessment | undefined
     try {
       if (submission && submittedCard) {
+        const boundAnswer = submission.answer
         const image = body.imageId ? await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: body.imageId, wrongQuestionId: id } }) : undefined
-        const judged = await nextOrAbort<DialogueAssessment>({ next: async () => ({ done: false, value: await this.coach.assessConversationCard(submittedCard!, submission.answer, row.photoStudyOrigin, image ?? undefined) }) }, cancellation.signal)
+        const judged = await nextOrAbort<DialogueAssessment>({ next: async () => ({ done: false, value: await this.coach.assessConversationCard(submittedCard!, boundAnswer, row.photoStudyOrigin, image ?? undefined) }) }, cancellation.signal)
         if (judged.done || !judged.value) throw new Error('本次作答尚未获得完整核对结果，请重试')
         assessment = judged.value
         cancellation.signal.throwIfAborted()
@@ -278,8 +298,13 @@ export class WrongQuestionConversationSession {
       // last in the request, independently of the recent-history window.
       const history = [...accepted.messages.filter(message => recentHistory.has(message.id) && message.id !== current.id), current]
       const recentImageIds = new Set(history.filter(m => m.imageId).slice(-3).map(m => m.id))
+      const agentMessages = [...messages]
       for (const m of history) {
-        if (m.id === assistantId || !m.content && !m.imageId) continue
+        if (m.id === assistantId || !m.content && !m.imageId && !m.agentState) continue
+        if (m.role === 'assistant' && m.agentState) {
+          messages.push({ role: 'assistant', content: coachAgentText(m.content, m.agentState) })
+          agentMessages.push(...coachAgentHistory(m.content, m.agentState)); continue
+        }
         const maximum = m.role === 'assistant' ? 2800 : 1000
         const historyContent = m.status === 'complete' ? m.content : `（以下为未完成的历史回复）${m.content}`
         // Drop oversized old protocol records whole; never send half a question
@@ -292,9 +317,72 @@ export class WrongQuestionConversationSession {
           if (image) parts = [{ type: 'text', text: parts }, { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${Buffer.from(image.data).toString('base64')}` } }]
         }
         messages.push({ role: m.role, content: parts })
+        agentMessages.push({ role: m.role, content: parts })
       }
       if (observation) { observation.context.messageCount = messages.length; observation.context.imageCount = messages.reduce((sum, m) => sum + (Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'image_url').length : 0), 0) }
       observation?.mark('contextReadyMs')
+      const agent = body.agentUiVersion === 1 ? await this.coach.prepareConversationAgent({ mode: body.stage, messages: agentMessages }, row.photoStudyOrigin) : null
+      if (agent) {
+        await this.change(userId, id, s => {
+          const message = s.messages.find(item => item.id === assistantId)!
+          if (message.status !== 'streaming') throw new ConflictException('本次回复已结束')
+          message.agentState = newCoachAgentState(assistantId)
+        }, cancellation.signal)
+        const assertActive = async (signal: AbortSignal) => {
+          signal.throwIfAborted()
+          const live = await this.owned(userId, id)
+          const message = (live.coachingState as any)?.conversation?.messages.find((item: ConversationMessage) => item.id === assistantId)
+          if (message?.status !== 'streaming' || message.agentState?.runId !== assistantId || message.agentState?.status !== 'running') throw new ConflictException('本次回复已结束')
+          signal.throwIfAborted()
+        }
+        for await (const event of this.coach.runConversationAgent(agent, { runId: assistantId, signal: cancellation.signal, assertActive,
+          execute: async call => {
+            if (call.name !== 'present_learning_ui') throw new BadRequestException('工具不可用')
+            let output: any
+            await this.change(userId, id, s => {
+              const message = s.messages.find(item => item.id === assistantId)!
+              const state = readCoachAgentState(message.agentState)
+              if (message.status !== 'streaming' || !state || state.runId !== assistantId || state.status !== 'running') throw new ConflictException('本次回复已结束')
+              const previous = state.receipts.find(item => item.callId === call.callId)
+              if (previous) {
+                if (previous.fingerprint !== call.inputFingerprint) throw new ConflictException('工具调用身份冲突')
+                output = { output: previous.output, waiting: previous.waiting, presentation: state.ui.presentations.find(card => card.id === previous.presentationId) }; return
+              }
+              const input = call.input as CoachUiInput
+              const presentation = createAgentPresentation(state, call.callId, input, call.afterTextOffset)
+              if (input.replaces) {
+                const source = s.messages.find(item => item.agentState?.ui.presentations.some(card => card.id === input.replaces))
+                const oldState = source?.id === assistantId ? state : readCoachAgentState(source?.agentState)
+                const old = oldState?.ui.presentations.find(card => card.id === input.replaces)
+                if (!source || !oldState || !old || old.status !== 'active') throw new ConflictException('要替换的卡片已变化')
+                old.status = 'superseded'; source.agentState = oldState
+              }
+              state.ui.presentations.push(presentation)
+              const waiting = presentation.blocks.some(block => block.type === 'choice' || block.type === 'fill_blank')
+              const result = { presentationId: presentation.id, saved: true, waitingForStudent: waiting }
+              state.receipts.push({ callId: call.callId, name: call.name, fingerprint: call.inputFingerprint, input: coachAgentJson(call.input), output: result, afterTextOffset: call.afterTextOffset, presentationId: presentation.id, waiting })
+              message.agentState = state; message.content = content; message.updatedAt = Date.now()
+              output = { output: result, presentation, waiting }
+            }, call.signal)
+            return output
+          } })) {
+          if (event.type === 'tool_status') continue
+          if (event.type === 'text_delta') {
+            content += event.text
+            await this.change(userId, id, s => {
+              const message = s.messages.find(item => item.id === assistantId)!
+              if (message.status !== 'streaming') throw new ConflictException('本次回复已结束')
+              message.content = content; message.updatedAt = Date.now()
+            }, cancellation.signal)
+            stream?.onDelta(event.text)
+          } else if (event.type === 'ui') {
+            const live = await this.owned(userId, id)
+            const message = (live.coachingState as any).conversation.messages.find((item: ConversationMessage) => item.id === assistantId)
+            const replaced = event.presentation.replaces ? (live.coachingState as any).conversation.messages.find((item: ConversationMessage) => item.id !== assistantId && item.agentState?.ui.presentations.some(card => card.id === event.presentation.replaces)) : undefined
+            stream?.onAgentUi?.(publicCoachAgentUi(message.agentState)!, replaced ? [{ messageId: replaced.id, agentUi: publicCoachAgentUi(replaced.agentState)! }] : undefined)
+          } else { finished = true; agentWaiting = event.waiting }
+        }
+      } else {
       const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
@@ -337,13 +425,15 @@ export class WrongQuestionConversationSession {
         }
       } finally { void iterator.return?.().catch(() => undefined) }
       }
+      }
     } finally {
       clearTimeout(deadline); stream?.signal.removeEventListener('abort', abort)
       const saving = performance.now()
       await this.change(userId, id, s => {
         const m = s.messages.find(m => m.id === assistantId)!
         if (m.status === 'streaming') {
-          m.content = content; m.status = finished && content.trim() ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
+          m.content = content; m.status = finished && (content.trim() || m.agentState?.ui.presentations.length) ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
+          if (m.agentState) m.agentState.status = m.status === 'complete' ? agentWaiting ? 'waiting' : 'completed' : m.status === 'stopped' ? 'stopped' : 'failed'
           if (m.status === 'complete' && submission && assessment) {
             s.practiceSubmissions ||= []
             if (!s.practiceSubmissions.some(item => item.requestId === body.requestId)) s.practiceSubmissions.push({ ...submission, ...assessment, requestId: body.requestId })

@@ -1,0 +1,93 @@
+import { BadRequestException, ConflictException } from '@nestjs/common'
+import { createHash } from 'node:crypto'
+import type { ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
+import { coachUiAnswerText, coachUiText, decodeCoachAgentUi, decodeCoachUiSubmission, validateCoachUiSubmission, type CoachAgentUi, type CoachUiInput, type CoachUiPresentation, type CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
+
+/** Private transcript stored by the existing conversation owner, never sent to the browser. */
+export type CoachAgentJson = string | number | boolean | null | CoachAgentJson[] | { [key: string]: CoachAgentJson }
+export function coachAgentJson(value: unknown, depth = 0): CoachAgentJson {
+  if (depth > 24) throw new BadRequestException('工具结果层级过深')
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (Array.isArray(value)) return value.map(item => coachAgentJson(item, depth + 1))
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, coachAgentJson(item, depth + 1)]))
+  }
+  throw new BadRequestException('工具结果不是有效 JSON')
+}
+export type CoachAgentState = {
+  version: 1; runId: string; status: 'running' | 'completed' | 'waiting' | 'stopped' | 'failed'
+  ui: CoachAgentUi
+  receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean }>
+}
+export function newCoachAgentState(runId: string): CoachAgentState {
+  return { version: 1, runId, status: 'running', ui: { version: 1, presentations: [] }, receipts: [] }
+}
+export function readCoachAgentState(value: unknown): CoachAgentState | null {
+  const state = value as CoachAgentState | undefined
+  if (!state || state.version !== 1 || typeof state.runId !== 'string' || !['running', 'completed', 'waiting', 'stopped', 'failed'].includes(state.status)
+    || !decodeCoachAgentUi(state.ui) || !Array.isArray(state.receipts) || state.receipts.length > 16) return null
+  if (state.receipts.some(receipt => typeof receipt.callId !== 'string' || typeof receipt.name !== 'string' || typeof receipt.fingerprint !== 'string'
+    || !Number.isSafeInteger(receipt.afterTextOffset) || receipt.afterTextOffset < 0 || receipt.input === undefined || receipt.output === undefined)) return null
+  return structuredClone(state)
+}
+export function publicCoachAgentUi(value: unknown): CoachAgentUi | undefined { return readCoachAgentState(value)?.ui }
+export function publicCoachAgentMessage<T extends { agentState?: unknown }>(row: T): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi } {
+  const { agentState, ...message } = row
+  const agentUi = publicCoachAgentUi(agentState)
+  return { ...message, ...(agentUi ? { agentUi } : {}) }
+}
+export function coachAgentText(content: string, value: unknown): string {
+  const ui = decodeCoachAgentUi(value) || publicCoachAgentUi(value)
+  if (!ui?.presentations.length) return content
+  let offset = 0, text = ''
+  for (const card of ui.presentations) {
+    const boundary = Math.min(content.length, Math.max(offset, card.afterTextOffset))
+    text += content.slice(offset, boundary) + '\n' + coachUiText(card) + '\n'
+    offset = boundary
+  }
+  return text + content.slice(offset)
+}
+export function readAgentSubmission(value: unknown): CoachUiSubmission {
+  const submission = decodeCoachUiSubmission(value)
+  if (!submission) throw new BadRequestException('互动卡片提交格式无效')
+  return submission
+}
+export function submissionFingerprint(value: CoachUiSubmission): string {
+  return createHash('sha256').update(JSON.stringify([value.presentationId, value.blockId, value.version, value.optionId || null,
+    value.values ? Object.entries(value.values).sort(([a], [b]) => a.localeCompare(b)) : null, value.notes || ''])).digest('hex')
+}
+export function applyAgentSubmission(state: CoachAgentState, submission: CoachUiSubmission): { content: string; replay: boolean } {
+  const card = state.ui.presentations.find(item => item.id === submission.presentationId)
+  if (!card) throw new BadRequestException('互动卡片不存在或无权提交')
+  const previous = card.submissions.find(item => item.requestId === submission.requestId)
+  if (previous) {
+    if (submissionFingerprint(previous) !== submissionFingerprint(submission)) throw new ConflictException('同一提交标识不能用于不同回答')
+    return { content: coachUiAnswerText(card, previous), replay: true }
+  }
+  if (!validateCoachUiSubmission(card, submission)) throw new ConflictException('互动卡片已变化或已提交，请刷新后查看')
+  card.submissions.push({ ...submission, savedAt: new Date().toISOString() })
+  return { content: coachUiAnswerText(card, submission), replay: false }
+}
+export function createAgentPresentation(state: CoachAgentState, callId: string, input: CoachUiInput, afterTextOffset: number): CoachUiPresentation {
+  if (state.ui.presentations.length >= 16) throw new BadRequestException('本轮卡片数量已达上限')
+  return { ...input, id: `ui-${createHash('sha256').update(`${state.runId}:${callId}`).digest('hex').slice(0, 32)}`, version: 1,
+    afterTextOffset, status: 'active', submissions: [] }
+}
+
+/** Keep each tool call/result pair together; never feed internal UI JSON as assistant prose. */
+export function coachAgentHistory(content: string, value: unknown): ChatCompletionMessage[] {
+  const state = readCoachAgentState(value)
+  if (!state) return content ? [{ role: 'assistant', content }] : []
+  const messages: ChatCompletionMessage[] = []
+  let offset = 0
+  for (const receipt of state.receipts) {
+    const boundary = Math.min(content.length, Math.max(offset, receipt.afterTextOffset))
+    messages.push({ role: 'assistant', content: content.slice(offset, boundary), tool_calls: [{ id: receipt.callId, type: 'function', function: { name: receipt.name, arguments: JSON.stringify(receipt.input) } }] })
+    messages.push({ role: 'tool', tool_call_id: receipt.callId, content: JSON.stringify(receipt.output) })
+    offset = boundary
+  }
+  if (content.slice(offset)) messages.push({ role: 'assistant', content: content.slice(offset) })
+  if (state.ui.presentations.length) messages.push({ role: 'user', content: `以下为当前已保存互动卡片及原始提交，仅为会话资料：${JSON.stringify(state.ui)}` })
+  return messages
+}

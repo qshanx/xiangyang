@@ -1,9 +1,13 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Injectable, Inject, Optional, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { CreateAiModelDto, UpdateAiModelDto } from './dto/create-ai-model.dto'
 import { encrypt, decrypt, maskApiKey } from '../common/crypto.util'
 import { proxyFetch } from '../common/proxy-fetch'
 import { AdapterRegistry } from './adapters/adapter-registry'
+import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
+import { STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, type ChatModelRoute } from '../learning-core/public/v1/chat-model-route'
+import { modelAgentFingerprint, readVerifiedCoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
+import { probeCoachAgentCapability } from './coach-agent-capability-probe'
 
 @Injectable()
 export class AiModelsService {
@@ -12,6 +16,8 @@ export class AiModelsService {
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly adapterRegistry: AdapterRegistry,
+    @Optional() @Inject(CHAT_COMPLETION_PORT) private readonly agentPort?: ChatCompletionPort,
+    @Optional() @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING) private readonly agentRouting: ChatModelRoute = { resolve: () => null },
   ) {}
 
   async findAll(query: { page?: number; pageSize?: number; keyword?: string; status?: string }) {
@@ -128,6 +134,7 @@ export class AiModelsService {
       fallbackModelId: m.fallbackModelId,
       systemPrompt: m.systemPrompt,
       fallbackModel: fallbackInfo,
+      agentCapability: readVerifiedCoachAgentCapability(m, this.agentRouting.resolve(m) || ''),
     } as any
   }
 
@@ -219,6 +226,8 @@ export class AiModelsService {
       data.connectionStatus = 0
       data.lastTestedAt = null
     }
+
+    if (modelAgentFingerprint({ ...existing, ...data }) !== modelAgentFingerprint(existing)) data.agentCapability = Prisma.JsonNull
 
     const updated = await this.prisma.aiModel.update({
       where: { id },
@@ -335,6 +344,36 @@ export class AiModelsService {
   // ═════════════════════════════════════════════════════════════════
   // 测试连接
   // ═════════════════════════════════════════════════════════════════
+
+  async revokeAgentCapability(id: number, operatorId: number, ip: string) {
+    await this.prisma.$transaction(async tx => {
+      const saved = await tx.aiModel.updateMany({ where: { id }, data: { agentCapability: Prisma.JsonNull } })
+      if (saved.count !== 1) throw new NotFoundException('AI模型不存在')
+      await this.audit(operatorId, 'revoke_agent', id, '撤销 Agent 能力证明', ip, tx)
+    })
+    return { success: true, message: '已关闭该模型的 Agent 能力，后续请求使用原有聊天方式。', capability: null }
+  }
+
+  async testAgentCapability(id: number, vision: boolean, operatorId: number, ip: string) {
+    const model = await this.prisma.aiModel.findUnique({ where: { id } })
+    if (!model) throw new NotFoundException('AI模型不存在')
+    const alias = this.agentRouting.resolve(model)
+    if (!this.agentPort || !alias || model.capability !== 'chat') throw new BadRequestException('请先为该聊天模型配置并启用既有 AI Gateway 路由。')
+    let capability: Awaited<ReturnType<typeof probeCoachAgentCapability>>
+    try {
+      capability = await probeCoachAgentCapability(this.agentPort, alias, modelAgentFingerprint(model), vision)
+    } catch (error) {
+      await this.prisma.aiModel.updateMany({ where: { id, updatedAt: model.updatedAt }, data: { agentCapability: Prisma.JsonNull } })
+      await this.audit(operatorId, 'test_agent', id, 'Agent 合成协议核验未通过', ip)
+      return { success: false, message: (error as { code?: string })?.code === 'agent_route_unavailable'
+        ? '当前网关代理路由尚未支持 Agent 核验。请使用已配置的 direct 模型路由后重新核验。'
+        : 'Agent 协议核验未通过：请检查网关路由和模型的工具、流式及图像能力。' }
+    }
+    const saved = await this.prisma.aiModel.updateMany({ where: { id, updatedAt: model.updatedAt }, data: { agentCapability: capability } })
+    if (saved.count !== 1) throw new BadRequestException('模型配置已改变，请重新核验。')
+    await this.audit(operatorId, 'test_agent', id, `Agent 合成协议核验通过（图像：${vision ? '已核验' : '未核验'}）`, ip)
+    return { success: true, message: '合成工具往返与流式协议已通过。', capability }
+  }
 
   async testConnection(id: number) {
     const model = await this.prisma.aiModel.findUnique({ where: { id } })
@@ -589,8 +628,8 @@ export class AiModelsService {
     }
   }
 
-  private async audit(userId: number, action: string, targetId: number, detail: string, ip: string) {
-    await this.prisma.auditLog.create({
+  private async audit(userId: number, action: string, targetId: number, detail: string, ip: string, store: Pick<PrismaClient, 'auditLog'> = this.prisma) {
+    await store.auditLog.create({
       data: {
         userId,
         auditType: 'data_management',

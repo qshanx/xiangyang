@@ -102,6 +102,28 @@ const busy = ref(false)
 
 `judgment` 只将题型提示改为判断题并隐藏重复标签；正确/错误选项仍由调用方提供，选择不是判分，不增加提交动作。
 
+## CoachAgentContent / CoachAgentCard：工具生成的教学内容
+
+源码：[student/CoachAgentContent.vue](student/CoachAgentContent.vue)、[student/CoachAgentCard.vue](student/CoachAgentCard.vue)、[student/CoachAgentFlow.vue](student/CoachAgentFlow.vue)，本地草稿与事件解码见 [coach-agent-ui.ts](../modules/coach-agent-ui.ts)。唯一机器契约直接复用 [coach-agent-ui.ts](../../../backend/src/learning-core/public/v1/coach-agent-ui.ts)。关联 #1082。
+
+| API | 合同 |
+| --- | --- |
+| Content props | `content: string`、`agentUi: unknown`、`conversation: string`、`submit: (CoachUiSubmission) => Promise<void>`；可选 `disabled` |
+| Content slot | `text` 暴露 `{ text }`，页面继续使用原富文本、朗读和选中文本交互 |
+| Card props | `presentation: CoachUiPresentation`，其余 `conversation`、`submit`、`disabled` 同上 |
+| 数据责任 | 完整数据经共享 decoder 校验；`afterTextOffset` 按原始正文顺序混排，UI 回执及有效状态由服务端提供 |
+| 提交与草稿 | 动态单选、补充输入、填空；稳定 option ID 提交，显示字母不参与身份。仅主动提交创建请求；同窗口按用户、会话、卡片、块及版本保存草稿，失败重试保留请求 ID，服务端回执才表示已保存 |
+
+最低保证：普通 AI 教练与错题 ID 自然会话共用流程图、步骤卡、选择和填空输入、受控数学图形；纯 UI 回答可见，正文与 UI 有序混排；诊断卡不因原题是证明题而被禁用，不发正式判分或完成命令。自由文字仍通过原聊天入口发送，不自动转换为题卡作答。已保存回执只读回显，失效卡不提交，换版本不套用旧草稿。新 UI 文案不加载模型提供的外部图片。
+
+受保护行为：旧 `CoachQuestionAnswer` 多选、判断、多空、题图及答案协议仍可使用；页面返回、语音、取消、会话 epoch 和 PhotoSessionCoach 的独立阶段路径保持。两个页面保留自己的状态 owner，不由组件创建会话、学习阶段或完成事实。`CoachAnswerOptions` 新增可选 `legend` 供诊断提示、`allowImages=false` 供工具文本去除图片，其余消费者默认行为不变。
+
+主题：行动使用 primary，选中使用 secondary；图中连线和节点文字使用正文/辅助色，不把选中当作正确。手机 320/390/430px 与电脑 1024/1440px 独立核查，步骤网格在窄屏收为单列。
+
+验证合同：`coach-agent-ui.spec.mjs` 覆盖协议混排、身份与恢复及两条 SSE；`coach-agent-ui.browser.integration.spec.mjs` 在真实生产页面拦截全部 API，覆盖五宽、双主题、草稿刷新、自由聊天、失败幂等重试及收据回显。此浏览器层使用合成数据，不构成真实后端、真实模型或线上验收；实际运行结果归 Issue #1082 与本次 CI 记录。
+
+`coach-agent-owner.browser.integration.spec.mjs` 另走实际 Controller、业务 owner 与隔离 PostgreSQL，先确认流完成、数据库终态和回答身份，再刷新回读收据；身份与模型为合成夹具，不覆盖完整 Nest Guard/ValidationPipe。诊断日志和可审阅截图见[本地验证记录](../../../docs/acceptance/2026-10-23-issue1082-local-agent.md)。
+
 ## CoachQuestionAnswer：共享题卡输入
 
 源码：[student/CoachQuestionAnswer.vue](student/CoachQuestionAnswer.vue)。生产消费者：`AiTeacher.vue`、`WrongQuestionCoach.vue`、`PhotoSessionCoach.vue`；`WrongQuestionLearningHistory.vue` 只读展示。

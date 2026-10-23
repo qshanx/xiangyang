@@ -7,6 +7,7 @@ import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
+import { coachAgentText } from './coach-agent-state'
 import { coachLatencyTrace } from './ai-coach-client-latency'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
@@ -320,6 +321,7 @@ export class StudentController {
   async getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query() rawQuery: unknown) {
     try {
       const query = this.readMessageQuery(rawQuery)
+      const agentUiVersion = (rawQuery as any)?.agentUiVersion === '1' ? 1 : undefined
       const base = {
         view: 'tutor_conversation_messages' as const,
         actor: { actorId: `student:${req.user.id}`, role: 'student' as const },
@@ -328,7 +330,7 @@ export class StudentController {
       }
       if (query.paginated) {
         const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.direction ? { direction: query.direction } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) })
-        return { items: await this.overlayTutorFeedback(id, req.user.id, page.messages), nextCursor: page.nextCursor }
+        return { items: await this.overlayTutorFeedback(id, req.user.id, page.messages, agentUiVersion), nextCursor: page.nextCursor }
       }
       const messages: TutorConversationMessagesProjection['messages'] = []
       const seen = new Set<string>()
@@ -336,7 +338,7 @@ export class StudentController {
       do {
         const page = await this.learningUnit.read({ ...base, limit: 100, ...(cursor ? { cursor } : {}) })
         messages.push(...page.messages)
-        if (!page.nextCursor) return this.overlayTutorFeedback(id, req.user.id, messages)
+        if (!page.nextCursor) return this.overlayTutorFeedback(id, req.user.id, messages, agentUiVersion)
         if (seen.has(page.nextCursor)) throw new LearningCoreError('dependency_unavailable', '会话消息分页不可用')
         seen.add(page.nextCursor)
         cursor = page.nextCursor
@@ -411,7 +413,8 @@ export class StudentController {
     if (raw === undefined) return { paginated: false }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) this.invalidMessageQuery()
     const query = raw as Record<string, unknown>
-    const keys = Object.keys(query)
+    if (query.agentUiVersion !== undefined && query.agentUiVersion !== '1') this.invalidMessageQuery()
+    const keys = Object.keys(query).filter(key => key !== 'agentUiVersion')
     if (keys.length === 0) return { paginated: false }
     if (keys.some(key => key !== 'cursor' && key !== 'limit' && key !== 'direction')) this.invalidMessageQuery()
     if (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096)) this.invalidMessageQuery()
@@ -431,12 +434,13 @@ export class StudentController {
     throw new LearningCoreError('invalid_command', '会话消息查询无效')
   }
 
-  private toLegacyMessage(sessionId: number, message: TutorConversationMessagesProjection['messages'][number]) {
+  private toLegacyMessage(sessionId: number, message: TutorConversationMessagesProjection['messages'][number], agentUiVersion?: 1) {
     return {
       id: Number(message.messageRef.slice('student-v1-message:'.length)),
       sessionId,
       role: message.role,
-      content: message.content,
+      content: agentUiVersion === 1 || !message.agentUi ? message.content : coachAgentText(message.content, message.agentUi),
+      ...(agentUiVersion === 1 && message.agentUi ? { agentUi: message.agentUi } : {}),
       attachments: message.attachments,
       sources: message.sources,
       contentType: message.contentType,
@@ -449,14 +453,14 @@ export class StudentController {
     }
   }
 
-  private async overlayTutorFeedback(sessionId: number, learnerId: number, messages: TutorConversationMessagesProjection['messages']) {
+  private async overlayTutorFeedback(sessionId: number, learnerId: number, messages: TutorConversationMessagesProjection['messages'], agentUiVersion?: 1) {
     const answerRefs = messages.flatMap(message => message.answerRef ? [message.answerRef] : [])
     let overlay: Map<string, any> | null = null
     try { overlay = this.tutorQualityFeedback ? await this.tutorQualityFeedback.history({ learnerRef: `student:${learnerId}`, answerRefs }) : null } catch { overlay = null }
     return messages.map(message => {
       const feedback = message.answerRef && overlay ? overlay.get(message.answerRef) : null
       return {
-        ...this.toLegacyMessage(sessionId, message),
+        ...this.toLegacyMessage(sessionId, message, agentUiVersion),
         feedback: feedback || null,
         ...(message.role === 'assistant' && (!message.answerRef || !overlay) ? { feedbackUnavailable: true } : {}),
       }
@@ -567,6 +571,8 @@ export class StudentController {
       },
       conversationRef: `student-v1:${id}`,
       content: dto.content,
+      ...(dto.agentUiVersion ? { agentUiVersion: dto.agentUiVersion } : {}),
+      ...(dto.agentSubmission ? { agentSubmission: dto.agentSubmission } : {}),
       studentName: req.user.name,
       ...(dto.attachments
         ? {
@@ -714,6 +720,7 @@ export class StudentController {
           ...this.buildLearningCommand(id, dto, req), coaching,
           ...(streamAfterEventId === undefined ? {} : { streamAfterEventId }),
         })) {
+          if (event.type === 'agent_ui') throw new BadRequestException('正式学习轮次不支持此互动协议')
           if (event.type === 'text_delta') {
             markContent(event.text)
             res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'data: ' + JSON.stringify({ t: event.text }) + '\n\n')
@@ -757,6 +764,10 @@ export class StudentController {
       ensureStarted()
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
         if (abort.signal.aborted) return
+        if (event.type === 'agent_ui') {
+          res.write('event: agent_ui\ndata: ' + JSON.stringify({ agentUi: event.agentUi, ...(event.agentUiUpdates ? { agentUiUpdates: event.agentUiUpdates } : {}) }) + '\n\n')
+          continue
+        }
         if (event.type === 'text_delta') {
           markContent(event.text)
           ensureStarted()
@@ -775,6 +786,8 @@ export class StudentController {
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...(legacyResponse?.agentUi ? { agentUi: legacyResponse.agentUi } : {}),
+          ...(legacyResponse?.agentUiUpdates ? { agentUiUpdates: legacyResponse.agentUiUpdates } : {}),
           ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
           ...this.toLegacyReplyIdentity(event.outcome),
           ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),

@@ -19,6 +19,7 @@ git show 06641f7b:backend/prisma/schema.prisma > "$report_root/baseline.prisma"
 DATABASE_URL="$report_url" ./node_modules/.bin/prisma db push --schema "$report_root/baseline.prisma" --skip-generate >/dev/null
 psql "$report_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20260929000100_learning_reports/migration.sql >/dev/null
 psql "$report_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20260929101500_report_candidate_snapshot/migration.sql >/dev/null
+psql "$report_url" -v ON_ERROR_STOP=1 -f prisma/migrations/20261022150000_coach_agent_state/migration.sql >/dev/null
 export LEARNING_REPORT_TEST_DATABASE_URL="$report_url"
 if [[ "$#" -gt 0 ]]; then
   node --test --test-concurrency=1 --require ts-node/register "$@"

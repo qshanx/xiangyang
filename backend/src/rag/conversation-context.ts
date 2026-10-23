@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import type { RetrievalService, ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
 import { resolveCoachAnswer, formatCoachAnswer } from './ai-coach-answer-context'
+import { coachUiText, decodeCoachAgentUi } from '../learning-core/public/v1/coach-agent-ui'
 
 type History = NonNullable<AnswerOptions['historyMessages']>
 export type CoachImageRecognition = { version: 1; text: string }
@@ -80,6 +81,8 @@ export class ConversationContext {
       if (row.role === 'assistant') {
         // Only strip legacy assistant metadata; user wording and caveats are conversation evidence.
         content = content.split(/\n━━━ 引用来源/)[0].split('{"llmCalled"')[0].trim()
+        const ui = decodeCoachAgentUi((row.agentState as any)?.ui)
+        if (ui?.presentations.length) content += '\n' + ui.presentations.map(coachUiText).join('\n')
       }
       if (!content.trim() && row.role === 'user' && Array.isArray(row.attachments) && row.attachments.length) {
         content = '[上传了附件]'

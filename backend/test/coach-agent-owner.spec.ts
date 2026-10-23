@@ -1,0 +1,158 @@
+import 'reflect-metadata'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { StudentCoachAgentOwner } from '../src/student/student-coach-agent'
+import { applyAgentSubmission, coachAgentHistory, newCoachAgentState, publicCoachAgentMessage } from '../src/student/coach-agent-state'
+import { CoachAgentRunner, coachToolFingerprint, type CoachAgentExecution } from '../src/learning-core/coach-agent/coach-agent-runner'
+import { COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
+import type { CoachUiInput } from '../src/learning-core/public/v1/coach-agent-ui'
+
+const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
+  options: ['读题', '条件', '公式', '计算', '检查'].map((label, index) => ({ id: `o${index}`, label })), allowNotes: true }] }
+function call(signal = new AbortController().signal): CoachAgentExecution {
+  const tool = { id: 'call-1', type: 'function' as const, function: { name: COACH_UI_TOOL.name, arguments: JSON.stringify(card) } }
+  const assistant = { role: 'assistant' as const, content: '', tool_calls: [tool] }
+  return { runId: 'run-1', callId: tool.id, name: COACH_UI_TOOL.name, input: card, inputFingerprint: coachToolFingerprint(COACH_UI_TOOL.name, card),
+    call: tool, assistantMessage: assistant, transcript: [assistant], afterTextOffset: 0, signal }
+}
+function ownerFixture() {
+  let rows: any[] = [{ id: 11, sessionId: 7, role: 'assistant', content: '', contentType: 'process_pending', agentState: newCoachAgentState('run-1') }]
+  let failCommit = false
+  const table = (values: any[]) => ({
+    findFirst: async ({ where }: any) => values.find(row => row.sessionId === where.sessionId && (!where.id || row.id === where.id)
+      && (!where.contentType || row.contentType === where.contentType) && (!where.agentState || row.agentState.ui.presentations.some((item: any) => item.id === where.agentState.array_contains[0].id))) || null,
+    update: async ({ where, data }: any) => Object.assign(values.find(row => row.id === where.id), structuredClone(data)),
+  })
+  const prisma: any = { $transaction: async (work: any) => {
+    const copy = structuredClone(rows)
+    const result = await work({ chatSession: { updateMany: async ({ where }: any) => ({ count: where.userId === 8 && where.id === 7 ? 1 : 0 }) }, chatMessage: table(copy) })
+    if (failCommit) throw new Error('simulated commit failure')
+    rows = copy; return result
+  } }
+  return { prisma, owner: new StudentCoachAgentOwner(prisma, 8, 7, 11, 'run-1', '[]'), rows: () => rows,
+    failCommit: () => { failCommit = true }, tx: () => ({ chatMessage: table(rows) }) }
+}
+
+test('UI 内容、调用凭证同事务保存；同一工具调用重放不新增卡片', async () => {
+  const f = ownerFixture(), invocation = call()
+  const first = await f.owner.execute(invocation, async () => assert.fail('no search'))
+  const replay = await f.owner.execute(invocation, async () => assert.fail('no search'))
+  assert.deepEqual(replay, first)
+  assert.equal(f.rows()[0].agentState.receipts.length, 1)
+  assert.equal(f.rows()[0].agentState.ui.presentations.length, 1)
+  assert.equal(first.waiting, true)
+  const history = coachAgentHistory('', f.rows()[0].agentState)
+  assert.equal(history[0].tool_calls?.[0].id, 'call-1')
+  assert.equal(history[1].tool_call_id, 'call-1')
+  const publicMessage = publicCoachAgentMessage(f.rows()[0])
+  assert.equal('agentState' in publicMessage, false)
+  assert.ok(publicMessage.agentUi)
+  await assert.rejects(f.owner.execute({ ...invocation, inputFingerprint: 'changed' }, async () => null), /身份冲突/)
+})
+
+test('提交事务失败或运行失效时，不留下卡片或执行凭证', async () => {
+  const failed = ownerFixture(); failed.failCommit()
+  await assert.rejects(failed.owner.execute(call(), async () => null), /commit failure/)
+  assert.equal(failed.rows()[0].agentState.receipts.length, 0)
+  assert.equal(failed.rows()[0].agentState.ui.presentations.length, 0)
+  const stopped = ownerFixture(); stopped.rows()[0].contentType = 'process_stopped'
+  await assert.rejects(stopped.owner.execute(call(), async () => null), /已结束/)
+  assert.equal(stopped.rows()[0].agentState.ui.presentations.length, 0)
+  const abort = new AbortController(); abort.abort()
+  await assert.rejects(ownerFixture().owner.execute(call(abort.signal), async () => null))
+})
+
+test('同一 run 不能再次替换已被替代的卡片，也不新增凭证', async () => {
+  const f = ownerFixture(), invocation = call()
+  const first = await f.owner.execute(invocation, async () => null)
+  const input = { ...card, replaces: first.presentation!.id }
+  const replacement = { ...invocation, callId: 'call-2', input, inputFingerprint: coachToolFingerprint(invocation.name, input) }
+  await f.owner.execute(replacement, async () => null)
+  assert.equal(f.rows()[0].agentState.ui.presentations[0].status, 'superseded')
+  await assert.rejects(f.owner.execute({ ...replacement, callId: 'call-3' }, async () => null), /要替换的卡片已变化/)
+  assert.equal(f.rows()[0].agentState.receipts.length, 2)
+  assert.equal(f.rows()[0].agentState.ui.presentations.length, 2)
+})
+
+test('提交从持久卡片还原原话，同键重放且异输入/失效版本/跨会话拒绝', async () => {
+  const f = ownerFixture()
+  const created = await f.owner.execute(call(), async () => null)
+  const submission = { presentationId: created.presentation!.id, blockId: 'difficulty', version: 1 as const, requestId: 'submission-1', optionId: 'o3', notes: '总是算错符号' }
+  const first = await StudentCoachAgentOwner.submit(f.tx(), 7, submission)
+  const replay = await StudentCoachAgentOwner.submit(f.tx(), 7, submission)
+  assert.deepEqual(replay, first)
+  assert.match(first.content, /我的回答：计算/)
+  assert.match(first.content, /总是算错符号/)
+  assert.equal(first.update.agentUi.presentations[0].submissions.length, 1)
+  await assert.rejects(StudentCoachAgentOwner.submit(f.tx(), 7, { ...submission, optionId: 'o0' }), /不同回答/)
+  await assert.rejects(StudentCoachAgentOwner.submit(f.tx(), 9, submission), /无权/)
+  assert.throws(() => applyAgentSubmission(f.rows()[0].agentState, { ...submission, requestId: 'submission-2', version: 2 as any }), /已变化/)
+})
+
+function wrongFixture() {
+  const row: any = { id: 7, userId: 8, coachingState: null, userAnswer: '', question: { title: '合成数学题', options: [] } }
+  const prisma: any = { wrongQuestion: {
+    findFirst: async ({ where }: any) => where.id === 7 && where.userId === 8 ? structuredClone(row) : null,
+    updateMany: async ({ where, data }: any) => {
+      const expected = where.coachingState.equals
+      if ((row.coachingState !== null || expected && expected.constructor?.name !== 'DbNull') && JSON.stringify(row.coachingState) !== JSON.stringify(expected)) return { count: 0 }
+      Object.assign(row, structuredClone(data)); return { count: 1 }
+    },
+  }, studentWrongQuestionSourceImage: { findFirst: async () => null } }
+  let calls = 0
+  const inputs: any[] = []
+  const port: any = { stream: async function* (request: any) {
+    calls++; inputs.push(request)
+    yield { content: '', model: 'test-model' }
+    if (calls === 1) {
+      yield { content: '', toolCallDeltas: [{ index: 0, id: 'call-1', function: { name: COACH_UI_TOOL.name, arguments: JSON.stringify(card) } }] }
+      yield { content: '', finishReason: 'tool_calls' }
+    } else { yield { content: '我们一起检查符号。' }; yield { content: '', finishReason: 'stop' } }
+  } }
+  const ai: any = {
+    prepareConversationAgent: async ({ messages }: any) => ({ messages, modelAlias: 'test', actualModel: 'test-model', routeRevision: 'verified', maxTokens: 1000 }),
+    runConversationAgent: (prepared: any, run: any) => new CoachAgentRunner(port).run({ ...prepared, ...run, tools: [COACH_UI_TOOL] }),
+    discussLearningStream: async function* () { assert.fail('opt-in verified path should use runner') },
+  }
+  return { row, inputs, service: new WrongQuestionConversationSession(prisma, ai), calls: () => calls }
+}
+
+test('错题自然对话支持零正文卡片、原始提交接续、刷新与重复提交，不泄露内部账本', async () => {
+  const f = wrongFixture()
+  const request = { action: 'conversation_send', stage: 'guide', message: '帮我看看哪里卡住', requestId: 'request-first', agentUiVersion: 1 }
+  await f.service.action(8, 7, request)
+  const first = await f.service.read(8, 7)
+  const assistant = first.messages.find(message => message.role === 'assistant')!
+  assert.equal(assistant.status, 'complete')
+  assert.equal(assistant.content, '')
+  assert.equal('agentState' in assistant, false)
+  const presentation = assistant.agentUi!.presentations[0]
+  const submission = { presentationId: presentation.id, blockId: 'difficulty', version: 1, requestId: 'submission-first', optionId: 'o3', notes: '符号不会' }
+  // Even a valid-looking old assessment marker cannot redirect an Agent submission.
+  const second = { ...request, requestId: submission.requestId, message: '[AI_COACH_ANSWER]{"questionId":"legacy","questionMessageId":"legacy-message","questionType":"single_choice","answer":"A"}[/AI_COACH_ANSWER]', agentSubmission: submission }
+  await f.service.action(8, 7, second)
+  const result = await f.service.read(8, 7)
+  assert.match(result.messages.at(-2)!.content, /我的回答：计算/)
+  assert.equal(result.messages.at(-1)!.content, '我们一起检查符号。')
+  assert.equal(result.messages[1].agentUi!.presentations[0].submissions.length, 1)
+  assert.equal(f.inputs[1].messages.some((message: any) => message.role === 'tool' && message.tool_call_id === 'call-1'), true)
+  const count = f.calls(); await f.service.action(8, 7, second); assert.equal(f.calls(), count)
+  await assert.rejects(f.service.action(9, 7, second), /错题不存在/)
+  assert.equal(f.row.coachingState.conversation.practiceSubmissions, undefined)
+})
+
+test('错题停止和过期恢复同步私有运行状态，保留已提交工具凭证', async () => {
+  const f = wrongFixture()
+  await f.service.action(8, 7, { action: 'conversation_send', stage: 'guide', message: '帮我定位', requestId: 'status-first', agentUiVersion: 1 })
+  let assistant = f.row.coachingState.conversation.messages[1]
+  assistant.status = 'streaming'; assistant.agentState.status = 'running'
+  await f.service.action(8, 7, { action: 'conversation_stop', stage: 'guide', message: '', requestId: 'status-stopped' })
+  assistant = f.row.coachingState.conversation.messages[1]
+  assert.equal(assistant.status, 'stopped'); assert.equal(assistant.agentState.status, 'stopped')
+  assistant.status = 'streaming'; assistant.agentState.status = 'running'; assistant.updatedAt = Date.now() - 111_000
+  await f.service.read(8, 7)
+  assistant = f.row.coachingState.conversation.messages[1]
+  assert.equal(assistant.status, 'failed'); assert.equal(assistant.agentState.status, 'failed')
+  assert.equal(assistant.agentState.receipts.length, 1)
+})

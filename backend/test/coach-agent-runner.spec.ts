@@ -1,0 +1,229 @@
+import 'reflect-metadata'
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { Prisma } from '@prisma/client'
+import { Reflector } from '@nestjs/core'
+import { AiModelsController } from '../src/ai-models/ai-models.controller'
+import { AiModelsService } from '../src/ai-models/ai-models.service'
+import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
+import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
+import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
+import { CoachAgentRunner, CoachToolCallCollector, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
+import { COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
+import { modelAgentFingerprint, readVerifiedCoachAgentCapability } from '../src/learning-core/coach-agent/coach-agent-capability'
+import type { ChatCompletionPort, ChatCompletionRequest, ChatCompletionStreamEvent } from '../src/learning-core/ports/chat-completion.port'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
+
+const revision = 'a'.repeat(64)
+const card = { layout: 'stack' as const, blocks: [{ id: 'choice', type: 'choice' as const, purpose: 'diagnostic' as const, prompt: '哪里卡住了？', options: [{ id: 'one', label: '题意' }, { id: 'two', label: '步骤' }] }] }
+const presentation = { ...card, id: 'present-1', version: 1 as const, afterTextOffset: 0, status: 'active' as const, submissions: [] }
+const callEvents = (name: string, input: unknown, id = 'call-1'): ChatCompletionStreamEvent[] => [
+  { content: '', toolCallDeltas: [{ index: 0, id, function: { name, arguments: JSON.stringify(input).slice(0, 8) } }] },
+  { content: '', toolCallDeltas: [{ index: 0, function: { arguments: JSON.stringify(input).slice(8) } }] },
+  { content: '', finishReason: 'tool_calls' },
+]
+function scripted(rounds: ChatCompletionStreamEvent[][]) {
+  const requests: ChatCompletionRequest[] = []
+  const port: ChatCompletionPort = { complete: async () => { throw new Error('unexpected completion') }, async *stream(request) {
+    requests.push(structuredClone({ ...request, signal: undefined })); const events = rounds.shift(); assert.ok(events)
+    for (const event of events) yield { model: 'synthetic-v1', ...event }
+  } }
+  return { port, requests }
+}
+function input(execute: CoachAgentRun['execute']): CoachAgentRun {
+  return { runId: 'run-1', modelAlias: 'coach', routeRevision: revision, actualModel: 'synthetic-v1', messages: [{ role: 'user', content: '解释一下。' }], tools: [COACH_UI_TOOL, COACH_SEARCH_TOOL], maxTokens: 1000, execute }
+}
+async function collect(events: AsyncIterable<CoachAgentEvent>) { const result: CoachAgentEvent[] = []; for await (const event of events) result.push(event); return result }
+
+test('Agent allows zero tools and returns only this turn transcript', async () => {
+  const fake = scripted([[{ content: '你好。' }, { content: '', finishReason: 'stop' }]])
+  const events = await collect(new CoachAgentRunner(fake.port).run(input(async () => { throw new Error('must not execute') })))
+  assert.deepEqual(events.at(-1), { type: 'completed', messages: [{ role: 'assistant', content: '你好。' }], waiting: false, content: '你好。' })
+  assert.equal(fake.requests[0].expectedRouteRevision, revision)
+})
+
+test('Agent persists before publishing pure UI and ends waiting without invented text', async () => {
+  const fake = scripted([callEvents(COACH_UI_TOOL.name, card)])
+  let committed = false
+  const events = await collect(new CoachAgentRunner(fake.port).run(input(async request => {
+    assert.equal(request.callId, 'call-1'); assert.equal(request.call.function.arguments, JSON.stringify(card))
+    assert.deepEqual(request.assistantMessage.tool_calls, [request.call]); assert.equal(request.transcript.length, 1)
+    committed = true; return { output: { status: 'persisted', presentationId: presentation.id }, presentation, waiting: true }
+  })))
+  assert.equal(committed, true)
+  assert.equal(events.filter(event => event.type === 'ui').length, 1)
+  const done = events.at(-1)
+  assert.equal(done?.type, 'completed')
+  if (done?.type === 'completed') { assert.equal(done.content, ''); assert.equal(done.waiting, true); assert.equal(done.messages[1].tool_call_id, 'call-1') }
+})
+
+test('Agent returns search result to model and continues mixed text without early completion', async () => {
+  const fake = scripted([[{ content: '我来查一下。' }, ...callEvents(COACH_SEARCH_TOOL.name, { query: '方程' })], [{ content: '资料说先移项。' }, { content: '', finishReason: 'stop' }]])
+  const events = await collect(new CoachAgentRunner(fake.port).run(input(async request => {
+    assert.equal(request.afterTextOffset, '我来查一下。'.length)
+    return { output: { excerpts: ['先移项。'] } }
+  })))
+  assert.equal(fake.requests.length, 2)
+  assert.equal(fake.requests[1].messages.at(-1)?.role, 'tool')
+  assert.match(String(fake.requests[1].messages.at(-1)?.content), /先移项/)
+  assert.equal(events.filter(event => event.type === 'completed').length, 1)
+})
+
+test('Agent rejects truncated calls before any execution', async () => {
+  const fake = scripted([[...callEvents(COACH_UI_TOOL.name, card).slice(0, -1), { content: '', finishReason: 'length' }]])
+  let calls = 0
+  await assert.rejects(() => collect(new CoachAgentRunner(fake.port).run(input(async () => { calls++; return { output: {} } }))), /不完整/)
+  assert.equal(calls, 0)
+})
+
+test('Agent invalid/unknown tools return correction data without executing', async () => {
+  for (const [name, value] of [['missing', {}], [COACH_UI_TOOL.name, { ...card, arbitraryHtml: '<script>' }]] as const) {
+    const fake = scripted([callEvents(name, value), [{ content: '请补充问题。' }, { content: '', finishReason: 'stop' }]])
+    await collect(new CoachAgentRunner(fake.port).run(input(async () => { throw new Error('must not execute') })))
+    assert.match(String(fake.requests[1].messages.at(-1)?.content), /unknown_tool|invalid_arguments/)
+  }
+})
+
+test('Agent cancellation after asynchronous tool cannot publish late UI', async () => {
+  const fake = scripted([callEvents(COACH_UI_TOOL.name, card)]), controller = new AbortController(), events: CoachAgentEvent[] = []
+  await assert.rejects(async () => {
+    for await (const event of new CoachAgentRunner(fake.port).run({ ...input(async () => { controller.abort(); return { output: {}, presentation, waiting: true } }), signal: controller.signal })) events.push(event)
+  })
+  assert.equal(events.some(event => event.type === 'ui' || event.type === 'completed'), false)
+})
+
+test('Agent executes multiple calls sequentially and preserves their result identities', async () => {
+  const fake = scripted([[{ content: '', toolCallDeltas: [0, 1].map(index => ({ index, id: `call-${index}`, function: { name: COACH_SEARCH_TOOL.name, arguments: JSON.stringify({ query: `查询${index}` }) } })) }, { content: '', finishReason: 'tool_calls' }], [{ content: '找到资料。', finishReason: 'stop' }]])
+  const order: string[] = []; let active = false
+  await collect(new CoachAgentRunner(fake.port).run(input(async request => { assert.equal(active, false); active = true; await Promise.resolve(); order.push(request.callId); active = false; return { output: {} } })))
+  assert.deepEqual(order, ['call-0', 'call-1'])
+  assert.deepEqual(fake.requests[1].messages.filter(message => message.role === 'tool').map(message => message.tool_call_id), order)
+})
+
+test('Agent collector rejects duplicate IDs and oversized fragmented parameters', () => {
+  const duplicate = new CoachToolCallCollector()
+  duplicate.add([0, 1].map(index => ({ index, id: 'same', function: { name: 'search', arguments: '{}' } })))
+  assert.throws(() => duplicate.finish('tool_calls'))
+  assert.throws(() => new CoachToolCallCollector().add([{ index: 0, function: { arguments: 'x'.repeat(32_001) } }]))
+  assert.equal(coachToolFingerprint('tool', { a: 1, b: 2 }), coachToolFingerprint('tool', { b: 2, a: 1 }))
+})
+
+test('Agent refuses a changed actual model before calling tools or emitting text', async () => {
+  const fake = scripted([[{ content: 'unexpected', model: 'changed-model', finishReason: 'stop' }]])
+  const seen: CoachAgentEvent[] = []
+  await assert.rejects(async () => { for await (const event of new CoachAgentRunner(fake.port).run(input(async () => { throw new Error('must not execute') }))) seen.push(event) })
+  assert.deepEqual(seen, [])
+})
+
+test('Agent ends a repeated correction loop within the round budget', async () => {
+  const fake = scripted(Array.from({ length: 4 }, (_, index) => callEvents('unknown_tool', {}, `unknown-${index}`)))
+  await assert.rejects(() => collect(new CoachAgentRunner(fake.port).run(input(async () => { throw new Error('must not execute') }))), (error: any) => error.code === 'budget_exceeded')
+  assert.equal(fake.requests.length, 4)
+})
+
+test('Agent capabilities fail closed on protocol, model configuration, alias or vision mismatch', () => {
+  const model: any = { provider: 'openai', modelCode: 'synthetic', encryptedApiKey: 'synthetic-encrypted' }
+  model.agentCapability = { protocolVersion: 1, alias: 'coach', routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: 'synthetic-v1' }
+  assert.ok(readVerifiedCoachAgentCapability(model, 'coach'))
+  assert.equal(readVerifiedCoachAgentCapability(model, 'coach', true), null)
+  assert.equal(readVerifiedCoachAgentCapability(model, 'other'), null)
+  assert.equal(readVerifiedCoachAgentCapability({ ...model, modelCode: 'changed' }, 'coach'), null)
+})
+
+test('HTTP Agent transport preserves fragments, terminal reason and route lock', async () => {
+  const request: ChatCompletionRequest = { modelAlias: 'coach', expectedRouteRevision: revision, messages: [{ role: 'user', content: 'synthetic' }], maxTokens: 100, temperature: 0, tools: [{ type: 'function', function: { name: 'echo', description: 'echo', parameters: {} } }] }
+  const adapter = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example', accessSecret: 'synthetic' }, async (_url, options) => {
+    assert.equal((options?.headers as Record<string, string>)['X-AI-Expected-Route-Revision'], revision)
+    assert.equal(JSON.parse(String(options?.body)).tools[0].function.name, 'echo')
+    const lines = [{ model: 'test-v1', choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'echo', arguments: '{' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '}' } }] }, finish_reason: 'tool_calls' }] }]
+    return new Response(lines.map(line => `data: ${JSON.stringify(line)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'x-ai-route-revision': revision } })
+  })
+  const events: ChatCompletionStreamEvent[] = []; for await (const event of adapter.stream(request)) events.push(event)
+  assert.equal(events[0].routeRevision, revision)
+  assert.equal(events.at(-1)?.finishReason, 'tool_calls')
+  assert.equal(events[1].toolCallDeltas?.[0].function?.arguments, '{')
+})
+
+test('HTTP transport accepts pure tool completion and rejects stale gateway route', async () => {
+  const request: ChatCompletionRequest = { modelAlias: 'coach', expectedRouteRevision: revision, messages: [], maxTokens: 100, temperature: 0 }
+  const response = () => new Response(JSON.stringify({ model: 'test', choices: [{ message: { content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'echo', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }), { headers: { 'x-ai-route-revision': revision } })
+  const adapter = new HttpChatCompletionAdapter({ baseUrl: 'https://gateway.example', accessSecret: 'synthetic' }, async () => response())
+  const result = await adapter.complete(request); assert.equal(result.content, ''); assert.equal(result.toolCalls?.[0].id, 'c1')
+  await assert.rejects(() => adapter.complete({ ...request, expectedRouteRevision: 'b'.repeat(64) }), (error: any) => error.code === 'route_revision_mismatch')
+})
+
+test('Capability probe verifies text or image together with streaming tool roundtrip', async () => {
+  for (const vision of [false, true]) {
+    let round = 0
+    const port: ChatCompletionPort = {
+      async *stream(request) {
+        assert.equal(Array.isArray(request.messages[0].content), vision)
+        if (vision) {
+          const parts = request.messages[0].content as any[]
+          assert.match(parts[1].image_url.url, /^data:image\/png;base64,/)
+          assert.ok(request.tools?.length)
+        }
+        yield { content: '', routeRevision: revision, model: 'synthetic-v1' }
+        if (round++ === 0) {
+          const nonce = ((request.tools![0].function.parameters as any).properties.value.enum)[0]
+          for (const event of callEvents('agent_probe_echo', { value: nonce, ...(vision ? { color: 'RED' } : {}) })) yield event
+        } else {
+          assert.equal(request.expectedRouteRevision, revision)
+          const proof = JSON.parse(String(request.messages.at(-1)?.content)).proof
+          yield { content: proof, finishReason: 'stop', model: 'synthetic-v1' }
+        }
+      },
+      async complete() { throw new Error('probe must verify the combined streaming protocol') },
+    }
+    const result = await probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), vision)
+    assert.equal(result.tools, true); assert.equal(result.vision, vision); assert.equal(round, 2)
+  }
+})
+
+test('Capability probe rejects a provider supporting vision and tools only separately', async () => {
+  const port: ChatCompletionPort = {
+    async *stream(request) {
+      if (request.tools?.length && request.messages.some(message => Array.isArray(message.content))) throw new Error('combined_image_tools_unsupported')
+      yield { content: '', routeRevision: revision, model: 'synthetic-v1' }
+      if (request.toolChoice === 'required') {
+        const nonce = ((request.tools![0].function.parameters as any).properties.value.enum)[0]
+        for (const event of callEvents('agent_probe_echo', { value: nonce })) yield event
+      } else yield { content: JSON.parse(String(request.messages.at(-1)?.content)).proof, finishReason: 'stop' }
+    },
+    async complete() { return { content: 'RED', model: 'synthetic-v1', finishReason: 'stop' } },
+  }
+  const standaloneImage = await port.complete({ modelAlias: 'coach', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,synthetic' } }] }], maxTokens: 64, temperature: 0 })
+  assert.equal(standaloneImage.content, 'RED')
+  assert.equal((await probeCoachAgentCapability(port, 'coach', 'c'.repeat(64))).tools, true)
+  await assert.rejects(() => probeCoachAgentCapability(port, 'coach', 'c'.repeat(64), true), /combined_image_tools_unsupported/)
+})
+
+test('Agent capability revocation is restricted to the active super administrator', () => {
+  const handler = AiModelsController.prototype.revokeAgentCapability
+  assert.equal(Reflect.getMetadata(ACTIVE_ROLE_KEY, handler), 'admin_super')
+  assert.deepEqual(Reflect.getMetadata(PERMISSION_KEY, handler), ['ai_model:edit'])
+  const guard = new ActiveRoleGuard(new Reflector())
+  const context = (activeRole?: string) => ({ getHandler: () => handler, getClass: () => AiModelsController,
+    switchToHttp: () => ({ getRequest: () => ({ user: { activeRole, roles: ['admin_super'] } }) }) }) as any
+  assert.equal(guard.canActivate(context('admin_super')), true)
+  for (const role of ['student', 'teacher', 'admin', undefined]) assert.throws(() => guard.canActivate(context(role)))
+})
+
+test('Agent capability revocation clears only model evidence and audits in the same transaction', async () => {
+  const writes: any[] = [], audits: any[] = []
+  const tx: any = {
+    aiModel: { updateMany: async (input: any) => { writes.push(input); return { count: 1 } } },
+    auditLog: { create: async (input: any) => { audits.push(input); return input } },
+  }
+  const prisma: any = { $transaction: async (work: (store: any) => Promise<unknown>) => work(tx) }
+  const result = await new AiModelsService(prisma, {} as any).revokeAgentCapability(7, 9, '127.0.0.1')
+  assert.equal(result.success, true); assert.equal(result.capability, null)
+  assert.deepEqual(writes, [{ where: { id: 7 }, data: { agentCapability: Prisma.JsonNull } }])
+  assert.equal(audits.length, 1); assert.equal(audits[0].data.action, 'revoke_agent')
+  assert.equal(audits[0].data.userId, 9); assert.equal(audits[0].data.targetId, 7)
+  tx.aiModel.updateMany = async () => ({ count: 0 })
+  await assert.rejects(() => new AiModelsService(prisma, {} as any).revokeAgentCapability(8, 9, '127.0.0.1'), /AI模型不存在/)
+  assert.equal(audits.length, 1)
+})

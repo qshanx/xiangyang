@@ -1,5 +1,15 @@
 # ARCHITECTURE.md —— 当前架构契约
 
+## AI 教练轻量 Agent（#1082，实现候选，未发布）
+
+普通 V1 教练与错题自然对话复用 `CoachAgentRunner`，由模型自主选择 `search_learning_material` 和 `present_learning_ui`，也可直接回复。Runner 只持有单次执行上下文、工具声明和预算，经 ChatCompletionPort / 无状态 Gateway 访问模型；会话归属、检索授权、消息和提交仍由原业务 owner 管理。拍题专属阶段、课程五步及 V2 独立聊天不迁移到该循环；没有可用教材范围时不开放检索。
+
+`StudentCoachAgent` 在本人 ChatSession 的事务锁内保存 ChatMessage 的可空私有 `agentState`；错题沿用 conversation JSON 与原 CAS。工具执行凭证和 UI 一起保存后才发布，取消与迟到结果重验当前执行身份；卡片提交从持久化卡片还原选项或填空，绑定用户、会话、卡片、块、版本和请求身份。诊断及练习卡片收据不产生正式评分、订正、课程完成或掌握事实。
+
+唯一公开协议为 `learning-core/public/v1/coach-agent-ui.ts`，包含 JSON Schema、解码、文本投影及类型。客户端显式声明 `agentUiVersion: 1`，通过新增非终态 `agent_ui` 事件及原结束/历史消息读取安全 `agentUi`；私有工具凭证不出业务层。Vue 共享组件按正文偏移渲染受控选项、填空、流程、步骤和现有数学图形，草稿按用户/会话/卡片/版本隔离。旧端继续文字投影，已有多选、判断、多空、语音和专属学习流程保持。
+
+超级管理员通过现有模型管理的合成工具探针生成可空 `AiModel.agentCapability`。准入绑定模型配置指纹、alias、Gateway route revision 和实际模型；相关配置改变后证据失效。工具调用及工具历史禁止自动 fallback；首期仅启用已验证的 direct 网关路由，未验证的 LiteLLM 转发拒绝 Agent 请求，普通聊天兼容路径保持。含图请求另验图文工具能力。关闭能力后保留 UI 历史和原始提交，不删除新增 JSONB 列；部署顺序与验收合同见 [Spec](docs/specs/2026-10-22-ai-coach-agent.md)，实际模型及完整路径验证结果登记 Issue #1082。
+
 ## 拍题 OCR 坐标约束（#1066，修复候选，未发布）
 
 同一栏目下的独立选择任务仍逐题生成 candidate，每题沿已有单题 card、reference 和收录目标流转；不引入组内子题 Schema。定位模型按独立作答任务区分共享栏目与依赖小问，OCR 字母/编号不作为确定的题目身份。拍题专用解析、识别及参考/收录消费入口复核单组选项，避免重复标签或超限选项被旧通用解析截断后继续使用；历史题卡不回填，只在新的消费动作中拒绝坏结构。收录页面按各 candidate 的 options 显示选项卡，前端不从混合 title 临时拆出新的学习对象。验证与未完成原图路径见 TEST-PHOTO-INDEPENDENT-CHOICE-001。

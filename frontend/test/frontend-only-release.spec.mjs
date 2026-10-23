@@ -10,6 +10,7 @@ test('domestic frontend release is a fixed static-only target', () => {
   const bootstrap = source('../../deploy/server-bootstrap/domestic-release.sh')
   const workflow = source('../../.github/workflows/deploy-domestic-frontend.yml')
   const publicContract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
+  const agentContract = 'backend/src/learning-core/public/v1/coach-agent-ui.ts'
 
   assert.match(target, /domestic-frontend\)/)
   assert.match(target, /deploy-domestic-frontend\.sh/)
@@ -27,14 +28,14 @@ test('domestic frontend release is a fixed static-only target', () => {
   assert.match(release, /trap 'exit 1' HUP INT QUIT TERM/)
   assert.match(release, /had_frontend_dist/)
   assert.match(release, /had_public_frontend_dist/)
-  const publicTypeArchive = /^git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts > "\$archive_file"$/m
+  const publicTypeArchive = /^git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts backend\/src\/learning-core\/public\/v1\/coach-agent-ui\.ts > "\$archive_file"$/m
   assert.match(release, publicTypeArchive)
   assert.match(release, /^archive_file="\$release_dir\/\.frontend-source\.tar"$/m)
   assert.match(release, /^tar -xf "\$archive_file" -C "\$release_dir"$/m)
   assert.match(release, /^rm -f "\$archive_file"$/m)
   assert.doesNotMatch(release.replace(publicTypeArchive, ''), /backend\//)
   assert.match(release, /git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts/)
-  assert.deepEqual(release.match(/backend\/(?:[\w.-]+\/)*[\w.-]+/g), [publicContract])
+  assert.deepEqual(release.match(/backend\/(?:[\w.-]+\/)*[\w.-]+/g), [publicContract, agentContract])
   assert.match(release, /deploy\/targets\/domestic-production\.env/)
   assert.doesNotMatch(release, /backend\/\.env|frontend\/\.env/)
   assert.doesNotMatch(release, /prisma/)

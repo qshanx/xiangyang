@@ -48,6 +48,13 @@
             </div>
           </template>
         </el-table-column>
+        <el-table-column label="Agent 能力" min-width="180">
+          <template #default="{ row }"><div v-if="row.capability !== 'transcription'" class="model-status-stack">
+            <span v-if="agentTestingIds.includes(row.id)" class="status-muted" role="status">正在验证能力…</span>
+            <template v-else-if="row.agentCapability"><span class="status-positive">工具与流式已验证</span><span :class="row.agentCapability.vision ? 'status-positive' : 'status-muted'">{{ row.agentCapability.vision ? '读图已验证' : '读图尚未验证' }}</span><span class="tested-time">{{ formatShortTime(row.agentCapability.verifiedAt) }}</span><span class="status-note">配置变更后需重新验证</span></template>
+            <span v-else class="status-muted">尚未验证工具能力</span>
+          </div><span v-else class="status-muted">不适用</span></template>
+        </el-table-column>
         <el-table-column label="学生选择" min-width="145">
           <template #default="{ row }">
             <div class="model-status-stack">
@@ -63,6 +70,8 @@
               <el-tooltip :content="row.capability === 'transcription' ? '语音转写由统一网关测试' : !canTestModel(row) ? '请先配置 API Key' : ''" :disabled="canTestModel(row)" placement="top">
                 <span><el-button link size="small" :disabled="!canTestModel(row) || testingIds.includes(row.id)" @click="handleTestConnection(row)">{{ testingIds.includes(row.id) ? '测试中' : '测试' }}</el-button></span>
               </el-tooltip>
+              <el-button v-if="row.capability !== 'transcription'" link size="small" :disabled="agentTestingIds.includes(row.id) || agentDisablingIds.includes(row.id)" @click="openAgentTest(row)">{{ agentTestingIds.includes(row.id) ? '验证中' : 'Agent 测试' }}</el-button>
+              <el-button v-if="row.agentCapability" link size="small" :disabled="agentTestingIds.includes(row.id) || agentDisablingIds.includes(row.id)" @click="handleDisableAgent(row)">{{ agentDisablingIds.includes(row.id) ? '关闭中' : '关闭 Agent' }}</el-button>
               <el-button :type="row.isActive ? 'warning' : 'success'" link size="small" @click="handleToggle(row)">{{ row.isActive ? '禁用' : '启用' }}</el-button>
               <el-popconfirm title="确认永久删除此模型？" confirm-button-text="确认" cancel-button-text="取消" @confirm="handleHardDelete(row)">
                 <template #reference>
@@ -74,6 +83,15 @@
         </el-table-column>
       </el-table>
     </el-card>
+
+    <el-dialog v-model="agentResultVisible" title="Agent 能力验证" width="min(560px, 94vw)" append-to-body :close-on-click-modal="false">
+      <p>验证 {{ agentTestTarget?.displayLabel }} 的工具调用与流式回复。</p>
+      <el-checkbox v-model="agentTestVision" :disabled="agentTestingIds.includes(agentTestTarget?.id)">同时验证图片输入（使用合成示例图片）</el-checkbox>
+      <el-alert v-if="agentResult" :type="agentResult.success ? 'success' : 'warning'" :title="agentResult.success ? '工具能力验证通过' : '工具能力尚未通过'" :description="agentResult.message" :closable="false" />
+      <dl v-if="agentResult?.capability" class="agent-capability-details"><dt>模型别名</dt><dd>{{ agentResult.capability.alias }}</dd><dt>工具调用与流式</dt><dd>已验证</dd><dt>图像输入</dt><dd>{{ agentResult.capability.vision ? '已验证' : '未验证' }}</dd><dt>验证时间</dt><dd>{{ formatTime(agentResult.capability.verifiedAt) }}</dd></dl>
+      <p class="form-hint">验证通过会保存当前配置的能力记录。修改模型、网关路由或协议后，需要重新验证；此结果不代表教学效果已验收。</p>
+      <template #footer><el-button type="primary" :loading="agentTestingIds.includes(agentTestTarget?.id)" @click="handleTestAgent">{{ agentResult ? '重新验证' : '开始验证' }}</el-button></template>
+    </el-dialog>
 
     <!-- ═══ 新增/编辑弹窗 ═══ -->
     <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑AI模型' : '新增AI模型'" width="min(680px, 94vw)" append-to-body :close-on-click-modal="false" class="model-dialog">
@@ -616,6 +634,42 @@ async function handleSubmit() {
 const testResultVisible = ref(false)
 const testResult = ref<any>(null)
 const testingIds = ref<number[]>([])
+const agentTestingIds = ref<number[]>([])
+const agentDisablingIds = ref<number[]>([])
+const agentResultVisible = ref(false)
+const agentResult = ref<any>(null)
+const agentTestTarget = ref<any>(null)
+const agentTestVision = ref(false)
+function openAgentTest(row: any) {
+  agentTestTarget.value = row
+  agentTestVision.value = false
+  agentResult.value = null
+  agentResultVisible.value = true
+}
+async function handleTestAgent() {
+  const row = agentTestTarget.value
+  if (!row || !canConfigure.value || agentTestingIds.value.includes(row.id)) return
+  agentTestingIds.value = [...agentTestingIds.value, row.id]
+  agentResult.value = null
+  try {
+    const result = await request.post(`/ai-models/${row.id}/test-agent`, { vision: agentTestVision.value }, { timeout: 120000 })
+    if (agentTestTarget.value?.id === row.id) agentResult.value = result.data
+    await fetchData()
+  } catch (error: any) {
+    if (agentTestTarget.value?.id === row.id) agentResult.value = { success: false, message: error?.response?.data?.message || '验证未完成，请稍后重试。' }
+  } finally { agentTestingIds.value = agentTestingIds.value.filter(id => id !== row.id) }
+}
+async function handleDisableAgent(row: any) {
+  if (!canConfigure.value || agentTestingIds.value.includes(row.id) || agentDisablingIds.value.includes(row.id)) return
+  agentDisablingIds.value = [...agentDisablingIds.value, row.id]
+  try {
+    await request.delete(`/ai-models/${row.id}/agent-capability`)
+    if (agentTestTarget.value?.id === row.id) agentResult.value = null
+    await fetchData()
+    ElMessage.success('Agent 已关闭，后续回复使用普通对话；已有学习记录保留。')
+  } catch (error: any) { ElMessage.error(error?.response?.data?.message || '关闭未完成，请稍后重试。') }
+  finally { agentDisablingIds.value = agentDisablingIds.value.filter(id => id !== row.id) }
+}
 const testGuidance = computed(() => {
   const result = testResult.value
   if (result?.success) return { title: '模型接口已连通', hint: '保持模型启用，并开启「学生端可见」，即可加入 AI 教练的选择列表。' }

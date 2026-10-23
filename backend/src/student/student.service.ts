@@ -1,6 +1,13 @@
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
-import { ConversationContext, type CoachImageRecognition } from '../rag/conversation-context'
+import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
+import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
+import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
+import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
+import { readVerifiedCoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
+import { coachAgentHistory, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint } from './coach-agent-state'
+import { StudentCoachAgentOwner } from './student-coach-agent'
+import type { CoachAgentUi, CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
@@ -44,14 +51,17 @@ class LearningEvidenceReplayRequired extends Error {}
 const processTurn = Symbol('persisted conversation process')
 const nonStreamingTurn = Symbol('non-streaming conversation transport')
 const recognizedImageContext = Symbol('server-recognized image context')
+const submittedAgentUi = Symbol('saved interactive submission')
 type LearningUnitMessageDto = SendMessageDto & {
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
   [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number }
   [recognizedImageContext]?: CoachImageRecognition
+  [submittedAgentUi]?: CoachAgentUiUpdate[]
 }
 
 type StudentV1LearningUnitMessage = {
+  agentUi?: CoachAgentUi
   id: number
   sessionId: number
   role: string
@@ -63,6 +73,8 @@ type StudentV1LearningUnitMessage = {
 }
 
 type StudentV1SendMessageResponse = {
+  agentUi?: CoachAgentUi
+  agentUiUpdates?: CoachAgentUiUpdate[]
   role: 'assistant'
   content: string
   sources: SourceCitation[]
@@ -87,8 +99,11 @@ type StudentV1TurnPersistence =
 
 type StudentMessageStreamEvent =
   | { type: 'text_delta'; text: string }
+  | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[] }
   | {
       type: 'completed'
+      agentUi?: CoachAgentUi
+      agentUiUpdates?: CoachAgentUiUpdate[]
       modelName?: string
       content: string
       sources: SourceCitation[]
@@ -148,6 +163,7 @@ export class StudentService {
     @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE)
     private readonly versionSourceStorage: Pick<DocumentVersionSourceStorage, 'resolveImmutablePath'> = new LocalDocumentVersionSourceStorage(),
     @Optional() private readonly reportTool?: StudentReportTool,
+    @Optional() @Inject(CHAT_COMPLETION_PORT) private readonly agentChat?: ChatCompletionPort,
   ) { this.conversation = new ConversationContext(prisma, retrieval) }
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -470,6 +486,16 @@ export class StudentService {
       }
       const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
+      if (dto.agentUiVersion === 1 && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
+        const configured = await this.prisma.aiModel.findUnique({ where: { id: model.id } })
+        const capability = configured && readVerifiedCoachAgentCapability(configured, model.modelAlias)
+        if (capability) {
+          yield* this.streamAgentReply(session, userId, dto, studentName, model, capability.routeRevision, capability.actualModel,
+            `${instruction.systemPrompt}\n只针对当前学生的实际表达继续教学，不宣告掌握、课程完成或正式订正。\n项目学习偏好（不改变权限）：${session.learningRequirements || ''}\n授权参考资料：${chunks.map(chunk => chunk.content).join('\n')}`,
+            dto.content, kbIds, sources, evidenceContext, signal, historyMessages, instruction.versionId)
+          return
+        }
+      }
       try {
         signal?.throwIfAborted()
         const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
@@ -514,13 +540,14 @@ export class StudentService {
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<StudentV1SendMessageResponse> {
-    if ((this.reportTool || (!dto.learningMode && dto.attachments?.some(att => att.type === 'image')))
+    if ((dto.agentUiVersion === 1 || this.reportTool || (!dto.learningMode && dto.attachments?.some(att => att.type === 'image')))
       && !dto[processTurn] && !dto.taskRef && !dto.contentScope) {
       for await (const event of this.streamMessage(sessionId, userId, studentName, { ...dto, [nonStreamingTurn]: true }, evidenceContext)) {
         if (event.type === 'completed') return { role: 'assistant', content: event.content, sources: event.sources,
           modelName: event.modelName || 'Seven老师', stateVersion: event.stateVersion, userMessage: event.userMessage,
           assistantMessage: event.assistantMessage, attachments: event.assistantMessage?.attachments,
-          evidenceRefs: event.evidenceRefs, evidenceCorrelationId: event.evidenceCorrelationId }
+          evidenceRefs: event.evidenceRefs, evidenceCorrelationId: event.evidenceCorrelationId,
+          agentUi: event.agentUi, agentUiUpdates: event.agentUiUpdates }
       }
       throw new StudentMessageStreamError('CHAT_MODEL_UNAVAILABLE', '这次回答没有完成，请重试。')
     }
@@ -856,6 +883,7 @@ export class StudentService {
     assistantContent: string
     responseSources: SourceCitation[]
     evidenceContext?: LearningUnitEvidenceContext
+    agentCompletion?: { runId: string; waiting: boolean; signal?: AbortSignal }
   }): Promise<StudentV1TurnPersistence> {
     const {
       sessionId,
@@ -869,6 +897,7 @@ export class StudentService {
     } = input
     try {
       const turn = await this.prisma.$transaction(async tx => {
+        input.agentCompletion?.signal?.throwIfAborted()
         const process = dto[processTurn]
         const nextSeq = process?.sequence ?? (await tx.chatMessage.count({ where: { sessionId } })) + 1
         const claimed = await tx.chatSession.updateMany({
@@ -897,9 +926,12 @@ export class StudentService {
           },
         })
         if (process) {
+          const running = input.agentCompletion ? readCoachAgentState((await tx.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState) : null
+          if (input.agentCompletion && (!running || running.runId !== input.agentCompletion.runId || running.status !== 'running')) throw new ConflictException('本次回答已结束，请重新提问')
+          if (running) running.status = input.agentCompletion!.waiting ? 'waiting' : 'completed'
           const completed = await tx.chatMessage.updateMany({
             where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },
-            data: { content: assistantContent, sources: responseSources as any, contentType: null },
+            data: { content: assistantContent, sources: responseSources as any, contentType: null, ...(running ? { agentState: running } : {}) },
           })
           if (completed.count !== 1) throw new ConflictException('本次回答已结束，请重新提问')
         }
@@ -951,9 +983,10 @@ export class StudentService {
           if (result.status !== 'recorded') throw new LearningEvidenceReplayRequired()
           evidenceRefs = [result.evidenceRef]
         }
+        input.agentCompletion?.signal?.throwIfAborted()
         return {
-          userMessage,
-          assistantMessage: { ...assistantMessage, ...(answerIdentity ? { answerRef: answerIdentity.answerRef } : {}) },
+          userMessage: publicCoachAgentMessage(userMessage),
+          assistantMessage: { ...publicCoachAgentMessage(assistantMessage), ...(answerIdentity ? { answerRef: answerIdentity.answerRef } : {}) },
           evidenceRefs,
         }
       })
@@ -1030,13 +1063,14 @@ export class StudentService {
     const assistantMessage = messages.find(message => message.role === 'assistant')
     if (!userMessage || !assistantMessage) throw new Error('learning_evidence_messages_not_found')
     const normalizedAssistantMessage = {
-      ...assistantMessage,
+      ...publicCoachAgentMessage(assistantMessage),
       sources: (assistantMessage.sources || []) as unknown as SourceCitation[],
       ...(this.readActiveAnswerRef(assistantMessage.tutorAnswerIdentity) ? { answerRef: this.readActiveAnswerRef(assistantMessage.tutorAnswerIdentity)! } : {}),
     }
     const response: StudentV1SendMessageResponse = {
       role: 'assistant',
       content: assistantMessage.content,
+      ...(publicCoachAgentUi(assistantMessage.agentState) ? { agentUi: publicCoachAgentUi(assistantMessage.agentState) } : {}),
       sources: normalizedAssistantMessage.sources,
       modelName: 'Seven老师',
     }
@@ -1076,7 +1110,7 @@ export class StudentService {
 
   private hashLearningUnitAskInput(dto: LearningUnitMessageDto, studentName?: string): string {
     return createHash('sha256').update(JSON.stringify({
-      content: dto.content,
+      content: dto.agentSubmission ? '[saved interactive submission]' : dto.content,
       kbIds: dto.kbIds ? this.normalizeKbIds(dto.kbIds) : null,
       attachments: dto.attachments || [],
       contentScope: dto.contentScope || null,
@@ -1084,6 +1118,7 @@ export class StudentService {
       learningMode: dto.learningMode || null,
       learningTarget: dto.learningTarget || null,
       studentName: studentName || null,
+      ...(dto.agentSubmission ? { agentSubmission: submissionFingerprint(dto.agentSubmission) } : {}),
     })).digest('hex')
   }
 
@@ -2101,16 +2136,20 @@ async *streamMessage(
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId, status: 1 } })
     if (!session) throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
+    if (dto.agentSubmission) {
+      if (dto.agentUiVersion !== 1 || dto.learningMode || dto.taskRef || dto.contentScope) throw new BadRequestException('本次入口不支持互动卡片提交')
+      dto = { ...dto, agentSubmission: readAgentSubmission(dto.agentSubmission) }
+    }
     if ((dto.learningMode && !this.reportTool) || dto.taskRef || dto.contentScope) {
       yield* this.streamMessageCore(sessionId, userId, studentName, dto, evidenceContext, signal)
       return
     }
-    const replay = await this.findLearningUnitEvidenceReplay(sessionId, userId, dto, studentName, evidenceContext)
+    const replay = dto.agentSubmission ? null : await this.findLearningUnitEvidenceReplay(sessionId, userId, dto, studentName, evidenceContext)
     if (replay) {
       yield* this.streamMessageCore(sessionId, userId, studentName, dto, evidenceContext, signal)
       return
     }
-    const key = evidenceContext?.idempotencyKey || randomUUID()
+    const key = dto.agentSubmission ? `agent-ui:${dto.agentSubmission.requestId}` : evidenceContext?.idempotencyKey || randomUUID()
     const hash = this.hashLearningUnitAskInput(dto, studentName)
     const process = await this.prisma.$transaction(async tx => {
       // Serialize claims and sequence allocation on the existing conversation owner.
@@ -2119,12 +2158,24 @@ async *streamMessage(
         data: { updatedAt: new Date() },
       })
       if (claimed.count !== 1) throw new ConflictException('对话状态已变化，请刷新后重试')
+      if (dto.agentSubmission) {
+        const submission = await StudentCoachAgentOwner.submit(tx, sessionId, dto.agentSubmission)
+        dto = { ...dto, content: submission.content, [submittedAgentUi]: [submission.update] }
+      }
       const existing = await tx.chatMessage.findFirst({ where: { sessionId, requestKey: key } })
       if (existing) {
         if (existing.requestHash !== hash) throw new ConflictException('同一操作标识不能用于不同问题')
         const assistant = await tx.chatMessage.findFirst({ where: { sessionId, sequence: existing.sequence + 1, role: 'assistant' } })
         if (assistant && !assistant.contentType?.startsWith('process_')) return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, replay: { user: existing, assistant } }
         throw new ConflictException('本次操作已保存，请刷新查看；重新提问会创建新的尝试')
+      }
+      // A new turn revokes older Agent execution while retaining every committed receipt.
+      const running = await tx.chatMessage.findMany({ where: { sessionId, role: 'assistant', contentType: 'process_pending', agentState: { path: ['status'], equals: 'running' } } })
+      for (const old of running) {
+        const state = readCoachAgentState(old.agentState)
+        if (!state) continue
+        state.status = 'stopped'
+        await tx.chatMessage.updateMany({ where: { id: old.id, contentType: 'process_pending' }, data: { contentType: 'process_stopped', agentState: state as any } })
       }
       const last = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
       const sequence = (last?.sequence || 0) + 1
@@ -2143,14 +2194,18 @@ async *streamMessage(
     if ('replay' in process && process.replay) {
       const { user, assistant } = process.replay
       yield { type: 'text_delta', text: assistant.content }
+      const replayUi = publicCoachAgentUi(assistant.agentState)
+      if (replayUi) yield { type: 'agent_ui', agentUi: replayUi, agentUiUpdates: dto[submittedAgentUi] }
       yield { type: 'completed', content: assistant.content, sources: (assistant.sources || []) as unknown as SourceCitation[],
-        stateVersion: assistant.sequence, userMessage: user, assistantMessage: { ...assistant, sources: (assistant.sources || []) as unknown as SourceCitation[] } }
+        agentUi: replayUi, agentUiUpdates: dto[submittedAgentUi],
+        stateVersion: assistant.sequence, userMessage: publicCoachAgentMessage(user), assistantMessage: { ...publicCoachAgentMessage(assistant), agentUi: replayUi, sources: (assistant.sources || []) as unknown as SourceCitation[] } }
       return
     }
     let content = ''
     let completed = false
     try {
-      if (this.reportTool) {
+      if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
+      if (this.reportTool && !dto.agentSubmission) {
         const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
         if (result) {
           const attachments = result.job ? [reportAttachment(result.job)] : undefined
@@ -2166,7 +2221,7 @@ async *streamMessage(
           return
         }
       }
-      if (dto[nonStreamingTurn]) {
+      if (dto[nonStreamingTurn] && dto.agentUiVersion !== 1) {
         const response = await this.sendMessage(sessionId, userId, { ...dto, [processTurn]: process }, studentName, evidenceContext)
         completed = true
         yield { type: 'completed', content: response.content, modelName: response.modelName, sources: response.sources,
@@ -2183,13 +2238,19 @@ async *streamMessage(
             where: { id: process.assistantMessageId, contentType: 'process_pending' }, data: { content },
           })
           if (saved.count !== 1) throw new ConflictException('对话已结束，请刷新查看')
-        } else completed = true
-        yield event
+        } else if (event.type === 'completed') completed = true
+        yield event.type === 'completed' && dto[submittedAgentUi] && !event.agentUiUpdates ? { ...event, agentUiUpdates: dto[submittedAgentUi] } : event
       }
     } finally {
-      if (!completed) await this.prisma.chatMessage.updateMany({
-        where: { id: process.assistantMessageId, contentType: 'process_pending' },
-        data: { contentType: signal?.aborted ? 'process_stopped' : 'process_failed' },
+      if (!completed) await this.prisma.$transaction(async tx => {
+        await tx.chatSession.updateMany({ where: { id: sessionId, userId }, data: { updatedAt: new Date() } })
+        const row = await tx.chatMessage.findFirst({ where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' } })
+        const state = readCoachAgentState(row?.agentState)
+        if (state) state.status = signal?.aborted ? 'stopped' : 'failed'
+        await tx.chatMessage.updateMany({
+          where: { id: process.assistantMessageId, contentType: 'process_pending' },
+          data: { contentType: signal?.aborted ? 'process_stopped' : 'process_failed', ...(state ? { agentState: state } : {}) },
+        })
       })
     }
   }
@@ -2270,6 +2331,7 @@ async *streamMessage(
     )
     if (replay) {
       yield { type: 'text_delta', text: replay.content }
+      if (replay.agentUi) yield { type: 'agent_ui', agentUi: replay.agentUi }
       yield {
         type: 'completed',
         content: replay.content,
@@ -2279,6 +2341,7 @@ async *streamMessage(
         evidenceCorrelationId: replay.evidenceCorrelationId,
         userMessage: replay.userMessage,
         assistantMessage: replay.assistantMessage,
+        agentUi: replay.agentUi,
       }
       return
     }
@@ -2376,6 +2439,17 @@ async *streamMessage(
           ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
           promptProfile: 'ai_learning_coach' as const,
         }
+
+    if (ordinaryConversation && dto.agentUiVersion === 1 && dto[processTurn] && gatewayModel && this.agentChat) {
+      const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
+      const capability = model && readVerifiedCoachAgentCapability(model, gatewayModel.modelAlias)
+      if (capability) {
+        yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, capability.routeRevision, capability.actualModel,
+          buildConversationPrompt(chunks.map(chunk => chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
+          candidateSources, evidenceContext, signal, options.historyMessages)
+        return
+      }
+    }
 
     signal?.throwIfAborted()
     if (signal) options.signal = signal
@@ -2484,6 +2558,68 @@ async *streamMessage(
     }
 
     yield* completeTurn(fullAnswer, candidateSources)
+  }
+
+  private async *streamAgentReply(
+    session: { id: number; selectedKbIds: string | null }, userId: number, dto: LearningUnitMessageDto, studentName: string | undefined,
+    model: { modelAlias: string; maxTokens: number }, routeRevision: string, actualModel: string, system: string, question: string,
+    kbIds: number[], candidateSources: SourceCitation[], evidenceContext?: LearningUnitEvidenceContext, signal?: AbortSignal,
+    ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number,
+  ): AsyncIterable<StudentMessageStreamEvent> {
+    const process = dto[processTurn]!
+    const runId = randomUUID()
+    const initial = newCoachAgentState(runId)
+    await this.prisma.$transaction(async tx => {
+      signal?.throwIfAborted()
+      const locked = await tx.chatSession.updateMany({ where: { id: session.id, userId, status: 1, selectedKbIds: session.selectedKbIds,
+        ...(expectedInstructionVersionId !== undefined ? { instructionVersionId: expectedInstructionVersionId } : {}) }, data: { updatedAt: new Date() } })
+      const latest = await tx.chatMessage.findFirst({ where: { sessionId: session.id }, orderBy: { sequence: 'desc' } })
+      if (locked.count !== 1 || latest?.id !== process.assistantMessageId) throw new ConflictException('对话已开始新的回复，请刷新查看')
+      const saved = await tx.chatMessage.updateMany({ where: { id: process.assistantMessageId, sessionId: session.id, contentType: 'process_pending' }, data: { agentState: initial } })
+      if (saved.count !== 1) throw new ConflictException('本次回复已结束')
+      signal?.throwIfAborted()
+    })
+    const owner = new StudentCoachAgentOwner(this.prisma, userId, session.id, process.assistantMessageId, runId, session.selectedKbIds, signal, expectedInstructionVersionId)
+    const rows = await this.prisma.chatMessage.findMany({ where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take: 12 })
+    const history: ChatCompletionMessage[] = rows.reverse().flatMap(row => row.role === 'assistant'
+      ? (row.contentType?.startsWith('process_') && !readCoachAgentState(row.agentState) ? [] : coachAgentHistory(row.content, row.agentState))
+      : [{ role: 'user' as const, content: row.content }])
+    // Preserve complete recognized-image/answer context assembled by the existing owner.
+    history.unshift(...(ownerContext || []).filter(row => row.contextKind || row.content.startsWith('【本会话')).map(row => ({ role: row.role, content: row.content })))
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
+    const search = async (query: string) => {
+      const accessible = await this.filterAccessibleKbIds(userId, kbIds)
+      if (!kbIds.length || accessible.length !== kbIds.length) throw new BadRequestException('教材范围已变化')
+      const documents = await this.prisma.knowledgeDocument.findMany({ where: { knowledgeBaseId: { in: accessible }, qualityStatus: { not: 3 } }, select: { id: true } })
+      if (!documents.length) return { sources: [] }
+      const chunks = await this.retrieval.retrieve(query, accessible, 5, documents.map(item => item.id))
+      const sources = await this.sourceCitations.resolve(chunks)
+      candidateSources.push(...sources)
+      return { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })) }
+    }
+    let agentUi = initial.ui
+    for await (const event of new CoachAgentRunner(this.agentChat!).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
+      tools: [COACH_UI_TOOL, ...(kbIds.length ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal,
+      assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })) {
+      if (event.type === 'text_delta') { yield event; continue }
+      if (event.type === 'tool_status') continue
+      if (event.type === 'ui') {
+        const row = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
+        agentUi = publicCoachAgentUi(row.agentState)!
+        yield { type: 'agent_ui', agentUi, ...(owner.uiUpdates.length ? { agentUiUpdates: owner.uiUpdates } : {}) }; continue
+      }
+      const sources = this.sourceCitations.selectForAnswer(event.content, candidateSources)
+      const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
+        dto, studentName, assistantContent: event.content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: event.waiting, signal } })
+      const response = persistence.kind === 'replay' ? persistence.response : undefined
+      const turn = persistence.kind === 'recorded' ? persistence.turn : undefined
+      const finalUi = (response?.assistantMessage || turn!.assistantMessage).agentUi!
+      yield { type: 'completed', content: event.content, sources, stateVersion: response?.stateVersion || turn!.assistantMessage.sequence,
+        userMessage: response?.userMessage || turn?.userMessage,
+        assistantMessage: { ...(response?.assistantMessage || turn!.assistantMessage), agentUi: finalUi },
+        agentUi: finalUi, agentUiUpdates: [...(dto[submittedAgentUi] || []), ...owner.uiUpdates], evidenceRefs: response?.evidenceRefs || turn?.evidenceRefs,
+        evidenceCorrelationId: evidenceContext?.correlationId }
+    }
   }
 
   // ═══ Phase C: 学习记录查询 ═══
