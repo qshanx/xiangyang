@@ -92,6 +92,22 @@ async function assertMixedRendering(page) {
   assert.equal(await page.$$eval(`${diagram} circle.math-point`, elements => elements.length), 3)
 }
 
+async function submitWithKeyboard(page, choice, requests) {
+  const button = `${choice} .agent-submit`
+  await page.focus(button)
+  await page.$eval(button, element => element.scrollIntoView({ block: 'center' }))
+  assert.equal(await page.$eval(button, element => {
+    const rect = element.getBoundingClientRect()
+    return element === document.activeElement && !element.disabled && rect.width > 0 && rect.height > 0
+      && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+      && element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+  }), true, 'focused submit is visible, enabled and not covered')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector(`${choice} .agent-saved`)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].agentSubmission.presentationId, 'question')
+}
+
 test('Agent UI renders both real routes in five widths and preserves scoped drafts and ordinary chat', { skip: !enabled, timeout: 180000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
@@ -118,11 +134,14 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       assert.ok(await page.$eval(root, element => element.scrollWidth <= element.clientWidth + 1), `${surface} ${width} page has no horizontal overflow`)
       if (process.env.CAPTURE_SCREENSHOTS) await (await page.$('[data-presentation-id="question"]')).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/agent-${surface}-${width}.png` })
       if (process.env.CAPTURE_SCREENSHOTS && width === 390) { await page.$eval(surface === 'ordinary' ? '.messages-area' : '.conversation', element => { element.scrollTop = 0 }); await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/agent-mixed-page-${surface}.png`, fullPage: true }) }
+      await submitWithKeyboard(page, choice, requests)
+      assert.equal(requests[0].agentSubmission.optionId, 'stable-4')
+      assert.equal(requests[0].agentSubmission.notes, '我想先解释我的理解')
       assert.deepEqual(errors, [])
       await page.close()
     }
     for (const surface of ['ordinary', 'wrong']) for (const width of [320, 390, 430, 1024, 1440]) {
-      const { page, errors } = await openFixture(browser, surface, width, 'smart-blue')
+      const { page, requests, errors } = await openFixture(browser, surface, width, 'smart-blue')
       const choice = '[data-presentation-id="question"]'
       await assertMixedRendering(page)
       for (const selector of ['.agent-presentation', '.agent-block', '.coach-agent-content']) assert.ok(await page.$$eval(selector, elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1)), `${surface} ${width} smart-blue ${selector} does not overflow`)
@@ -135,6 +154,8 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       await page.focus(`${choice} input[type="radio"]`)
       assert.equal(await page.$eval(`${choice} input[type="radio"]`, element => element === document.activeElement), true)
       if (process.env.CAPTURE_SCREENSHOTS && width === 390) await (await page.$(choice)).screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/agent-${surface}-smart-blue.png` })
+      await submitWithKeyboard(page, choice, requests)
+      assert.equal(requests[0].agentSubmission.optionId, 'stable-1')
       assert.deepEqual(errors, [])
       await page.close()
     }

@@ -27,6 +27,8 @@ type TurnInput = {
   knowledgeBaseIds: number[]
   question: string
   ordinary: boolean
+  /** Explicit UI receipt notes are data, never a legacy exercise command. */
+  agentSubmission?: boolean
   /** Derived by StudentService from this request's successfully parsed original images. */
   hasCurrentImages?: boolean
   learningRequirements?: string | null
@@ -73,7 +75,7 @@ export class ConversationContext {
         select: { role: true, sources: true, attachments: true },
       }) : Promise.resolve([]),
     ])
-    const boundAnswer = await resolveCoachAnswer(this.prisma, input)
+    const boundAnswer = input.agentSubmission ? undefined : await resolveCoachAnswer(this.prisma, input)
     const history: History = []
     let remaining = 6000
     for (const row of rows) {

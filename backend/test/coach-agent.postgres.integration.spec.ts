@@ -21,6 +21,8 @@ import { TutorConversationHandler } from '../src/learning-core/implementation/tu
 import { AiModelsService } from '../src/ai-models/ai-models.service'
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
 import { LlmService } from '../src/rag/llm.service'
+import { PrismaLearningRoundStreamParticipant } from '../src/learning-core/round/implementation/learning-round-stream-participant'
+import { TutorQualityFeedbackDeletionParticipant } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
 
 const url = process.env.COACH_AGENT_TEST_DATABASE_URL
 const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
@@ -274,6 +276,34 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     replyText = '一起检查符号。'
     t.diagnostic('verified: Agent-enabled ordinary/configured native single answers retain independent solving, deterministic comparison and pending fallback without conversational/tool calls')
 
+    for (const configured of [false, true]) for (const kind of ['valid', 'missing', 'malformed']) {
+      const diagnostic = await session()
+      const oldQuestion = { id: `notes-${randomUUID()}`, type: 'single_choice', stem: '旧题', options: [{ label: 'A', text: '1' }, { label: 'B', text: '2' }] }
+      response = 'text'; replyText = `[AI_COACH_QUESTION]${JSON.stringify(oldQuestion)}[/AI_COACH_QUESTION]`
+      const oldQuestionReply = await send(diagnostic.id, { content: '原生练习', agentUiVersion: 1 })
+      response = 'card'; await send(diagnostic.id, { content: '先帮我定位卡点', agentUiVersion: 1 })
+      const notes = `[AI_COACH_ANSWER]${kind === 'malformed' ? '{broken' : JSON.stringify({ questionId: oldQuestion.id, questionMessageId: String(kind === 'missing' ? 2147483647 : oldQuestionReply.at(-1).assistantMessage.id), questionType: 'single_choice', answer: 'A' })}[/AI_COACH_ANSWER]`
+      const savedSource = await read(diagnostic.id)
+      const receipt = { ...submission, presentationId: (savedSource[3].agentState as any).ui.presentations[0].id, requestId: randomUUID(), notes }
+      const beforeNotesSolver = solverRequests.length, beforeNotesCalls = calls
+      const originalPrepare = (service as any).prepareTeachingInstruction
+      if (configured) (service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: false, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [] })
+      try {
+        response = 'partial-fail'; await assert.rejects(send(diagnostic.id, { content: '', agentUiVersion: 1, agentSubmission: receipt }), /partial interruption/)
+        response = 'text'; replyText = '补充原文已保留。'
+        await send(diagnostic.id, { content: '', agentUiVersion: 1, agentSubmission: receipt })
+      } finally { (service as any).prepareTeachingInstruction = originalPrepare }
+      assert.equal(solverRequests.length, beforeNotesSolver, 'diagnostic notes must not invoke the old exercise solver')
+      assert.equal(calls, beforeNotesCalls + 2)
+      const savedNotes = await read(diagnostic.id)
+      assert.equal(savedNotes.length, 6)
+      assert.equal((savedNotes[3].agentState as any).ui.presentations[0].submissions[0].notes, notes)
+      assert.ok(savedNotes[4].content.includes(notes))
+      assert.equal(savedNotes[5].content, '先检查条件。补充原文已保留。')
+    }
+    replyText = '一起检查符号。'
+    t.diagnostic('verified: ordinary/configured diagnostic notes preserve valid, missing and malformed legacy answer markers as data through failure and same-message recovery, without solver calls')
+
     // Replacement spans two committed assistant messages, so it exercises the PG JSON lookup.
     const replacementSession = await session()
     response = 'card'
@@ -373,6 +403,24 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     await db.chatMessage.update({ where: { id: assistant.id }, data: { contentType: 'process_stopped' } })
     await assert.rejects(owner.execute({ ...invocation(), callId: 'late-call' }, async () => null), /已结束/)
     assert.equal(((await read(pending.id))[0].agentState as any).ui.presentations.length, 1)
+
+    for (const reason of ['delete', 'timeout']) {
+      const lateSession = await session()
+      const lateMessage = await db.chatMessage.create({ data: { sessionId: lateSession.id, role: 'assistant', sequence: 1, content: '', contentType: 'process_pending', agentState: newCoachAgentState('pg-run') as any } })
+      const lateOwner = new StudentCoachAgentOwner(db, student.id, lateSession.id, lateMessage.id, 'pg-run', '[]')
+      const deadline = new AbortController()
+      let searchReady!: () => void, searchRelease!: () => void
+      const searchEntered = new Promise<void>(r => { searchReady = r }), searchGate = new Promise<void>(r => { searchRelease = r })
+      const late = lateOwner.execute({ ...invocation(), name: 'search_learning_material', input: { query: '合成迟到检索' }, signal: deadline.signal }, async () => { searchReady(); await searchGate; return { sources: [] } })
+      const rejected = assert.rejects(late)
+      await searchEntered
+      if (reason === 'delete') await new StudentChatSessionService(db, new PrismaLearningRoundStreamParticipant(), new TutorQualityFeedbackDeletionParticipant()).delete(lateSession.id, student.id)
+      else deadline.abort(new Error('synthetic execution deadline'))
+      searchRelease(); await rejected
+      assert.equal(((await read(lateSession.id))[0].agentState as any).receipts.length, 0)
+      assert.equal(((await read(lateSession.id))[0].agentState as any).ui.presentations.length, 0)
+    }
+    t.diagnostic('verified: deleting the real PG session or expiring the tool deadline before a blocked search returns prevents late receipts/UI')
 
     const bank = await db.questionBank.create({ data: { name: `Agent ${suffix}`, createdById: student.id } })
     const question = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: '合成题 1+1', content: {}, correctAnswer: '2', createdById: student.id } })

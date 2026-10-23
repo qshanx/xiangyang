@@ -486,7 +486,7 @@ export class StudentService {
         }
         if (!chunks.length) throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材中没有找到支持这次提问的资料，请补充具体问题。')
       }
-      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content)
+      const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, !!dto.agentSubmission)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
       if (!nativeSingleAnswer && dto.agentUiVersion === 1 && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
@@ -1163,12 +1163,12 @@ export class StudentService {
 
 
   // ═══ Phase24-G.3: 构建对话历史上下文 ═══
-  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string) {
+  private async buildConversationHistory(sessionId: number, excludeMessageId?: number, beforeSequence?: number, question?: string, agentSubmission?: boolean) {
     // Configured coaching already resolves its materials above; share only the
     // conversation owner's history, including complete server-recognized images.
     const { options } = await this.conversation.prepare({
       sessionId, excludeMessageId, beforeSequence, question: question || '',
-      knowledgeBaseIds: [], ordinary: true,
+      knowledgeBaseIds: [], ordinary: true, agentSubmission,
     })
     const history = options.historyMessages || []
     const totalChars = history.reduce((sum, row) => sum + row.content.length, 0)
@@ -2409,6 +2409,7 @@ async *streamMessage(
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
       sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+      agentSubmission: !!dto.agentSubmission,
       hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       excludeMessageId: dto[processTurn]?.userMessageId,
       beforeSequence: dto[processTurn]?.sequence,

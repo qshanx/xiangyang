@@ -8,7 +8,7 @@ import { AiModelsService } from '../src/ai-models/ai-models.service'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { ACTIVE_ROLE_KEY } from '../src/auth/decorators/active-role.decorator'
 import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
-import { CoachAgentRunner, CoachToolCallCollector, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
+import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability } from '../src/learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionPort, ChatCompletionRequest, ChatCompletionStreamEvent } from '../src/learning-core/ports/chat-completion.port'
@@ -101,6 +101,21 @@ test('Agent cancellation after asynchronous tool cannot publish late UI', async 
     for await (const event of new CoachAgentRunner(fake.port).run({ ...input(async () => { controller.abort(); return { output: {}, presentation, waiting: true } }), signal: controller.signal })) events.push(event)
   })
   assert.equal(events.some(event => event.type === 'ui' || event.type === 'completed'), false)
+})
+
+test('Agent total deadline rejects a blocked tool and never publishes its late UI', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const fake = scripted([callEvents(COACH_UI_TOOL.name, card)])
+  let ready!: () => void, release!: () => void
+  const entered = new Promise<void>(r => { ready = r }), gate = new Promise<void>(r => { release = r })
+  const seen: CoachAgentEvent[] = []
+  const running = (async () => { for await (const event of new CoachAgentRunner(fake.port).run(input(async () => { ready(); await gate; return { output: {}, presentation, waiting: true } }))) seen.push(event) })()
+  const rejected = assert.rejects(running, (error: any) => error.code === 'budget_exceeded')
+  await entered
+  t.mock.timers.tick(COACH_AGENT_LIMITS.milliseconds)
+  await rejected
+  release(); await Promise.resolve()
+  assert.equal(seen.some(event => event.type === 'ui' || event.type === 'completed'), false)
 })
 
 test('Agent executes multiple calls sequentially and preserves their result identities', async () => {
