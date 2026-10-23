@@ -408,6 +408,104 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(storedWrong.isMastered, 0)
     await assert.rejects(conversation.action(other.id, wrong.id, request), /不存在/)
 
+    const wrongFixture = async () => {
+      const q = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: '合成恢复题', content: {}, correctAnswer: '2', createdById: student.id } })
+      const item = await db.wrongQuestion.create({ data: { userId: student.id, questionId: q.id, sourceType: 'manual', userAnswer: '3', correctAnswer: '2' } })
+      const sendWrong = (body: any) => conversation.action(student.id, item.id, { action: 'conversation_send', stage: 'guide', agentUiVersion: 1, message: '继续', ...body })
+      const stored = async () => ((await observer.wrongQuestion.findUniqueOrThrow({ where: { id: item.id } })).coachingState as any).conversation
+      response = 'card'; await sendWrong({ requestId: randomUUID(), message: '恢复卡片' })
+      const source = await stored()
+      const submission = { ...answer, presentationId: source.messages[1].agentState.ui.presentations[0].id, requestId: randomUUID() }
+      return { id: item.id, send: sendWrong, stored, submission, body: { requestId: submission.requestId, agentSubmission: submission } }
+    }
+    const wrongRecovery = await wrongFixture()
+    response = 'partial-fail'; await assert.rejects(wrongRecovery.send(wrongRecovery.body), /partial interruption/)
+    const wrongFailed = await wrongRecovery.stored()
+    assert.equal(wrongFailed.messages.length, 4); assert.equal(wrongFailed.messages[3].content, '先检查条件。')
+    const collectWrong = ai.collectWrongQuestionConversation.bind(ai)
+    const collectionInputs: any[] = []
+    ai.collectWrongQuestionConversation = async (input: any) => { collectionInputs.push(input); return { summary: input.messages.at(-1).content, items: [] } }
+    const collectNow = async (fixture: typeof wrongRecovery) => {
+      await conversation.action(student.id, fixture.id, { action: 'conversation_collect', stage: 'guide', requestId: randomUUID(), message: '' })
+      await (conversation as any).collect(student.id, fixture.id)
+    }
+    await collectNow(wrongRecovery)
+    assert.equal((await wrongRecovery.stored()).collection.through, 4)
+    await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: Prisma.JsonNull } })
+    const beforeWrongRevokeRetry = calls
+    await assert.rejects(wrongRecovery.send(wrongRecovery.body), /配置已变化/)
+    assert.equal(calls, beforeWrongRevokeRetry); assert.equal((await wrongRecovery.stored()).messages[3].content, '先检查条件。')
+    await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: model.agentCapability as any } })
+    response = 'text'; await wrongRecovery.send(wrongRecovery.body)
+    const wrongRecovered = await wrongRecovery.stored()
+    assert.deepEqual(wrongRecovered.messages.map((m: any) => m.id), wrongFailed.messages.map((m: any) => m.id))
+    assert.equal(wrongRecovered.messages[3].content, '先检查条件。一起检查符号。')
+    assert.equal(wrongRecovered.messages[1].agentState.ui.presentations[0].submissions.length, 1)
+    assert.notEqual(wrongRecovered.messages[3].agentState.runId, wrongFailed.messages[3].agentState.runId)
+    assert.ok(requests.at(-1).messages.some((m: any) => m.role === 'assistant' && m.content === '先检查条件。'))
+    assert.equal(wrongRecovered.collection.through, 0)
+    assert.equal(wrongRecovered.collection.summary, undefined)
+    await collectNow(wrongRecovery)
+    assert.equal(collectionInputs.at(-1).previousSummary, '')
+    assert.equal((await wrongRecovery.stored()).collection.summary, '先检查条件。一起检查符号。')
+    const beforeWrongReplay = calls; await wrongRecovery.send(wrongRecovery.body); assert.equal(calls, beforeWrongReplay)
+
+    const wrongCollectRace = await wrongFixture()
+    response = 'partial-fail'; await assert.rejects(wrongCollectRace.send(wrongCollectRace.body))
+    let collectorReady!: () => void, collectorRelease!: () => void
+    const collectorEntered = new Promise<void>(r => { collectorReady = r }), collectorGate = new Promise<void>(r => { collectorRelease = r })
+    ai.collectWrongQuestionConversation = async () => { collectorReady(); await collectorGate; return { summary: 'stale collection', items: [] } }
+    const oldCollection = collectNow(wrongCollectRace); await collectorEntered
+    response = 'text'; await wrongCollectRace.send(wrongCollectRace.body)
+    const beforeOldCollection = await wrongCollectRace.stored()
+    collectorRelease(); await oldCollection
+    const afterOldCollection = await wrongCollectRace.stored()
+    assert.deepEqual(afterOldCollection.collection, beforeOldCollection.collection)
+    assert.equal(afterOldCollection.collection.through, 0)
+    ai.collectWrongQuestionConversation = collectWrong
+
+    const wrongFinal = await wrongFixture()
+    const updateWrong = db.wrongQuestion.updateMany.bind(db.wrongQuestion)
+    let failWrongFinal = true
+    ;(db.wrongQuestion as any).updateMany = async (args: any) => {
+      if (failWrongFinal && args.where.id === wrongFinal.id && args.data.coachingState?.conversation?.messages.at(-1)?.status === 'complete') { failWrongFinal = false; throw new Error('synthetic wrong final failure') }
+      return updateWrong(args)
+    }
+    try { await assert.rejects(wrongFinal.send(wrongFinal.body), /wrong final failure/) }
+    finally { db.wrongQuestion.updateMany = updateWrong }
+    await conversation.action(student.id, wrongFinal.id, { action: 'conversation_stop', stage: 'guide', requestId: randomUUID(), message: '' })
+    const wrongSavedTool = await wrongFinal.stored(), beforeWrongFinalRetry = calls
+    await wrongFinal.send(wrongFinal.body)
+    const wrongFinalRestored = await wrongFinal.stored()
+    assert.equal(calls, beforeWrongFinalRetry)
+    assert.deepEqual(wrongFinalRestored.messages.map((m: any) => m.id), wrongSavedTool.messages.map((m: any) => m.id))
+    assert.deepEqual(wrongFinalRestored.messages[3].agentState.ui, wrongSavedTool.messages[3].agentState.ui)
+    assert.equal(wrongFinalRestored.messages[3].agentState.status, 'waiting')
+
+    const wrongRace = await wrongFixture()
+    let oldReady!: () => void, oldRelease!: () => void, newReady!: () => void, newRelease!: () => void
+    const oldEntered = new Promise<void>(r => { oldReady = r }), oldGate = new Promise<void>(r => { oldRelease = r })
+    const newEntered = new Promise<void>(r => { newReady = r }), newGate = new Promise<void>(r => { newRelease = r })
+    let raceCalls = 0
+    beforeResponse = async () => { if (raceCalls++ === 0) { oldReady(); await oldGate } else { newReady(); await newGate } }
+    response = 'text'
+    const oldWrong = wrongRace.send(wrongRace.body), oldWrongRejected = assert.rejects(oldWrong, /已结束/)
+    await oldEntered
+    await conversation.action(student.id, wrongRace.id, { action: 'conversation_stop', stage: 'guide', requestId: randomUUID(), message: '' })
+    const newWrong = wrongRace.send(wrongRace.body); await newEntered
+    await wrongRace.send(wrongRace.body)
+    const beforeOldWrongFinal = await wrongRace.stored()
+    oldRelease(); await oldWrongRejected
+    assert.deepEqual(await wrongRace.stored(), beforeOldWrongFinal, 'late old finally cannot write the new run or its collection state')
+    assert.equal((await wrongRace.stored()).messages.at(-1).status, 'streaming', 'old finally cannot fail the resumed run')
+    newRelease(); await newWrong; beforeResponse = undefined
+    assert.equal((await wrongRace.stored()).messages.length, 4)
+    const wrongFollowed = await wrongFixture()
+    response = 'fail'; await assert.rejects(wrongFollowed.send(wrongFollowed.body))
+    response = 'text'; await wrongFollowed.send({ requestId: randomUUID(), message: '后续追问' })
+    await assert.rejects(wrongFollowed.send(wrongFollowed.body), /已有后续回复/)
+    t.diagnostic('verified: wrong-question saved-answer resume retains message IDs/prefix/receipts, revocation fails closed, final UI is not regenerated, and stopped old runs cannot overwrite concurrent recovery')
+
     // Revoke through the actual model admin service. Neither owner nor preparation is mocked.
     const ordinaryBeforeRevoke = await read(ordinary.id)
     const wrongBeforeRevoke = await observer.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } })

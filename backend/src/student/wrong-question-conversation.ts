@@ -214,7 +214,7 @@ export class WrongQuestionConversationSession {
     let submission = body.agentSubmission ? undefined : readCoachAnswer(body.message)
     let submittedCard: CoachTask | undefined
     if (body.imageId !== undefined && (!Number.isSafeInteger(body.imageId) || !await this.prisma.wrongQuestionCoachingImage.findFirst({ where: { id: body.imageId, wrongQuestionId: id } }))) throw new BadRequestException('解题图片不存在')
-    let assistantId = randomUUID(), replay = false
+    let assistantId: string = randomUUID(), runId = assistantId, replay = false, resumed: ConversationMessage | undefined
     const accepted = await this.change(userId, id, s => {
       replay = false
       const user = s.messages.find(m => m.role === 'user' && m.requestId === body.requestId)
@@ -233,6 +233,18 @@ export class WrongQuestionConversationSession {
       if (user) {
         const previous = s.messages.filter(m => m.replyTo === user.id).at(-1)
         if (previous?.status === 'complete' || previous?.status === 'streaming' && Date.now() - previous.updatedAt < 110_000) { replay = true; return }
+        if (agentSubmission && previous) {
+          if (s.messages.at(-1)?.id !== previous.id || s.stage !== body.stage) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
+          assistantId = previous.id; runId = randomUUID()
+          const state = readCoachAgentState(previous.agentState) || newCoachAgentState(runId)
+          state.runId = runId; state.status = 'running'
+          previous.agentState = state; previous.status = 'streaming'; previous.updatedAt = Date.now()
+          // The same message will change in place: rebuild derived collection
+          // output and revoke any collector lease over its previous content.
+          s.collection = { status: 'pending', through: 0, attempts: 0, dueAt: Date.now() + idleMs, transcripts: s.collection.transcripts, sourceText: s.collection.sourceText }
+          resumed = structuredClone(previous)
+          return
+        }
       }
       if (s.stage !== body.stage) throw new ConflictException('步骤已更新，请同步后继续')
       if (submission) {
@@ -251,7 +263,7 @@ export class WrongQuestionConversationSession {
       }
       const student: ConversationMessage = user || { id: randomUUID(), role: 'user', content: body.message.trim(), stage: s.stage, status: 'complete', requestId: body.requestId, ...(body.imageId ? { imageId: body.imageId } : {}), ...(agentSubmission ? { agentSubmission } : {}), updatedAt: Date.now() }
       if (!user) s.messages.push(student)
-      s.messages.push({ id: assistantId, replyTo: student.id, role: 'assistant', content: '', stage: s.stage, status: 'streaming', updatedAt: Date.now() })
+      s.messages.push({ id: assistantId, replyTo: student.id, role: 'assistant', content: '', stage: s.stage, status: 'streaming', updatedAt: Date.now(), ...(agentSubmission ? { agentState: newCoachAgentState(runId) } : {}) })
       s.drafts[s.stage] = ''
       if (s.collection.status !== 'running') s.collection = { ...s.collection, status: 'pending', attempts: 0, dueAt: Date.now() + idleMs }
     })
@@ -267,7 +279,7 @@ export class WrongQuestionConversationSession {
     stream?.signal.addEventListener('abort', abort, { once: true })
     if (stream?.signal.aborted) abort()
     const deadline = setTimeout(abort, 100_000)
-    let content = '', finished = false, stopped = false, agentWaiting = false
+    let content = resumed?.content || '', finished = false, stopped = false, agentWaiting = false
     let assessment: DialogueAssessment | undefined
     try {
       if (submission && submittedCard) {
@@ -321,33 +333,37 @@ export class WrongQuestionConversationSession {
       }
       if (observation) { observation.context.messageCount = messages.length; observation.context.imageCount = messages.reduce((sum, m) => sum + (Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'image_url').length : 0), 0) }
       observation?.mark('contextReadyMs')
+      if (resumed) agentMessages.push(...coachAgentHistory(resumed.content, resumed.agentState), { role: 'user', content: '上次回复中断，沿已保存正文和工具结果继续，不重复已有正文、卡片或工具操作。' })
       const agent = body.agentUiVersion === 1 ? await this.coach.prepareConversationAgent({ mode: body.stage, messages: agentMessages }, row.photoStudyOrigin) : null
       if (agent) {
         await this.change(userId, id, s => {
           const message = s.messages.find(item => item.id === assistantId)!
-          if (message.status !== 'streaming') throw new ConflictException('本次回复已结束')
-          message.agentState = newCoachAgentState(assistantId)
+          if (message.status !== 'streaming' || message.agentState && message.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
+          message.agentState = readCoachAgentState(message.agentState) || newCoachAgentState(runId)
         }, cancellation.signal)
         const assertActive = async (signal: AbortSignal) => {
           signal.throwIfAborted()
           const live = await this.owned(userId, id)
           const message = (live.coachingState as any)?.conversation?.messages.find((item: ConversationMessage) => item.id === assistantId)
-          if (message?.status !== 'streaming' || message.agentState?.runId !== assistantId || message.agentState?.status !== 'running') throw new ConflictException('本次回复已结束')
+          if (message?.status !== 'streaming' || message.agentState?.runId !== runId || message.agentState?.status !== 'running') throw new ConflictException('本次回复已结束')
           signal.throwIfAborted()
         }
-        for await (const event of this.coach.runConversationAgent(agent, { runId: assistantId, signal: cancellation.signal, assertActive,
+        const savedWaiting = resumed?.agentState?.receipts.some(receipt => receipt.waiting)
+        const events = savedWaiting ? (async function* () { yield { type: 'completed' as const, waiting: true } })()
+          : this.coach.runConversationAgent(agent, { runId, initialContent: resumed?.content, signal: cancellation.signal, assertActive,
           execute: async call => {
             if (call.name !== 'present_learning_ui') throw new BadRequestException('工具不可用')
             let output: any
             await this.change(userId, id, s => {
               const message = s.messages.find(item => item.id === assistantId)!
               const state = readCoachAgentState(message.agentState)
-              if (message.status !== 'streaming' || !state || state.runId !== assistantId || state.status !== 'running') throw new ConflictException('本次回复已结束')
+              if (message.status !== 'streaming' || !state || state.runId !== runId || state.status !== 'running') throw new ConflictException('本次回复已结束')
               const previous = state.receipts.find(item => item.callId === call.callId)
               if (previous) {
                 if (previous.fingerprint !== call.inputFingerprint) throw new ConflictException('工具调用身份冲突')
                 output = { output: previous.output, waiting: previous.waiting, presentation: state.ui.presentations.find(card => card.id === previous.presentationId) }; return
               }
+              if (state.receipts.length >= 8) throw new BadRequestException('本轮工具调用已达上限')
               const input = call.input as CoachUiInput
               const presentation = createAgentPresentation(state, call.callId, input, call.afterTextOffset)
               if (input.replaces) {
@@ -365,24 +381,28 @@ export class WrongQuestionConversationSession {
               output = { output: result, presentation, waiting }
             }, call.signal)
             return output
-          } })) {
+          } })
+        await assertActive(cancellation.signal)
+        for await (const event of events) {
           if (event.type === 'tool_status') continue
           if (event.type === 'text_delta') {
             content += event.text
             await this.change(userId, id, s => {
               const message = s.messages.find(item => item.id === assistantId)!
-              if (message.status !== 'streaming') throw new ConflictException('本次回复已结束')
+              if (message.status !== 'streaming' || message.agentState?.runId !== runId) throw new ConflictException('本次回复已结束')
               message.content = content; message.updatedAt = Date.now()
             }, cancellation.signal)
             stream?.onDelta(event.text)
           } else if (event.type === 'ui') {
             const live = await this.owned(userId, id)
             const message = (live.coachingState as any).conversation.messages.find((item: ConversationMessage) => item.id === assistantId)
+            if (message?.status !== 'streaming' || message.agentState?.runId !== runId) throw new ConflictException('本次回复已结束')
             const replaced = event.presentation.replaces ? (live.coachingState as any).conversation.messages.find((item: ConversationMessage) => item.id !== assistantId && item.agentState?.ui.presentations.some(card => card.id === event.presentation.replaces)) : undefined
             stream?.onAgentUi?.(publicCoachAgentUi(message.agentState)!, replaced ? [{ messageId: replaced.id, agentUi: publicCoachAgentUi(replaced.agentState)! }] : undefined)
           } else { finished = true; agentWaiting = event.waiting }
         }
       } else {
+      if (resumed) throw new ConflictException('教练配置已变化，已保存内容保留，请确认模型工具能力后继续')
       const iterator = this.coach.discussLearningStream({ mode: body.stage, messages, observation: observation?.context }, cancellation.signal, row.photoStudyOrigin)[Symbol.asyncIterator]()
       let published = 0, lastFlush = 0
       const flush = async () => {
@@ -390,7 +410,8 @@ export class WrongQuestionConversationSession {
         const saving = performance.now()
         await this.change(userId, id, s => {
           const m = s.messages.find(m => m.id === assistantId)!
-          if (m.status !== 'streaming') { stopped = true; return }
+          if (m.agentState && m.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
+          if (m.status !== 'streaming' || m.agentState && m.agentState.runId !== runId) { stopped = true; return }
           m.content = content; m.updatedAt = Date.now()
         })
         observation?.add('streamSaveMs', performance.now() - saving)
@@ -431,7 +452,8 @@ export class WrongQuestionConversationSession {
       const saving = performance.now()
       await this.change(userId, id, s => {
         const m = s.messages.find(m => m.id === assistantId)!
-        if (m.status === 'streaming') {
+        if (m.agentState && m.agentState.runId !== runId) throw new ConflictException('本次回复已结束')
+        if (m.status === 'streaming' && (!m.agentState || m.agentState.runId === runId)) {
           m.content = content; m.status = finished && (content.trim() || m.agentState?.ui.presentations.length) ? 'complete' : stream?.signal.aborted ? 'stopped' : 'failed'; m.updatedAt = Date.now()
           if (m.agentState) m.agentState.status = m.status === 'complete' ? agentWaiting ? 'waiting' : 'completed' : m.status === 'stopped' ? 'stopped' : 'failed'
           if (m.status === 'complete' && submission && assessment) {

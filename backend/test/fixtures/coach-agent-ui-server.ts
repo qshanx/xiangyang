@@ -39,7 +39,7 @@ const card: CoachUiInput = { layout: 'stack', blocks: [
   { id: 'toString', type: 'choice', purpose: 'diagnostic', prompt: '现在最想先理解哪一处？', options: ['条件', '公式', '计算', '图形', '其他'].map((label, i) => ({ id: `option-${i}`, label })), allowNotes: true },
 ] }
 const modelRequests: any[] = [], apiRequests: any[] = [], apiResponses: any[] = []
-let failContinuation = false, failPreparation = false
+let failContinuation = false, failPreparation = false, failInitialFinal = false
 const modelServer = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk
   const input = JSON.parse(raw); modelRequests.push({ ...input, expectedRouteRevision: request.headers['x-ai-expected-route-revision'] })
@@ -79,8 +79,13 @@ async function main() {
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
   const port = new HttpChatCompletionAdapter({ baseUrl: `http://127.0.0.1:${modelPort}`, accessSecret: 'synthetic-local-only' })
   const sessions = new StudentChatSessionService(db, {} as any), evidence = new PrismaLearningEvidenceAdapter(db as any)
+  const identity = new TutorAnswerIdentityTransactionParticipant(), recordIdentity = identity.recordV1.bind(identity)
+  identity.recordV1 = async (...args: Parameters<typeof identity.recordV1>) => {
+    if (failInitialFinal) { failInitialFinal = false; throw new Error('synthetic initial final transaction failure') }
+    return recordIdentity(...args)
+  }
   const service = new StudentService(db, {} as any, {} as any, {} as any, {} as any, { selectForAnswer: () => [], resolve: async () => [] } as any,
-    routing, undefined, sessions, undefined, new TutorAnswerIdentityTransactionParticipant(), undefined, undefined, port)
+    routing, undefined, sessions, undefined, identity, undefined, undefined, port)
   const prepare = (service as any).prepareTeachingInstruction.bind(service)
   ;(service as any).prepareTeachingInstruction = async (...args: any[]) => {
     if (failPreparation) { failPreparation = false; throw new Error('synthetic early preparation failure') }
@@ -110,6 +115,9 @@ async function main() {
     }
     if (request.method === 'POST' && request.path === '/acceptance/fail-preparation') {
       failPreparation = true; return response.json({ code: 200, data: true })
+    }
+    if (request.method === 'POST' && request.path === '/acceptance/fail-initial-final') {
+      failInitialFinal = true; return response.json({ code: 200, data: true })
     }
     if (!request.path.startsWith('/acceptance/')) {
       // Capture only synthetic API responses, including SSE errors swallowed by controllers.

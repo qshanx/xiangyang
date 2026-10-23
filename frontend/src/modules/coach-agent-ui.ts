@@ -26,8 +26,11 @@ export function applyCoachAgentUpdates(messages: Array<Record<string, any>>, upd
   for (const update of updates) {
     if (!update || !['string', 'number'].includes(typeof update.messageId)) continue
     const ui = decodeCoachAgentUi(update.agentUi)
-    const message = messages.find(item => item.role === 'assistant' && String(item.id) === String(update.messageId))
-    if (ui && message) message.agentUi = ui
+    if (!ui) continue
+    const pending = messages.filter(item => item.role === 'assistant' && !item.id
+      && decodeCoachAgentUi(item.agentUi)?.presentations.some(card => ui.presentations.some(saved => saved.id === card.id && saved.version === card.version)))
+    const message = messages.find(item => item.role === 'assistant' && String(item.id) === String(update.messageId)) || (pending.length === 1 ? pending[0] : undefined)
+    if (message) { message.id = update.messageId; message.agentUi = ui }
   }
 }
 

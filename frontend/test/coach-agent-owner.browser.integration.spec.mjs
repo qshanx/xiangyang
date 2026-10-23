@@ -83,6 +83,10 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       const answers = messages.filter(message => message.role === 'assistant')
       assert.equal(answers.length, count)
       for (const [index, answer] of answers.entries()) {
+        if (surface === 'ordinary' && index === 0) {
+          assert.equal(answer.agentState?.status, 'failed'); assert.equal(answer.contentType, 'process_failed'); assert.equal(answer.tutorAnswerIdentity, null)
+          continue
+        }
         assert.equal(answer.agentState?.status, index === 0 ? 'waiting' : 'completed')
         if (surface === 'ordinary') {
           assert.equal(answer.contentType, null)
@@ -112,6 +116,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       const button = document.querySelector(selector)
       return button && !button.disabled
     }, {}, sendButton)
+    if (surface === 'ordinary') assert.equal((await fetch(`${base}/api/acceptance/fail-initial-final`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
     const initialStream = awaitStream()
     await page.keyboard.press('Enter')
     const block = '[data-block-id="toString"]'
@@ -120,16 +125,16 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     assert.equal(await page.$$eval(`${block} input[type="radio"]`, elements => elements.length), 5)
     assert.equal(await page.$$eval('[data-block-type="steps"] li', elements => elements.length), 2)
     assert.ok(await page.$('[data-block-type="flow"]'))
-    await checkStreamDone(initialStream)
+    await checkStreamDone(initialStream, surface === 'ordinary')
     const initial = await state()
     checkPersisted(initial, 1)
     await page.click(`${block} .coach-options label:nth-of-type(5)`)
     await page.type(`${block} textarea`, '我想先解释自己的理解')
     assert.equal((await state()).apiRequests.filter(request => request.method === 'POST').length, initial.apiRequests.filter(request => request.method === 'POST').length, 'editing a card has no command side effect')
-    await page.reload()
+    if (surface !== 'ordinary') await page.reload()
     await page.waitForSelector(`${block} input[type="radio"]:checked`)
     assert.equal(await page.$eval(`${block} textarea`, element => element.value), '我想先解释自己的理解')
-    if (surface === 'ordinary') assert.equal((await fetch(`${base}/api/acceptance/fail-continuation`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
+    assert.equal((await fetch(`${base}/api/acceptance/fail-continuation`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
     const submittedStream = awaitStream()
     await page.click(`${block} .agent-submit`)
     await page.waitForSelector(`${block} .agent-saved`)
@@ -154,7 +159,16 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       await page.click('.agent-resume')
       await checkStreamDone(retryStream)
       assert.deepEqual((await state()).ordinaryMessages.map(message => [message.id, message.sequence]), failed.ordinaryMessages.map(message => [message.id, message.sequence]))
-    } else await checkStreamDone(submittedStream)
+    } else {
+      await checkStreamDone(submittedStream, true)
+      const failed = await state(), ids = failed.wrongConversation.messages.map(message => message.id)
+      assert.equal(failed.wrongConversation.messages.length, 4)
+      assert.equal(failed.wrongConversation.messages.at(-1).status, 'failed')
+      await page.reload(); await page.waitForSelector('.incomplete button')
+      await page.waitForFunction(() => !document.querySelector('.incomplete button').disabled)
+      const retryStream = awaitStream(); await page.click('.incomplete button'); await checkStreamDone(retryStream)
+      assert.deepEqual((await state()).wrongConversation.messages.map(message => message.id), ids)
+    }
     await page.waitForFunction(() => document.body.innerText.includes('收到你的回答，我们继续检查条件与结论的关系。'))
     checkPersisted(await state(), 2)
     const restoredHealth = awaitHealth()
@@ -175,6 +189,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     for (const answer of publicAnswers) {
       assert.equal('agentState' in answer, false)
       if (surface === 'ordinary') {
+        if (answer === publicAnswers[0]) { assert.equal(answer.contentType, 'process_failed'); assert.equal(answer.answerRef, undefined); continue }
         assert.equal(answer.contentType, null)
         assert.equal(answer.feedbackUnavailable, undefined)
         const persisted = messages.find(message => message.id === answer.id)
@@ -193,16 +208,15 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     assert.equal(saved.wrongConversation.practiceSubmissions, undefined)
     assert.equal(saved.wrongConversation.completion, undefined)
     assert.equal(saved.isMastered, 0)
-    const submits = saved.apiRequests.filter(request => request.body?.agentSubmission)
+    const submits = saved.apiRequests.filter(request => request.path === streamPath.slice(4) && request.body?.agentSubmission)
     assert.ok(submits.every(request => request.body.agentUiVersion === 1 && !('label' in request.body.agentSubmission)))
-    if (surface === 'ordinary') { assert.equal(submits.length, 3); for (const request of submits) assert.deepEqual(request.body.agentSubmission, submits[0].body.agentSubmission) }
+    assert.equal(submits.length, surface === 'ordinary' ? 3 : 2); for (const request of submits) assert.deepEqual(request.body.agentSubmission, submits[0].body.agentSubmission)
     assert.deepEqual(errors, [])
     assert.equal(await page.$('.connection-error-banner'), null, `${surface} must not show a connection failure`)
     assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /网络连接暂不可用|页面数据尚未恢复/)
     if (surface === 'ordinary') {
-      assert.equal(await page.$('.process-status'), null, 'successful replies must not appear stopped or incomplete')
-      assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /反馈暂不可用/)
-      assert.equal(await page.$$eval('.answer-feedback button', elements => elements.length), 4)
+      assert.equal(await page.$$eval('.process-status', elements => elements.length), 1, 'only the original failed UI publication remains incomplete')
+      assert.equal(await page.$$eval('.answer-feedback button', elements => elements.length), 2)
     }
     await page.$eval(`${block} .agent-saved`, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
     await page.waitForFunction(selector => {

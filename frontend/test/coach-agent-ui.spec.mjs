@@ -47,6 +47,15 @@ test('only matching saved assistant messages receive receipt updates', () => {
   assert.equal(messages[1].agentUi, undefined)
 })
 
+test('a published card binds its durable message identity from a saved receipt even when done failed', () => {
+  const card = presentation(), message = { role: 'assistant', contentType: 'process_failed', agentUi: ui(card) }
+  const saved = ui({ ...card, submissions: [{ presentationId: card.id, blockId: 'choice-1', version: 1, requestId: 'r1', optionId: 'option-2', savedAt: '2026-10-23T00:00:00Z' }] })
+  applyCoachAgentUpdates([message], [{ messageId: 7, agentUi: saved }])
+  assert.equal(message.id, 7); assert.equal(message.agentUi.presentations[0].submissions.length, 1)
+  const ambiguous = [{ role: 'assistant', agentUi: ui(card) }, { role: 'assistant', agentUi: ui(card) }]
+  applyCoachAgentUpdates(ambiguous, [{ messageId: 8, agentUi: saved }]); assert.ok(ambiguous.every(item => item.id === undefined))
+})
+
 test('ordinary streaming accepts UI-only success and mixed UI/text without treating progress as terminal', async () => {
   for (const text of ['', '继续说明']) {
     const value = ui(presentation('only', 0)), progress = []
