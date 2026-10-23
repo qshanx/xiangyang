@@ -120,10 +120,14 @@ const busy = ref(false)
 
 | API | 合同 |
 | --- | --- |
-| props | 必需 `content: string`；可选 `steps?: Array<{title:string;content:string}>`、`disabled?: boolean`、`loadSteps?: () => Promise<void>`、`storageKey?: string` |
+| props | 必需 `content: string`；可选 `steps?: Array<{title:string;content:string}>`、`disabled?: boolean`、`loadSteps?: () => Promise<void>`、`storageKey?: string`、`entryTarget?: HTMLElement | null` |
 | events / slots | 无 event；默认 slot 保留完整地图及原有朗读绑定 |
 
 最低保证：首次点击按需整理步骤，可上一步/下一步及返回完整地图；内容切换重置阅读位置。受保护行为：不自行请求、判分或改学习阶段；父页面沿当前会话加载并持久化步骤，失败保留全文和安全提示，不阻塞普通地图展示。`storageKey` 复用父页面会话草稿隔离键，sessionStorage 仅记阅读方式、位置及对应地图正文；身份失效时随草稿清理，跨题/正文变化不能继承，不是第二学习状态。图、公式及原会话仍由既有消费者保留；disabled/loading 阻止重复准备，不限制只读翻阅。主题：提示用 text-secondary；组件自身保证按钮至少 44×44px，边框、底色、文字和焦点消费语义主题，禁用态保留原生 disabled 及不可点击提示，不依赖父页面 scoped 样式；公式/图片自身可滚动或缩放而不撑破布局。验证：已保存/首次加载/失败/重复点击/切内容、刷新位置/跨scope/存储损坏、前后边界、全文恢复、公式题图、garden/smart-blue及手机电脑布局；真实服务端持久化与刷新恢复另行验证。
+
+可选 `entryTarget` 将既有入口放进消费者的输入区操作行，未提供时仍在组件内显示。两种辅导页的入口均在输入框上方，不重复显示、不藏入更多菜单，点击后聚焦并定位步骤阅读区。
+
+同一非空 `storageKey` 整理步骤期间，仅字面量换行规范化保持首次点击；换身份、换题或正文实际变化继续取消旧请求。验证首次正文与步骤同时返回、五种宽度的可达性、草稿保护及异步取消；规格见 `docs/specs/2026-10-12-学习地图分步解题-Spec.md`。
 
 ## ReadAloudOptions 与 useEnglishReadAloud：朗读入口与来源
 
