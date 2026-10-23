@@ -23,8 +23,6 @@ fi
 # archive, dependency install, backup, migration, or application mutation.
 node "$PROJECT_DIR/deploy/scripts/verify-grade7-math-review-ingress.cjs"
 
-bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
-
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 backup_dir="$BACKUP_PATH/${timestamp}-pre-$DEPLOY_SHA"
@@ -174,6 +172,14 @@ release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir"
 chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  # Repeated releases keep the SHA directory required by OCR/Pi. Clear only
+  # generated output in this owned source archive, never the running app.
+  rm -rf "$release_dir/backend/dist" "$release_dir/frontend/dist"
+  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
+    node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic "$release_dir"
+fi
+bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
 
 mkdir -p "$backend_dir" "$frontend_dir"
 mkdir -p "$public_frontend_dir"
@@ -236,13 +242,17 @@ OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" sta
     "$AI_LEARNING_ROUND_ENABLED"
   node -e "require('dotenv').config(); const secret=process.env.DOCUMENT_VERSION_CURSOR_HMAC_SECRET; if (typeof secret !== 'string' || secret.length < 32) { console.error('DOCUMENT_VERSION_CURSOR_HMAC_SECRET 必须至少 32 字符'); process.exit(1) }"
   npx prisma generate
-  npm run build
+  if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+    (cd "$release_dir" && node "$PROJECT_DIR/scripts/local-ci-build.mjs" backend "$PROJECT_DIR/.runtime/release-build-cache")
+  fi
 )
-(
-  cd "$release_dir/frontend"
-  npm ci
-  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" npm run build
-)
+if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  (
+    cd "$release_dir"
+    VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
+      node "$PROJECT_DIR/scripts/local-ci-build.mjs" frontend "$PROJECT_DIR/.runtime/release-build-cache" --install
+  )
+fi
 
 backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
 backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"

@@ -10,7 +10,7 @@ test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
   const deploy = readFileSync(new URL('../../deploy/scripts/deploy-domestic.sh', import.meta.url), 'utf8')
   assert.match(target, /^VITE_AI_LEARNING_ROUND_SURFACE=true$/m)
   assert.match(target, /^AI_LEARNING_ROUND_ENABLED=true$/m)
-  assert.match(deploy, /VITE_AI_LEARNING_ROUND_SURFACE="\$\{VITE_AI_LEARNING_ROUND_SURFACE:-false\}" npm run build/)
+  assert.match(deploy, /VITE_AI_LEARNING_ROUND_SURFACE="\$\{VITE_AI_LEARNING_ROUND_SURFACE:-false\}"[\s\\]+node "\$PROJECT_DIR\/scripts\/local-ci-build\.mjs" frontend/)
   assert.match(deploy, /export AI_LEARNING_ROUND_ENABLED="\$\{AI_LEARNING_ROUND_ENABLED:-false\}"/)
   assert.match(deploy, /ensure-learning-round-release-flag\.cjs/)
   assert.match(deploy, /AI_LEARNING_ROUND_ENABLED="\$AI_LEARNING_ROUND_ENABLED" pm2 restart "\$BACKEND_PM2_NAME" --update-env/)

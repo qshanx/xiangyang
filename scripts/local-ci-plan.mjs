@@ -22,6 +22,8 @@ const ciFiles = new Set([
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
+  'scripts/local-ci-build.mjs', 'scripts/local-release.sh', 'scripts/release-artifact.mjs',
+  'deploy/server-bootstrap/domestic-release.sh', 'deploy/scripts/send-domestic-artifact.sh',
   'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',

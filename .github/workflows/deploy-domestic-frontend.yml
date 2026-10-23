@@ -7,6 +7,10 @@ on:
         description: "要发布的 main 提交 SHA（40 位小写十六进制）"
         required: true
         type: string
+      artifact_digest:
+        description: "可选：本地签名构建包 SHA256，附件位于 build-<SHA>"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -32,9 +36,11 @@ jobs:
         name: 验证 main SHA
         env:
           DEPLOY_SHA: ${{ inputs.commit_sha }}
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$ARTIFACT_DIGEST" || "$ARTIFACT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
           git fetch --force origin main
           test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
           test "$(git rev-parse origin/main)" = "$DEPLOY_SHA"
@@ -90,8 +96,18 @@ jobs:
     environment: production
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+      - name: 发布前再次确认最新 local-ci 证明
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ needs.verify.outputs.sha }}
+        run: bash scripts/require-successful-ci.sh "$DEPLOY_SHA"
       - name: 按 Git SHA 发布前端
         env:
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          GH_TOKEN: ${{ github.token }}
           SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
           HOST: ${{ vars.DOMESTIC_SSH_HOST }}
@@ -103,5 +119,9 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
-          ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
-            "sudo -n /usr/local/sbin/xiangyang-release domestic-frontend '$DEPLOY_SHA'"
+          if [[ -n "$ARTIFACT_DIGEST" ]]; then
+            SSH_IDENTITY_FILE="$HOME/.ssh/domestic_deploy" bash deploy/scripts/send-domestic-artifact.sh domestic-frontend "$DEPLOY_SHA" "$ARTIFACT_DIGEST"
+          else
+            ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
+              "sudo -n /usr/local/sbin/xiangyang-release domestic-frontend '$DEPLOY_SHA'"
+          fi

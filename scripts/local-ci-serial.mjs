@@ -96,7 +96,7 @@ try {
     }
     childReaped = true
     if (stopping && process.exitCode === 0) process.exitCode = 143
-    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build')) {
       execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
     }
   }
@@ -105,7 +105,7 @@ try {
   process.exitCode = 1
 } finally {
   try {
-    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh') {
+    if (process.exitCode && child?.pid && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--build')) {
       rmSync('.runtime/local-ci/success', { force: true })
       // A clean diagnostic failure/cancellation invalidates earlier HEAD proof.
       // Dirty experiments must not revoke another worktree's clean base commit.

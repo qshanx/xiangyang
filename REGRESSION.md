@@ -255,3 +255,11 @@ XIANGYANG_ACCEPTANCE_BASE_URL=https://staging.example.com \
 下列命令中的模型管理测试当前缺失；保留原命令作为历史线索，当前专项覆盖尚需重新定位或恢复验证。不得以仍存在的 Chat Port/KB 测试替代缺失的管理端权限与配置覆盖。
 
 `cd backend && node --test --require ts-node/register test/ai-model-management.spec.ts test/chat-completion-port.spec.ts test/student-kb-context-switch.spec.ts`，以及前后端构建。配置测试使用本机合成上游和内存持久化夹具，权限走真实 Guard/Controller；不读取真实环境或提交真实 Key。指令库夹具已恢复原 alias 模式，数据库回归沿用上节命令。
+
+## 构建缓存与 staging（#1083）
+
+关联 `TEST-BUILD-CACHE-001`。调用点为 `scripts/local-ci.sh` 的编译阶段和仅构建入口、`scripts/local-staging.sh`，以及国内全量/仅前端发布脚本。配置回归：`bash scripts/local-ci.sh --check config`；真实产物检查分别使用 `--build backend` / `--build frontend`，重复运行确认缓存命中。部署切换和业务路径仍需对应环境验收，配置夹具不能替代。
+
+### 本地签名构建包发布（#1083）
+
+关联 `TEST-RELEASE-ARTIFACT-001`，入口 `scripts/local-release.sh`，传输 `deploy/scripts/send-domestic-artifact.sh`，接收 `deploy/server-bootstrap/domestic-release.sh` 与国内两种发布脚本。配置范围回归须覆盖本机直接发布不创建附件/不调度 Actions、最新 CI 失败拒绝、包内 CI 证明验签、旧 SHA 构建兼容、新入口能力探测、错误产物拒绝、前端回滚、Linux 依赖与迁移接线保留；生产验收必须使用精确 main SHA、真实 local-ci 状态及获授权的直接发布或 production 工作流，另记录实际耗时。

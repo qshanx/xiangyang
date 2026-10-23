@@ -43,7 +43,7 @@ function fixture(t, components, { commitChange = true } = {}) {
     return result.stdout.trim()
   }
   for (const name of ['local-ci.sh', 'local-ci-plan.mjs', 'local-ci-coverage.mjs', 'local-ci-modules.mjs',
-    'local-ci-proof.mjs', 'local-ci-stage-cache.mjs', 'local-ci-serial.mjs', 'local-ci-install.mjs',
+    'local-ci-proof.mjs', 'local-ci-stage-cache.mjs', 'local-ci-serial.mjs', 'local-ci-install.mjs', 'local-ci-build.mjs',
     'local-ci-frontend-suites.json', 'core-learning-suites.json']) {
     put(`scripts/${name}`, readFileSync(new URL(`../${name}`, import.meta.url)))
   }
@@ -79,6 +79,7 @@ process.stdout.write(${JSON.stringify(tap)})
   put('bin/gh', '#!/bin/sh\nexit 1\n')
   put('bin/chrome', '#!/bin/sh\necho "Synthetic Chrome 1"\n')
   put('bin/npm', `#!/usr/bin/env node
+process.chdir(require('node:path').resolve(__dirname, '..'))
 const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
 if (args[0] === '--version') { console.log('10.9.0-fixture'); process.exit(0) }
@@ -173,7 +174,7 @@ test('unchanged dirty-to-committed stages reuse evidence while diagnostics force
   f.git('commit', '-qm', 'commit the already checked bytes')
   const finalized = f.gate()
   f.assertPass(finalized)
-  assert.deepEqual(f.events().map(event => event.phase), ['install', 'unit', 'build', 'browser', 'build'])
+  assert.deepEqual(f.events().map(event => event.phase), ['install', 'unit', 'build', 'browser'])
   assert.equal(f.success(), true)
   const report = finalized.stdout.match(/计划：([^\n]+)\/plan\.json/)
   assert.ok(report, finalized.stdout)
@@ -184,7 +185,14 @@ test('unchanged dirty-to-committed stages reuse evidence while diagnostics force
     cacheExecutions.push({ phase, result: execution.result })
   }
   f.assertPass(f.gate())
-  assert.equal(f.events().length, 5, 'the successful clean commit must reuse its certificate')
+  assert.equal(f.events().length, 4, 'the successful clean commit must reuse its certificate')
+  f.put('frontend/dist/index.html', 'corrupted generated output')
+  const restored = f.gate('--build', 'frontend')
+  f.assertPass(restored)
+  assert.match(restored.stdout, /复用 frontend 构建/)
+  assert.equal(readFileSync(join(f.root, 'frontend/dist/index.html'), 'utf8'), '<main>stable synthetic bundle</main>')
+  f.assertPass(f.gate('--verify'))
+  assert.equal(f.events().length, 4, 'restoring a build must not rerun stages or replace the test proof')
 
   // An ignored failure marker leaves cache inputs identical, so only the
   // diagnostic force flag can expose this deliberately changed stub behavior.
@@ -192,7 +200,7 @@ test('unchanged dirty-to-committed stages reuse evidence while diagnostics force
   const forced = f.gate('--check', 'frontend-wrongbook')
   assert.equal(forced.status, 1, forced.stdout + forced.stderr)
   assert.match(forced.stdout, /FAIL student-learning-browser/)
-  assert.deepEqual(f.events().slice(5).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.deepEqual(f.events().slice(4).map(event => event.phase), ['unit', 'browser'])
   assert.equal(existsSync(join(f.root, '.runtime/local-ci/stage-cache/student-learning-browser.json')), false)
   assert.equal(f.success(), false, 'a failed diagnostic must revoke the previous successful certificate')
   const proofFile = join(f.root, '.git/local-ci-proofs', `${f.git('rev-parse', 'HEAD')}.json`)
@@ -269,14 +277,14 @@ test('shared revocation invalidates another worktree stamp and cached stages at 
   const failed = gate()
   assert.equal(failed.status, 1, failed.stdout + failed.stderr)
   assert.match(failed.stdout, /FAIL student-learning-browser/)
-  assert.deepEqual(events().slice(4).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.deepEqual(events().slice(4).map(event => event.phase), ['unit', 'browser'])
   assert.deepEqual(events().at(-1).components, components)
   assert.equal(success(), false)
   assert.equal(proof().state, 'revoked')
 
   rmSync(join(other, '.runtime/fail-browser'))
   f.assertPass(gate())
-  assert.deepEqual(events().slice(7).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.deepEqual(events().slice(6).map(event => event.phase), ['unit', 'browser'])
   assert.equal(success(), true)
   assert.equal(proof().state, 'success')
   assert.deepEqual(proof().components, components, 'revalidation must retain both required groups')
@@ -302,7 +310,7 @@ test('a clean diagnostic prerequisite failure revokes old success before stage e
 
   rmSync(join(f.root, '.runtime/fail-env'))
   f.assertPass(f.gate())
-  assert.deepEqual(f.events().slice(4).map(event => event.phase), ['unit', 'build', 'browser'])
+  assert.deepEqual(f.events().slice(4).map(event => event.phase), ['unit', 'browser'])
   assert.equal(f.success(), true)
   assert.equal(proof().state, 'success')
   assert.deepEqual(proof().components, ['frontend-wrongbook'])
@@ -395,7 +403,7 @@ test('a later configuration failure cannot be overwritten by an in-flight busine
     assert.deepEqual(requiredComponents, ['config', 'frontend-wrongbook'])
     const recovered = f.gate()
     f.assertPass(recovered)
-    assert.deepEqual(f.events().slice(4).map(event => event.phase), ['install', 'config', 'unit', 'build', 'browser'])
+    assert.deepEqual(f.events().slice(4).map(event => event.phase), ['install', 'config', 'unit', 'browser'])
     assert.equal(proof().state, 'success')
     assert.deepEqual(proof().components, requiredComponents)
     f.assertPass(f.gate('--verify'))
