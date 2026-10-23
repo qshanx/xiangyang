@@ -17,6 +17,7 @@ export function coachAgentJson(value: unknown, depth = 0): CoachAgentJson {
 }
 export type CoachAgentState = {
   version: 1; runId: string; status: 'running' | 'completed' | 'waiting' | 'stopped' | 'failed'
+  submission?: CoachUiSubmission
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean }>
 }
@@ -26,16 +27,19 @@ export function newCoachAgentState(runId: string): CoachAgentState {
 export function readCoachAgentState(value: unknown): CoachAgentState | null {
   const state = value as CoachAgentState | undefined
   if (!state || state.version !== 1 || typeof state.runId !== 'string' || !['running', 'completed', 'waiting', 'stopped', 'failed'].includes(state.status)
+    || (state.submission !== undefined && !decodeCoachUiSubmission(state.submission))
     || !decodeCoachAgentUi(state.ui) || !Array.isArray(state.receipts) || state.receipts.length > 16) return null
   if (state.receipts.some(receipt => typeof receipt.callId !== 'string' || typeof receipt.name !== 'string' || typeof receipt.fingerprint !== 'string'
     || !Number.isSafeInteger(receipt.afterTextOffset) || receipt.afterTextOffset < 0 || receipt.input === undefined || receipt.output === undefined)) return null
   return structuredClone(state)
 }
 export function publicCoachAgentUi(value: unknown): CoachAgentUi | undefined { return readCoachAgentState(value)?.ui }
-export function publicCoachAgentMessage<T extends { agentState?: unknown }>(row: T): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi } {
+export function publicCoachAgentMessage<T extends { agentState?: unknown }>(row: T): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
   const { agentState, ...message } = row
   const agentUi = publicCoachAgentUi(agentState)
-  return { ...message, ...(agentUi ? { agentUi } : {}) }
+  const state = readCoachAgentState(agentState)
+  return { ...message, ...(agentUi ? { agentUi } : {}),
+    ...(state?.submission && ['failed', 'stopped'].includes(state.status) ? { agentRetry: state.submission } : {}) }
 }
 export function coachAgentText(content: string, value: unknown): string {
   const ui = decodeCoachAgentUi(value) || publicCoachAgentUi(value)

@@ -17,7 +17,7 @@ if [[ "${1:-}" == --verify ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|browser-postgres) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|browser-postgres|coach-agent) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -26,7 +26,7 @@ elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:sp
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
 elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|browser-postgres]' >&2
+  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|browser-postgres|coach-agent]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -196,6 +196,19 @@ case "$LOCAL_CI_SCOPE" in
     install_package backend
     install_package frontend
     step prisma npm --prefix backend run prisma:generate
+    step backend-build npm --prefix backend run build
+    step frontend-build npm --prefix frontend run build
+    step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
+    ;;
+  coach-agent)
+    install_package backend
+    install_package frontend
+    step prisma npm --prefix backend run prisma:generate
+    export LOCAL_CI_TEST_FILES='["test/coach-agent-runner.spec.ts","test/coach-agent-ui-contract.spec.ts","test/coach-agent-owner.spec.ts","test/coach-agent.postgres.integration.spec.ts","test/coach-answer-binding.spec.ts"]'
+    step coach-agent-backend bash backend/scripts/test-with-isolated-postgres.sh --ci
+    export LOCAL_CI_TEST_FILES='["test/coach-agent-ui.spec.mjs"]'
+    step coach-agent-frontend npm --prefix frontend run test:ci
+    unset LOCAL_CI_TEST_FILES
     step backend-build npm --prefix backend run build
     step frontend-build npm --prefix frontend run build
     step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres

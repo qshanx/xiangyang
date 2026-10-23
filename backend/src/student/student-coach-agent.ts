@@ -51,6 +51,7 @@ export class StudentCoachAgentOwner {
         return { output: previous.output, waiting: previous.waiting, updates,
           presentation: state.ui.presentations.find(item => item.id === previous.presentationId) }
       }
+      if (state.receipts.length >= 8) throw new BadRequestException('本轮工具调用已达上限')
       let output: unknown = searched, presentation: ReturnType<typeof createAgentPresentation> | undefined, waiting = false
       if (call.name === 'present_learning_ui') {
         const input = call.input as CoachUiInput

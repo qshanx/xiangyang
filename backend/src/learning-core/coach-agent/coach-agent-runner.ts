@@ -18,6 +18,7 @@ export type CoachAgentEvent =
 export type CoachAgentRun = {
   runId: string; modelAlias: string; routeRevision: string; actualModel: string; messages: ChatCompletionMessage[]
   tools: CoachAgentTool[]; maxTokens: number; signal?: AbortSignal
+  initialContent?: string
   assertActive?(signal: AbortSignal): Promise<void>
   execute(input: CoachAgentExecution): Promise<CoachAgentToolResult>
 }
@@ -79,7 +80,7 @@ export class CoachAgentRunner {
     if (input.signal?.aborted) cancel()
     const timer = setTimeout(() => controller.abort(new CoachAgentError('budget_exceeded', '本次回答已到时间上限，请继续提问。')), COACH_AGENT_LIMITS.milliseconds)
     const signal = controller.signal, messages = structuredClone(input.messages), transcript: ChatCompletionMessage[] = []
-    let content = '', callsUsed = 0, presentations = 0
+    let content = input.initialContent || '', callsUsed = 0, presentations = 0
     const active = async () => { signal.throwIfAborted(); if (input.assertActive) await bounded(input.assertActive(signal), signal); signal.throwIfAborted() }
     try {
       for (let round = 0; round < COACH_AGENT_LIMITS.rounds; round++) {

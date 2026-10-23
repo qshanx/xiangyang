@@ -1,7 +1,7 @@
 import { decodeCoachAgentUi, type CoachAgentUi, type CoachUiPresentation, type CoachUiSubmission } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 import { subscribeSessionEpoch } from './auth-session.ts'
 
-export { decodeCoachAgentUi, coachUiAnswerText, validateCoachUiSubmission } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+export { decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type { CoachAgentUi, CoachUiBlock, CoachUiPresentation, CoachUiSubmission, CoachUiReceipt } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type CoachAgentPart = { kind: 'text'; text: string; key: string } | { kind: 'ui'; presentation: CoachUiPresentation; key: string }
 

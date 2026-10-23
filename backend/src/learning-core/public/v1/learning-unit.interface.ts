@@ -227,6 +227,7 @@ export type TutorConversationMessagesProjection = {
   view: 'tutor_conversation_messages'
   messages: Array<{
     agentUi?: CoachAgentUi
+    agentRetry?: CoachUiSubmission
     messageRef: string
     role: string
     content: string

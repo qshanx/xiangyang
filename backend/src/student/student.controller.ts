@@ -441,6 +441,7 @@ export class StudentController {
       role: message.role,
       content: agentUiVersion === 1 || !message.agentUi ? message.content : coachAgentText(message.content, message.agentUi),
       ...(agentUiVersion === 1 && message.agentUi ? { agentUi: message.agentUi } : {}),
+      ...(agentUiVersion === 1 && message.agentRetry ? { agentRetry: message.agentRetry } : {}),
       attachments: message.attachments,
       sources: message.sources,
       contentType: message.contentType,

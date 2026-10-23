@@ -38,6 +38,7 @@ const card: CoachUiInput = { layout: 'stack', blocks: [
   { id: 'toString', type: 'choice', purpose: 'diagnostic', prompt: '现在最想先理解哪一处？', options: ['条件', '公式', '计算', '图形', '其他'].map((label, i) => ({ id: `option-${i}`, label })), allowNotes: true },
 ] }
 const modelRequests: any[] = [], apiRequests: any[] = [], apiResponses: any[] = []
+let failContinuation = false, failPreparation = false
 const modelServer = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk
   const input = JSON.parse(raw); modelRequests.push({ ...input, expectedRouteRevision: request.headers['x-ai-expected-route-revision'] })
@@ -45,7 +46,18 @@ const modelServer = createServer(async (request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-AI-Route-Revision': revision })
   const write = (delta: unknown, finish_reason: string | null = null) => response.write(`data: ${JSON.stringify({ model: modelCode, choices: [{ index: 0, delta, finish_reason }] })}\n\n`)
   const last = input.messages.at(-1)
-  if (last.role === 'user' && String(last.content).includes('生成互动卡')) {
+  if (failContinuation) {
+    failContinuation = false
+    write({ content: '先核对已知条件。' })
+    await new Promise(resolve => setTimeout(resolve, 80))
+    response.destroy(); return
+  } else if (last.role === 'user' && /生成多选练习|生成判断练习/.test(String(last.content))) {
+    const multiple = String(last.content).includes('多选')
+    const question = multiple
+      ? { id: 'native-multiple', type: 'multiple_choice', stem: '选出所有偶数', options: [{ label: 'A', text: '2' }, { label: 'B', text: '4' }, { label: 'C', text: '3' }] }
+      : { id: 'native-judgment', type: 'true_false', stem: '2是偶数' }
+    write({ content: `[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]` }); write({}, 'stop')
+  } else if (last.role === 'user' && String(last.content).includes('生成互动卡')) {
     write({ content: '先观察题目条件。\n' })
     await new Promise(resolve => setTimeout(resolve, 80))
     write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(card) } }] })
@@ -68,6 +80,11 @@ async function main() {
   const sessions = new StudentChatSessionService(db, {} as any), evidence = new PrismaLearningEvidenceAdapter(db as any)
   const service = new StudentService(db, {} as any, {} as any, {} as any, {} as any, { selectForAnswer: () => [], resolve: async () => [] } as any,
     routing, undefined, sessions, undefined, new TutorAnswerIdentityTransactionParticipant(), undefined, undefined, port)
+  const prepare = (service as any).prepareTeachingInstruction.bind(service)
+  ;(service as any).prepareTeachingInstruction = async (...args: any[]) => {
+    if (failPreparation) { failPreparation = false; throw new Error('synthetic early preparation failure') }
+    return prepare(...args)
+  }
   const routed = new RoutedLearningUnit(new LegacyTutorLearningUnit(service, {} as any, evidence, tx => evidence.inTransaction(tx)), {} as any)
   const conversations = new TutorConversationHandler(db as any, undefined, 'synthetic-browser-cursor-secret-with-enough-length')
   const unit: any = { stream: routed.stream.bind(routed), read: (query: any) => query.view === 'tutor_conversation_messages' ? conversations.listMessages({ ...query, direction: query.direction || 'older' }) : query.view === 'tutor_conversations' ? conversations.list(query) : conversations.listModels(query) }
@@ -87,6 +104,12 @@ async function main() {
     if (request.method === 'GET' && request.path === '/health') return response.json({ code: 200, data: await health.health() })
     if (request.headers.authorization !== `Bearer ${token}`) return response.status(401).json({ message: 'Local synthetic identity required' })
     request.user = { id: student.id, name: student.name, roles: ['student'] }
+    if (request.method === 'POST' && request.path === '/acceptance/fail-continuation') {
+      failContinuation = true; return response.json({ code: 200, data: true })
+    }
+    if (request.method === 'POST' && request.path === '/acceptance/fail-preparation') {
+      failPreparation = true; return response.json({ code: 200, data: true })
+    }
     if (!request.path.startsWith('/acceptance/')) {
       // Capture only synthetic API responses, including SSE errors swallowed by controllers.
       let body = ''

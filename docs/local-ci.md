@@ -28,6 +28,7 @@ bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
 bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
 bash scripts/local-ci.sh --check read-aloud # 朗读服务、缓存、HTTP 契约及后端构建
 bash scripts/local-ci.sh --check browser-postgres # 构建两端并定向运行真实业务/隔离数据库浏览器诊断
+bash scripts/local-ci.sh --check coach-agent # Agent 专项、构建与真实业务 PG 浏览器诊断，不签发证明
 ```
 
 还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。

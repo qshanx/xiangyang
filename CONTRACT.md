@@ -8,6 +8,8 @@
 
 前端按用户、会话、呈现与版本隔离未提交草稿；服务端从保存的卡片校验原始答案、版本及可提交状态，同一请求同载荷重放，同键异载荷拒绝。自由文字继续对话，不自动生成结构化提交。诊断/展示/模型评价不产生正式学习完成事实。
 
+普通教练卡片提交后续答失败/停止时，安全历史投影可返回原 `agentRetry` 提交；页面“继续上次回复”复用同一请求及原消息，只更换执行 runId。保留已存正文、工具结果与卡片，所有迟到写入重验 runId；有后续讨论或成功回答身份时拒绝恢复。能力撤销或教学配置不再支持安全续答时保留原记录并拒绝重生成；恢复本身再次失败也保留页面已有正文/UI。该字段只供本人历史恢复，不公开私有调用凭证。旧多选、判断、多空练习继续使用既有题卡协议及统一答案校验。
+
 存储迁移 [20261022150000](backend/prisma/migrations/20261022150000_coach_agent_state/migration.sql) 仅新增 `chat_messages.agent_state` 和 `ai_models.agent_capability` 可空 JSONB。前者私有调用凭证由现有会话 owner 持有，只公开校验后的 UI/提交；错题复用原 JSON/CAS。后者是配置版本与网关实际路由绑定的能力证据，普通连接成功不能替代。旧数据 null 不重写。
 
 模型管理新增 `POST /ai-models/:id/test-agent` 和 `DELETE /ai-models/:id/agent-capability`，均要求当前 `admin_super` 和 `ai_model:edit`。前者用合成文本与图片验证同一路由的流式工具往返并保存能力证据；后者只撤销证据并审计，使后续请求使用文字兼容路径，不删除卡片、提交或模型连接。已开始的请求沿用现有取消机制。模型管理通过 [ChatModelRoute](backend/src/learning-core/public/v1/chat-model-route.ts) 解析现有别名，路由配置仍由网关适配器持有。

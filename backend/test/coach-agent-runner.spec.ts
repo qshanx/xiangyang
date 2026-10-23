@@ -43,6 +43,16 @@ test('Agent allows zero tools and returns only this turn transcript', async () =
   assert.equal(fake.requests[0].expectedRouteRevision, revision)
 })
 
+test('Agent recovery retains saved text in completion and subsequent UI offsets without emitting it twice', async () => {
+  const fake = scripted([[{ content: '继续。' }, ...callEvents(COACH_UI_TOOL.name, card)]])
+  const events = await collect(new CoachAgentRunner(fake.port).run({ ...input(async request => {
+    assert.equal(request.afterTextOffset, '已保存。继续。'.length)
+    return { output: {}, presentation: { ...presentation, afterTextOffset: request.afterTextOffset }, waiting: true }
+  }), initialContent: '已保存。' }))
+  assert.deepEqual(events.filter(event => event.type === 'text_delta'), [{ type: 'text_delta', text: '继续。' }])
+  assert.equal((events.at(-1) as any).content, '已保存。继续。')
+})
+
 test('Agent persists before publishing pure UI and ends waiting without invented text', async () => {
   const fake = scripted([callEvents(COACH_UI_TOOL.name, card)])
   let committed = false

@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { StudentService } from '../src/student/student.service'
 import { StudentController } from '../src/student/student.controller'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
@@ -43,7 +43,7 @@ function assertLegacyCard(message: any): void {
   assertPublicProjection(message)
 }
 
-test('Agent owners: real PostgreSQL receipts, Controller compatibility, replacement, capability revoke, replay and cancellation', { skip: !url, timeout: 120_000 }, async () => {
+test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery, replacement, capability revoke, replay and cancellation', { skip: !url, timeout: 120_000 }, async t => {
   assert.match(url!, /^postgresql:\/\/codex@127\.0\.0\.1:\d+\/coach_agent_test$/)
   const db = new PrismaClient({ datasources: { db: { url } } })
   const observer = new PrismaClient({ datasources: { db: { url } } })
@@ -54,18 +54,22 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, replacem
   let model = await db.aiModel.create({ data: { name: modelCode, provider: 'ollama', modelCode, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, allowStudentSelect: 1, connectionStatus: 1 } })
   model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode } } })
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
-  let response: 'card' | 'text' | 'fail' = 'card'
+  let response: 'card' | 'text' | 'fail' | 'partial-fail' = 'card'
+  let replyText = '一起检查符号。'
+  let beforeResponse: (() => Promise<void>) | undefined
   let toolCard = card
   let calls = 0
   const requests: any[] = []
   const port: any = { stream: async function* (request: any) {
     calls++; requests.push(request)
     yield { content: '', model: modelCode }
+    if (beforeResponse) await beforeResponse()
     if (response === 'fail') throw new Error('synthetic upstream interruption')
+    if (response === 'partial-fail') { yield { content: '先检查条件。' }; throw new Error('synthetic partial interruption') }
     if (response === 'card') {
       yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(toolCard) } }] }
       yield { content: '', finishReason: 'tool_calls' }
-    } else { yield { content: '一起检查符号。' }; yield { content: '', finishReason: 'stop' } }
+    } else { yield { content: replyText }; yield { content: '', finishReason: 'stop' } }
   } }
   const sessions = new StudentChatSessionService(db, {} as any)
   const identity = new TutorAnswerIdentityTransactionParticipant()
@@ -119,6 +123,115 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, replacem
     await assert.rejects(async () => { for await (const _ of service.streamMessage(ordinary.id, other.id, '', { content: '跨用户', agentUiVersion: 1, agentSubmission: submission })) {} }, /无权/)
     const otherSession = await session()
     await assert.rejects(send(otherSession.id, { content: '', agentUiVersion: 1, agentSubmission: submission }), /无权/)
+
+    // A receipt survives a failed continuation; retry the same rows and request.
+    const recovery = await session()
+    response = 'card'; await send(recovery.id, { content: '恢复测试卡', agentUiVersion: 1 })
+    const recoveryCard = ((await read(recovery.id))[1].agentState as any).ui.presentations[0]
+    const retryAnswer = { ...submission, presentationId: recoveryCard.id, requestId: `recover-${suffix}` }
+    const retryDto = { content: '', agentUiVersion: 1, agentSubmission: retryAnswer }
+    response = 'partial-fail'
+    await assert.rejects(send(recovery.id, retryDto), /partial interruption/)
+    const interrupted = await read(recovery.id)
+    assert.equal(interrupted.length, 4); assert.equal(interrupted[3].contentType, 'process_failed')
+    assert.equal((interrupted[1].agentState as any).ui.presentations[0].submissions.length, 1)
+    const retryPage: any = await controller.getMessages(recovery.id, req, { limit: '30', direction: 'older', agentUiVersion: '1' })
+    assert.deepEqual(retryPage.items.at(-1).agentRetry, retryAnswer)
+    const callsBeforeUnavailable = calls
+    await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: Prisma.JsonNull } })
+    await assert.rejects(send(recovery.id, retryDto), /配置已变化/)
+    assert.equal((await read(recovery.id))[3].content, interrupted[3].content)
+    assert.equal(calls, callsBeforeUnavailable)
+    await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: model.agentCapability as any } })
+    const prepareBeforeClarify = (service as any).prepareTeachingInstruction
+    ;(service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'clarify', message: '请重新选择' } })
+    try { await assert.rejects(send(recovery.id, retryDto), /配置已变化/) }
+    finally { (service as any).prepareTeachingInstruction = prepareBeforeClarify }
+    assert.equal((await read(recovery.id))[3].content, interrupted[3].content)
+    assert.equal(calls, callsBeforeUnavailable)
+    let enterRecovery!: () => void, releaseRecovery!: () => void
+    const reachedRecovery = new Promise<void>(resolve => { enterRecovery = resolve })
+    const recoveryGate = new Promise<void>(resolve => { releaseRecovery = resolve })
+    beforeResponse = async () => { enterRecovery(); await recoveryGate }
+    response = 'text'
+    const resumed = send(recovery.id, retryDto)
+    await reachedRecovery
+    await assert.rejects(send(recovery.id, retryDto), /本次操作已保存/)
+    releaseRecovery(); await resumed; beforeResponse = undefined
+    const recovered = await read(recovery.id)
+    assert.deepEqual(recovered.map(row => [row.id, row.sequence]), interrupted.map(row => [row.id, row.sequence]))
+    assert.equal(recovered[3].content, '先检查条件。一起检查符号。')
+    assert.equal(recovered[3].contentType, null); assert.equal((recovered[3].agentState as any).status, 'completed')
+    assert.notEqual((recovered[3].agentState as any).runId, (interrupted[3].agentState as any).runId)
+    assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: recovered[3].id } }), 1)
+    const beforeRecoveryReplay = calls; await send(recovery.id, retryDto); assert.equal(calls, beforeRecoveryReplay)
+    assert.equal((await read(recovery.id)).length, 4)
+    assert.ok(requests.at(-1).messages.some((message: any) => message.role === 'assistant' && message.content === '先检查条件。'))
+    await assert.rejects(send(recovery.id, { ...retryDto, agentSubmission: { ...retryAnswer, optionId: 'o0' } }), /不同回答/)
+    t.diagnostic('verified: saved receipt recovery, partial prefix, concurrent claim, stable message IDs and one active answer identity')
+
+    const cardFinal = await session()
+    response = 'card'; await send(cardFinal.id, { content: '工具结果恢复', agentUiVersion: 1 })
+    const firstFinalRows = await read(cardFinal.id)
+    const finalAnswer = { ...submission, presentationId: (firstFinalRows[1].agentState as any).ui.presentations[0].id, requestId: `final-recover-${suffix}` }
+    const recordFinal = identity.recordV1.bind(identity)
+    identity.recordV1 = async () => { throw new Error('synthetic recovery final fault') }
+    try { await assert.rejects(send(cardFinal.id, { content: '', agentUiVersion: 1, agentSubmission: finalAnswer }), /final fault/) }
+    finally { identity.recordV1 = recordFinal }
+    const beforeFinalRecovery = await read(cardFinal.id), callsBeforeFinalRecovery = calls
+    assert.equal((beforeFinalRecovery[3].agentState as any).receipts.length, 1)
+    await send(cardFinal.id, { content: '', agentUiVersion: 1, agentSubmission: finalAnswer })
+    const afterFinalRecovery = await read(cardFinal.id)
+    assert.equal(calls, callsBeforeFinalRecovery, 'saved UI terminal is finalized without executing the model/tool twice')
+    assert.equal(afterFinalRecovery.length, 4)
+    assert.deepEqual((afterFinalRecovery[3].agentState as any).ui, (beforeFinalRecovery[3].agentState as any).ui)
+    assert.equal((afterFinalRecovery[3].agentState as any).status, 'waiting')
+    assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: afterFinalRecovery[3].id } }), 1)
+    t.diagnostic('verified: tool/UI receipt survives final transaction failure and restores without duplicate calls or cards')
+
+    const stopped = await session()
+    response = 'card'; await send(stopped.id, { content: '停止后继续', agentUiVersion: 1 })
+    const stoppedSource = await read(stopped.id)
+    const stoppedAnswer = { ...submission, presentationId: (stoppedSource[1].agentState as any).ui.presentations[0].id, requestId: `stopped-recover-${suffix}` }
+    const stoppedDto = { content: '', agentUiVersion: 1, agentSubmission: stoppedAnswer }
+    const stop = new AbortController()
+    beforeResponse = async () => { stop.abort() }; response = 'text'
+    try { await assert.rejects(send(stopped.id, stoppedDto, stop.signal)) } finally { beforeResponse = undefined }
+    const stoppedRows = await read(stopped.id)
+    assert.equal(stoppedRows[3].contentType, 'process_stopped')
+    await send(stopped.id, stoppedDto)
+    assert.deepEqual((await read(stopped.id)).map(row => row.id), stoppedRows.map(row => row.id))
+    assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: stoppedRows[3].id } }), 1)
+
+    const followed = await session()
+    response = 'card'; await send(followed.id, { content: '有后续讨论', agentUiVersion: 1 })
+    const followedSource = await read(followed.id)
+    const followedDto = { content: '', agentUiVersion: 1, agentSubmission: { ...submission, presentationId: (followedSource[1].agentState as any).ui.presentations[0].id, requestId: `followed-${suffix}` } }
+    response = 'fail'; await assert.rejects(send(followed.id, followedDto))
+    response = 'text'; await send(followed.id, { content: '改为自由追问', agentUiVersion: 1 })
+    const callsBeforeOldRetry = calls
+    await assert.rejects(send(followed.id, followedDto), /已有后续回复/)
+    assert.equal(calls, callsBeforeOldRetry); assert.equal((await read(followed.id)).length, 6)
+    t.diagnostic('verified: stopped continuation resumes same rows; later discussion blocks stale continuation')
+
+    for (const question of [
+      { id: 'agent-multi', type: 'multiple_choice', stem: '选择所有偶数', options: [{ label: 'A', text: '2' }, { label: 'B', text: '4' }, { label: 'C', text: '3' }] },
+      { id: 'agent-judge', type: 'true_false', stem: '2是偶数' },
+    ]) {
+      const legacy = await session(); response = 'text'
+      replyText = `[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+      const generated = await send(legacy.id, { content: '请出一道练习', agentUiVersion: 1 })
+      assert.equal(generated.at(-1).content, replyText)
+      assert.match(requests.at(-1).messages[0].content, /multiple_choice/)
+      assert.match(requests.at(-1).messages[0].content, /true_false/)
+      const answer = `[AI_COACH_ANSWER]${JSON.stringify({ questionId: question.id, questionMessageId: String(generated.at(-1).assistantMessage.id), questionType: question.type, answer: question.type === 'multiple_choice' ? 'A,B' : '正确' })}[/AI_COACH_ANSWER]`
+      replyText = '已核对你的作答。'
+      await send(legacy.id, { content: answer, agentUiVersion: 1 })
+      assert.equal((await read(legacy.id)).at(-2)!.content, answer)
+      assert.ok(requests.at(-1).messages.some((message: any) => String(message.content).includes(question.id)))
+    }
+    replyText = '一起检查符号。'
+    t.diagnostic('verified: Agent native-text multi-choice/judgment generation, original answer submission and continuation')
 
     // Replacement spans two committed assistant messages, so it exercises the PG JSON lookup.
     const replacementSession = await session()
@@ -224,6 +337,11 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, replacem
     const question = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: '合成题 1+1', content: {}, correctAnswer: '2', createdById: student.id } })
     const wrong = await db.wrongQuestion.create({ data: { userId: student.id, questionId: question.id, sourceType: 'manual', userAnswer: '3', correctAnswer: '2' } })
     const ai = new StudentWrongQuestionAiAnalysisService(db, {} as any, port, routing)
+    const practiceAgent = await ai.prepareConversationAgent({ mode: 'practice', messages: [{ role: 'user', content: '出一道变式练习' }] })
+    assert.ok(practiceAgent)
+    assert.match(String(practiceAgent.messages[0].content), /multiple_choice/)
+    assert.match(String(practiceAgent.messages[0].content), /true_false/)
+    assert.match(String(practiceAgent.messages[0].content), /"type":"open"/)
     const conversation = new WrongQuestionConversationSession(db, ai)
     const wrongController = new StudentUploadedWrongQuestionController(new StudentUploadedWrongQuestionService(db, ai))
     response = 'card'

@@ -48,7 +48,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     const streamPath = surface === 'ordinary' ? `${historyPath}/stream` : `${historyPath}/action/stream`
     const awaitStream = () => page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === streamPath)
     let completedStreams = 0
-    const checkStreamDone = async pending => {
+    const checkStreamDone = async (pending, expectFailure = false) => {
       const response = await pending
       assert.equal(response.ok(), true, `${surface} stream must succeed`)
       // The page cancels its reader after done; Chrome may discard the streamed
@@ -67,8 +67,9 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
         event: frame.split(/\r?\n/).find(line => line.startsWith('event:'))?.slice(6).trim(),
         data: frame.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n'),
       }))
-      assert.equal(frames.some(frame => frame.event === 'error'), false, `${surface} stream error: ${body}`)
+      assert.equal(frames.some(frame => frame.event === 'error'), expectFailure, `${surface} stream error: ${body}`)
       const done = frames.filter(frame => frame.event === 'done')
+      if (expectFailure) { assert.equal(done.length, 0); return }
       assert.equal(done.length, 1, `${surface} must receive exactly one saved terminal event: ${body}`)
       const result = JSON.parse(done[0].data)
       if (surface === 'ordinary') {
@@ -128,11 +129,33 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     await page.reload()
     await page.waitForSelector(`${block} input[type="radio"]:checked`)
     assert.equal(await page.$eval(`${block} textarea`, element => element.value), '我想先解释自己的理解')
+    if (surface === 'ordinary') assert.equal((await fetch(`${base}/api/acceptance/fail-continuation`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
     const submittedStream = awaitStream()
     await page.click(`${block} .agent-submit`)
     await page.waitForSelector(`${block} .agent-saved`)
+    if (surface === 'ordinary') {
+      await checkStreamDone(submittedStream, true)
+      await page.waitForSelector('.agent-resume')
+      const failed = await state()
+      assert.equal(failed.ordinaryMessages.length, 4)
+      assert.equal(failed.ordinaryMessages.at(-1).contentType, 'process_failed')
+      assert.equal(failed.ordinaryMessages.at(-1).tutorAnswerIdentity, null)
+      await page.reload()
+      await page.waitForSelector('.agent-resume')
+      assert.equal(await page.$eval(`${block} fieldset`, element => element.disabled), true)
+      assert.equal((await fetch(`${base}/api/acceptance/fail-preparation`, { method: 'POST', headers: { Authorization: `Bearer ${fixture.token}` } })).ok, true)
+      const retryFailure = awaitStream()
+      await page.click('.agent-resume'); await checkStreamDone(retryFailure, true)
+      await page.waitForFunction(() => !document.querySelector('.stop-btn'))
+      assert.ok(await page.$('.agent-resume'))
+      assert.ok((await page.evaluate(() => document.body.innerText)).includes(failed.ordinaryMessages.at(-1).content), 'preparation failure preserves displayed saved prefix')
+      assert.equal((await state()).ordinaryMessages.at(-1).content, failed.ordinaryMessages.at(-1).content)
+      const retryStream = awaitStream()
+      await page.click('.agent-resume')
+      await checkStreamDone(retryStream)
+      assert.deepEqual((await state()).ordinaryMessages.map(message => [message.id, message.sequence]), failed.ordinaryMessages.map(message => [message.id, message.sequence]))
+    } else await checkStreamDone(submittedStream)
     await page.waitForFunction(() => document.body.innerText.includes('收到你的回答，我们继续检查条件与结论的关系。'))
-    await checkStreamDone(submittedStream)
     checkPersisted(await state(), 2)
     const restoredHealth = awaitHealth()
     const restoredHistory = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === historyPath)
@@ -172,6 +195,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     assert.equal(saved.isMastered, 0)
     const submits = saved.apiRequests.filter(request => request.body?.agentSubmission)
     assert.ok(submits.every(request => request.body.agentUiVersion === 1 && !('label' in request.body.agentSubmission)))
+    if (surface === 'ordinary') { assert.equal(submits.length, 3); for (const request of submits) assert.deepEqual(request.body.agentSubmission, submits[0].body.agentSubmission) }
     assert.deepEqual(errors, [])
     assert.equal(await page.$('.connection-error-banner'), null, `${surface} must not show a connection failure`)
     assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /网络连接暂不可用|页面数据尚未恢复/)
@@ -186,6 +210,23 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       return rect && rect.top >= 0 && rect.bottom <= window.innerHeight
     }, {}, `${block} .agent-saved`)
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-real-owner-${surface}.png`), fullPage: true })
+    if (surface === 'ordinary') for (const kind of ['multiple_choice', 'true_false']) {
+      await page.type(composer, kind === 'multiple_choice' ? '生成多选练习' : '生成判断练习')
+      const generated = awaitStream(); await page.keyboard.press('Enter'); await checkStreamDone(generated)
+      const cards = await page.$$('.ai-coach-question-card'), current = cards.at(-1)
+      assert.ok(current)
+      const controls = await current.$$(kind === 'multiple_choice' ? 'input[type="checkbox"]' : 'input[type="radio"]')
+      assert.equal(controls.length, kind === 'multiple_choice' ? 3 : 2)
+      await controls[0].click(); if (kind === 'multiple_choice') await controls[1].click()
+      const submit = await current.$('.ai-coach-submit'), answered = awaitStream()
+      await submit.click(); await checkStreamDone(answered)
+      const legacySaved = await state()
+      assert.match(legacySaved.ordinaryMessages.at(-2).content, /AI_COACH_ANSWER/)
+      assert.ok(legacySaved.ordinaryMessages.at(-2).content.includes(kind))
+      assert.equal(legacySaved.ordinaryMessages.at(-1).contentType, null)
+      assert.ok(legacySaved.modelRequests.at(-1).messages[0].content.includes('multiple_choice'))
+      assert.ok(legacySaved.modelRequests.at(-1).messages[0].content.includes('true_false'))
+    }
     } catch (error) {
       const [pageText, saved] = await Promise.all([
         page.evaluate(() => document.body.innerText).catch(cause => `Page unavailable: ${cause.message}`),

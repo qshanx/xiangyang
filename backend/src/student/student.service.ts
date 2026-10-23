@@ -1,6 +1,7 @@
 import { studentModelAvailability, studentModelPreference } from '../ai/student-model-selection'
 import { StudentReportTool, reportAttachment } from './student-report-tool'
 import { ConversationContext, buildConversationPrompt, type CoachImageRecognition } from '../rag/conversation-context'
+import { AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
@@ -55,7 +56,7 @@ const submittedAgentUi = Symbol('saved interactive submission')
 type LearningUnitMessageDto = SendMessageDto & {
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
-  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number }
+  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string }
   [recognizedImageContext]?: CoachImageRecognition
   [submittedAgentUi]?: CoachAgentUiUpdate[]
 }
@@ -459,6 +460,7 @@ export class StudentService {
     const { resolution, model, kbIds } = teaching
     if (resolution.kind === 'legacy') return
     if (resolution.kind === 'unavailable') throw new StudentMessageStreamError('COACH_UNAVAILABLE', resolution.message)
+    if (dto[processTurn]?.resumeContent !== undefined && resolution.kind !== 'selected') throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
     let content = resolution.kind === 'clarify' ? resolution.message : ''
     let sources: SourceCitation[] = []
     if (resolution.kind === 'selected') {
@@ -496,6 +498,7 @@ export class StudentService {
           return
         }
       }
+      if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
       try {
         signal?.throwIfAborted()
         const result = await this.llm.answerWithGatewayModelStream(dto.content, chunks, model.modelAlias, model.maxTokens, {
@@ -926,9 +929,10 @@ export class StudentService {
           },
         })
         if (process) {
-          const running = input.agentCompletion ? readCoachAgentState((await tx.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState) : null
-          if (input.agentCompletion && (!running || running.runId !== input.agentCompletion.runId || running.status !== 'running')) throw new ConflictException('本次回答已结束，请重新提问')
-          if (running) running.status = input.agentCompletion!.waiting ? 'waiting' : 'completed'
+          const expectedRunId = input.agentCompletion?.runId || process.agentRunId
+          const running = expectedRunId ? readCoachAgentState((await tx.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState) : null
+          if (expectedRunId && (!running || running.runId !== expectedRunId || running.status !== 'running')) throw new ConflictException('本次回答已结束，请重新提问')
+          if (running) running.status = input.agentCompletion?.waiting ? 'waiting' : 'completed'
           const completed = await tx.chatMessage.updateMany({
             where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' },
             data: { content: assistantContent, sources: responseSources as any, contentType: null, ...(running ? { agentState: running } : {}) },
@@ -2166,7 +2170,15 @@ async *streamMessage(
       if (existing) {
         if (existing.requestHash !== hash) throw new ConflictException('同一操作标识不能用于不同问题')
         const assistant = await tx.chatMessage.findFirst({ where: { sessionId, sequence: existing.sequence + 1, role: 'assistant' } })
-        if (assistant && !assistant.contentType?.startsWith('process_')) return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, replay: { user: existing, assistant } }
+        if (assistant && !assistant.contentType?.startsWith('process_')) return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: undefined, resumeContent: undefined, replay: { user: existing, assistant } }
+        if (dto.agentSubmission && assistant && ['process_failed', 'process_stopped'].includes(assistant.contentType || '')) {
+          const latest = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
+          if (latest?.id !== assistant.id || await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id } })) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
+          const state = readCoachAgentState(assistant.agentState) || newCoachAgentState(randomUUID())
+          state.runId = randomUUID(); state.status = 'running'; state.submission = dto.agentSubmission
+          await tx.chatMessage.update({ where: { id: assistant.id }, data: { contentType: 'process_pending', agentState: state as any } })
+          return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId, resumeContent: assistant.content }
+        }
         throw new ConflictException('本次操作已保存，请刷新查看；重新提问会创建新的尝试')
       }
       // A new turn revokes older Agent execution while retaining every committed receipt.
@@ -2185,11 +2197,13 @@ async *streamMessage(
           ? { sources: { coachImageRecognition: { version: 1, text: null } } } : {}),
         sequence, requestKey: key, requestHash: hash,
       } })
+      const state = dto.agentSubmission ? { ...newCoachAgentState(randomUUID()), submission: dto.agentSubmission } : undefined
       const assistant = await tx.chatMessage.create({ data: {
         sessionId, role: 'assistant', content: '', sequence: sequence + 1, contentType: 'process_pending',
+        ...(state ? { agentState: state as any } : {}),
       } })
       await tx.chatSession.update({ where: { id: sessionId }, data: { totalMessages: sequence + 1 } })
-      return { userMessageId: user.id, assistantMessageId: assistant.id, sequence }
+      return { userMessageId: user.id, assistantMessageId: assistant.id, sequence, agentRunId: state?.runId, resumeContent: undefined }
     })
     if ('replay' in process && process.replay) {
       const { user, assistant } = process.replay
@@ -2235,7 +2249,8 @@ async *streamMessage(
           content += event.text
           // Persist before exposing a chunk; disconnect cannot erase a displayed prefix.
           const saved = await this.prisma.chatMessage.updateMany({
-            where: { id: process.assistantMessageId, contentType: 'process_pending' }, data: { content },
+            where: { id: process.assistantMessageId, contentType: 'process_pending',
+              ...(process.agentRunId ? { agentState: { path: ['runId'], equals: process.agentRunId } } : {}) }, data: { content },
           })
           if (saved.count !== 1) throw new ConflictException('对话已结束，请刷新查看')
         } else if (event.type === 'completed') completed = true
@@ -2244,11 +2259,12 @@ async *streamMessage(
     } finally {
       if (!completed) await this.prisma.$transaction(async tx => {
         await tx.chatSession.updateMany({ where: { id: sessionId, userId }, data: { updatedAt: new Date() } })
-        const row = await tx.chatMessage.findFirst({ where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending' } })
+        const fence = process.agentRunId ? { agentState: { path: ['runId'], equals: process.agentRunId } } : {}
+        const row = await tx.chatMessage.findFirst({ where: { id: process.assistantMessageId, sessionId, contentType: 'process_pending', ...fence } })
         const state = readCoachAgentState(row?.agentState)
         if (state) state.status = signal?.aborted ? 'stopped' : 'failed'
         await tx.chatMessage.updateMany({
-          where: { id: process.assistantMessageId, contentType: 'process_pending' },
+          where: { id: process.assistantMessageId, contentType: 'process_pending', ...fence },
           data: { contentType: signal?.aborted ? 'process_stopped' : 'process_failed', ...(state ? { agentState: state } : {}) },
         })
       })
@@ -2451,6 +2467,8 @@ async *streamMessage(
       }
     }
 
+    if (dto[processTurn]?.resumeContent !== undefined) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请确认模型工具能力后继续。')
+
     signal?.throwIfAborted()
     if (signal) options.signal = signal
 
@@ -2567,18 +2585,23 @@ async *streamMessage(
     ownerContext?: AnswerOptions['historyMessages'], expectedInstructionVersionId?: number,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const process = dto[processTurn]!
-    const runId = randomUUID()
-    const initial = newCoachAgentState(runId)
+    const runId = process.agentRunId || randomUUID()
+    const initial = process.agentRunId
+      ? readCoachAgentState((await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState)!
+      : newCoachAgentState(runId)
+    if (!initial || initial.runId !== runId || initial.status !== 'running') throw new ConflictException('本次回复已结束')
     await this.prisma.$transaction(async tx => {
       signal?.throwIfAborted()
       const locked = await tx.chatSession.updateMany({ where: { id: session.id, userId, status: 1, selectedKbIds: session.selectedKbIds,
         ...(expectedInstructionVersionId !== undefined ? { instructionVersionId: expectedInstructionVersionId } : {}) }, data: { updatedAt: new Date() } })
       const latest = await tx.chatMessage.findFirst({ where: { sessionId: session.id }, orderBy: { sequence: 'desc' } })
       if (locked.count !== 1 || latest?.id !== process.assistantMessageId) throw new ConflictException('对话已开始新的回复，请刷新查看')
-      const saved = await tx.chatMessage.updateMany({ where: { id: process.assistantMessageId, sessionId: session.id, contentType: 'process_pending' }, data: { agentState: initial } })
+      const saved = await tx.chatMessage.updateMany({ where: { id: process.assistantMessageId, sessionId: session.id, contentType: 'process_pending',
+        ...(process.agentRunId ? { agentState: { path: ['runId'], equals: runId } } : {}) }, data: { agentState: initial as any } })
       if (saved.count !== 1) throw new ConflictException('本次回复已结束')
       signal?.throwIfAborted()
     })
+    process.agentRunId = runId
     const owner = new StudentCoachAgentOwner(this.prisma, userId, session.id, process.assistantMessageId, runId, session.selectedKbIds, signal, expectedInstructionVersionId)
     const rows = await this.prisma.chatMessage.findMany({ where: { sessionId: session.id, sequence: { lt: process.sequence } }, orderBy: { sequence: 'desc' }, take: 12 })
     const history: ChatCompletionMessage[] = rows.reverse().flatMap(row => row.role === 'assistant'
@@ -2586,7 +2609,14 @@ async *streamMessage(
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     history.unshift(...(ownerContext || []).filter(row => row.contextKind || row.content.startsWith('【本会话')).map(row => ({ role: row.role, content: row.content })))
-    const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
+      + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
+    if (process.resumeContent !== undefined) {
+      await owner.assertActive(signal)
+      messages.push(...coachAgentHistory(process.resumeContent, initial), { role: 'user', content: '上次回复中断。沿已保存的工具结果和正文继续，不重复执行已有工具或重发已有卡片；不要重复已有正文。' })
+      if (process.resumeContent) yield { type: 'text_delta', text: process.resumeContent }
+      if (initial.ui.presentations.length) yield { type: 'agent_ui', agentUi: initial.ui }
+    }
     const search = async (query: string) => {
       const accessible = await this.filterAccessibleKbIds(userId, kbIds)
       if (!kbIds.length || accessible.length !== kbIds.length) throw new BadRequestException('教材范围已变化')
@@ -2598,9 +2628,12 @@ async *streamMessage(
       return { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })) }
     }
     let agentUi = initial.ui
-    for await (const event of new CoachAgentRunner(this.agentChat!).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages,
+    const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)
+    const resumed = savedWaiting ? (async function* () { yield { type: 'completed' as const, content: process.resumeContent!, waiting: true } })()
+      : new CoachAgentRunner(this.agentChat!).run({ runId, modelAlias: model.modelAlias, routeRevision, actualModel, messages, initialContent: process.resumeContent,
       tools: [COACH_UI_TOOL, ...(kbIds.length ? [COACH_SEARCH_TOOL] : [])], maxTokens: Math.min(model.maxTokens, 8000), signal,
-      assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })) {
+      assertActive: activeSignal => owner.assertActive(activeSignal), execute: call => owner.execute(call, search) })
+    for await (const event of resumed) {
       if (event.type === 'text_delta') { yield event; continue }
       if (event.type === 'tool_status') continue
       if (event.type === 'ui') {
