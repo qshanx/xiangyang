@@ -132,7 +132,9 @@ test('only reviewed source and test ownership narrows a frontend gate', () => {
     'frontend/src/utils/aiCoachQuestion.ts': 'frontend-student-learning',
     'frontend/src/components/student/CoachQuestionAnswer.vue': 'frontend-question-card',
     'frontend/test/ai-coach-open-question.spec.mjs': 'frontend-question-card',
-    'frontend/test/wrongbook-notebooks.browser.integration.spec.mjs': 'frontend-wrongbook',
+    'frontend/test/wrongbook-notebooks.browser.integration.spec.mjs': 'frontend-student-learning',
+    'frontend/test/photo-image-optimization.browser.integration.spec.mjs': 'frontend-student-learning',
+    'frontend/test/photo-two-entry.browser.integration.spec.mjs': 'frontend-student-learning',
     // Shared sources retain the broad learning gate; unknown sources expand.
     'frontend/src/views/student/components/WrongQuestionSourceImage.vue': 'frontend-student-learning',
     'frontend/src/modules/wrong-question-learning-session.ts': 'frontend-student-learning',
