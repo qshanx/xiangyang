@@ -215,6 +215,12 @@ const busy = ref(false)
 
 主题/例外：面板/文字/边框、主行动与前景、成功/风险、建议区跟随语义变量，不保留 Meadow 硬编码色；庆祝图标保留。验证：lesson、practice 的 59%/60% 与无效计数、三个按钮和遮罩、长任务名、双主题/双端与 reduced-motion；lesson 的真实完成记录由页面路径另外验证。
 
+## LearningMapSteps：学习地图分步阅读
+
+正式消费者为 `WrongQuestionCoach`、`PhotoSessionCoach`。组件持有标签页内阅读位置，保留原有 `content`、`steps`、`disabled`、`loadSteps`、`storageKey` 与默认正文 slot；可选 `entryTarget: HTMLElement | null` 将既有入口放进页面提供的输入区操作行，未提供时仍在组件内显示。
+
+两种辅导页在学习地图阶段将“一步一步解题”放在输入框上方，手机不收进更多菜单；点击后定位并聚焦步骤阅读区。步骤内容、加载禁用、失败回退、前后翻页及刷新恢复仍由同一组件负责，不创建第二份学习状态。验证入口移位、无重复按钮、五种宽度的可达性与草稿保护；规格见 `docs/specs/2026-10-12-学习地图分步解题-Spec.md`。
+
 ## 布局、资料与未登记组件
 
 `MobileBottomNavigation` props 为 `items: MobileNavigationItem[]`、可选 `activeTo`；item 为 `label`、`to`、`icon`、可选 `activePaths`，无公开 slot/event。生产 `StudentLayout` 决定当前导航及隐藏条件。最低保证与受保护行为：激活/aria-current、原路由跳转、现有手机主入口及拍照/教练专注布局不变；验证各入口和安全区域/遮挡，不能只看组件孤立截图。

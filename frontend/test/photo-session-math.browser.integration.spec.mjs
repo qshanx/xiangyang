@@ -321,7 +321,17 @@ test('核对后的 guide 自动生成一次学习地图，delta 在地图内展�
   stream.done({ ...fixture.snapshot(), version: 2, learningMap: { content: '先除以 2，得到 $x+3=7$，再减 3，得到 $x=4$。' } })
   await page.waitForFunction(() => document.querySelector('.learning-map')?.textContent.includes('再减 3') && !document.querySelector('.map-stream'))
   assert.deepEqual(fixture.requests, ['POST']); assert.equal(await page.$('.learning-map > button'), null, 'completed map has no generation retry button')
-  assert.equal(await page.$eval('.learning-map .step-entry', node => node.textContent.trim()), '一步一步解题', 'saved map keeps the on-demand step reading entrance')
+  assert.equal(await page.$eval('.composer .step-entry', node => node.textContent.trim()), '一步一步解题', 'saved map keeps the on-demand step reading entrance')
+  assert.equal(await page.$('.learning-map .step-entry'), null, '地图正文不保留重复入口')
+  for (const width of [320, 390, 430, 1024, 1440]) {
+    await page.setViewport({ width, height: 900 })
+    assert.equal(await page.evaluate(() => {
+      const button = document.querySelector('.composer .step-entry').getBoundingClientRect()
+      const input = document.querySelector('.composer textarea').getBoundingClientRect()
+      return button.bottom <= input.top && button.top >= 0 && input.bottom <= innerHeight
+        && document.documentElement.scrollWidth <= innerWidth
+    }), true, '拍题会话的分步入口在输入框上方，双端不遮挡或溢出')
+  }
   await page.reload(); await page.waitForSelector('.learning-map .katex'); await fixture.settled()
   assert.deepEqual(fixture.requests, ['POST'], '缓存恢复不 POST')
  } finally { await fixture.close() }
