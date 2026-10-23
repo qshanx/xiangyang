@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { createRequire } from 'node:module'
 
 const enabled = !!process.env.COACH_AGENT_BROWSER_DATABASE_URL && !!process.env.CHROME_EXECUTABLE_PATH && !!process.env.CORE_CI_FRONTEND_DIST
 // No browser interception: production pages call actual controllers/owners/PG.
@@ -250,4 +251,99 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       throw new Error(`${surface}: ${error.message}`, { cause: error })
     } finally { await page.close() }
   }
+
+  // A real guide map must retain both the Agent card and the composer's reading entry.
+  const { PrismaClient } = createRequire(new URL('../../backend/package.json', import.meta.url))('@prisma/client')
+  const mapDb = new PrismaClient({ datasources: { db: { url: process.env.COACH_AGENT_BROWSER_DATABASE_URL } } })
+  t.after(() => mapDb.$disconnect())
+  const original = await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: fixture.wrongQuestionId }, include: { question: true } })
+  const mapQuestion = await mapDb.question.create({ data: { questionBankId: original.question.questionBankId, type: 'proof',
+    title: '合成地图独立题：证明两个三角形全等', content: {}, correctAnswer: original.correctAnswer, createdById: original.userId } })
+  const mapWrong = await mapDb.wrongQuestion.create({ data: { userId: original.userId, questionId: mapQuestion.id,
+    sourceType: 'manual', userAnswer: '合成地图作答', correctAnswer: original.correctAnswer } })
+  const mapPath = `/api/student/wrong-questions/${mapWrong.id}/coaching`
+  const headers = { Authorization: `Bearer ${fixture.token}`, 'Content-Type': 'application/json' }
+  const generated = await fetch(base + mapPath + '/action/stream', { method: 'POST', headers, body: JSON.stringify({
+    action: 'conversation_send', stage: 'guide', requestId: `learning-map-${mapWrong.id}`, message: '生成互动卡，作为当前学习地图', agentUiVersion: 1,
+  }) })
+  assert.equal(generated.ok, true)
+  const generatedBody = await generated.text()
+  assert.match(generatedBody, /event: done/); assert.doesNotMatch(generatedBody, /event: error/)
+  const mapSaved = await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: mapWrong.id } })
+  const mapState = mapSaved.coachingState, mapSource = mapState.conversation.messages.find(message => message.role === 'assistant')
+  assert.equal(mapState.conversation.stage, 'guide'); assert.ok(mapSource.agentState.ui.presentations.length)
+  // Saved synthetic reading steps are fixture data; card creation/submission use the actual owner.
+  await mapDb.wrongQuestion.update({ where: { id: mapWrong.id }, data: { coachingState: { ...mapState,
+    learningMap: { content: mapSource.content, recordedAt: new Date().toISOString(), steps: [
+      { title: '地图第一步', content: '先读取原题所有条件。' }, { title: '地图第二步', content: '再核对对应关系。' },
+    ] },
+  } } })
+  const beforeReading = (await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: mapWrong.id } })).coachingState
+  const beforeRequests = await state(), mapPage = await browser.newPage(), mapErrors = []
+  mapPage.on('pageerror', error => mapErrors.push(error.message))
+  try {
+    await mapPage.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
+    await mapPage.setViewport({ width: 390, height: 1000 })
+    await mapPage.goto(`${base}/student/ai-teacher/wrong-question/${mapWrong.id}`)
+    const mapBlock = '.learning-map [data-block-id="toString"]', composer = '[aria-label="给教练的消息"]'
+    await mapPage.waitForSelector(`${mapBlock} input[type="radio"]`)
+    await mapPage.click(`${mapBlock} .coach-options label:nth-of-type(1)`)
+    await mapPage.type(`${mapBlock} textarea`, '地图卡片原始补充')
+    await mapPage.type(composer, '保留输入草稿')
+    for (const width of [390, 1440]) {
+      await mapPage.setViewport({ width, height: 1000 })
+      await mapPage.waitForSelector('.map-composer-actions .step-entry')
+      assert.equal(await mapPage.$$eval('.step-entry', nodes => nodes.length), 1)
+      const geometry = await mapPage.evaluate(() => {
+        const entry = document.querySelector('.map-composer-actions .step-entry').getBoundingClientRect()
+        const input = document.querySelector('[aria-label="给教练的消息"]').getBoundingClientRect()
+        return { top: entry.top, bottom: entry.bottom, height: entry.height, inputTop: input.top, viewport: innerHeight }
+      })
+      assert.ok(geometry.top >= 0 && geometry.bottom <= geometry.viewport && geometry.height >= 44)
+      assert.ok(geometry.bottom <= geometry.inputTop + 1, 'map reading entry stays above the composer')
+      await mapPage.click('.map-composer-actions .step-entry')
+      await mapPage.waitForFunction(() => document.querySelector('.learning-map .step-position')?.textContent.includes('1 / 2')
+        && document.activeElement?.matches('.learning-map .map-reading'))
+      assert.match(await mapPage.$eval('.learning-map .map-reading', node => node.innerText), /地图第一步/)
+      await mapPage.click('.learning-map .step-actions button:nth-of-type(2)')
+      await mapPage.waitForFunction(() => document.querySelector('.learning-map .step-position')?.textContent.includes('2 / 2'))
+      await mapPage.click('.learning-map .step-actions button:nth-of-type(1)')
+      await mapPage.waitForFunction(() => document.querySelector('.learning-map .step-position')?.textContent.includes('1 / 2'))
+      await mapPage.click('.learning-map .step-actions button:nth-of-type(3)')
+      await mapPage.waitForSelector(`${mapBlock} input[type="radio"]:checked`)
+      assert.equal(await mapPage.$eval(`${mapBlock} textarea`, node => node.value), '地图卡片原始补充')
+      assert.equal(await mapPage.$eval(composer, node => node.value), '保留输入草稿')
+      if (process.env.CAPTURE_SCREENSHOTS) await mapPage.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-real-owner-map-${width}.png`) })
+    }
+    const afterReading = await state()
+    assert.equal(afterReading.modelRequests.length, beforeRequests.modelRequests.length)
+    assert.equal(afterReading.apiRequests.filter(item => item.method === 'POST').length, beforeRequests.apiRequests.filter(item => item.method === 'POST').length)
+    assert.deepEqual((await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: mapWrong.id } })).coachingState, beforeReading)
+    await mapPage.reload(); await mapPage.waitForSelector(`${mapBlock} input[type="radio"]:checked`)
+    assert.equal(await mapPage.$eval(`${mapBlock} textarea`, node => node.value), '地图卡片原始补充')
+    assert.equal(await mapPage.$eval(composer, node => node.value), '保留输入草稿')
+    const submitted = mapPage.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === mapPath + '/action/stream')
+    await mapPage.click(`${mapBlock} .agent-submit`)
+    assert.equal((await submitted).ok(), true)
+    await mapPage.waitForSelector(`${mapBlock} .agent-saved`)
+    await mapPage.waitForFunction(() => document.body.innerText.includes('收到你的回答，我们继续检查条件与结论的关系。'))
+    let terminal
+    const saveDeadline = Date.now() + 30000
+    while (!terminal && Date.now() < saveDeadline) {
+      terminal = (await state()).apiResponses.filter(item => item.method === 'POST' && item.path === mapPath.slice(4) + '/action/stream')[1]
+      if (!terminal) await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    assert.ok(terminal); assert.match(terminal.body, /event: done/); assert.doesNotMatch(terminal.body, /event: error/)
+    const finalMap = await mapDb.wrongQuestion.findUniqueOrThrow({ where: { id: mapWrong.id } })
+    const conversation = finalMap.coachingState.conversation
+    const presentation = conversation.messages.find(message => message.id === mapSource.id).agentState.ui.presentations[0]
+    assert.equal(presentation.submissions.length, 1)
+    assert.equal(presentation.submissions[0].optionId, 'option-0')
+    assert.equal(presentation.submissions[0].notes, '地图卡片原始补充')
+    assert.equal(conversation.messages.at(-1).status, 'complete'); assert.equal(conversation.stage, 'guide'); assert.equal(conversation.practiceSubmissions, undefined); assert.equal(finalMap.isMastered, 0)
+    const submits = (await state()).apiRequests.filter(item => item.path === mapPath.slice(4) + '/action/stream' && item.body.agentSubmission)
+    assert.equal(submits.length, 1); assert.equal(submits[0].body.agentSubmission.presentationId, presentation.id)
+    assert.deepEqual(mapErrors, [])
+    t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 390/1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
+  } finally { await mapPage.close() }
 })
