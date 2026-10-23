@@ -1,8 +1,9 @@
 // One business CI and one configuration-only CI at a time per user.
+// Same-commit runs also serialize across lanes so a later failure wins.
 // Per-worktree locking in local-ci.sh still prevents overlapping installations.
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -13,6 +14,8 @@ const configurationOnly = ['config', 'docs', 'partial'].includes(scope)
 const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : ''}.lock`)
 let child
 let ownsLock = false
+const heldLocks = []
+let lockedHead = null
 let stopping = false
 let childReaped = false
 let diagnosticHead = null
@@ -40,12 +43,13 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   process.exitCode = signal === 'SIGINT' ? 130 : 143
   signalGroup('SIGTERM')
 })
-try {
+async function acquire(lock) {
   let lastNotice = 0
   while (!stopping) {
     try {
       mkdirSync(lock, { mode: 0o700 })
       ownsLock = true
+      heldLocks.push(lock)
       writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, cwd: process.cwd() }))
       break
     } catch (error) {
@@ -60,7 +64,15 @@ try {
       await delay(250)
     }
   }
+}
+try {
+  await acquire(lock)
+  if (!stopping && process.argv[3] === 'scripts/local-ci.sh') {
+    lockedHead = git('rev-parse', 'HEAD')
+    await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
+  }
   if (!stopping) {
+    if (lockedHead && lockedHead !== git('rev-parse', 'HEAD')) throw Error('排队期间提交变化，请重新运行本地 CI。')
     if (process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--check')
       && !git('status', '--porcelain', '--untracked-files=normal')) diagnosticHead = git('rev-parse', 'HEAD')
     child = spawn(process.argv[2], process.argv.slice(3), {
@@ -103,6 +115,8 @@ try {
       }
     }
   } finally {
-    if (ownsLock && (!child?.pid || childReaped)) rmSync(lock, { recursive: true, force: true })
+    if (ownsLock && (!child?.pid || childReaped)) {
+      for (const held of heldLocks.reverse()) rmSync(held, { recursive: true, force: true })
+    }
   }
 }
