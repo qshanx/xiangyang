@@ -25,7 +25,7 @@ Seen 按 Asia/Shanghai 不同自然日的独立问题复盘累计；同一事故
 
 ## 防越界后续增量
 
-确认与独立范围见 [2026-10-22 补充记录](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6339509974)。起点为 `e772703a025271685fab99a8f01b9df0f75acbb9`；当前批次 AC-01～04 的版本和验证不因本节自动更新。阿磊后续已授权提交本增量，继续关联 #1078；提交状态以 [Issue 记录](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6343466578)为准。等待阿磊实际测试并明确确认后再关闭 Issue，当前授权不构成人工验收，也不增加推送、PR、合并或部署授权。
+确认与独立范围见 [2026-10-22 补充记录](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6339509974)。起点为 `e772703a025271685fab99a8f01b9df0f75acbb9`；当前批次 AC-01～04 的版本和验证不因本节自动更新。阿磊后续已授权提交本增量，并于 2026-10-23 明确要求推送、创建关联 #1078 的 PR，走现有审查流程；[最新授权及整合范围](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6354854966)替代此前仅本地提交的限制。等待阿磊实际测试并明确确认后再关闭 Issue，当前授权不构成人工验收、合并或部署授权。
 
 | 编号 | 最低保证与受保护行为 | 验证与证据 |
 |---|---|---|

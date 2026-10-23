@@ -112,7 +112,7 @@
 |---|---|---|
 | 2026-10-21 | #1074：修改 canonical identity 会使历史成功回执失去原身份；同日图形修订、指纹纠正及后续重放补修不重复计数。 | [修复 2bb5e10c](https://github.com/qshanx/xiangyang/commit/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0)、[当日复审归档 bed3e649](https://github.com/qshanx/xiangyang/commit/bed3e6491e28aeada0ec0fc0f77782314e585e88) |
 
-**Done right：** 2026-10-21 保留升级前 JSON.stringify(parsed) 的计算时机和摘要，把既有值写入新版 manifest；回归同时检查历史 ready 回执复用与真正审核修订的新 generation（[测试](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/verified-textbook-import.service.spec.ts)）。归档记录的定向及隔离 HTTP/PG 通过仅属其历史版本，本轮未复跑。
+**Done right：** 2026-10-21 保留升级前 JSON.stringify(parsed) 的计算时机和摘要，把既有值写入新版 manifest；[service 单测](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/verified-textbook-import.service.spec.ts#L500-L538)验证指纹兼容，[HTTP/PG 回归](https://github.com/qshanx/xiangyang/blob/2bb5e10c7d4d6708ac1ed42bcf9c1e7e96ac82d0/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts#L355-L379)确认同一输入重放不新增版本、仅图形审核修订会建立新 ready generation。归档记录的定向及隔离 HTTP/PG 通过仅属其历史版本，本轮未复跑。
 
 ## LESSON-008｜检查实际 Provider 请求与失败路径
 
