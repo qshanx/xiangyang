@@ -31,6 +31,7 @@
       ],
       "browser": [
         "mobile-release.browser.integration.spec.mjs",
+        "wrongbook-capture-entry.browser.integration.spec.mjs",
         "wrongbook-notebooks.browser.integration.spec.mjs",
         "wrongbook-subject-archive.browser.integration.spec.mjs"
       ]
@@ -67,6 +68,7 @@
         "photo-region-unlink.browser.integration.spec.mjs",
         "photo-source-first.browser.integration.spec.mjs",
         "photo-two-entry.browser.integration.spec.mjs",
+        "wrongbook-capture-entry.browser.integration.spec.mjs",
         "wrongbook-subject-archive.browser.integration.spec.mjs"
       ]
     },
