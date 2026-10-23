@@ -126,30 +126,66 @@ for (const [label, body, expected] of [
   })
 }
 
-test('模块浏览器沿用当前环境登记清单，登记用例失败仍阻断', async () => {
+async function moduleBrowserFixture(t) {
   const { mkdirSync, copyFileSync } = await import('node:fs')
   const { spawnSync } = await import('node:child_process')
   const root = mkdtempSync(join(tmpdir(), 'core-module-browser-'))
-  try {
-    mkdirSync(join(root, 'scripts'), { recursive: true })
-    mkdirSync(join(root, 'frontend/test'), { recursive: true })
-    for (const file of ['run-core-learning-tests.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL('../' + file, import.meta.url), join(root, 'scripts', file))
-    const registered = 'ai-coach-registered.browser.integration.spec.mjs'
-    writeFileSync(join(root, 'scripts/core-learning-suites.json'), JSON.stringify({ frontend: [], browser: ['test/' + registered], 'browser-postgres': ['test/ai-coach-postgres.browser.integration.spec.mjs'] }))
-    const header = "import test from 'node:test';\n"
-    const selected = join(root, 'frontend/test', registered)
-    writeFileSync(selected, header + "test('registered path',()=>{})")
-    writeFileSync(join(root, 'frontend/test/ai-coach-postgres.browser.integration.spec.mjs'), header + "test('other environment',{skip:'requires PostgreSQL'},()=>{})")
-    writeFileSync(join(root, 'frontend/test/ai-coach-unregistered.browser.integration.spec.mjs'), header + "test('unregistered path',()=>{throw Error('not registered in this environment')})")
-    const run = () => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], { cwd: root, env: { ...process.env, LOCAL_CI_BUSINESS_MODULE: 'student-learning', CORE_CI_ARTIFACTS: join(root, 'artifacts') }, encoding: 'utf8', timeout: 30000 })
-    const passing = run()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts'), { recursive: true })
+  mkdirSync(join(root, 'frontend/test'), { recursive: true })
+  for (const file of ['run-core-learning-tests.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json']) {
+    copyFileSync(new URL('../' + file, import.meta.url), join(root, 'scripts', file))
+  }
+  const suites = JSON.parse(readFileSync(join(root, 'scripts/local-ci-frontend-suites.json'), 'utf8'))
+  writeFileSync(join(root, 'scripts/core-learning-suites.json'), JSON.stringify({ frontend: [], browser: [] }))
+  const put = (file, body = '') => writeFileSync(join(root, 'frontend/test', file),
+    `import test from 'node:test'; test(${JSON.stringify(file)}, () => { ${body} });\n`)
+  put('mobile-release.browser.integration.spec.mjs')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('LOCAL_CI_')))
+  const run = selection => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], {
+    cwd: root, env: { ...env, ...selection, CORE_CI_ARTIFACTS: join(root, 'artifacts') },
+    encoding: 'utf8', timeout: 30000,
+  })
+  const files = () => JSON.parse(readFileSync(join(root, 'artifacts/browser-files.json'), 'utf8'))
+  return { suites, put, run, files }
+}
+
+test('parent and whole frontend discover browser cases while standalone environments stay excluded', async t => {
+  const f = await moduleBrowserFixture(t)
+  const discovered = 'ai-coach-discovered.browser.integration.spec.mjs'
+  f.put(discovered)
+  f.put(f.suites.standaloneBrowser[0], "throw Error('standalone environment must not run')")
+  const selections = [{ LOCAL_CI_BUSINESS_MODULE: 'student-learning' }, {}]
+  for (const selection of selections) {
+    const passing = f.run(selection)
     assert.equal(passing.status, 0, passing.stdout + passing.stderr)
-    assert.match(passing.stdout, /# tests 1/)
-    assert.match(passing.stdout, /# skipped 0/)
-    assert.doesNotMatch(passing.stdout, /other environment|unregistered path/)
-    writeFileSync(selected, header + "test('registered path',()=>{throw Error('registered failure must block')})")
-    const failing = run()
+    assert.deepEqual(f.files(), ['test/' + discovered, 'test/mobile-release.browser.integration.spec.mjs'])
+    assert.doesNotMatch(passing.stdout, /standalone environment must not run/)
+  }
+  f.put(discovered, "throw Error('discovered failure must block')")
+  for (const selection of selections) {
+    const failing = f.run(selection)
     assert.notEqual(failing.status, 0)
-    assert.match(failing.stdout, /registered failure must block/)
-  } finally { rmSync(root, { recursive: true, force: true }) }
+    assert.match(failing.stdout, /discovered failure must block/)
+  }
+})
+
+test('focused browser groups run their union with protected and newly discovered cases', async t => {
+  const f = await moduleBrowserFixture(t)
+  const components = ['frontend-wrongbook', 'frontend-photo-study']
+  const discovered = 'ai-coach-new-feature.browser.integration.spec.mjs'
+  const selected = [...new Set([...f.suites.protectedBrowser,
+    ...components.flatMap(component => f.suites.components[component].browser), discovered])].sort()
+  for (const file of selected) f.put(file)
+  for (const file of f.suites.parentOnlyBrowser) f.put(file, "throw Error('unrelated parent-only case')")
+  f.put(f.suites.standaloneBrowser[0], "throw Error('standalone environment must not run')")
+  const selection = { LOCAL_CI_MODULE_COMPONENTS: JSON.stringify(components) }
+  const passing = f.run(selection)
+  assert.equal(passing.status, 0, passing.stdout + passing.stderr)
+  assert.deepEqual(f.files(), selected.map(file => 'test/' + file))
+  assert.equal(f.files().filter(file => file.endsWith('mobile-release.browser.integration.spec.mjs')).length, 1)
+  f.put(discovered, "throw Error('new unknown browser failure must block')")
+  const failing = f.run(selection)
+  assert.notEqual(failing.status, 0)
+  assert.match(failing.stdout, /new unknown browser failure must block/)
 })

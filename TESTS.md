@@ -1,5 +1,14 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-CI-FOCUSED-001
+
+- 范围：#1085，本地 CI 细组选测、前端阶段复用与失败关闭。资产：`scripts/test/local-ci-modules.spec.mjs`、`local-ci-plan.spec.mjs`、`local-ci-stage-cache.spec.mjs`、`local-ci-focused-gate.spec.mjs`、`core-learning-runner.spec.mjs`，沿用 proof、serial 与入口契约测试。
+- 行为：四组明确归属、共享/未知扩大、父覆盖子、新浏览器保守纳入、多组并集仅执行一次；相同字节提交后复用，选组/源码/锁/产物/外部输入变化失效，失败/取消/损坏不复用，脏工作区不签证；干净同 SHA 诊断失败（含环境预检）跨工作区撤证，旧凭据和阶段缓存不得复活成功，修复后实际重跑恢复证明。
+- 执行：`bash scripts/local-ci.sh --check config`。真实 CLI、规划与证明流程配合合成重命令夹具；这是 CI 控制流验证，不是学生端浏览器、真实数据库或模型专项验收。
+- 并发：同 SHA 双工作区共享临时目录，以阶段 ready/release 信号控制两队列交错；晚发生的配置失败必须保留撤证，完整范围实跑后恢复。同提交锁取消后释放，不同提交仍保留独立队列；`CI_EVIDENCE` 输出实际并集、执行/复用和恢复结果供 Issue 原始证据留档。
+- 共享用例归属：`photo-image-optimization.browser.integration.spec.mjs` 同时保护拍题图片和普通错题辅导附件失败/刷新/身份恢复，两个细组都须选中，组件选择回归固定该要求。
+- 跨页与公共解析：拍题双入口同时覆盖错题本，分本目录同时覆盖辅导返回；`aiCoachQuestion.ts` 走父学习范围，保留普通消息、地图、朗读、课程回退的解析保护，答题控件本体仍使用细组。
+
 ## TEST-PHOTO-INDEPENDENT-CHOICE-001
 
 - 状态：实现与测试资产已覆盖；真实原图专项、准确版本及执行结果以 #1066 后续记录为准；来源：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-06、[五道独立选择题确认](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6342238353)。

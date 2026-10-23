@@ -15,7 +15,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const put = (path, value) => writeFileSync(join(root, path), value, { mode: 0o755 })
   try {
-    for (const path of ['scripts', 'backend/scripts', 'backend/test', 'backend/node_modules/ts-node', 'frontend', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
+    for (const path of ['scripts', 'backend/scripts', 'backend/test', 'backend/node_modules/ts-node', 'frontend/test', 'ocr-service', 'prototypes/ai-gateway-prototype', 'bin', '.githooks']) mkdirSync(join(root, path), { recursive: true })
     put('backend/node_modules/ts-node/register.js', '')
     for (const name of ['read-aloud-audio-store', 'student-read-aloud.service', 'student-wrongbook-read-aloud', 'student-read-aloud-http', 'chat-completion-port']) {
       put(`backend/test/${name}.spec.ts`, 'if (process.env.FAIL_READ_ALOUD === "1") throw Error("fixture failure")\n')
@@ -23,12 +23,15 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('scripts/local-ci-proof.mjs', readFileSync(new URL('./local-ci-proof.mjs', import.meta.url)))
     put('scripts/local-ci-serial.mjs', readFileSync(new URL('./local-ci-serial.mjs', import.meta.url)))
     put('scripts/local-ci.sh', readFileSync(new URL('./local-ci.sh', import.meta.url)))
+    put('scripts/local-ci-stage-cache.mjs', readFileSync(new URL('./local-ci-stage-cache.mjs', import.meta.url)))
     put('scripts/local-ci-coverage.mjs', readFileSync(new URL('./local-ci-coverage.mjs', import.meta.url)))
     put('.githooks/pre-push', readFileSync(new URL('../.githooks/pre-push', import.meta.url)))
     put('.githooks/worktree-pre-push', readFileSync(new URL('../.githooks/worktree-pre-push', import.meta.url)))
     put('scripts/local-ci-env.sh', 'export PATH="$PWD/bin:$PATH"\n')
     put('scripts/local-ci-plan.mjs', 'import {pathToFileURL} from "node:url";export function changes(){const scope=process.env.FIXTURE_SCOPE||"full";return {scope,base:"HEAD",reviewedScopeException:process.env.FIXTURE_EXCEPTION,components:JSON.parse(process.env.FIXTURE_COMPONENTS||`["${scope}"]`)}};if(import.meta.url===pathToFileURL(process.argv[1]).href)console.log(JSON.stringify(changes()))\n')
-    put('scripts/local-ci-modules.mjs', 'console.log(JSON.stringify(["test/chat-completion-port.spec.ts"]))\n')
+    put('scripts/local-ci-modules.mjs', readFileSync(new URL('./local-ci-modules.mjs', import.meta.url)))
+    put('scripts/local-ci-frontend-suites.json', readFileSync(new URL('./local-ci-frontend-suites.json', import.meta.url)))
+    put('scripts/core-learning-suites.json', JSON.stringify({ backend: ['test/chat-completion-port.spec.ts'], frontend: [], browser: [] }))
     put('scripts/local-ci-install.mjs', 'import {execFileSync} from "node:child_process";execFileSync("npm",["ci"],{stdio:"inherit"})\n')
     for (const path of ['scripts/repository-safety-check.sh', 'backend/scripts/test-with-isolated-postgres.sh', 'scripts/run-core-learning-browser.sh', 'scripts/local-ci-browser.sh']) put(path, 'exit 0\n')
     put('backend/scripts/test-test-center-postgres.sh', 'if [ "${FAIL_TEST_CENTER:-}" = 1 ]; then exit 1; fi\nexit 0\n')
@@ -113,6 +116,8 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'coach-agent']).status, 0)
     assert.equal(existsSync(join(root, '.runtime/local-ci/success')), false)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--partial', 'coach-agent', '--reason', 'must not narrow proof']).status, 2)
+    // The following component-failure scenario has its own synthetic proof boundary.
+    rmSync(join(root, '.git/local-ci-proofs', `${git('rev-parse', 'HEAD')}.json`), { force: true })
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway'], { FAIL_CI: '1' }).status, 1)
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway']).status, 0)
     const readAloud = run('bash', ['scripts/local-ci.sh', '--check', 'read-aloud'])
