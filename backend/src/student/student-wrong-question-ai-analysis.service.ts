@@ -303,7 +303,8 @@ export class StudentWrongQuestionAiAnalysisService {
     this.assertPhotoStudyReadableText(parsed)
     // Check the original payload before the legacy card reader truncates options.
     const options = parsed?.options ?? []
-    if (Array.isArray(options) && (options.length > 8 || !validPhotoChoiceOptions(options.filter(option => typeof option?.label === 'string' && option.label.trim())))) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
+    const labels = Array.isArray(options) ? options.map(option => typeof option?.label === 'string' ? option.label.trim().toUpperCase() : '').filter(Boolean) : []
+    if (Array.isArray(options) && (options.length > 8 || new Set(labels).size !== labels.length)) throw new WrongQuestionAnalysisUnavailableError(PHOTO_CHOICE_OPTIONS_ERROR)
     const evidence = parsed?.recognitionEvidence
     const missing = Array.isArray(evidence?.missing) ? evidence.missing.filter((value: unknown) => typeof value === 'string').slice(0, 20) : ['模型未提供完整性依据']
     // Knowledge-tag enrichment also reads this card; retain its metadata while

@@ -244,10 +244,11 @@ test('five independent choice questions persist their own options, references an
 })
 
 test('historical verified choice cards cannot bypass option validation through cached references or solutions', { skip: !url, timeout: 30_000 }, async t => {
-  const variants = [
+  const variants: { name: string; labels: string[]; missingContent?: boolean }[] = [
     { name: 'repeated-ABC', labels: ['A', 'B', 'C', 'A', 'B', 'C'] },
     { name: 'case-colliding-labels', labels: ['A', 'a', 'C'] },
     { name: 'over-eight-options', labels: [...'ABCDEFGHI'] },
+    { name: 'empty-option-content', labels: ['A', 'B', 'C'], missingContent: true },
   ]
   for (const variant of variants) for (const cached of ['card', 'solution'] as const) await scenario(t, `${variant.name}-${cached}`, async f => {
     const options = ['A', 'B', 'C'].map(label => ({ label, content: `Synthetic answer ${label}` }))
@@ -257,7 +258,7 @@ test('historical verified choice cards cannot bypass option validation through c
     const checked = await f.verify(await f.photos.readBatch(f.user.id, staged.batch.id))
     const candidate = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: staged.candidate.id } })
     // Seed a historical ready/verified row that predates intake validation; no production API admits this write.
-    const invalidOptions = variant.labels.map((label, index) => ({ label, content: `Legacy option ${index + 1}` }))
+    const invalidOptions = variant.labels.map((label, index) => ({ label, content: variant.missingContent && index === 1 ? '  ' : `Legacy option ${index + 1}` }))
     await f.prisma.photoStudyReceipt.delete({ where: receiptWhere(f.user.id, candidate.id) })
     await f.prisma.photoStudyCandidate.update({ where: { id: candidate.id }, data: {
       status: 'ready', card: { ...(candidate.card as any), options: invalidOptions, correctAnswer: cached === 'card' ? 'A' : '', analysis: cached === 'card' ? 'Cached card reference.' : '' },

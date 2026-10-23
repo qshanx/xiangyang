@@ -303,6 +303,21 @@ test('photo source rejects mixed choice groups before option truncation on crop 
   assert.deepEqual((await service.recognizePhotoStudyQuestionSource(image)).rawCard.options, options)
 })
 
+test('missing option bodies stay incomplete before filtering on crop and whole-page paths', async () => {
+  const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
+  for (const content of ['', '  \n ', undefined, null, 7]) for (const wholePage of [false, true]) {
+    const card = { ...source(), type: 'single_choice', knowledgePoints: ['Synthetic grammar'], options: [{ label: 'A', content: 'one' }, { label: 'B', content }, { label: 'C', content: 'three' }] }
+    const { service, requests } = fixture(() => wholePage ? { kind: 'single', questionCount: 1, question: card } : card)
+    const recognized = wholePage ? (await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }))[0].source! : await service.recognizePhotoStudyQuestionSource(image)
+    for (const parsed of [recognized.rawCard, recognized.displayCard]) {
+      assert.equal(parsed.recognitionEvidence?.complete, false, 'filtering an unreadable B must not promote A/C to a complete question')
+      assert.deepEqual(parsed.recognitionEvidence?.missing, ['选项不完整'])
+      assert.deepEqual(parsed.knowledgePoints, ['Synthetic grammar'])
+    }
+    assert.equal(requests.length, 1, 'incomplete source must not start reference solving')
+  }
+})
+
 test('whole-page single returns source without reference; regions do not create source', async () => {
   const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
   const single = fixture(() => ({ kind: 'single', questionCount: 1, question: source() }))
@@ -315,11 +330,13 @@ test('whole-page single returns source without reference; regions do not create 
   assert.equal(multiple.requests.length, 1)
 })
 
-test('photo reference rejects historical mixed choice cards before provider dispatch', async () => {
-  for (const labels of [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')]) {
+test('photo reference rejects historical mixed or empty-body choice cards before provider dispatch', async () => {
+  const invalid = [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')].map(labels => labels.map(label => ({ label, content: `Choice ${label}` })))
+  invalid.push([{ label: 'A', content: 'one' }, { label: 'B', content: '  ' }, { label: 'C', content: 'three' }])
+  for (const options of invalid) {
     const { service, requests } = fixture()
     const recognized = await service.recognizePhotoStudyQuestionSource(image)
-    const card = { ...recognized.rawCard, type: 'single_choice' as const, options: labels.map(label => ({ label, content: `Choice ${label}` })) }
+    const card = { ...recognized.rawCard, type: 'single_choice' as const, options }
     await assert.rejects(service.reviewPhotoStudySource(card, recognized.model), /选项/)
     await assert.rejects(service.reviewPhotoStudyQuestion(card), /选项/)
     assert.equal(requests.length, 1, 'neither source receipt nor edited-card review may dispatch the mixed card')

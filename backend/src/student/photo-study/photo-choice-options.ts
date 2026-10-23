@@ -5,4 +5,5 @@ export function validPhotoChoiceOptions(options: unknown): boolean {
   if (!Array.isArray(options) || options.length > 8) return false
   const labels = options.map(option => typeof option?.label === 'string' ? option.label.trim().toUpperCase() : '')
   return labels.every(Boolean) && new Set(labels).size === labels.length
+    && options.every(option => typeof option?.content === 'string' && !!option.content.trim())
 }

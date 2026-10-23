@@ -248,9 +248,10 @@ test('persisted JSON object key order does not change the reference fingerprint'
   await f.owner.onModuleDestroy()
 })
 
-test('mixed choice sources cannot stage, resume or expose a historical ready reference', async () => {
-  for (const labels of [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')]) {
-    const options = labels.map(label => ({ label, content: `Choice ${label}` }))
+test('mixed or empty-body choice sources cannot stage, resume or expose a historical ready reference', async () => {
+  const invalidOptions = [['A', 'B', 'C', 'A', 'B', 'C'], ['A', 'B', ' a '], 'ABCDEFGHI'.split('')].map(labels => labels.map(label => ({ label, content: `Choice ${label}` })))
+  invalidOptions.push([{ label: 'A', content: 'one' }, { label: 'B', content: '' }, { label: 'C', content: 'three' }])
+  for (const options of invalidOptions) {
     const f = fixture()
     const budget: PhotoReferenceBudget = { startedAt: Date.now(), deadlineAt: Date.now() + 45_000, token: 'test' }
     for (const key of ['rawCard', 'displayCard'] as const) {
