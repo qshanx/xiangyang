@@ -117,7 +117,10 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
     assert.ok(!browser.includes('test/vocabulary-coach-ordered.browser.integration.spec.mjs'))
     assert.ok(!browser.includes('test/lesson-five-step-guided.browser.integration.spec.mjs'))
     assert.ok(!browser.includes('test/wrong-question-natural.browser.integration.spec.mjs'), 'independent real-backend acceptance is not a preview-browser test')
+    assert.ok(!browser.includes('test/coach-agent-owner.browser.integration.spec.mjs'), 'the Agent owner runs through the real PostgreSQL browser gate')
   }
+  assert.ok(!moduleBrowserTests('frontend-student-learning').includes('test/coach-agent-owner.browser.integration.spec.mjs'))
+  assert.equal(classify(['frontend/test/coach-agent-owner.browser.integration.spec.mjs']), 'partial', 'owner browser changes require both prepared components')
   assert.ok(!moduleBrowserTests('frontend-question-card').includes('test/photo-page-order.browser.integration.spec.mjs'))
   assert.ok(!moduleBrowserTests('frontend-wrongbook').includes('test/photo-image-optimization.browser.integration.spec.mjs'))
 })
