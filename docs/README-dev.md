@@ -103,6 +103,21 @@ UI 修改先读 [当前设计系统](ui-design-system.md) 与 [组件使用合�
 
 合并产生的新提交须重新验证并登记对应 `local-ci` 成功记录，再按已授权发布入口部署。GitHub Actions 保留部署及独立生产验收；本地联调始终使用第四节入口。CI、构建和健康就绪不能替代专项线上路径验收。
 
+```bash
+# 只需要生成本机构建产物时，选择一个组件；首次会安装锁定依赖
+bash scripts/local-ci.sh --build backend
+bash scripts/local-ci.sh --build frontend
+
+# 按实际影响范围执行测试、类型检查与构建
+bash scripts/local-ci.sh
+```
+
+日常 staging `start` 先校验锁定依赖及 Prisma Client 并完成后端编译，再停止旧实例并切换；编译失败保留旧服务。首次准备或依赖/Schema 变化时先停止自己的 staging，再运行 `--build backend` 更新依赖及 Client。
+
+仅构建输出分别在 `backend/dist` 和 `frontend/dist`；不运行测试、不签发或替换 CI 成功证明。缓存按组件保留最新一份，位于 `.runtime/build-cache/`，源码、编译配置、依赖锁、Node/npm、平台、构建参数变化会重新构建；产物缺失可从校验后的缓存恢复，缓存损坏则重建。前端真实 `.env*` 仅以文件元数据参与缓存失效，缓存不保存配置原文。构建中断若遗留 `.runtime/build-cache/<组件>.lock`，先确认对应构建进程已退出，再清理该锁；不要删除其他正在运行任务的锁。
+
+本地整套服务始终由 `local-staging.sh` 启动。生产发布须沿用已授权的受限部署流程，校验对应提交的本地 CI 成功证明；PR 与发布衔接见 [local-ci.md](local-ci.md)。
+
 ---
 
 ## 八、常见问题
@@ -118,3 +133,7 @@ UI 修改先读 [当前设计系统](ui-design-system.md) 与 [组件使用合�
 - `.local-staging/runtime/database-snapshot.json`：成功恢复的快照标识、校验与时间
 
 这些本地文件不提交仓库。元数据缺失或不可读取时明确显示未知。
+
+## 从家里本机构建并发布
+
+已准备 `bash scripts/local-release.sh domestic-frontend <完整main-SHA>`（仅前端）和 `domestic`（全量）入口，默认构建包由本机经公网 SSH 直接传给服务器，无需公司内网；`--via-github` 才经 GitHub 附件和 Actions。首次使用需合入代码、升级服务器固定入口，并准备干净版本的本地 CI 证明；当前未完成线上启用。`--prepare` 仅打包，默认命令直接执行生产发布。前置条件、签名配置及回滚见 [发布手册](GitHub-CI-CD发布手册.md#本机构建与公网产物发布)。

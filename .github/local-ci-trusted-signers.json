@@ -23,7 +23,11 @@
         "daoer-mac-ci"
       ],
       "notBefore": "2026-09-20T00:00:00Z",
-      "notAfter": "2027-09-20T00:00:00Z"
+      "notAfter": "2027-09-20T00:00:00Z",
+      "releaseTargets": [
+        "domestic",
+        "domestic-frontend"
+      ]
     }
   ]
 }

@@ -266,3 +266,32 @@ test('Windows health compatibility quotes its project path and preserves the del
   assert.equal(lines[delegate + 3], `exit /b %${capture[1]}%`)
   assert.equal(lines.length, delegate + 4, 'the wrapper exits immediately after restoring the directory')
 })
+
+test('staging builds before stopping the running service and fails early for empty dependency directories', () => {
+  const root = mkdtempSync(join(tmpdir(), 'staging-build-'))
+  const log = join(root, 'commands')
+  try {
+    mkdirSync(join(root, 'scripts'))
+    copyFileSync(new URL('../local-staging.sh', import.meta.url), join(root, 'scripts/local-staging.sh'))
+    writeFileSync(join(root, 'scripts/local-staging-lease.mjs'), 'import {spawnSync} from "node:child_process";if(process.argv[2]==="run"){const args=process.argv.slice(process.argv.indexOf("--")+1);const r=spawnSync("bash",["scripts/local-staging.sh",...args],{stdio:"inherit",env:{...process.env,LOCAL_STAGING_LEASE_TOKEN:"fixture"}});process.exit(r.status??1)}\n')
+    writeFileSync(join(root, 'scripts/local-staging-provenance.mjs'), '')
+    writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
+    for (const component of ['backend', 'frontend', 'ocr-service']) mkdirSync(join(root, component, 'node_modules'), { recursive: true })
+    const shell = `
+      initdb() { return 0; }; pg_ctl() { return 0; }; pg_isready() { return 0; }; createdb() { return 0; }; psql() { return 0; }
+      launchctl() { echo stopped >> "$STUB_LOG"; return 0; }
+      export -f initdb pg_ctl pg_isready createdb psql launchctl
+      exec bash "$1" start
+    `
+    const run = () => spawnSync('bash', ['-c', shell, 'fixture', join(root, 'scripts/local-staging.sh')], { cwd: root, env: { ...process.env, STUB_LOG: log }, encoding: 'utf8' })
+    const missing = run()
+    assert.notEqual(missing.status, 0)
+    assert.match(missing.stderr, /依赖未安装完整/)
+    assert.equal(existsSync(log), false, 'empty dependency directories must fail before build or stop')
+    for (const component of ['backend', 'frontend', 'ocr-service']) writeFileSync(join(root, component, 'node_modules/.package-lock.json'), '{}')
+    const failed = run()
+    assert.equal(failed.status, 31, failed.stdout + failed.stderr)
+    assert.equal(readFileSync(log, 'utf8'), 'build:--build backend --prepared\n', 'compile failure must never call launchctl or copy real configuration')
+    assert.equal(existsSync(join(root, '.local-staging/backend.env')), false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

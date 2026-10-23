@@ -233,6 +233,10 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
 })
 
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
+  assert.equal(classify(['scripts/local-ci-build.mjs', 'scripts/test/local-ci-build.spec.mjs']), 'config')
+  assert.equal(classify(['TESTS.md', 'REGRESSION.md']), 'docs')
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh']), 'config')
+  assert.equal(classify(['deploy/scripts/new-frontend-release.sh']), 'full')
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')
   assert.equal(isCritical('scripts/local-staging.sh'), true)

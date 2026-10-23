@@ -70,3 +70,10 @@
 - 拍题完整题面/后台参考（#1038）：`backend/src/student/photo-study/photo-reference.service.ts` 管任务、租约、预算和等待；`photo-recognition.service.ts` 同事务提交题面/任务；`photo-study.service.ts` 管核对/学习；`photo-collection.service.ts` 复用参考并保留收录门槛。入口与验收：`docs/specs/2026-10-07-photo-source-first-production.md`。
 
 教材服务器上传 CLI（#1051）：`scripts/textbook-upload.mjs`，四个入口 preflight/upload/status/verify；包契约、文件级续跑及验证边界见 `docs/textbook-ingestion/textbook-upload-cli.md`。仅封装现有服务器版本化服务，不启动应用或安装 MCP。
+
+## 本地签名产物发布入口（#1083）
+
+- `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 只打包，`--via-github` 可选附件中转。
+- `scripts/release-artifact.mjs`：签名包格式、校验、受限解包；`deploy/scripts/send-domestic-artifact.sh`：本机/GitHub→服务器传输。
+- `deploy/server-bootstrap/domestic-release.sh`：固定受限接收程序，须由管理员安装后启用。
+- `.runtime/local-release/`：生成的隔离源码、依赖缓存与构建包，不是维护源码，不提交。操作文档为 `docs/GitHub-CI-CD发布手册.md`。

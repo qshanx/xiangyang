@@ -1,0 +1,105 @@
+// Build products only: this cache never certifies tests or authorizes a release.
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const digest = value => createHash('sha256').update(value).digest('hex')
+const implementation = digest(readFileSync(new URL(import.meta.url)))
+function filesHash(root, names) {
+  const hash = createHash('sha256')
+  function visit(name) {
+    const path = join(root, name)
+    hash.update(`${name}\0`)
+    if (!existsSync(path)) { hash.update('missing\0'); return }
+    const info = lstatSync(path)
+    if (info.isSymbolicLink()) throw Error(`构建输入/产物不支持符号链接: ${name}`)
+    if (info.isDirectory()) {
+      hash.update('directory\0')
+      for (const child of readdirSync(path).sort()) visit(join(name, child))
+    } else if (info.isFile()) {
+      hash.update(`${info.size}\0`).update(readFileSync(path))
+    } else throw Error(`不支持的构建文件: ${name}`)
+  }
+  for (const name of names.sort()) visit(name)
+  return hash.digest('hex')
+}
+
+export function buildInputs(root, component, environment = process.env, toolchain = process.version) {
+  const directory = join(root, component)
+  const names = readdirSync(directory).filter(name => /^(?:package(?:-lock)?\.json|tsconfig.*\.json|nest-cli\.json|vite\.config\.[cm]?[jt]s|.*\.d\.ts|index\.html)$/.test(name))
+  names.push('src', ...(component === 'backend' ? ['prisma/schema.prisma'] : ['public']))
+  // Do not read or retain configuration secrets. Nanosecond metadata detects
+  // local env-file replacement/editing, including changes with restored mtime.
+  const envFiles = component === 'frontend' ? readdirSync(directory).filter(name => /^\.env(?:\.|$)/.test(name) && name !== '.env.example').sort().map(name => {
+    const s = statSync(join(directory, name), { bigint: true })
+    return [name, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].map(String)
+  }) : []
+  const buildEnv = Object.entries(environment).filter(([key]) => /^(VITE_|NODE_ENV$|NODE_OPTIONS$|BROWSERSLIST_ENV$|TZ$)/.test(key)).sort(([a], [b]) => a.localeCompare(b))
+  return digest(JSON.stringify({ implementation, component, files: filesHash(directory, names), external: component === 'frontend' ? filesHash(root, ['backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts']) : null, envFiles, buildEnv, toolchain, platform: process.platform, arch: process.arch }))
+}
+
+export function cachedBuild({ root, component, cacheRoot = join(root, '.runtime/build-cache'), install = false, environment = process.env, toolchain, build, log = console.log }) {
+  if (!['backend', 'frontend'].includes(component)) throw Error('构建范围只能是 backend 或 frontend')
+  const started = Date.now()
+  const directory = join(root, component)
+  const output = join(directory, 'dist')
+  const entry = component === 'backend' ? 'main.js' : 'index.html'
+  const cache = join(cacheRoot, component)
+  const lock = `${cache}.lock`
+  mkdirSync(cacheRoot, { recursive: true })
+  try { mkdirSync(lock) } catch (error) {
+    if (error.code === 'EEXIST') throw Error(`已有 ${component} 构建或未清理的构建锁: ${lock}`)
+    throw error
+  }
+  const temporary = `${cache}.next-${process.pid}`
+  try {
+    writeFileSync(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, root }))
+    const tools = toolchain ?? `${process.version}/${execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()}`
+    const key = buildInputs(root, component, environment, tools)
+    let previous
+    try { previous = JSON.parse(readFileSync(join(cache, 'manifest.json'), 'utf8')) } catch {}
+    if (previous?.key === key && existsSync(join(cache, 'dist', entry)) && previous.output === filesHash(cache, ['dist'])) {
+      if (!existsSync(join(output, entry)) || filesHash(directory, ['dist']) !== previous.output) {
+        rmSync(output, { recursive: true, force: true })
+        cpSync(join(cache, 'dist'), output, { recursive: true })
+      }
+      if (buildInputs(root, component, environment, tools) !== key) throw Error('恢复缓存期间输入发生变化，请重新构建')
+      log(`复用 ${component} 构建（${Date.now() - started} ms）`)
+      return { cached: true, elapsedMs: Date.now() - started }
+    }
+    // A failed attempt must not leave a reusable success stamp.
+    rmSync(join(cache, 'manifest.json'), { force: true })
+    log(`构建 ${component}：输入变化、首次构建或缓存损坏`)
+    if (build) build()
+    else {
+      if (install) execFileSync('npm', ['ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: directory, env: environment, stdio: 'inherit' })
+      execFileSync('npm', ['run', 'build'], { cwd: directory, env: environment, stdio: 'inherit' })
+    }
+    if (!existsSync(join(output, entry))) throw Error(`${component} 构建未生成 dist/${entry}`)
+    if (buildInputs(root, component, environment, tools) !== key) throw Error('构建期间输入发生变化，请重新构建')
+    const beforeCopy = filesHash(directory, ['dist'])
+    mkdirSync(temporary)
+    cpSync(output, join(temporary, 'dist'), { recursive: true })
+    if (buildInputs(root, component, environment, tools) !== key) throw Error('保存缓存期间输入发生变化，请重新构建')
+    const outputHash = filesHash(temporary, ['dist'])
+    if (beforeCopy !== outputHash || filesHash(directory, ['dist']) !== outputHash) throw Error('构建产物正在被其他进程修改，请停止并发编译后重试')
+    writeFileSync(join(temporary, 'manifest.json'), JSON.stringify({ key, output: outputHash }))
+    rmSync(cache, { recursive: true, force: true })
+    renameSync(temporary, cache)
+    log(`完成 ${component} 构建（${Date.now() - started} ms）`)
+    return { cached: false, elapsedMs: Date.now() - started }
+  } finally {
+    rmSync(temporary, { recursive: true, force: true })
+    rmSync(lock, { recursive: true, force: true })
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const [component, cacheRoot, flag, ...extra] = process.argv.slice(2)
+    if (extra.length || (flag && flag !== '--install')) throw Error('用法: local-ci-build.mjs backend|frontend [缓存目录 [--install]]')
+    cachedBuild({ root: process.cwd(), component, cacheRoot, install: flag === '--install' })
+  } catch (error) { console.error(error.message); process.exitCode = 1 }
+}

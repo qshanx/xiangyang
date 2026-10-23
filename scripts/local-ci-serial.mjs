@@ -80,7 +80,7 @@ try {
     }
     childReaped = true
     if (stopping && process.exitCode === 0) process.exitCode = 143
-    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build')) {
       execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
     }
   }

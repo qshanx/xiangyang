@@ -15,6 +15,14 @@ if [[ "${1:-}" == --verify ]]; then
   node scripts/local-ci-coverage.mjs verify
   exit 0
 fi
+build_only=false
+prepared_build=false
+if [[ "${1:-}" == --build ]]; then
+  if [[ "$#" == 3 && "$2" == backend && "$3" == --prepared ]]; then prepared_build=true
+  elif [[ "$#" != 2 || ( "$2" != backend && "$2" != frontend ) ]]; then echo '用法: bash scripts/local-ci.sh --build backend|frontend [后端 staging 可用 --prepared]' >&2; exit 2
+  fi
+  build_only=true
+fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
   case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning) diagnostic=true ;;
@@ -25,8 +33,8 @@ elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:sp
   [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
-elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
+elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
+  echo '用法: bash scripts/local-ci.sh [--build backend|frontend|--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -34,7 +42,9 @@ if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success"
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi
-if [[ "$diagnostic" == true ]]; then
+if [[ "$build_only" == true ]]; then
+  plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"仅构建，不执行测试或签发发布证明\"}"
+elif [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
 elif [[ "${1:-}" == --partial ]]; then
   required=$(node scripts/local-ci-plan.mjs)
@@ -56,6 +66,22 @@ if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
 fi
 mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退出后请检查 .runtime/local-ci/lock。' >&2; exit 1; }
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
+if [[ "$build_only" == true ]]; then
+  # Keep tests/proofs separate from the fast local build path.
+  if [[ "$prepared_build" == false ]]; then
+    node scripts/local-ci-install.mjs "$2"
+    if [[ "$2" == backend ]]; then
+      DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable' npm --prefix backend run prisma:generate
+      shasum -a 256 backend/prisma/schema.prisma backend/node_modules/.prisma/client/schema.prisma > "$state/prisma-build-inputs"
+    fi
+  else
+    node scripts/local-ci-install.mjs backend --verify
+    [[ -f "$state/prisma-build-inputs" ]] && shasum -a 256 -c "$state/prisma-build-inputs" >/dev/null 2>&1 || { echo 'Prisma Client 需要更新；请停止 staging 后运行 --build backend。' >&2; exit 1; }
+  fi
+  node scripts/local-ci-build.mjs "$2"
+  echo "仅构建完成：$2/dist；未运行测试或签发发布证明。"
+  exit 0
+fi
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
   rm -f "$state/success" "$state/scope" "$state/coverage.json"
@@ -135,12 +161,12 @@ backend_checks() {
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
-  step backend-build npm --prefix backend run build || true
+  step backend-build node scripts/local-ci-build.mjs backend || true
 }
 frontend_checks() {
   install_package frontend
   step frontend npm --prefix frontend run test:ci || true
-  step frontend-build npm --prefix frontend run build
+  step frontend-build node scripts/local-ci-build.mjs frontend
 }
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
@@ -153,10 +179,10 @@ module_checks() {
     step prisma npm --prefix backend run prisma:generate || exit 1
     if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
-    step backend-build npm --prefix backend run build || true
+    step backend-build node scripts/local-ci-build.mjs backend || true
   else
     step "$component" npm --prefix frontend run test:ci || true
-    if step frontend-build npm --prefix frontend run build; then
+    if step frontend-build node scripts/local-ci-build.mjs frontend; then
       step student-learning-browser bash scripts/run-core-learning-browser.sh browser || true
     fi
   fi
@@ -166,7 +192,7 @@ read_aloud_checks() {
   install_package backend
   step prisma npm --prefix backend run prisma:generate || exit 1
   step read-aloud-tests bash -c 'cd backend && node --test --test-concurrency=1 --require ts-node/register test/read-aloud-audio-store.spec.ts test/student-read-aloud.service.spec.ts test/student-wrongbook-read-aloud.spec.ts test/student-read-aloud-http.spec.ts test/chat-completion-port.spec.ts' || true
-  step backend-build npm --prefix backend run build || true
+  step backend-build node scripts/local-ci-build.mjs backend || true
 }
 case "$LOCAL_CI_SCOPE" in
   docs)
@@ -184,7 +210,7 @@ case "$LOCAL_CI_SCOPE" in
     install_package backend
     step prisma npm --prefix backend run prisma:generate || exit 1
     step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
-    step backend-build npm --prefix backend run build || true
+    step backend-build node scripts/local-ci-build.mjs backend || true
     ;;
   read-aloud) read_aloud_checks ;;
   backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
@@ -201,7 +227,7 @@ case "$LOCAL_CI_SCOPE" in
           install_package backend
           step prisma npm --prefix backend run prisma:generate || exit 1
           step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
-          step backend-build npm --prefix backend run build || true
+          step backend-build node scripts/local-ci-build.mjs backend || true
           ;;
         read-aloud) read_aloud_checks ;;
         backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$component" ;;

@@ -1,4 +1,4 @@
-# GitHub 标签发布手册
+# GitHub 生产发布手册
 
 ## 结论
 
@@ -13,11 +13,13 @@
 
 ## Git 边界
 
-私有仓库包含源码、Prisma 迁移、测试、CI/CD 和运维文档。以下内容禁止上传：
+私有仓库的 Git 历史包含源码、Prisma 迁移、测试、CI/CD 和运维文档。以下内容禁止提交到源码历史：
 
 - 服务器 `.env`、API Key、SSH 私钥、数据库密码；
 - 教材 PDF、用户上传文件、学生数据；
 - PostgreSQL dump、运行日志、云解析报告和交付压缩包。
+
+运行时密钥、教材/用户文件和数据库备份也不得放入 Release 附件。下方产物通道只允许签名后的 dist 构建文件。
 
 `scripts/repository-safety-check.sh` 会在本地预检中拦截超大文件、私钥和真实 `.env`。
 
@@ -51,9 +53,40 @@ GitHub 不对日常推送运行 CI。发布工作流只负责国内业务服务�
 
 ### 仅前端静态发布
 
-`国内前端静态发布` 工作流只接受当前 `main` 的最新完整 SHA。它与全量国内发布共用一个发布队列；在 GitHub 先锁定依赖、运行前端回归并构建，再通过 `domestic-frontend <SHA>` 调用服务器固定程序。服务器也会再次核对 SHA 仍等于当前 `origin/main`，因此历史提交和旧标签不能覆盖已上线的新版本。服务器只归档该 SHA 的 `frontend/` 目录，备份并替换 `/data/xiangyang/frontend/dist` 与 `/var/www/xiangyang/frontend/dist`，不读取运行时 `.env`，不连接数据库，不运行 Prisma，不重启 PM2。
+`国内前端静态发布` 工作流只接受当前 `main` 的最新完整 SHA。它与全量国内发布共用一个发布队列；先在本地完成 CI，GitHub 校验签名的 local-ci 状态，再通过 `domestic-frontend <SHA>` 调用服务器固定程序。服务器也会再次核对 SHA 仍等于当前 `origin/main`，因此历史提交和旧标签不能覆盖已上线的新版本。服务器只归档该 SHA 的 `frontend/` 目录及其引用的后端公开类型契约，备份并替换 `/data/xiangyang/frontend/dist` 与 `/var/www/xiangyang/frontend/dist`，不读取运行时 `.env`，不连接数据库，不运行 Prisma，不重启 PM2。
 
 该通道的信任前提是：受保护 `main` 上、经 `production` 审批的发布源码可信；它隔离业务运行时操作，不把已获仓库维护权限的恶意代码视为可防御的攻击者。首次启用必须由服务器管理员将仓库内更新后的 `deploy/server-bootstrap/domestic-release.sh` 安装到固定路径，并在 sudoers 中仅额外放行 `xiangyang-deploy` 对 `xiangyang-release domestic-frontend *` 的调用；不得把 GitHub 或部署账号扩展为通用 root Shell。发布失败时脚本只恢复前端静态文件恢复点。
+
+### 本机构建与公网产物发布
+
+该通道的代码已准备；服务器固定入口需要管理员升级后才能使用，尚未完成真实线上验收。默认从家里本机通过公网 SSH 直接上传服务器并执行发布，不经过 GitHub 附件或 Actions，也不需要公司内网。直接发布由执行本机命令的操作人和既有受限 SSH 权限控制，不经过 GitHub Environment 审批队列；GitHub 仍用于校验 main SHA 和已登记的 local-ci 状态。显式 `--via-github` 才走附件中转及原有 production 工作流。
+
+前置条件：干净的精确 `main` 提交、本地 CI 成功记录及已登记的可信 `local-ci` 状态；本机构建使用 Node 22，服务器接收端使用 Node 22 或更新版本（2026-10-23 只读确认当前为 Node 24.15.0）；本机还需已登录且可读取仓库状态的 `gh`；--via-github 另需附件上传和工作流调度权限。签名沿用 `LOCAL_CI_SIGNING_KEY_FILE`、`LOCAL_CI_SIGNER_ID`、`LOCAL_CI_RUNNER_ID`，公钥注册表中的 `releaseTargets` 还须授权对应目标。若环境变量未配置，入口会加载 `~/.config/xiangyang/local-ci/signer.env`。不要把私钥内容写入脚本、Issue 或附件。
+
+```bash
+# 在已经验证的 main 工作区，明确指定完整 SHA：
+release_sha="$(git rev-parse HEAD)"
+# 仅生成本地包，检查成功后可用于下一步正式发布：
+bash scripts/local-release.sh domestic-frontend "$release_sha" --prepare
+# 默认直接发布前端：本机构建并通过 SSH 直传服务器。
+bash scripts/local-release.sh domestic-frontend "$release_sha"
+# 全量业务发布使用 domestic，仍包含原有数据库备份及迁移：
+# bash scripts/local-release.sh domestic "$release_sha"
+# 可选：仍要经 GitHub 附件和 production 审批时显式指定：
+# bash scripts/local-release.sh domestic-frontend "$release_sha" --via-github
+```
+
+`--prepare` 不上传或部署；默认命令直接部署，`--via-github` 则创建附件并调度生产部署，均需要已有发布授权。提交或推送源码、登记 CI 状态不是此命令的隐式步骤。命令不会自动提交当前工作区。重复运行保留隔离 checkout 的锁定依赖和构建缓存，首次会安装依赖。源码位于 `.runtime/local-release/source`，不复制开发 `.env`，构建子进程只继承 PATH/HOME/TMPDIR 与明确的公开构建开关。默认 `VITE_AI_LEARNING_ROUND_SURFACE=false`；需开启时显式设置，接收端要求与生产配置一致。
+
+直接模式优先使用 `DOMESTIC_SSH_ALIAS`；否则使用 `DOMESTIC_SSH_HOST/PORT/USER`，缺省从 GitHub production 的非敏感 Variables 读取。密钥路径可用 `DOMESTIC_SSH_IDENTITY_FILE` 指定；无 alias 且未指定时复用本机已有的 `~/.ssh/xiangyang-actions-deploy`，否则采用 SSH 默认认证。始终校验已知主机指纹，不自动登记新公钥或扩大 sudo 权限。2026-10-23 已使用这把现有密钥只读登录成功，受限账号只允许 domestic/domestic-frontend 固定入口。
+
+上传包仅含目标组件的 `dist`，清单绑定仓库、SHA、Git tree、目标、构建开关、Node 版本、签发人、有效期和逐文件 SHA256，并携带服务器可独立验签的同版本 CI 成功证明。本机在发送前查询最新 local-ci 状态；服务器校验的是签名快照，不自行请求 GitHub API。包有效期不超过 7 天且不超过 CI 证明到期时间，传输上限 64 MiB，解压 JSON 上限 128 MiB；文件路径限定在 backend/frontend 的 dist 内，禁止链接、隐藏文件、原生 `.node`、密钥/数据库扩展名和路径逃逸。Mac 的 node_modules、Prisma 二进制及开发配置不会上传。完整包摘要通过受限 SSH 参数锁定；包被替换、缺失、签名/CI 证明过期或参数不匹配均失败，不能退回服务器编译。
+
+仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入新的发布目录。后端仍安装 Linux 依赖、生成 Prisma、备份及迁移数据库；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
+
+首次启用须将经审查版本的 `deploy/server-bootstrap/domestic-release.sh` 安装到服务器 `/usr/local/sbin/xiangyang-release`（root:root，0750），保留原有 `domestic *` / `domestic-frontend *` sudoers 范围，不授予通用 shell。安装前备份原程序；安装后只读执行 `sudo -n /usr/local/sbin/xiangyang-release domestic artifact-protocol`，应返回 `xiangyang-artifact-v1`。旧入口不能证明支持协议时，工作流停止，不能以“发布成功”掩盖重复编译。服务器升级和首次实际发布须已有授权。当前本机受限 SSH 登录已确认成功；只读协议探测返回旧版“非法 Git SHA”，说明固定入口尚未升级。管理员认证现已拒绝，阿磊确认服务器暂时连不上；恢复有效管理员通道后再升级，不借用受限发布入口扩大权限。
+
+服务器接收文件为 root 专有临时文件，任务退出时删除；失败沿用原有应用恢复点，不自动恢复数据库。停用产物后可继续使用不带产物参数的 SHA 构建方式（仍要求当前 main；业务回退须先形成新的 main 回退提交），或恢复原固定程序并停用产物参数。GitHub 附件和本机 `.runtime/local-release` 不自动清理，按实际发布留存需要手动清理；过期包应重新构建签发。生产速度、迁移与真实业务路径仍需首次线上发布验收。
 
 ## 测试环境现状与目标
 

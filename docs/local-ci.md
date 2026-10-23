@@ -4,7 +4,7 @@
 
 本地 Node 22 执行锁定依赖安装、仓库检查、Prisma、后端回归、RAG 配置验证、前后端构建、前端回归、Chrome 关键交互、OCR 和 AI 网关验证。严格模式不豁免历史失败。
 
-GitHub Actions 校验部署 SHA 的 `local-ci` commit status 后调用已有受限部署入口，保留生产参数预检、备份、回滚和健康检查。服务器仍按自己的操作系统构建产物，不使用 Mac 的原生依赖。已删除 ci.yml 与 core-learning-ci.yml，不再提供云端 CI 入口；生产数据与真实 AI 验收仍是独立手动流程。
+GitHub Actions 校验部署 SHA 的 `local-ci` commit status 后调用已有受限部署入口，保留生产参数预检、备份、回滚和健康检查。默认 SHA 发布仍在服务器构建；签名产物通道可复用本机生成的前端静态文件和后端 JavaScript，Linux 原生依赖及 Prisma 仍在服务器准备。已删除 ci.yml 与 core-learning-ci.yml，不再提供云端 CI 入口；生产数据与真实 AI 验收仍是独立手动流程。
 
 ## 首次安装（每个 worktree）
 
@@ -18,6 +18,14 @@ bash scripts/setup-local-ci.sh
 安装器按 package-lock 安装 backend/frontend/ocr-service 依赖，在当前 worktree 设置钩子，并串联原先的 pre-commit/pre-push 保护。现有主分支集成规则继续生效。新建 worktree 后需要单独运行安装器。
 
 ## 修复与开发时的快速检查
+
+只需在本机生成构建产物时可运行 `bash scripts/local-ci.sh --build backend` 或 `bash scripts/local-ci.sh --build frontend`。该模式只准备锁定依赖、后端 Prisma Client 及编译产物，不启动业务服务或数据库、不运行测试、不签发/覆盖 CI 证明，也不要求安装 Chrome/PostgreSQL。它仍加入本机任务排队及 worktree 锁；不能把“仅构建完成”当成允许推送或部署。完整/部分 CI 仍执行原范围测试，只有编译阶段可以复用 `.runtime/build-cache/` 中经校验的产物。
+
+缓存按实际文件内容及 Node/npm/平台、构建环境参数校验，每个组件只保留一份成功产物。输入改变、缓存损坏或缺少入口时重建；构建期间源码改变、编译失败时不会留下成功缓存。该目录只保存 `dist` 和摘要，不保存 `.env`、依赖或业务数据。回退时停用缓存调用即可恢复原始编译方式，无数据库迁移。
+
+staging 内部使用 `--build backend --prepared`，只复用已安装依赖和生成的 Prisma Client，避免在旧后端仍运行时重装共享 `node_modules`。依赖或 Schema 变化时先停止 staging，再执行普通后端构建准备。其他绕过入口的 `nest start`/watch 编译不会遵守构建锁，不能与本入口同时写同一个 `dist`；缓存保存会复核输出，发现变化即失败，不登记不完整产物。
+
+国内全量和仅前端发布共用服务器 `/data/xiangyang-source/.runtime/release-build-cache/frontend`。前端源码、依赖锁、构建配置及 `VITE_*` 参数均一致时，校验并恢复静态产物，跳过前端 `npm ci` 和编译；未命中时照常在 Linux 上安装与构建。全量发布也复用同目录 `backend` 中未变化的后端编译产物，但后端 Linux 原生依赖安装、Prisma 生成、备份、迁移、切换和回滚仍执行。服务器与 Mac 的缓存目录不会混用。新增签名产物通道默认由本机经 SSH 直接上传，仅传 dist；--via-github 可选附件中转；需先将新代码合入 main 并升级服务器固定入口，操作见 [发布手册](GitHub-CI-CD发布手册.md#本机构建与公网产物发布)。
 
 修复过程中先复现失败用例，稳定提交后默认入口运行一次受影响组件检查即可推送；不要求先跑组件诊断再重复跑正式门禁。组件诊断失败立即停止，不签发或覆盖发布成功证明，也不能替代推送门禁。可在未提交工作区运行，且不需要联网查找 CI 基准。
 
