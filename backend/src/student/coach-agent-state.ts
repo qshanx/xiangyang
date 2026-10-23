@@ -36,10 +36,11 @@ export function readCoachAgentState(value: unknown): CoachAgentState | null {
   return structuredClone(state)
 }
 export function publicCoachAgentUi(value: unknown): CoachAgentUi | undefined { return readCoachAgentState(value)?.ui }
-export function publicCoachAgentMessage<T extends { agentState?: unknown }>(row: T): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
+export function publicCoachAgentMessage<T extends { agentState?: unknown; content?: string }>(row: T, includeUi = true): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
   const { agentState, ...message } = row
   const agentUi = publicCoachAgentUi(agentState)
   const state = readCoachAgentState(agentState)
+  if (!includeUi) return { ...message, ...(agentUi && typeof row.content === 'string' ? { content: coachAgentText(row.content, agentUi) } : {}) }
   return { ...message, ...(agentUi ? { agentUi } : {}),
     ...(state?.submission && ['failed', 'stopped'].includes(state.status) ? { agentRetry: state.submission } : {}) }
 }

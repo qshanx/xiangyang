@@ -92,9 +92,9 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   const req = { user: { id: student.id, name: student.name, roles: ['student'] }, headers: {} }
   const read = (id: number) => observer.chatMessage.findMany({ where: { sessionId: id }, orderBy: { sequence: 'asc' } })
   const session = () => db.chatSession.create({ data: { userId: student.id, selectedKbIds: '[]', selectedModelId: model.id, title: 'Agent 持久化验收' } })
-  const send = async (id: number, dto: any, signal?: AbortSignal) => {
+  const send = async (id: number, dto: any, signal?: AbortSignal, evidenceContext?: any) => {
     const events: any[] = []
-    for await (const event of service.streamMessage(id, student.id, student.name || undefined, dto, undefined, signal)) events.push(event)
+    for await (const event of service.streamMessage(id, student.id, student.name || undefined, dto, evidenceContext, signal)) events.push(event)
     return events
   }
   try {
@@ -117,6 +117,30 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(uiHistory.items.length, 2); assert.equal(uiHistory.nextCursor, null)
     assert.equal(uiHistory.items[1].content, '')
     assert.deepEqual(uiHistory.items[1].agentUi, firstState.ui); assertPublicProjection(uiHistory)
+    // Replay the same persisted pure-UI reply through both request-key and evidence paths.
+    const beforeLegacyReplay = calls
+    const conversationRef = `student-v1-session:${ordinary.id}`
+    const replayContext = { idempotencyKey: saved[0].requestKey!, conversationRef }
+    const evidenceReplayContext = { ...replayContext, query: async () => ({ records: [{
+      behaviorType: 'tutor_answered', source: { ref: conversationRef },
+      evidence: { inputHash: saved[0].requestHash, refs: saved.map(row => `student-v1-message:${row.id}`) },
+      result: { stateVersion: saved[1].sequence }, evidenceRef: 'synthetic-replay-evidence', correlationId: 'synthetic-replay-correlation',
+    }] }) }
+    for (const context of [replayContext, evidenceReplayContext]) {
+      const legacyReplay = await send(ordinary.id, { content: '帮我定位卡点' }, undefined, context)
+      assert.equal(legacyReplay.some(event => event.type === 'agent_ui'), false)
+      assert.equal(legacyReplay.filter(event => event.type === 'text_delta').map(event => event.text).join(''), legacyHistory[1].content)
+      assertLegacyCard(legacyReplay.at(-1).assistantMessage)
+      assertPublicProjection(legacyReplay)
+      assert.equal(JSON.stringify(legacyReplay).includes('tutorAnswerIdentity'), false)
+      assert.equal(legacyReplay.at(-1).content, legacyHistory[1].content)
+      assert.equal(legacyReplay.at(-1).assistantMessage.answerRef, done.assistantMessage.answerRef)
+      const modernReplay = await send(ordinary.id, { content: '帮我定位卡点', agentUiVersion: 1 }, undefined, context)
+      assert.equal(modernReplay.at(-1).content, '')
+      assert.deepEqual(modernReplay.at(-1).agentUi, firstState.ui)
+    }
+    assert.equal(calls, beforeLegacyReplay); assert.equal((await read(ordinary.id)).length, 2)
+    t.diagnostic('verified: request-key and evidence replay project pure UI to legacy text without model calls, duplicate messages or lost answerRef')
     const submission: CoachUiSubmission = { presentationId: firstState.ui.presentations[0].id, blockId: 'difficulty', version: 1, requestId: `submit-${suffix}`, optionId: 'o3', notes: '符号总错' }
     response = 'text'
     const continued = await send(ordinary.id, { content: '不信任客户端标签', agentUiVersion: 1, agentSubmission: submission })
@@ -731,6 +755,16 @@ test('A0 model owner atomically verifies independent primary/backup and rejects 
     assert.ok(saved); assert.notEqual(saved.primary.capability.evidence.id, saved.backup!.capability.evidence.id)
     assert.equal(saved.primary.capability.evidence.configuredModel, primary.modelCode)
     assert.deepEqual(saved.backup!.capability.evidence.modelVersion, { source: 'response.model', assurance: 'reported-identifier-only', value: 'a0-backup-reported' })
+    const oldBackupProof = (await rows())[1].agentCapability
+    await owner.update(backup.id, { capability: 'transcription' } as any, operator.id, '127.0.0.1')
+    assert.equal((await rows())[1].agentCapability, null)
+    assert.equal(await binding(), null)
+    // Even restoring the old JSON cannot admit a non-chat model.
+    await db.aiModel.update({ where: { id: backup.id }, data: { agentCapability: oldBackupProof as any } })
+    assert.equal(await binding(), null)
+    await owner.update(backup.id, { capability: 'chat' } as any, operator.id, '127.0.0.1')
+    assert.equal((await owner.testAgentCapability(primary.id, true, operator.id, '127.0.0.1')).success, true)
+    assert.ok(await binding())
     await owner.revokeAgentCapability(backup.id, operator.id, '127.0.0.1'); assert.equal(await binding(), null)
     assert.equal((await owner.testAgentCapability(backup.id, true, operator.id, '127.0.0.1')).success, true)
     assert.equal(await binding(), null) // A new independent proof does not silently rebind primary.

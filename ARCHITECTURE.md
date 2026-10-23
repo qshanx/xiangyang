@@ -14,7 +14,7 @@
 
 超级管理员通过现有模型管理的合成工具探针生成可空 `AiModel.agentCapability`。准入绑定模型配置指纹、alias、Gateway route revision 和实际模型；相关配置改变后证据失效。工具调用及工具历史禁止自动 fallback；首期仅启用已验证的 direct 网关路由，未验证的 LiteLLM 转发拒绝 Agent 请求，普通聊天兼容路径保持。direct 路由可显式配置 `disableThinking: true`，仅该路由在上游请求中固定 `thinking.type=disabled`，并将此选项纳入 route revision；默认不改请求。DeepSeek 默认思考模式不支持 required 探针，首期工具路由使用非思考模式，不在业务 Port 中接入推理轨迹。含图请求另验图文工具能力。关闭能力后保留 UI 历史和原始提交，不删除新增 JSONB 列；部署顺序与验收合同见 [Spec](docs/specs/2026-10-22-ai-coach-agent.md)，实际模型及完整路径验证结果登记 Issue #1082。
 
-A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备用模型时分别执行两份独立工具探针，以两行 updatedAt CAS 在同一事务保存证明，并由主证明引用备用证据身份和指纹。开始 Agent 执行时复核当前主备关系、两份证据和 alias；备用撤销、重验、配置变化使组合失效，不新增自动切备。证据 v2 记录探针/样本版本、运行来源与 configured modelCode；`response.model` 仅标为供应商报告标识，不证明不可变模型版本。本机 HTTP 合成证据禁止作为业务准入。
+A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备用模型时分别执行两份独立工具探针，以两行 updatedAt CAS 在同一事务保存证明，并由主证明引用备用证据身份和指纹。开始 Agent 执行时复核当前主备关系、两份证据和 alias；备用撤销、重验、配置变化使组合失效，不新增自动切备。模型用途也纳入指纹，非 chat 模型不能持有可运行的主备能力。证据 v2 记录探针/样本版本、运行来源与 configured modelCode；`response.model` 仅标为供应商报告标识，不证明不可变模型版本。本机 HTTP 合成证据禁止作为业务准入。
 
 既有普通消息/错题 owner 将模型 ID 和完整主备能力快照存入私有 `agentState.binding`。失败续答在模型调用或等待卡片结果复用前比对原快照与当前有效组合；重新核验也不能悄悄迁移旧执行。无绑定的历史仍可读，但不自动续跑。没有新增 Schema、公开 UI 字段、工具或 A1 业务入口；兼容与回滚见 [契约](CONTRACT.md)，本地证据见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。
 

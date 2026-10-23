@@ -14,9 +14,9 @@
 
 模型管理新增 `POST /ai-models/:id/test-agent` 和 `DELETE /ai-models/:id/agent-capability`，均要求当前 `admin_super` 和 `ai_model:edit`。前者用合成文本与图片验证同一路由的流式工具往返并保存能力证据；后者只撤销证据并审计，使后续请求使用文字兼容路径，不删除卡片、提交或模型连接。已开始的请求沿用现有取消机制。模型管理通过 [ChatModelRoute](backend/src/learning-core/public/v1/chat-model-route.ts) 解析现有别名，路由配置仍由网关适配器持有。
 
-A0 证据增量（v2，未发布）：`agentCapability.evidence` 必含独立 UUID、证据格式版本、探针/样本版本、环境、configured modelCode 与 `{source: response.model, assurance: reported-identifier-only, value}`。旧证据不猜测补齐，需重新核验；configured-gateway 只说明经过配置的网关探针，不构成真实供应商质量验收。`local-synthetic-http-only` 证据无法通过业务能力准入。配置了 fallbackModelId 时，test-agent 对两模型独立核验，原子保存并返回原 capability 及新增可空 backupCapability；主证明的 backup 引用绑定当前备用的证据身份/指纹，备用撤销、重验或配置变化后组合失效。没有备用时仍只核验一模型；整个核验共享 90 秒预算，不增加管理端请求超时；无 Agent 自动故障转移。
+A0 证据增量（v2，未发布）：`agentCapability.evidence` 必含独立 UUID、证据格式版本、探针/样本版本、环境、configured modelCode 与 `{source: response.model, assurance: reported-identifier-only, value}`。旧证据不猜测补齐，需重新核验；configured-gateway 只说明经过配置的网关探针，不构成真实供应商质量验收。`local-synthetic-http-only` 证据无法通过业务能力准入。配置了 fallbackModelId 时，test-agent 对两模型独立核验，原子保存并返回原 capability 及新增可空 backupCapability；主证明的 backup 引用绑定当前备用的证据身份/指纹，备用撤销、重验或配置变化后组合失效。用途 capability 纳入配置指纹，主备能力准入均限定 chat；改为 transcription 后旧证明和组合失效。没有备用时仍只核验一模型；整个核验共享 90 秒预算，不增加管理端请求超时；无 Agent 自动故障转移。
 
-既有私有 `agentState` 追加可选 binding，保存本次主备模型 ID 和完整能力证明（只有指纹，不含 endpoint、凭据或业务原文）。普通与错题失败续答必须与当前有效组合完全匹配，包括证据身份、版本来源、路由 revision 和主备关系；缺字段或不匹配保留正文/UI/收据并拒绝续跑，成功历史重放仍可读。公开 HTTP/UI 协议不新增字段，JSONB 无迁移/历史回填。回滚先撤销能力并停止在途执行，保留兼容读取与绑定检查，不能恢复缺少此检查的续写路径。
+既有私有 `agentState` 追加可选 binding，保存本次主备模型 ID 和完整能力证明（只有指纹，不含 endpoint、凭据或业务原文）。普通与错题失败续答必须与当前有效组合完全匹配，包括证据身份、版本来源、路由 revision 和主备关系；缺字段或不匹配保留正文/UI/收据并拒绝续跑，成功历史重放仍可读。普通教练相同请求的消息键和学习证据两种重放均按 agentUiVersion 协商；未协商时只返回卡片的安全文字投影，不发 agent_ui，不改变幂等身份、answerRef 或再次调用模型。公开 HTTP/UI 协议不新增字段，JSONB 无迁移/历史回填。回滚先撤销能力并停止在途执行，保留兼容读取与绑定检查，不能恢复缺少此检查的续写路径。
 
 Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableThinking`；缺省或false保持原请求，true覆盖上游 `thinking` 为 `{type:"disabled"}`，非法类型启动失败，选项参与不透明路由修订指纹。此配置由网关维护者持有，不新增业务Port字段或公开密钥；撤销选项后必须重新验证能力。
 

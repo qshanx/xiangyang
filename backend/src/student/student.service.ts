@@ -1068,20 +1068,22 @@ export class StudentService {
     const userMessage = messages.find(message => message.role === 'user')
     const assistantMessage = messages.find(message => message.role === 'assistant')
     if (!userMessage || !assistantMessage) throw new Error('learning_evidence_messages_not_found')
+    const { tutorAnswerIdentity: _userIdentity, ...savedUser } = userMessage
+    const { tutorAnswerIdentity, ...savedAssistant } = assistantMessage
     const normalizedAssistantMessage = {
-      ...publicCoachAgentMessage(assistantMessage),
+      ...publicCoachAgentMessage(savedAssistant, dto.agentUiVersion === 1),
       sources: (assistantMessage.sources || []) as unknown as SourceCitation[],
-      ...(this.readActiveAnswerRef(assistantMessage.tutorAnswerIdentity) ? { answerRef: this.readActiveAnswerRef(assistantMessage.tutorAnswerIdentity)! } : {}),
+      ...(this.readActiveAnswerRef(tutorAnswerIdentity) ? { answerRef: this.readActiveAnswerRef(tutorAnswerIdentity)! } : {}),
     }
     const response: StudentV1SendMessageResponse = {
       role: 'assistant',
-      content: assistantMessage.content,
-      ...(publicCoachAgentUi(assistantMessage.agentState) ? { agentUi: publicCoachAgentUi(assistantMessage.agentState) } : {}),
+      content: normalizedAssistantMessage.content,
+      ...(normalizedAssistantMessage.agentUi ? { agentUi: normalizedAssistantMessage.agentUi } : {}),
       sources: normalizedAssistantMessage.sources,
       modelName: 'Seven老师',
     }
     return this.attachLearningUnitEvidenceMetadata(response, {
-      userMessage,
+      userMessage: publicCoachAgentMessage(savedUser, dto.agentUiVersion === 1),
       assistantMessage: normalizedAssistantMessage,
       evidenceRefs: [record.evidenceRef],
       evidenceCorrelationId: record.correlationId,
@@ -2173,7 +2175,8 @@ async *streamMessage(
         if (existing.requestHash !== hash) throw new ConflictException('同一操作标识不能用于不同问题')
         const assistant = await tx.chatMessage.findFirst({ where: { sessionId, sequence: existing.sequence + 1, role: 'assistant' } })
         if (assistant && !assistant.contentType?.startsWith('process_')) {
-          const identity = dto.agentSubmission ? await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id }, select: { publicId: true, availability: true, deletedAt: true } }) : null
+          const identity = dto.agentSubmission || publicCoachAgentUi(assistant.agentState)
+            ? await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id }, select: { publicId: true, availability: true, deletedAt: true } }) : null
           const answerRef = this.readActiveAnswerRef(identity)
           return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: undefined, resumeContent: undefined, replay: { user: existing, assistant: { ...assistant, ...(answerRef ? { answerRef } : {}) } } }
         }
@@ -2213,12 +2216,13 @@ async *streamMessage(
     })
     if ('replay' in process && process.replay) {
       const { user, assistant } = process.replay
-      yield { type: 'text_delta', text: assistant.content }
-      const replayUi = publicCoachAgentUi(assistant.agentState)
+      const projectedAssistant = publicCoachAgentMessage(assistant, dto.agentUiVersion === 1)
+      yield { type: 'text_delta', text: projectedAssistant.content }
+      const replayUi = projectedAssistant.agentUi
       if (replayUi) yield { type: 'agent_ui', agentUi: replayUi, agentUiUpdates: dto[submittedAgentUi] }
-      yield { type: 'completed', content: assistant.content, sources: (assistant.sources || []) as unknown as SourceCitation[],
-        agentUi: replayUi, agentUiUpdates: dto[submittedAgentUi],
-        stateVersion: assistant.sequence, userMessage: publicCoachAgentMessage(user), assistantMessage: { ...publicCoachAgentMessage(assistant), agentUi: replayUi, sources: (assistant.sources || []) as unknown as SourceCitation[] } }
+      yield { type: 'completed', content: projectedAssistant.content, sources: (assistant.sources || []) as unknown as SourceCitation[],
+        ...(replayUi ? { agentUi: replayUi } : {}), agentUiUpdates: dto[submittedAgentUi],
+        stateVersion: assistant.sequence, userMessage: publicCoachAgentMessage(user), assistantMessage: { ...projectedAssistant, sources: (assistant.sources || []) as unknown as SourceCitation[] } }
       return
     }
     let content = ''

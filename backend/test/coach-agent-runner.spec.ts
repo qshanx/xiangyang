@@ -301,3 +301,21 @@ test('A0 pair shares one probe deadline and does not start another upstream afte
   await assert.rejects(probeCoachAgentCapability(port, 'backup', 'c'.repeat(64), false,
     { configuredModel: 'synthetic', environment: 'configured-gateway' }, Date.now() - 1), /probe_deadline_exceeded/)
 })
+
+
+test('Agent admission rejects a non-chat primary or backup even with a fresh matching proof', () => {
+  const primary: any = { id: 1, capability: 'chat', provider: 'synthetic', modelCode: 'primary', fallbackModelId: 2 }
+  const backup: any = { id: 2, capability: 'chat', provider: 'synthetic', modelCode: 'backup' }
+  const proof = (model: any) => ({ protocolVersion: 1, alias: model.modelCode, routeRevision: revision, configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: model.modelCode, evidence: syntheticAgentEvidence(model.modelCode) })
+  primary.agentCapability = proof(primary); backup.agentCapability = proof(backup)
+  primary.agentCapability.backup = { modelId: 2, alias: 'backup', configFingerprint: backup.agentCapability.configFingerprint, evidenceId: backup.agentCapability.evidence.id }
+  assert.ok(readVerifiedCoachAgentBinding(primary, 'primary', backup, 'backup'))
+  for (const model of [primary, backup]) {
+    const changed = { ...model, capability: 'transcription' }
+    assert.notEqual(modelAgentFingerprint(model), modelAgentFingerprint(changed))
+    changed.agentCapability = proof(changed)
+    assert.equal(readVerifiedCoachAgentCapability(changed, changed.modelCode), null)
+  }
+  assert.equal(readVerifiedCoachAgentBinding({ ...primary, capability: 'transcription' }, 'primary', backup, 'backup'), null)
+  assert.equal(readVerifiedCoachAgentBinding(primary, 'primary', { ...backup, capability: 'transcription' }, 'backup'), null)
+})
