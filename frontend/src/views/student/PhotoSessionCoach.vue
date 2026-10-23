@@ -329,6 +329,11 @@ onUnmounted(()=>{remember();disposed=true;session.dispose();controller?.abort();
 <style scoped>
 .map-composer-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
 .map-composer-actions:empty { display:none; }
+.composer:has(> .map-composer-actions:not(:empty)) { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; }
+.composer:has(> .map-composer-actions:not(:empty)) > * { grid-column:1 / -1; }
+.composer:has(> .map-composer-actions:not(:empty)) > .learning-controls { grid-column:2; grid-row:1; }
+.composer:has(> .map-composer-actions:not(:empty)) > .map-composer-actions { grid-column:1; grid-row:1; align-self:center; }
+.map-composer-actions :deep(.step-entry) { margin-top:0; }
 .photo-session-coach { height:100dvh; box-sizing:border-box; display:flex; flex-direction:column; gap:12px; padding:12px 20px; color:var(--color-text-primary); }
 button,textarea { font:inherit; color:inherit; }
 button { min-height:44px; padding:8px 14px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-bg-card); cursor:pointer; }

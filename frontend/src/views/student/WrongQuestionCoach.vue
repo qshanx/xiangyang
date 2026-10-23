@@ -324,5 +324,12 @@ onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewp
 <style scoped>
 .map-composer-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
 .map-composer-actions:empty { display:none; }
+.map-composer-actions :deep(.step-entry) { margin-top:0; }
+@media(min-width:900px) {
+ .composer:has(> .map-composer-actions:not(:empty)) { grid-template-columns:auto minmax(0,1fr) auto; }
+ .composer:has(> .map-composer-actions:not(:empty)) > .map-composer-actions { grid-column:1; grid-row:1; margin:0; align-self:center; }
+ .composer:has(> .map-composer-actions:not(:empty)) > .quick-actions { grid-column:2; }
+ .composer:has(> .map-composer-actions:not(:empty)) > .stage-continue { grid-column:3; }
+}
 </style>
 <style scoped src="./QuestionLearningTheme.css" />
