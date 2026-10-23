@@ -56,6 +56,17 @@ test('both release targets round-trip dist only, with portable file permissions'
   }
 })
 
+test('current-sized static media above 64 MiB can be packed and verified within bounded limits', () => {
+  const f = fixture('domestic-frontend')
+  try {
+    put(f.root, 'frontend/dist/learning-media/fixture.mp4', Buffer.alloc(67 * 1024 * 1024, 7))
+    const received = decodeBundle(f.pack(), f.expected)
+    assert.equal(received.files.find(file => file.path.endsWith('fixture.mp4')).bytes.length, 67 * 1024 * 1024)
+    assert.equal(limits.compressed, 128 * 1024 * 1024)
+    assert.equal(limits.expanded, 256 * 1024 * 1024)
+  } finally { f.clean() }
+})
+
 test('version, target, build flags, signature, signer permissions and expiry fail closed', () => {
   const f = fixture()
   try {

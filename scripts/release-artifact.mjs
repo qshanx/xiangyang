@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { loadSignerRegistry, verifyStatuses } from './local-ci-attestation.mjs'
 
-export const limits = { compressed: 64 * 1024 * 1024, expanded: 128 * 1024 * 1024, files: 10000 }
+export const limits = { compressed: 128 * 1024 * 1024, expanded: 256 * 1024 * 1024, files: 10000 }
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const domain = 'xiangyang-release-artifact/v1\0'
 const components = { domestic: ['backend', 'frontend'], 'domestic-frontend': ['frontend'] }
@@ -123,7 +123,7 @@ export async function receiveBundle(stream, expectedDigest, output) {
   if (!hashPattern.test(expectedDigest)) throw Error('非法构建包摘要')
   const chunks = []
   let size = 0
-  const timer = setTimeout(() => stream.destroy(Error('构建包接收超时')), 120000)
+  const timer = setTimeout(() => stream.destroy(Error('构建包接收超时')), 300000)
   try {
     for await (const chunk of stream) {
       size += chunk.length
