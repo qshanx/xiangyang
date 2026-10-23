@@ -240,8 +240,10 @@ export class StudentWrongQuestionAiAnalysisService {
     const dimensions = await sharp(image.data).metadata()
     const width = dimensions.width!, height = dimensions.height!
     const result: typeof located = []
+    const pending = [...located]
     let refinements = 0
-    for (const item of located) {
+    while (pending.length) {
+      const item = pending.shift()!
       signal?.throwIfAborted()
       const rect = item.rect
       const dense = layout.lines.filter(line => {
@@ -259,7 +261,7 @@ export class StudentWrongQuestionAiAnalysisService {
         const refined = await this.locateUploadedQuestionImage(crop, signal, true, true, localLayout || undefined)
         if (refined.length < 2) { result.push(item); continue }
         const original = (local: Rect): Rect => ({ ...local, x: local.x + rect.x, y: local.y + rect.y })
-        result.push(...refined.map(child => ({ rect: original(child.rect), materialRects: child.materialRects.map(original) })))
+        pending.unshift(...refined.map(child => ({ rect: original(child.rect), materialRects: child.materialRects.map(original) })))
       } catch (error) {
         signal?.throwIfAborted()
         if (!(error instanceof WrongQuestionAnalysisUnavailableError) || error.failure !== 'invalid_response') throw error

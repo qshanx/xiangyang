@@ -142,6 +142,26 @@ test('local visual checks are capped at two dense regions per page', async () =>
   assert.equal(ocrCalls, 3)
 })
 
+test('the remaining local check prioritizes a dense child over an unrelated next region', async () => {
+  const data = await sharp({ create: { width: 1000, height: 4000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const first = Array.from({ length: 32 }, (_, index) => ({ id: index + 1, text: `first section ${index}`, confidence: 0.9, rect: { x: 100, y: 100 + index * 6, width: 400, height: 5 } }))
+  const second = Array.from({ length: 16 }, (_, index) => ({ id: index + 33, text: `next section ${index}`, confidence: 0.9, rect: { x: 650, y: 650 + index * 8, width: 200, height: 6 } }))
+  // The first crop is (84,320,432,924); these rows observe the same glyphs.
+  const local = first.map((line, index) => ({ ...line, rect: { x: 37, y: 86 + index * 26, width: 926, height: 22 } }))
+  const group = (ids: number[]) => ({ anchorLineId: ids[0], lineIds: ids, materialRects: [] })
+  let ocrCalls = 0
+  const f = fixture(count => ({ kind: 'regions', questions: count === 1 ? [group(first.map(line => line.id)), group(second.map(line => line.id))]
+    : count === 2 ? [group(local.slice(0, 4).map(line => line.id)), group(local.slice(4).map(line => line.id))]
+      : [group(local.slice(4, 18).map(line => line.id)), group(local.slice(18).map(line => line.id))] }), flash,
+  { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: ++ocrCalls === 1 ? [...first, ...second] : local }) })
+  const result = await f.service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(result.length, 4)
+  assert.equal(f.requests.length, 3, 'two total local checks even when descending into a child')
+  const preview = f.requests[2].messages[1].content.find((item: any) => item.type === 'image_url').image_url.url
+  assert.ok((await sharp(Buffer.from(preview.split(',')[1], 'base64')).metadata()).width! > 300, 'the remaining check must inspect the first region child, not the narrow unrelated next region')
+  assert.equal(result.at(-1)!.rect.width, 232, 'the unrelated original region remains unchanged when the budget is used')
+})
+
 test('OCR-grounded location carries visible option glyphs missing from OCR through a checked supplement region', async () => {
   const data = await sharp({ create: { width: 1000, height: 500, channels: 3, background: '#fff' } }).png().toBuffer()
   const lines = [

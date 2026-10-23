@@ -6,7 +6,7 @@
 - 集成/回归保护：`backend/test/photo-source-reference-ai.spec.ts`、`backend/test/photo-recognition.spec.ts` 通过实际服务验证单题原始选项在截断前拒绝重复标签、大小写重复及超限；合成五组定位结果只证明裁图/字段映射，不作为自动分题质量证据。
 - 集成/关键链路：`backend/test/photo-source-first.postgres.integration.spec.ts` 的 `five independent choice questions persist their own options, references and idempotent collections` 使用真实业务服务和隔离 PostgreSQL，受控模型返回；检查五个独立候选、选项/原答/独立参考归属、逐题核对、五个错题 ID、重放及重读。历史缓存卡与参考任务绕过同一规则需拒绝新增消费。
 - E2E/回归保护：`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `five independent choice questions keep their own option cards` 在五宽度、双主题检查五题各自三个选项卡、切换/编辑/刷新、勾选数量、收录清单及回执；受控 HTTP 不证明数据库或模型拆题。
-- 局部复核：同一服务文件补充密集裁图坐标平移、局部仍为单题、无效局部分组、共享材料保护、取消和最多两次复核用例；不使用原卷内容或题数模板。
+- 局部复核：同一服务文件补充密集裁图坐标平移、局部仍为单题、无效局部分组、共享材料保护、取消、最多两次复核及密集子范围优先用例；不使用原卷内容或题数模板。
 - 执行：默认 `bash scripts/local-ci.sh` 自动选择受影响后端/前端学习模块；实际退出码、提交和失败记录追加 #1066。独立 local-staging 已配置；用户原图仅在私有临时位置处理，不入 Git，真实完整路径按 V-PHOTO-CHOICE-03 单独验收，不以夹具结果替代。
 
 ## TEST-LOCAL-STAGING-SNAPSHOT-001
