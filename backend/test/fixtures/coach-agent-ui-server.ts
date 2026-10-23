@@ -29,6 +29,7 @@ import type { CoachUiInput } from '../../src/learning-core/public/v1/coach-agent
 const url = process.env.COACH_AGENT_BROWSER_DATABASE_URL
 if (!url || !/^postgresql:\/\/conversation_test@127\.0\.0\.1:\d+\/coach_agent_browser$/.test(url)) throw new Error('A dedicated local Agent browser database is required')
 if (!process.env.CORE_CI_FRONTEND_DIST) throw new Error('Built frontend is required')
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = 'synthetic-agent-browser-only-source-version-secret'
 const db = new PrismaClient({ datasources: { db: { url } } })
 const express = require('express')
 const revision = 'b'.repeat(64), modelCode = 'synthetic-browser-agent'
