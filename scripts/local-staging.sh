@@ -285,6 +285,18 @@ prepare() {
   for directory in backend frontend ocr-service; do [[ -f "$root/$directory/node_modules/.package-lock.json" ]] || fail "$directory 依赖未安装完整；请先安装锁定依赖"; done
   # Load the actual startup dependencies before stopping an existing instance.
   node "$root/frontend/node_modules/vite/bin/vite.js" --version >/dev/null || fail 'frontend 启动依赖缺失或损坏'
+  (
+    cd "$root/frontend"
+    VITE_API_PROXY_TARGET="http://127.0.0.1:$backend_port" node --input-type=module <<'FRONTEND_DEPS'
+import { createRequire } from 'node:module'
+import { resolveConfig } from 'vite'
+const load = createRequire(`${process.cwd()}/package.json`)
+for (const name of Object.keys(load('./package.json').dependencies)) load.resolve(name)
+load('sass')
+// Resolve the actual development configuration and plugins without opening a port.
+await resolveConfig({}, 'serve')
+FRONTEND_DEPS
+  ) >/dev/null || fail 'frontend 启动依赖缺失或损坏'
   node - "$root/ocr-service/package.json" <<'OCR_DEPS' || fail 'ocr-service 启动依赖缺失或损坏'
 const { createRequire } = require('node:module')
 const load = createRequire(process.argv[2])
