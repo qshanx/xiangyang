@@ -132,6 +132,8 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0)
     const certificate = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8')
     assert.equal(run('bash', ['scripts/local-ci.sh', '--build', 'frontend']).status, 0)
+    assert.notEqual(run('bash', ['scripts/local-ci.sh', '--build', 'frontend'], { FAIL_BUILD: '1' }).status, 0)
+    assert.equal(run('bash', ['scripts/local-ci.sh', '--verify']).status, 0, 'failed build preserves the existing test certificate')
     assert.equal(readFileSync(join(root, '.runtime/local-ci/success'), 'utf8'), certificate, 'build-only must preserve prior test evidence')
     assert.equal(run('bash', ['scripts/local-ci.sh', '--check', 'gateway']).status, 0)
     assert.equal(readFileSync(join(root, '.runtime/local-ci/success'), 'utf8'), certificate)

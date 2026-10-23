@@ -162,3 +162,23 @@ test('configuration checks use their own serial queue; mixed business checks sti
     rmSync(root, {recursive:true, force:true})
   }
 })
+
+// Build-only work must not revoke a previously earned test certificate.
+test('failed and cancelled builds preserve existing CI proof files', async () => {
+  for (const cancel of [false, true]) {
+    const root = mkdtempSync(join(tmpdir(), 'ci-build-proof-'))
+    try {
+      mkdirSync(join(root, 'scripts'), { recursive: true })
+      mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
+      for (const file of ['success', 'scope', 'coverage.json']) writeFileSync(join(root, '.runtime/local-ci', file), `existing-${file}`)
+      const marker = join(root, 'pid')
+      writeFileSync(join(root, 'scripts/local-ci.sh'), cancel
+        ? `require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(()=>{},1000)`
+        : 'process.exit(7)')
+      const running = startCommand(root, process.execPath, ['scripts/local-ci.sh', '--build', 'backend'])
+      if (cancel) { await until(() => existsSync(marker)); running.child.kill('SIGTERM') }
+      assert.notEqual((await running.done).code, 0)
+      for (const file of ['success', 'scope', 'coverage.json']) assert.equal(readFileSync(join(root, '.runtime/local-ci', file), 'utf8'), `existing-${file}`)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  }
+})

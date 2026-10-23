@@ -88,7 +88,7 @@ try {
   console.error(error.message)
   process.exitCode = 1
 } finally {
-  if (process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check')) {
+  if (process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build')) {
     rmSync('.runtime/local-ci/success', { force: true })
   }
   if (ownsLock && (!child?.pid || childReaped)) rmSync(lock, { recursive: true, force: true })
