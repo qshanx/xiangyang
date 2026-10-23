@@ -56,7 +56,12 @@ export function localProofs() {
     .filter(value => value.startsWith('worktree ')).map(value => value.slice(9))
   for (const root of roots) {
     const proof = fromStamp(root, trees)
-    if (proof && !existsSync(join(proofDirectory, `${proof.sha}.json`))) save(proof)
+    if (!proof) continue
+    mkdirSync(proofDirectory, { recursive: true })
+    // Planning runs outside the CI queue. Import only if absent atomically,
+    // never replace a tombstone written between an existence check and save.
+    try { writeFileSync(join(proofDirectory, `${proof.sha}.json`), JSON.stringify(proof), { flag: 'wx' }) }
+    catch (error) { if (error.code !== 'EEXIST') throw error }
   }
   if (!existsSync(proofDirectory)) return []
   // Some historical receipts refer to commits that have been pruned locally.
