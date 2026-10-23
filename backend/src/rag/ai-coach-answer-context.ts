@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { cardFromMessage, validateCoachAnswer, type CoachCard } from '../student/wrong-question-card-protocol'
 
-export type BoundCoachAnswer = { sourceMessageId: number; question: CoachCard; studentAnswer: string; selectedOption?: string }
+export type BoundCoachAnswer = { sourceMessageId: number; question: CoachCard; studentAnswer: string; selectedLabel?: string; selectedOption?: string }
 type Source = { id: number; sessionId?: number; role: string; sequence?: number; content: string; contentType?: string | null }
 const idPattern = /^[A-Za-z0-9:_-]{1,100}$/
 const text = (value: unknown, max: number): string | undefined => typeof value === 'string' && value.trim() && value.trim().length <= max ? value.trim() : undefined
@@ -45,10 +45,10 @@ export async function resolveCoachAnswer(prisma: Pick<PrismaClient, 'chatMessage
   if (!source || source.role !== 'assistant' || source.sessionId !== undefined && source.sessionId !== input.sessionId || input.beforeSequence !== undefined && source.sequence !== undefined && source.sequence >= input.beforeSequence || source.contentType?.startsWith('process_')) throw new ConflictException('题目已变化或无法读取，请同步后重新选择题目。')
   const question = cardFromMessage(source.content)
   if (!question || question.id !== questionId || question.type !== answer.questionType) throw new ConflictException('题目已变化，请同步后重新选择题目。')
-  const selected = validateCoachAnswer(question, studentAnswer)
+  const selected = validateCoachAnswer(question, question.type === 'single_choice' && !question.requireReason ? studentAnswer.toUpperCase() : studentAnswer)
   const selectedOption = question.type === 'single_choice' ? question.options?.find(option => option.label === selected) : undefined
   return {
-    sourceMessageId: source.id, question, studentAnswer, ...(selectedOption ? { selectedOption: selectedOption.text } : {}),
+    sourceMessageId: source.id, question, studentAnswer, ...(selectedOption ? { selectedLabel: selected, selectedOption: selectedOption.text } : {}),
   }
 }
 

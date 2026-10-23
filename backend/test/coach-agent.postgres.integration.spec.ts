@@ -60,7 +60,13 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let toolCard = card
   let calls = 0
   const requests: any[] = []
-  const port: any = { stream: async function* (request: any) {
+  const solverRequests: any[] = []
+  let solverReply = '{"answer":"B"}'
+  const port: any = { complete: async (request: any) => {
+    solverRequests.push(request)
+    if (solverReply === 'fail') throw new Error('synthetic independent solver unavailable')
+    return { content: solverReply }
+  }, stream: async function* (request: any) {
     calls++; requests.push(request)
     yield { content: '', model: modelCode }
     if (beforeResponse) await beforeResponse()
@@ -232,6 +238,41 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     }
     replyText = '一起检查符号。'
     t.diagnostic('verified: Agent native-text multi-choice/judgment generation, original answer submission and continuation')
+
+    for (const configured of [false, true]) for (const variant of ['plain', 'reason', 'eight']) for (const [selected, reference, expected] of [
+      ['B', '{"answer":"B"}', /这次选择正确/],
+      ['A', '{"answer":"B"}', /两者不一致/],
+      ['B', '{"answer":null}', /本次作答待核对/],
+      ['B', 'invalid', /本次作答待核对/],
+      ['B', 'fail', /本次作答待核对/],
+    ] as const) {
+      const native = await session()
+      const question = { id: `native-single-${randomUUID()}`, type: 'single_choice', stem: '选择指定的数值', options: Array.from({ length: variant === 'eight' ? 8 : 4 }, (_, i) => ({ label: 'ABCDEFGH'[i], text: String(i + 3) })), ...(variant === 'reason' ? { requireReason: true } : {}) }
+      response = 'text'; replyText = `[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
+      const generated = await send(native.id, { content: '请出单选题', agentUiVersion: 1 })
+      const originalPrepare = (service as any).prepareTeachingInstruction
+      if (configured) (service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: false, systemPrompt: '按原题核对' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [] })
+      solverReply = variant === 'eight' ? reference.replace('"B"', '"H"') : reference
+      const label = variant === 'eight' && selected === 'B' ? 'H' : selected
+      const submitted = variant === 'reason' ? JSON.stringify({ answers: [{ id: 'answer', value: label }], reason: '学生秘密理由' }) : label
+      const beforeNativeStream = calls, beforeSolver = solverRequests.length
+      let result: any[]
+      try { result = await send(native.id, { content: `学生秘密理由[AI_COACH_ANSWER]${JSON.stringify({ questionId: question.id, questionMessageId: String(generated.at(-1).assistantMessage.id), questionType: 'single_choice', answer: submitted })}[/AI_COACH_ANSWER]`, agentUiVersion: 1 }) }
+      finally { (service as any).prepareTeachingInstruction = originalPrepare }
+      assert.match(result!.at(-1).content, expected)
+      if (variant === 'reason' && result!.at(-1).content.includes('[AI_COACH_QUESTION]')) assert.match(result!.at(-1).content, /"requireReason":true/)
+      assert.equal(calls, beforeNativeStream, 'native single answer must not enter conversational Agent stream')
+      assert.equal(solverRequests.length, beforeSolver + 1)
+      const solve = solverRequests.at(-1)
+      assert.equal(solve.messages.length, 2); assert.equal(solve.tools, undefined); assert.equal(solve.temperature, 0)
+      assert.deepEqual(JSON.parse(solve.messages[1].content), { stem: question.stem, options: question.options })
+      assert.equal(JSON.stringify(solve.messages).includes('学生秘密理由'), false)
+      const saved = await read(native.id)
+      assert.equal(saved.at(-1)!.contentType, null)
+      assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: saved.at(-1)!.id } }), 1)
+    }
+    replyText = '一起检查符号。'
+    t.diagnostic('verified: Agent-enabled ordinary/configured native single answers retain independent solving, deterministic comparison and pending fallback without conversational/tool calls')
 
     // Replacement spans two committed assistant messages, so it exercises the PG JSON lookup.
     const replacementSession = await session()
