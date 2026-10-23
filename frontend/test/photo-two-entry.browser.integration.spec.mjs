@@ -261,7 +261,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
   } finally { await browser.close() }
 })
 
-test('new WrongBook capture defaults to solving before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+test('new WrongBook capture enters manual collection before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   try {
@@ -300,16 +300,17 @@ test('new WrongBook capture defaults to solving before and after choosing a note
       const target = new URL(page.url())
       assert.equal(target.searchParams.get('notebook'), chooseNotebook ? '7' : null, 'the selected notebook context survives the actual new-capture entry')
       assert.equal(target.searchParams.get('returnTo'), returnTo)
-      assert.ok(target.searchParams.get('mode') === null || target.searchParams.get('mode') === 'teacher', 'a fresh WrongBook entry does not force historical collect intent')
-      assert.equal(target.searchParams.has('batch'), false); assert.equal(target.searchParams.has('collectionStyle'), false)
-      assert.deepEqual(await page.$$eval('.capture-intent button', buttons => buttons.map(button => ({ text: button.textContent, pressed: button.getAttribute('aria-pressed') }))), [{ text: '解题', pressed: 'true' }, { text: '识别题目', pressed: 'false' }])
+      assert.equal(target.searchParams.get('mode'), 'collect')
+      assert.equal(target.searchParams.get('collectionStyle'), 'manual_single')
+      assert.equal(target.searchParams.has('batch'), false)
+      assert.equal(await page.$('.capture-intent'), null, 'manual collection skips the teacher-or-collection intent chooser')
       assert.deepEqual(photoWrites, [], 'opening capture cannot create, recognize, verify or teach a question')
     }
   } finally { await browser.close() }
 })
 
-// Notebook authority is read from the actual creation request, never prefilled by this HTTP fixture.
-for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives teacher upload and collection ${chooseNotebook ? 'selected' : 'unselected'}`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+// Teacher photo-study preserves notebook context in its actual creation request.
+for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps notebook through upload and collection ${chooseNotebook ? 'selected' : 'unselected'}`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const calls = [], creates = [], uploads = [], manifests = [], handlerErrors = []
@@ -344,16 +345,7 @@ for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives te
     return reply([])
    } catch (error) { handlerErrors.push(error.message); return request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
   })
-  await page.goto(`${base}/student/wrong-book?book=list&status=all`)
-  await page.waitForSelector('.book-workspace')
-  if (chooseNotebook) {
-   const picker = '.notebook-picker input[role=combobox]'
-   await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-   await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 2)
-   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
-   await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
-  }
-  await page.waitForSelector('.header-actions .capture-action.upload:not(:disabled)', { visible: true }); await page.click('.header-actions .capture-action.upload')
+  await page.goto(`${base}/student/photo-study?mode=teacher${chooseNotebook ? '&notebook=7' : ''}`)
   await page.waitForSelector('.desktop-upload button:not(:disabled)', { visible: true })
   const entryUrl = page.url(), target = chooseNotebook ? 7 : null
   assert.equal(new URL(entryUrl).searchParams.get('notebook'), chooseNotebook ? '7' : null)
@@ -363,7 +355,7 @@ for (const chooseNotebook of [true, false]) test(`WrongBook notebook survives te
   await page.waitForSelector('.batch-review .verification button.primary:not(:disabled)')
   const uploadUrl = page.url()
   if (process.env.PHOTO_REVIEW_DIAGNOSTICS) console.log(JSON.stringify({ chooseNotebook, phase: 'upload', entryUrl, uploadUrl, creates, uploads, batch: { id: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId } }))
-  assert.equal(creates.length, 1); assert.equal(creates[0].mode, 'teacher'); assert.equal(creates[0].targetNotebookId, target, 'teacher creation inherits only the notebook selected in WrongBook')
+  assert.equal(creates.length, 1); assert.equal(creates[0].mode, 'teacher'); assert.equal(creates[0].targetNotebookId, target, 'teacher creation preserves the requested notebook context')
   assert.deepEqual(uploads, [{ batchId: batch.id, mode: 'teacher', targetNotebookId: target }])
   assert.equal(new URL(uploadUrl).searchParams.get('batch'), batch.id); assert.equal(new URL(uploadUrl).searchParams.get('mode'), 'teacher'); assert.equal(new URL(uploadUrl).searchParams.get('notebook'), chooseNotebook ? '7' : null)
   assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize']); assert.deepEqual(handlerErrors, [])
