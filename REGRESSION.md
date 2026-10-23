@@ -35,7 +35,7 @@
 
 - `ocr-service/photo-layout.js` → HTTP 提供者 → `backend/src/ocr/ocr.service.ts` → 拍题定位/人工核对；无数据库迁移，旧文本服务与评测试卷地址为受保护项。
 - TEST-PHOTO-OCR-RELEASE-001 覆盖协议、初始化超时、跨栏碎片、发布失败补偿、环境隔离和精确 CI 路径分流。默认 `bash scripts/local-ci.sh` 覆盖自动规划的后端、前端、OCR、配置和文档，不把诊断 `--check` 当发布证明。
-- 发布逻辑测试用隔离文件和 Docker 命令夹具验证切换及回滚；真实 Linux 容器只验证服务能力，未运行生产入口。后续实际分题/人工调整/收录仍需 local-staging 的真实页面验收。
+- 发布逻辑测试用隔离文件和 Docker 命令夹具验证切换及回滚；Linux 组件检查只验证服务能力，不执行生产入口。另获授权的实际发布及版本复核维护在 [#1066](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6372711910)，不替代实际分题/人工调整/收录的真实页面验收。
 
 ### #1066 判断协议、图片传输与收录归档
 
