@@ -283,6 +283,14 @@ status() {
 prepare() {
   node "$root/scripts/local-staging-provenance.mjs" assert-restored "$root" "$runtime"
   for directory in backend frontend ocr-service; do [[ -f "$root/$directory/node_modules/.package-lock.json" ]] || fail "$directory 依赖未安装完整；请先安装锁定依赖"; done
+  # Load the actual startup dependencies before stopping an existing instance.
+  node "$root/frontend/node_modules/vite/bin/vite.js" --version >/dev/null || fail 'frontend 启动依赖缺失或损坏'
+  node - "$root/ocr-service/package.json" <<'OCR_DEPS' || fail 'ocr-service 启动依赖缺失或损坏'
+const { createRequire } = require('node:module')
+const load = createRequire(process.argv[2])
+for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas']) load(name)
+load.resolve('pdfjs-dist/legacy/build/pdf.mjs')
+OCR_DEPS
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
   local node_bin; node_bin=$(command -v node); printf '%s\n' "$node_bin" > "$node_path"; chmod 600 "$node_path"
   # Running staging shares these installed dependencies. Do not replace them
