@@ -12,6 +12,7 @@ import { newCoaching, uploadedQuestionContext } from '../question-coaching/quest
 import { recordAiCall, type CallObservation } from '../../ai-models/ai-call-metrics'
 import { clientLatency } from '../wrong-question-latency'
 import { PhotoReferenceService, type PhotoReferenceBinding } from './photo-reference.service'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -114,7 +115,8 @@ export class PhotoStudyService {
     const verification = value as QuestionVerification | null
     const question = card as EditableCard | null
     if (!question || typeof question.title !== 'string' || !question.title.trim() || !question.type || !Array.isArray(question.options)) throw new BadRequestException('题干不完整，请编辑题面')
-    if (['choice', 'single_choice', 'multiple_choice', 'multi_choice'].includes(question.type) && (question.options.length < 2 || question.options.some(option => !option.label.trim() || !option.content.trim()) || new Set(question.options.map(option => option.label)).size !== question.options.length)) throw new BadRequestException('选项不完整，请编辑题面')
+    if (!validPhotoChoiceOptions(question.options)) throw new BadRequestException(PHOTO_CHOICE_OPTIONS_ERROR)
+    if (['choice', 'single_choice', 'multiple_choice', 'multi_choice'].includes(question.type) && (question.options.length < 2 || question.options.some(option => !option.label.trim() || !option.content.trim()))) throw new BadRequestException('选项不完整，请编辑题面')
     if (!verification?.complete || !verification.structureConfirmed || verification.missing.length) throw new ConflictException('请核对完整题面和结构后再开始学习')
   }
 

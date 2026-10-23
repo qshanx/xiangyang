@@ -21,7 +21,7 @@ const ciFiles = new Set([
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
-  'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs',
+  'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
@@ -329,7 +329,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
   if (/^deploy\/scripts\/(?:fixed-ingress-immutable-asset-lock|private-textbook-candidate-lock|grade7-math-(?:triangle|recaps)-review-rollback)\.cjs$/.test(file)) return ['backend-textbook', 'config']
-  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend']
+  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend', 'ocr']
+  if (['deploy/scripts/deploy-ocr.cjs', 'deploy/scripts/ocr-release.spec.mjs'].includes(file)) return ['config', 'ocr']
   if (/^backend\/prisma\//.test(file)) return ['backend']
   if (/^backend\/src\/(auth|identity-self-account|roles|users|permissions)\//.test(file)
     || /^backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)/.test(file)
@@ -349,6 +350,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
   if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
   if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
+  if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
+  if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
   if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) return ['gateway']
   return null

@@ -30,11 +30,13 @@ import { OutlineService } from '../outline/outline.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { splitOcrPages } from './ocr-pages.util'
+import { readPhotoImageLayout, type PhotoImageLayout } from './photo-image-layout'
 
 @Injectable()
 export class OcrService {
   private readonly logger = new Logger(OcrService.name)
   private readonly OCR_SERVICE_URL: string
+  private readonly PHOTO_LAYOUT_SERVICE_URL: string
   private readonly OCR_TIMEOUT_MS: number
 
   constructor(
@@ -44,6 +46,7 @@ export class OcrService {
     private readonly blockifyService: BlockifyService,
   ) {
     this.OCR_SERVICE_URL = process.env.OCR_SERVICE_URL || ''
+    this.PHOTO_LAYOUT_SERVICE_URL = process.env.PHOTO_LAYOUT_SERVICE_URL || this.OCR_SERVICE_URL
     this.OCR_TIMEOUT_MS = Math.max(60_000, Number(process.env.OCR_TIMEOUT_MS) || 1_800_000)
     if (this.OCR_SERVICE_URL) {
       this.logger.log(`[OcrService] OCR 服务地址: ${this.OCR_SERVICE_URL}`)
@@ -53,8 +56,32 @@ export class OcrService {
   }
 
   /**
-   * 对文档执行 OCR（完整链路）
+   * 只读取拍题文字位置，不写文档、知识库或学习事实。
    */
+  async recognizeImageLayout(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<PhotoImageLayout | null> {
+    signal?.throwIfAborted()
+    if (!this.PHOTO_LAYOUT_SERVICE_URL || !['image/png', 'image/jpeg', 'image/webp'].includes(image.mimeType) || image.data.length > 10 * 1024 * 1024) return null
+    const controller = new AbortController()
+    const cancel = () => controller.abort(signal?.reason)
+    signal?.addEventListener('abort', cancel, { once: true })
+    const timer = setTimeout(() => controller.abort(), 20000)
+    try {
+      const form = new FormData()
+      const extension = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice(6)
+      form.set('file', new Blob([new Uint8Array(image.data)], { type: image.mimeType }), `question.${extension}`)
+      const response = await fetch(this.PHOTO_LAYOUT_SERVICE_URL, { method: 'POST', body: form, headers: { 'x-xiangyang-photo-layout': '1' }, redirect: 'error', signal: controller.signal })
+      if (!response.ok) return null
+      const bytes = await response.arrayBuffer()
+      if (bytes.byteLength > 2 * 1024 * 1024) return null
+      const value = JSON.parse(Buffer.from(bytes).toString('utf8'))
+      return value.success === true && value.pages === 1 ? readPhotoImageLayout(value.layout) : null
+    } catch {
+      signal?.throwIfAborted()
+      return null
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel) }
+  }
+
+  /** 对文档执行 OCR、分块和知识库写入；拍题坐标读取不进入此链路。 */
   async ocrDocument(
     docId: number,
     stagedResult?: { success: boolean; text: string; pages: number; error?: string },

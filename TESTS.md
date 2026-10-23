@@ -1,7 +1,39 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-PHOTO-INDEPENDENT-CHOICE-001
+
+- 状态：实现与测试资产已覆盖；真实原图专项、准确版本及执行结果以 #1066 后续记录为准；来源：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-06、[五道独立选择题确认](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6342238353)。
+- 集成/回归保护：`backend/test/photo-source-reference-ai.spec.ts`、`backend/test/photo-recognition.spec.ts` 通过实际服务验证单题原始选项在截断前拒绝重复标签、大小写重复及超限；原始选项正文缺失、空白或非字符串在过滤前标为不完整，缓存参考及真实收录同样拒绝空正文；合成五组定位结果只证明裁图/字段映射，不作为自动分题质量证据。
+- 集成/关键链路：`backend/test/photo-source-first.postgres.integration.spec.ts` 的 `five independent choice questions persist their own options, references and idempotent collections` 使用真实业务服务和隔离 PostgreSQL，受控模型返回；检查五个独立候选、选项/原答/独立参考归属、逐题核对、五个错题 ID、重放及重读。历史缓存卡与参考任务绕过同一规则需拒绝新增消费。
+- E2E/回归保护：`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `five independent choice questions keep their own option cards` 在五宽度、双主题检查五题各自三个选项卡、切换/编辑/刷新、勾选数量、收录清单及回执；受控 HTTP 不证明数据库或模型拆题。
+- 局部复核：同一服务文件补充密集裁图坐标平移、局部仍为单题、无效局部分组、共享材料保护、取消、最多两次复核及密集子范围优先用例；不使用原卷内容或题数模板。
+- 执行：默认 `bash scripts/local-ci.sh` 自动选择受影响后端/前端学习模块；实际退出码、提交和失败记录追加 #1066。独立 local-staging 已配置；用户原图仅在私有临时位置处理，不入 Git，真实完整路径按 V-PHOTO-CHOICE-03 单独验收，不以夹具结果替代。
+
+## TEST-LOCAL-STAGING-SNAPSHOT-001
+
+- 配置回归：`scripts/test/local-staging-snapshot.spec.mjs` 验证本地快照复制、SHA256 及 archive 检查、私有权限和源文件保持；相对路径、缺少/错误哈希、哈希不符及坏 archive 均在数据库消费前失败。
+- 执行：由 `scripts/local-ci-config.sh` 纳入默认配置检查。只证明校验入口与保护；真实恢复、租约及精确构建来源按 [隔离环境手册](docs/README-dev.md) 另行记录，不冒充生产新快照。
+
+## TEST-PHOTO-RICH-LAYOUT-001
+
+- 范围：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-05；[授权与保护项](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6341463173)。
+- 资产：`frontend/test/photo-two-entry.browser.integration.spec.mjs` 的 `multiline rich question keeps reading order`，沿已有 browser 清单执行。真实生产页面/渲染器，合成题面和受控 HTTP，不读取原始试卷或生产学生数据。
+- garden/smart-blue × 320/390/430/1024/1440px：按实际可见字形位置验证换行顺序、行首对齐及行内强调/公式，不以 textContent 或 CSS 字符串代替布局。检查候选切换、完整题面编辑回看、勾选、收录操作可达与返回，浏览不自动核对/识别/收录。
+- 原 d99b78de 构建在 390px 的新增断言失败：第二行横向偏移、前三行同时从相同高度开始；截图复现窄列。最终修复结果、截图与精确提交 CI 追加 #1066，不将受控页面验收写成真实模型或正式站验收。
+
+## TEST-PHOTO-OCR-RELEASE-001
+
+- 范围：[OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-01 至 AC-04，关联 #1066。
+- 提供者测试：`ocr-service/test/photo-layout.test.js`；消费者/分组测试：`backend/test/photo-ocr-layout.spec.ts`、`backend/test/photo-source-reference-ai.spec.ts`；发布补偿：`deploy/scripts/ocr-release.spec.mjs`；CI 路径分流：`scripts/test/local-ci-plan.spec.mjs`；本地端点隔离：`scripts/test/local-staging.spec.mjs`。
+- 2026-10-21 已记录的版本 `0f501190`：Linux ARM64 实际容器断网运行新旧 HTTP 协议通过；原始 12,288,079 字节试卷的 OCR 碎片识别约 4.8 秒、52 个碎片，仍有一处宽手写碎片需人工核对。该直接 OCR 实验不经 10MiB HTTP 上传，不证明端侧压缩、实际模型分题或学生收录路径。原图不入 Git。证据与限制见 [Issue 记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6316723922)。
+- 本轮精确版本的默认部分 CI、审查及后续补测结果追加同一 Issue。未执行生产、AMD64 镜像或完整真实模型 UI 专项，不以组件通过关闭原十项体验需求。
+- macOS Vision 的整页/分块去重尚未以原图完成质量验收：整页宽行可能覆盖细粒度分块结果。Linux 碎片测试不证明该平台效果；仍须人工核对题框，不宣称跨平台自动分题已通过。
+- 独立审查发现补白后可重新包含斜向相邻题锚点。`backend/test/photo-source-reference-ai.spec.ts` 的实际服务回归先以同输入失败，再修复通过（全文件 13/13），覆盖四个斜向及反向分组次序，并断言原字形边界完整。确定性模型夹具不替代真实模型页面验收；最终版本仍须正式部分 CI。
+- 正式 Standards/Spec 审查另发现材料框绕过，实际服务测试以整页材料先复现未拒绝，再加入最终像素材料检查；同时经实际 `cropRegions` 拼图验证合法共享图表仍保留。该次全文件 14/14；最终提交 CI 与正式复审另记 Issue。
+
 | TEST-ID | 目标 | 文件 | 当前证据 |
 | --- | --- | --- | --- |
+| TEST-CENTER-UX-20260922 | #780：教师与学生测试中心紧凑交互、失败重试、派发/作答/复核返回和手机布局 | [历史专项记录](docs/向阳学习产品-PRD与决策过程/工作流程/09-测试上线/2026-09-22-测试中心紧凑交互验收.md)；`backend/scripts/test-test-center-browser-e2e.sh`、`frontend/test/test-center-ui.browser.integration.spec.mjs` | 登记既有 XY-TEST-CENTER-UX-20260922 r1 记录；其中构建和两组 1/1 为 2026-09-22 版本证据，AI 为固定夹具。本轮未复跑，不代表当前版本、真实模型或生产验收。 |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
 | TEST-AI-COACH-PROMPT-001 | AI 教练独立系统提示词、授权知识点入口、知识点命名会话、ABCD/填空题与作答聊天标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 定向 12/12 通过，前后端 build 通过 |
 | TEST-PHOTO-CARD-FORMAT-001 | #1055：默认开始/换题校验实际单选/填空，模型偏离沿用一次修复，持续偏离按拍题owner安全讨论回退且无评估；显式题型/证明与独立检验优先，普通追问不评估换题 | `backend/test/wrong-question-dialogue-practice.spec.ts`、`backend/test/photo-coaching.spec.ts`、`backend/test/photo-coach-entry.browser.postgres.integration.spec.ts` | 合法JSON但缺少换题的provider/owner边界覆盖独立/已收录两入口，成功与耗尽各一次修复、原题/评估/重放保持。旧实现同例三个业务断言失败；首次测试类型错误单独保留，不计业务复现。精确提交的修复、部分 CI 与真实模型页面结果登记 Issue #1055 |
@@ -92,7 +124,7 @@ cd backend && TEACHER_TASK_V2_CURSOR_SECRET='<至少32字节专用密钥>' node 
 cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 ```
 
-专用 PostgreSQL 已验证 `origin/main` schema 基线、本票 migration 与 scope receipt、publication-target、feedback ref 三个关键唯一约束；Prisma validate/generate、tsc 和 backend build 通过。14 路后端 HTTP、shadow allowlist 与生产 processor 已实现；前端不在本票范围。
+专用 PostgreSQL 已验证 `Git 引用 origin/main` schema 基线、本票 migration 与 scope receipt、publication-target、feedback ref 三个关键唯一约束；Prisma validate/generate、tsc 和 backend build 通过。14 路后端 HTTP、shadow allowlist 与生产 processor 已实现；前端不在本票范围。
 
 > 本文档管理可复用学习核心的高价值测试资产，不枚举每个单元函数。“已覆盖”表示当前工作树有可重跑证据；“部分覆盖”表示仍有明确兼容窗；“缺口”表示切换对应生产路径前必须先补。
 
@@ -111,7 +143,7 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-WRONG-SUMMARY-001 | 家长错题摘要必须先经专属 capability 授权；拒绝零 Source 调用，允许后的依赖异常统一 unavailable | `guardian-wrong-question-summary.spec.ts` | 已覆盖 |
 | TEST-PARENT-TASK-SUMMARY-001 | 家长任务摘要必须先经 `parent_task_summary.read` 授权；同一孩子的多家长见相同安全 item，deny/撤权零 source；AES-GCM destination/cursor 绑定 actor/role/learner/view，source-before-task、Prisma keyset/asOf/tie-breaker、受限 select 与前端 whitelist/epoch/abort 全部失败关闭 | `parent-task-summary.spec.ts`、`parent-task-summary-prisma.spec.ts`、前端 `parent-task-summaries.spec.mjs` | 已覆盖 |
 | TEST-PARENT-LEARNING-CALENDAR-001 | 月/日历只消费 LearningCalendarPolicy + Intervention restricted calendar reader；scope/cursor 的 expiry/revision/throughLocalDate、严格 query、DTO whitelist、Shanghai 本地日、稀疏 revision、任务 writer 和审计门闩均失败关闭 | `parent-task-summary.spec.ts`、`parent-task-summary-http.spec.ts`、`prisma-learning-task-scheduler.spec.ts`、`parent-learning-calendar-postgres.integration.spec.ts`、前端 `parent-learning-calendar.spec.mjs` | PostgreSQL 55472 专用库和 Sol Chromium 1440/390 已实际覆盖 |
-| TEST-PARENT-CALENDAR-FUTURE-001 | future 总览固定 Shanghai 今天+6、pending-only DTO/overdue localDate、所有状态与后续页的来源矩阵失败关闭、完整复测证据链、固定批次集合预检/聚合、详情 50+1 keyset、scope/cursor 重授权及 actor/learner/view/partition/date/tamper/expiry/policy/timezone/revision/本地零点失效 | `parent-task-summary.spec.ts`、`parent-task-calendar-reader.spec.ts`、`parent-task-summary-http.spec.ts`、`parent-task-summary-http.smoke.ts`、`parent-learning-calendar-postgres.integration.spec.ts`、`learning-core-nest-assembly.spec.ts` | Sol 实跑：`ISSUE63_DATABASE_URL=postgresql://daoer@127.0.0.1:55472/issue63` 集成 1/1 通过（同文件 #57 因变量缺失 skip）；#63 定向 91 项 90 pass/0 fail/1 无关 #57 skip，真实 HTTP smoke 1/1，tsc/build/prisma validate 通过。受限沙箱 `npm run test:ci` 为 755 项：747 pass、3 个 loopback EPERM、5 skip；沙箱外 loopback 3/3 通过。`pre-release-check --ci` 因干净 worktree 缺既有 `backend/reports/**` 教材夹具失败，非本票范围，不能视作全绿。 |
+| TEST-PARENT-CALENDAR-FUTURE-001 | future 总览固定 Shanghai 今天+6、pending-only DTO/overdue localDate、所有状态与后续页的来源矩阵失败关闭、完整复测证据链、固定批次集合预检/聚合、详情 50+1 keyset、scope/cursor 重授权及 actor/learner/view/partition/date/tamper/expiry/policy/timezone/revision/本地零点失效 | `parent-task-summary.spec.ts`、`parent-task-calendar-reader.spec.ts`、`parent-task-summary-http.spec.ts`、`parent-task-summary-http.smoke.ts`、`parent-learning-calendar-postgres.integration.spec.ts`、`learning-core-nest-assembly.spec.ts` | Sol 实跑：`历史本地连接示例 ISSUE63_DATABASE_URL=postgresql://daoer@127.0.0.1:55472/issue63` 集成 1/1 通过（同文件 #57 因变量缺失 skip）；#63 定向 91 项 90 pass/0 fail/1 无关 #57 skip，真实 HTTP smoke 1/1，tsc/build/prisma validate 通过。受限沙箱 `npm run test:ci` 为 755 项：747 pass、3 个 loopback EPERM、5 skip；沙箱外 loopback 3/3 通过。`pre-release-check --ci` 因干净 worktree 缺既有 `backend/reports/**` 教材夹具失败，非本票范围，不能视作全绿。 |
 | TEST-TUTOR-001 | 学生只能读写自己的会话、消息、反馈和有权知识库 | `student-kb-access.spec.ts`、`student-v2-messages.spec.ts`、`student-v2-feedback.spec.ts` | 已覆盖 |
 | TEST-TUTOR-002 | V1/V2 会话创建、列表、更名、删除的当前差异不被抽取意外改写 | `tutor-compatibility.spec.ts` 锁定默认创建和 V1 软删/V2 硬删；其余列表/更名由现有 V1/V2 spec 保护 | 已覆盖 |
 | TEST-TUTOR-003 | V1 有消息后禁止切库，请求 KB 与会话 KB 不一致时返回稳定 409/errorCode | `student-kb-context-switch.spec.ts` | 已覆盖 |
@@ -142,12 +174,12 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
 | TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-STATE-OWNERSHIP-001 | `StudyRecord`、错题、任务、学习事实/事件、洞察、亲子关系与教师任务等共享学习状态只能由 Learning Core 及一个字段受限的学生旧掌握兼容 Adapter 写入；角色 Module 不得新增第二写入者 | `learning-state-writer-boundary.spec.ts` | 已覆盖 |
-| TEST-INTERVENTION-002 | 教师经授权班级工作清单发现问题后，只通过 `Intervention.dispatch/progress` 向全班、投影筛选组或个人发布任务；目标学生必须属于当前授权 roster，批次重放不重复建任务，每人有独立任务和 LearningEvidence。回收结果由后端直接给出完成率、稳定未完成学生引用和完成效果证据；tracer 覆盖发现→发布→学生 `complete_task`→回收 | `teacher-task-interface.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts`、`learning-evidence-task-completion.spec.ts` | 已覆盖 |
+| TEST-INTERVENTION-002 | 教师经授权班级工作清单发现问题后，只通过 `Intervention.dispatch` / `progress` 向全班、投影筛选组或个人发布任务；目标学生必须属于当前授权 roster，批次重放不重复建任务，每人有独立任务和 LearningEvidence。回收结果由后端直接给出完成率、稳定未完成学生引用和完成效果证据；tracer 覆盖发现→发布→学生 `complete_task`→回收 | `teacher-task-interface.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts`、`learning-evidence-task-completion.spec.ts` | 已覆盖 |
 | TEST-TEACHER-TASK-WORKLIST-V2-001 | V2 班级任务批次读取先证明当前班主任班级授权；固定 target 分母、完整度、bucket、分页 fence/cursor 与 V1 兼容字段互相隔离，默认关闭且不输出 learner/evidence refs；shadow 不改变 V1 对外结果 | `teacher-task-interface.spec.ts`、`prisma-teacher-task-store.spec.ts`、`teacher-task-batch-worklist-postgres.integration.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts` | 定向覆盖；真实 PostgreSQL 需 `ISSUE43_DATABASE_URL` |
 | TEST-TEACHER-TASK-SNAPSHOT-AUDIT-001 | 只读 display snapshot 审计严格验证 cursor/batch/checkpoint/resume，按 present/missing/unprovable/invalid 输出并以 0600 原子 checkpoint 续跑 | `audit-teacher-task-display-snapshots.spec.ts` | 定向覆盖；不写业务表 |
 | TEST-RETEST-001 | 只有系统绑定的第 3—7 天间隔复测，且可追溯同轮、同课时、3 道不重复微测 3/3、满分费曼阐述和完整知识点集时，再次 3/3 才形成 `stable_mastery`；读题同样只从该 cycle 投影恰好三题，Prisma select 和前端解码均不得泄漏答案/解析；复测状态/证据原子且任务完成仍由 Intervention 单一拥有 | `learning-cycle-teachback.spec.ts`、`learning-cycle-spaced-retest.spec.ts`、`learning-evidence-spaced-retest.spec.ts`、`spaced-retest-question-reader.spec.ts`、`learning-unit-http-adapter.spec.ts`、前端 `task-completion-entry.spec.mjs` | 已覆盖 |
 | TEST-CORRECTION-001 | 错题订正只经 LearningUnit；错题状态、复盘记录与证据同事务，重放/冲突稳定；列表/订正 HTTP 暴露 `resolved` 并保留旧字段兼容，旧掌握位不能覆盖订正事实 | `learning-cycle-correction.spec.ts`、`learning-evidence-correction.spec.ts`、`learning-unit-http-adapter.spec.ts`、`wrong-question-list-status.spec.ts`、前端 `wrong-question-correction-status.spec.mjs` | 已覆盖 |
-| TEST-CORRECTION-002 | 未来 Module 通过根 v1 的 WrongQuestionBook 读取稳定引用；仅合法学生本人可读，依赖异常、畸形引用/ISO 时间/计数/状态失败关闭，Prisma 窄 Store 不使用 `any`；旧掌握位只存在学生角色私有兼容 Adapter，旧手工写入只能校验本人并修改 `isMastered/masteredAt`，不能覆盖 `resolved`，路由/字段兼容且不再调用 StudentService | `wrong-question-book-interface.spec.ts`、`wrong-question-list-status.spec.ts`、`wrong-question-book-http-adapter.spec.ts`、`student-wrong-question-legacy-mastery.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
+| TEST-CORRECTION-002 | 未来 Module 通过根 v1 的 WrongQuestionBook 读取稳定引用；仅合法学生本人可读，依赖异常、畸形引用/ISO 时间/计数/状态失败关闭，Prisma 窄 Store 不使用 `any`；旧掌握位只存在学生角色私有兼容 Adapter，旧手工写入只能校验本人并修改 `isMastered` / `masteredAt`，不能覆盖 `resolved`，路由/字段兼容且不再调用 StudentService | `wrong-question-book-interface.spec.ts`、`wrong-question-list-status.spec.ts`、`wrong-question-book-http-adapter.spec.ts`、`student-wrong-question-legacy-mastery.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
 | TEST-PAPER-001 | 学生本人和授权教师共用同一试卷 intake/确认状态；未确认 OCR 候选不是学习事实，确认并发只形成一组微测/错题/证据。原始 PDF/JPEG/PNG/WebP 只发送到精确的本机 `http://localhost:3090/ocr`，禁止重定向、目录逃逸和符号链接，Paper 流在 OCR 进程再次执行 MIME/魔数与 10MB 门禁，完成或失败后清理 | `paper-assessment-interface.spec.ts`、`paper-assessment-http-adapter.spec.ts`、`paper-assessment-ocr-adapter.spec.ts`、`paper-assessment-prisma-store.spec.ts`、`ocr-service/test/image-upload.test.js`、`ocr-service/test/health.test.js`、`learning-evidence-micro-assessment.spec.ts` | 已覆盖 |
 | TEST-PAPER-BATCH-RESULT-001 | #95 教师批次结果投影在整卷模式先验证 class/course/binding 后才读 roster；capture 后精确复核 roster/access decision 与 snapshot token。只有 receipt 对应同 learner、同 `reviewed_whole_paper` source、状态已完成的 `paper_assessment_submitted` Evidence 才计 finalized；`unavailable` 与 `failed` 保持不同的安全计数，且公开 DTO 不泄露成员、child、Evidence、评分或题目。 | `paper-assessment-batch-result-reader.spec.ts`、`paper-assessment-batch-result-snapshot-source.spec.ts`、`teacher-paper-batch-result-projection.spec.ts`、`paper-assessment-batch-result-nest.spec.ts` | 本轮定向覆盖 |
 | TEST-REVIEWED-WHOLE-PAPER-READ-001 | #110 教师整卷草稿读取只由原 operator 且当前班级/学生/课程/binding 授权通过时可见；返回安全白名单投影，不泄露 owner、scope、asset、hash、OCR 原始数据或题库快照；失权统一失败关闭 | `reviewed-whole-paper-authorized-reader.spec.ts`、`paper-assessment-http-adapter.spec.ts` | 本轮定向覆盖 |
@@ -157,7 +189,7 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-ROUND-001 | AI 教练轮次只由 LearningUnit 拥有：默认关闭在 owner/DB 前 404，preview 零写入且本人课时只映射一个正式知识点；开始/暂停/恢复按目标/round version 与同键 receipt 收敛，单 learner 至多一个 active，切换以服务端 `confirm_switch` ref/version 显式确认；#77 task preview/start 当前只接受 due `spaced_retest` 的 `daily-task` stable ref，复用原 cycle 固定三题，普通微测同键 receipt 必须落回普通 replay；完成绑定精确重验 cycle/schedule/effect/lesson/KP/correlation 并在每一步重算 content/catalog goalVersion。教师任务在学生确认或学习闭环 proof owner 落地前必须 `invalid_state`，不可由目标推断完成。#73 的 fixed-three 微测/阐述先持久 claim，pending 时不得 pause/resume/restart/switch，客户端不传题目或阐述绑定，阐述走 immutable snapshot 而不读实时题目；已持久化 round/receipt replay 的绑定课时来源缺失为 `not_found`、撤权为通用 `forbidden`、教材/目录/知识点或资格版本失效为 `invalid_state`，均含 `return_to_lesson`。 | `learning-round-interface.spec.ts`、`prisma-learning-round-task-source-resolver.spec.ts`、`learning-round-owner-contract.spec.ts`、`learner-course-journey-prisma.spec.ts`、`learning-round-prisma.spec.ts`、`learning-round-postgres.integration.spec.ts`（仅显式 `TEST_DATABASE_URL` 的专用本机 issue70 库）、`learning-round-http-adapter.spec.ts`、`learning-round-http.smoke.ts`、`learner-course-journey-interface.spec.ts`、`learning-core-nest-assembly.spec.ts`、`active-role.guard.spec.ts`、前端 `learning-round.spec.mjs`、`learning-round-browser.integration.spec.mjs` | #77 定向 source/replay/causality 由上列两个后端 spec 覆盖；真实 PostgreSQL 路径仍仅在显式 `TEST_DATABASE_URL` 下运行。 |
 | TEST-TARGETED-PRACTICE-001 | 五题强化只凭当前学生与 canonical daily-task 恢复同一 selection 的首五题/后三题；严格重验 plan owner、sibling、Evidence source/因果与第 3—7 天窗口，安全投影不含 grades/答案/ORM ID；中断重放继续调度或任务完成收口，opaque source revision 随持久事实变化。学生 GET/POST 只接受窄 task/answers 契约，拒绝身份伪造、业务字段、重复题、空白或超长答案，并固定 `private, no-store` 与稳定错误映射。前端只从已提交的 daily-task 进入，严格解码阶段/题量/来源版本，路由切换清除旧任务，等待复测不重复提交，幂等键稳定且不超过 HTTP 上限 | `reinforcement-cycle-recovery.spec.ts`、`reinforcement-cycle-handler.spec.ts`、`reinforcement-recheck-handler.spec.ts`、`learning-round-http-adapter.spec.ts`、前端 `learning-answer-workspace.spec.mjs`、`learning-plan.spec.mjs`、`task-completion-entry.spec.mjs` | 本轮定向覆盖 |
 | TEST-PROGRESS-001 | 未来 Module 只通过根 v1 的 `LearnerCourseProgress.complete` 完成课时；核心反查课程并统一直接/活跃班级项目授权，同学生/课时并发串行，`StudyRecord`、`lesson_completed` 与 Outbox 同事务；同键同输入允许新追踪上下文重放且不二次写，同键不同输入冲突；越权隐藏、内部畸形进度失败关闭；旧 `study-records` JSON 和 0 分钟默认值保持兼容 | `learner-course-progress-interface.spec.ts`、`learner-course-progress-prisma.spec.ts`、`learner-course-progress-http-adapter.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
-| TEST-REFERENCE-001 | Learning Core 所有数字稳定引用只接受 canonical 安全正整数；LearningUnit/Intervention 在依赖调用前拒绝前导零、正号、科学计数法、超安全整数和错前缀；LearningEvidence、ContentSupply 与 LearningUnit 的两类 Adapter 对输入/输出保持一致，畸形依赖或持久化结果不泄漏到公开结果；parser 保持纯且仅在核心内部，不扩张根 `public/v1` | `learning-core-reference-policy.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-unit-interface.spec.ts` | 已覆盖 |
+| TEST-REFERENCE-001 | Learning Core 所有数字稳定引用只接受 canonical 安全正整数；LearningUnit/Intervention 在依赖调用前拒绝前导零、正号、科学计数法、超安全整数和错前缀；LearningEvidence、ContentSupply 与 LearningUnit 的两类 Adapter 对输入/输出保持一致，畸形依赖或持久化结果不泄漏到公开结果；parser 保持纯且仅在核心内部，不扩张根 `backend/src/learning-core/public/v1` | `learning-core-reference-policy.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-unit-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-001 | 未来 Module 只通过 v1 Interface 获取稳定内容、来源和修订引用，不接触 ORM/解析/向量/文件路径字段 | `content-supply-interface.spec.ts` 的 In-memory/Prisma Adapter 与纯度检查 | 已覆盖 |
 | TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果；家长/教师不能因数字 ID 与学生重合而继承学生项目/班级教材绑定，显式用户/角色授权仍有效 | `content-supply-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-003 | V2 LearningUnit 的 semantic、outline、section-location Ask 只经 ContentSupply 完成授权、就绪、检索模式和来源解析；缺失供给模块时失败关闭，document 级稳定来源经 HTTP 兼容为旧 `chunkId: 0` | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
@@ -172,7 +204,7 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-PROJECTION-001 | 学生、家长、教师读取同一 Insight 时只获得授权 scope；家长不见单证据计数/evidenceRefs，范围不可证失败关闭 | `learning-projection-interface.spec.ts`、`learning-projection-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-002 | 学生角色 HTTP Adapter 只能用认证学生读取本人画像，非学生不进入 Projection，并保留追踪上下文、投影结果和稳定错误 | `learning-projection-http-adapter.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-003 | 家长角色 HTTP Adapter 只把认证家长与正整数孩子引用交给授权 Projection，非家长不进入 Projection | `parent-learning-projection-http-adapter.spec.ts` | 已覆盖（家长 overview/页面待续） |
-| TEST-PROJECTION-004 | 学生/家长/教师投影 Adapter 的全部 Learning Core import 严格只能是根 `learning-core/public/v1`，并只共用外层 HTTP 转换 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
+| TEST-PROJECTION-004 | 学生/家长/教师投影 Adapter 的全部 Learning Core import 严格只能是根 `backend/src/learning-core/public/v1`，并只共用外层 HTTP 转换 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
 | TEST-PROJECTION-005 | 教师角色 HTTP Adapter 只把认证教师与正整数学生引用交给授权 Projection，非教师不进入 Projection；真实 HTTP 证明三端 JWT、路由、全局响应序列化和 Nest 组装 | `teacher-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；教师单生学情页已接入，班级工作清单待续） |
 | TEST-PROJECTION-006 | 学生首页、学习分析页和教师单生学情页只把授权投影的稳定阶段码归纳为可展示摘要；数据不足不生成结论，投影落后显式标记更新中；可选画像迟缓/失败不阻塞学生主数据，独立刷新和重试时旧响应不覆盖新结果；三角色 HTTP 路径和解包共用一个 Interface，三页共用同一展示形状 | `frontend/test/learning-insight-summary.spec.mjs`；`LearningInsightHttpAdapter`、`createLearningInsightPageResource`、`LearningInsightCard` | 已覆盖（两个学生页面 + 教师单生学情页） |
 | TEST-PROJECTION-007 | 学生 Dashboard 只经 `LearningProjection.read({ view: 'learner_dashboard' })` 获取本人活跃度/进度/待订正聚合；伪造 learner 拒绝，待订正只依赖 canonical `wrongCount > 0`，不读旧 `isMastered` | `learner-dashboard-projection.spec.ts`、后端/前端构建 | 已覆盖 |
@@ -181,9 +213,9 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-PROJECTION-010 | 学生同步练习只经 `LearningProjection.read({ view: 'learner_sync_practice' })` 获取有效项目授权、课程目录、题量与练习聚合；Controller 保持旧数组 JSON，最近练习取最新记录 | `learner-dashboard-projection.spec.ts`、后端构建 | 已覆盖 |
 | TEST-PERIODIC-SUMMARY-001 | 阶段总结以单事务写 Summary、三份 audience snapshot、completed job 与 Outbox；无订阅事件停放并在首个订阅后恢复 | `periodic-learning-summary-interface.spec.ts`、`periodic-learning-summary-job.spec.ts`、`periodic-learning-summary-prisma.spec.ts`、`periodic-learning-summary-events.spec.ts`、`periodic-learning-summary-nest.spec.ts` | 当前仅内存/Prisma mock 定向；未做真实 PostgreSQL |
 | TEST-PERIODIC-SUMMARY-002 | `periodic_learning_summary.read` 只允许当前本人/亲子/教学关系，并由 Projection 历史、详情、revision 仅返回角色不可变快照；学生五路 Adapter 不复用旧 report | `periodic-learning-summary-red-contract.spec.ts`、Access/Projection 定向测试、后端构建 | Access 已定向；真实 HTTP 回环未实跑 |
-| TEST-PLAN-001 | 「今天学什么」只由 `LearningPlan.read/dispatch` 决定：固定优先级、学生本地日期、main/optional 结构和家庭约定生命周期不进入角色 Adapter；计划项物化只经 Intervention 窄命令，任务状态仍由 Intervention 独占；`StudentPlanChoice` 只快照当前授权候选的严格领域 action，按 learner+本地日事务锁收敛幂等/并发，物化 task 后消费且不再回流；家长候选/约定先经 LearningAccess 授权；Dashboard 投影不再携带 `todayPlan` | `learning-plan-interface.spec.ts`、`learning-plan-prisma.spec.ts`、`learning-plan-materialization.spec.ts`、`family-agreement.spec.ts`、`learning-plan-http-adapter.spec.ts`、`learner-dashboard-projection.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts`、前端 `learning-plan.spec.mjs`、`task-completion-entry.spec.mjs` | 已覆盖 |
+| TEST-PLAN-001 | 「今天学什么」只由 `LearningPlan.read` / `dispatch` 决定：固定优先级、学生本地日期、main/optional 结构和家庭约定生命周期不进入角色 Adapter；计划项物化只经 Intervention 窄命令，任务状态仍由 Intervention 独占；`StudentPlanChoice` 只快照当前授权候选的严格领域 action，按 learner+本地日事务锁收敛幂等/并发，物化 task 后消费且不再回流；家长候选/约定先经 LearningAccess 授权；Dashboard 投影不再携带 `todayPlan` | `learning-plan-interface.spec.ts`、`learning-plan-prisma.spec.ts`、`learning-plan-materialization.spec.ts`、`family-agreement.spec.ts`、`learning-plan-http-adapter.spec.ts`、`learner-dashboard-projection.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts`、前端 `learning-plan.spec.mjs`、`task-completion-entry.spec.mjs` | 已覆盖 |
 | TEST-CALENDAR-001 | Learning Core 内部 calendar policy 严格校验 Gregorian 本地日期与 IANA 时区；含首含尾 range 按各本地零点转半开 UTC，DST 23/25 小时与整日跳过均不按固定 24 小时或静默归一化；生产 Shanghai，`range()` DTO、错误映射、Plan/In-memory 委托和根 token/Nest 注入均保持窄接口 | `learning-calendar-policy.spec.ts`、`learning-plan-interface.spec.ts`、`parent-task-summary.spec.ts`、`prisma-learning-task-scheduler.spec.ts`、`teacher-task-interface.spec.ts`、`learning-cycle-teachback.spec.ts`、`learning-plan-materialization.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
-| TEST-GUARDIAN-FAMILY-AGREEMENT-001 | 家长约定状态先经 `family_agreement.read` 授权，结果只含脱敏白名单；终态状态时间、90 个业务本地自然日、改期双时间、稳定排序、签名 snapshotRef+position cursor、逐页重新授权、TTL/越界/撤权和依赖未就绪均失败关闭。首次页在 PostgreSQL REPEATABLE READ 中原子建立私有 TTL snapshot，续页只按 ordinal 读取且不受并发约定变更影响 | `guardian-family-agreement.spec.ts`、`guardian-family-agreement-prisma.spec.ts`、`guardian-family-agreement-postgres.integration.spec.ts`、`learning-plan-http-adapter.spec.ts`、前端 `learning-plan.spec.mjs` | 已覆盖：公共/HTTP/前端与专用本机 `/issue65` PostgreSQL 的 migration 后实跑；该集在无 `TEST_DATABASE_URL` 的普通环境有意 skip，发布前须按回归命令重跑。Sol 以授权 API fixture 驱动 Chromium 实测 1440×1000 与 390×844：四态、改期原/新时间和失效后另行发起提示均可见，body/约定区横向 overflow=0，console/page error=0；证据位于 `/private/tmp/issue65-visual/`，不以既有 #19 截图替代。 |
+| TEST-GUARDIAN-FAMILY-AGREEMENT-001 | 家长约定状态先经 `family_agreement.read` 授权，结果只含脱敏白名单；终态状态时间、90 个业务本地自然日、改期双时间、稳定排序、签名 snapshotRef+position cursor、逐页重新授权、TTL/越界/撤权和依赖未就绪均失败关闭。首次页在 PostgreSQL REPEATABLE READ 中原子建立私有 TTL snapshot，续页只按 ordinal 读取且不受并发约定变更影响 | `guardian-family-agreement.spec.ts`、`guardian-family-agreement-prisma.spec.ts`、`guardian-family-agreement-postgres.integration.spec.ts`、`learning-plan-http-adapter.spec.ts`、前端 `learning-plan.spec.mjs` | 已覆盖：公共/HTTP/前端与专用本机 `/issue65` PostgreSQL 的 migration 后实跑；该集在无 `TEST_DATABASE_URL` 的普通环境有意 skip，发布前须按回归命令重跑。Sol 以授权 API fixture 驱动 Chromium 实测 1440×1000 与 390×844：四态、改期原/新时间和失效后另行发起提示均可见，body/约定区横向 overflow=0，console/page error=0；证据位于 `历史本机临时证据目录 /private/tmp/issue65-visual/（当前工作树不提供）`，不以既有 #19 截图替代。 |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -245,7 +277,7 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 ## P1 剩余切流条件
 
 - V1 SSE 已切入 `LearningUnit.stream`，Express 只留在 Controller 协议转换层；但底层 Tutor 状态仍由 Student V1 兼容实现持有。
-- V1 SSE 与 V2 非流式已定义 `AiModel provider:modelCode` 到网关 alias 的默认关闭映射；正式灰度前仍需生产 URL、独立网关鉴权、alias 配置和发布审批。Embedding 契约与 `/v1/embeddings` 仍未实现。
+- V1 SSE 与 V2 非流式已定义 `AiModel provider:modelCode` 到网关 alias 的默认关闭映射；正式灰度前仍需生产 URL、独立网关鉴权、alias 配置和发布审批。Embedding 契约与 `URL /v1/embeddings` 仍未实现。
 - 任何 TEST-ID 状态变更都必须附上可重跑的文件或命令。
 
 ## 2026-08-24 P2-A 实跑证据
@@ -294,8 +326,8 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
-| 未来 Module 直接调用 | `intervention-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 未来 Module 只依赖 `public/v1` 的 `Intervention.dispatch`；In-memory Adapter 可完成任务和跨请求重放，公开 Interface 不暴露 Prisma、Nest 或内部 Processor |
-| 学生 HTTP 兼容 | `intervention-http-adapter.spec.ts` | `/student/daily-tasks/:id/complete` 只组装 `complete_task` 命令并保留 `{ message, taskId, completedAt }`；稳定 Learning Core 错误映射为 HTTP 状态和 `errorCode` |
+| 未来 Module 直接调用 | `intervention-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 未来 Module 只依赖 `backend/src/learning-core/public/v1` 的 `Intervention.dispatch`；In-memory Adapter 可完成任务和跨请求重放，公开 Interface 不暴露 Prisma、Nest 或内部 Processor |
+| 学生 HTTP 兼容 | `intervention-http-adapter.spec.ts` | `URL /student/daily-tasks/:id/complete` 只组装 `complete_task` 命令并保留 `{ message, taskId, completedAt }`；稳定 Learning Core 错误映射为 HTTP 状态和 `errorCode` |
 | Prisma 事务/幂等 | `learning-evidence-task-completion.spec.ts` | `StudyTasksDaily` 完成状态与 `task_completed` 同进同退；相同请求重放，同键换任务冲突，证据失败回滚 |
 | 暂存区隔离影响集 / 构建 | 37 项 LearningUnit、Intervention、LearningEvidence、HTTP 和任务调度测试；`npm run build` | 37/37 通过；构建通过，不依赖未提交的家庭学习/UI 代码 |
 | 当前工作区后端全量 | `node --test --test-reporter=tap --require ts-node/register test/*.spec.ts` | 373 项中 371 项在受限沙箱通过；2 项 `proxyFetch` 在允许回环端口的环境复测 2/2 通过；构建通过 |
@@ -351,7 +383,7 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 授权策略（TEST-ACCESS-001） | `learning-access-interface.spec.ts` | 学生本人 `learner_full`、已绑定家长 `guardian_summary`、可证任课教师 `instructor_summary`；教师决策携带班级/学科 assignment 与排除私密内容的字段策略；范围不可证默认拒绝 |
 | Prisma 关系与审计（TEST-ACCESS-002） | `learning-access-prisma.spec.ts` | 复用 User/ParentChild/ClassTeacher/ClassStudent/Class/AuditLog；核对数据库角色；班主任返回可证班级摘要，学科教师和助教在缺少班级—学科关系时默认拒绝；范围进入审计，deny 标记 suspicious |
 | 失败关闭 | `learning-access-interface.spec.ts` | 关系查询或审计写入失败统一抛出 `LEARNING_ACCESS_UNAVAILABLE`，不泄露存储错误 |
-| Interface 边界 | `learning-core-public-interface.spec.ts` | 根 `public/v1` 导出 LearningAccess/token；Interface 不暴露 ParentChild/Class/AuditLog/Prisma；根 Nest Module 对未来 Module 导出生产 token |
+| Interface 边界 | `learning-core-public-interface.spec.ts` | 根 `backend/src/learning-core/public/v1` 导出 LearningAccess/token；Interface 不暴露 ParentChild/Class/AuditLog/Prisma；根 Nest Module 对未来 Module 导出生产 token |
 | 无效请求前置拒绝 | `learning-access-interface.spec.ts` | 非法日期、无时区时间、未知 capability、空 request/correlation 和非规范引用均返回稳定错误，关系/审计依赖零调用 |
 | 聚焦影响集 | Access + 公共边界 + Insight 共 6 个 spec | 34/34 通过 |
 | Schema / 构建 | `npx prisma validate`；`npm run build` | Prisma Schema 有效；Nest 构建通过；无新 migration，未操作生产数据库 |
@@ -388,7 +420,7 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 |---|---|---|
 | Projection Interface | `learning-projection-interface.spec.ts` | 班主任只以教师、班级稳定引用和追踪上下文读取一个班级；候选学生仅来自经审计班主任清单，未授权班级在读取内部快照前拒绝；按需强化、等待阐述、证据积累、无需优先跟进排序，且结果没有知识点或原始证据引用 |
 | 教师 HTTP Adapter | `teacher-learning-projection-http-adapter.spec.ts` | `GET /teacher/classes/:classId/learning-worklist` 仅接受教师身份、只转换稳定引用和追踪上下文；非教师在调用核心前拒绝 |
-| 公共 Interface 门禁 | `learning-core-public-interface.spec.ts` | `LearningProjection` 保持根 `public/v1` 的单一 `read` seam，不暴露内部 Insight、Prisma、Nest 或学习事实存储名称 |
+| 公共 Interface 门禁 | `learning-core-public-interface.spec.ts` | `LearningProjection` 保持根 `backend/src/learning-core/public/v1` 的单一 `read` seam，不暴露内部 Insight、Prisma、Nest 或学习事实存储名称 |
 | 前端消费 | `frontend/test/learning-insight-summary.spec.mjs` | 严格解码班级、学生、阶段计数和新鲜度，丢弃额外私密字段；班级切换时过期响应不覆盖新结果，教师学情页不在本地重算掌握状态 |
 | 全量与构建 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 后端当前工作区 517 项中 515 项受限沙箱通过，2 项回环端口测试沙箱外 2/2 通过；前端 35/35 通过；两端构建与 Prisma 校验通过。未改 Schema 或 migration。 |
 
@@ -397,7 +429,7 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
 | 家长绑定清单 Interface | `learning-access-interface.spec.ts` | 只返回活动家长的活动绑定孩子；未绑定、停用孩子不进入结果，结果带审计引用 |
-| Prisma 关系与审计 | `learning-access-prisma.spec.ts` | 只从 `ParentChild` 的启用学生关系读取孩子；父账号状态和角色二次核对，清单审计写为 `learner_insight_children/list_bound_learners` |
+| Prisma 关系与审计 | `learning-access-prisma.spec.ts` | 只从 `ParentChild` 的启用学生关系读取孩子；父账号状态和角色二次核对，清单审计写为 `learner_insight_children` / `list_bound_learners` |
 | 家长 HTTP Adapter | `parent-learning-projection-http-adapter.spec.ts` | `GET /parent/learning-children` 只接受家长，将受信任身份与追踪上下文交给 `LearningAccess`；非家长在调用核心前拒绝 |
 | 前端报告消费 | `frontend/test/learning-insight-summary.spec.mjs` | 绑定孩子清单严格解码并丢弃额外字段；列表过期响应不覆盖新结果；报告只经授权清单和共享画像 Module 读取，不本地重算阶段 |
 | 全量与构建 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 后端当前工作区 521 项中 519 项受限沙箱通过，2 项回环端口测试沙箱外 2/2 通过；前端 38/38 通过；两端构建与 Prisma 校验通过。未改 Schema 或 migration。 |
@@ -412,27 +444,31 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 家庭约定生命周期 | `family-agreement.spec.ts` | 13/13 通过：proposed→confirmed/rejected/invalidated 状态机、`stateVersion` 乐观并发、同键冲突、跨幂等键进行中候选原子复用、丢响应重试与终态后新提议 |
 | 权威状态时间（#65 依赖） | `family-agreement.spec.ts` | `proposedAt` 为提议服务端时间；`statusChangedAt` 只在实际迁移时写入（确认/拒绝/惰性失效各覆一）；`confirmedAt`/`confirmedFor` 仅 confirmed 有值，改期保留最初 `proposedFor`；同键重放与纯读取不改变任何时间字段 |
 | 角色 HTTP Adapter | `learning-plan-http-adapter.spec.ts` | 6/6 通过：学生 4 条 + 家长 2 条路由只转换身份/引用/追踪上下文；非学生/非家长在调用核心前拒绝；越权统一 `forbidden` |
-| 公共边界与 Nest 装配 | `learning-core-public-interface.spec.ts`（22 项）、`learning-core-nest-assembly.spec.ts`（7 项） | 全过：`LEARNING_PLAN` 由根 `public/v1` 导出；真实 Nest 上下文注入 `PrismaStudentChoiceCandidateSource` 并可执行；角色 Adapter 不 import 核心内部 |
+| 公共边界与 Nest 装配 | `learning-core-public-interface.spec.ts`（22 项）、`learning-core-nest-assembly.spec.ts`（7 项） | 全过：`LEARNING_PLAN` 由根 `backend/src/learning-core/public/v1` 导出；真实 Nest 上下文注入 `PrismaStudentChoiceCandidateSource` 并可执行；角色 Adapter 不 import 核心内部 |
 | Dashboard 单一来源 | `learner-dashboard-projection.spec.ts` | Dashboard 投影不再携带 `todayPlan`；fixture 与类型同步删除 |
 | 前端 | `cd frontend && npm test` | 9 个文件、63/63 通过：`learning-plan.spec.mjs` 覆盖严格运行时解码、会话 epoch 与无路由领域 target；`task-completion-entry.spec.mjs` 锁定学生首页只消费 today-learning 单一来源，并按 target 进入教师任务/复测/课时/练习既有流程 |
 | 当前第一刀聚焦后端 | `learning-plan-interface.spec.ts` + `learning-plan-prisma.spec.ts` + `learning-core-nest-assembly.spec.ts` | 32/32 通过；覆盖 choice lifecycle、Prisma 并发锁/回滚和生产 source 装配。 |
 | Schema / 构建 | `DATABASE_URL=<隔离占位连接> npx prisma validate && npx prisma generate`；`cd backend && npm run build` | Prisma validate/generate、后端 build 通过；migration `20260826190000_add_learning_plan` 纯新增五表，未改既有表、未操作生产数据库。 |
 | 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过。 |
 | 视觉验收 | Chromium 真实渲染学生 Dashboard（mock `/api`） | 已实测 1440×1000、390×844：body 横向 overflow=0，今日学习标题恰 1 次，main/optional/承诺计划均可见，console/page error=0；三张 issue-19 截图已更新。 |
-发布注意：migration 尚未应用生产，必须先执行 `20260826190000_add_learning_plan` 再发布读/写代码；回滚先回退读/写代码，再按依赖逆序 drop `student_plan_choices`、`family_agreement_idempotencies`、`family_agreements`、`learning_plan_items`、`learning_plan_versions`；旧 `/student/daily-tasks` 兼容入口不受影响。
+发布注意：migration 尚未应用生产，必须先执行 `20260826190000_add_learning_plan` 再发布读/写代码；回滚先回退读/写代码，再按依赖逆序 drop `student_plan_choices`、`family_agreement_idempotencies`、`family_agreements`、`learning_plan_items`、`learning_plan_versions`；旧 `URL /student/daily-tasks` 兼容入口不受影响。
 
 ## LearningCalendarPolicy 已关闭周期契约（issue #139）
 
 | 范围 | 测试 | 断言 |
 |---|---|---|
 | Calendar 公共 seam | `learning-calendar-policy.spec.ts` | ISO 周、严格 Gregorian 自然月与含首含尾 range 共享本地零点算法；Shanghai 与 DST/整日跳过回归；内部固定 Clock 在 `periodEnd === now` 关闭，未关闭或畸形 selector 失败关闭。 |
-| 委托与边界 | `learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 根 `public/v1` 只导出 selector/结果/token，不暴露 Clock 或日历实现；两个 Plan 实现与生产 Nest token 都委托统一 policy。 |
+| 委托与边界 | `learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 根 `backend/src/learning-core/public/v1` 只导出 selector/结果/token，不暴露 Clock 或日历实现；两个 Plan 实现与生产 Nest token 都委托统一 policy。 |
 | 阶段总结消费 | `periodic-learning-summary-interface.spec.ts`、`periodic-learning-summary-job.spec.ts`、`periodic-learning-summary-nest.spec.ts` | Stage summary 仅把日期映射为 `normalizeClosedPeriod(range)`；Calendar 独占关闭判定，Summary 保留 366 天、授权、幂等与 job/revision 行为。 |
 
 ## TEST-COACH-INSTRUCTION-001：配置指令驱动教练
 
-`backend/test/coach-instruction-library.spec.ts` 在专用 `/coach_test` PostgreSQL 上验证迁移、超级管理员权限、生产 Nest Module 装配、版本发布/固定/停用、通用学习、教材权限与草稿隔离、并发和真实 HTTP。`frontend/test/coach-instruction-library.browser.integration.spec.mjs` 使用生产控制器与同一真实测试库，验证后台发布、390px 弹窗可见、新建无教材对话与 SSE；认证与模型为测试夹具。真实模型质量、附件路径及线上仍未验收。
+以下保留历史验证范围。所列指令库测试及夹具在当前快照缺失，不能按这些旧路径直接复跑，也不能把当时结果作为当前版本门禁；恢复相应覆盖前应按现行 PromptAdmin/TeachingInstructions 契约重新定位测试。
+
+`历史测试路径 backend/test/coach-instruction-library.spec.ts（当前快照缺失）` 在专用 `数据库 coach_test` PostgreSQL 上验证迁移、超级管理员权限、生产 Nest Module 装配、版本发布/固定/停用、通用学习、教材权限与草稿隔离、并发和真实 HTTP。`历史测试路径 frontend/test/coach-instruction-library.browser.integration.spec.mjs（当前快照缺失）` 使用生产控制器与同一真实测试库，验证后台发布、390px 弹窗可见、新建无教材对话与 SSE；认证与模型为测试夹具。真实模型质量、附件路径及线上仍未验收。
 
 ## AI 模型配置（2026-09-04）
 
-`backend/test/ai-model-management.spec.ts` 经真实 Nest HTTP 检查现有提供商目录、普通管理员拒绝、超级管理员配置加密 Key、调用本机合成上游测试、可见性保持、配置变更清除测试结果、默认模型优先与网关错误脱敏。数据库/身份为隔离夹具，不代表真实 Key 或生产账号验收。与 Chat Port/KB 定向合计 23/23 通过；原指令库专用 PostgreSQL 回归 15/15。原 New API 独立接入测试已随废止方案移除。
+以下是 2026-09-04 历史证据；对应测试路径当前缺失，23/23 与 15/15 均未在本轮复验，不构成当前模型管理门禁。
+
+`历史测试路径 backend/test/ai-model-management.spec.ts（当前快照缺失）` 经真实 Nest HTTP 检查现有提供商目录、普通管理员拒绝、超级管理员配置加密 Key、调用本机合成上游测试、可见性保持、配置变更清除测试结果、默认模型优先与网关错误脱敏。数据库/身份为隔离夹具，不代表真实 Key 或生产账号验收。与 Chat Port/KB 定向合计 23/23 通过；原指令库专用 PostgreSQL 回归 15/15。原 New API 独立接入测试已随废止方案移除。

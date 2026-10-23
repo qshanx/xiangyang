@@ -54,6 +54,7 @@ runtime_env() {
   mkdir -p "$staging/private-assets/ingress" "$staging/private-assets/storage" "$staging/private-assets/document-version-incoming" "$staging/private-assets/document-version-staging" "$staging/private-assets/document-version-source"
   set_env DATABASE_URL "$db_url"; set_env APP_PORT "$backend_port"; set_env APP_HOST 127.0.0.1
   set_env CORS_ORIGIN "http://127.0.0.1:$frontend_port"; set_env OCR_SERVICE_URL "http://127.0.0.1:$ocr_port/ocr"
+  set_env PHOTO_LAYOUT_SERVICE_URL "http://127.0.0.1:$ocr_port/ocr"
   set_env LEARNING_ASSET_INGRESS_ROOT "$staging/private-assets/ingress"; set_env LEARNING_ASSET_STORAGE_ROOT "$staging/private-assets/storage"
   set_env DOCUMENT_VERSION_SOURCE_INCOMING_ROOT "$staging/private-assets/document-version-incoming"; set_env DOCUMENT_VERSION_SOURCE_STAGING_ROOT "$staging/private-assets/document-version-staging"; set_env DOCUMENT_VERSION_SOURCE_ROOT "$staging/private-assets/document-version-source"
   set_env LEARNING_SOURCE_FILE_ROOT "$staging/private-assets/document-version-source"
@@ -181,11 +182,30 @@ expect {
 }
 EXPECT
 }
+copy_local_snapshot() {
+  local source="$1" expected="$2" target="$3" partial="$3.partial" actual
+  [[ "$source" == /* && -f "$source" && -r "$source" ]] || fail '本地快照必须是可读的绝对文件路径'
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail '本地快照必须提供 SHA256'
+  cp "$source" "$partial"; chmod 600 "$partial"
+  actual=$(shasum -a 256 "$partial" | awk '{print $1}')
+  if [[ "$actual" != "$expected" ]]; then rm -f "$partial"; fail '本地快照校验失败，未触及数据库'; fi
+  if ! pg_restore --list "$partial" >/dev/null; then rm -f "$partial"; fail '本地快照格式无效，未触及数据库'; fi
+  mv "$partial" "$target"
+}
 sync() {
-  remote_config; layout
-  for command in expect security scp shasum pg_restore dropdb; do need "$command"; done
+  layout
+  for command in shasum pg_restore dropdb; do need "$command"; done
   local stamp remote_helper remote_output remote_dump remote_hash snapshot partial local_hash
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  if [[ -n "${LOCAL_STAGING_SNAPSHOT_FILE:-}" || -n "${LOCAL_STAGING_SNAPSHOT_SHA256:-}" ]]; then
+    mkdir -p "$staging/snapshots"; chmod 700 "$staging/snapshots"
+    snapshot="$staging/snapshots/local-$stamp.dump"
+    copy_local_snapshot "${LOCAL_STAGING_SNAPSHOT_FILE:-}" "${LOCAL_STAGING_SNAPSHOT_SHA256:-}" "$snapshot"
+    local_hash="$LOCAL_STAGING_SNAPSHOT_SHA256"
+    info '本地 staging 快照已校验（不是本轮生产同步）'
+  else
+  remote_config
+  for command in expect security scp; do need "$command"; done
   remote_helper="/data/xiangyang-maintenance/local-staging-snapshot-$stamp.sh"
   remote_output=$(ssh_capture "mkdir -p /data/xiangyang-maintenance && chmod 700 /data/xiangyang-maintenance")
   [[ -z "$(printf '%s' "$remote_output" | tr -d '[:space:]')" ]] || fail '远端快照目录初始化失败'
@@ -220,6 +240,7 @@ EXPECT
   [[ "$local_hash" == "$remote_hash" ]] || fail '下载快照校验失败'
   pg_restore --list "$partial" >/dev/null
   mv "$partial" "$snapshot"; chmod 600 "$snapshot"
+  fi
   stop; postgres
   # Invalidate the old restored source before any destructive database step.
   node "$root/scripts/local-staging-provenance.mjs" invalidate-snapshot "$root" "$runtime"
@@ -229,7 +250,7 @@ EXPECT
   pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --dbname="$pg_url" "$snapshot"
   psql "$pg_url" -Atqc "SELECT count(*) FROM \"_prisma_migrations\" WHERE finished_at IS NOT NULL" >/dev/null
   node "$root/scripts/local-staging-provenance.mjs" snapshot "$root" "$runtime" "$snapshot" "$local_hash"
-  info "真实数据库快照已恢复：$snapshot"
+  info "数据库快照已恢复：$snapshot"
   start
 }
 wait_url() { local name="$1" url="$2"; for _ in $(seq 1 30); do curl -fsS "$url" >/dev/null 2>&1 && { info "$name 已就绪：$url"; return; }; sleep 1; done; fail "$name 未能启动，请查看 $runtime/$name.log"; }

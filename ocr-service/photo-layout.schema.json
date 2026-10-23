@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Photo OCR layout v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "coordinateSpace", "lines"],
+  "properties": {
+    "version": { "const": 1 },
+    "coordinateSpace": { "const": "normalized_1000" },
+    "lines": {
+      "type": "array", "maxItems": 400,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "text", "confidence", "rect"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1, "maximum": 400 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "rect": {
+            "type": "object", "additionalProperties": false,
+            "required": ["x", "y", "width", "height"],
+            "properties": {
+              "x": { "type": "integer", "minimum": 0, "maximum": 999 },
+              "y": { "type": "integer", "minimum": 0, "maximum": 999 },
+              "width": { "type": "integer", "minimum": 1, "maximum": 1000 },
+              "height": { "type": "integer", "minimum": 1, "maximum": 1000 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

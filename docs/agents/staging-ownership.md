@@ -15,6 +15,8 @@ bash scripts/local-staging.sh start --owner issue:1012
 
 不同 worktree 的并行验收必须在各自私有 `.local-staging/instance.env` 中设置不同的 `LOCAL_STAGING_INSTANCE` 和 PostgreSQL/backend/frontend/OCR 端口。不同端口仍共用受管 gateway 的固定 `33107` 时，该端口也受到独占检查。
 
+独立实例可显式配置本地 staging 快照路径及 SHA256，经同一 `sync` 入口校验和恢复，使用方式见[隔离环境手册](../README-dev.md)。该输入不跳过租约，不继承源实例占用，也不停止源实例；只读快照的生成不得改变源数据库。目标恢复前校验失败保留原有效来源，进入恢复后失败继续标记“恢复未完成”。本地来源不能表述为本轮生产同步。
+
 需要复用已存在的 loopback gateway，可以明确配置：
 
 ```dotenv

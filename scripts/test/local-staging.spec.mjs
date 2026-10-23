@@ -14,6 +14,21 @@ const gatewayUrl = 'http://127.0.0.1:33107/health'
 const gatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
 const leaseGatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 2)'
 const fakeGatewayEnv = 'AI_GATEWAY_URL=http://127.0.0.1:33107\n'
+
+test('staging overrides inherited photo layout endpoints with its isolated OCR port', () => {
+  const source = readFileSync(new URL('../local-staging.sh', import.meta.url), 'utf8')
+  const setter = source.match(/^set_env\(\) \{[^\n]+$/m)?.[0]
+  const assignment = source.match(/^  set_env PHOTO_LAYOUT_SERVICE_URL[^\n]+$/m)?.[0]
+  assert.ok(setter && assignment)
+  const dir = mkdtempSync(join(tmpdir(), 'staging-ocr-env-'))
+  try {
+    const file = join(dir, 'synthetic.env')
+    writeFileSync(file, 'PHOTO_LAYOUT_SERVICE_URL=http://127.0.0.1:3093/ocr\nKEEP=synthetic\n')
+    const result = spawnSync('bash', ['-c', `${setter}\nenv_file="$1"\nocr_port=3198\n${assignment}`, 'fixture', file], {encoding:'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(file, 'utf8'), 'PHOTO_LAYOUT_SERVICE_URL=http://127.0.0.1:3198/ocr\nKEEP=synthetic\n')
+  } finally { rmSync(dir, {recursive:true, force:true}) }
+})
 // Exported functions override the hook's Homebrew PATH as well as the system PATH.
 // A fixture can therefore never contact a real database, service or deployment tool.
 const stubs = `

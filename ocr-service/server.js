@@ -23,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
 const { promisify } = require('util');
+const { recognizePhotoLayout, runPhotoProcess } = require('./photo-layout');
 const {
   aggregatePhysicalPages,
   hasExpectedOcrFileSignature,
@@ -82,6 +83,13 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
     try {
       const imagePages = prepareUploadedImagePage(filePath, req.file.mimetype, imageTempDir);
       if (imagePages) {
+        if (req.get('x-xiangyang-photo-layout') === '1') {
+          const layout = await recognizePhotoLayout(imagePages[0], {
+            platform: process.platform,
+            runAppleVisionBatch: (images, signal) => runAppleVisionBatch(images, 20000, true, signal),
+          });
+          return res.json({ success: true, pages: 1, text: layout.lines.map(line => line.text).join('\n'), layout });
+        }
         const ocrResult = await recognizeImages(imagePages, 1);
         const fullText = aggregatePhysicalPages(ocrResult.pages);
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
@@ -96,6 +104,7 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
     } finally {
       try { fs.rmSync(imageTempDir, { recursive: true }); } catch {}
     }
+    if (req.get('x-xiangyang-photo-layout') === '1') return res.status(400).json({ success: false, error: '题框定位仅支持单张图片', pages: 0, text: '' });
     if (req.file.mimetype !== 'application/pdf') throw new Error('不支持的试卷文件类型');
 
     const pageCount = await getPageCount(filePath);
@@ -181,7 +190,7 @@ app.post('/ocr', receiveOcrUpload, async (req, res) => {
 function cleanup(fp) { try { fs.unlinkSync(fp); } catch {} }
 
 function receiveOcrUpload(req, res, next) {
-  const middleware = req.get('x-xiangyang-paper-assessment') === '1'
+  const middleware = req.get('x-xiangyang-paper-assessment') === '1' || req.get('x-xiangyang-photo-layout') === '1'
     ? paperUpload.single('file')
     : upload.single('file');
   middleware(req, res, error => {
@@ -218,7 +227,8 @@ async function recognizeImages(pageImages, pageCount) {
     recognizeTesseract: async (images) => {
       const { createWorker } = require('tesseract.js');
       return recognizePageImages(images, {
-        createWorker,
+        createWorker: languages => createWorker(languages, 1, process.env.OCR_TESSDATA_DIR
+          ? { langPath: process.env.OCR_TESSDATA_DIR, gzip: false, cacheMethod: 'none' } : {}),
         timeoutMs: 60000,
         onPage: ({ pageNumber, text, error }) => {
           if (error?.message === 'TIMEOUT') console.warn(`[OCR] page ${pageNumber} timeout`);
@@ -230,15 +240,18 @@ async function recognizeImages(pageImages, pageCount) {
   });
 }
 
-async function runAppleVisionBatch(pageImages) {
+async function runAppleVisionBatch(pageImages, timeoutMs = VISION_BATCH_TIMEOUT_MS, layout = false, signal) {
   if (!fs.existsSync(APPLE_VISION_SCRIPT)) {
     throw new Error(`APPLE_VISION_SCRIPT_MISSING:${APPLE_VISION_SCRIPT}`);
   }
-  const { stdout } = await execFileAsync(
+  const args = [APPLE_VISION_SCRIPT, ...(layout ? ['--layout'] : []), ...pageImages];
+  const { stdout } = signal ? { stdout: await runPhotoProcess('swift', args, signal, 16 * 1024 * 1024) } : await execFileAsync(
     'swift',
-    [APPLE_VISION_SCRIPT, ...pageImages],
+    args,
     {
-      timeout: VISION_BATCH_TIMEOUT_MS,
+      timeout: timeoutMs,
+      signal,
+      killSignal: 'SIGKILL',
       maxBuffer: 16 * 1024 * 1024,
       encoding: 'utf8',
     },
