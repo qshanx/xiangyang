@@ -2,7 +2,8 @@
 # 本地 staging：数据库和运行配置均在 .local-staging；sync 从国内真实库刷新快照。
 set -Eeuo pipefail
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Keep the caller's supported Node version ahead of optional tool directories.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 if [[ "${PI_REPORT_ONLY:-0}" == 1 ]]; then

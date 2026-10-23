@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const urls = {
@@ -283,7 +283,7 @@ test('staging builds before stopping the running service and fails early for emp
       export -f initdb pg_ctl pg_isready createdb psql launchctl
       exec bash "$1" start
     `
-    const run = () => spawnSync('bash', ['-c', shell, 'fixture', join(root, 'scripts/local-staging.sh')], { cwd: root, env: { ...process.env, STUB_LOG: log }, encoding: 'utf8' })
+    const run = () => spawnSync('bash', ['-c', shell, 'fixture', join(root, 'scripts/local-staging.sh')], { cwd: root, env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, STUB_LOG: log }, encoding: 'utf8' })
     const missing = run()
     assert.notEqual(missing.status, 0)
     assert.match(missing.stderr, /依赖未安装完整/)
@@ -291,6 +291,7 @@ test('staging builds before stopping the running service and fails early for emp
     for (const component of ['backend', 'frontend', 'ocr-service']) writeFileSync(join(root, component, 'node_modules/.package-lock.json'), '{}')
     const failed = run()
     assert.equal(failed.status, 31, failed.stdout + failed.stderr)
+    assert.equal(readFileSync(join(root, '.local-staging/node-path'), 'utf8').trim(), join(dirname(process.execPath), 'node'), 'staging must preserve the caller Node used by local-ci')
     assert.equal(readFileSync(log, 'utf8'), 'build:--build backend --prepared\n', 'compile failure must never call launchctl or copy real configuration')
     assert.equal(existsSync(join(root, '.local-staging/backend.env')), false)
   } finally { rmSync(root, { recursive: true, force: true }) }
