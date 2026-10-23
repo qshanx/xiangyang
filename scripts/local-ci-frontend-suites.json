@@ -31,6 +31,7 @@
       ],
       "browser": [
         "mobile-release.browser.integration.spec.mjs",
+        "photo-two-entry.browser.integration.spec.mjs",
         "wrongbook-capture-entry.browser.integration.spec.mjs",
         "wrongbook-notebooks.browser.integration.spec.mjs",
         "wrongbook-subject-archive.browser.integration.spec.mjs"
@@ -83,15 +84,16 @@
       ],
       "browser": [
         "ai-coach-formula-layout.browser.integration.spec.mjs",
+        "photo-image-optimization.browser.integration.spec.mjs",
         "wrong-question-history-cards.browser.integration.spec.mjs",
         "wrong-question-stream.browser.integration.spec.mjs",
+        "wrongbook-notebooks.browser.integration.spec.mjs",
         "wrongbook-read-aloud.browser.integration.spec.mjs"
       ]
     },
     "frontend-question-card": {
       "sources": [
-        "frontend/src/components/student/CoachQuestionAnswer.vue",
-        "frontend/src/utils/aiCoachQuestion.ts"
+        "frontend/src/components/student/CoachQuestionAnswer.vue"
       ],
       "tests": [
         "ai-coach-question.spec.mjs",

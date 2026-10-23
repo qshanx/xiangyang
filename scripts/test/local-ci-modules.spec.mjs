@@ -101,9 +101,9 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
   const parent = moduleTests('frontend-student-learning')
   const shared = parent.filter(file => !file.includes('.browser.integration.'))
   const expected = {
-    'frontend-wrongbook': ['wrongbook-notebooks', 'wrongbook-subject-archive', 'mobile-release'],
+    'frontend-wrongbook': ['photo-two-entry', 'wrongbook-notebooks', 'wrongbook-subject-archive', 'mobile-release'],
     'frontend-photo-study': ['photo-two-entry', 'photo-inline-study', 'photo-region-unlink', 'photo-source-first'],
-    'frontend-wrong-coach': ['wrong-question-stream', 'wrong-question-history-cards', 'wrongbook-read-aloud'],
+    'frontend-wrong-coach': ['photo-image-optimization', 'wrongbook-notebooks', 'wrong-question-stream', 'wrong-question-history-cards', 'wrongbook-read-aloud'],
     'frontend-question-card': ['ai-coach-flow', 'coach-card-types', 'wrong-question-history-cards'],
   }
   for (const [component, names] of Object.entries(expected)) {
@@ -129,7 +129,7 @@ test('only reviewed source and test ownership narrows a frontend gate', () => {
     'frontend/src/views/student/PhotoSessionCoach.vue': 'frontend-photo-study',
     'frontend/src/views/student/WrongQuestionCoach.vue': 'frontend-wrong-coach',
     'frontend/src/utils/wrongCoachPresentation.ts': 'frontend-wrong-coach',
-    'frontend/src/utils/aiCoachQuestion.ts': 'frontend-question-card',
+    'frontend/src/utils/aiCoachQuestion.ts': 'frontend-student-learning',
     'frontend/src/components/student/CoachQuestionAnswer.vue': 'frontend-question-card',
     'frontend/test/ai-coach-open-question.spec.mjs': 'frontend-question-card',
     'frontend/test/wrongbook-notebooks.browser.integration.spec.mjs': 'frontend-wrongbook',
@@ -141,6 +141,10 @@ test('only reviewed source and test ownership narrows a frontend gate', () => {
     'frontend/test/photo-new-behavior.spec.mjs': 'frontend-student-learning',
   }
   for (const [file, component] of Object.entries(cases)) assert.equal(moduleComponent(file), component, file)
+  const parserBrowser = moduleBrowserTests(moduleComponent('frontend/src/utils/aiCoachQuestion.ts'))
+  for (const name of ['photo-image-optimization', 'ai-coach-formula-layout', 'wrong-question-stream', 'wrongbook-read-aloud', 'lesson-five-step-guided']) {
+    assert.ok(parserBrowser.includes(`test/${name}.browser.integration.spec.mjs`), `shared parser consumer: ${name}`)
+  }
   for (const file of ['frontend/src/router/index.ts', 'frontend/src/modules/auth-session.ts', 'frontend/src/utils/richMarkdown.ts', 'frontend/src/style.css', 'frontend/src/components/NewSharedHelper.vue']) assert.equal(moduleComponent(file), null, file)
   assert.equal(classify(['frontend/src/views/student/WrongBook.vue', 'frontend/src/components/NewSharedHelper.vue']), 'frontend')
   assert.deepEqual(normalizeComponents(['frontend-wrongbook', 'frontend']), ['frontend'])
