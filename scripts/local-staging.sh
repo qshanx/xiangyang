@@ -282,7 +282,11 @@ status() {
 }
 prepare() {
   node "$root/scripts/local-staging-provenance.mjs" assert-restored "$root" "$runtime"
-  for directory in backend frontend ocr-service; do [[ -f "$root/$directory/node_modules/.package-lock.json" ]] || fail "$directory 依赖未安装完整；请先安装锁定依赖"; done
+  for directory in backend frontend ocr-service; do
+    [[ -f "$root/$directory/node_modules/.package-lock.json" ]] || fail "$directory 依赖未安装完整；请先安装锁定依赖"
+    # Validate the installed transitive tree without installing or contacting a registry.
+    (cd "$root/$directory" && npm ls --all --offline >/dev/null 2>&1) || fail "$directory 启动依赖缺失或损坏；请先修复锁定依赖树"
+  done
   # Load the actual startup dependencies before stopping an existing instance.
   node "$root/frontend/node_modules/vite/bin/vite.js" --version >/dev/null || fail 'frontend 启动依赖缺失或损坏'
   (

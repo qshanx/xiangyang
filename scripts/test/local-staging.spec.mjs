@@ -270,13 +270,29 @@ test('Windows health compatibility quotes its project path and preserves the del
 test('staging builds before stopping the running service and fails early for empty dependency directories', () => {
   const root = mkdtempSync(join(tmpdir(), 'staging-build-'))
   const log = join(root, 'commands')
+  const installModule = (component, name, dependencies = {}) => {
+    const directory = join(root, component, 'node_modules', name)
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0', dependencies }))
+    writeFileSync(join(directory, 'index.js'), 'module.exports = {}')
+  }
+  const lockTree = (component, names) => {
+    const packages = Object.fromEntries(names.map(name => {
+      const file = join(root, component, 'node_modules', name, 'package.json')
+      return [`node_modules/${name}`, existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { version: '1.0.0' }]
+    }))
+    writeFileSync(join(root, component, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }))
+  }
   try {
     mkdirSync(join(root, 'scripts'))
     copyFileSync(new URL('../local-staging.sh', import.meta.url), join(root, 'scripts/local-staging.sh'))
     writeFileSync(join(root, 'scripts/local-staging-lease.mjs'), 'import {spawnSync} from "node:child_process";if(process.argv[2]==="run"){const args=process.argv.slice(process.argv.indexOf("--")+1);const r=spawnSync("bash",["scripts/local-staging.sh",...args],{stdio:"inherit",env:{...process.env,LOCAL_STAGING_LEASE_TOKEN:"fixture"}});process.exit(r.status??1)}\n')
     writeFileSync(join(root, 'scripts/local-staging-provenance.mjs'), '')
     writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
-    for (const component of ['backend', 'frontend', 'ocr-service']) mkdirSync(join(root, component, 'node_modules'), { recursive: true })
+    for (const component of ['backend', 'frontend', 'ocr-service']) {
+      mkdirSync(join(root, component, 'node_modules'), { recursive: true })
+      writeFileSync(join(root, component, 'package.json'), JSON.stringify({ name: `fixture-${component}`, version: '1.0.0', dependencies: {} }))
+    }
     const shell = `
       initdb() { return 0; }; pg_ctl() { return 0; }; pg_isready() { return 0; }; createdb() { return 0; }; psql() { return 0; }
       launchctl() { echo stopped >> "$STUB_LOG"; return 0; }
@@ -288,48 +304,49 @@ test('staging builds before stopping the running service and fails early for emp
     assert.notEqual(missing.status, 0)
     assert.match(missing.stderr, /依赖未安装完整/)
     assert.equal(existsSync(log), false, 'empty dependency directories must fail before build or stop')
-    for (const component of ['backend', 'frontend', 'ocr-service']) writeFileSync(join(root, component, 'node_modules/.package-lock.json'), '{}')
+    for (const component of ['backend', 'frontend', 'ocr-service']) lockTree(component, [])
     const missingVite = run()
     assert.notEqual(missingVite.status, 0)
     assert.match(missingVite.stderr, /frontend 启动依赖缺失或损坏/)
     assert.equal(existsSync(log), false, 'a lockfile alone must not allow stopping the old service')
     mkdirSync(join(root, 'frontend/node_modules/vite/bin'), { recursive: true })
     writeFileSync(join(root, 'frontend/node_modules/vite/bin/vite.js'), 'console.log("fixture vite")')
-    writeFileSync(join(root, 'frontend/package.json'), JSON.stringify({ type: 'module', dependencies: { vue: 'fixture' } }))
-    writeFileSync(join(root, 'frontend/node_modules/vite/package.json'), JSON.stringify({ type: 'module', exports: './index.mjs' }))
+    writeFileSync(join(root, 'frontend/package.json'), JSON.stringify({ name: 'fixture-frontend', version: '1.0.0', type: 'module', dependencies: { vue: '1.0.0', vite: '1.0.0', sass: '1.0.0', 'element-plus': '1.0.0', '@vitejs/plugin-vue': '1.0.0' } }))
+    writeFileSync(join(root, 'frontend/node_modules/vite/package.json'), JSON.stringify({ name: 'vite', version: '1.0.0', type: 'module', exports: './index.mjs' }))
     writeFileSync(join(root, 'frontend/node_modules/vite/index.mjs'), "import {pathToFileURL} from 'node:url'; export async function resolveConfig() { return import(pathToFileURL(process.cwd() + '/vite.config.mjs')) }")
     writeFileSync(join(root, 'frontend/vite.config.mjs'), "import vue from '@vitejs/plugin-vue'; export default {plugins:[vue]}")
-    for (const name of ['vue', 'sass']) {
-      mkdirSync(join(root, 'frontend/node_modules', name), { recursive: true })
-      writeFileSync(join(root, 'frontend/node_modules', name, 'index.js'), 'module.exports = {}')
-    }
+    for (const name of ['vue', 'sass', '@element-plus/icons-vue']) installModule('frontend', name)
+    installModule('frontend', 'element-plus', { '@element-plus/icons-vue': '1.0.0' })
+    lockTree('frontend', ['vue', 'vite', 'sass', 'element-plus', '@vitejs/plugin-vue', '@element-plus/icons-vue'])
     const missingVitePlugin = run()
     assert.notEqual(missingVitePlugin.status, 0)
     assert.match(missingVitePlugin.stderr, /frontend 启动依赖缺失或损坏/)
     assert.equal(existsSync(log), false, 'Vite version success must not hide a missing startup configuration plugin')
-    mkdirSync(join(root, 'frontend/node_modules/@vitejs/plugin-vue'), { recursive: true })
-    writeFileSync(join(root, 'frontend/node_modules/@vitejs/plugin-vue/index.js'), 'module.exports = {}')
+    installModule('frontend', '@vitejs/plugin-vue')
+    rmSync(join(root, 'frontend/node_modules/@element-plus/icons-vue'), { recursive: true })
+    const missingTransitive = run()
+    assert.notEqual(missingTransitive.status, 0)
+    assert.match(missingTransitive.stderr, /frontend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'a missing transitive app dependency must fail before build or stop')
+    installModule('frontend', '@element-plus/icons-vue')
+    writeFileSync(join(root, 'ocr-service/package.json'), JSON.stringify({ name: 'fixture-ocr', version: '1.0.0', dependencies: Object.fromEntries(['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist'].map(name => [name, '1.0.0'])) }))
+    lockTree('ocr-service', ['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist'])
     const missingOcr = run()
     assert.notEqual(missingOcr.status, 0)
     assert.match(missingOcr.stderr, /ocr-service 启动依赖缺失或损坏/)
     assert.equal(existsSync(log), false)
-    for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas']) {
-      mkdirSync(join(root, 'ocr-service/node_modules', name), { recursive: true })
-      writeFileSync(join(root, 'ocr-service/node_modules', name, 'index.js'), 'module.exports = {}')
-    }
+    for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist']) installModule('ocr-service', name)
     mkdirSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build'), { recursive: true })
     writeFileSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build/pdf.mjs'), 'export {}')
-    writeFileSync(join(root, 'backend/package.json'), JSON.stringify({ dependencies: { '@nestjs/core': 'fixture', '@prisma/client': 'fixture' } }))
+    writeFileSync(join(root, 'backend/package.json'), JSON.stringify({ name: 'fixture-backend', version: '1.0.0', dependencies: { '@nestjs/core': '1.0.0', '@prisma/client': '1.0.0' } }))
+    lockTree('backend', ['@nestjs/core', '@prisma/client'])
     // A successful cached builder must not let incomplete runtime dependencies reach stop.
     writeFileSync(join(root, 'scripts/local-ci.sh'), 'echo cache-hit >> "$STUB_LOG"\nexit 0\n')
     const missingBackend = run()
     assert.notEqual(missingBackend.status, 0)
     assert.match(missingBackend.stderr, /backend 启动依赖缺失或损坏/)
     assert.equal(existsSync(log), false, 'missing backend dependencies must fail even when the builder would hit its cache')
-    for (const name of ['@nestjs/core', '@prisma/client']) {
-      mkdirSync(join(root, 'backend/node_modules', name), { recursive: true })
-      writeFileSync(join(root, 'backend/node_modules', name, 'index.js'), 'module.exports = {}')
-    }
+    for (const name of ['@nestjs/core', '@prisma/client']) installModule('backend', name)
     writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
     const failed = run()
     assert.equal(failed.status, 31, failed.stdout + failed.stderr)
