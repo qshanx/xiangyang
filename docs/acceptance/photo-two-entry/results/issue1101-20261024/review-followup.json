@@ -118,6 +118,21 @@
       "encoding": "gzip+base64"
     },
     {
+      "file": "raw/ci-ffcc8935-backend-student-learning.log.json",
+      "sha256": "66b70d66989e4ac504761909fc36822cbe49900d16ea08ed2b02ac14615025cc",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-ffcc8935-plan.json.json",
+      "sha256": "cac7da44fee7f82f9a47e758c5fd280527bfde20feab4d1ff5aaab02258a0afa",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-ffcc8935-summary.txt.json",
+      "sha256": "8278abb469909c057fed59016ee1666160c81699405db2ba76ac223c72915020",
+      "encoding": "gzip+base64"
+    },
+    {
       "file": "raw/diagnostic-146-frontend-student-learning.log.gz.json",
       "sha256": "5c15731f46da1122c6df298abbf3ad0b96ddd4c6e1cd4a12b851d62aa0d1a57d",
       "encoding": "gzip+base64"

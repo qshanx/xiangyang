@@ -1,0 +1,60 @@
+{
+  "runtimeCommit": "1905108d77671592db39387ac750a6340a267c95",
+  "completionEvidenceTestCommit": "ffcc8935d723cd817e0a632e621126be89787ba1",
+  "runtimeFingerprint": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+  "realTestFingerprint": "c4f92d09cb9d4d909e361b1f7a8ee42e45800af8fa241bc7eecae7239a963db4",
+  "runs": [
+    {
+      "sourceCommit": "1905108d77671592db39387ac750a6340a267c95",
+      "run": "20261025-003042-53868",
+      "status": "failed during confirmed host sleep; not waived"
+    },
+    {
+      "sourceCommit": "1905108d77671592db39387ac750a6340a267c95",
+      "run": "20261025-013833-69779",
+      "status": "passed after temporary sleep prevention, unchanged source/timeouts/tests",
+      "backend": {
+        "tests": 868,
+        "passed": 847,
+        "skipped": 21,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "frontend": {
+        "tests": 310,
+        "passed": 310,
+        "skipped": 0
+      },
+      "browser": {
+        "tests": 383,
+        "passed": 383,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "sourceCommit": "ffcc8935d723cd817e0a632e621126be89787ba1",
+      "run": "20261025-015053-91155",
+      "status": "default planned backend-student-learning passed after test-only stronger toast visibility/wording assertions; runtime and frontend tests unchanged",
+      "backend": {
+        "tests": 868,
+        "passed": 847,
+        "skipped": 21,
+        "failed": 0,
+        "cancelled": 0
+      }
+    }
+  ],
+  "freshRealHttpPg": {
+    "selectedRecordGroups": 12,
+    "rebuiltHttpPrisma": true,
+    "extraReadJudgments": 0
+  },
+  "notRun": [
+    "Full CI (not authorized)",
+    "Production request assessment/Tom-She original round verification",
+    "Actual model quality and real ASR/manual microphone acceptance",
+    "Repair-version human acceptance"
+  ],
+  "scope": "AC-1101 incremental fix only; parent AC-03/04/05 not marked delivered"
+}
