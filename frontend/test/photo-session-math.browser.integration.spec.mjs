@@ -355,10 +355,10 @@ async function assertSavedPhotoDiagram(page, questionTitle) {
  if(!await page.$eval('.workspace > aside details',details=>details.open))await page.click('.workspace > aside summary')
  await page.waitForSelector('.workspace > aside .rich-copy',{visible:true})
  assert.equal(await page.$eval('.workspace > aside .rich-copy',node=>node.innerText.trim()),questionTitle,'restored and completed SSE maps preserve the rendered original question')
- await page.waitForSelector('.learning-panel .voice-input-button[aria-label="按住说话"]',{visible:true})
- await page.$eval('.learning-panel .voice-input-button',button=>button.scrollIntoView({block:'center',inline:'nearest'}))
- await page.waitForFunction(()=>{const button=document.querySelector('.learning-panel .voice-input-button'),rect=button?.getBoundingClientRect();return rect&&rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))})
- const voice=await page.$eval('.learning-panel .voice-input-button',button=>{const rect=button.getBoundingClientRect(),style=getComputedStyle(button);return{width:rect.width,height:rect.height,visible:button.getClientRects().length>0&&style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)>0}})
+ await page.waitForSelector('.learning-panel textarea[aria-label="给教练的消息"]',{visible:true})
+ await page.$eval('.learning-panel textarea[aria-label="给教练的消息"]',button=>button.scrollIntoView({block:'center',inline:'nearest'}))
+ await page.waitForFunction(()=>{const button=document.querySelector('.learning-panel textarea[aria-label="给教练的消息"]'),rect=button?.getBoundingClientRect();return rect&&rect.top>=0&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))})
+ const voice=await page.$eval('.learning-panel textarea[aria-label="给教练的消息"]',button=>{const rect=button.getBoundingClientRect(),style=getComputedStyle(button);return{width:rect.width,height:rect.height,visible:button.getClientRects().length>0&&style.display!=='none'&&style.visibility==='visible'&&Number(style.opacity)>0}})
  assert.ok(voice.visible&&voice.width>=44&&voice.height>=44,'the original voice entrance remains visible within the viewport and unobscured beside the saved diagram')
 }
 for (const [saved,width] of [[true,1440],[false,390]]) test(`拍题独立学习保存的几何图关系完整，${saved?'直接恢复':'SSE完成后重载'} ${width}`,{skip:!base||!chrome,timeout:25000},()=>mapBrowser(async browser=>{
@@ -595,8 +595,8 @@ test('拍题开放题语音仅回填草稿，显式提交才绑定当前题并�
  const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: false, dialoguePractice: { status: 'active', rounds: [{ id: 'spoken-open', prompt: '用自己的话说明理由。', options: [], multiple: false, closed: false, responses: [] }] } }, { setupVoice, expectedAnswer: '音频已接收' })
  try {
   const { page } = fixture
-  await page.waitForSelector('button[aria-label="按住说话"]:not(:disabled)')
-  const button = await page.$eval('button[aria-label="按住说话"]', element => { const bounds = element.getBoundingClientRect(); return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } })
+  await page.waitForSelector('textarea[aria-label="给教练的消息"]:not([readonly])')
+  const button = await page.$eval('textarea[aria-label="给教练的消息"]', element => { const bounds = element.getBoundingClientRect(); return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } })
   await page.mouse.move(button.x, button.y); await page.mouse.down(); await page.waitForSelector('.voice-recording-feedback')
   assert.equal(await page.$eval('.question-card > button.primary', button => button.disabled), true)
   await page.mouse.up(); await page.waitForFunction(() => document.querySelector('textarea')?.value === '音频已接收')
@@ -619,15 +619,16 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 4
    const placement = await page.evaluate(() => {
     const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
     const hit = selector => { const el = document.querySelector(selector), r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
-    return { input: rect('.input-row'), text: rect('textarea'), upload: rect('.desktop-upload'), save: rect('.learning-controls > .stage-next'), voice: rect('.voice-input-button'), send: rect('.input-row button[type=submit]'), uploadHit: hit('.desktop-upload'), saveHit: hit('.learning-controls > .stage-next'), overflow: document.documentElement.scrollWidth > innerWidth }
+    return { input: rect('.input-row'), text: rect('textarea'), upload: rect('.desktop-upload'), save: rect('.learning-controls > .stage-next'), send: rect('.input-row button[type=submit]'), uploadHit: hit('.desktop-upload'), saveHit: hit('.learning-controls > .stage-next'), overflow: document.documentElement.scrollWidth > innerWidth }
    })
    assert.ok(placement.save.bottom <= placement.input.top - 4, '完成本题位于输入框上方的阶段操作区')
    assert.ok(Math.abs(placement.save.right - placement.input.right) <= 2, '完成本题与输入框右边缘对齐')
-   assert.ok(placement.text.width >= placement.input.width - 24, '文字输入占完整一行')
-   assert.ok(placement.upload.top >= placement.text.bottom - 1, '上传位于文字下方工具栏')
-   assert.ok(placement.upload.right <= placement.voice.left && placement.voice.right <= placement.send.left, '工具栏左上传，右语音和发送')
+   assert.ok(placement.upload.right <= placement.text.left && placement.text.right <= placement.send.left, '上传、唯一文字/语音输入和发送横排')
+   assert.ok(placement.input.height <= 70, '空草稿输入卡保持紧凑高度')
+   assert.ok(placement.text.width >= (width < 900 ? 100 : 300), '输入框保留可用的文字空间')
+   assert.equal(await page.$('button[aria-label="按住说话"]'), null, '不得重新引入独立语音按钮')
    assert.equal(placement.overflow, false)
-   for (const control of [placement.upload, placement.save, placement.voice, placement.send]) {
+   for (const control of [placement.upload, placement.save, placement.text, placement.send]) {
     assert.ok(control.width >= 44 && control.height >= 44, '控件保留完整点击区域')
     assert.ok(control.left >= 0 && control.right <= width + 1 && control.top >= 0 && control.bottom <= (width < 900 ? 844 : 900), '操作位于可见视窗内')
    }

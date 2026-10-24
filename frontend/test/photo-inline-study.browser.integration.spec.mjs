@@ -185,16 +185,16 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await assertOriginalStudy(sid1)
    assert.equal(streams.length,2,'returning reuses the authoritative saved map');assert.deepEqual(mapRequests,[sid1,sid2]);assert.deepEqual(loads,[sid1,sid2,sid1]);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1','teacher:c2','teacher:c1'])
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1','recognize:c2'])
-   const voice=await page.$('.photo-session-coach [aria-label="按住说话"]');assert.ok(voice,'the original independent coaching page preserves voice input')
+   const voice=await page.$('.photo-session-coach textarea[aria-label="给教练的消息"]');assert.ok(voice,'the original independent coaching page preserves voice input')
    await voice.evaluate(el=>el.scrollIntoView({block:'center'}))
    if(width===390&&theme==='garden'){
-    await page.waitForSelector('.photo-session-coach .voice-input-button:not(:disabled)')
+    await page.waitForSelector('.photo-session-coach textarea:not([readonly])')
     // Fake microphone, real MediaRecorder/HTTP transport; ASR is the fixed receiver above.
     const loadsBeforeRecording=loads.length,teachersBeforeRecording=calls.filter(call=>call.startsWith('teacher:')).length
-    const cancelledVoiceBounds=await voice.boundingBox();await page.mouse.move(cancelledVoiceBounds.x+cancelledVoiceBounds.width/2,cancelledVoiceBounds.y+cancelledVoiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback')
-    // Keep the recording pointer held while the original return handler cancels and leaves.
+    await voice.focus();await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback')
+    // Keep Space held while the original return handler cancels and leaves.
     await page.$eval('[aria-label="返回本次上传"]',el=>el.click())
-    await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach')&&!document.querySelector('.voice-recording-feedback'));await page.mouse.up()
+    await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach')&&!document.querySelector('.voice-recording-feedback'));await page.keyboard.up('Space')
     await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
     assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'returning does not open another coaching session')
     assert.equal(received.length,0,'returning cancels the held recording without uploading old audio')
@@ -202,9 +202,9 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     assert.equal(await page.$eval('.photo-session-coach textarea',el=>el.value),'','cancelled recording cannot contaminate the second draft')
     await returnToReview();await activate('.region-box[aria-label="核对第 1 题"]:not(:disabled)');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
     assert.equal(received.length,0);assert.equal(actions.length,0,'cancel, return and selection do not send a learner message');assert.deepEqual(mapRequests,[sid1,sid2],'cached sessions do not request new maps')
-    const returnedVoice=await page.waitForSelector('.photo-session-coach .voice-input-button:not(:disabled)');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
+    const returnedVoice=await page.waitForSelector('.photo-session-coach textarea:not([readonly])');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
     await page.$eval('.photo-session-coach textarea',el=>{el.setSelectionRange(el.value.length,el.value.length)})
-    const voiceBounds=await returnedVoice.boundingBox();await page.mouse.move(voiceBounds.x+voiceBounds.width/2,voiceBounds.y+voiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
+    await returnedVoice.focus();await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback');await page.keyboard.up('Space')
     await page.waitForFunction(()=>document.querySelector('.photo-session-coach textarea')?.value.includes('音频已接收'))
     assert.equal(received.length,1);assert.equal(received[0].contextId,sid1);assert.equal(received[0].surface,'photo_session');assert.ok(received[0].size>0);assert.equal(actions.length,0,'dictation stays draft until send')
     await page.click('.photo-session-coach button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.photo-session-coach textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')

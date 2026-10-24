@@ -9,6 +9,12 @@
 - 共享用例归属：`photo-image-optimization.browser.integration.spec.mjs` 同时保护拍题图片和普通错题辅导附件失败/刷新/身份恢复，两个细组都须选中，组件选择回归固定该要求。
 - 跨页与公共解析：拍题双入口同时覆盖错题本，分本目录同时覆盖辅导返回；`aiCoachQuestion.ts` 走父学习范围，保留普通消息、地图、朗读、课程回退的解析保护，答题控件本体仍使用细组。
 
+## TEST-COACH-SINGLE-VOICE-ENTRY-001
+
+- 来源：[#1066 输入区纠正](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6379011293)，阿磊要求为反复重加语音按钮建立防回归。
+- 资产：`frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`。两个辅导页在手机320/390/430、电脑1024/1440检查只有一个输入框、没有独立“按住说话”或语音/录音按钮；拍题页另以双主题、横屏、真实 MediaRecorder 与 HTTP 接收器验证空格/触摸录音、回填、手动发送及取消/切阶段/离页保护。短空格仍可输入，权限和可用性失败继续降级文字。
+- 执行：`bash scripts/local-ci.sh` 按受影响学习组件分流。ASR 内容与业务回复受控，不代表真实供应商转写或手机真机验收。测试资产存在不代表当前版本已通过，实际结果留在 Issue。
+
 ## TEST-PHOTO-INDEPENDENT-CHOICE-001
 
 - 状态：实现与测试资产已覆盖；真实原图专项、准确版本及执行结果以 #1066 后续记录为准；来源：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-06、[五道独立选择题确认](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6342238353)。

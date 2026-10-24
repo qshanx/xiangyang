@@ -181,6 +181,8 @@ const busy = ref(false)
 
 最低保证：availability 仅 error 时提示重试且文字输入可继续；录音光晕仅 recording 时展示，pointer 与 keyboard 文案不同、`role=status`、不拦截点击并适配 viewport/输入框锚点。录音专用变量 `--gradient-voice-recording`、`--color-voice-recording-*` 是已批准的局部例外，保留 reduced-motion；不能改成每种主题主色。
 
+错题辅导和拍题辅导只保留输入框语音入口：电脑聚焦后按住空格、松开回填，手机长按空输入框；不再增加独立“按住说话”或话筒按钮。识别文字仅回填草稿，须手动发送。确认来源：[#1066 输入区纠正](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6379011293)。
+
 受保护行为：短空格正常输入、输入法/修饰键不触发录音；长按松开结束；准备/转写状态不误显示光晕；上下文或阶段切换取消；结果只合入原草稿，不能覆盖已更新草稿；已有字数上限与发送语义不变。真实权限、安全上下文、麦克风与 availability/transcription 请求继续由 composable 负责，展示组件不授予能力。
 
 验证：error→retry、其他 status 隐藏、文字降级；真实 pointer/空格、取消、麦克风权限失败、键盘弹出、双端定位、reduced-motion；真实后端转写与会话/草稿不串写。仅展示录音动画不能证明实际录音可用。
