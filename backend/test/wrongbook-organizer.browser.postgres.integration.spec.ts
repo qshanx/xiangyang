@@ -6,9 +6,10 @@ import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from '@nestjs/core'
 import { PassportModule } from '@nestjs/passport'
 import { JwtService } from '@nestjs/jwt'
 import { PrismaClient } from '@prisma/client'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:net'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp = require('sharp')
@@ -75,10 +76,19 @@ test('organizer: actual Vue/Nest/PostgreSQL collection return and existing/new n
     const puppeteer = require('../../frontend/node_modules/puppeteer-core')
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); page.setDefaultTimeout(8000)
+    const counts = { collections: 0, assignments: 0, notebookCreates: 0 }
+    const records: any[] = []
+    page.on('request', (request: any) => {
+      const path = new URL(request.url()).pathname
+      if (request.method() === 'POST' && path.endsWith('/collect')) counts.collections++
+      if (request.method() === 'PATCH' && /wrong-question-notebooks\/\d+\/questions$/.test(path)) counts.assignments++
+      if (request.method() === 'POST' && path.endsWith('/wrong-question-notebooks')) counts.notebookCreates++
+    })
     await page.evaluateOnNewDocument((value: string) => { localStorage.setItem('xy-token', value); localStorage.setItem('xy-role', 'student') }, token)
     const evidence = await mkdtemp(join(tmpdir(), 'issue1066-real-organizer-'))
     const image = await sharp({ create: { width: 80, height: 60, channels: 3, background: 'white' } }).png().toBuffer()
     for (const width of [1440, 390]) {
+      const beforeCounts = { ...counts }
       sample = `合成归本题-${width}：2+3=?`
       const batch = await call('photo-study/batches', 'POST', { mode: 'collect', collectionStyle: 'manual_single', requestId: `batch-${width}` })
       const form = new FormData(); form.set('file', new Blob([Uint8Array.from(image)], { type: 'image/png' }), 'synthetic.png'); form.set('requestId', `page-${width}`)
@@ -137,7 +147,15 @@ test('organizer: actual Vue/Nest/PostgreSQL collection return and existing/new n
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await page.screenshot({ path: join(evidence, `organizer-${width}.png`), fullPage: true })
       assert.equal(await prisma.photoStudyCandidate.count({ where: { batchId: batch.id, wrongQuestionId: id } }), 1, '刷新不重复收录')
+      const delta = { collections: counts.collections - beforeCounts.collections, assignments: counts.assignments - beforeCounts.assignments, notebookCreates: counts.notebookCreates - beforeCounts.notebookCreates }
+      assert.deepEqual(delta, { collections: 1, assignments: 2, notebookCreates: 1 }, '真实请求计数包含刷新保护')
+      records.push({ width, wrongQuestionId: id, existingNotebookId: existing.id, createdNotebookId: created.id, returnedNotebookId: projected.notebookId, subject: projected.subject, before: facts(original), after: facts(final), requests: delta })
     }
+    const paths = ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/PhotoStudy.vue', 'frontend/src/components/photo-study/PhotoBatchReview.vue', 'backend/test/wrongbook-organizer.browser.postgres.integration.spec.ts']
+    const fingerprints = Object.fromEntries(await Promise.all(paths.map(async path => [path, createHash('sha256').update(await readFile(join('..', path))).digest('hex')])))
+    const result = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), fingerprints, records }
+    await writeFile(join(evidence, 'result.json'), JSON.stringify(result, null, 2))
+    console.log(`REAL_ORGANIZER_RESULT ${JSON.stringify(result)}`)
     console.log(`REAL_ORGANIZER_EVIDENCE ${evidence}`)
   } finally {
     if (browser) await browser.close()
