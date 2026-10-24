@@ -122,5 +122,33 @@
       "file": "dual-themes/issue1101-smart-blue-passed-430.png",
       "sha256": "5b1d756e865e136e54fb862e7912827d1a4936af4daaa989c2ebdb3f514cf441"
     }
-  ]
+  ],
+  "formalCI": {
+    "commit": "42b5a1fad43d5da7b82af1cf734b7fdf3f38097d",
+    "run": "20261025-021439-32843",
+    "scope": "default frontend-student-learning",
+    "frontend": {
+      "tests": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0
+    },
+    "browser": {
+      "tests": 383,
+      "passed": 383,
+      "failed": 0,
+      "skipped": 0
+    },
+    "execution": {
+      "phase": "student-learning-browser",
+      "elapsedMs": 516666,
+      "result": "executed",
+      "cacheDecision": "environment-changed",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    },
+    "runtimeSha256": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+    "testSha256": "c320de2e73aadb5a8b21a7385f9ec8cf8304736c744039377b8a6f5135c37a4a"
+  }
 }
