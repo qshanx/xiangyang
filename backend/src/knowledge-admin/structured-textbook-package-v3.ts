@@ -134,12 +134,13 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     figureRows.push({ ...figure, imageDataUrl: asset.dataUrl, deliveryImageSha256: asset.sha256, originalPngSha256: asset.originalPngSha256 })
     for (const owner of [...refs(figure.ownerQuestionRefs || []), ...refs(figure.solutionOwnerQuestionRefs || [])]) if (!cards.has(owner)) fail('FIGURE_OWNER')
     for (const point of refs(figure.knowledgePointRefs || [])) if (!points.has(point)) fail('FIGURE_POINT')
+    for (const point of refs(figure.sourceDeclaredKnowledgePointRefs || [])) if (!points.has(point)) fail('FIGURE_POINT')
   }
   const checkFigures = (values: unknown, owner: string, solution = false) => {
     return refs(values).map(ref => {
       const figure = figures.get(ref)
       if (!figure) fail('FIGURE_REFERENCE')
-      const owners = solution ? [...(figure.solutionOwnerQuestionRefs || []), ...(figure.ownerQuestionRefs || [])] : figure.ownerQuestionRefs || []
+      const owners = solution ? figure.solutionOwnerQuestionRefs || [] : figure.ownerQuestionRefs || []
       if (!owners.includes(owner) || (!solution && figure.usage === 'solution')) fail('FIGURE_OWNER_LINK')
       return ref
     })
@@ -196,6 +197,9 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     if (q.originalText !== undefined && normalized(text(q.originalText)) !== normalized(original)) fail('QUESTION_ORIGINAL_TEXT')
     const texts = [q.stem, ...parts.map(p => p.text), ...array(q.options, 50).map(o => text(typeof o === 'string' ? o : o.text))]
     if (texts.some(t => !normalized(original).includes(normalized(t)))) fail('QUESTION_DISPLAY_TEXT')
+    // Keep the verified full body whenever the structured fragments omit even
+    // a source prefix/label. The original tree remains available in JSON.
+    const displayMode = normalized(texts.join('\n')) === normalized(original) ? 'structured' : 'original_text'
     const allowedPages = new Set(lessonMap.get(q.lessonRef)!.sourcePageRefs.map((r: string) => Number(r.split(':').pop())))
     if (spans.some(span => !allowedPages.has(span.physicalPageNumber))) fail('QUESTION_SOURCE_LESSON')
     parts.forEach(p => { if (p.sourceSpans && normalized(sourceText(p.sourceSpans)) !== normalized(p.text)) fail('PART_SOURCE_TEXT') })
@@ -211,18 +215,27 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     if (q.sourceSolution) {
       const solution = object(q.sourceSolution)
       if (normalized(sourceText(solution.sourceSpans)) !== normalized(text(solution.text))) fail('SOLUTION_SOURCE_TEXT')
+      if (spans.some(questionSpan => solution.sourceSpans.some((solutionSpan: Span) => questionSpan.physicalPageNumber === solutionSpan.physicalPageNumber
+        && Math.max(questionSpan.start, solutionSpan.start) < Math.min(questionSpan.end, solutionSpan.end)))) fail('SOLUTION_OVERLAP')
       const solutionFigures = checkFigures(solution.figureRefs || [], ref, true)
       sourceSolution = { ...solution, figureRefs: solutionFigures, sourceBlockRefs: blocks(ref + ':solution', q.lessonRef, solution.sourceSpans, 'solution', solutionFigures) }
     }
-    const value = { ...q, originalText: original, sourceBlockRefs, sourceSolution, contextQuestionRefs, contextText, ragEligible: false }
+    const value = { ...q, originalText: original, displayMode, sourceBlockRefs, sourceSolution, contextQuestionRefs, contextText, ragEligible: false }
     normalizedCards.set(ref, value)
     contents.push({ type: 'TEXTBOOK_QUESTION_CARD', title: q.sourceColumn, pageNumber: spans[0].physicalPageNumber,
-      content: [q.stem, ...parts.map(p => p.text)].filter(Boolean).join('\n'), metadata: {
+      content: original, metadata: {
         textbookBlockKey: `question-card:${ref}`, structuredKind: 'question_card', contentRole: 'question_card', ragEligible: false,
         knowledgePointKeys: q.knowledgePointRefs, lessonRef: q.lessonRef, sectionCode: lessonMap.get(q.lessonRef)!.sectionCode,
         chapterPath: lessonChapter.get(q.lessonRef)!.title, sourcePages: [...new Set(spans.map(s => s.physicalPageNumber))],
         figureRefs, sourceBlockRefs, questionRef: ref, questionCard: value,
       } })
+  }
+  // Validate both directions, separately for question, hidden solution and
+  // knowledge-point article images. Merely knowing an owner exists is not enough.
+  for (const [ref, figure] of figures) {
+    for (const owner of refs(figure.ownerQuestionRefs || [])) if (!normalizedCards.get(owner)!.figureRefs.includes(ref)) fail('FIGURE_REVERSE_LINK')
+    for (const owner of refs(figure.solutionOwnerQuestionRefs || [])) if (!normalizedCards.get(owner)!.sourceSolution?.figureRefs.includes(ref)) fail('FIGURE_REVERSE_LINK')
+    for (const owner of refs(figure.knowledgePointRefs || [])) if (!normalizedPoints.get(owner)!.figureRefs.includes(ref)) fail('FIGURE_REVERSE_LINK')
   }
   const done = new Set<string>(); const visiting = new Set<string>()
   const visit = (ref: string) => {

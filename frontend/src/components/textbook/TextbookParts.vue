@@ -4,5 +4,5 @@ import { renderTextbookOriginal } from '@/utils/textbookOriginal'
 defineProps<{ parts: any[] }>()
 </script>
 <style scoped>
-.textbook-parts{padding-left:24px}.textbook-parts li{padding:4px 0}.copy{line-height:1.9;overflow-wrap:anywhere;min-width:0}.copy :deep(p){margin:.5em 0}.copy :deep(.katex-display){max-width:100%;overflow-x:auto;overflow-y:hidden}
+.textbook-parts{padding-left:24px}.textbook-parts li{padding:4px 0}.copy{white-space:pre-wrap;line-height:1.9;overflow-wrap:anywhere;min-width:0}.copy :deep(p){margin:.5em 0}.copy :deep(.katex-display){max-width:100%;overflow-x:auto;overflow-y:hidden}
 </style>

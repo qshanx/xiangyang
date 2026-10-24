@@ -12,11 +12,11 @@ import { readStructuredTextbookPackageV3 } from './structured-textbook-package-v
 
 // One approved content revision, not a general privileged command runner.
 export const GRADE7_V18_REQUEST = {
-  ref: 'grade7-math-v18-b5d0a9eed2b6', knowledgeBaseId: 63,
+  ref: 'grade7-math-v18-01571307b989', knowledgeBaseId: 63,
   sourceSha256: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea', sourceBytes: 156873941,
   files: {
     'import-manifest.json': { sha256: 'bed43a123cc5c9740a155f888d5200b4cf7ad48decede5f000e709243388c39a', bytes: 394880 },
-    'book-package.v3.json': { sha256: 'b5d0a9eed2b6a834618b3d2fb581a1a55877c81437507d883d5aa84988d5e418', bytes: 11813658 },
+    'book-package.v3.json': { sha256: '01571307b989fd31420cb4b5975e3eb3b5381434d562dfd98fc2271ec6592696', bytes: 11840425 },
     'question-cards.v3.json': { sha256: '631b0ef7f0a5957fc409a10852452c2b5e0e6262ab4486fd17b632e30f76a810', bytes: 1729127 },
   },
 } as const

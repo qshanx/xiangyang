@@ -41,6 +41,8 @@ test('native v3 preserves cross-lesson points, unnumbered figures, nested parts,
   assert.deepEqual({ ...metadata.counts, sourceBlocks: undefined }, { sourcePages: 2, sourceBlocks: undefined, lessons: 2, lessonModules: 8, knowledgePoints: 1, questionCards: 2, figures: 1 })
   const cards: any[] = result.contents.filter(c => c.type === 'TEXTBOOK_QUESTION_CARD')
   assert.equal(cards[0].metadata.questionCard.parts[0].subparts[0].text, '说明。')
+  assert.equal(cards[0].metadata.questionCard.displayMode, 'original_text', 'uncovered source instructions require the complete original body')
+  assert.equal(cards[0].content, '观察图形。比较。说明。')
   assert.deepEqual(cards[1].metadata.questionCard.contextQuestionRefs, ['q:1'])
   assert.deepEqual(cards[1].metadata.knowledgePointKeys, ['point:1'])
   assert(cards.every(c => c.metadata.ragEligible === false))
@@ -61,6 +63,14 @@ test('native v3 rejects corrupted or external images and missing ownership', asy
   await assert.rejects(fixture(b => { b.deliveryAssets[0].sha256 = 'c'.repeat(64) }), /FIGURE_BYTES/)
   await assert.rejects(fixture(b => { b.deliveryAssets[0].dataUrl = 'https://external.invalid/figure.webp' }), /FIGURE_ASSET/)
   await assert.rejects(fixture(b => { b.sourceCatalog.figures[0].ownerQuestionRefs = [] }), /FIGURE_OWNER_LINK/)
+})
+test('native v3 rejects missing reverse question, solution and article figure ownership', async () => {
+  await assert.rejects(fixture((_b, q) => { q.cards[0].figureRefs = [] }), /FIGURE_REVERSE_LINK/)
+  await assert.rejects(fixture(b => { b.sourceCatalog.figures[0].solutionOwnerQuestionRefs = ['q:1'] }), /FIGURE_REVERSE_LINK/)
+  await assert.rejects(fixture(b => { b.structure.chapters[0].lessons[0].knowledgePoints[0].figureRefs = [] }), /FIGURE_REVERSE_LINK/)
+})
+test('native v3 rejects a question span that includes its hidden original solution', async () => {
+  await assert.rejects(fixture((_b, q) => { q.cards[0].sourceSpans.push(span(1, '解：略。')); delete q.cards[0].originalText }), /SOLUTION_OVERLAP/)
 })
 test('native v3 rejects circular context, scoring and fabricated approval', async () => {
   await assert.rejects(fixture((b, q) => { q.cards[0].contextQuestionRefs = ['q:2'] }), /CONTEXT_CYCLE/)

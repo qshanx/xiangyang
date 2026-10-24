@@ -286,4 +286,4 @@ node --experimental-strip-types --test test/ui-components.browser.integration.sp
 
 `textbook/StructuredTextbookReader.vue` 只消费既有授权文档响应中的同代 `textbook` 与 `contents`，按章节及知识点、思考交流、例题原解、练习复习四栏呈现；`source-page(pageNumber)` 交给 KnowledgeBase 页面已有 PDF 读取器处理。`TextbookQuestion.vue` 与递归 `TextbookParts.vue` 仅由阅读器内部使用，保留题干、各级分问、选项、真实题图、知识点关系及前置材料；前置材料不自动带出原解，原解单独折叠。
 
-原书转录经 `textbookOriginal.ts` 按原字符安全呈现，保留填空横线和数学符号；AI 文章沿用 `richMarkdown`。同一物理页拆出的栏目片段按顺序还原为一个原页对照。组件不请求数据、不写审核或评分，不把本地预览作为线上教材验收；图像缩放复用 Element Plus。验证入口为 `structured-textbook-v3-reader.spec.mjs`、`textbook-original.spec.mjs` 及现有知识库授权/PDF 读取回归。
+原书转录经 `textbookOriginal.ts` 按原字符安全呈现，保留填空连续空格、横线和数学符号；结构片段未覆盖原文时按完整 originalText 呈现，保留前导语与原编号而不重复分问；AI 文章沿用 `richMarkdown`。同一物理页拆出的栏目片段按顺序还原为一个原页对照。组件不请求数据、不写审核或评分，不把本地预览作为线上教材验收；图像缩放复用 Element Plus。验证入口为 `structured-textbook-v3-reader.spec.mjs`、`textbook-original.spec.mjs` 及现有知识库授权/PDF 读取回归。
