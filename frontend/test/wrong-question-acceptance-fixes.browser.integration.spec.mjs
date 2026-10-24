@@ -13,7 +13,7 @@ before(async () => {
   const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue')
   const { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-acceptance-fixes-')
-  const source = `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/assets/styles/index.scss';import Book from '/src/views/student/WrongBook.vue';import Photo from '/src/views/student/PhotoSessionCoach.vue';import Natural from '/src/views/student/WrongQuestionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/student/wrong-book',component:Book},{path:'/student/photo-coach',component:Photo,props:{sessionId:'english-fill'}},{path:'/student/ai-teacher/wrong-question/:id',component:Natural}]});const app=createApp({render:()=>h('main',{'data-student-garden':'','data-student-style':'garden'},[h(RouterView)])});app.use(createPinia());app.use(ElementPlus);app.use(router);router.isReady().then(()=>app.mount('#app'));`
+  const source = `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/assets/styles/index.scss';import {useStudentStyleTheme} from '/src/modules/student-style-theme.ts';import Book from '/src/views/student/WrongBook.vue';import Photo from '/src/views/student/PhotoSessionCoach.vue';import Natural from '/src/views/student/WrongQuestionCoach.vue';const {studentStyleTheme}=useStudentStyleTheme();const router=createRouter({history:createWebHistory(),routes:[{path:'/student/wrong-book',component:Book},{path:'/student/photo-coach',component:Photo,props:{sessionId:'english-fill'}},{path:'/student/ai-teacher/wrong-question/:id',component:Natural}]});const app=createApp({render:()=>h('main',{'data-student-garden':'','data-student-style':studentStyleTheme.value},[h(RouterView)])});app.use(createPinia());app.use(ElementPlus);app.use(router);router.isReady().then(()=>app.mount('#app'));`
   server = await createServer({ root, configFile: false, envDir: cacheDir, cacheDir, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'acceptance-fixes-fixture',
     configureServer(s) { s.middlewares.use((req, res, next) => { if (!req.url?.startsWith('/student/')) return next(); res.setHeader('Content-Type', 'text/html'); res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/@id/virtual:acceptance-fixes"></script>') }) },
@@ -24,11 +24,11 @@ before(async () => {
   browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
 })
 after(async () => { await browser?.close(); await server?.close() })
-async function withPage(width, fixture, run) {
+async function withPage(width, fixture, run, theme = 'garden') {
   const context = await browser.createBrowserContext(), page = await context.newPage()
   page.setDefaultTimeout(8000)
   await page.setViewport({ width, height: 900, isMobile: width < 500, hasTouch: width < 500 })
-  await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic-signature'))
+  await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic-signature'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
   await page.setRequestInterception(true)
   page.on('request', async request => {
     if (!request.url().startsWith(origin)) return void request.abort()
@@ -37,7 +37,7 @@ async function withPage(width, fixture, run) {
     const reply = (data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { data } : data) })
     if (!await fixture(request, path, reply)) await reply(path.endsWith('/availability') ? { enabled: false } : [])
   })
-  try { await run(page); assert.equal(await page.evaluate(() => innerWidth), width) }
+  try { await run(page); assert.equal(await page.evaluate(() => innerWidth), width); assert.equal(await page.$eval('[data-student-garden]', node => node.getAttribute('data-student-style')), theme); if (theme === 'smart-blue') assert.equal(await page.$eval('[data-student-garden]', node => getComputedStyle(node).getPropertyValue('--color-primary').trim()), '#1565c0') }
   finally { await context.close() }
 }
 async function screenshot(page, name) {
@@ -47,7 +47,7 @@ async function screenshot(page, name) {
 }
 
 test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [390, 1440]) {
+  for (const theme of ['garden', 'smart-blue']) for (const width of [390, 1440]) {
     const question = { id: 'pending-be', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const oldReason = '因为 be 动词与最近的主语 he 保持一致。', newReason = 'She 是第三人称单数，所以 be 动词用 is。'
     const oldAnswer = JSON.stringify({ answers: [{ id: 'be', value: 'is' }], reason: oldReason })
@@ -83,7 +83,7 @@ test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交�
       await page.reload(); await page.waitForSelector(reason)
       assert.equal(await page.$eval(reason, field => field.value), newReason)
       assert.equal(state.conversation.practiceSubmissions.length, 2)
-    })
+    }, theme)
   }
 })
 
@@ -120,7 +120,7 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
 })
 
 test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [320, 390, 430, 1024, 1440]) {
+  for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
     const question = { id: 'she-be', type: 'fill_blank', stem: '用 be 动词填空，并说明理由：She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'reason-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'she-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }
     const requests = []
@@ -150,7 +150,7 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
       await page.type('[aria-label="给教练的消息"]', '保留独立讨论草稿')
       await page.type(answer, 'is'); await page.type(reason, '因为 she 作主语时，be 动词与最近的主语 he 保持一致。')
       await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('is 填对了'))
-      await screenshot(page, `issue1101-mixed-feedback-${width}`)
+      await screenshot(page, `issue1101-${theme}-mixed-feedback-${width}`)
       assert.equal(await page.$eval(complete, button => button.disabled), true, '答案字符正确不能越过理由门槛')
       assert.match(await page.$eval(card, element => element.textContent), /本次作答未通过/, '不能只显示已作答，让学生误认整题已通过')
       assert.equal(await page.$eval(reason, field => field.disabled), false, '未通过后能在同一题补正理由')
@@ -168,13 +168,13 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
       await page.$eval(complete, button => button.scrollIntoView({ block: 'center' }))
       await page.evaluate(() => new Promise(requestAnimationFrame))
       assert.equal(await page.$eval(complete, button => { const r = button.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), true, '通过后的完成入口应可见且可命中')
-      await screenshot(page, `issue1101-passed-${width}`)
-    })
+      await screenshot(page, `issue1101-${theme}-passed-${width}`)
+    }, theme)
   }
 })
 
 test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [320, 390, 430, 1024, 1440]) for (const oldVerdict of ['correct', 'incorrect']) {
+  for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) for (const oldVerdict of ['correct', 'incorrect']) {
     const question = { id: 'reused-be-id', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be' }], requireReason: true }
     const oldQuestion = { ...question, stem: 'Tom and his sister ___ in the same class.' }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'bound-reason', revision: 2, stage: 'practice', drafts: {}, canComplete: false, collection: { status: 'idle', through: 0 }, messages: [
@@ -200,12 +200,12 @@ test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在
       await page.waitForSelector(complete, { visible: true })
       assert.equal(await page.$eval(complete, button => button.disabled), true)
       assert.match(await page.$eval('.completion-hint', element => element.textContent), oldVerdict === 'correct' ? /完成状态尚未确认/ : /尚未取得整份作答通过/)
-      await screenshot(page, `issue1101-bound-receipts-${width}-${oldVerdict}`)
+      await screenshot(page, `issue1101-${theme}-bound-receipts-${width}-${oldVerdict}`)
       state.conversation.revision++
       state.conversation.messages.push({ id: 'invalid-current', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]{"id":"broken"}[/AI_COACH_QUESTION]' })
       await page.reload(); await page.waitForSelector(current + ' [aria-label="题卡答案"]')
       assert.equal(await page.$eval(current + ' [aria-label="题卡答案"]', field => field.disabled), true, '坏的新题不能重新激活上一道旧题')
-    })
+    }, theme)
   }
 })
 

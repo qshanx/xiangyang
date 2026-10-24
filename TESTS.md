@@ -110,7 +110,7 @@
 
 ### TEST-PHOTO-ARCHIVE-CONTROLS-001
 
-- #1066/#1101 验收缺陷回归：`frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs`，由前端标准 runner 发现；真实 Vue/Chrome 控件与存储、合成 HTTP/批改响应。覆盖同名学科/个人本筛选、英语原题新旧题卡的作答与讨论隔离、故障恢复，以及两个错题辅导入口完成后鼓励/注意事项的成功和失败边界；另保护答案字符正确但理由未通过时的整体反馈、同题补正、复用题卡ID的消息隔离与完成资格未同步时不在前端解锁。仅需 Chrome 的隔离组件测试，不连接本地真人账号、生产或真实模型；运行结果见 Issue，不替代部署后的人工验收。
+- #1066/#1101 验收缺陷回归：`frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs`，由前端标准 runner 发现；真实 Vue/Chrome 控件与存储、合成 HTTP/批改响应。覆盖同名学科/个人本筛选、英语原题新旧题卡的作答与讨论隔离、故障恢复，以及两个错题辅导入口完成后鼓励/注意事项的成功和失败边界；另在garden/smart-blue双主题、五档宽度保护答案字符正确但理由未通过时的整体反馈、同题补正、复用题卡ID的消息隔离与完成资格未同步时不在前端解锁。仅需 Chrome 的隔离组件测试，不连接本地真人账号、生产或真实模型；运行结果见 Issue，不替代部署后的人工验收。
 - 同一英语原题的真实纵向接线：`backend/test/photo-coach-entry.browser.postgres.integration.spec.ts`，随独立PG模块运行并显式启用`PHOTO_COACH_ENTRY_BROWSER=1`。实际Vue/Nest/JWT/Prisma与模型HTTP确定性替身覆盖两端新旧题卡的are/is、必填理由、讨论不判分、503/刷新原请求恢复、旧is/was历史与pending are、独立草稿和私有收据唯一性；包含未通过理由在同题补正、新作答与失败重试身份区分、实际完成返回列表及鼓励提示，重建HTTP服务、Prisma及前端代理后再刷新读回。不是生产账号或真实供应商教学质量验收；纯空白禁提交负例另由上述组件浏览器回归保护。
 - #1101 合成样本的手机/电脑补正与完成截图、HTTP/PG 回读及源码指纹：[固定证据](docs/acceptance/photo-two-entry/results/issue1101-20261024/manifest.json)。实际运行结果与发布版本继续记在 Issue，不代表线上人工验收。
 
