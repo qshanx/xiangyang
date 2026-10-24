@@ -295,8 +295,8 @@ test('new WrongBook capture enters manual collection before and after choosing a
       if (chooseNotebook) {
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-        await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 2)
-        await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
+        const personalOption = await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].find(option => option.getBoundingClientRect().height && option.textContent.trim() === '数学（个人本）'))
+        await personalOption.asElement().click(); await personalOption.dispose()
         await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
         assert.match(await page.$eval('.notebook-picker', node => node.textContent), /数学/)
       }
