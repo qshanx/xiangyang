@@ -52,5 +52,6 @@
   "captureCommit": "ffcc8935d723cd817e0a632e621126be89787ba1",
   "reviewFollowup": "review-followup.json",
   "finalVerification": "final-verification.json",
-  "dualThemeEvidence": "dual-theme-verification.json"
+  "dualThemeEvidence": "dual-theme-verification.json",
+  "unclearEvidence": "unclear-verification.json"
 }

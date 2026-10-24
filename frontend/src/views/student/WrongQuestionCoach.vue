@@ -27,7 +27,7 @@
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
  <CoachQuestionAnswer :question="questionFor(message)!" :model-value="cardAnswer(message)" @update:model-value="cardAnswers[message.id]=$event" :disabled="cardDisabled(message)" @submit="submitCard(message)" />
  <button class="primary" :disabled="cardDisabled(message)||cardAnswerUnchanged(message)||!isAiCoachAnswerComplete(questionFor(message)!,cardAnswer(message))" @click="submitCard(message)">{{busy ? '正在提交…' : '提交答案'}}</button>
- <p v-if="cardReceipt(message)" role="status">{{cardPassed(message)?'本次作答已通过，批改见下方对话。':cardReceipt(message)?.verdict==='incorrect'?'本次作答未通过，请根据反馈修改答案或理由后再次提交。':'本次作答尚未确认通过，请根据反馈补充后再次提交。'}}</p><p v-else-if="message.stage!==chat.stage">返回{{steps.find(s=>s.phase===message.stage)?.label}}后可继续作答。</p>
+ <p v-if="cardReceipt(message)" role="status">{{cardStatus(message)}}</p><p v-else-if="message.stage!==chat.stage">返回{{steps.find(s=>s.phase===message.stage)?.label}}后可继续作答。</p>
 </section>
 <section v-else-if="message.role==='assistant'&&message.status==='complete'&&parseAiCoachOpenTask(message.content)" class="question-card" aria-label="练习题卡">
   <CoachOpenAnswer :model-value="openCardAnswer(message)" :disabled="openCardDisabled(message)" @update:model-value="cardAnswers[message.id]=$event"><small v-if="pendingImage||hasPendingImage">下方已选解题图片会随本次作答提交，讨论草稿不会提交。</small></CoachOpenAnswer>
@@ -139,6 +139,12 @@ function questionFor(message:Message){return splitAiCoachMessage(message.content
 function cardSubmission(message:Message){return findAiCoachSubmission(chat.value.messages,message,chat.value.practiceSubmissions||[])}
 function cardReceipt(message:Message){const question=questionFor(message);return question?[...(chat.value.practiceSubmissions||[])].reverse().find(r=>r.questionMessageId===message.id&&r.questionId===question.id&&r.questionType===question.type):undefined}
 function cardPassed(message:Message){return cardReceipt(message)?.verdict==='correct'}
+function cardStatus(message:Message){
+ const receipt=cardReceipt(message);if(!receipt)return '';if(receipt.verdict==='correct')return '本次作答已通过，批改见下方对话。'
+ const result=receipt.verdict==='incorrect'?'本次作答未通过':'本次作答尚未确认通过'
+ if(activePracticeQuestion.value?.id!==message.id)return result+'，批改见下方对话。'
+ return result+(receipt.verdict==='incorrect'?'，请根据反馈修改答案或理由后再次提交。':'，请根据反馈补充后再次提交。')
+}
 function cardAnswer(message:Message){const saved=cardReceipt(message)?.answer??cardSubmission(message)?.answer;return cardPassed(message)||activePracticeQuestion.value?.id!==message.id?saved??cardAnswers.value[message.id]??findAiCoachSubmission(chat.value.messages,message)?.answer??'':cardAnswers.value[message.id]??saved??findAiCoachSubmission(chat.value.messages,message)?.answer??''}
 function cardAnswerUnchanged(message:Message){const receipt=cardReceipt(message),retry=parseAiCoachAnswer(pendingSend?.message||''),answer=cardAnswer(message).trim();return !!receipt&&!(pendingSend?.stage===message.stage&&retry?.questionMessageId===message.id&&retry.questionId===questionFor(message)?.id&&retry.questionType===questionFor(message)?.type&&retry.answer.trim()===answer)&&answer===receipt.answer.trim()}
 function cardDisabled(message:Message){return imageRestoreFailed.value||!!pendingSend?.imagePending||busy.value||waitingForSavedReply.value||controlling.value||message.stage!==chat.value.stage||activePracticeQuestion.value?.id!==message.id||cardPassed(message)}

@@ -42,7 +42,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
   const stem = '用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.'
   const reason = 'My brother and I 相当于 we，是复数主语，所以用 are。'
   let failJudge = false
-  let assessmentOverride: { verdict: 'correct' | 'incorrect'; feedback: string } | undefined
+  let assessmentOverride: { verdict: 'correct' | 'incorrect' | 'unclear'; feedback: string } | undefined
   const judgments: string[] = [], records: any[] = []
   // Substitute only the model HTTP destination. JSON validation, grading receipt,
   // controllers/JWT, conversation ownership and PostgreSQL are real.
@@ -168,8 +168,8 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       await page.screenshot({ path: join(screenshotDir, id + '.png'), fullPage: true }); await page.close()
       records.push({ kind: 'natural', width, id: row.id, path, requestId: original.requestId, answer, verdict: 'correct', historicalWrongAnswers: ['is', 'was'], uiAttempts: sent.length, feedbackVisible: true })
     }
-    for (const width of [390, 1440]) {
-      const row = await wrong(), id = `english-reason-repair-${width}`, messageId = randomUUID()
+    for (const initialVerdict of ['incorrect', 'unclear'] as const) for (const width of [390, 1440]) {
+      const row = await wrong(), id = `english-reason-repair-${width}${initialVerdict === 'unclear' ? '-unclear' : ''}`, messageId = randomUUID()
       const task = { id, type: 'fill_blank', stem, blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
       await prisma.wrongQuestion.update({ where: { id: row.id }, data: { coachingState: { version: 0, phase: 'practice', messages: [], conversation: { sessionId: `wrong-question:${row.id}`, stage: 'practice', revision: 1, drafts: {}, controls: [], collection: { status: 'complete', through: 1, attempts: 0, dueAt: 0 }, messages: [{ id: messageId, role: 'assistant', stage: 'practice', status: 'complete', updatedAt: Date.now(), content: '[AI_COACH_QUESTION]' + JSON.stringify(task) + '[/AI_COACH_QUESTION]' }] } } } })
       const path = `wrong-questions/${row.id}/coaching`, page = await pageFor(width), sent: any[] = [], complete = width < 500 ? '.mobile-stage-continue button' : '.composer > .stage-continue button'
@@ -177,16 +177,22 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       await page.goto(`${frontend}/student/ai-teacher/wrong-question/${row.id}`); await page.waitForSelector('.question-card [aria-label="题卡答案"]')
       await page.type('[aria-label="给教练的消息"]', '保留独立讨论草稿')
       await page.type('.question-card [aria-label="题卡答案"]', 'are'); await page.type('[aria-label="题卡理由"]', '因为 be 动词与最近的主语 he 保持一致。')
-      assessmentOverride = { verdict: 'incorrect', feedback: '合成英语核对：are 填对了，但理由需改，不能按最近的 he 判断并列主语。' }
-      await page.click('.question-card > button.primary'); await page.waitForFunction(() => document.querySelector('.question-card [role="status"]')?.textContent?.includes('本次作答未通过'))
+      assessmentOverride = { verdict: initialVerdict, feedback: '合成英语核对：are 填对了，但理由需改，不能按最近的 he 判断并列主语。' }
+      const status = initialVerdict === 'incorrect' ? '本次作答未通过' : '本次作答尚未确认通过'
+      await page.click('.question-card > button.primary'); await page.waitForFunction((status: string) => document.querySelector('.question-card [role="status"]')?.textContent?.includes(status), {}, status)
       const rejected = await read(path), rejectedReceipt = rejected.conversation.practiceSubmissions[0]
-      assert.equal(rejectedReceipt.verdict, 'incorrect'); assert.equal(rejected.conversation.canComplete, false)
+      assert.equal(rejectedReceipt.verdict, initialVerdict); assert.equal(rejected.conversation.canComplete, false)
       assert.equal(rejectedReceipt.questionId, id); assert.equal(rejectedReceipt.questionMessageId, messageId)
       assert.equal(await page.$eval('.question-card > button.primary', (button: HTMLButtonElement) => button.disabled), true)
       await page.click('.question-card > button.primary'); assert.equal(sent.length, 1, '未修改答案不能创建第二份已保存作答')
       await page.waitForSelector(complete, { visible: true })
       assert.equal(await page.$eval(complete, (button: HTMLButtonElement) => button.disabled), true)
       await page.screenshot({ path: join(screenshotDir, id + '-reason-not-passed.png'), fullPage: true })
+      await page.reload(); await page.waitForSelector('[aria-label="题卡理由"]')
+      assert.ok((await page.$eval('.question-card [role="status"]', (node: HTMLElement) => node.textContent)).includes(status))
+      assert.equal(await page.$eval('[aria-label="题卡理由"]', (field: HTMLTextAreaElement) => field.value), '因为 be 动词与最近的主语 he 保持一致。')
+      assert.equal(await page.$eval('[aria-label="题卡理由"]', (field: HTMLTextAreaElement) => field.disabled), false)
+      assert.equal(await page.$eval(complete, (button: HTMLButtonElement) => button.disabled), true); assert.equal(sent.length, 1)
       await page.$eval('[aria-label="题卡理由"]', (field: HTMLTextAreaElement) => field.select()); await page.type('[aria-label="题卡理由"]', reason)
       failJudge = true; await page.click('.question-card > button.primary'); await page.waitForSelector('.error-bar')
       const pendingCommand = sent.at(-1), failed = await read(path)
@@ -211,7 +217,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       assert.ok((await read(path)).conversation.completion?.completedAt)
       assert.equal((await read('wrong-questions')).find((question: any) => question.id === row.id).coachingCompletedAt != null, true)
       await page.screenshot({ path: join(screenshotDir, id + '-completed.png'), fullPage: true }); await page.close()
-      records.push({ kind: 'natural', width, id: row.id, path, requestId: command.requestId, answer: receipt.answer, verdict: 'correct', rejectedRequestId: rejectedReceipt.requestId, reasonRepair: true, completed: true, feedbackVisible: true })
+      records.push({ kind: 'natural', width, id: row.id, path, requestId: command.requestId, answer: receipt.answer, verdict: 'correct', rejectedRequestId: rejectedReceipt.requestId, initialVerdict, reasonRepair: true, completed: true, feedbackVisible: true })
       assessmentOverride = undefined
     }
     // Recreate HTTP controllers, service/store instances and Prisma connection.
@@ -221,7 +227,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       const saved = await read(record.path), receipts = record.kind === 'photo' ? saved.dialoguePractice.rounds[0].responses : saved.conversation.practiceSubmissions
       const receipt = receipts.filter((item: any) => item.requestId === record.requestId)
       assert.equal(receipt.length, 1); assert.equal(receipt[0].answer, record.answer); assert.equal(receipt[0].verdict, record.verdict)
-      if (record.reasonRepair) { assert.equal(receipts.filter((item: any) => item.requestId === record.rejectedRequestId && item.verdict === 'incorrect').length, 1); assert.ok(saved.conversation.completion?.completedAt) }
+      if (record.reasonRepair) { assert.equal(receipts.filter((item: any) => item.requestId === record.rejectedRequestId && item.verdict === record.initialVerdict).length, 1); assert.ok(saved.conversation.completion?.completedAt) }
       const unchanged = await rebuilt.wrongQuestion.findUniqueOrThrow({ where: { id: record.id } }); assert.equal(unchanged.userAnswer, 'is'); assert.equal(unchanged.correctionStatus, 'pending'); assert.equal(unchanged.isMastered, 0)
       const privateState = record.kind === 'photo' ? (await rebuilt.photoStudySession.findUniqueOrThrow({ where: { id: record.sessionId } })).coachingState as any : unchanged.coachingState as any
       const privateReceipts = (record.kind === 'photo' ? privateState.dialoguePractice.rounds[0].responses : privateState.conversation.practiceSubmissions).filter((item: any) => item.requestId === record.requestId)

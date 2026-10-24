@@ -120,7 +120,7 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
 })
 
 test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+  for (const theme of ['garden', 'smart-blue']) for (const initialVerdict of ['incorrect', 'unclear']) for (const width of [320, 390, 430, 1024, 1440]) {
     const question = { id: 'she-be', type: 'fill_blank', stem: '用 be 动词填空，并说明理由：She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'reason-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'she-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }
     const requests = []
@@ -132,7 +132,7 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
         assert.equal(answer.questionMessageId, 'she-message'); assert.equal(answer.questionId, question.id)
         const correct = JSON.parse(answer.answer).reason === 'She 是第三人称单数，所以 be 动词用 is。', feedback = correct ? '答案与理由均正确。' : 'is 填对了。理由需改为：She 是第三人称单数，这里没有 he。'
         state.conversation.revision++
-        state.conversation.practiceSubmissions.push({ ...answer, requestId: body.requestId, verdict: correct ? 'correct' : 'incorrect', feedback })
+        state.conversation.practiceSubmissions.push({ ...answer, requestId: body.requestId, verdict: correct ? 'correct' : initialVerdict, feedback })
         state.conversation.messages.push({ id: 'answer-' + requests.length, role: 'user', stage: 'practice', status: 'complete', content: body.message, requestId: body.requestId }, { id: 'feedback-' + requests.length, role: 'assistant', stage: 'practice', status: 'complete', content: feedback })
         state.conversation.canComplete = correct
         await request.respond({ status: 200, contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(state) + '\n\n' }); return true
@@ -150,12 +150,20 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
       await page.type('[aria-label="给教练的消息"]', '保留独立讨论草稿')
       await page.type(answer, 'is'); await page.type(reason, '因为 she 作主语时，be 动词与最近的主语 he 保持一致。')
       await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('is 填对了'))
-      await screenshot(page, `issue1101-${theme}-mixed-feedback-${width}`)
+      await screenshot(page, `issue1101-${theme}-${initialVerdict}-feedback-${width}`)
       assert.equal(await page.$eval(complete, button => button.disabled), true, '答案字符正确不能越过理由门槛')
-      assert.match(await page.$eval(card, element => element.textContent), /本次作答未通过/, '不能只显示已作答，让学生误认整题已通过')
+      const status = initialVerdict === 'incorrect' ? /本次作答未通过/ : /本次作答尚未确认通过/
+      assert.match(await page.$eval(card, element => element.textContent), status, '不能只显示已作答，让学生误认整题已通过')
       assert.equal(await page.$eval(reason, field => field.disabled), false, '未通过后能在同一题补正理由')
       assert.equal(await page.$eval(submit, button => button.disabled), true, '未修改原答案时不允许重复提交同一份已保存作答')
       await page.click(submit); await page.evaluate(() => new Promise(requestAnimationFrame)); assert.equal(requests.length, 1)
+      await page.reload(); await page.waitForSelector(reason)
+      assert.match(await page.$eval(card, element => element.textContent), status)
+      assert.equal(await page.$eval(reason, field => field.value), '因为 she 作主语时，be 动词与最近的主语 he 保持一致。')
+      assert.equal(await page.$eval(reason, field => field.disabled), false)
+      assert.equal(await page.$eval(submit, button => button.disabled), true)
+      assert.equal(await page.$eval(complete, button => button.disabled), true)
+      assert.equal(requests.length, 1, '刷新待核对/未通过状态不能自动再次判分')
       await page.$eval(reason, field => field.select()); await page.type(reason, 'She 是第三人称单数，所以 be 动词用 is。')
       await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('答案与理由均正确'))
       assert.equal(requests.length, 2); assert.notEqual(requests[0].requestId, requests[1].requestId)
@@ -168,13 +176,13 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
       await page.$eval(complete, button => button.scrollIntoView({ block: 'center' }))
       await page.evaluate(() => new Promise(requestAnimationFrame))
       assert.equal(await page.$eval(complete, button => { const r = button.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), true, '通过后的完成入口应可见且可命中')
-      await screenshot(page, `issue1101-${theme}-passed-${width}`)
+      await screenshot(page, `issue1101-${theme}-${initialVerdict}-passed-${width}`)
     }, theme)
   }
 })
 
 test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) for (const oldVerdict of ['correct', 'incorrect']) {
+  for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) for (const oldVerdict of ['correct', 'incorrect', 'unclear']) {
     const question = { id: 'reused-be-id', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be' }], requireReason: true }
     const oldQuestion = { ...question, stem: 'Tom and his sister ___ in the same class.' }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'bound-reason', revision: 2, stage: 'practice', drafts: {}, canComplete: false, collection: { status: 'idle', through: 0 }, messages: [
@@ -194,6 +202,7 @@ test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在
       if (await page.$('.practice-history-toggle')) await page.click('.practice-history-toggle')
       assert.equal(await page.$eval(old + ' [aria-label="题卡答案"]', field => field.disabled), true)
       assert.equal(await page.$eval(old + ' [aria-label="题卡答案"]', field => field.value), 'are', '只读旧题必须显示已保存答案，不能被未提交草稿覆盖')
+      assert.doesNotMatch(await page.$eval(old + ' .question-card', node => node.textContent), /请根据反馈修改|请根据反馈补充/, '只读旧题不能提示学生修改禁用字段')
       assert.equal(await page.$eval(current + ' [aria-label="题卡答案"]', field => field.disabled), false)
       assert.equal(await page.$eval(current + ' [aria-label="题卡答案"]', field => field.value), '')
       const complete = width < 500 ? '.mobile-stage-continue button' : '.composer > .stage-continue button'

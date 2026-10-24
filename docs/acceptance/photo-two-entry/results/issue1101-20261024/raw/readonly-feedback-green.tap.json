@@ -1,0 +1,6 @@
+{
+  "source": "readonly-feedback-green.tap",
+  "encoding": "UTF-8",
+  "sha256": "ec5a9c0c02c240ad06fd19f6959a122ebcbb554bf188a608034c4d98d9474dcc",
+  "rawText": "TAP version 13\n# Port 5173 is in use, trying another one...\n# Port 5174 is in use, trying another one...\n# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.\n# More info: https://sass-lang.com/d/legacy-js-api\n# Subtest: \\#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过\nok 1 - \\#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过\n  ---\n  duration_ms: 11672.19175\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 12507.961584\n"
+}
