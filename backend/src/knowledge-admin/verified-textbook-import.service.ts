@@ -9,6 +9,7 @@ import type { DocumentPromotionWork } from './document-versioning.service'
 import { Grade9TeacherReviewableCourseSyncService, grade9TeacherReviewableProfile, type Grade9TeacherReviewableSource } from './grade9-teacher-reviewable-course-sync.service'
 import { readGrade9MathStructureDrafts, structureDraftHash, type Grade9MathStructureDraft } from './grade9-math-structured-manifest'
 import { readStructuredTextbookPackageV2 } from './structured-textbook-package-v2'
+import { readStructuredTextbookPackageV3 } from './structured-textbook-package-v3'
 
 type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
 type VerifiedOutline = Pick<OutlineEntry, 'chapterNo' | 'chapterLabel' | 'chapterTitle' | 'pageStart' | 'pageEnd' | 'sourceText' | 'confidence' | 'sections'>
@@ -179,8 +180,14 @@ export class VerifiedTextbookImportService {
     const parser = mode === 'candidate' ? 'codex-candidate-textbook/v1' : 'codex-page-reviewed-textbook/v1'
     const reviewedOutline = manifest.outline || this.outlineFromSectionPaths(manifest.pages)
     if (structured && !reviewedOutline?.length) throw new BadRequestException('结构化教材包必须提供已审核章节目录')
+    let structuredSchema: string | undefined
+    if (structured) {
+      try { structuredSchema = JSON.parse(await readFile(structured.bookPackagePath, 'utf8')).schemaVersion }
+      catch { throw new BadRequestException('结构化教材包不是有效 JSON') }
+    }
+    const readStructured = structuredSchema === 'xiangyang.textbook-local-review/v3' ? readStructuredTextbookPackageV3 : readStructuredTextbookPackageV2
     const structuredPackage = structured
-      ? await readStructuredTextbookPackageV2({
+      ? await readStructured({
         ...structured,
         source: { sha256: manifest.source.sha256, pageCount: manifest.source.pageCount },
         pageTexts: manifest.pages.map(page => page.text),
@@ -202,7 +209,7 @@ export class VerifiedTextbookImportService {
       contents,
       pageCount: manifest.source.pageCount,
       documentType: 'textbook',
-      parserVersion: structuredPackage ? 'codex-structured-textbook-rag/v2' : parser,
+      parserVersion: structuredPackage ? (structuredSchema === 'xiangyang.textbook-local-review/v3' ? 'codex-structured-textbook-rag/v3' : 'codex-structured-textbook-rag/v2') : parser,
       ...(reviewedOutline ? { reviewedOutline } : {}),
       ...(structuredPackage ? { artifactMetadata: structuredPackage.artifactMetadata } : {}),
     }

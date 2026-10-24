@@ -657,6 +657,8 @@ stable ref 固定为 `document-version:<documentId>:<generation>`、`document-ou
 
 `GET /knowledge-admin/documents/:documentId/content` 仍是管理员复核当前版本正文的既有入口。除全局 `knowledge_base:view` 外，它在读取 ready generation 的私有 blocks、contents 或 chunks 前，复用同一目标知识库资源授权；全局权限不构成跨知识库正文读取资格。没有目标知识库 user/role `view|edit|manage|audit` grant 时返回 `403`，版本不完整返回既有 `409`，不得退回 legacy 内容表。
 
+V18 local-v3 的该响应增加可选 `structuredTextbook`，其 schema 为 `xiangyang.structured-textbook-rag/v3`，与同一 ready generation 的 `contents` 一起提供章节、知识点、题卡、课时模块、来源跨度和已验证图片。`plainText` 使用按物理页合并的原页文本，不以 RAG 摘要替代整册来源；缺原页失败关闭。v2/legacy 响应保持。题卡导出使用 `xiangyang.textbook-question-card/export-v3`：包含本题、所需配图及完整前置题卡闭包；前置题卡不带其原解。本题教材原解独立保留，仍非评分答案键。所有内容沿用知识库授权，AI 待核状态不表示人工通过或 AI 教练取题资格；没有新增学生题库、评分或审核接口。
+
 `PUT /knowledge-admin/documents/:documentId/content` 仅维护无 ready generation 的 legacy 文档。已发布版本根固定返回 `409 versioned_document_content_immutable`，管理端不得显示旧文本编辑入口；教材正文修改必须经审核导入创建下一 immutable generation，不能向 legacy 内容、chunk 或向量表写出一个读取不到的副本。
 
 ### 默认关闭的创建入口切换

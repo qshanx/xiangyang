@@ -1685,13 +1685,16 @@ export class KnowledgeAdminService {
     if (doc.currentReadyVersionId) {
       const version = await this.prisma.knowledgeDocumentVersion.findFirst({
         where: { id: doc.currentReadyVersionId, documentId: doc.id, status: 'ready' },
-        select: { id: true, versionRef: true },
+        select: { id: true, versionRef: true, artifactManifest: true },
       })
       if (!version) throw new ConflictException('versioned_document_content_not_ready')
       if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
         throw new ForbiddenException('无权读取该知识库的文档版本')
       }
       await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`)
+      const manifest = version.artifactManifest as Record<string, any> | null
+      const structuredTextbook = manifest?.structuredTextbook?.schemaVersion === 'xiangyang.structured-textbook-rag/v3'
+        ? manifest.structuredTextbook : undefined
 
       const [blocks, contents, actualChunkCount] = await Promise.all([
         this.prisma.documentVersionBlock.findMany({
@@ -1712,11 +1715,23 @@ export class KnowledgeAdminService {
         chunkStatus: doc.chunkStatus, failureReason: doc.failureReason,
         versionRef: version.versionRef,
       }
+      let textbookSourceText: string | undefined
+      if (structuredTextbook) {
+        const pages = new Map<number, string>()
+        for (const row of contents) {
+          if (['PAGE', 'TEXTBOOK_SOURCE_PAGE'].includes(row.contentType) && (row.metadata as any)?.sourceOnly === true && row.pageNumber) {
+            pages.set(row.pageNumber, (pages.get(row.pageNumber) || '') + row.content)
+          }
+        }
+        if (!pages.size) throw new ConflictException('structured_textbook_source_pages_missing')
+        textbookSourceText = [...pages.entries()].sort(([left], [right]) => left - right).map(([page, text]) => `[第${page}页]\n${text}`).join('\n\n')
+      }
       if (blocks.length > 0) {
         const previewText = this.blockifyService.generatePreviewText(blocks as any)
         const rawText = blocks.map(block => block.content).join('\n')
         return {
           source: 'version_blocks',
+          ...(structuredTextbook ? { structuredTextbook } : {}),
           totalBlocks: blocks.length,
           totalRows: contents.length,
           totalChunks: actualChunkCount,
@@ -1739,7 +1754,7 @@ export class KnowledgeAdminService {
           // pages, pending knowledge points and immutable question cards.
           // Without this, a ready generation is only partially auditable.
           contents,
-          plainText: rawText,
+          plainText: textbookSourceText ?? rawText,
           previewText,
         }
       }
@@ -1751,11 +1766,12 @@ export class KnowledgeAdminService {
         }).join('\n')
         return {
           source: 'version_document_content',
+          ...(structuredTextbook ? { structuredTextbook } : {}),
           totalRows: contents.length,
           totalChunks: actualChunkCount,
           fileInfo,
           contents,
-          plainText: rawText,
+          plainText: textbookSourceText ?? rawText,
           previewText: this.parser.generatePreviewFromContents(contents as any, doc.fileName),
         }
       }
