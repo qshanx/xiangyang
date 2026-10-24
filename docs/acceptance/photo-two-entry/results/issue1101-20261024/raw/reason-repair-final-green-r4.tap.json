@@ -1,0 +1,6 @@
+{
+  "source": "reason-repair-final-green-r4.tap",
+  "encoding": "UTF-8",
+  "sha256": "eb81c7d02c9b3e5ee6ae740e098043db8a1053b900e3225c3ddd7df61c5184d3",
+  "rawText": "TAP version 13\n# Port 5173 is in use, trying another one...\n# Port 5174 is in use, trying another one...\n# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.\n# More info: https://sass-lang.com/d/legacy-js-api\n# Subtest: \\#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成\nok 1 - \\#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成\n  ---\n  duration_ms: 2664.179042\n  type: 'test'\n  ...\n# Subtest: \\#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过\nok 2 - \\#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过\n  ---\n  duration_ms: 1702.204041\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 11887.0255\n"
+}

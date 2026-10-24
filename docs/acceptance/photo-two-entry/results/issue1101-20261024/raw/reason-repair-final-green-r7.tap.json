@@ -1,0 +1,6 @@
+{
+  "source": "reason-repair-final-green-r7.tap",
+  "encoding": "UTF-8",
+  "sha256": "ed5281cc145c930635c782049fa1f2b99c05acb5ad831737c1757872e68dcec7",
+  "rawText": "TAP version 13\n# Port 5173 is in use, trying another one...\n# Port 5174 is in use, trying another one...\n# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.\n# More info: https://sass-lang.com/d/legacy-js-api\n# Subtest: \\#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求\nok 1 - \\#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求\n  ---\n  duration_ms: 3378.760333\n  type: 'test'\n  ...\n# Subtest: \\#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成\nok 2 - \\#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成\n  ---\n  duration_ms: 14970.905875\n  type: 'test'\n  ...\n# Subtest: \\#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过\nok 3 - \\#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过\n  ---\n  duration_ms: 11914.119417\n  type: 'test'\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 33697.2995\n"
+}

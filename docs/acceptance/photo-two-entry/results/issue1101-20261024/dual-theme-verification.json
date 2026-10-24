@@ -1,0 +1,155 @@
+{
+  "runtimeUnchangedSince": "1905108d77671592db39387ac750a6340a267c95",
+  "runtimeSha256": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+  "testSha256": "c320de2e73aadb5a8b21a7385f9ec8cf8304736c744039377b8a6f5135c37a4a",
+  "themes": [
+    "garden",
+    "smart-blue"
+  ],
+  "widths": [
+    320,
+    390,
+    430,
+    1024,
+    1440
+  ],
+  "themeSource": "Production useStudentStyleTheme module reads synthetic browser-context localStorage; root data-student-style bound to that ref; smart-blue actual --color-primary checked as #1565c0. No real account or stored account configuration is used.",
+  "checks": [
+    "explicit not-passed feedback and editable same question",
+    "unchanged saved answer blocked",
+    "correction and pass then reload",
+    "back/input/complete visible and center hit",
+    "scroll and no document horizontal overflow",
+    "old receipt/history draft identity",
+    "malformed new card does not reactivate old card",
+    "failed correction B reverted to rejected A cannot duplicate; restored B reuses request"
+  ],
+  "newBehaviorResult": {
+    "tests": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "raw": "raw/reason-repair-final-green-r6.tap.json"
+  },
+  "sameFinalTestOldSource": {
+    "source": "8817ae383a134716468c687a19fce327e73049a1",
+    "testSha256": "c320de2e73aadb5a8b21a7385f9ec8cf8304736c744039377b8a6f5135c37a4a",
+    "tests": 2,
+    "passed": 0,
+    "failed": 2,
+    "skipped": 0,
+    "raw": "raw/reason-repair-baseline-final-r6.tap.json",
+    "note": "The two tests stop at the first target assertion failure under garden. New-source matrix executes both themes at all five widths; this does not claim both themes were separately failed on the old source."
+  },
+  "screenshots": [
+    {
+      "file": "dual-themes/issue1101-garden-mixed-feedback-1024.png",
+      "sha256": "cdc6ee8e43ecf1f51b879513b8fc77944fc34bc95482fccdd35e29c738d4cf9a"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-mixed-feedback-1440.png",
+      "sha256": "8d776b3f07ca55c782a4cbd5f77074904006234a7ad1fac5bf77598480d79008"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-mixed-feedback-320.png",
+      "sha256": "292a2cd559db2d01a1f7d36e144609c67e2d6c841a5456a7f898a9db3fea5e72"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-mixed-feedback-390.png",
+      "sha256": "9e62646a60deee29fb09778aa089f2acd211583002d1bfc362e100143119f5ec"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-mixed-feedback-430.png",
+      "sha256": "d1a9c83b3ff6ed879287c37d1d7e9403a3b2649b6f75382f91991231b1a0cccc"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-passed-1024.png",
+      "sha256": "c1650fcbd00b8a58367ebc23d662d323b957c2c2607780579ca67f8c2600183d"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-passed-1440.png",
+      "sha256": "1d160e957dfab7b4648efa07801b30a40422e3e79578ce5c45ad1101146adf76"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-passed-320.png",
+      "sha256": "281c026efe2da82c83b8643da1805d708de3e7a721a763d7902febda91511287"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-passed-390.png",
+      "sha256": "580457e7d528d2eef40cd1163f4a5f40c621739261e5b05fc34fc71544bf755e"
+    },
+    {
+      "file": "dual-themes/issue1101-garden-passed-430.png",
+      "sha256": "64eda9f986a3e5a069db56fc53082f5440473f7652380109c640acbd82611dd1"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-mixed-feedback-1024.png",
+      "sha256": "d552c4f2da69e74cb43f4d27d5d266d4612f751d640f0b3a959aaa57a36f8903"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-mixed-feedback-1440.png",
+      "sha256": "69b7491f82b98e92a68b71516a9b036293a61ffed27372d8dd7a9ca8feaea9e2"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-mixed-feedback-320.png",
+      "sha256": "aac6ee03c96308f9252547b0330f058ceb0c8540ae5c28bc9cf7277c0da8bee1"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-mixed-feedback-390.png",
+      "sha256": "b7ff59d39116ff0ee140a500e6b774b0fcb2c05966ed7a943c9d944eb579f3cf"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-mixed-feedback-430.png",
+      "sha256": "c8aa69f6a5c4efac244eda874426634ca8acd4f8e2478a7735c7b82296deb72b"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-passed-1024.png",
+      "sha256": "2f7f27d22e3a0ffb62cf2ee194dd5ee69dd5c67ad04d04968d40babd6cb2d7c6"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-passed-1440.png",
+      "sha256": "12d8c54936113068970621e890a04fe6626e64c83497ca0675628596f40a8fa2"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-passed-320.png",
+      "sha256": "a079467307673e946726087070c85f9856bf5b7c19bdac61967705ccad1022c9"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-passed-390.png",
+      "sha256": "f2f318de14ec714e9c755fa842ea0d03df0b7ccdf49efd5253f60393a9c8e456"
+    },
+    {
+      "file": "dual-themes/issue1101-smart-blue-passed-430.png",
+      "sha256": "5b1d756e865e136e54fb862e7912827d1a4936af4daaa989c2ebdb3f514cf441"
+    }
+  ],
+  "formalCI": {
+    "commit": "42b5a1fad43d5da7b82af1cf734b7fdf3f38097d",
+    "run": "20261025-021439-32843",
+    "scope": "default frontend-student-learning",
+    "frontend": {
+      "tests": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0
+    },
+    "browser": {
+      "tests": 383,
+      "passed": 383,
+      "failed": 0,
+      "skipped": 0
+    },
+    "execution": {
+      "phase": "student-learning-browser",
+      "elapsedMs": 516666,
+      "result": "executed",
+      "cacheDecision": "environment-changed",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    },
+    "runtimeSha256": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+    "testSha256": "c320de2e73aadb5a8b21a7385f9ec8cf8304736c744039377b8a6f5135c37a4a"
+  },
+  "supersededForCurrentRuntimeBy": "unclear-verification.json"
+}
