@@ -128,7 +128,7 @@ test('单题录入确认加入后返回错题本，丢响应回读不重复收�
     await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'manual-collect-fixture'); localStorage.setItem('xy-role', 'student') })
     const candidate = { id: 'manual-c1', revision: 1, selected: true, status: 'ready', wrongQuestionId: null, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '单题原文', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
     const batch = { id: 'manual-collect', revision: 1, contractVersion: 1, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: null, status: 'draft', acquisitionStatus: 'ended', pages: [{ id: 'p1', order: 0, width: 1, height: 1 }], candidates: [candidate] }
-    let count = 0, loseResponse = false, studyWrites = 0
+    let count = 0, loseResponse = false, studyWrites = 0, readBlocked = false, failRead = false
     await page.setRequestInterception(true)
     page.on('request', r => {
       const path = new URL(r.url()).pathname
@@ -145,26 +145,67 @@ test('单题录入确认加入后返回错题本，丢响应回读不重复收�
         assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }])
         assert.ok(body.requestId)
         candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.revision++
+        readBlocked = failRead
         if (loseResponse) return void r.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '结果未送达' }) })
         return void reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
       }
       if (/\/(conversation|teacher|map|action)$/.test(path)) studyWrites++
-      if (path.endsWith('/manual-collect')) return void reply(batch)
+      if (path.endsWith('/manual-collect')) return void (readBlocked ? r.respond({ status: 503, contentType: 'application/json', body: '{}' }) : reply(batch))
       return void reply([])
     })
-    for (const width of [1440, 390]) {
-      candidate.status = 'located'; candidate.wrongQuestionId = null; loseResponse = width === 390
+    for (const [index, width] of [1440, 390, 430].entries()) {
+      candidate.status = 'located'; candidate.wrongQuestionId = null; loseResponse = width === 390; failRead = width === 430; readBlocked = false
       await page.setViewport({ width, height: 900 })
       await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=manual-collect`)
       await page.waitForSelector('.manual-crop .manual-primary:not(:disabled)'); await page.click('.manual-crop .manual-primary')
       await page.waitForSelector('.manual-review .review-footer button.primary:not(:disabled)')
       assert.match(await page.$eval('.manual-review .review-footer button.primary', e => e.textContent), /加入错题本/)
       await page.click('.manual-review .review-footer button.primary')
+      if (failRead) {
+        await page.waitForSelector('.collection-retry-read:not(:disabled)', { visible: true })
+        assert.equal(await page.$('.manual-review .review-footer button.primary'), null, '已有成功回执时不能再次提交收录')
+        assert.equal(count, index + 1)
+        readBlocked = false
+        await page.click('.collection-retry-read')
+      }
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
-      assert.equal(count, width === 1440 ? 1 : 2); assert.equal(studyWrites, 0)
+      assert.equal(count, index + 1); assert.equal(studyWrites, 0)
       await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=manual-collect`)
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
-      assert.equal(count, width === 1440 ? 1 : 2, '恢复已收录草稿只返回，不重收录')
+      assert.equal(count, index + 1, '恢复已收录草稿只返回，不重收录')
+    }
+  } finally { await browser.close() }
+})
+
+test('收录返回列表按成功ID核对缺行，重试只读，空学科仍未分类', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(5000)
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'collected-missing-fixture'))
+    let missing = true, writes = 0
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      if (r.method() !== 'GET' && (path.endsWith('/collect') || /wrong-question-notebooks\/\d+\/questions$/.test(path))) writes++
+      const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] }
+        : path === '/api/student/wrong-questions' && !missing ? [{ id: 42, questionId: 42, title: '已保存原题', notebookId: null, subject: null, resolved: false, wrongCount: 1, knowledgePoints: [] }] : []
+      void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    for (const width of [1440, 390]) {
+      missing = true
+      await page.setViewport({ width, height: 900 })
+      await page.goto(`${base}/student/wrong-book?book=list&status=all&collected=42`)
+      await page.waitForSelector('[data-testid=collection-read-incomplete]', { visible: true })
+      assert.equal(await page.$('.list-empty'), null, '成功ID缺失不能显示尚未收录的空状态')
+      missing = false
+      await page.click('[data-testid=collection-read-incomplete] button')
+      await page.waitForSelector('.question-row', { visible: true })
+      assert.equal(await page.$('[data-testid=collection-read-incomplete]'), null)
+      assert.match(await page.$eval('.question-row', e => e.textContent), /未分类/)
+      await page.reload(); await page.waitForSelector('.question-row', { visible: true })
+      assert.equal(writes, 0, '核对缺行和刷新不重发收录或归本命令')
     }
   } finally { await browser.close() }
 })

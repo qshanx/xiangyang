@@ -26,7 +26,7 @@
             <template #footer>
               <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
               <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
-              <button v-if="!isPreview" type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</button>
+              <ElButton v-if="!isPreview" native-type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</ElButton>
             </template>
           </el-select>
           <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
@@ -46,12 +46,13 @@
     </section>
     </section>
     <p v-if="archiveMessage" class="archive-message" role="status">{{ archiveMessage }}</p>
+    <p v-if="loadState === 'ready' && missingCollectedQuestions" class="page-message" role="alert" data-testid="collection-read-incomplete">本次收录的题目和学科分类尚未核对完整。<ElButton native-type="button" :disabled="submitting || archiving" @click="loadWrongQuestions">重试读取分类</ElButton></p>
     <section v-if="!isPreview && sourcesOpen" id="upload-source-list" class="upload-sources" aria-label="上传记录"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取上传记录…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></section>
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
       <aside v-show="!selected" class="question-list" aria-label="错题目录">
-        <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
+        <div v-if="!filteredList.length && !missingCollectedQuestions" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
         <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }" :aria-pressed="archiveMode ? archiveIds.includes(question.id) : selectedId === question.id" :disabled="submitting || archiving" @click="archiveMode ? toggleArchiveQuestion(question.id) : selectQuestion(question.id, true)">
           <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
@@ -193,6 +194,10 @@ type Status = 'pending' | 'resolved' | 'all'
 const route = useRoute()
 const router = useRouter()
 const wrongList = ref<WrongQuestionItem[]>([])
+// These return markers request a read check; only the authenticated list owns
+// the question and subject facts, never the URL or recognition draft.
+const collectedQuestionIds = ref(typeof route.query.collected === 'string' ? route.query.collected.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0) : [])
+const missingCollectedQuestions = computed(() => collectedQuestionIds.value.some(id => !wrongList.value.some(question => question.id === id)))
 const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
 const filterStatus = ref<Status>('pending')
@@ -565,6 +570,7 @@ async function askAiAnalysis(question: WrongQuestionItem) {
   }
 }
 const unsubscribe = subscribeSessionEpoch(() => {
+  collectedQuestionIds.value = []
   resetListArchive(); archiveMessage.value = ''; archiving.value = false
   ++listRun
   ++notebookRun
