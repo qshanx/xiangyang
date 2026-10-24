@@ -3,7 +3,7 @@
   "dirtyAtCapture": true,
   "runtimeSha256": "1a35ba15da11a6afa6ba0aa21964e76934ad012757763540cc8bd410e8add4bd",
   "frontendTestSha256": "0ac104196c3d882bed096dab0e0b6b103198e8bbec8baa433ad007fe0f337bb7",
-  "realTestSha256": "0f9cd1e2ab41e6742a698ee53dff8c6340ee6ebef38123b52346bb4fb5953b71",
+  "realTestSha256": "0ee2834f5cdae37fdbefe71f4198b6b948b73e9a9a26de0f79211c4aa1435ed8",
   "themes": [
     "garden",
     "smart-blue"
@@ -167,5 +167,5 @@
       "sha256": "5b1d756e865e136e54fb862e7912827d1a4936af4daaa989c2ebdb3f514cf441"
     }
   ],
-  "realHttpPg": "Formal CI pending: test now exercises initial incorrect/unclear on390/1440,503 refresh, same request retry and rebuilt persistence; not marked passed at capture."
+  "realHttpPg": "First formal run19b774c1 failed at the intended unclear UI status: the model HTTP test double still collapsed non-correct to incorrect. That fixture now emits its explicit verdict; actual persisted verdict is checked before UI status. Failed log preserved; own failed CI group69882 stopped (not a pass). Same expected unclear branch and real persistence/recovery assertions retained. Formal rerun pending."
 }

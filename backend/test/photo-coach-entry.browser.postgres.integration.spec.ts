@@ -58,7 +58,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
     let value = current.studentAnswer.split(/[，；,\s]/)[0]
     try { value = JSON.parse(current.studentAnswer).answers[0].value } catch {}
     const correct = assessmentOverride ? assessmentOverride.verdict === 'correct' : value === 'are', feedback = assessmentOverride?.feedback || `合成英语核对：${value} ${correct ? '正确' : '不正确'}；并列主语相当于 we，应使用 are。`
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ hintProvided: false, target: '英语复数主语', reply: feedback, decision: 'explain', reason: '核对实际学生答案与复数主语', question: null, assessment: { verdict: correct ? 'correct' : 'incorrect', quote: current.studentAnswer, feedback } }) } }] })
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ hintProvided: false, target: '英语复数主语', reply: feedback, decision: 'explain', reason: '核对实际学生答案与复数主语', question: null, assessment: { verdict: assessmentOverride?.verdict || (correct ? 'correct' : 'incorrect'), quote: current.studentAnswer, feedback } }) } }] })
   }
   async function httpApp(client: PrismaClient) {
     const ai = new StudentWrongQuestionAiAnalysisService(client, new AdapterRegistry(), {} as any, { enabled: false, resolve: () => null } as any, fetchModel)
@@ -179,9 +179,10 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       await page.type('.question-card [aria-label="题卡答案"]', 'are'); await page.type('[aria-label="题卡理由"]', '因为 be 动词与最近的主语 he 保持一致。')
       assessmentOverride = { verdict: initialVerdict, feedback: '合成英语核对：are 填对了，但理由需改，不能按最近的 he 判断并列主语。' }
       const status = initialVerdict === 'incorrect' ? '本次作答未通过' : '本次作答尚未确认通过'
-      await page.click('.question-card > button.primary'); await page.waitForFunction((status: string) => document.querySelector('.question-card [role="status"]')?.textContent?.includes(status), {}, status)
+      await page.click('.question-card > button.primary'); await page.waitForSelector('.question-card [role="status"]')
       const rejected = await read(path), rejectedReceipt = rejected.conversation.practiceSubmissions[0]
       assert.equal(rejectedReceipt.verdict, initialVerdict); assert.equal(rejected.conversation.canComplete, false)
+      assert.ok((await page.$eval('.question-card [role="status"]', (node: HTMLElement) => node.textContent)).includes(status))
       assert.equal(rejectedReceipt.questionId, id); assert.equal(rejectedReceipt.questionMessageId, messageId)
       assert.equal(await page.$eval('.question-card > button.primary', (button: HTMLButtonElement) => button.disabled), true)
       await page.click('.question-card > button.primary'); assert.equal(sent.length, 1, '未修改答案不能创建第二份已保存作答')
