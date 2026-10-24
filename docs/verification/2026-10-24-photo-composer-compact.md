@@ -68,3 +68,31 @@ ok 116 - 拍题输入框语音在加载、不可用、忙和历史状态不误�
 截图登记的配置回归已通过：`bash scripts/local-ci.sh --check config`，报告 `.runtime/local-ci/20261024-114016-3898/`，exit0、configuration通过（77秒）。该入口未签发发布证明；只将两张确切图片识别为文档，业务、配置及未知相邻文件仍由原检查负责。
 
 上文保留已执行的局部证据，不冒充正式提交的发布证明。PR只经`verified-pr.sh`在核对干净提交、完整默认分流成功证明及独立双审后创建/合并；实际正式CI、隔离旧版对照和生产发布的最终运行记录追加在PR评论和#1066。独立静态预审、受控浏览器、生产人工验收分别记录，#1066不自动关闭。
+
+
+## 最终正式检查与框内滚动补证
+
+首轮独立审查固定 `3f1058d1de66200d854017ce601770d98f9b3d64`，Standards通过、Spec为not_verified；两者findings均为空。缺口是默认CI尚未结束、两个被改浏览器文件的最终记录及达到高度上限后的实际滚动，未据此判定代码缺陷。以下为补齐证据，后续文档提交不改变上述运行源码指纹。
+
+`bash scripts/local-ci.sh` 在干净提交 `3f1058d1de66200d854017ce601770d98f9b3d64` 上exit0，报告 `.runtime/local-ci/20261024-115551-81704/`。默认分流为config、frontend，配置检查68秒通过；前端基础724通过、428专用条件用例跳过、0失败；构建产物校验通过；完整前端浏览器401/401、0失败/跳过/取消，用时710秒。它不是全项目CI或线上真实模型验收。
+
+浏览器实际收集34个文件，包含本次修改的四个文件：`photo-inline-study.browser.integration.spec.mjs`、`photo-session-math.browser.integration.spec.mjs`、`photo-two-entry.browser.integration.spec.mjs`、`wrong-question-coach-entry.browser.integration.spec.mjs`。原始日志中，inline的双主题五尺寸草稿/滚动流程为ok111–120，two-entry的desktop/mobile/teacher/manual/single/incomplete入口为ok226–235；全部通过。单入口防回归为ok379，录音回填、双主题多尺寸、转写失焦、取消切阶段离页及只读保护为ok380–384，全部通过。
+
+实际Chrome本地页面再输入20行固定草稿（第1行滚动检查至第20行滚动检查），通过键盘上/下箭头将光标移至草稿首尾，读取DOM几何和真实scrollTop。未设置scrollTop或通过脚本模拟滚动，未发送草稿。
+
+| 宽度 | 高度上限 | 内容scrollHeight | 首行光标0时scrollTop | 末行光标170时scrollTop | 清空高度 |
+| --- | --- | --- | --- | --- | --- |
+| 320 | 100px | 1041px | 0px | 941.5px | 44px |
+| 390 | 100px | 552px | 0px | 452px | 44px |
+| 1024 | 140px | 586px | 6px | 439.5px | 44px |
+| 1440 | 140px | 586px | 6px | 439.5px | 44px |
+
+四种宽度均为overflow-y:auto，无页面横向溢出。首尾键盘滚动时文本框高度不变；电脑首行保留的6px为浏览器光标可视位置记录，首行仍可见。完成后草稿清空并取消设备尺寸覆盖，恢复默认预览。
+
+## 隔离旧版对照
+
+在独立临时checkout固定 `138f79be7a4f988ce571cf24be411a9730fb574f`，保持新增测试blob `929ba65ef29ac7544713a913edf6c55099c8add3` 不变，仅将PhotoSessionCoach.vue换为基线 `cd93ef50d86d4401811347b4925dc94e5af8faa8` 的blob `0c5d16384a8ba23fbe3593492c111c8648bcf5bc`。依赖与运行器保持一致，未复用私有配置、数据库或学生数据。
+
+旧行为执行 `bash scripts/local-ci.sh --check frontend-wrong-coach`，报告 `.runtime/local-ci/20261024-121252-46147/`，exit1；基础310通过、构建通过，浏览器117通过/13失败、0跳过。目标用例实际收集为not ok111，错误是“不得重新添加独立语音按钮，语音只通过输入框进入”，ERR_ASSERTION、expected0、actual1（1 !== 0）；不是编译、依赖或未收集造成的失败。其余失败保留于原始记录，不将旧行为整组结果缩写为只有目标一项失败。
+
+恢复同一新组件blob `39433dfc62e0e97c516ade5ea122f8c10fb39738` 后，临时checkout干净、测试blob保持不变；再次执行完全相同的 `bash scripts/local-ci.sh --check frontend-wrong-coach`。报告 `.runtime/local-ci/20261024-122725-1996/`，exit0：基础310/310、浏览器130/130，0失败/跳过/取消，目标用例恢复ok111；构建通过。同例完成“新行为通过→仅旧行为替换后目标断言失败→恢复新行为再通过”的隔离对照。诊断不签发发布证明，正式发布仍使用干净提交默认入口的证明。
