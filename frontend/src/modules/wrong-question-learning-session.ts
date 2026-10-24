@@ -3,6 +3,8 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 import type { Rect } from './photo-study.ts'
 export { questionLearningSteps } from './wrong-question-session-adapters.ts'
 export type { LearningPhase, LearningAction } from './wrong-question-session-adapters.ts'
+// Session completion is not a claim of correction or long-term mastery.
+export const questionLearningCompletionMessage = '做得好，你完成了这次练习！下次先读清条件，独立作答后再检查答案和理由。'
 
 type Pending = { requestId: string; message: string; stage: LearningPhase; imageId?: number; imagePending?: boolean }
 export type LearningIntent = { path: string; body: any; stream: boolean; preserveComposer?: boolean; submittedAnswer?: { questionId: string; requestId: string; fromComposer?: true } }

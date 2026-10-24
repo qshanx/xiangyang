@@ -80,10 +80,10 @@ test('学习地图 done 无需 EOF 即结束等待，刷新只读已保存结果
 
 test('版本冲突保留草稿，手动重试复用命令身份且不重复写入',{skip,timeout:20000},async()=>{
  await fixture({conflict:true},async({page,sends,snapshot})=>{
-  await page.type(input,'保留这份思路');await button(page,'发送')
+  await page.type(input,'保留这份思路');await button(page,'问教练')
   await page.waitForFunction(()=>document.querySelector('.error-bar')?.textContent.includes('版本冲突'))
   assert.equal(await page.$eval(input,el=>el.value),'保留这份思路')
-  await button(page,'发送')
+  await button(page,'问教练')
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已保存的回复')&&!document.querySelector('.thinking'))
   assert.equal(sends.length,2);assert.equal(sends[0].requestId,sends[1].requestId)
   assert.equal(snapshot.conversation.messages.filter(m=>m.role==='user').length,1)
@@ -93,7 +93,7 @@ test('版本冲突保留草稿，手动重试复用命令身份且不重复写�
 test('错题聊天将受控 geometry 回复渲染为图示',{skip,timeout:20000},async()=>{
  const reply='这是三角形示意图。\n\n```geometry\nA=point(0,3)\nB=point(0,0)\nC=point(4,0)\nAB=line(A,B)\nBC=line(B,C)\nCA=line(C,A)\n```'
  await fixture({reply},async({page})=>{
-  await page.type(input,'帮我画一个三角形');await button(page,'发送')
+  await page.type(input,'帮我画一个三角形');await button(page,'问教练')
   await page.waitForSelector('.conversation .geometry-diagram img')
   assert.match(await page.$eval('.conversation .geometry-diagram img',image=>image.src),/^data:image\/svg\+xml,/)
 	  assert.match(await page.$eval('.conversation .geometry-diagram',element=>element.textContent),/几何示意图/)
@@ -103,7 +103,7 @@ test('错题聊天将受控 geometry 回复渲染为图示',{skip,timeout:20000}
 
 test('聊天停止释放连接，重试复用身份，切换步骤保留服务端记录',{skip,timeout:20000},async()=>{
  await fixture({hang:true},async({page,sends,connections,controls})=>{
-  await page.type(input,'请给提示');await button(page,'发送')
+  await page.type(input,'请给提示');await button(page,'问教练')
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已保存的回复'))
   await button(page,'停止');await until(()=>connections[0].closed)
   await page.waitForFunction(()=>!document.querySelector('.thinking'))
@@ -120,14 +120,14 @@ test('聊天停止释放连接，重试复用身份，切换步骤保留服务�
 
 test('超时中止连接并保留 pending，退出页面同样释放流',{skip,timeout:20000},async()=>{
  await fixture({hang:true,timeout:true},async({page,connections,sends})=>{
-  await page.type(input,'等待超时的提问');await button(page,'发送')
+  await page.type(input,'等待超时的提问');await button(page,'问教练')
   await page.waitForFunction(()=>document.querySelector('.error-bar')?.textContent.includes('超时'))
   await until(()=>connections[0].closed)
   assert.equal(sends.length,1,'timeout must not trigger another model request')
   assert.ok(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.endsWith(':pending'))))
  })
  await fixture({hang:true},async({page,connections})=>{
-  await page.type(input,'退出前的问题');await button(page,'发送')
+  await page.type(input,'退出前的问题');await button(page,'问教练')
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('已保存的回复'))
   await button(page,'← 错题本')
   await until(()=>connections[0].closed)

@@ -8,11 +8,13 @@
     <div class="mobile-book-statuses" aria-label="按订正状态查看">
       <button v-for="status in statuses.slice(0, 2)" :key="status.value" type="button" :disabled="loadState !== 'ready'" @click="openMobileList(status.value)"><span>{{ status.label }}</span><small>{{ loadState === 'ready' ? wrongList.filter(q => q.isResolved === (status.value === 'resolved')).length + ' 道' : '—' }} <span aria-hidden="true">›</span></small></button>
     </div>
-    <section class="mobile-subject-books" aria-label="我的错题本"><div class="notebook-heading"><h2>我的错题本</h2><button class="quiet" type="button" aria-label="新建错题本" @click="openCreateNotebook">＋ 新建</button></div>
+    <section class="mobile-subject-books" aria-label="我的错题本"><div class="notebook-heading"><h2>按学科查看</h2><button class="quiet" type="button" aria-label="新建错题本" @click="openCreateNotebook">＋ 新建</button></div>
       <p v-if="notebookState === 'failed'" role="alert">错题本目录暂时无法加载。<button type="button" class="quiet" @click="loadNotebooks">重试</button></p>
+      <template v-for="group in mobileBookGroups" :key="group.label">
+      <h3 v-if="group.label">{{ group.label }}</h3>
       <div class="mobile-book-grid">
-      <button v-for="book in mobileBooks" :key="book.key" :data-notebook-id="book.id" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openBook(book)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
-    </div></section>
+      <button v-for="book in group.books" :key="book.key" :data-notebook-id="book.id" type="button" class="mobile-subject-book" :disabled="loadState !== 'ready'" @click="openBook(book)"><strong>{{ book.label }}</strong><small>{{ loadState === 'ready' ? book.count + ' 道' : '—' }}</small><Reading aria-hidden="true" /></button>
+    </div></template></section>
     </section>
     <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
     <section class="book-toolbar" :aria-label="archiveMode ? '整理错题' : '筛选错题'">
@@ -21,8 +23,8 @@
         <div class="header-actions">
           <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" :teleported="false" filterable aria-label="选择或搜索错题本" placeholder="全部错题本" no-match-text="没有匹配的错题本" :disabled="submitting || archiving" :loading="notebookState === 'loading'" @change="changeNotebook">
             <el-option label="全部错题本" value="" />
-            <el-option v-for="book in notebookOptions" :key="book.value" :label="book.label" :value="book.value" />
-            <el-option v-if="!isPreview" label="未归档" value="unfiled" />
+            <el-option-group label="按学科（自动分类）"><el-option v-for="book in subjectOptions" :key="book.value" :label="book.label" :value="book.value" /></el-option-group>
+            <el-option-group v-if="!isPreview" label="个人错题本（手动整理）"><el-option v-for="book in notebooks" :key="book.id" :label="`${book.name}（个人本）`" :value="String(book.id)" /><el-option label="未加入个人本" value="unfiled" /></el-option-group>
             <template #footer>
               <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
               <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
@@ -167,7 +169,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElSelect, ElOption, ElMessage, type SelectInstance } from 'element-plus'
+import { ElButton, ElSelect, ElOption, ElOptionGroup, ElMessage, type SelectInstance } from 'element-plus'
 import { Camera, Reading } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
@@ -236,8 +238,8 @@ const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
 const notebookPicker = ref<SelectInstance>()
 const notebookSelection = computed(() => notebookFilter.value || (filterSubject.value ? `subject:${filterSubject.value}` : ''))
-const notebookOptions = computed(() => {
-  const options = [...notebooks.value.map(book => ({ value: String(book.id), label: book.name })), ...subjects.value.filter(Boolean).map(subject => ({ value: `subject:${subject}`, label: subject === '未分类' ? '未分类错题（学科）' : `${subject}（学科）` }))]
+const subjectOptions = computed(() => {
+  const options = subjects.value.filter(Boolean).map(subject => ({ value: `subject:${subject}`, label: subject === '未分类' ? '未分类错题（学科）' : `${subject}（学科）` }))
   // Keep bookmarked legacy subject links visible until the student chooses a notebook.
   if (filterSubject.value && !options.some(option => option.value === `subject:${filterSubject.value}`)) options.push({ value: `subject:${filterSubject.value}`, label: `${filterSubject.value}（按学科）` })
   return options
@@ -337,6 +339,10 @@ const subjects = computed(() => ['', ...new Set([...WRONG_QUESTION_SUBJECTS, ...
 const mobileBooks = computed<Array<{key:string; id?:number; subject?:string; label:string; count:number}>>(() => isPreview.value
   ? [...new Set(['数学', '语文', '英语', '科学', ...subjects.value.filter(Boolean)])].map(subject => ({key:subject,subject,label:subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})).concat({key:'all',subject:'',label:'全部',count:wrongList.value.length})
   : [...subjects.value.filter(Boolean).map(subject => ({key:`subject:${subject}`,subject,label:subject === '未分类' ? '未分类错题' : subject,count:wrongList.value.filter(q => (q.subject || '未分类') === subject).length})), ...notebooks.value.map(book => ({key:String(book.id),id:book.id,label:book.name,count:book.count})), {key:'unfiled',label:'未归档',count:wrongList.value.filter(q => q.notebookId == null).length}, {key:'all',label:'全部',count:wrongList.value.length}])
+const mobileBookGroups = computed(() => [
+  { label: '', books: mobileBooks.value.filter(book => book.subject !== undefined || book.key === 'all') },
+  { label: '个人错题本（手动整理）', books: mobileBooks.value.filter(book => book.id !== undefined || book.key === 'unfiled').map(book => book.key === 'unfiled' ? { ...book, label: '未加入个人本' } : book) },
+].filter(group => group.books.length))
 const matchingQuestions = computed(() => wrongList.value.filter(q => (!filterSubject.value || (q.subject || '未分类') === filterSubject.value)
   && (!notebookFilter.value || (notebookFilter.value === 'unfiled' ? q.notebookId == null : String(q.notebookId) === notebookFilter.value))))
 const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
