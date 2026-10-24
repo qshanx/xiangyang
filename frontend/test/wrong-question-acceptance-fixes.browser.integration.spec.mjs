@@ -139,6 +139,11 @@ for (const legacy of [false, true]) test(`自然对话开放题${legacy ? '升�
   for (const width of [390, 1440]) {
     const task = { id: 'english-open', type: 'short_answer', stem: 'My brother and I ___ in the same school. 请说明理由。' }
     const state = { wrongQuestionId: 1, question: { title: task.stem, userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'natural-english', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'question-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(task) + '[/AI_COACH_QUESTION]' }] } }
+    if (legacy) for (const [index, answer] of ['is', 'was'].entries()) {
+      const content = `我的作答：${answer}\n\n[AI_COACH_ANSWER]${JSON.stringify({ questionId: task.id, questionMessageId: 'question-message', questionType: 'open', answer })}[/AI_COACH_ANSWER]`
+      state.conversation.messages.push({ id: `old-answer-${index}`, role: 'user', stage: 'practice', status: 'complete', content, requestId: `old-request-${index}` }, { id: `old-feedback-${index}`, role: 'assistant', stage: 'practice', status: 'complete', content: '此前作答不正确。' })
+      state.conversation.practiceSubmissions.push({ questionId: task.id, questionMessageId: 'question-message', questionType: 'open', answer, verdict: 'incorrect' })
+    }
     const requests = []; let fail = true
     await withPage(width, async (r, path, reply) => {
       if (path.endsWith('/coaching')) { await reply(state); return true }
@@ -181,6 +186,11 @@ for (const legacy of [false, true]) test(`自然对话开放题${legacy ? '升�
       assert.deepEqual(wire, { questionId: task.id, questionMessageId: 'question-message', questionType: 'open', answer: 'are，因为主语相当于 we。' })
       assert.equal(await page.$eval(composer, el => el.value), '保留我的普通讨论草稿')
       await screenshot(page, `natural-open-${width}`)
+      if (legacy) {
+        await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.endsWith(':cards')).forEach(key => sessionStorage.removeItem(key)))
+        await page.reload(); await page.waitForSelector(answer)
+        assert.equal(await page.$eval(answer, el => el.value), 'are，因为主语相当于 we。', '没有pending时回读最新已保存答案，而不是第一条历史错答')
+      }
     })
   }
 })
@@ -217,6 +227,15 @@ for (const adapter of ['photo', 'natural']) test(`${adapter} 完成失败不鼓�
       await page.waitForFunction(() => { const node = document.querySelector('.el-message--success'), rect = node?.getBoundingClientRect(); return rect && rect.top >= 0 && rect.bottom <= innerHeight && getComputedStyle(node).opacity === '1' })
       const feedback = await page.$eval('.el-message--success', el => el.textContent)
       assert.match(feedback, /做得好/); assert.match(feedback, /下次/); assert.doesNotMatch(feedback, /已经掌握|长期掌握/)
+      const appearance = await page.$eval('.coaching-completion-feedback', node => {
+        const theme = node.closest('[data-student-garden]')
+        if (!theme) return null
+        const style = getComputedStyle(node), tokens = getComputedStyle(theme), ctx = document.createElement('canvas').getContext('2d')
+        const color = value => { if (!CSS.supports('color', value)) throw new Error('missing theme color'); ctx.fillStyle = value; return ctx.fillStyle }
+        return { actual: [style.backgroundColor, style.borderTopColor, getComputedStyle(node.querySelector('.el-message__content')).color].map(color), expected: ['--color-bg-card', '--color-success', '--color-text-primary'].map(token => color(tokens.getPropertyValue(token).trim())) }
+      })
+      assert.ok(appearance, '完成反馈必须继承持久学生主题根')
+      assert.deepEqual(appearance.actual, appearance.expected, '完成反馈按面板、成功边框和正文语义令牌呈现')
       const contrast = await page.$eval('.coaching-completion-feedback', node => {
         const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')
         const luminance = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722 }

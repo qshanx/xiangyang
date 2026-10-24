@@ -289,12 +289,12 @@ h1, h2, h3, h4, h5 {
   border-color: var(--color-border);
 }
 
-// Completion feedback is teleported outside the student theme root.
-// Keep this new notification readable without changing other success messages.
+// Completion feedback is appended to the persistent student theme root.
+// Consume its semantic colors without changing other success messages.
 .el-message.coaching-completion-feedback {
-  background: #f0f7ed;
-  border-color: #c8dfc7;
-  .el-message__content { color: #294b32; font-size: 15px; line-height: 1.6; }
+  background: var(--color-bg-card);
+  border-color: var(--color-success);
+  .el-message__content { color: var(--color-text-primary); font-size: 15px; line-height: 1.6; }
 }
 
 // ─── 页签：激活项绿墨加粗 ──────────────────────────────
