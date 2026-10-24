@@ -68,6 +68,31 @@
   ],
   "rawFiles": [
     {
+      "file": "raw/ci-1905108d-backend-student-learning.log.json",
+      "sha256": "78d0ee6345b406de6dcd2971ec2c403d9f4b21ce4e4d6f25fb7a38552e5d94bf",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-frontend-student-learning.log.json",
+      "sha256": "0a30222af1c94cb03302f58fb3b6700458c2e99d26738d5c4bba149576f8e9d4",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-plan.json.json",
+      "sha256": "14bae25ece70e9f030f5fac96511661088e8d710194adb33f92a4f464e0ab74a",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-student-learning-browser.log.json",
+      "sha256": "e2b66545d73048add7e98afb47943974c7981913f93a78292fab6d9a0dd3db7a",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-summary.txt.json",
+      "sha256": "1df3e27fdbdbccdaa8d4de96a9e5118ae68d8e00c85924302044c2b7d5d08411",
+      "encoding": "gzip+base64"
+    },
+    {
       "file": "raw/ci-59f78302-backend-student-learning.log.gz.json",
       "sha256": "366a1d7adcc8db7b016a722b83ceaddd1a0b753544095adc2d645e2170db4e0b",
       "encoding": "gzip+base64"
@@ -105,6 +130,31 @@
     {
       "file": "raw/diagnostic-146-summary.txt.gz.json",
       "sha256": "cac5309bd598f9396331fddb9bc122de75bf1d83452b92d43027b7b2c9427f25",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-backend-student-learning.log.json",
+      "sha256": "9ae7b5b754f57594e97540764f65a051480c644ce1b12ef034b97f9e6d65bdb8",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-frontend-student-learning.log.json",
+      "sha256": "2da46306c0e18feab2d271af2fb2dfe59524f34c01a3198f24487ef7382b6c27",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-plan.json.json",
+      "sha256": "4ff2f01f79d2b597ea67c9e35accd04dba3e4f2bfb1170ab5e98730200ad9fe5",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-student-learning-browser.log.json",
+      "sha256": "9ff83b06c7e31fb66f29d4423019e23b5ede64894f509bd507062f59fd354d5f",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-summary.txt.json",
+      "sha256": "de2aebf6b918475a1f99b5a5fde9edcdfeb54be15964973c8875d72a5263832f",
       "encoding": "gzip+base64"
     },
     {
