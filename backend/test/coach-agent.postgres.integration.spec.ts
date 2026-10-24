@@ -12,6 +12,7 @@ import { StudentUploadedWrongQuestionController } from '../src/student/student-u
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
+import { taskFromMessage } from '../src/student/wrong-question-card-protocol'
 import { coachAgentHistory, newCoachAgentState } from '../src/student/coach-agent-state'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
 import { coachToolFingerprint, type CoachAgentExecution } from '../src/learning-core/coach-agent/coach-agent-runner'
@@ -99,9 +100,11 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let calls = 0
   const requests: any[] = []
   const solverRequests: any[] = []
+  let beforeComplete: (() => void) | undefined
   let solverReply = '{"answer":"B"}'
   const port: any = { complete: async (request: any) => {
     solverRequests.push(request)
+    beforeComplete?.()
     if (solverReply === 'fail') throw new Error('synthetic independent solver unavailable')
     return { content: solverReply }
   }, stream: async function* (request: any) {
@@ -696,6 +699,48 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.match(String(practiceAgent.messages[0].content), /"type":"open"/)
     const conversation = new WrongQuestionConversationSession(db, ai)
     const wrongController = new StudentUploadedWrongQuestionController(new StudentUploadedWrongQuestionService(db, ai))
+    const nativeCard = { id: 'native-repaired', type: 'single_choice', stem: '2+3等于多少？', options: [{ label: 'A', text: '4' }, { label: 'B', text: '5' }] }
+    const malformedCard = '先试一题。\n[AI_COACH_QUESTION]{broken}[/AI_COACH_QUESTION]'
+    const previousReply = replyText, previousSolver = solverReply
+    try {
+      for (const useAgent of [true, false]) for (const outcome of ['repaired', 'fallback', 'valid', 'cancelled']) {
+        const q = await db.question.create({ data: { questionBankId: bank.id, type: 'fill', title: '合成题卡修复题', content: {}, correctAnswer: '5', createdById: student.id } })
+        const item = await db.wrongQuestion.create({ data: { userId: student.id, questionId: q.id, sourceType: 'manual', userAnswer: '4', correctAnswer: '5' } })
+        await conversation.action(student.id, item.id, { action: 'conversation_stage', stage: 'guide', targetStage: 'practice', requestId: randomUUID(), message: '' })
+        const cancel = new AbortController(), beforeRepair = solverRequests.length
+        response = 'text'
+        replyText = outcome === 'valid' ? '先试一题。\n[AI_COACH_QUESTION]' + JSON.stringify(nativeCard) + '[/AI_COACH_QUESTION]' : malformedCard
+        solverReply = outcome === 'fallback' ? 'fail' : JSON.stringify(nativeCard)
+        beforeComplete = outcome === 'cancelled' ? () => cancel.abort() : undefined
+        const body = { action: 'conversation_send', stage: 'practice', message: '出一道变式练习', requestId: randomUUID(), ...(useAgent ? { agentUiVersion: 1 } : {}) }
+        const generating = conversation.action(student.id, item.id, body, { onDelta() {}, signal: cancel.signal })
+        if (outcome === 'cancelled') await assert.rejects(generating)
+        else await generating
+        const refreshed = await new WrongQuestionConversationSession(observer, ai).read(student.id, item.id)
+        const saved = refreshed.messages.at(-1)!
+        assert.equal(saved.status, outcome === 'cancelled' ? 'stopped' : 'complete', `Agent=${useAgent} ${outcome}`)
+        if (outcome === 'repaired' || outcome === 'valid') assert.deepEqual(taskFromMessage(saved.content), nativeCard)
+        if (outcome === 'fallback') {
+          assert.match(saved.content, /先试一题。/)
+          assert.match(saved.content, /这道练习暂时没准备好/)
+          assert.doesNotMatch(saved.content, /AI_COACH_QUESTION|broken/)
+        }
+        assert.equal(solverRequests.length - beforeRepair, outcome === 'valid' ? 0 : 1, 'repair runs only for a malformed native card')
+        const stored = await observer.wrongQuestion.findUniqueOrThrow({ where: { id: item.id } })
+        const privateConversation = (stored.coachingState as any).conversation
+        assert.equal(privateConversation.messages.at(-1).agentState?.status, useAgent ? outcome === 'cancelled' ? 'stopped' : 'completed' : undefined)
+        assert.equal(privateConversation.practiceSubmissions, undefined)
+        assert.equal(stored.isMastered, 0)
+        if (outcome !== 'cancelled') {
+          const beforeReplay = [calls, solverRequests.length]
+          await conversation.action(student.id, item.id, body)
+          const replay = await new WrongQuestionConversationSession(observer, ai).read(student.id, item.id)
+          assert.deepEqual(replay.messages.at(-1), saved)
+          assert.deepEqual([calls, solverRequests.length], beforeReplay)
+        }
+        t.diagnostic(`verified: Agent=${useAgent} native card ${outcome} persisted through fresh PG owner read, no formal practice facts`)
+      }
+    } finally { replyText = previousReply; solverReply = previousSolver; beforeComplete = undefined }
     response = 'card'
     const request = { action: 'conversation_send', stage: 'guide', requestId: `wrong-${suffix}`, message: '帮我理解', agentUiVersion: 1 }
     await conversation.action(student.id, wrong.id, request)

@@ -610,3 +610,12 @@ test('composer spacing screenshots are fixed evidence and do not narrow runtime 
   assert.equal(classify([...evidence, 'frontend/src/views/student/WrongQuestionCoach.vue']), 'frontend-wrong-coach')
   for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
 })
+
+test('photo compact composer screenshots are fixed evidence and preserve runtime gates', () => {
+  const prefix = 'docs/verification/photo-composer-compact/'
+  const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-photo-study')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
+})

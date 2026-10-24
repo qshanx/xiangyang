@@ -434,17 +434,6 @@ export class WrongQuestionConversationSession {
           const next = await nextOrAbort(iterator, cancellation.signal)
           if (next.done) {
             observation?.mark('modelFinishedMs'); await flush(); finished = !stopped
-            if (finished && content.includes('[AI_COACH_QUESTION]') && !taskFromMessage(content)) {
-              const prefix = content.slice(0, content.indexOf('[AI_COACH_QUESTION]')).trim()
-              try {
-                const repaired = await nextOrAbort({ next: async () => ({ done: false, value: await this.coach.repairConversationCard(content, row.photoStudyOrigin) }) }, cancellation.signal)
-                const card = repaired.value
-                content = prefix + '\n\n[AI_COACH_QUESTION]' + JSON.stringify(card) + '[/AI_COACH_QUESTION]'
-              } catch {
-                cancellation.signal.throwIfAborted()
-                content = prefix + '\n\n这道练习暂时没准备好。你可以继续和教练讨论，或换一道练习。'
-              }
-            }
             break
           }
           if (next.value) observation?.mark('modelFirstContentMs')
@@ -454,6 +443,19 @@ export class WrongQuestionConversationSession {
           if (stopped) break
         }
       } finally { void iterator.return?.().catch(() => undefined) }
+      }
+      if (finished && content.includes('[AI_COACH_QUESTION]') && !taskFromMessage(content)) {
+        finished = false
+        const prefix = content.slice(0, content.indexOf('[AI_COACH_QUESTION]')).trim()
+        try {
+          const repaired = await nextOrAbort({ next: async () => ({ done: false, value: await this.coach.repairConversationCard(content, row.photoStudyOrigin) }) }, cancellation.signal)
+          const card = repaired.value
+          content = prefix + '\n\n[AI_COACH_QUESTION]' + JSON.stringify(card) + '[/AI_COACH_QUESTION]'
+        } catch {
+          cancellation.signal.throwIfAborted()
+          content = prefix + '\n\n这道练习暂时没准备好。你可以继续和教练讨论，或换一道练习。'
+        }
+        finished = true
       }
       }
     } finally {
