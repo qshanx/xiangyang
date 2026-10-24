@@ -593,3 +593,12 @@ test('#984 Grade 9 code evidence registers only the inspected artifact paths', (
     assert.equal(classify(['docs/acceptance/issue984-grade9-code-evidence/' + name]), 'full')
   }
 })
+
+test('composer spacing screenshots are fixed evidence and do not narrow runtime gates', () => {
+  const prefix = 'docs/verification/coach-composer-spacing/'
+  const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/WrongQuestionCoach.vue']), 'frontend-wrong-coach')
+  for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
+})
