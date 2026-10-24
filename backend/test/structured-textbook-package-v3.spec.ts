@@ -8,7 +8,7 @@ import sharp = require('sharp')
 import { readStructuredTextbookPackageV3 } from '../src/knowledge-admin/structured-textbook-package-v3'
 
 const sha256 = 'a'.repeat(64)
-const pageTexts = ['🔺三角形定义。观察图形。比较。说明。解：略。', '回顾练习。填写（    ）并说明。']
+const pageTexts = ['🔺三角形定义。观察图形。比较。说明。解：略。填写（    ）并说明。', '回顾练习。填写（    ）并说明。']
 function span(page: number, value: string) {
   const chars = Array.from(pageTexts[page - 1]); const start = chars.join('').indexOf(value)
   // Convert the JS UTF-16 offset to the source contract's codepoint offset.
@@ -61,6 +61,19 @@ test('native v3 uses the original body when structured fragments lose fill-in sp
     assert.equal(card.displayMode, 'original_text', 'meaningful fill-in spaces must not be normalized away')
     assert.equal(card.originalText, '填写（    ）并说明。')
   }
+})
+test('native v3 reconstructs definition and original solution spaces from source spans', async () => {
+  const result = await fixture((book, q) => {
+    Object.assign(book.structure.chapters[0].lessons[0].knowledgePoints[0], { textbookDefinition: '填写（）并说明。', definitionSourceSpans: [span(1, '填写（    ）并说明。')] })
+    Object.assign(q.cards[0].sourceSolution, { text: '填写（）并说明。', sourceSpans: [span(1, '填写（    ）并说明。')] })
+    Object.assign(q.cards[1], { stem: '', originalText: '填写（    ）并说明。', sourceSpans: [span(2, '填写（    ）并说明。')], parts: [{ partRef: 'fill', text: '填写（）并说明。', sourceSpans: [span(2, '填写（    ）并说明。')] }] })
+  })
+  const point: any = result.contents.find(c => c.type === 'TEXTBOOK_KNOWLEDGE_POINT')!.metadata!.knowledgePoint
+  const card: any = result.contents.find(c => c.metadata?.questionRef === 'q:1')!.metadata!.questionCard
+  assert.equal(point.textbookDefinition, '填写（    ）并说明。')
+  assert.equal(card.sourceSolution.text, '填写（    ）并说明。')
+  const partCard: any = result.contents.find(c => c.metadata?.questionRef === 'q:2')!.metadata!.questionCard
+  assert.equal(partCard.parts[0].text, '填写（    ）并说明。')
 })
 test('native v3 rejects forged source text and wrong point ownership', async () => {
   await assert.rejects(fixture((b, q) => { q.cards[0].originalText = '编造的原文' }), /QUESTION_ORIGINAL_TEXT/)

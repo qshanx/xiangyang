@@ -63,20 +63,52 @@ ok 313 - native v3 uses the original body when structured fragments lose fill-in
 # skipped 34
 ```
 
+## 当前角色与全部来源字段修复
+
+c700两轴复审未通过：共享授权器可能合并未激活角色；教材定义/原解仍可保留输入片段的空白损失。修复沿既有认证契约，不改登录或角色切换接口：读取上下文强制传递activeRole，仅核验该角色的数据库归属及grant，当前admin_super才适用例外；直接用户grant仍保留。定义、带跨度分问和原解均按来源跨度重建。
+
+- 有效旧行为复现 `20261024-225936-64013`：当前教师身份因另一未激活角色grant，文件实际200（预期403）；定义的“填写（    ）”变为“填写（）”。此前225553的类型错误不算原文回归复现。
+- 最终后端诊断 `20261024-232702-43716`：479项，445通过、34条件跳过、0失败，56秒；构建通过9秒。原生V3真实HTTP/隔离PG回执见本页链接文件：内容、PDF、版本列表、目录及比较均拒绝借用未激活角色grant或admin_super；当前角色有grant及当前super可取同一PDF，未拥有角色即使账号有直接用户grant也拒绝。角色上下文由HTTP夹具注入，不声称实际JWT登录/Token角色切换端到端验收。
+- 定义与原解输入故意去掉填空空格，经真实导入后从HTTP读回完整原文；带来源分问亦在解码器验证重建。五宽浏览器分别实际检查定义、题干、分问和原解的连续空格矩形宽度。
+- 补检已ready原书在写入关闭时的读取：旧行为报告 `20261024-232500-32978` 实际400（预期200）。只按ready状态进入同一不可变来源读取，保持同一授权；232702同例通过且PDF字节一致，未改写入开关配置。
+- 对实际整册再次执行只读编译和源码字段逐字核对：86份定义、731道题干、53份原解、313个带跨度分问全部与canonical来源一致；这不等于对210页原件逐字人工验收。
+
+```text
+# 旧角色与来源字段目标失败
+not ok 108 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+error: inactive role grant cannot authorize the current teacher session
+actual: 200
+expected: 403
+not ok 314 - native v3 reconstructs definition and original solution spaces from source spans
+actual: 填写（）并说明。
+expected: 填写（    ）并说明。
+# 旧ready原件读取开关案例
+error: published PDF reads must not depend on the write cutover switch
+actual: 400
+expected: 200
+# 最终修复后的同一行为回归及专项
+ok 108 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 314 - native v3 reconstructs definition and original solution spaces from source spans
+# tests 479
+# pass 445
+# fail 0
+# skipped 34
+```
+
 ## 五种屏宽实际操作
 
-前端最终诊断报告 `20261024-222527-19439`：包含最新主干，1173项、741通过、432条件跳过、0失败，189秒；构建通过，11秒。此后通用browser阶段主动停止，在冻结后的最终提交统一执行；不称该诊断整轮通过或已有发布证明。此前动画未结束便测量/截图的夹具失败已保留；现在预览和PDF弹窗均等待真实overlay动画结束、关闭按钮命中后再操作，未移除实际位置或命中断言。
+前端最终专项报告 `20261024-233023-54907`：包含最新主干，1173项、741通过、432条件跳过、0失败，192秒；构建复用同一生产代码的已通过阶段（约1秒校验）。通用browser阶段仍在执行，未结束前不称整轮通过或已有发布证明。此前动画未结束便测量/截图的夹具失败已保留；现在预览和PDF弹窗均等待真实overlay动画结束、关闭按钮命中后再操作，未移除实际位置或命中断言。
 
 新增浏览器用例原始结果：
 
 ```text
 ok 780 - V3 reader exercises all four modules, complete original text, nested context, exports and navigation at five widths
-  duration_ms: 10306.872792
+  duration_ms: 10244.26775
 ok 781 - knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths
-  duration_ms: 11117.460125
+  duration_ms: 11230.083
 ```
 
-每个宽度都实际切换四栏目、三级分问/递归前置材料、展开原解、导出 JSON、去第二课并返回；另在完整知识库页面管理→文档→预览，滚动正文，核对关闭按钮无覆盖，打开既有授权文件 URL 的第1页 PDF 弹窗，关闭原页/预览并返回列表。导出执行实际处理器、捕获 Blob 内容，材料原解及其专属图片不泄漏至题卡依赖。例题原解文本和两张实际加载图均有独立断言。每种宽度还点击配图打开实际Element Plus预览，执行放大，等待图片实际缩放矩阵大于1，再关闭并断言回到原题。没有用固定延时跳过动画，也没有绕过按钮操作。原书弹窗同样等待其自身动画稳定后截图，截图实际显示合成PDF页。
+每个宽度都实际切换四栏目、三级分问/递归前置材料、展开原解、导出 JSON、去第二课并返回；另在完整知识库页面管理→文档→预览，滚动正文，核对关闭按钮无覆盖，打开既有授权文件 URL 的第1页 PDF 弹窗，关闭原页/预览并返回列表。导出执行实际处理器、捕获 Blob 内容，材料原解及其专属图片不泄漏至题卡依赖。例题原解文本和两张实际加载图均有独立断言。每种宽度分别断言教材定义与原解的四个空格都有实际可见宽度，还点击配图打开实际Element Plus预览，执行放大，等待图片实际缩放矩阵大于1，再关闭并断言回到原题。没有用固定延时跳过动画，也没有绕过按钮操作。原书弹窗同样等待其自身动画稳定后截图，截图实际显示合成PDF页。
 
 | 宽度 | 四栏目与原文/空格/导出/导航 | 完整页面滚动/关闭/PDF/返回 | 截图 |
 | --- | --- | --- | --- |
@@ -100,21 +132,25 @@ ok 781 - knowledge-base V18 preview scrolls, opens source PDF, closes and return
 
 ## 最终受测源码 SHA256
 
-以下指纹对应上述最终修复后的诊断；历史失败运行不使用这些新指纹。
+以下指纹对应最后的修复及专项诊断，历史失败不使用这些新指纹。
 
-- `backend/src/knowledge-admin/structured-textbook-package-v3.ts`：`683070186c7c617664c46b623c27c2ee3b614e317bba79a01bd3dd198fbd88a4`
+- `backend/src/knowledge-admin/structured-textbook-package-v3.ts`：`733c869319c0d4634b44cc8a09256c5f632117bed1ff04da3a24a084bd3b961b`
 - `backend/src/knowledge-admin/grade7-math-v18-release-import.cli.ts`：`26d3ee2d50142a3013ed89ba2dac3f5dd86c35b450a10e9963037da1fc7a1e30`
-- `backend/src/knowledge-admin/knowledge-admin.controller.ts`：`284f4da3baa4cd797c9a4e231a2830d18a11476eb77ca3e45fa4a2459e1d2804`
+- `backend/src/knowledge-admin/document-version-reader.service.ts`：`8bd269d04c6a45d00fe140ea453555f7c95b8b336292220dc6c33e03f43a90e8`
+- `backend/src/knowledge-admin/knowledge-admin.controller.ts`：`e0db1571bd952a2901f4f4e9113cd417a473df033755d470378d6b9248abca93`
 - `backend/src/knowledge-admin/verified-textbook-import.service.ts`：`2d1fd3208ec23a4de5254a51fbd7f2a81c40c53602585fa25e7a0f2244e2bb60`
-- `backend/src/knowledge-admin/knowledge-admin.service.ts`：`25bf27f73e517864b345bdfdaf370fedc2d44ead4319bc7c43d78b2bbc17f76d`
-- `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts`：`348184bc4692805951fdd906d0f5dce980e20a9d022bce914643f928c9c83a31`
-- `backend/test/structured-textbook-package-v3.spec.ts`：`7956e536bf5f5331a6fb07b59f9a043c84b87aefcc2c4b15770eed14d4b05499`
+- `backend/src/knowledge-admin/knowledge-admin.service.ts`：`13b29035d4d6e23057e01a7a36b197f7177ac07bbc2e8820276e1bb48d014bd3`
+- `backend/test/document-version-reader.spec.ts`：`95aee41fe83c3bcd39c7f96fcff103cd5f92109e2e1c797b07a304d4f3e07e0b`
+- `backend/test/document-versioning-http.spec.ts`：`517eac77cee6b9c5a424e60ae515ad9b8e4acdc523fe2ac6024381ef6ea80c03`
+- `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts`：`82d24b1ca0739fa72ce9df98ffbde742c182b3b86eeb5007661e1ec84d468b26`
+- `backend/test/knowledge-admin-versioned-content.spec.ts`：`7125e5a38d88c5cb027275932c2a8c851a297ca427ade31002f9321f12123082`
+- `backend/test/structured-textbook-package-v3.spec.ts`：`f62764dba8fb7f75267e2e02be6878300cbbd02c417540bb487b3f2f43aeffc6`
 - `frontend/src/views/admin/KnowledgeBase.vue`：`a3f511f36f7afd7faeaedc2ed80c096f2f1894386b3d5c7e75cc61b27e740c81`
 - `frontend/src/components/textbook/StructuredTextbookReader.vue`：`90f8214420ae128d0abfe1a9ebd0a1d5e73b971fc2c79d7616dc9f37ba8afd47`
 - `frontend/src/components/textbook/TextbookQuestion.vue`：`99be565b6ec1f455a90d37b89bfe81dba53583d0ea878268e5c3a974df00637d`
 - `frontend/src/components/textbook/TextbookParts.vue`：`d6b7a801e47db26e881bd320052c4e5c29a408bdbd8bf8c53c81a53f4f22df21`
 - `frontend/src/utils/textbookOriginal.ts`：`812a53ec774b27bd0fa1df80b4e724b7d7651bd4c58164e175d70631beaa8648`
-- `frontend/test/structured-textbook-v3-reader.spec.mjs`：`4314214a1ebc7aaa0403d163d71452d61d4641b44079718d2cb1e3fa698882c4`
+- `frontend/test/structured-textbook-v3-reader.spec.mjs`：`27886bd6283f8e156025343188723c2555bce961a35cabea197b7a892c547ae3`
 
 ## 最终 CI 规划预检
 

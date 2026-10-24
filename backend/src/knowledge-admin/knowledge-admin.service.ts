@@ -1639,17 +1639,17 @@ export class KnowledgeAdminService {
     return { message: entries.length >= 3 ? '大纲生成完成' : '章节数不足', documentId: docId, outlineCount: entries.length }
   }
 
-  async getDocumentFile(docId: number, actorId?: number) {
+  async getDocumentFile(docId: number, actorId?: number, activeRole?: string) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: docId },
       select: { id: true, fileName: true, fileType: true, filePath: true, fileHash: true, currentReadyVersionId: true },
     })
     if (!document) throw new NotFoundException('文档不存在')
-    if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
+    if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader || typeof activeRole !== 'string' || !activeRole) {
       throw new ForbiddenException('无权读取该知识库的文档版本')
     }
-    await this.documentVersionReader.authorizeDocument(document.id, `user:${actorId}`)
-    if (DocumentVersionWriteCutover.isEnabled()) {
+    await this.documentVersionReader.authorizeDocument(document.id, `user:${actorId}`, activeRole)
+    if (document.currentReadyVersionId || DocumentVersionWriteCutover.isEnabled()) {
       const [reservation, version] = await Promise.all([
         this.prisma.documentVersionSourceReservation.findUnique({
           where: { documentId: document.id },
@@ -1676,7 +1676,7 @@ export class KnowledgeAdminService {
   }
 
   /** 获取文档解析后的文本内容（用于预览） */
-  async getDocumentContent(docId: number, format?: string, actorId?: number) {
+  async getDocumentContent(docId: number, format?: string, actorId?: number, activeRole?: string) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId },
       select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true, currentReadyVersionId: true },
     })
@@ -1692,10 +1692,10 @@ export class KnowledgeAdminService {
         select: { id: true, versionRef: true, artifactManifest: true },
       })
       if (!version) throw new ConflictException('versioned_document_content_not_ready')
-      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
+      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader || typeof activeRole !== 'string' || !activeRole) {
         throw new ForbiddenException('无权读取该知识库的文档版本')
       }
-      await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`)
+      await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`, activeRole)
       const manifest = version.artifactManifest as Record<string, any> | null
       const structuredTextbook = manifest?.structuredTextbook?.schemaVersion === 'xiangyang.structured-textbook-rag/v3'
         ? manifest.structuredTextbook : undefined

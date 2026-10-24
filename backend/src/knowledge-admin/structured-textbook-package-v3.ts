@@ -166,7 +166,8 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     if (point.reviewState !== 'pending_human_review' || point.aiExplanation?.reviewState !== 'pending_human_review'
       || point.aiExplanation?.label !== 'AI整理') fail('POINT_REVIEW')
     const spans = array(point.definitionSourceSpans, 100) as Span[]
-    if (normalized(sourceText(spans)) !== normalized(point.textbookDefinition)) fail('POINT_SOURCE_TEXT')
+    const textbookDefinition = sourceText(spans)
+    if (normalized(textbookDefinition) !== normalized(point.textbookDefinition)) fail('POINT_SOURCE_TEXT')
     // Application and review points can cite an earlier definition in this
     // same immutable textbook. Their exact source spans remain mandatory.
     const figureRefs = refs(point.figureRefs)
@@ -174,7 +175,7 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     const a = object(point.aiExplanation); text(a.article); text(a.learningGoal)
     array(a.sections || [], 40).forEach(s => { text(s.title); text(s.body) })
     const sourceBlockRefs = blocks(ref, point.lessonRef, spans, 'explanation', figureRefs, true)
-    const value = { ...point, sourceBlockRefs }
+    const value = { ...point, textbookDefinition, sourceBlockRefs }
     normalizedPoints.set(ref, value)
     contents.push({ type: 'TEXTBOOK_KNOWLEDGE_POINT', title: point.name, pageNumber: spans[0].physicalPageNumber,
       content: `【AI整理】${point.name}\n${a.learningGoal}\n${a.article}\n${(a.sections || []).filter((s: Row) => !normalized(a.article).includes(normalized(s.body))).map((s: Row) => `${s.title}\n${s.body}`).join('\n')}`, metadata: {
@@ -203,7 +204,7 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     const displayMode = displayText === original.replace(/[\r\n]/g, '') ? 'structured' : 'original_text'
     const allowedPages = new Set(lessonMap.get(q.lessonRef)!.sourcePageRefs.map((r: string) => Number(r.split(':').pop())))
     if (spans.some(span => !allowedPages.has(span.physicalPageNumber))) fail('QUESTION_SOURCE_LESSON')
-    parts.forEach(p => { if (p.sourceSpans && normalized(sourceText(p.sourceSpans)) !== normalized(p.text)) fail('PART_SOURCE_TEXT') })
+    parts.forEach(p => { if (p.sourceSpans) { const originalPart = sourceText(p.sourceSpans); if (normalized(originalPart) !== normalized(p.text)) fail('PART_SOURCE_TEXT'); p.text = originalPart } })
     refs(q.knowledgePointRefs).forEach(point => { if (!points.has(point)) fail('QUESTION_POINT') })
     const figureRefs = checkFigures(q.figureRefs, ref)
     const sourceBlockRefs = blocks(ref, q.lessonRef, spans, q.role, figureRefs)
@@ -215,11 +216,12 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     let sourceSolution: Row | null = null
     if (q.sourceSolution) {
       const solution = object(q.sourceSolution)
-      if (normalized(sourceText(solution.sourceSpans)) !== normalized(text(solution.text))) fail('SOLUTION_SOURCE_TEXT')
+      const solutionText = sourceText(solution.sourceSpans)
+      if (normalized(solutionText) !== normalized(text(solution.text))) fail('SOLUTION_SOURCE_TEXT')
       if (spans.some(questionSpan => solution.sourceSpans.some((solutionSpan: Span) => questionSpan.physicalPageNumber === solutionSpan.physicalPageNumber
         && Math.max(questionSpan.start, solutionSpan.start) < Math.min(questionSpan.end, solutionSpan.end)))) fail('SOLUTION_OVERLAP')
       const solutionFigures = checkFigures(solution.figureRefs || [], ref, true)
-      sourceSolution = { ...solution, figureRefs: solutionFigures, sourceBlockRefs: blocks(ref + ':solution', q.lessonRef, solution.sourceSpans, 'solution', solutionFigures) }
+      sourceSolution = { ...solution, text: solutionText, figureRefs: solutionFigures, sourceBlockRefs: blocks(ref + ':solution', q.lessonRef, solution.sourceSpans, 'solution', solutionFigures) }
     }
     const value = { ...q, originalText: original, displayMode, sourceBlockRefs, sourceSolution, contextQuestionRefs, contextText, ragEligible: false }
     normalizedCards.set(ref, value)

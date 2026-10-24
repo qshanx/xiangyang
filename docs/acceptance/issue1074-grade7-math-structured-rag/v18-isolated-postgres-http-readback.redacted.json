@@ -14,6 +14,7 @@
     "contents": 17,
     "chunks": 1,
     "exactReadback": true,
+    "canonicalDefinitionAndSolutionSpaces": true,
     "crossLesson": {
       "questionLesson": "native:l2",
       "pointRef": "native:k1",
@@ -21,15 +22,23 @@
     },
     "unauthorizedStatus": 403,
     "unauthorizedFileStatus": 403,
+    "writeDisabledPublishedFileExact": true,
+    "activeRole": {
+      "inactiveRoleGrantDenied": true,
+      "currentRoleGrantReadsSamePdf": true,
+      "inactiveSuperDenied": true,
+      "unownedRoleDenied": true,
+      "currentSuperReadsSamePdf": true
+    },
     "legacyFile": {
       "authorizedStatus": 200,
       "unauthorizedStatus": 403,
       "bytesEqual": true
     },
-    "authorizedFileSha256": "670a30e776a640a8854a1be5161be388ec3754ce5cff2d187e088202d92e4450",
+    "authorizedFileSha256": "bd899f6f7a4ac0dfcfca9d11cb8c9e13b6bdabf928d6bf1d55156e187932ff6c",
     "replayedSameVersion": true
   },
-  "commit": "3ba870ad+uncommitted-final-review-fixes",
+  "commit": "c70088f8+uncommitted-final-read-fixes",
   "environment": {
     "database": "isolated local PostgreSQL only",
     "service": "Nest HTTP fixture with deterministic vector and quality gates",
@@ -37,7 +46,7 @@
   },
   "sourceBundle": {
     "status": 201,
-    "bundleRef": "curriculum-source-bundle:a0315bdc-d440-44be-961f-9a6e67b60b72"
+    "bundleRef": "curriculum-source-bundle:5b349990-8b3c-4bab-9fda-39e916311fd7"
   },
   "verifiedImport": {
     "accepted": {
@@ -406,10 +415,15 @@
     }
   },
   "testedSourceSha256": {
-    "backend/src/knowledge-admin/knowledge-admin.controller.ts": "284f4da3baa4cd797c9a4e231a2830d18a11476eb77ca3e45fa4a2459e1d2804",
-    "backend/src/knowledge-admin/knowledge-admin.service.ts": "25bf27f73e517864b345bdfdaf370fedc2d44ead4319bc7c43d78b2bbc17f76d",
-    "backend/src/knowledge-admin/structured-textbook-package-v3.ts": "683070186c7c617664c46b623c27c2ee3b614e317bba79a01bd3dd198fbd88a4",
-    "backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts": "348184bc4692805951fdd906d0f5dce980e20a9d022bce914643f928c9c83a31",
-    "backend/test/structured-textbook-package-v3.spec.ts": "7956e536bf5f5331a6fb07b59f9a043c84b87aefcc2c4b15770eed14d4b05499"
-  }
+    "backend/src/knowledge-admin/document-version-reader.service.ts": "8bd269d04c6a45d00fe140ea453555f7c95b8b336292220dc6c33e03f43a90e8",
+    "backend/src/knowledge-admin/knowledge-admin.controller.ts": "e0db1571bd952a2901f4f4e9113cd417a473df033755d470378d6b9248abca93",
+    "backend/src/knowledge-admin/knowledge-admin.service.ts": "13b29035d4d6e23057e01a7a36b197f7177ac07bbc2e8820276e1bb48d014bd3",
+    "backend/src/knowledge-admin/structured-textbook-package-v3.ts": "733c869319c0d4634b44cc8a09256c5f632117bed1ff04da3a24a084bd3b961b",
+    "backend/test/document-version-reader.spec.ts": "95aee41fe83c3bcd39c7f96fcff103cd5f92109e2e1c797b07a304d4f3e07e0b",
+    "backend/test/document-versioning-http.spec.ts": "517eac77cee6b9c5a424e60ae515ad9b8e4acdc523fe2ac6024381ef6ea80c03",
+    "backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts": "82d24b1ca0739fa72ce9df98ffbde742c182b3b86eeb5007661e1ec84d468b26",
+    "backend/test/knowledge-admin-versioned-content.spec.ts": "7125e5a38d88c5cb027275932c2a8c851a297ca427ade31002f9321f12123082",
+    "backend/test/structured-textbook-package-v3.spec.ts": "f62764dba8fb7f75267e2e02be6878300cbbd02c417540bb487b3f2f43aeffc6"
+  },
+  "roleSessionScope": "HTTP fixtures inject trusted current-role context; actual login and active-role token switching are unchanged and not validated here"
 }

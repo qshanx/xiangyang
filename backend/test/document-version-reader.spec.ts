@@ -40,29 +40,29 @@ function reader(overrides: Record<string, unknown> = {}) {
 
 test('list versions uses stable refs, fixed descending ordering and a signed actor-bound opaque cursor', async () => {
   const sut = reader()
-  const first = await sut.listVersions({ actorId: 'user:7', documentId: 9, limit: 2 })
+  const first = await sut.listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 2 })
   assert.deepEqual(first.items.map(item => item.versionRef), ['document-version:9:3', 'document-version:9:2'])
   assert.ok(first.nextCursor)
   assert.equal(Object.prototype.hasOwnProperty.call(first.items[0], 'id'), false)
-  await assert.rejects(() => sut.listVersions({ actorId: 'user:8', documentId: 9, limit: 2, cursor: first.nextCursor! }), BadRequestException)
+  await assert.rejects(() => sut.listVersions({ actorId: 'user:8', activeRole: 'admin_super', documentId: 9, limit: 2, cursor: first.nextCursor! }), BadRequestException)
 })
 
 test('reader rejects invalid document/version refs, invalid limits and cursor signing dependency failures without storage reads', async () => {
   let reads = 0
   const sut = reader({ knowledgeDocument: { findUnique: async () => { reads += 1; return { id: 9, knowledgeBaseId: 4 } } } })
-  await assert.rejects(() => sut.listVersions({ actorId: 'user:7', documentId: 0, limit: 20 }), BadRequestException)
-  await assert.rejects(() => sut.listOutline({ actorId: 'user:7', documentId: 9, versionRef: 'document-version:9:2', limit: 101 }), BadRequestException)
-  await assert.rejects(() => sut.listOutline({ actorId: 'user:7', documentId: 9, versionRef: 'document-version:10:2', limit: 20 }), ConflictException)
+  await assert.rejects(() => sut.listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 0, limit: 20 }), BadRequestException)
+  await assert.rejects(() => sut.listOutline({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, versionRef: 'document-version:9:2', limit: 101 }), BadRequestException)
+  await assert.rejects(() => sut.listOutline({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, versionRef: 'document-version:10:2', limit: 20 }), ConflictException)
   assert.equal(reads, 0)
   const unavailable = new DocumentVersionReaderService({} as any, new DocumentVersionCursorCodec(undefined))
-  await assert.rejects(() => unavailable.listVersions({ actorId: 'user:7', documentId: 9, limit: 20 }), ServiceUnavailableException)
+  await assert.rejects(() => unavailable.listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 20 }), ServiceUnavailableException)
 })
 
 test('compare accepts only two ready versions belonging to the same logical document', async () => {
   const sut = reader({ knowledgeDocumentVersion: { findMany: async () => [version(2), version(1)] } })
-  const diff = await sut.compareReadyVersions({ actorId: 'user:7', documentId: 9, leftVersionRef: 'document-version:9:2', rightVersionRef: 'document-version:9:1' })
+  const diff = await sut.compareReadyVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, leftVersionRef: 'document-version:9:2', rightVersionRef: 'document-version:9:1' })
   assert.equal(diff.left.versionRef, 'document-version:9:2')
-  await assert.rejects(() => reader({ knowledgeDocumentVersion: { findMany: async () => [version(2), version(1, 'building')] } }).compareReadyVersions({ actorId: 'user:7', documentId: 9, leftVersionRef: 'document-version:9:2', rightVersionRef: 'document-version:9:1' }), ConflictException)
+  await assert.rejects(() => reader({ knowledgeDocumentVersion: { findMany: async () => [version(2), version(1, 'building')] } }).compareReadyVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, leftVersionRef: 'document-version:9:2', rightVersionRef: 'document-version:9:1' }), ConflictException)
 })
 
 test('outline summaries return only stable references and structural metadata', async () => {
@@ -73,7 +73,7 @@ test('outline summaries return only stable references and structural metadata', 
       sections: [{ sectionRef: 'document-section-version:document-outline-version:document-version:9:1:1:1.1', sectionNo: '1.1', sectionTitle: '集合', pageNumber: 2, sortOrder: 1, contentHash: 'd'.repeat(64) }],
     }] },
   })
-  const page = await sut.listOutline({ actorId: 'user:7', documentId: 9, versionRef: 'document-version:9:1', limit: 20 })
+  const page = await sut.listOutline({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, versionRef: 'document-version:9:1', limit: 20 })
   assert.deepEqual(page.items, [{
     outlineRef: 'document-outline-version:document-version:9:1:1', title: '第一章', chapterNo: 1, pageStart: 1, pageEnd: 9, sortOrder: 1, contentHashSummary: 'c'.repeat(12), completeness: { sections: 1 },
     sections: [{ sectionRef: 'document-section-version:document-outline-version:document-version:9:1:1:1.1', title: '集合', pageNumber: 2, sortOrder: 1, contentHashSummary: 'd'.repeat(12) }],
@@ -83,11 +83,11 @@ test('outline summaries return only stable references and structural metadata', 
 test('ready rows without immutable source or structure hash fail closed, and storage failures map to 503', async () => {
   const missingSource = version(1)
   delete (missingSource as any).source
-  await assert.rejects(() => reader({ knowledgeDocumentVersion: { findMany: async () => [missingSource] } }).listOutline({ actorId: 'user:7', documentId: 9, versionRef: 'document-version:9:1', limit: 20 }), ConflictException)
+  await assert.rejects(() => reader({ knowledgeDocumentVersion: { findMany: async () => [missingSource] } }).listOutline({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, versionRef: 'document-version:9:1', limit: 20 }), ConflictException)
   const missingStructureHash: any = version(1)
   missingStructureHash.structureContentHash = null
-  await assert.rejects(() => reader({ knowledgeDocumentVersion: { findMany: async () => [missingStructureHash] } }).listOutline({ actorId: 'user:7', documentId: 9, versionRef: 'document-version:9:1', limit: 20 }), ConflictException)
-  await assert.rejects(() => reader({ knowledgeDocument: { findUnique: async () => { throw new Error('database down') } } }).listVersions({ actorId: 'user:7', documentId: 9, limit: 20 }), ServiceUnavailableException)
+  await assert.rejects(() => reader({ knowledgeDocumentVersion: { findMany: async () => [missingStructureHash] } }).listOutline({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, versionRef: 'document-version:9:1', limit: 20 }), ConflictException)
+  await assert.rejects(() => reader({ knowledgeDocument: { findUnique: async () => { throw new Error('database down') } } }).listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 20 }), ServiceUnavailableException)
 })
 
 test('reader authorizes every page against the target knowledge base before reading version rows', async () => {
@@ -97,21 +97,21 @@ test('reader authorizes every page against the target knowledge base before read
     knowledgeBasePermission: { findMany: async () => [] },
     knowledgeDocumentVersion: { findMany: async () => { versionReads += 1; return [version(1)] } },
   })
-  await assert.rejects(() => denied.listVersions({ actorId: 'user:7', documentId: 9, limit: 20 }), ForbiddenException)
+  await assert.rejects(() => denied.listVersions({ actorId: 'user:7', activeRole: 'admin_regular', documentId: 9, limit: 20 }), ForbiddenException)
   assert.equal(versionReads, 0)
 
   const allowed = reader({
     userRole: { findMany: async () => [{ roleId: 3, role: { name: 'admin_regular' } }] },
     knowledgeBasePermission: { findMany: async () => [{ id: 1 }] },
   })
-  assert.equal((await allowed.listVersions({ actorId: 'user:7', documentId: 9, limit: 20 })).items.length, 3)
+  assert.equal((await allowed.listVersions({ actorId: 'user:7', activeRole: 'admin_regular', documentId: 9, limit: 20 })).items.length, 3)
 })
 
 test('reader rejects stored version refs whose document or generation identity disagrees with the row', async () => {
   const mismatched = version(2)
   mismatched.versionRef = 'document-version:9:1'
   await assert.rejects(
-    () => reader({ knowledgeDocumentVersion: { findMany: async () => [mismatched] } }).listVersions({ actorId: 'user:7', documentId: 9, limit: 20 }),
+    () => reader({ knowledgeDocumentVersion: { findMany: async () => [mismatched] } }).listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 20 }),
     ConflictException,
   )
 })

@@ -657,9 +657,9 @@ stable ref 固定为 `document-version:<documentId>:<generation>`、`document-ou
 
 `GET /knowledge-admin/documents/:documentId/content` 仍是管理员复核当前版本正文的既有入口。除全局 `knowledge_base:view` 外，它在读取 ready generation 的私有 blocks、contents 或 chunks 前，复用同一目标知识库资源授权；全局权限不构成跨知识库正文读取资格。没有目标知识库 user/role `view|edit|manage|audit` grant 时返回 `403`，版本不完整返回既有 `409`，不得退回 legacy 内容表。
 
-原书文件 `GET documents/:docId/file` 同样要求请求身份及目标知识库 grant，复用文档版本读取授权；检查在打开不可变来源或历史文件之前执行。有效授权的历史文件仍按原路径返回。
+原书文件 `GET documents/:docId/file` 同样要求请求身份及目标知识库 grant，复用文档版本读取授权；版本化内容、文件及版本列表/目录/比较均传递JWT的activeRole，核验当前数据库角色归属，角色grant及admin_super例外只使用当前角色，不合并可切换角色。直接用户grant仍须具有有效当前角色和入口权限。检查在打开不可变来源或历史文件之前执行。有效授权的历史文件仍按原路径返回。已ready原件的读取不依赖版本化写入开关，仍必须校验同一权限和不可变来源。
 
-V18 local-v3 的该响应增加可选 `structuredTextbook`，其 schema 为 `xiangyang.structured-textbook-rag/v3`，与同一 ready generation 的 `contents` 一起提供章节、知识点、题卡、课时模块、来源跨度和已验证图片。`plainText` 使用按物理页合并的原页文本，不以 RAG 摘要替代整册来源；缺原页失败关闭。v2/legacy 响应保持。题卡 `originalText` 和 content 始终保留完整跨度原文；`displayMode=original_text` 时页面采用完整原文兜底，结构化分问仍在 JSON 中保留。覆盖比较仅允许换行位置因分问排版改变，不删除填空空格等水平空白。图的 `ownerQuestionRefs`、`solutionOwnerQuestionRefs`、`knowledgePointRefs` 分别与题干、原解、知识点文章的 figureRefs 双向一致；`sourceDeclaredKnowledgePointRefs` 仅保存更宽泛的来源关联，不授权文章显示。题卡导出使用 `xiangyang.textbook-question-card/export-v3`：包含本题、所需配图及完整前置题卡闭包；前置题卡不带其原解。本题教材原解独立保留，仍非评分答案键。所有内容沿用知识库授权，AI 待核状态不表示人工通过或 AI 教练取题资格；没有新增学生题库、评分或审核接口。
+V18 local-v3 的该响应增加可选 `structuredTextbook`，其 schema 为 `xiangyang.structured-textbook-rag/v3`，与同一 ready generation 的 `contents` 一起提供章节、知识点、题卡、课时模块、来源跨度和已验证图片。`plainText` 使用按物理页合并的原页文本，不以 RAG 摘要替代整册来源；缺原页失败关闭。v2/legacy 响应保持。题卡 `originalText` 和 content 始终保留完整跨度原文；`displayMode=original_text` 时页面采用完整原文兜底，结构化分问仍在 JSON 中保留。覆盖比较仅允许换行位置因分问排版改变，不删除填空空格等水平空白。教材定义、带来源跨度的分问及原解均从已核对跨度重建文本，避免保存输入片段的空白失真。图的 `ownerQuestionRefs`、`solutionOwnerQuestionRefs`、`knowledgePointRefs` 分别与题干、原解、知识点文章的 figureRefs 双向一致；`sourceDeclaredKnowledgePointRefs` 仅保存更宽泛的来源关联，不授权文章显示。题卡导出使用 `xiangyang.textbook-question-card/export-v3`：包含本题、所需配图及完整前置题卡闭包；前置题卡不带其原解。本题教材原解独立保留，仍非评分答案键。所有内容沿用知识库授权，AI 待核状态不表示人工通过或 AI 教练取题资格；没有新增学生题库、评分或审核接口。
 
 `PUT /knowledge-admin/documents/:documentId/content` 仅维护无 ready generation 的 legacy 文档。已发布版本根固定返回 `409 versioned_document_content_immutable`，管理端不得显示旧文本编辑入口；教材正文修改必须经审核导入创建下一 immutable generation，不能向 legacy 内容、chunk 或向量表写出一个读取不到的副本。
 

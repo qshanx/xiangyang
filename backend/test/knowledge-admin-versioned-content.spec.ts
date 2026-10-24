@@ -43,7 +43,7 @@ test('document preview reads current ready version blocks and never falls back t
     { authorizeDocument: async () => undefined } as any,
   )
 
-  const result: any = await service.getDocumentContent(63, undefined, 7)
+  const result: any = await service.getDocumentContent(63, undefined, 7, 'admin_super')
 
   assert.equal(result.source, 'version_blocks')
   assert.equal(result.fileInfo.versionRef, 'document-version:63:2')
