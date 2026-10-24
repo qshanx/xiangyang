@@ -51,6 +51,18 @@ test('UI 内容、调用凭证同事务保存；同一工具调用重放不新�
   await assert.rejects(f.owner.execute({ ...invocation, inputFingerprint: 'changed' }, async () => null), /身份冲突/)
 })
 
+test('saved search receipts replay and conflicting identities reject before another search', async () => {
+  const f = ownerFixture(), input = { query: '检索等量关系' }, invocation = { ...call(), name: 'search_learning_material', input,
+    inputFingerprint: coachToolFingerprint('search_learning_material', input) }
+  let reads = 0
+  const first = await f.owner.execute(invocation, async () => { reads++; return { sources: [] } })
+  const unavailable = async () => { reads++; throw new Error('retrieval unavailable') }
+  assert.deepEqual(await f.owner.execute(invocation, unavailable), first)
+  await assert.rejects(f.owner.execute({ ...invocation, input: { query: '另一查询' }, inputFingerprint: 'changed' }, unavailable), /身份冲突/)
+  assert.equal(reads, 1)
+  assert.equal(f.rows()[0].agentState.receipts.length, 1)
+})
+
 test('提交事务失败或运行失效时，不留下卡片或执行凭证', async () => {
   const failed = ownerFixture(); failed.failCommit()
   await assert.rejects(failed.owner.execute(call(), async () => null), /commit failure/)

@@ -41,8 +41,17 @@ export class StudentCoachAgentOwner {
   async assertActive(signal?: AbortSignal): Promise<void> { await this.locked(async () => {}, signal) }
 
   async execute(call: CoachAgentExecution, search: (query: string) => Promise<{ sources: SourceCitation[] } | null>): Promise<CoachAgentToolResult> {
-    await this.assertActive(call.signal)
-    // Reads can be repeated; their result is still fenced before it enters model context.
+    const replay = await this.locked(async (_tx, state) => {
+      const previous = state.receipts.find(receipt => receipt.callId === call.callId)
+      if (previous) {
+        if (previous.fingerprint !== call.inputFingerprint || previous.name !== call.name) throw new ConflictException('工具调用身份冲突')
+        return { output: previous.output, waiting: previous.waiting,
+          presentation: state.ui.presentations.find(item => item.id === previous.presentationId) }
+      }
+      if (state.receipts.length >= 8) throw new BadRequestException('本轮工具调用已达上限')
+    }, call.signal)
+    if (replay) return replay
+    // Only new reads execute outside the transaction; the commit rechecks identity and run state.
     const searched = call.name === 'search_learning_material' ? await search((call.input as { query: string }).query) : undefined
     const result = await this.locked(async (tx, state) => {
       const updates: CoachAgentUiUpdate[] = []

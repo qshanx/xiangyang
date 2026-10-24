@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { coachAgentParts, decodeCoachAgentUi, coachAgentDraftKey, readCoachAgentDraft, writeCoachAgentDraft, coachAgentSubmission, applyCoachAgentUpdates } from '../src/modules/coach-agent-ui.ts'
+import { coachUiAnswerText, coachUiText } from '../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+import { renderRichMarkdown } from '../src/utils/richMarkdown.ts'
 import { sendChatTurn } from '../src/modules/chat-turn.ts'
 import { createWrongQuestionStream } from '../src/modules/wrong-question-stream.ts'
 
@@ -95,4 +97,20 @@ test('both SSE readers apply cross-message replacement updates from the UI event
   await client.run(async () => ({ stage: 'explain', message: '换一个角度' }), item => { if (item.event === 'agent_ui') { wrongProgress = true; assert.deepEqual(item.value.agentUi, nextUi); applyCoachAgentUpdates(wrong, item.value.agentUiUpdates); assert.equal(wrong[0].agentUi.presentations[0].status, 'superseded') } })
   assert.equal(ordinaryProgress && wrongProgress, true)
   assert.equal(replacement.status, 'active')
+})
+
+test('submission echo and legacy projection cannot activate inline or reference Markdown images', () => {
+  const card = presentation(), block = card.blocks[0]
+  const image = '![图](https://example.org/image.png)', reference = '![图][external]\n\n[external]: https://example.org/reference.png'
+  block.prompt = image
+  block.options[0].label = reference
+  const answer = { presentationId: card.id, blockId: block.id, version: 1, requestId: 'image-safe', optionId: block.options[0].id, notes: image }
+  const original = structuredClone({ card, answer })
+  for (const text of [coachUiAnswerText(card, answer), coachUiText(card)]) {
+    assert.doesNotMatch(renderRichMarkdown(text), /<img\b/i)
+    assert.match(renderRichMarkdown(text), /图/)
+  }
+  assert.deepEqual({ card, answer }, original, 'raw labels and submitted notes remain intact')
+  block.prompt = '$n!$ 与 $x^2$'
+  assert.match(coachUiAnswerText(card, answer), /\$n!\$/)
 })

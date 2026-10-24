@@ -133,20 +133,23 @@ export function validateCoachUiSubmission(presentation: CoachUiPresentation, val
   return !value.optionId && !!value.values && Object.keys(value.values).length === block.fields.length && block.fields.every(field => typeof value.values?.[field.id] === 'string' && !!value.values[field.id].trim())
 }
 
+// Neutralize Markdown image openers in text projections; raw cards and receipts stay unchanged.
+const coachUiMarkdownText = (value: string): string => value.replace(/!\[/g, '&#33;[')
+
 export function coachUiAnswerText(presentation: CoachUiPresentation, value: CoachUiSubmission): string {
   const block = presentation.blocks.find(item => item.id === value.blockId)
   if (!block || (block.type !== 'choice' && block.type !== 'fill_blank')) return ''
   const answer = block.type === 'choice' ? block.options.find(option => option.id === value.optionId)?.label : block.fields.map(field => `${field.label}：${value.values?.[field.id] || ''}`).join('；')
-  return `${block.prompt}\n我的回答：${answer || ''}${value.notes ? `\n补充：${value.notes}` : ''}`
+  return coachUiMarkdownText(`${block.prompt}\n我的回答：${answer || ''}${value.notes ? `\n补充：${value.notes}` : ''}`)
 }
 
-/** For clients without the versioned renderer. This is ordinary escaped text, never HTML. */
+/** For clients without the versioned renderer. Text never activates model-authored images. */
 export function coachUiText(input: CoachUiInput): string {
-  return input.blocks.map(block => {
+  return coachUiMarkdownText(input.blocks.map(block => {
     if (block.type === 'choice') return `${block.prompt}\n${block.options.map(option => `• ${option.label}`).join('\n')}`
     if (block.type === 'fill_blank') return `${block.prompt}\n${block.fields.map(field => `${field.label}：____`).join('\n')}`
     if (block.type === 'steps') return `${block.title}\n${block.items.map((item, index) => `${index + 1}. ${item.title}：${item.description}`).join('\n')}`
     if (block.type === 'flow') return `${block.title}\n${block.nodes.map(node => node.label).join('；')}\n${block.edges.map(edge => `${block.nodes.find(node => node.id === edge.from)?.label} → ${block.nodes.find(node => node.id === edge.to)?.label}${edge.label ? `（${edge.label}）` : ''}`).join('\n')}`
     return `${block.title}（图形请使用新版页面查看）`
-  }).join('\n\n')
+  }).join('\n\n'))
 }

@@ -92,7 +92,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let model = await db.aiModel.create({ data: { name: modelCode, provider: 'ollama', modelCode, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, allowStudentSelect: 1, connectionStatus: 1 } })
   model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode, evidence: syntheticAgentEvidence(modelCode) } } })
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
-  let response: 'card' | 'text' | 'fail' | 'partial-fail' | 'search-fail' = 'card'
+  let response: 'card' | 'text' | 'fail' | 'partial-fail' | 'search-fail' | 'search-replay' | 'search-conflict' = 'card'
   let replyText = '一起检查符号。'
   let beforeResponse: (() => Promise<void>) | undefined
   let toolCard = card
@@ -112,6 +112,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const count = request.messages.filter((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('citation-search-')).length
       if (count === 2) { yield { content: '先检查第二份资料[S2]。' }; throw new Error('synthetic search interruption') }
       yield { content: '', toolCallDeltas: [{ index: 0, id: `citation-search-${count}`, function: { name: 'search_learning_material', arguments: JSON.stringify({ query: `检索${count}` }) } }] }
+      yield { content: '', finishReason: 'tool_calls' }; return
+    }
+    if (response === 'search-conflict' || response === 'search-replay' && request.messages.filter((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0').length === 1) {
+      yield { content: '', toolCallDeltas: [{ index: 0, id: 'citation-search-0', function: { name: 'search_learning_material', arguments: JSON.stringify({ query: response === 'search-conflict' ? '检索不同参数' : '检索0' }) } }] }
       yield { content: '', finishReason: 'tool_calls' }; return
     }
     if (response === 'fail') throw new Error('synthetic upstream interruption')
@@ -546,7 +550,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
       for (const configured of [false, true]) {
-        let searches = 0, initialReads = 0, initialDown = false, accessible = true
+        let searches = 0, searchAttempts = 0, initialReads = 0, initialDown = false, accessible = true
         const initialContext = async () => {
           initialReads++
           if (initialDown) throw new Error('synthetic initial retrieval unavailable')
@@ -554,7 +558,12 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         }
         ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => accessible ? ids.filter(id => id === material.id) : []
         ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: await initialContext(), background: chunks[0].content }) } as any)
-        ;(service as any).retrieval = { retrieve: async (query: string) => query.startsWith('检索') ? [chunks[++searches]] : initialContext() }
+        ;(service as any).retrieval = { retrieve: async (query: string) => {
+          if (!query.startsWith('检索')) return initialContext()
+          searchAttempts++
+          if (initialDown) throw new Error('synthetic tool retrieval unavailable')
+          return [chunks[++searches]]
+        } }
         ;(service as any).embedder = { areKnowledgeBasesReady: async () => true }
         ;(service as any).sourceCitations = new SourceCitationService(db)
         ;(service as any).prepareTeachingInstruction = configured ? async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: true, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [material.id] }) : originals.prepareTeachingInstruction
@@ -584,14 +593,21 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         await assert.rejects(send(cited.id, retry), /缺少可核验的教材来源或原上下文/)
         assert.equal(calls, beforeResume)
         await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: state } })
+        response = 'search-conflict'
+        await assert.rejects(send(cited.id, retry), /工具调用身份冲突/)
+        assert.equal(searchAttempts, 2, 'conflicting saved identity rejects before querying')
+        await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: state } })
+        response = 'search-replay'
         const complete = (await send(cited.id, retry)).at(-1)
         assert.equal(searches, 2, 'resumption reuses saved receipts instead of searching again')
+        assert.equal(searchAttempts, 2, 'replayed model call uses its receipt despite unavailable search')
+        assert.equal(((await read(cited.id))[3].agentState as any).receipts.length, 2)
         assert.equal(initialReads, readsBeforeResume, `configured=${configured}: resume skips unavailable initial retrieval`)
         assert.ok(requests.at(-1).messages[0].content.startsWith(state.materialContext.system), 'resume retains the exact saved initial material context')
         assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [`S${index + 1}`, chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
         assert.equal((await read(cited.id))[3].id, failed.id)
         assertPublicProjection(complete)
-        t.diagnostic(`verified: configured=${configured} real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, no repeated initial/tool searches, revoked and unidentified legacy sources rejected`)
+        t.diagnostic(`verified: configured=${configured} real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, replayed tool call and conflicting identity cause no initial/tool searches, revoked and unidentified legacy sources rejected`)
       }
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
       ;(service as any).conversation = { prepare: async () => ({ chunks: [], options: {} }) }
