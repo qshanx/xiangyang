@@ -1,0 +1,235 @@
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+
+// Real Vue controls and browser storage; all business/AI responses are synthetic.
+// This is not a deployed-account or real-provider acceptance test.
+const chrome = process.env.CHROME_EXECUTABLE_PATH
+let server, browser, origin
+before(async () => {
+  if (!chrome) return
+  const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue')
+  const { default: puppeteer } = await import('puppeteer-core')
+  const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-acceptance-fixes-')
+  const source = `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/assets/styles/index.scss';import Book from '/src/views/student/WrongBook.vue';import Photo from '/src/views/student/PhotoSessionCoach.vue';import Natural from '/src/views/student/WrongQuestionCoach.vue';const router=createRouter({history:createWebHistory(),routes:[{path:'/student/wrong-book',component:Book},{path:'/student/photo-coach',component:Photo,props:{sessionId:'english-fill'}},{path:'/student/ai-teacher/wrong-question/:id',component:Natural}]});const app=createApp({render:()=>h('main',{'data-student-garden':'','data-student-style':'garden'},[h(RouterView)])});app.use(createPinia());app.use(ElementPlus);app.use(router);router.isReady().then(()=>app.mount('#app'));`
+  server = await createServer({ root, configFile: false, envDir: cacheDir, cacheDir, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
+    name: 'acceptance-fixes-fixture',
+    configureServer(s) { s.middlewares.use((req, res, next) => { if (!req.url?.startsWith('/student/')) return next(); res.setHeader('Content-Type', 'text/html'); res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/@id/virtual:acceptance-fixes"></script>') }) },
+    resolveId(id) { if (id === 'virtual:acceptance-fixes') return '\0virtual:acceptance-fixes' },
+    load(id) { if (id === '\0virtual:acceptance-fixes') return source },
+  }], server: { host: '127.0.0.1', port: 0 } })
+  await server.listen(); origin = `http://127.0.0.1:${server.httpServer.address().port}`
+  browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+})
+after(async () => { await browser?.close(); await server?.close() })
+async function withPage(width, fixture, run) {
+  const context = await browser.createBrowserContext(), page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  await page.setViewport({ width, height: 900, isMobile: width < 500, hasTouch: width < 500 })
+  await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic-signature'))
+  await page.setRequestInterception(true)
+  page.on('request', async request => {
+    if (!request.url().startsWith(origin)) return void request.abort()
+    const path = new URL(request.url()).pathname
+    if (!path.startsWith('/api/')) return void request.continue()
+    const reply = (data, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { data } : data) })
+    if (!await fixture(request, path, reply)) await reply(path.endsWith('/availability') ? { enabled: false } : [])
+  })
+  try { await run(page); assert.equal(await page.evaluate(() => innerWidth), width) }
+  finally { await context.close() }
+}
+async function screenshot(page, name) {
+  if (!process.env.CORE_CI_ARTIFACTS) return
+  await mkdir(process.env.CORE_CI_ARTIFACTS, { recursive: true })
+  await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/${name}.png`, fullPage: true })
+}
+
+test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新不写归属', { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [390, 1440]) {
+    const writes = []
+    const questions = [{ id: 101, notebookId: 1, title: '旧数学题' }, { id: 102, notebookId: null, title: '新收录数学题' }].map(q => ({ ...q, questionId: q.id, subject: '数学', resolved: false, wrongCount: 1, knowledgePoints: [] }))
+    await withPage(width, async (r, path, reply) => {
+      if (r.method() !== 'GET') writes.push(path)
+      if (path === '/api/student/wrong-question-notebooks') { await reply([{ id: 1, name: '数学', count: 1 }]); return true }
+      if (path === '/api/student/wrong-questions') { await reply(questions); return true }
+      return false
+    }, async page => {
+      await page.goto(origin + '/student/wrong-book?book=list&status=all')
+      await page.waitForSelector('.question-row')
+      await page.click('.notebook-picker input[role=combobox]')
+      await page.waitForSelector('.wrongbook-picker-menu [role=option]', { visible: true })
+      assert.deepEqual(await page.$$eval('.wrongbook-picker-menu .el-select-group__title', nodes => nodes.map(n => n.textContent)), ['按学科（自动分类）', '个人错题本（手动整理）'])
+      await page.$$eval('.wrongbook-picker-menu [role=option]', nodes => nodes.find(n => n.textContent.trim() === '数学（学科）').click())
+      await page.waitForFunction(() => location.search.includes('subject='))
+      assert.equal(await page.$$eval('.question-row', nodes => nodes.length), 2)
+      await page.reload(); await page.waitForSelector('.question-row')
+      assert.equal(await page.$$eval('.question-row', nodes => nodes.length), 2)
+      await page.click('.notebook-picker input[role=combobox]')
+      await page.waitForSelector('.wrongbook-picker-menu [role=option]', { visible: true })
+      await page.$$eval('.wrongbook-picker-menu [role=option]', nodes => nodes.find(n => n.textContent.trim() === '数学（个人本）').click())
+      await page.waitForFunction(() => location.search.includes('notebook=1'))
+      assert.equal(await page.$$eval('.question-row', nodes => nodes.length), 1)
+      assert.match(await page.$eval('.question-row', node => node.textContent), /旧数学题/)
+      await screenshot(page, `classification-${width}`)
+      assert.deepEqual(writes, [], '筛选不能按本名回填归属')
+    })
+  }
+})
+
+for (const width of [390, 1440]) for (const structured of [true, false]) for (const value of ['are', 'is']) test(`英语原题 ${width}/${structured ? '结构化' : '旧开放题'}/${value} 作答与讨论隔离、503刷新原请求重试`, { skip: !chrome, timeout: 30000 }, async () => {
+  const prompt = '用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.'
+  const reason = 'My brother and I 相当于 we，是复数主语，所以用 are。'
+  const round = { id: 'english-be', prompt, options: [], multiple: false, closed: false, responses: [], ...(structured ? { questionType: 'fill_blank', blanks: [{ id: 'be' }], requireReason: true } : { responseMode: 'open' }) }
+  let state = { sessionId: 'english-fill', wrongQuestionId: null, version: 1, phase: 'practice', canComplete: false, question: { title: prompt, hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', rounds: [round] } }
+  const actions = []; let release
+  const card = '.question-card', answer = card + ' [aria-label="题卡答案"]', composer = '[aria-label="给教练的消息"]', submit = card + ' > button.primary'
+  await withPage(width, async (r, path, reply) => {
+    if (path.endsWith('/coaching')) { await reply(state); return true }
+    if (path.endsWith('/action')) {
+      const body = JSON.parse(r.postData()); actions.push(body)
+      if (body.action === 'dialogue_chat') { state.messages.push({ role: 'assistant', content: '合成讨论回复' }); await reply(state); return true }
+      await new Promise(resolve => { release = resolve })
+      if (actions.length === 2) { await reply({ message: '合成故障，未确认批改' }, 503); return true }
+      round.closed = true; round.responses.push({ answer: body.message, requestId: body.requestId })
+      state = { ...state, version: state.version + 1, canComplete: value === 'are', messages: [...state.messages, { role: 'assistant', content: value === 'are' ? '合成批改：are 正确' : '合成批改：is 不正确' }] }
+      await reply(state); return true
+    }
+    return false
+  }, async page => {
+    try {
+      await page.goto(origin + '/student/photo-coach'); await page.waitForSelector(card)
+      assert.equal(await page.$eval('.input-row button[type=submit]', el => el.textContent), '问教练')
+      await page.waitForSelector(answer)
+      await page.type(composer, value + '，' + reason)
+      assert.equal(await page.$eval(submit, el => el.disabled), true, '讨论草稿不能成为题卡答案')
+      await page.click('.input-row button[type=submit]'); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('合成讨论回复'))
+      assert.equal(actions[0].action, 'dialogue_chat'); assert.equal(state.canComplete, false)
+      await page.type(answer, structured ? value : value + '；' + reason)
+      if (structured) {
+        assert.equal(await page.$eval(submit, el => el.disabled), true)
+        assert.match(await page.$eval(card + ' [role=status]', el => el.textContent), /请补充理由/)
+        await page.type('[aria-label="题卡理由"]', reason)
+      }
+      await page.click(submit); await page.waitForFunction(s => document.querySelector(s)?.textContent.includes('正在提交'), {}, submit)
+      assert.equal(await page.$eval(submit, el => el.disabled), true)
+      await page.focus(composer); await page.keyboard.press('Enter'); assert.equal(actions.length, 2)
+      release(); await page.waitForSelector('.learning-panel > .error')
+      const saved = await page.$eval(answer, el => el.value), command = actions[1]
+      await page.reload(); await page.waitForSelector('.learning-panel > .error')
+      assert.equal(await page.$eval(answer, el => el.value), saved)
+      await page.click('.learning-panel > .error button:first-child'); await page.waitForFunction(() => document.querySelector('.question-card > button.primary')?.textContent.includes('正在提交'))
+      assert.deepEqual(actions[2], command); assert.equal(command.questionId, 'english-be')
+      release(); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('合成批改'))
+      await page.waitForSelector('.input-row button[type=submit]')
+      assert.equal(round.responses.length, 1); assert.equal(state.canComplete, value === 'are')
+      assert.equal(await page.$eval('.learning-controls .stage-next', button => button.disabled), value !== 'are')
+      if (structured) assert.deepEqual(JSON.parse(command.message), { answers: [{ id: 'be', value }], reason })
+      else assert.equal(command.message, value + '；' + reason)
+      await screenshot(page, `english-${width}-${structured ? 'structured' : 'open'}-${value}`)
+      await page.reload(); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('合成批改'))
+      assert.equal(actions.length, 3)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    } finally { release?.() }
+  })
+})
+
+for (const legacy of [false, true]) test(`自然对话开放题${legacy ? '升级恢复旧待提交请求' : '新作答'}，失败后保留题卡和独立讨论草稿，刷新同身份重试`, { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [390, 1440]) {
+    const task = { id: 'english-open', type: 'short_answer', stem: 'My brother and I ___ in the same school. 请说明理由。' }
+    const state = { wrongQuestionId: 1, question: { title: task.stem, userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'natural-english', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'question-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(task) + '[/AI_COACH_QUESTION]' }] } }
+    const requests = []; let fail = true
+    await withPage(width, async (r, path, reply) => {
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+      if (path.endsWith('/action/stream')) {
+        const body = JSON.parse(r.postData()); requests.push(body)
+        if (fail) { fail = false; await reply({ message: '合成故障：暂不能批改' }, 503); return true }
+        state.conversation.revision++
+        state.conversation.messages.push({ id: 'answer-message', role: 'user', stage: 'practice', status: 'complete', content: body.message, requestId: body.requestId }, { id: 'feedback', role: 'assistant', stage: 'practice', status: 'complete', content: 'are 正确，这是复数主语。', replyTo: 'answer-message' })
+        state.conversation.practiceSubmissions.push({ questionId: task.id, questionMessageId: 'question-message', questionType: 'open', answer: 'are，因为主语相当于 we。', verdict: 'correct' }); state.conversation.canComplete = true
+        await r.respond({ status: 200, contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(state) + '\n\n' }); return true
+      }
+      return false
+    }, async page => {
+      const answer = '.question-card [aria-label="题卡答案"]', composer = '[aria-label="给教练的消息"]'
+      if (legacy) await page.evaluateOnNewDocument(() => {
+        if (sessionStorage.getItem('legacy-open-seeded')) return
+        sessionStorage.setItem('legacy-open-seeded', '1'); sessionStorage.setItem('wrong-question-draft-session', 'legacy-open')
+        const answer = 'are，因为主语相当于 we。', message = `我的作答：${answer}\n\n[AI_COACH_ANSWER]${JSON.stringify({ questionId: 'english-open', questionMessageId: 'question-message', questionType: 'open', answer })}[/AI_COACH_ANSWER]`
+        sessionStorage.setItem('wrong-question-draft:legacy-open:1:pending', JSON.stringify({ requestId: 'legacy-open-request', stage: 'practice', message }))
+      })
+      await page.goto(origin + '/student/ai-teacher/wrong-question/1'); await page.waitForSelector(answer)
+      assert.equal(await page.$('.composer > .secondary'), null, '不能在同一讨论框旁再叠加作答按钮')
+      await page.type(composer, '保留我的普通讨论草稿')
+      if (legacy) assert.equal(await page.$eval(answer, el => el.value), 'are，因为主语相当于 we。', '旧待提交答案恢复到题卡，而不是丢失或作为讨论发送')
+      else await page.type(answer, 'are，因为主语相当于 we。')
+      await page.click('.question-card .primary'); await page.waitForSelector('.error-bar')
+      assert.match(await page.$eval('.error-bar', el => el.textContent), /暂不能批改/)
+      assert.equal(await page.$eval(answer, el => el.value), 'are，因为主语相当于 we。')
+      assert.equal(await page.$eval(composer, el => el.value), '保留我的普通讨论草稿')
+      await page.reload(); await page.waitForSelector(answer)
+      assert.equal(await page.$eval(answer, el => el.value), 'are，因为主语相当于 we。')
+      await page.click('.question-card .primary'); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('are 正确'))
+      assert.equal(requests.length, 2)
+      // A tracing span is new per HTTP attempt; the business idempotency key,
+      // target, answer and stage must remain identical.
+      const { traceId: firstTrace, ...first } = requests[0], { traceId: retryTrace, ...retried } = requests[1]
+      assert.deepEqual(retried, first)
+      if (legacy) assert.equal(first.requestId, 'legacy-open-request')
+      const wire = JSON.parse(requests[0].message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1])
+      assert.deepEqual(wire, { questionId: task.id, questionMessageId: 'question-message', questionType: 'open', answer: 'are，因为主语相当于 we。' })
+      assert.equal(await page.$eval(composer, el => el.value), '保留我的普通讨论草稿')
+      await screenshot(page, `natural-open-${width}`)
+    })
+  }
+})
+
+for (const adapter of ['photo', 'natural']) test(`${adapter} 完成失败不鼓励，确认后鼓励和注意事项随返回保留，重入不重复`, { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [390, 1440]) {
+    const state = adapter === 'photo'
+      ? { sessionId: 'english-fill', wrongQuestionId: null, version: 1, phase: 'practice', canComplete: true, question: { title: '英语原题', hasSourceImage: false }, messages: [] }
+      : { wrongQuestionId: 1, question: { title: '英语原题', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'natural-english', revision: 1, stage: 'practice', canComplete: true, drafts: {}, messages: [], collection: { status: 'idle', through: 0 } } }
+    const commands = []; let fail = true
+    await withPage(width, async (r, path, reply) => {
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+      if (path.endsWith('/action')) {
+        const body = JSON.parse(r.postData()); commands.push(body)
+        if (fail) { fail = false; await reply({ message: '完成状态未保存' }, 503); return true }
+        const progress = adapter === 'photo' ? state : state.conversation
+        progress.completion = { completedAt: '2026-10-24T00:00:00.000Z' }
+        await reply(state); return true
+      }
+      return false
+    }, async page => {
+      const route = adapter === 'photo' ? '/student/photo-coach' : '/student/ai-teacher/wrong-question/1'
+      const url = origin + route + '?returnTo=' + encodeURIComponent('/student/wrong-book?book=list&notebook=1&status=all')
+      const button = adapter === 'photo' ? '.learning-controls .stage-next' : width < 500 ? '.mobile-stage-continue button' : '.stage-continue button'
+      await page.goto(url); await page.waitForSelector(button, { visible: true }); await page.click(button)
+      await page.waitForFunction(() => document.body.textContent.includes('完成状态未保存'))
+      assert.equal(await page.$('.el-message--success'), null)
+      await page.reload(); await page.waitForSelector(button, { visible: true })
+      if (adapter === 'photo') await page.click('.learning-panel > .error button:first-child')
+      else await page.click(button)
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.deepEqual(commands[1], commands[0], '完成失败刷新后复用同一提交身份')
+      await page.waitForSelector('.el-message--success')
+      await page.waitForFunction(() => { const node = document.querySelector('.el-message--success'), rect = node?.getBoundingClientRect(); return rect && rect.top >= 0 && rect.bottom <= innerHeight && getComputedStyle(node).opacity === '1' })
+      const feedback = await page.$eval('.el-message--success', el => el.textContent)
+      assert.match(feedback, /做得好/); assert.match(feedback, /下次/); assert.doesNotMatch(feedback, /已经掌握|长期掌握/)
+      const contrast = await page.$eval('.coaching-completion-feedback', node => {
+        const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')
+        const luminance = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722 }
+        const foreground = luminance(getComputedStyle(node.querySelector('.el-message__content')).color), background = luminance(getComputedStyle(node).backgroundColor)
+        return (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05)
+      })
+      assert.ok(contrast >= 4.5, `鼓励与提醒必须可读，文字对比度 ${contrast}`)
+      assert.equal(new URL(page.url()).searchParams.get('notebook'), '1')
+      await screenshot(page, `completion-${adapter}-${width}`)
+      await page.reload(); assert.equal(await page.$('.el-message--success'), null)
+      await page.goto(url); await page.waitForSelector(button, { visible: true }); await page.click(button)
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(await page.$('.el-message--success'), null); assert.equal(commands.length, 2)
+    })
+  }
+})
