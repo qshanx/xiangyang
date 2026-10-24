@@ -12,7 +12,7 @@
 
 1440/390px 每端：建立一条待核对合成单题 → 实际页面确认裁框、识别、加入错题本 → 自动返回本人错题列表并带仅用于回读核对的成功 ID → 从下拉“整理错题”加入已有本 → 刷新并独立 GET/Prisma 回读 → 新建本后加入 → 再刷新，核对归属/学科及原作答、订正、辅导和掌握字段未变。原始记录中的请求计数每端严格为1次收录、2次归本、1次新建，刷新不重复写入。
 
-[电脑截图](wrongbook-organizer-20261024/organizer-1440.png) · [手机截图](wrongbook-organizer-20261024/organizer-390.png)
+[电脑截图](../acceptance/photo-two-entry/results/issue1066-organizer-20261024/organizer-1440.png) · [手机截图](../acceptance/photo-two-entry/results/issue1066-organizer-20261024/organizer-390.png)
 
 限制：最小真实装配没有挂载错题缩略图控制器，截图中的原图不可用不作为图片显示验收；原图字节/真实模型质量、真人手机设备及上线后手工验收另记，不使用合成通过替代。未改变生产留白规则，保留1140px和手机两列；这里没有宣称检查了1920px真实账号或主题配置。
 
