@@ -483,7 +483,7 @@ test('完成本题保存失败留在当前页，刷新重试保持身份并返�
  },{canComplete:true,completionFailure:true})
 })
 
-async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId}={}) {
+async function withConversation(content,verify,{stage='practice',learningMap,backfillDiagram,setupVoice,question={},conversationMap=false,initialMessages,streamReply,streamFailure,setupDraft,canComplete=false,completionFailure=false,imageId,voiceAvailabilityFailure=false}={}) {
   const {default:puppeteer}=await import('puppeteer-core')
   const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox',...(setupVoice?voiceBrowserArgs:[])]})
   try {
@@ -494,7 +494,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
     await page.evaluateOnNewDocument(()=>localStorage.setItem('xy-token','card-regression'))
     const snapshot={wrongQuestionId:1,question:{subject:'数学',title:'如图，三角形 ABC 中求角。',userAnswer:'',options:[],...question},messages:[],...(learningMap?{learningMap}:{}),conversation:{sessionId:'test',revision:1,stage,drafts:{},collection:{status:'idle',through:0},messages:initialMessages || (conversationMap?[{id:'map-prompt',role:'user',stage:'guide',status:'complete',content:'查看讲解',requestId:'learning-map-1'},{id:'map-reply',role:'assistant',stage:'guide',status:'complete',content,replyTo:'map-prompt'}]:[{id:'question-message',role:'assistant',stage,status:'complete',content}])}}
     const requests=[]
-    let diagramRequestCount=0, completionCalls=0, imageUploadCount=0
+    let diagramRequestCount=0, completionCalls=0, imageUploadCount=0, voiceAvailabilityRequests=0
     snapshot.conversation.canComplete=canComplete
     snapshot.conversation.practiceSubmissions=[]
     await page.setRequestInterception(true)
@@ -502,7 +502,7 @@ async function withConversation(content,verify,{stage='practice',learningMap,bac
       const path=new URL(request.url()).pathname
       if(!path.startsWith('/api/'))return request.continue()
       let data=[]
-      if(path==='/api/student/voice-input/availability')data={enabled:!!setupVoice}
+      if(path==='/api/student/voice-input/availability')data=voiceAvailabilityFailure && ++voiceAvailabilityRequests===1 ? {enabled:false,reason:'temporarily_unavailable'} : {enabled:!!setupVoice}
       else if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       else if(path.endsWith('/coaching'))data=snapshot
       else if(path.endsWith('/action/stream')){
@@ -568,7 +568,7 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
       const selector = 'textarea[aria-label="给教练的消息"]'
-      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await page.waitForFunction(() => document.querySelector('textarea[aria-label="给教练的消息"]')?.placeholder.includes('按住空格'))
       await page.$eval(selector, el => { el.value = '甲'.repeat(3995); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(3995, 3995) })
       await page.keyboard.down('Space')
       await page.waitForFunction(() => document.querySelector('.voice-recording-feedback[role="status"]')?.textContent.includes('松开空格'))
@@ -603,7 +603,7 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
 test('错题教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
-      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await page.waitForFunction(() => document.querySelector('textarea[aria-label="给教练的消息"]')?.placeholder.includes('按住空格'))
       const hold = await verifyHoldSpace(page, 'textarea[aria-label="给教练的消息"]', received, 'wrong_question', '1')
       assert.equal(requests.length, 0, 'voice draft is never sent automatically')
       await page.click('.composer button[type="submit"]')
@@ -613,6 +613,37 @@ test('错题教练按住空格录音，松开经真实 multipart 上传回填草
       await hold('音频已接收')
     }, { setupVoice })
   })
+})
+
+test('错题辅导语音连接失败可重试，草稿保留并恢复录音与手动发送', { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('可以继续提问。', async (page, requests) => {
+      const selector = 'textarea[aria-label="给教练的消息"]'
+      await page.waitForSelector('.voice-availability button')
+      await page.type(selector, '保留的草稿')
+      assert.equal(await page.$eval('.input-row button[type="submit"]', e => e.disabled), false)
+      for (const width of [320, 1440]) {
+        await page.setViewport({ width, height: 900 })
+        assert.equal(await page.$eval('.voice-availability button', e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }), true)
+      }
+      await page.click('.voice-availability button')
+      await page.waitForFunction(() => !document.querySelector('.voice-availability'))
+      assert.equal(await page.$eval(selector, e => e.value), '保留的草稿')
+      await page.$eval(selector, e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })
+      await page.waitForFunction(s => document.querySelector(s)?.placeholder.includes('按住空格'), {}, selector)
+      await page.type(selector, '保留的草稿')
+      await page.keyboard.down('Space')
+      await page.waitForSelector('.voice-recording-feedback')
+      await page.keyboard.up('Space')
+      await page.waitForFunction(s => document.querySelector(s)?.value === '保留的草稿恢复语音' && !document.querySelector(s)?.readOnly, {}, selector)
+      assert.equal(received.length, 1)
+      assert.equal(requests.length, 0, '恢复后的语音仍只回填，不自动发送')
+      await page.click('.input-row button[type="submit"]')
+      await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('作答已收到'))
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].message, '保留的草稿恢复语音')
+    }, { setupVoice, voiceAvailabilityFailure: true })
+  }, { text: '恢复语音' })
 })
 
 test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { skip, timeout: 20_000 }, async () => {
