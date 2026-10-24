@@ -10,6 +10,7 @@ async function reopenCollectedBatch(page, batchId) {
 }
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const fixture = new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)
 const image = readFileSync(fixture), png = image.toString('base64')
@@ -587,7 +588,7 @@ test('single uploaded question recognizes automatically and enters the independe
   assert.equal(await page.$('.photo-session-coach'), null, 'returning to review closes the independent learning page')
   assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher'], 'returning to review cannot infer another confirmation or learning request')
   const uploads=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/pages'))
-  const chooser=page.waitForFileChooser();await page.click('.capture-toolbar > button:last-child');await (await chooser).accept([fixture.pathname]);await uploads
+  const chooser=page.waitForFileChooser();await page.click('.capture-toolbar > button:last-child');await (await chooser).accept([fileURLToPath(fixture)]);await uploads
   await page.waitForFunction(()=>document.querySelectorAll('.capture-thumbnails button').length===2&&!document.querySelector('.capture-toolbar > button:last-child')?.disabled)
   assert.equal(batch.pages.length,2);assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher','resume','upload','locate'],'adding an empty page cannot resume or reconfirm the previous learned question')
   assert.equal(await page.$('.learning-map'),null,'an empty newly uploaded page does not show the old session')
@@ -745,8 +746,8 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`aut
   await page.waitForSelector(mobile ? '.photo-camera' : '.capture-toolbar > button:not(:disabled)')
   if (mobile) {
    assert.equal(await page.$('.camera-next'), null, 'camera only captures; business actions stay below the crop')
-   const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fixture.pathname])
-  } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fixture.pathname]) }
+   const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fileURLToPath(fixture)])
+  } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fileURLToPath(fixture)]) }
   if (initialCount === 1) {
    await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !document.querySelector('.region-box.active')?.disabled)
    assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2)

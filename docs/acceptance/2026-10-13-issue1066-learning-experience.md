@@ -12,6 +12,7 @@
 - 可复验入口：`CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' node --test test/wrong-question-acceptance-fixes.browser.integration.spec.mjs`（frontend目录，正式13项）；双主题扩展是同一夹具的五宽矩阵、实际选项点击、主题参数和截图检查。原始TAP/全部截图留在本任务持久化worktree `.runtime/issue1066-release/`，原始失败与运行边界已[写入Issue](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6383283444)。运行日志不入Git。
 - 原 `f3d3` CI因审查真实P1取消退出143；`1eefe` 的 `.runtime/local-ci/20261024-184900-70168` 完成隔离PG专项31秒，后端回归尚未结束时为固定本节证据主动取消，退出143；两者均无最终通过证明。冻结证据后重新运行默认部分CI，实际PG/HTTP持久化与全浏览器结果另记，不用这两轮未完成记录代替。
 - 仍未覆盖实际供应商判题质量、缺失原图/OCR识别、物理手机/真人语音及指定人的线上手工确认；不关闭Issue、不代写/accept。本次前端静态发布不改变数据库、后端或OCR运行服务。
+- `2087689f` 默认部分CI `.runtime/local-ci/20261024-185247-83034` 退出1：拍题PG56/56、后端846通过/21条件跳过、前端737通过/432条件跳过及构建通过，浏览器414/417、3失败且零跳过。原三个补拍用例最小复跑仍0/3（28225ms）；其三处 `fixture.pathname` 在含空格/中文的持久工作区指向URL编码后的不存在路径，`fileURLToPath(fixture)` 指向同一实际存在的PNG。只改该路径转换，原图字节、真实选择动作、保存坐标/页数/返回/请求及8秒预算不变，原三例3/3、零跳过（4423ms）。应用源码与清单哈希不变；原红绿TAP与失败CI保留，完整拍题文件及最终门禁在新默认CI执行，不把定向绿写成整轮通过。详见[失败定位记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6383549391)。
 
 | 宽度 | garden 题卡 / 返回提示 | smart-blue 题卡 / 返回提示 |
 | --- | --- | --- |
