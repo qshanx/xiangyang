@@ -1,14 +1,14 @@
 {
   "issue": 1101,
-  "provenance": "Fresh clean-source default partial local-ci run 20261025-015053-91155. Actual Vue/Nest/JWT/Prisma and loopback temporary PostgreSQL; deterministic model HTTP. Full encouragement/reminder text and toast bounds/center hit asserted before screenshot, after the entry transition. No production account or actual-provider claim. Earlier captures remain available in commit59f78302.",
+  "provenance": "Clean b69bc197 default partial CI20261025-024701-83842: actual Vue/Nest/JWT/Prisma/loopback temporary PostgreSQL, deterministic model HTTP. Both initial incorrect and unclear390/1440 now execute status, refresh, supplementation,503/retry,correct,completion/encouragement and rebuilt reads. Earlier captures remain in Git history; no production/actual-provider acceptance claim.",
   "baseCommit": "8817ae383a134716468c687a19fce327e73049a1",
   "dirtyAtCapture": false,
   "fingerprints": {
     "frontend/src/views/student/PhotoSessionCoach.vue": "fd69dae5ca4bf969fad6b4cb505fea19c2e5a89b4d00bd0a6da67b1e499c877c",
-    "frontend/src/views/student/WrongQuestionCoach.vue": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
-    "backend/test/photo-coach-entry.browser.postgres.integration.spec.ts": "c4f92d09cb9d4d909e361b1f7a8ee42e45800af8fa241bc7eecae7239a963db4"
+    "frontend/src/views/student/WrongQuestionCoach.vue": "1a35ba15da11a6afa6ba0aa21964e76934ad012757763540cc8bd410e8add4bd",
+    "backend/test/photo-coach-entry.browser.postgres.integration.spec.ts": "0ee2834f5cdae37fdbefe71f4198b6b948b73e9a9a26de0f79211c4aa1435ed8"
   },
-  "selectedRecordGroups": 12,
+  "selectedRecordGroups": 14,
   "rebuiltHttpPrisma": true,
   "extraReadJudgments": 0,
   "screenshots": [
@@ -16,13 +16,13 @@
       "file": "english-reason-repair-390-reason-not-passed.png",
       "width": 390,
       "state": "incorrect receipt; editable current reason; completion disabled",
-      "sha256": "6f759cc799e73d7959aea4c69b9d752bf1833a8d8cabeb9f947132970952aefb"
+      "sha256": "ff6f02d22a788c5e6aa372612a4250826449e8327cd94c7ed0d7ca035433dcad"
     },
     {
       "file": "english-reason-repair-390.png",
       "width": 390,
       "state": "corrected reason; persisted correct receipt",
-      "sha256": "f03e559ac0332c6cd29995d8bb2260d2466e163e2f5728f2bc20ece77ee27140"
+      "sha256": "b110fd773e3b573d5028ff6ff0c48052604cf29f130f79dbc1efbed889376fd7"
     },
     {
       "file": "english-reason-repair-390-completed.png",
@@ -47,9 +47,45 @@
       "width": 1440,
       "state": "actual completion; returned list; encouragement",
       "sha256": "e40854ea0e9a11f56e165848626d25a119b03ddf8b8731455efcf30799492bf3"
+    },
+    {
+      "file": "english-reason-repair-390-unclear-reason-not-passed.png",
+      "width": 390,
+      "state": "initial unclear: explicit pending result, editable reason, completion blocked",
+      "sha256": "8e1f852a879de20ce608522a93e2d4effba3a15ac0e2aecc93fc32a2754ca1c5"
+    },
+    {
+      "file": "english-reason-repair-390-unclear.png",
+      "width": 390,
+      "state": "initial unclear: supplemented answer saved correct",
+      "sha256": "42b87442905907713405f37048db8744d7a781c848d8aceef41cc2576856cbd3"
+    },
+    {
+      "file": "english-reason-repair-390-unclear-completed.png",
+      "width": 390,
+      "state": "initial unclear: actual saved completion and returned book with encouragement",
+      "sha256": "0216f46bb4ded1cd3f22ac64c48da6766cc6b1af15776e7e9ed101b19a9a23c3"
+    },
+    {
+      "file": "english-reason-repair-1440-unclear-reason-not-passed.png",
+      "width": 1440,
+      "state": "initial unclear: explicit pending result, editable reason, completion blocked",
+      "sha256": "0d93dcf32c19efa4087ca342f047ab9d69fa44c322871b6c29e6855a83194387"
+    },
+    {
+      "file": "english-reason-repair-1440-unclear.png",
+      "width": 1440,
+      "state": "initial unclear: supplemented answer saved correct",
+      "sha256": "47623e615296d3e06d94ff8e3eb9046796c87ec0c5eaa9ef3f460e795c43e5d8"
+    },
+    {
+      "file": "english-reason-repair-1440-unclear-completed.png",
+      "width": 1440,
+      "state": "initial unclear: actual saved completion and returned book with encouragement",
+      "sha256": "6b4ece90ec5e460ad4cae44240f086a0263daa3ba48c4c39dfa86da4ead8ceb4"
     }
   ],
-  "captureCommit": "ffcc8935d723cd817e0a632e621126be89787ba1",
+  "captureCommit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
   "reviewFollowup": "review-followup.json",
   "finalVerification": "final-verification.json",
   "dualThemeEvidence": "dual-theme-verification.json",

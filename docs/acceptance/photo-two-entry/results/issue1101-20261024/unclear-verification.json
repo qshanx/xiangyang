@@ -167,5 +167,54 @@
       "sha256": "5b1d756e865e136e54fb862e7912827d1a4936af4daaa989c2ebdb3f514cf441"
     }
   ],
-  "realHttpPg": "First formal run19b774c1 failed at the intended unclear UI status: the model HTTP test double still collapsed non-correct to incorrect. That fixture now emits its explicit verdict; actual persisted verdict is checked before UI status. Failed log preserved; own failed CI group69882 stopped (not a pass). Same expected unclear branch and real persistence/recovery assertions retained. Formal rerun pending."
+  "realHttpPg": {
+    "commit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+    "dirty": false,
+    "selectedRecordGroups": 14,
+    "initialReasonVerdicts": [
+      "incorrect",
+      "unclear"
+    ],
+    "widths": [
+      390,
+      1440
+    ],
+    "rebuiltHttpPrisma": true,
+    "extraReadJudgments": 0,
+    "result": "result.json",
+    "raw": "raw/ci-b69bc197-backend-student-learning.log.json",
+    "note": "Each initial receipt persisted with its original verdict, survived reload, allowed supplementation,503/refresh and same-request retry, then correct and actual completion; initial receipt retained after rebuild. First fixture-binary-verdict failure retained separately."
+  },
+  "formalCI": {
+    "commit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+    "run": "20261025-024701-83842",
+    "scope": "default partial backend-student-learning + frontend-student-learning",
+    "backend": {
+      "tests": 868,
+      "passed": 847,
+      "failed": 0,
+      "skipped": 21
+    },
+    "frontend": {
+      "tests": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0
+    },
+    "browser": {
+      "tests": 383,
+      "passed": 383,
+      "failed": 0,
+      "skipped": 0
+    },
+    "execution": {
+      "phase": "student-learning-browser",
+      "elapsedMs": 514749,
+      "result": "executed",
+      "cacheDecision": "no-record",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    }
+  }
 }

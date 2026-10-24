@@ -205,5 +205,6 @@
   ],
   "baselineFinalTestSha256": "50226db2ed92b3da535130b4ad1f99e992c1cb44eb24996d64075f7e1c7b5534",
   "probeSha256": "d390ff517897ff67c49ab0e5b30d0092ba729ae4e14368e5796086863566e45a",
-  "rawProvenance": "ci-59f78302 is the first clean default partial run (382/382 browsers); diagnostic-146 is the prior focused check. Final-source proof is r5 and pending-answer red/green. Historical r3/r4 retained, not relabeled. Read rawText for unfiltered UTF-8 TAP; for compressed full logs decode base64 payload then gzip.decompress and verify sha256/uncompressedBytes. JSON is a read-only acceptance artifact format already classified by the planner; no CI policy or executable scripts changed."
+  "rawProvenance": "ci-59f78302 is the first clean default partial run (382/382 browsers); diagnostic-146 is the prior focused check. Final-source proof is r5 and pending-answer red/green. Historical r3/r4 retained, not relabeled. Read rawText for unfiltered UTF-8 TAP; for compressed full logs decode base64 payload then gzip.decompress and verify sha256/uncompressedBytes. JSON is a read-only acceptance artifact format already classified by the planner; no CI policy or executable scripts changed.",
+  "supersededForCurrentRuntimeBy": "unclear-verification.json"
 }
