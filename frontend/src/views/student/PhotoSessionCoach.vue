@@ -113,7 +113,7 @@ function visibleUserAnswer(message:Snapshot['messages'][number]) {
 function roundAnswer(round:Round) {
   return {answer:answers.value[round.id]||'',fromCard:true}
 }
-function roundAnswerComplete(round:Round) { const question=questionForRound(round),answer=roundAnswer(round).answer;return question ? isAiCoachAnswerComplete(question,answer) : !!answer && answer.length <= 4000 }
+function roundAnswerComplete(round:Round) { const question=questionForRound(round),answer=roundAnswer(round).answer;return question ? isAiCoachAnswerComplete(question,answer) : !!answer.trim() && answer.length <= 4000 }
 type Intent = LearningIntent
 const pending = ref<Intent|null>(null)
 const canPrepareMap = computed(() => !!snapshot.value && !snapshot.value.historicalVersion && phase.value === 'guide' && !snapshot.value.learningMap && !pending.value && !snapshot.value.dialoguePending && !busy.value)

@@ -2,17 +2,28 @@
 
 ## 2026-10-24 手测纠偏的发布前证据
 
-本节只证明此次学科/个人本区分、卡内作答恢复和完成反馈增量；不改写下文旧版失败或扩大为整个 Issue 验收。产品源码固定为 `1eefe11e19673dca148397b724f75a94cf505e6b`；后续证据提交不改应用字节，最终 CI、审查、合并及部署 SHA 以 [Issue #1066](https://github.com/qshanx/xiangyang/issues/1066) 的独立记录为准。本节写入时最终 CI 尚未完成，不能作为通过证明。
+本节只证明此次学科/个人本区分、卡内作答恢复和完成反馈增量；不改写下文旧版失败或扩大为整个 Issue 验收。首轮可视证据的产品源码为 `1eefe11e19673dca148397b724f75a94cf505e6b`，其28张图保留该版本来源；续审另补纯空白判空及英语真实纵向证据，不能把旧图的源文件哈希当作新候选哈希。最终 CI、审查、合并及部署 SHA 以 [Issue #1066](https://github.com/qshanx/xiangyang/issues/1066) 的独立记录为准。
 
 - 正式新增专项13/13、0失败/跳过，29204ms。真实 Vue/全新无登录 headless Chrome、合成 API 与批改；不是实际模型、线上账号或物理手机验收。
 - 双主题补验 garden / smart-blue 各14/14、0失败/跳过，52779/52506ms；320/390/430/1024/1440px。实际点击同名数学的学科/个人本选项，刷新聚合结果且零归属写入；英语结构化/旧开放题 are 显式提交，讨论不判分，503后刷新沿原 request/题目身份重试；旧历史 is/was 不覆盖 pending are，独立讨论草稿保持；两入口完成失败不鼓励、确认返回后提示、刷新/重入不重复。检查无横溢、开放输入≥44px、提示处于主题根且实际颜色等于当前语义令牌、正文对比度≥4.5。结构化错误 is 的既有负例仍由正式13项及最终CI执行，双主题扩展不冒充真实评分。
 - 已保存80张未经编辑的合成截图，选取28张及逐文件 SHA256 进入[证据清单](photo-two-entry/results/issue1066-controls-20261024/manifest.json)。截图中的“合成讨论回复/合成批改”和空错题本均为明确夹具，不包含学生数据；未切换真实账号主题。
 - 同一测试对照：旧 main `61fbf918` 的学科分组、英语卡内输入、返回后鼓励分别因目标缺失失败0/3（29792ms），换当前产品源码后3/3（16028ms）。测试 SHA256 `74369070ae1e1f0a96dca41b66519b1e3d857a5a23ea7c7b3e58d58098cec014`。英语先检查题卡输入，未用旧按钮文案失败代替作答缺陷复现。
-- 独立审查P1/P2另有严格对照：旧 `f3d3f735` 因历史错答覆盖pending、提示不在主题根失败0/2；只换三份应用文件后2/2、0跳过（15634ms），测试 SHA256 `fae3c1c3b6b3493a93237abd22c68d395d191a7841bd5f2f0f15121fb952c009` 保持。当前应用哈希见清单。
-- 可复验入口：`CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' node --test test/wrong-question-acceptance-fixes.browser.integration.spec.mjs`（frontend目录，正式13项）；双主题扩展是同一夹具的五宽矩阵、实际选项点击、主题参数和截图检查。原始TAP/全部截图留在本任务持久化worktree `.runtime/issue1066-release/`，原始失败与运行边界已[写入Issue](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6383283444)。运行日志不入Git。
+- 独立审查P1/P2另有严格对照：旧 `f3d3f735` 因历史错答覆盖pending、提示不在主题根失败0/2；只换三份应用文件后2/2、0跳过（15634ms），测试 SHA256 `fae3c1c3b6b3493a93237abd22c68d395d191a7841bd5f2f0f15121fb952c009` 保持。上述首轮应用哈希见清单。
+- 可复验入口：`CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' node --test test/wrong-question-acceptance-fixes.browser.integration.spec.mjs`（frontend目录，当时13项，续审增加纯空白负例为14项）；双主题扩展是同一夹具的五宽矩阵、实际选项点击、主题参数和截图检查。原始TAP/全部截图留在本任务持久化worktree `.runtime/issue1066-release/`，原始失败与运行边界已[写入Issue](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6383283444)。运行日志不入Git。
 - 原 `f3d3` CI因审查真实P1取消退出143；`1eefe` 的 `.runtime/local-ci/20261024-184900-70168` 完成隔离PG专项31秒，后端回归尚未结束时为固定本节证据主动取消，退出143；两者均无最终通过证明。冻结证据后重新运行默认部分CI，实际PG/HTTP持久化与全浏览器结果另记，不用这两轮未完成记录代替。
 - 仍未覆盖实际供应商判题质量、缺失原图/OCR识别、物理手机/真人语音及指定人的线上手工确认；不关闭Issue、不代写/accept。本次前端静态发布不改变数据库、后端或OCR运行服务。
 - `2087689f` 默认部分CI `.runtime/local-ci/20261024-185247-83034` 退出1：拍题PG56/56、后端846通过/21条件跳过、前端737通过/432条件跳过及构建通过，浏览器414/417、3失败且零跳过。原三个补拍用例最小复跑仍0/3（28225ms）；其三处 `fixture.pathname` 在含空格/中文的持久工作区指向URL编码后的不存在路径，`fileURLToPath(fixture)` 指向同一实际存在的PNG。只改该路径转换，原图字节、真实选择动作、保存坐标/页数/返回/请求及8秒预算不变，原三例3/3、零跳过（4423ms）。应用源码与清单哈希不变；原红绿TAP与失败CI保留，完整拍题文件及最终门禁在新默认CI执行，不把定向绿写成整轮通过。详见[失败定位记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6383549391)。
+
+### 续审：纯空白与原英语样本的实际保存恢复
+
+- `7304854b` 的默认CI及verify均通过，浏览器417/417；随后独立审查Standards因纯空白判空失败，Spec的AC01/05通过、AC03/04因英语真实接线不足保持not_verified。正式入口因此退出1，未推送或创建PR，不能把CI绿当作审查通过；[审查缺口记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6383852870)保留。
+- 应用只把开放题完整性谓词改为`!!answer.trim()`；原答案字节和4000字符上限不变，模板、样式、接口、评分与其他输入保持。正式浏览器同一负例先因空白仍启用按钮失败，修后两宽通过：空格/换行提示缺答案、禁按钮且零请求，合法带首尾空格的答案仍按原字节发出。最初隔离探针的Meta+A未选中文本失败另留，不算业务复现；正式红绿均用相同textarea.select()驱动，未放宽断言。
+- 新增原英语`My brother and I ___ in the same school.`纵向样本：实际Vue/Nest/JWT/Prisma/临时loopback PG，仅外部模型HTTP确定化，已有题面/题卡作为数据库夹具，不声称真实出题或模型质量通过。390/1440各跑新填空卡及旧开放题的is/are与理由；底部讨论不产生评估，必填理由缺失禁提交，are受控503后刷新沿原requestId恢复，实际保存一次；错误is不解锁完成。自然旧开放题先通过真实HTTP保存is/was，再保存are失败，UI旧pending恢复后仍用原requestId完成一次，独立讨论草稿与清空卡缓存后的最新答案保持。
+- 重建HTTP控制器/服务/Store、Prisma连接及前端代理后，10份收据经独立HTTP和私有PG各唯一读回；两端再次界面刷新不再判分，原答is、pending订正和未掌握事实不变。反馈不只检查DOM存在：实际滚动后核对消息在屏内且中心命中，截图中可读。新增英语与原数学文件最后2/2、0跳过（15155ms）；仅新增英语部分7869ms。首次夹具把owner phase误写为practice，被真实服务拒绝；只修为实际guide＋viewPhase practice，生产准入及8秒预算不动，原失败保留。
+- 当前guard字节的双主题五宽扩展各15/15、零失败/跳过（garden38769ms、smart-blue32997ms），包含纯空白边界；实际后端纵向证据与合成API主题矩阵分开。[新证据清单](photo-two-entry/results/issue1066-english-20261024/manifest.json)保留14张新图、10个真实接线场景和源文件指纹。局部运行时HEAD为730但工作树dirty=true，不能声称未修改的730验证了新增代码；指纹绑定实跑字节，最终干净提交仍需新的默认CI与两轴重审。
+- 原始结果保存在`.runtime/issue1066-release/`的blank-canonical红绿、english相关失败/最终TAP、garden-r2/smart-blue-r2及结构化JSON，日志不入Git。新的真实模型/物理手机/线上人工验收限制保持；不关闭总单或代写/accept。
+
+### 首轮可视证据（1eefe，保留来源）
 
 | 宽度 | garden 题卡 / 返回提示 | smart-blue 题卡 / 返回提示 |
 | --- | --- | --- |

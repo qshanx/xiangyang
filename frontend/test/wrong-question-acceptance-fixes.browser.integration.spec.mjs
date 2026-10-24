@@ -195,6 +195,38 @@ for (const legacy of [false, true]) test(`自然对话开放题${legacy ? '升�
   }
 })
 
+test('拍题旧开放题拒绝纯空白，保留非空答案原字节', { skip: !chrome, timeout: 30000 }, async () => {
+  for (const width of [390, 1440]) {
+    const round = { id: 'english-whitespace', prompt: 'My brother and I ___ in the same school. 请说明理由。', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
+    const state = { sessionId: 'english-fill', wrongQuestionId: null, version: 1, phase: 'practice', canComplete: false, question: { title: round.prompt, hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', rounds: [round] } }
+    const writes = []
+    await withPage(width, async (request, path, reply) => {
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+      if (path.endsWith('/action')) {
+        const command = JSON.parse(request.postData()); writes.push(command)
+        round.closed = true; round.responses.push({ answer: command.message, requestId: command.requestId })
+        state.messages.push({ role: 'assistant', content: '合成保存：答案已收到' }); await reply(state); return true
+      }
+      return false
+    }, async page => {
+      const answer = '.question-card [aria-label="题卡答案"]', submit = '.question-card > button.primary'
+      await page.goto(origin + '/student/photo-coach'); await page.waitForSelector(answer)
+      await page.type(answer, ' \n  ')
+      assert.equal(await page.$eval(submit, button => button.disabled), true, '空格和换行仍是缺少答案')
+      assert.match(await page.$eval('.question-card [role=status]', element => element.textContent), /请在这里填写答案/)
+      await page.click(submit)
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      assert.deepEqual(writes, [], '缺答案不能发送请求或触发题目变化错误')
+      await screenshot(page, `blank-open-${width}`)
+      await page.$eval(answer, field => field.select())
+      const value = '  are，因为并列主语相当于 we。  '
+      await page.type(answer, value); assert.equal(await page.$eval(submit, button => button.disabled), false)
+      await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('合成保存'))
+      assert.equal(writes.length, 1); assert.equal(writes[0].message, value); assert.equal(writes[0].questionId, round.id)
+    })
+  }
+})
+
 for (const adapter of ['photo', 'natural']) test(`${adapter} 完成失败不鼓励，确认后鼓励和注意事项随返回保留，重入不重复`, { skip: !chrome, timeout: 45000 }, async () => {
   for (const width of [390, 1440]) {
     const state = adapter === 'photo'
