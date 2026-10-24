@@ -46,6 +46,47 @@ async function screenshot(page, name) {
   await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/${name}.png`, fullPage: true })
 }
 
+test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求', { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [390, 1440]) {
+    const question = { id: 'pending-be', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
+    const oldReason = '因为 be 动词与最近的主语 he 保持一致。', newReason = 'She 是第三人称单数，所以 be 动词用 is。'
+    const oldAnswer = JSON.stringify({ answers: [{ id: 'be', value: 'is' }], reason: oldReason })
+    const receipt = { questionMessageId: 'pending-message', questionId: question.id, questionType: question.type, answer: oldAnswer, requestId: 'saved-rejected', verdict: 'incorrect', feedback: 'is 填对了，理由需改。' }
+    const state = { wrongQuestionId: 1, question: { title: question.stem, userAnswer: 'was', options: [] }, messages: [], conversation: { sessionId: 'pending-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [receipt], collection: { status: 'idle', through: 0 }, messages: [{ id: 'pending-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }
+    const requests = []
+    await withPage(width, async (request, path, reply) => {
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+      if (path.endsWith('/action/stream')) {
+        const body = JSON.parse(request.postData()); requests.push(body)
+        if (requests.length === 1) { await reply({ message: '合成补交故障' }, 503); return true }
+        const answer = JSON.parse(body.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1])
+        assert.equal(JSON.parse(answer.answer).reason, newReason)
+        state.conversation.revision++; state.conversation.canComplete = true
+        state.conversation.practiceSubmissions.push({ ...answer, requestId: body.requestId, verdict: 'correct', feedback: '补交答案与理由均正确。' })
+        state.conversation.messages.push({ id: 'pending-user', role: 'user', stage: 'practice', status: 'complete', content: body.message, requestId: body.requestId }, { id: 'pending-feedback', role: 'assistant', stage: 'practice', status: 'complete', content: '补交答案与理由均正确。' })
+        await request.respond({ status: 200, contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(state) + '\n\n' }); return true
+      }
+      return false
+    }, async page => {
+      const reason = '.question-card [aria-label="题卡理由"]', submit = '.question-card > button.primary'
+      await page.goto(origin + '/student/ai-teacher/wrong-question/1'); await page.waitForSelector(reason)
+      assert.equal(await page.$eval(submit, button => button.disabled), true)
+      await page.$eval(reason, field => field.select()); await page.type(reason, newReason)
+      await page.click(submit); await page.waitForSelector('.incomplete')
+      await page.waitForFunction(() => !document.querySelector('.thinking'))
+      await page.$eval(reason, field => field.select()); await page.type(reason, oldReason)
+      assert.equal(await page.$eval(submit, button => button.disabled), true, '待重试补交B不能放开已经保存的原答案A')
+      await page.click(submit); await page.evaluate(() => new Promise(requestAnimationFrame)); assert.equal(requests.length, 1)
+      await page.$eval(reason, field => field.select()); await page.type(reason, newReason)
+      await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('补交答案与理由均正确'))
+      assert.equal(requests.length, 2); assert.equal(requests[0].requestId, requests[1].requestId); assert.equal(requests[0].message, requests[1].message)
+      await page.reload(); await page.waitForSelector(reason)
+      assert.equal(await page.$eval(reason, field => field.value), newReason)
+      assert.equal(state.conversation.practiceSubmissions.length, 2)
+    })
+  }
+})
+
 test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新不写归属', { skip: !chrome, timeout: 45000 }, async () => {
   for (const width of [390, 1440]) {
     const writes = []
@@ -79,7 +120,7 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
 })
 
 test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [390, 1440]) {
+  for (const width of [320, 390, 430, 1024, 1440]) {
     const question = { id: 'she-be', type: 'fill_blank', stem: '用 be 动词填空，并说明理由：She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'reason-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'she-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }
     const requests = []
@@ -100,6 +141,12 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
     }, async page => {
       const card = '.question-card', answer = card + ' [aria-label="题卡答案"]', reason = card + ' [aria-label="题卡理由"]', submit = card + ' > button.primary', complete = width < 500 ? '.mobile-stage-continue button' : '.composer > .stage-continue button'
       await page.goto(origin + '/student/ai-teacher/wrong-question/1'); await page.waitForSelector(answer)
+      for (const selector of ['.coach-back', reason]) {
+        await page.$eval(selector, field => field.scrollIntoView({ block: 'center' }))
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+        assert.equal(await page.$eval(selector, field => { const r = field.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && field.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), true, '返回和补正输入应可见且不被遮挡')
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '补正页面不能横向溢出')
       await page.type('[aria-label="给教练的消息"]', '保留独立讨论草稿')
       await page.type(answer, 'is'); await page.type(reason, '因为 she 作主语时，be 动词与最近的主语 he 保持一致。')
       await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('is 填对了'))
@@ -118,12 +165,16 @@ test('#1101 答案字符正确但理由未通过时明确整体结果，补正�
       assert.equal(await page.$eval(answer, field => field.value), 'is')
       assert.equal(await page.$eval(reason, field => field.value), 'She 是第三人称单数，所以 be 动词用 is。')
       assert.equal(requests.length, 2)
+      await page.$eval(complete, button => button.scrollIntoView({ block: 'center' }))
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      assert.equal(await page.$eval(complete, button => { const r = button.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), true, '通过后的完成入口应可见且可命中')
+      await screenshot(page, `issue1101-passed-${width}`)
     })
   }
 })
 
 test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过', { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [390, 1440]) for (const oldVerdict of ['correct', 'incorrect']) {
+  for (const width of [320, 390, 430, 1024, 1440]) for (const oldVerdict of ['correct', 'incorrect']) {
     const question = { id: 'reused-be-id', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be' }], requireReason: true }
     const oldQuestion = { ...question, stem: 'Tom and his sister ___ in the same class.' }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'bound-reason', revision: 2, stage: 'practice', drafts: {}, canComplete: false, collection: { status: 'idle', through: 0 }, messages: [

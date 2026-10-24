@@ -1,0 +1,6 @@
+{
+  "source": "pending-answer-green.tap",
+  "encoding": "UTF-8",
+  "sha256": "a7ba398bcf162902202f7ce9a6441d86a045bf33c2d2ccb6a96024e114064a81",
+  "rawText": "TAP version 13\n# Port 5173 is in use, trying another one...\n# Port 5174 is in use, trying another one...\n# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.\n# More info: https://sass-lang.com/d/legacy-js-api\n# Subtest: \\#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求\nok 1 - \\#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求\n  ---\n  duration_ms: 3105.610417\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 13297.785666\n"
+}
