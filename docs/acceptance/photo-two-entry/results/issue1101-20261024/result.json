@@ -1,0 +1,183 @@
+{
+  "commit": "8817ae383a134716468c687a19fce327e73049a1",
+  "dirty": true,
+  "fingerprints": {
+    "frontend/src/views/student/PhotoSessionCoach.vue": "fd69dae5ca4bf969fad6b4cb505fea19c2e5a89b4d00bd0a6da67b1e499c877c",
+    "frontend/src/views/student/WrongQuestionCoach.vue": "5a06f3b86b0a15731c804536cad793762a1269c65e647901dec704857e48bd72",
+    "backend/test/photo-coach-entry.browser.postgres.integration.spec.ts": "1a36af9833f8d76f6fb4f492c631fb5c6ba4b1de1497907152b71f708465c33a"
+  },
+  "stem": "用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.",
+  "records": [
+    {
+      "kind": "photo",
+      "width": 390,
+      "structured": true,
+      "value": "is",
+      "id": 5,
+      "sessionId": "36a7bc8b-c7b5-473c-abc7-f55bba249c52",
+      "path": "photo-study/sessions/36a7bc8b-c7b5-473c-abc7-f55bba249c52/coaching",
+      "requestId": "a0214967-b3d5-4142-9a29-eadae63313ef",
+      "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"is\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+      "verdict": "incorrect",
+      "attempts": 1,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 390,
+      "structured": true,
+      "value": "are",
+      "id": 6,
+      "sessionId": "071773f7-433a-408a-b1fc-a0e31c968f10",
+      "path": "photo-study/sessions/071773f7-433a-408a-b1fc-a0e31c968f10/coaching",
+      "requestId": "1cd9c3f6-5a92-419c-8d1f-f12579acc1cb",
+      "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"are\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+      "verdict": "correct",
+      "attempts": 2,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 390,
+      "structured": false,
+      "value": "is",
+      "id": 7,
+      "sessionId": "ca3623e4-9fb4-405f-8b54-9b3e32c6b1e7",
+      "path": "photo-study/sessions/ca3623e4-9fb4-405f-8b54-9b3e32c6b1e7/coaching",
+      "requestId": "f83f1689-44b7-4292-8d72-309fa9447d5c",
+      "answer": "is；My brother and I 相当于 we，是复数主语，所以用 are。",
+      "verdict": "incorrect",
+      "attempts": 1,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 390,
+      "structured": false,
+      "value": "are",
+      "id": 8,
+      "sessionId": "9cf4469e-8e70-4db6-bbc3-c1b076f43247",
+      "path": "photo-study/sessions/9cf4469e-8e70-4db6-bbc3-c1b076f43247/coaching",
+      "requestId": "6434baa7-90e4-4f37-b3cc-6620277e1662",
+      "answer": "are；My brother and I 相当于 we，是复数主语，所以用 are。",
+      "verdict": "correct",
+      "attempts": 2,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 1440,
+      "structured": true,
+      "value": "is",
+      "id": 9,
+      "sessionId": "4f2d7002-491f-4094-8e10-32d9db10f646",
+      "path": "photo-study/sessions/4f2d7002-491f-4094-8e10-32d9db10f646/coaching",
+      "requestId": "bd9d88e6-10cc-4fe6-9643-65279d897d1b",
+      "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"is\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+      "verdict": "incorrect",
+      "attempts": 1,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 1440,
+      "structured": true,
+      "value": "are",
+      "id": 10,
+      "sessionId": "88feb9e9-f327-483b-8367-13091117ccff",
+      "path": "photo-study/sessions/88feb9e9-f327-483b-8367-13091117ccff/coaching",
+      "requestId": "f741c404-cd69-4b90-bea7-d2654af8e96d",
+      "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"are\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+      "verdict": "correct",
+      "attempts": 2,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 1440,
+      "structured": false,
+      "value": "is",
+      "id": 11,
+      "sessionId": "8cd5ab09-7b4a-4ade-8975-c48792a5be48",
+      "path": "photo-study/sessions/8cd5ab09-7b4a-4ade-8975-c48792a5be48/coaching",
+      "requestId": "353b1738-2e74-4bbb-91f0-d766d3142bdd",
+      "answer": "is；My brother and I 相当于 we，是复数主语，所以用 are。",
+      "verdict": "incorrect",
+      "attempts": 1,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "photo",
+      "width": 1440,
+      "structured": false,
+      "value": "are",
+      "id": 12,
+      "sessionId": "4c1a76f1-e8dc-4f5d-bb31-14788a94eff0",
+      "path": "photo-study/sessions/4c1a76f1-e8dc-4f5d-bb31-14788a94eff0/coaching",
+      "requestId": "05d5f733-c33b-44b5-aee4-551f3d495790",
+      "answer": "are；My brother and I 相当于 we，是复数主语，所以用 are。",
+      "verdict": "correct",
+      "attempts": 2,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "natural",
+      "width": 390,
+      "id": 13,
+      "path": "wrong-questions/13/coaching",
+      "requestId": "english-natural-390-correct",
+      "answer": "are，因为并列主语相当于 we。",
+      "verdict": "correct",
+      "historicalWrongAnswers": [
+        "is",
+        "was"
+      ],
+      "uiAttempts": 1,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "natural",
+      "width": 1440,
+      "id": 14,
+      "path": "wrong-questions/14/coaching",
+      "requestId": "english-natural-1440-correct",
+      "answer": "are，因为并列主语相当于 we。",
+      "verdict": "correct",
+      "historicalWrongAnswers": [
+        "is",
+        "was"
+      ],
+      "uiAttempts": 1,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "natural",
+      "width": 390,
+      "id": 15,
+      "path": "wrong-questions/15/coaching",
+      "requestId": "c3e0482d-f419-42bc-975d-b97fc88aea45",
+      "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"are\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+      "verdict": "correct",
+      "rejectedRequestId": "15c6413a-a09f-4df0-9e4a-6e64930fd1ac",
+      "reasonRepair": true,
+      "completed": true,
+      "feedbackVisible": true
+    },
+    {
+      "kind": "natural",
+      "width": 1440,
+      "id": 16,
+      "path": "wrong-questions/16/coaching",
+      "requestId": "55f605f1-f5d9-4e95-8e15-38a1e2be93e3",
+      "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"are\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+      "verdict": "correct",
+      "rejectedRequestId": "56b19a90-29ce-49d9-9bdd-ee6658175c95",
+      "reasonRepair": true,
+      "completed": true,
+      "feedbackVisible": true
+    }
+  ],
+  "rebuiltHttpPrisma": true,
+  "extraReadJudgments": 0,
+  "screenshots": "."
+}

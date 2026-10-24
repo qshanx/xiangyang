@@ -78,6 +78,86 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
   }
 })
 
+test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [390, 1440]) {
+    const question = { id: 'she-be', type: 'fill_blank', stem: '用 be 动词填空，并说明理由：She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
+    const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'reason-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'she-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }
+    const requests = []
+    await withPage(width, async (request, path, reply) => {
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+      if (path.endsWith('/action/stream')) {
+        const body = JSON.parse(request.postData()), answer = JSON.parse(body.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1])
+        requests.push(body)
+        assert.equal(answer.questionMessageId, 'she-message'); assert.equal(answer.questionId, question.id)
+        const correct = JSON.parse(answer.answer).reason === 'She 是第三人称单数，所以 be 动词用 is。', feedback = correct ? '答案与理由均正确。' : 'is 填对了。理由需改为：She 是第三人称单数，这里没有 he。'
+        state.conversation.revision++
+        state.conversation.practiceSubmissions.push({ ...answer, requestId: body.requestId, verdict: correct ? 'correct' : 'incorrect', feedback })
+        state.conversation.messages.push({ id: 'answer-' + requests.length, role: 'user', stage: 'practice', status: 'complete', content: body.message, requestId: body.requestId }, { id: 'feedback-' + requests.length, role: 'assistant', stage: 'practice', status: 'complete', content: feedback })
+        state.conversation.canComplete = correct
+        await request.respond({ status: 200, contentType: 'text/event-stream', body: 'event: done\ndata: ' + JSON.stringify(state) + '\n\n' }); return true
+      }
+      return false
+    }, async page => {
+      const card = '.question-card', answer = card + ' [aria-label="题卡答案"]', reason = card + ' [aria-label="题卡理由"]', submit = card + ' > button.primary', complete = width < 500 ? '.mobile-stage-continue button' : '.composer > .stage-continue button'
+      await page.goto(origin + '/student/ai-teacher/wrong-question/1'); await page.waitForSelector(answer)
+      await page.type('[aria-label="给教练的消息"]', '保留独立讨论草稿')
+      await page.type(answer, 'is'); await page.type(reason, '因为 she 作主语时，be 动词与最近的主语 he 保持一致。')
+      await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('is 填对了'))
+      await screenshot(page, `issue1101-mixed-feedback-${width}`)
+      assert.equal(await page.$eval(complete, button => button.disabled), true, '答案字符正确不能越过理由门槛')
+      assert.match(await page.$eval(card, element => element.textContent), /本次作答未通过/, '不能只显示已作答，让学生误认整题已通过')
+      assert.equal(await page.$eval(reason, field => field.disabled), false, '未通过后能在同一题补正理由')
+      assert.equal(await page.$eval(submit, button => button.disabled), true, '未修改原答案时不允许重复提交同一份已保存作答')
+      await page.click(submit); await page.evaluate(() => new Promise(requestAnimationFrame)); assert.equal(requests.length, 1)
+      await page.$eval(reason, field => field.select()); await page.type(reason, 'She 是第三人称单数，所以 be 动词用 is。')
+      await page.click(submit); await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('答案与理由均正确'))
+      assert.equal(requests.length, 2); assert.notEqual(requests[0].requestId, requests[1].requestId)
+      assert.equal(await page.$eval(complete, button => button.disabled), false)
+      await page.reload(); await page.waitForSelector(answer)
+      assert.equal(await page.$eval(complete, button => button.disabled), false)
+      assert.equal(await page.$eval(answer, field => field.value), 'is')
+      assert.equal(await page.$eval(reason, field => field.value), 'She 是第三人称单数，所以 be 动词用 is。')
+      assert.equal(requests.length, 2)
+    })
+  }
+})
+
+test('#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过', { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [390, 1440]) for (const oldVerdict of ['correct', 'incorrect']) {
+    const question = { id: 'reused-be-id', type: 'fill_blank', stem: 'She ___ my English teacher.', blanks: [{ id: 'be' }], requireReason: true }
+    const oldQuestion = { ...question, stem: 'Tom and his sister ___ in the same class.' }
+    const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'bound-reason', revision: 2, stage: 'practice', drafts: {}, canComplete: false, collection: { status: 'idle', through: 0 }, messages: [
+      { id: 'old-question', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(oldQuestion) + '[/AI_COACH_QUESTION]' },
+      { id: 'new-question', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' },
+    ], practiceSubmissions: [{ requestId: 'old-request', questionId: question.id, questionMessageId: 'old-question', questionType: question.type, answer: JSON.stringify({ answers: [{ id: 'be', value: 'are' }], reason: '两个并列主语表示复数。' }), verdict: oldVerdict }] } }
+    await withPage(width, async (_request, path, reply) => {
+      if (path.endsWith('/coaching')) { await reply(state); return true }
+      return false
+    }, async page => {
+      await page.evaluateOnNewDocument(() => {
+        sessionStorage.setItem('wrong-question-draft-session', 'stale-history')
+        sessionStorage.setItem('wrong-question-draft:stale-history:1:cards', JSON.stringify({ 'old-question': JSON.stringify({ answers: [{ id: 'be', value: 'was' }], reason: '这份草稿未提交。' }) }))
+      })
+      await page.goto(origin + '/student/ai-teacher/wrong-question/1'); await page.waitForSelector('[data-message-id="new-question"] .question-card')
+      const old = '[data-message-id="old-question"]', current = '[data-message-id="new-question"]'
+      if (await page.$('.practice-history-toggle')) await page.click('.practice-history-toggle')
+      assert.equal(await page.$eval(old + ' [aria-label="题卡答案"]', field => field.disabled), true)
+      assert.equal(await page.$eval(old + ' [aria-label="题卡答案"]', field => field.value), 'are', '只读旧题必须显示已保存答案，不能被未提交草稿覆盖')
+      assert.equal(await page.$eval(current + ' [aria-label="题卡答案"]', field => field.disabled), false)
+      assert.equal(await page.$eval(current + ' [aria-label="题卡答案"]', field => field.value), '')
+      const complete = width < 500 ? '.mobile-stage-continue button' : '.composer > .stage-continue button'
+      await page.waitForSelector(complete, { visible: true })
+      assert.equal(await page.$eval(complete, button => button.disabled), true)
+      assert.match(await page.$eval('.completion-hint', element => element.textContent), oldVerdict === 'correct' ? /完成状态尚未确认/ : /尚未取得整份作答通过/)
+      await screenshot(page, `issue1101-bound-receipts-${width}-${oldVerdict}`)
+      state.conversation.revision++
+      state.conversation.messages.push({ id: 'invalid-current', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]{"id":"broken"}[/AI_COACH_QUESTION]' })
+      await page.reload(); await page.waitForSelector(current + ' [aria-label="题卡答案"]')
+      assert.equal(await page.$eval(current + ' [aria-label="题卡答案"]', field => field.disabled), true, '坏的新题不能重新激活上一道旧题')
+    })
+  }
+})
+
 for (const width of [390, 1440]) for (const structured of [true, false]) for (const value of ['are', 'is']) test(`英语原题 ${width}/${structured ? '结构化' : '旧开放题'}/${value} 作答与讨论隔离、503刷新原请求重试`, { skip: !chrome, timeout: 30000 }, async () => {
   const prompt = '用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.'
   const reason = 'My brother and I 相当于 we，是复数主语，所以用 are。'

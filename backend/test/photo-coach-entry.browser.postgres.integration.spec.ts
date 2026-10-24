@@ -42,6 +42,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
   const stem = '用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.'
   const reason = 'My brother and I 相当于 we，是复数主语，所以用 are。'
   let failJudge = false
+  let assessmentOverride: { verdict: 'correct' | 'incorrect'; feedback: string } | undefined
   const judgments: string[] = [], records: any[] = []
   // Substitute only the model HTTP destination. JSON validation, grading receipt,
   // controllers/JWT, conversation ownership and PostgreSQL are real.
@@ -56,7 +57,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
     if (failJudge) return new Response('', { status: 503 })
     let value = current.studentAnswer.split(/[，；,\s]/)[0]
     try { value = JSON.parse(current.studentAnswer).answers[0].value } catch {}
-    const correct = value === 'are', feedback = `合成英语核对：${value} ${correct ? '正确' : '不正确'}；并列主语相当于 we，应使用 are。`
+    const correct = assessmentOverride ? assessmentOverride.verdict === 'correct' : value === 'are', feedback = assessmentOverride?.feedback || `合成英语核对：${value} ${correct ? '正确' : '不正确'}；并列主语相当于 we，应使用 are。`
     return Response.json({ choices: [{ message: { content: JSON.stringify({ hintProvided: false, target: '英语复数主语', reply: feedback, decision: 'explain', reason: '核对实际学生答案与复数主语', question: null, assessment: { verdict: correct ? 'correct' : 'incorrect', quote: current.studentAnswer, feedback } }) } }] })
   }
   async function httpApp(client: PrismaClient) {
@@ -65,9 +66,11 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
     const common = new QuestionCoachingService(new PrismaQuestionCoachingStore(client, createPrismaWrongQuestionCoachingOwner(client), new WrongQuestionConversationSession(client, ai)), ai)
     const uploads = new StudentUploadedWrongQuestionService(client, ai, common)
     @Controller('auth') class EnglishAuth { @Get('me') me(@Req() req: any) { return { id: req.user.id, activeRole: 'student', availableRoles: ['student'], permissions: [] } } }
-    @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [EnglishAuth, StudentUploadedWrongQuestionController, StudentNotebooksController, PhotoCoachingController], providers: [
+    @Module({ imports: [PassportModule.register({ defaultStrategy: 'jwt' })], controllers: [EnglishAuth, StudentUploadedWrongQuestionController, StudentNotebooksController, StudentWrongQuestionBookController, PhotoCoachingController], providers: [
       JwtStrategy, { provide: 'PRISMA', useValue: client }, { provide: StudentUploadedWrongQuestionService, useValue: uploads }, { provide: StudentNotebooksService, useValue: notebooks },
       { provide: PhotoStudyService, useValue: new PhotoStudyService(client, notebooks, createPrismaPhotoCollectionOwner(client)) }, { provide: QuestionCoachingService, useValue: common },
+      { provide: STUDENT_WRONG_QUESTION_LEGACY_BOOK, useValue: createStudentWrongQuestionLegacyBook(client) },
+      { provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY, useValue: new PrismaStudentWrongQuestionLegacyMastery(createPrismaLegacyMasteryStore(client)) },
       { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard },
     ] }) class EnglishModule {}
     const server = await NestFactory.create(EnglishModule, { logger: false }); server.setGlobalPrefix('api'); await server.listen(0, '127.0.0.1')
@@ -165,6 +168,49 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       await page.screenshot({ path: join(screenshotDir, id + '.png'), fullPage: true }); await page.close()
       records.push({ kind: 'natural', width, id: row.id, path, requestId: original.requestId, answer, verdict: 'correct', historicalWrongAnswers: ['is', 'was'], uiAttempts: sent.length, feedbackVisible: true })
     }
+    for (const width of [390, 1440]) {
+      const row = await wrong(), id = `english-reason-repair-${width}`, messageId = randomUUID()
+      const task = { id, type: 'fill_blank', stem, blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
+      await prisma.wrongQuestion.update({ where: { id: row.id }, data: { coachingState: { version: 0, phase: 'practice', messages: [], conversation: { sessionId: `wrong-question:${row.id}`, stage: 'practice', revision: 1, drafts: {}, controls: [], collection: { status: 'complete', through: 1, attempts: 0, dueAt: 0 }, messages: [{ id: messageId, role: 'assistant', stage: 'practice', status: 'complete', updatedAt: Date.now(), content: '[AI_COACH_QUESTION]' + JSON.stringify(task) + '[/AI_COACH_QUESTION]' }] } } } })
+      const path = `wrong-questions/${row.id}/coaching`, page = await pageFor(width), sent: any[] = [], complete = width < 500 ? '.mobile-stage-continue button' : '.composer > .stage-continue button'
+      page.on('request', (request: any) => { if (request.method() === 'POST' && request.url().endsWith(`/${path}/action/stream`)) sent.push(JSON.parse(request.postData())) })
+      await page.goto(`${frontend}/student/ai-teacher/wrong-question/${row.id}`); await page.waitForSelector('.question-card [aria-label="题卡答案"]')
+      await page.type('[aria-label="给教练的消息"]', '保留独立讨论草稿')
+      await page.type('.question-card [aria-label="题卡答案"]', 'are'); await page.type('[aria-label="题卡理由"]', '因为 be 动词与最近的主语 he 保持一致。')
+      assessmentOverride = { verdict: 'incorrect', feedback: '合成英语核对：are 填对了，但理由需改，不能按最近的 he 判断并列主语。' }
+      await page.click('.question-card > button.primary'); await page.waitForFunction(() => document.querySelector('.question-card [role="status"]')?.textContent?.includes('本次作答未通过'))
+      const rejected = await read(path), rejectedReceipt = rejected.conversation.practiceSubmissions[0]
+      assert.equal(rejectedReceipt.verdict, 'incorrect'); assert.equal(rejected.conversation.canComplete, false)
+      assert.equal(rejectedReceipt.questionId, id); assert.equal(rejectedReceipt.questionMessageId, messageId)
+      assert.equal(await page.$eval('.question-card > button.primary', (button: HTMLButtonElement) => button.disabled), true)
+      await page.click('.question-card > button.primary'); assert.equal(sent.length, 1, '未修改答案不能创建第二份已保存作答')
+      await page.waitForSelector(complete, { visible: true })
+      assert.equal(await page.$eval(complete, (button: HTMLButtonElement) => button.disabled), true)
+      await page.screenshot({ path: join(screenshotDir, id + '-reason-not-passed.png'), fullPage: true })
+      await page.$eval('[aria-label="题卡理由"]', (field: HTMLTextAreaElement) => field.select()); await page.type('[aria-label="题卡理由"]', reason)
+      failJudge = true; await page.click('.question-card > button.primary'); await page.waitForSelector('.error-bar')
+      const pendingCommand = sent.at(-1), failed = await read(path)
+      assert.equal(failed.conversation.practiceSubmissions.length, 1); assert.equal(failed.conversation.canComplete, false)
+      await page.reload(); await page.waitForSelector('.incomplete')
+      assert.equal(await page.$eval('[aria-label="题卡理由"]', (field: HTMLTextAreaElement) => field.value), reason)
+      failJudge = false; assessmentOverride = { verdict: 'correct', feedback: '合成英语核对：are 正确，答案和理由均通过。' }
+      await page.click('.question-card > button.primary'); await page.waitForFunction(() => document.querySelector('.question-card [role="status"]')?.textContent?.includes('本次作答已通过'))
+      const saved = await read(path), receipt = saved.conversation.practiceSubmissions.at(-1), command = sent.at(-1)
+      assert.equal(command.requestId, pendingCommand.requestId); assert.equal(command.message, pendingCommand.message)
+      assert.notEqual(command.requestId, rejectedReceipt.requestId); assert.equal(receipt.verdict, 'correct')
+      assert.equal(receipt.questionId, id); assert.equal(receipt.questionMessageId, messageId)
+      assert.equal(saved.conversation.practiceSubmissions.length, 2); assert.equal(saved.conversation.canComplete, true)
+      assert.deepEqual(JSON.parse(receipt.answer), { answers: [{ id: 'be', value: 'are' }], reason })
+      assert.equal((await call(path + '/action', command)).status, 201); assert.equal((await read(path)).conversation.practiceSubmissions.length, 2)
+      await showFeedback(page, 'are'); await page.screenshot({ path: join(screenshotDir, id + '.png'), fullPage: true })
+      await page.click(complete); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      await page.waitForSelector('.question-row'); await page.waitForSelector('.el-message--success')
+      assert.ok((await read(path)).conversation.completion?.completedAt)
+      assert.equal((await read('wrong-questions')).find((question: any) => question.id === row.id).coachingCompletedAt != null, true)
+      await page.screenshot({ path: join(screenshotDir, id + '-completed.png'), fullPage: true }); await page.close()
+      records.push({ kind: 'natural', width, id: row.id, path, requestId: command.requestId, answer: receipt.answer, verdict: 'correct', rejectedRequestId: rejectedReceipt.requestId, reasonRepair: true, completed: true, feedbackVisible: true })
+      assessmentOverride = undefined
+    }
     // Recreate HTTP controllers, service/store instances and Prisma connection.
     await app.close(); app = undefined; await stopVite(); rebuilt = new PrismaClient({ datasources: { db: { url: database } } }); app = await httpApp(rebuilt); base = await app.getUrl(); await startVite()
     const callsBeforeReads = judgments.length
@@ -172,6 +218,7 @@ test('original English fill-in persists through actual Vue HTTP PG, legacy pendi
       const saved = await read(record.path), receipts = record.kind === 'photo' ? saved.dialoguePractice.rounds[0].responses : saved.conversation.practiceSubmissions
       const receipt = receipts.filter((item: any) => item.requestId === record.requestId)
       assert.equal(receipt.length, 1); assert.equal(receipt[0].answer, record.answer); assert.equal(receipt[0].verdict, record.verdict)
+      if (record.reasonRepair) { assert.equal(receipts.filter((item: any) => item.requestId === record.rejectedRequestId && item.verdict === 'incorrect').length, 1); assert.ok(saved.conversation.completion?.completedAt) }
       const unchanged = await rebuilt.wrongQuestion.findUniqueOrThrow({ where: { id: record.id } }); assert.equal(unchanged.userAnswer, 'is'); assert.equal(unchanged.correctionStatus, 'pending'); assert.equal(unchanged.isMastered, 0)
       const privateState = record.kind === 'photo' ? (await rebuilt.photoStudySession.findUniqueOrThrow({ where: { id: record.sessionId } })).coachingState as any : unchanged.coachingState as any
       const privateReceipts = (record.kind === 'photo' ? privateState.dialoguePractice.rounds[0].responses : privateState.conversation.practiceSubmissions).filter((item: any) => item.requestId === record.requestId)

@@ -1,0 +1,52 @@
+{
+  "issue": 1101,
+  "provenance": "Default partial local-ci run 20261024-230538-86692. Final runtime source and real HTTP/PG test bytes below; working tree was uncommitted. Two unrelated existing browser text expectations failed that run and were corrected separately. This is synthetic input with actual Vue/Nest/JWT/Prisma and temporary loopback PostgreSQL; only model HTTP is deterministic. Not production or actual-provider acceptance.",
+  "baseCommit": "8817ae383a134716468c687a19fce327e73049a1",
+  "dirtyAtCapture": true,
+  "fingerprints": {
+    "frontend/src/views/student/PhotoSessionCoach.vue": "fd69dae5ca4bf969fad6b4cb505fea19c2e5a89b4d00bd0a6da67b1e499c877c",
+    "frontend/src/views/student/WrongQuestionCoach.vue": "5a06f3b86b0a15731c804536cad793762a1269c65e647901dec704857e48bd72",
+    "backend/test/photo-coach-entry.browser.postgres.integration.spec.ts": "1a36af9833f8d76f6fb4f492c631fb5c6ba4b1de1497907152b71f708465c33a"
+  },
+  "selectedRecordGroups": 12,
+  "rebuiltHttpPrisma": true,
+  "extraReadJudgments": 0,
+  "screenshots": [
+    {
+      "file": "english-reason-repair-390-reason-not-passed.png",
+      "width": 390,
+      "state": "incorrect receipt; editable current reason; completion disabled",
+      "sha256": "6f759cc799e73d7959aea4c69b9d752bf1833a8d8cabeb9f947132970952aefb"
+    },
+    {
+      "file": "english-reason-repair-390.png",
+      "width": 390,
+      "state": "corrected reason; persisted correct receipt",
+      "sha256": "42b87442905907713405f37048db8744d7a781c848d8aceef41cc2576856cbd3"
+    },
+    {
+      "file": "english-reason-repair-390-completed.png",
+      "width": 390,
+      "state": "actual completion; returned list; encouragement",
+      "sha256": "66da937a157cc0c2b55433ee59b29db249a075e44aafe8260ab89de398aded49"
+    },
+    {
+      "file": "english-reason-repair-1440-reason-not-passed.png",
+      "width": 1440,
+      "state": "incorrect receipt; editable current reason; completion disabled",
+      "sha256": "264014ef74b0f8a73d8097f5bd00af563062cf7a32692b370d5d15c220e7f815"
+    },
+    {
+      "file": "english-reason-repair-1440.png",
+      "width": 1440,
+      "state": "corrected reason; persisted correct receipt",
+      "sha256": "47623e615296d3e06d94ff8e3eb9046796c87ec0c5eaa9ef3f460e795c43e5d8"
+    },
+    {
+      "file": "english-reason-repair-1440-completed.png",
+      "width": 1440,
+      "state": "actual completion; returned list; encouragement",
+      "sha256": "76d7c9f255d78c90b719b09ed520ab18373c1f1db441bc57a25d3eb11efa0da3"
+    }
+  ]
+}
