@@ -32,9 +32,10 @@ function fixture(t, components, { commitChange = true } = {}) {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), content, { mode: 0o755 })
   }
+  let callId = 0
   const run = (command, args) => spawnSync(command, args, {
     cwd: root, encoding: 'utf8', timeout: 30000,
-    env: { ...fixtureEnv, PATH: `${join(root, 'bin')}:${fixtureEnv.PATH}`,
+    env: { ...fixtureEnv, CODEX_TOOL_CALL_ID: `fixture-call-${++callId}`, PATH: `${join(root, 'bin')}:${fixtureEnv.PATH}`,
       GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: root },
   })
   const git = (...args) => {
