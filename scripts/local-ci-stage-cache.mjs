@@ -145,7 +145,8 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
     })
     if (cancelled && status === 0) status = 143
     const stable = key && unchanged()
-    if (status === 0 && key && !stable) {
+    const rejectedInput = status === 0 && key && !stable
+    if (rejectedInput) {
       stderr.write('阶段执行期间输入发生变化，拒绝将不稳定结果计为通过。\n')
       status = 1
     }
@@ -159,7 +160,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
       renameSync(temporary, recordPath)
     }
     const cached = existsSync(recordPath)
-    const cacheWriteReason = before.disabled || (status !== 0 ? 'stage-failed' : overflow ? 'log-overflow' : !stable ? 'inputs-unstable' : cached ? 'stored' : 'incomplete-log')
+    const cacheWriteReason = before.disabled || (rejectedInput ? 'inputs-unstable' : status !== 0 ? 'stage-failed' : overflow ? 'log-overflow' : cached ? 'stored' : 'incomplete-log')
     report({ result: status === 0 ? 'executed' : 'failed', cacheDecision, exitCode: status, cached, cacheWriteReason })
     return status
   } finally {

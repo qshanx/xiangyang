@@ -123,7 +123,9 @@ test('force execution exposes failures, removes old success and rejects damaged 
     const forced = await f.run({ LOCAL_CI_FORCE_RUN: '1' })
     assert.doesNotMatch(forced.output, /^REUSE /); assert.equal(f.count(), 2)
     assert.match(forced.output, /CACHE MISS .* \(forced-execution\)/)
-    assert.equal((await f.run({ LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_FAIL: '1' })).status, 1)
+    assert.equal((await f.run({ LOCAL_CI_FORCE_RUN: '1', CACHE_TEST_FAIL: '1', LOCAL_CI_REPORT: '.runtime/local-ci/failed' })).status, 1)
+    const failed = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/failed/frontend-student-learning-execution.json')))
+    assert.equal(failed.cacheWriteReason, 'stage-failed')
     assert.equal(existsSync(f.record()), false)
     assert.doesNotMatch((await f.run()).output, /^REUSE /)
     f.put('.runtime/local-ci/stage-cache/frontend-student-learning.log', tap + 'tampered')
@@ -140,10 +142,14 @@ test('force execution exposes failures, removes old success and rejects damaged 
 test('input changes during execution, even restored bytes, fail the stage and never create reusable success', async () => {
   const f = fixture()
   try {
-    const result = await f.run({ CACHE_TEST_MUTATE: '1' })
+    const result = await f.run({ CACHE_TEST_MUTATE: '1', LOCAL_CI_REPORT: '.runtime/local-ci/mutated' })
     assert.equal(result.status, 1)
     assert.match(result.output, /阶段执行期间输入发生变化/)
     assert.equal(existsSync(f.record()), false)
+    const report = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/mutated/frontend-student-learning-execution.json')))
+    assert.equal(report.result, 'failed')
+    assert.equal(report.cacheWriteReason, 'inputs-unstable')
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'unstable-input-cache-reason', result: report.result, cacheWriteReason: report.cacheWriteReason, cached: report.cached }))
   } finally { f.cleanup() }
 })
 
