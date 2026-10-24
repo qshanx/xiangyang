@@ -501,6 +501,6 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 ## 七上数学 V18 原生结构（#1074）
 
-`backend/test/structured-textbook-package-v3.spec.ts` 覆盖 Unicode 来源跨度、无图号裁图、跨节知识点、嵌套分问、前置材料、原解分离及篡改拒绝；`grade7-math-structured-rag-http.postgres.integration.spec.ts` 在真实 Nest HTTP 与隔离 PostgreSQL 中覆盖 native-v3 版本、完整内容/图片/栏目读回、原页文本、grant 拒绝和同包重放。`textbook-v18-release-import.spec.ts` 保护限定输入哈希及逐项读回，实际生产操作仍须部署后留证。
+`backend/test/structured-textbook-package-v3.spec.ts` 覆盖 Unicode 来源跨度、无图号裁图、跨节知识点、嵌套分问、前置材料、原解分离及篡改拒绝；`grade7-math-structured-rag-http.postgres.integration.spec.ts` 在真实 Nest HTTP 与隔离 PostgreSQL 中覆盖 native-v3 版本、完整内容/图片/栏目读回、原页文本、跨课时知识点真实持久化、内容/原书文件grant拒绝、有grant PDF字节一致、历史文件兼容和同包重放。`textbook-v18-release-import.spec.ts` 保护限定输入哈希及逐项读回，实际生产操作仍须部署后留证。
 
 前端 `structured-textbook-v3-reader.spec.mjs` 操作真实组件和知识库页面，核对四栏、三级分问、递归材料、原解折叠、JSON 导出和可见原页 PDF 弹窗，并检查 1440/390/320 宽度；`textbook-original.spec.mjs` 保护填空横线、数学符号与转义。浏览器夹具不连接生产；JSON 导出捕获生成文件内容，PDF 从本机 HTTP 夹具读取，不将它们写作生产 PDF 或 AI 教练验收。统一经 `bash scripts/local-ci.sh` 及对应组件诊断入口执行，不新增独立部署或全量测试入口。

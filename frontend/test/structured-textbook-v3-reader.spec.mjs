@@ -16,7 +16,7 @@ function fixture() {
   const context = { ...common, questionRef: 'context', contextQuestionRefs: ['base-context'], sourceColumn: '原书材料', stem: '前置条件标记', sourceSolution: { text: '禁止提前展示的材料答案', figureRefs: ['f2'] } }
   const activity = { ...common, questionRef: 'q1', role: 'activity', sourceColumn: '思考与交流', stem: '', parts: [{ partRef: 'p1', text: '独立分问标记，填写（    ）。', subparts: [{ partRef: 'p2', text: '二级分问标记', subparts: [{ partRef: 'p3', text: '三级分问标记' }] }] }], figureRefs: ['f1'], contextQuestionRefs: ['context'], sourceSolution: { text: '活动教材原解标记', figureRefs: [] } }
   const example = { ...common, questionRef: 'e1', role: 'example', sourceColumn: '例题', stem: '例题题干标记', figureRefs: ['f1'], sourceSolution: { text: '例题原解标记', figureRefs: ['f2'] } }
-  const practice = { ...common, questionRef: 'p1', role: 'exercise', sourceColumn: '思考与练习', stem: '填写（    ）并说明。', parts: [{ partRef: 'p1-1', text: '第一问正文。' }], originalText: '遗漏前导标记。\n填写（    ）并说明。\n（1）第一问正文。', displayMode: 'original_text' }
+  const practice = { ...common, questionRef: 'p1', role: 'exercise', sourceColumn: '思考与练习', stem: '填写（）并说明。', parts: [{ partRef: 'p1-1', text: '第一问正文。' }], originalText: '遗漏前导标记。\n填写（    ）并说明。\n（1）第一问正文。', displayMode: 'original_text' }
   const navigation = { ...common, lessonRef: 'l2', questionRef: 'navigation', role: 'review', sourceColumn: '复习', stem: '导航返回标记' }
   const textbook = { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters: [{ chapterRef: 'c1', title: '第一章 合成章节', lessons: [{ lessonRef: 'l1', sectionCode: '1-1', title: '合成课节' }, { lessonRef: 'l2', sectionCode: '1-2', title: '合成复习' }] }], figures: [{ figureRef: 'f1', caption: '合成配图（非教材原件）', imageDataUrl: image }, { figureRef: 'f2', caption: '合成原解图', imageDataUrl: image }] }
   const cards = [base, context, activity, example, practice, navigation]
@@ -81,6 +81,14 @@ test('V3 reader exercises all four modules, complete original text, nested conte
       assert.deepEqual(exported.contextCards.map(card => card.questionRef), ['context', 'base-context']); assert.ok(exported.contextCards.every(card => !('sourceSolution' in card))); assert.equal(await page.evaluate(() => window.__downloadName), 'q1.json'); assert.deepEqual(exported.figures.map(figure => figure.figureRef), ['f1'])
       await page.$$eval('.textbook-question > details > summary', rows => rows.find(row => row.textContent === '查看教材原解').click()); assert.match(await page.$eval('main', el => el.innerText), /活动教材原解标记/)
       await page.waitForFunction(() => [...document.querySelectorAll('main .el-image img')].every(img => img.complete && img.naturalWidth > 0)); await noOverflow(page, `activity ${width}`); await capture(page, 'component-activity', width)
+      await page.locator('.textbook-question > figure .el-image img').click(); await page.waitForSelector('.el-image-viewer__img', { visible: true })
+      await page.waitForFunction(() => document.querySelector('.el-image-viewer__img')?.naturalWidth > 0)
+      await page.locator('.el-image-viewer__actions__inner .el-icon:nth-child(2)').click()
+      await page.waitForFunction(() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.el-image-viewer__img')).transform).a > 1)
+      await capture(page, 'component-image-zoom', width)
+      await page.locator('.el-image-viewer__close').click(); await page.waitForSelector('.el-image-viewer__wrapper', { hidden: true })
+      assert.match(await page.$eval('main', el => el.innerText), /独立分问标记/)
+
       await tab(page, 3); assert.match(await page.$eval('main', el => el.innerText), /例题题干标记/); assert.doesNotMatch(await page.$eval('main', el => el.innerText), /例题原解标记|合成原解图/)
       await page.$$eval('.textbook-question > details > summary', rows => rows.find(row => row.textContent === '查看教材原解').click()); assert.match(await page.$eval('main', el => el.innerText), /例题原解标记/); assert.match(await page.$eval('main', el => el.innerText), /合成原解图/); await page.waitForFunction(() => { const images = [...document.querySelectorAll('main .el-image img')]; return images.length === 2 && images.every(img => img.complete && img.naturalWidth > 0) }); await noOverflow(page, `example ${width}`); await capture(page, 'component-example', width)
       await tab(page, 4)
@@ -89,7 +97,7 @@ test('V3 reader exercises all four modules, complete original text, nested conte
       await noOverflow(page, `practice ${width}`); await capture(page, 'component-practice', width)
       await page.locator('aside button:nth-of-type(2)').click(); assert.equal(await page.$eval('main h1', el => el.textContent), '合成复习'); assert.match(await page.$eval('main', el => el.innerText), /导航返回标记/)
       await page.locator('aside button:nth-of-type(1)').click(); assert.match(await page.$eval('main', el => el.innerText), /AI讲解标记/); await noOverflow(page, `navigation ${width}`)
-      results.push({ width, modules: 4, nestedContext: true, originalComplete: true, spacesPreserved: true, navigationReturned: true, overflow: false })
+      results.push({ width, modules: 4, nestedContext: true, originalComplete: true, spacesPreserved: true, imageZoomedAndReturned: true, navigationReturned: true, overflow: false })
     }
     assert.deepEqual(errors, []); await writeFile(join(evidence, 'component-matrix.json'), JSON.stringify(results, null, 2))
   } finally { await browser?.close(); await server.close(); await rm(cacheDir, { recursive: true, force: true }) }

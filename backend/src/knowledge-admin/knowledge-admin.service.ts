@@ -1639,12 +1639,16 @@ export class KnowledgeAdminService {
     return { message: entries.length >= 3 ? '大纲生成完成' : '章节数不足', documentId: docId, outlineCount: entries.length }
   }
 
-  async getDocumentFile(docId: number) {
+  async getDocumentFile(docId: number, actorId?: number) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: docId },
       select: { id: true, fileName: true, fileType: true, filePath: true, fileHash: true, currentReadyVersionId: true },
     })
     if (!document) throw new NotFoundException('文档不存在')
+    if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
+      throw new ForbiddenException('无权读取该知识库的文档版本')
+    }
+    await this.documentVersionReader.authorizeDocument(document.id, `user:${actorId}`)
     if (DocumentVersionWriteCutover.isEnabled()) {
       const [reservation, version] = await Promise.all([
         this.prisma.documentVersionSourceReservation.findUnique({

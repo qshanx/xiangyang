@@ -199,7 +199,8 @@ export async function readStructuredTextbookPackageV3(input: Input) {
     if (texts.some(t => !normalized(original).includes(normalized(t)))) fail('QUESTION_DISPLAY_TEXT')
     // Keep the verified full body whenever the structured fragments omit even
     // a source prefix/label. The original tree remains available in JSON.
-    const displayMode = normalized(texts.join('\n')) === normalized(original) ? 'structured' : 'original_text'
+    const displayText = texts.join('\n').replace(/[\r\n]/g, '')
+    const displayMode = displayText === original.replace(/[\r\n]/g, '') ? 'structured' : 'original_text'
     const allowedPages = new Set(lessonMap.get(q.lessonRef)!.sourcePageRefs.map((r: string) => Number(r.split(':').pop())))
     if (spans.some(span => !allowedPages.has(span.physicalPageNumber))) fail('QUESTION_SOURCE_LESSON')
     parts.forEach(p => { if (p.sourceSpans && normalized(sourceText(p.sourceSpans)) !== normalized(p.text)) fail('PART_SOURCE_TEXT') })

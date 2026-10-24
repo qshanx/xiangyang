@@ -521,8 +521,8 @@ export class KnowledgeAdminController {
   }
 
   @Get('documents/:docId/file') @Permission('knowledge_base:view')
-  async getDocumentFile(@Param('docId', ParseIntPipe) docId: number, @Res() res: Response) {
-    const file = await this.service.getDocumentFile(docId)
+  async getDocumentFile(@Param('docId', ParseIntPipe) docId: number, @Res() res: Response, @Req() req?: any) {
+    const file = await this.service.getDocumentFile(docId, req?.user?.id)
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
     if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
     if ('stream' in file) {

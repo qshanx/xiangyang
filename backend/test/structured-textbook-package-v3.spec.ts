@@ -8,7 +8,7 @@ import sharp = require('sharp')
 import { readStructuredTextbookPackageV3 } from '../src/knowledge-admin/structured-textbook-package-v3'
 
 const sha256 = 'a'.repeat(64)
-const pageTexts = ['🔺三角形定义。观察图形。比较。说明。解：略。', '回顾练习。']
+const pageTexts = ['🔺三角形定义。观察图形。比较。说明。解：略。', '回顾练习。填写（    ）并说明。']
 function span(page: number, value: string) {
   const chars = Array.from(pageTexts[page - 1]); const start = chars.join('').indexOf(value)
   // Convert the JS UTF-16 offset to the source contract's codepoint offset.
@@ -53,6 +53,14 @@ test('native v3 preserves cross-lesson points, unnumbered figures, nested parts,
   assert.deepEqual(modules.slice(0, 4).map(c => c.metadata.lessonModuleRole), ['knowledge', 'thinking_exchange', 'worked_example', 'practice'])
   assert(modules[0].metadata.lessonModule.nodes[0].sourceBlockRefs.length > 0)
   assert.equal(modules[0].metadata.lessonModule.nodes[0].order, 1)
+})
+test('native v3 uses the original body when structured fragments lose fill-in spaces', async () => {
+  for (const stem of ['填写（）并说明。', '填写（ ）并说明。']) {
+    const result = await fixture((_book, q) => { Object.assign(q.cards[1], { stem, originalText: '填写（    ）并说明。', sourceSpans: [span(2, '填写（    ）并说明。')] }) })
+    const card: any = result.contents.find(c => c.metadata?.questionRef === 'q:2')!.metadata!.questionCard
+    assert.equal(card.displayMode, 'original_text', 'meaningful fill-in spaces must not be normalized away')
+    assert.equal(card.originalText, '填写（    ）并说明。')
+  }
 })
 test('native v3 rejects forged source text and wrong point ownership', async () => {
   await assert.rejects(fixture((b, q) => { q.cards[0].originalText = '编造的原文' }), /QUESTION_ORIGINAL_TEXT/)

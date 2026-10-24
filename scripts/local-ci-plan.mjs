@@ -266,6 +266,10 @@ const issue984TextbookReviewEvidenceFiles = new Set([
 // #1074 版本化预览与 V18 合成路径的五档截图/固定记录，只作为验收材料；
 // 新文件或其他格式仍必须由 CI 规划器显式分类，不能借此放宽范围。
 const issue1074VersionedPreviewEvidenceFiles = new Set([
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-isolated-postgres-http-readback.redacted.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-image-equivalence.redacted.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-image-zoom-320.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-image-zoom-1440.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-1024.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-1440.png',
   'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-320.png',
