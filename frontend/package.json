@@ -13,6 +13,7 @@
     "test:ci": "node scripts/run-ci-tests.js"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "axios": "^1.7.0",
     "element-plus": "^2.9.0",
     "katex": "^0.18.1",

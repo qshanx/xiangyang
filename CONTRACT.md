@@ -1,12 +1,26 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+## 拍题文字坐标接口（#1066，兼容增量）
+
+拍题单题卡继续使用既有 `title`、`type`、`options`、`userAnswer` 字段及独立 candidate 身份，不增加子题或 HTTP 字段。每张题卡的选项标签按去除首尾空白及大小写归一后必须唯一，最多八项，每项正文须为非空字符串；源响应在旧通用解析截断/过滤前检查，缺失正文保留不完整状态及知识标签。识别、参考及收录新动作同样核对，拒绝混题或缺损选项，不能静默删项或将原作答作为参考答案。合法非选择题仍允许空选项。存量已完成学习/收录事实不回写；坏草稿沿已有编辑/结构修订后重新核对。无 Schema 迁移，回滚应用即可撤回这一限制；实际原图自动分题质量仍须独立验收。
+
+机器契约：[photo-layout.schema.json](ocr-service/photo-layout.schema.json)，版本 1；提供者为既有 OCR 服务，消费者为 OcrService 与拍题定位服务。请求为既有 POST OCR 端点的 multipart 图片，并带 `x-xiangyang-photo-layout: 1`。布局只接受单张 PNG/JPEG/WebP，沿用 10MiB 上传硬上限；成功响应含 `success=true`、`pages=1` 及符合 Schema 的 `layout`。无此请求头的文本/PDF调用保持原协议。服务端与消费者都拒绝非法坐标，模型只选已有行 ID；完整字段与约束不在本文复制。
+
+独立 `PHOTO_LAYOUT_SERVICE_URL` 只影响拍题坐标，缺省复用 `OCR_SERVICE_URL`。拍题调用拒绝重定向、有 20 秒预算，非成功/非法响应返回不可用，调用方显式取消继续抛取消。OCR 不可用仍可使用现有无坐标定位，不能据此声称已受 OCR 约束。布局服务不写业务数据；手动修正、最终收录及原权限协议不变。
+
+跨题锚点保护覆盖最终像素题框及实际参与拼图的材料框，不只检查补白前的 OCR 包围框。若新增留白包含其他题锚点，则退回完整观测文字边界；若像素换算后的原边界或材料框仍冲突则拒绝该分题结果，保留手动框选，不裁掉已观测字形强行分开。未包含其他独立题锚点的合法共享图表继续保留并拼入各题。
+
+密集范围的局部复核沿用相同机器契约与定位校验，最多两处；裁图坐标映射回原页后才创建 candidate，没有新增 HTTP 字段或持久状态。共享材料范围与局部仍为单题的原范围保持；无效局部分组不直接入库，保留初始候选继续核对，显式取消不吞掉。独立参考允许使用语言规则和日常常识，但缺必要图文、条件不足或答案无法区分仍不准收录；原作答不进入参考输入。
+
+无数据库迁移。发布顺序是候选 OCR 构建及双协议探测 → 切换拍题地址 → 后端启动；构建/启动/探测失败不切换，后续失败按回执还原地址和候选槽位。旧文本 OCR、试卷评测地址和原进程不变。回滚应用可忽略新增变量，回滚部署须使用已有国内入口的补偿路径；不手工执行带真实配置的脚本。验证入口见 TEST-PHOTO-OCR-RELEASE-001。
+
 ## 私有错题本接入（2026-09-26，本地，未发布）
 
 - `GET /student/wrong-question-notebooks` 返回本人 `{id,name,count}[]`，首次幂等初始化数学/语文/英语；全部和未分类是视图，不是实体本。
 - `POST /student/wrong-question-notebooks {name}` 创建本人本；trim 后 1–24 字符，同用户唯一，系统视图名称保留。重名 409，输入错误 400。
 - `PATCH /student/wrong-question-notebooks/:id/questions {wrongQuestionIds}` 通过 correction owner 原子移本，只改分类，不改原题、原图或教学记录；混入他人题/本时拒绝且不部分写入。
 - 旧 `GET /student/wrong-questions` 增加 `notebookId:number|null`；旧题未归本为 null，不按前端学科猜测关联。
-- 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `/student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
+- 新建/移动以服务端确认展示成功；错误保留输入。手机点题先详情，学习显式启动，返回地址仅允许本站 `URL /student/wrong-book` 路径及查询参数。完整多页收录尚未集成，不作已验收承诺。
 
 ## 拍题错题练习评估投影（#1055，兼容增量）
 
@@ -16,7 +30,7 @@
 
 默认 start_practice / replace_without_assessment 都要求 ask、完整新题和 assessment=null；合法JSON但缺少新题同样进入既有一次协议修复，固定原因码 replace_without_assessment.question_required，耗尽后沿拍题owner安全讨论；owner最终保存前的兜底仍保留。随机单选/填空要求在既有模型协议内校验；显式题型、证明/解释及一次独立正确后的非选择检验继续优先。校验标准化 questionType 与 responseMode，不把旧无类型 open 当作默认填空。不匹配只使用既有一次修复，分析服务仍返回原 503 / wrong_question_ai_unavailable / dialogue_invalid_payload 形状；拍题 owner 按 #1066 将耗尽协议修复转为成功的安全讨论快照，保留未评估 draftAnswer，不伪造 response。网络/权限/判分不可用仍保留待确认请求；固定诊断原因码新增 `question.responseMode.selected_required`，不携带模型正文或学生数据。无 HTTP 字段、Schema 或迁移变化；旧客户端继续按原错误消息恢复，回滚后端即可撤回此校验。
 
-开始练习和换题的 Provider 请求将完整、有序的历史 `{role,content}` 放在 `reference.history` 中作为不可信学习数据，不再作为原生 assistant 输出示例；最后一条 user 数据绑定本次 `intent/message`、默认选定的 `requiredQuestionFormat`（显式题型或独立检验优先时省略）和全部 `previousQuestions`（各含 prompt/options）。原 `practice/progress` 与历史题干不删减，修复沿用相同请求和题型。仅调整内部模型请求封装，不修改持久化消息或公开快照；普通 conversation、自由/流式讨论及 submit_answer 的原生角色顺序和当前题作答绑定不变。回滚该请求封装即可撤回，无数据恢复或迁移。
+开始练习和换题的 Provider 请求将完整、有序的历史 `{role,content}` 放在 `reference.history` 中作为不可信学习数据，不再作为原生 assistant 输出示例；最后一条 user 数据绑定本次 `intent` / `message`、默认选定的 `requiredQuestionFormat`（显式题型或独立检验优先时省略）和全部 `previousQuestions`（各含 prompt/options）。原 `practice` / `progress` 与历史题干不删减，修复沿用相同请求和题型。仅调整内部模型请求封装，不修改持久化消息或公开快照；普通 conversation、自由/流式讨论及 submit_answer 的原生角色顺序和当前题作答绑定不变。回滚该请求封装即可撤回，无数据恢复或迁移。
 
 分析层校验与owner保存前防线共用 `isRepeatedDialogueQuestion`，完整题目去重沿用 `question.prompt.duplicate` 固定原因码：新旧均为 choice，且旧选项至少两项、每项内容为非空字符串时，规范化题干相同且选项 content 多重集合相同才判重复；内容比较忽略空白、大小写、label 和顺序，复制后排序，不改历史数组。相同通用引导句、不同实际选项允许新题；只换标签/顺序、答案或rubric不算新题。其他题型、跨题型及不完整旧选项仍按题干相同保守拒绝。修复指令与末条完整历史题面保持此规则；耗尽后仍由owner安全回退，未评估旧题与草稿不变。无端点、Schema、迁移或回填，回滚后端即可撤回。
 
@@ -40,13 +54,13 @@
 
 ## CollaborationReminder（#12，后端）
 
-根 `learning-core/public/v1` 的 `COLLABORATION_REMINDER` 是三端 HTTP Adapter 唯一依赖。`send/listInbox/reply/listOwnOutbox/listTimeline/listParentNotificationSafe` 均只接受稳定 ref 与服务端 actor；发送者正文只返回学生和同角色 senderKind 的 own-outbox。timeline 是严格白名单 `{senderKind,sentAt,reminderType,task:{title,destination},receiptStatus,receipt?,repliedAt?}`，不含 reminder/learner/task/sender ID 或正文。cursor 是受密钥配置的 opaque token，跨 actor/role/learner/view 复用或篡改均为 `invalid_command`。
+根 `backend/src/learning-core/public/v1` 的 `COLLABORATION_REMINDER` 是三端 HTTP Adapter 唯一依赖。`send` / `listInbox` / `reply` / `listOwnOutbox` / `listTimeline` / `listParentNotificationSafe` 均只接受稳定 ref 与服务端 actor；发送者正文只返回学生和同角色 senderKind 的 own-outbox。timeline 是严格白名单 `{senderKind,sentAt,reminderType,task:{title,destination},receiptStatus,receipt?,repliedAt?}`，不含 reminder/learner/task/sender ID 或正文。cursor 是受密钥配置的 opaque token，跨 actor/role/learner/view 复用或篡改均为 `invalid_command`。
 
 ## 全局 HTTP 契约
 
 ### 学生 AI 教练
 
-- `GET /api/student/knowledge-bases/:id/learning-scope` 只通过 `ContentCatalog` 返回已授权教材的 `courseRef/courseTitle/lessonRef/lessonTitle/knowledgePointRef/displayName`。
+- `GET /api/student/knowledge-bases/:id/learning-scope` 只通过 `ContentCatalog` 返回已授权教材的 `courseRef` / `courseTitle` / `lessonRef` / `lessonTitle` / `knowledgePointRef` / `displayName`。
 - AI 教练页点选教材时，新会话直接绑定整本教材。外部知识点入口以 `contentRef + knowledgePointRef` 调用同一页面；客户端必须经授权 scope 重新解析展示名，然后用 `displayName` 作为会话标题并保留所属 `subject`，不信任路由传入的名称。两种入口共用同一 AI 教练提示词。
 - AI 可在助手消息中输出单个 `[AI_COACH_QUESTION]` JSON 标记，类型仅为恰好 A–D 四选项的 `single_choice` 或 `fill_blank`；客户端作答以可见文字和 `[AI_COACH_ANSWER]` JSON 一起进入既有聊天记录。
 
@@ -81,107 +95,107 @@
 - DTO 校验使用 whitelist + forbid unknown fields + transform；不能靠忽略未声明字段维持兼容。
 - `feature_disabled` 是稳定 HTTP 404（与资源不存在共用状态码但 code 不同）；#70 的轮次开关关闭时必须在任何来源 owner 或数据库调用前返回它。
 
-## 当前认证与角色会话契约：`/api/auth`
+## 当前认证与角色会话契约：`URL /api/auth`
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | POST | `/register` | 学生 `{ username, password, name, phone, role: 'student', gradeId? }`；教师保持既有审核入口 | 学生原子创建一个用户、学生档案和 `student + parent` 两条角色，不创建亲子关系；返回绑定 `student` 的双 Token、`activeRole`、`availableRoles`。公开 `parent` 注册拒绝，既有家长账号可登录 |
 | POST | `/login` | `{ username, password, role?, rememberMe? }` | `role` 只是请求，服务端按数据库角色确认；多角色账号缺少角色或请求未拥有角色时拒绝。返回 `type=access` 的 access Token、`type=refresh` 的 refresh Token、单一 `activeRole`、全部 `availableRoles`、仅当前角色的 `roles` 与 `permissions` |
-| POST | `/refresh` | `{ refreshToken }` | refresh Token 必须为 `type=refresh` 且绑定仍有效的 `activeRole/tokenVersion`；重新签发双 Token并返回同一角色会话，角色已撤销时拒绝 |
+| POST | `/refresh` | `{ refreshToken }` | refresh Token 必须为 `type=refresh` 且绑定仍有效的 `activeRole` / `tokenVersion`；重新签发双 Token并返回同一角色会话，角色已撤销时拒绝 |
 | GET | `/me` | Bearer Token | 每请求复核账号、`tokenVersion` 和 `activeRole` 后返回当前用户、`activeRole`、`availableRoles` 与当前角色权限 |
 | POST | `/active-role` | Bearer Token + `{ role }` | 切换期间前端在 Axios 本地拒绝任何普通资源 HTTP 请求，旧 Token 只随本请求发送；服务端重新校验目标数据库角色，成功时原子替换 access/refresh Token 并释放新会话；失败、401 或登出清空会话 |
 
 - access/refresh Token 都绑定一个实际 `activeRole`，且类型严格分离：Bearer/JwtStrategy 只接受 `type=access`，`/refresh` 只接受 `type=refresh`。旧 Token、缺失类型或角色、角色已撤销或角色端不匹配均失败关闭；`/student*` 只接受 `activeRole=student`，`/parent*` 只接受 `activeRole=parent`。
-- `availableRoles` 是可发起切换的集合，不是当前权限；兼容字段 `roles` 只含 `activeRole`。前端 `xy-role` 只是显示镜像，启动必须先用 `/auth/me` 恢复；切换开始进入 session transition，Axios 在本地拒绝所有普通资源 HTTP 请求，旧 Token 只在该原子切换完成前随 `/auth/active-role` 请求发送；成功时仅对应响应原子替换双 Token、解除 transition 并创建新 epoch，失败、401 或登出才清除 access/refresh Token、角色镜像和 Pinia 会话。任何旧异步响应不得回填。
+- `availableRoles` 是可发起切换的集合，不是当前权限；兼容字段 `roles` 只含 `activeRole`。前端 `xy-role` 只是显示镜像，启动必须先用 `URL /auth/me` 恢复；切换开始进入 session transition，Axios 在本地拒绝所有普通资源 HTTP 请求，旧 Token 只在该原子切换完成前随 `URL /auth/active-role` 请求发送；成功时仅对应响应原子替换双 Token、解除 transition 并创建新 epoch，失败、401 或登出才清除 access/refresh Token、角色镜像和 Pinia 会话。任何旧异步响应不得回填。
 
-## 当前 V1 契约：`/api/student`
+## 当前 V1 契约：`URL /api/student`
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/available-ai-models` | — | 当前学生可用模型列表 |
-| GET | `/chat-sessions?subject=` | 可选学科 | 未删除会话，按 `updatedAt` 降序 |
+| GET | `URL /chat-sessions?subject=` | 可选学科 | 未删除会话，按 `updatedAt` 降序 |
 | POST | `/chat-sessions` | `{ subject, grade, title?, kbIds?, modelId? }` | 创建 V1 会话；多知识库；会话级模型 |
-| PATCH | `/chat-sessions/:id` | `{ title?, kbIds? }` | 更名或在首条消息前更改知识库 |
-| DELETE | `/chat-sessions/:id` | — | 单会话软删除；同一 transaction 使关联 round stream receipt 失效，返回 `{ message }` |
+| PATCH | `URL /chat-sessions/:id` | `{ title?, kbIds? }` | 更名或在首条消息前更改知识库 |
+| DELETE | `URL /chat-sessions/:id` | — | 单会话软删除；同一 transaction 使关联 round stream receipt 失效，返回 `{ message }` |
 | DELETE | `/chat-sessions` | — | 硬删当前用户全部 V1 会话及消息，返回 `{ message, deletedCount }`；在 stream participant 的物理清理接入前，存在已绑定 round stream 时稳定返回 409 `ROUND_STREAM_HARD_DELETE_NOT_AVAILABLE`，事务不删除消息或会话 |
-| PUT | `/chat-sessions/:id/model` | `{ modelId }` | 保存会话级模型，返回 `{ id, selectedModelId }` |
-| GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
-| POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round。普通 V1 学习意图命中且服务端有授权候选时，只在既有 legacy JSON 原子追加可选 `goalSuggestion`；无候选时 JSON 完全不变 |
-| POST | `/chat-sessions/:id/messages/stream` | 普通流保持兼容；round coaching 严格接受 `roundId/expectedRoundVersion/coachIntent` 并要求 `Idempotency-Key` | 普通流为旧 start/text/done/error，terminal `done` 仅可选追加同一 server-derived `goalSuggestion`；round 流为带持久 event id 的 text/done/error，可用 `Last-Event-ID` 续播，且不追加该字段 |
+| PUT | `URL /chat-sessions/:id/model` | `{ modelId }` | 保存会话级模型，返回 `{ id, selectedModelId }` |
+| GET | `URL /chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
+| POST | `URL /chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round。普通 V1 学习意图命中且服务端有授权候选时，只在既有 legacy JSON 原子追加可选 `goalSuggestion`；无候选时 JSON 完全不变 |
+| POST | `URL /chat-sessions/:id/messages/stream` | 普通流保持兼容；round coaching 严格接受 `roundId` / `expectedRoundVersion` / `coachIntent` 并要求 `Idempotency-Key` | 普通流为旧 start/text/done/error，terminal `done` 仅可选追加同一 server-derived `goalSuggestion`；round 流为带持久 event id 的 text/done/error，可用 `Last-Event-ID` 续播，且不追加该字段 |
 | GET | `/learning-entry` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
-| GET | `/learning-courses?limit=&cursor=&status=&subjectRef=&keyword=` | query 仅可选 `limit`（1–50，默认 20）、不透明 `cursor`、`not_started \| in_progress \| completed`、规范 `subject:<id>` 和 trim 后 1–50 字符的 `keyword`；无 body | 仅 `activeRole=student`；经同一 `LearnerCourseJourney.read({ view: 'courses' })` 返回 `{ schemaVersion, asOf, browseVersion, items, nextCursor }`。items 只含稳定课程/学科/年级/下一课时引用、进度与安全展示名，不暴露 `projectRef` 或数字主键；cursor 绑定学生和标准化筛选，篡改为 400 `learning_course_cursor_invalid`，授权、目录或进度变化为 409 `learning_course_cursor_stale` |
-| GET | `/learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
-| GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度、导航，以及完成命令所需的 `lessonSourceVersion`/`progressVersion` 安全投影 |
-| POST | `/learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1, expectedLessonSourceVersion, expectedProgressVersion }`，两版本均为 64 位小写 hex；必须传 `Idempotency-Key` | 仅 `activeRole=student`；服务端按课时 owner 时长 policy 完成。来源或进度版本冲突为 409；首次完成唯一，同键重放与已完成快照稳定；不接受客户端课程、项目或时长，也不暴露证据引用 |
+| GET | `URL /learning-courses?limit=&cursor=&status=&subjectRef=&keyword=` | query 仅可选 `limit`（1–50，默认 20）、不透明 `cursor`、`not_started \| in_progress \| completed`、规范 `subject:<id>` 和 trim 后 1–50 字符的 `keyword`；无 body | 仅 `activeRole=student`；经同一 `LearnerCourseJourney.read({ view: 'courses' })` 返回 `{ schemaVersion, asOf, browseVersion, items, nextCursor }`。items 只含稳定课程/学科/年级/下一课时引用、进度与安全展示名，不暴露 `projectRef` 或数字主键；cursor 绑定学生和标准化筛选，篡改为 400 `learning_course_cursor_invalid`，授权、目录或进度变化为 409 `learning_course_cursor_stale` |
+| GET | `URL /learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
+| GET | `URL /learning-lessons/:lessonRef` | 规范 `lesson:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度、导航，以及完成命令所需的 `lessonSourceVersion`/`progressVersion` 安全投影 |
+| POST | `URL /learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1, expectedLessonSourceVersion, expectedProgressVersion }`，两版本均为 64 位小写 hex；必须传 `Idempotency-Key` | 仅 `activeRole=student`；服务端按课时 owner 时长 policy 完成。来源或进度版本冲突为 409；首次完成唯一，同键重放与已完成快照稳定；不接受客户端课程、项目或时长，也不暴露证据引用 |
 | GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
-| GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
-| GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
-| GET | `/learning-lessons/:lessonRef/learning-round-preview?knowledgePointRef?` | canonical `lesson:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical Journey→Round handoff；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；原样把 stable refs 交给 `LearningUnit.read({ view: 'learning_round_preview' })`，返回服务端权威 `target`、`goalVersion`、候选正式知识点及 `start_learning` action；零写入，不创建聊天/证据/任务 |
-| GET | `/learning-tasks/:taskRef/learning-round-preview` | canonical `daily-task:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；HTTP 只交付 stable task ref。LearningUnit 重新授权并只接受当前 pending 的 `teacher_assignment`（恰好一个正式目标）或窗口内 `spaced_retest`（既有因果链），再解析 canonical lesson/knowledge point 和 opaque sourceVersion 并合入 goalVersion；未知、失权、已完成/取消、非正式目标、未到期或过期均失败关闭。preview 零写入。 |
-| GET | `/learning-wrong-questions/:wrongQuestionRef/learning-round-preview?knowledgePointRef?` | canonical `wrong-question:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；LearningUnit 从 WrongQuestionBook 重新授权、读取 current lifecycle/source fence 和正式课时/KP。pending 且无正式知识点时返回仅含 `correction` 的订正目标；resolved 且无知识点只返回 `invalid_state` + `return_to_wrong_book`。多知识点未明确选择失败关闭；preview 零写入，不返回答案或 grader 数据。 |
-| GET | `/lessons/:lessonId/learning-round-preview?knowledgePointId?` | 正整数课时/可选正式知识点；可传 `X-Request-Id`、`X-Correlation-Id` | 旧数字兼容 Adapter；与 canonical preview 委托同一 `LearningUnit.read`，仅转换边界输入 |
-| GET | `/learning-lessons/:lessonRef/learning-round` | canonical `lesson:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical lesson-scoped current read；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；经 `LearningUnit.read({ view:'learning_round', lessonRef })` 重新校验匹配轮次的授权、教材和目标版本。当前 active 不属于该课时或不存在时都返回 `{ view:'learning_round', round:null }`，不泄露另一课时目标 |
-| GET | `/learning-rounds/current` | 可传 `X-Request-Id`、`X-Correlation-Id`（边界生成 canonical 追踪上下文） | 仅认证学生本人；`Cache-Control: private, no-store`；返回 `{ view:'learning_round', round }`，无 active 为 `round:null`；`correction` phase 仅额外返回当前固化题面的 `{ ordinal,type,stem,options }`，不返回 question/wrong-question ref 或正确答案。每次读取都复核来源和目标版本：课时来源缺失为 `not_found`，撤权为通用 `forbidden`，教材/目录/知识点或目标版本变更为 `invalid_state`；课时来源 recovery 仅为 `return_to_lesson`，错题来源 recovery 仅为 `return_to_wrong_book`。 |
-| GET | `/learning-rounds/:roundId` | 正整数轮次 ID；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；`Cache-Control: private, no-store`；不存在或非本人统一 `not_found`；读取按持久 source 复核：课时来源缺失、撤权、内容或目标变更按既有 `not_found/forbidden/invalid_state` 失败并只带 `return_to_lesson`；错题 lifecycle/source fence 的缺失或变更失败关闭并只带 `return_to_wrong_book`，不泄露 owner 细节。 |
-| POST | `/learning-lessons/:lessonRef/learning-round` | canonical `lesson:<正整数>`；`{ knowledgePointRef?, expectedGoalVersion, confirmSwitch?: { confirmed:true, activeRoundRef, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | canonical Journey→Round handoff；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；stable refs 原样委托同一 `start_learning_round` 写者。一个学生最多一个 active；若需切换，先返回 `{ view:'learning_round_switch_confirmation', activeRound, action:{ code:'confirm_switch', activeRoundRef, expectedRoundVersion } }`，客户端必须原样回传当前 action；陈旧确认不会暂停更新后的 active。成功才返回服务端权威 `roundRef/roundVersion/target/phase/action` |
-| POST | `/learning-tasks/:taskRef/learning-round` | canonical `daily-task:<正整数>`；严格 `{ expectedGoalVersion, confirmSwitch? }`，不接受 lesson/knowledge-point/subtype/policy/cycle；必须传非空 `Idempotency-Key` | 当前只接受到期 `spaced_retest` 任务：每次由 Intervention 内部 capability 在副作用前重新解析同一 task source，并比较含 opaque sourceVersion 的 goalVersion；task-bound round 持久 taskRef/sourceRevision，复测另持久 cycle 与 owner effect receipt。它复用原 cycle 固定三题，经既有 SpacedRetest/Intervention 写链完成任务，并在绑定和后续每一步重验 cycle/schedule/effect/correlation 因果及当前 content/catalog goalVersion。`teacher_assignment` 在学生确认或学习闭环 proof owner 落地前稳定返回 `invalid_state`，不从教师目标推断完成。 |
-| POST | `/learning-wrong-questions/:wrongQuestionRef/learning-round` | canonical `wrong-question:<正整数>`；严格 `{ knowledgePointRef?, expectedGoalVersion, confirmSwitch? }`；必须传非空 `Idempotency-Key` | 仅 `activeRole=student` 本人；Round 持久 wrongQuestionRef/source fence。pending 无正式知识点只创建订正专用 round，不创建微测；pending 有知识点从既有订正→变式→新三题微测开始。resolved 有知识点每次显式启动都创建新 round，并由 Content owner 固定全新三题；resolved 无知识点失败为 `invalid_state` + `return_to_wrong_book`，零 round/receipt/Evidence 写入。每个阶段只接受同一订正 effect 的预期 source fence 变化；错题 lifecycle、Evidence 和 Insight 仍由既有 owner 写入。 |
-| GET | `/learning-answer-workspaces/spaced-retest/:roundRef` | canonical `learning-round:<正整数>`；无 query/body | 仅认证学生本人；`Cache-Control: private, no-store`；只接受由到期 spaced-retest task 创建、仍 active 的同一 round。返回固定三题的安全工作台投影及 `submit_spaced_retest` action，不返回 task/cycle/source、题目 ID、正确答案或解析。 |
-| POST | `/learning-answer-workspaces/spaced-retest/:roundRef` | canonical `learning-round:<正整数>`；严格 `{ expectedRoundVersion, answers }`，answers 只含 ordinal 与 opaque option/blank refs；必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。Adapter 只提交同一 round 的版本和 opaque 答案给 LearningRound；其已验证的 spaced-retest source 才在内部恢复既有 `submit_spaced_retest`，不接受 task/lesson/cycle/source identity。 |
+| GET | `URL /courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
+| GET | `URL /lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
+| GET | `URL /learning-lessons/:lessonRef/learning-round-preview?knowledgePointRef?` | canonical `lesson:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical Journey→Round handoff；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；原样把 stable refs 交给 `LearningUnit.read({ view: 'learning_round_preview' })`，返回服务端权威 `target`、`goalVersion`、候选正式知识点及 `start_learning` action；零写入，不创建聊天/证据/任务 |
+| GET | `URL /learning-tasks/:taskRef/learning-round-preview` | canonical `daily-task:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；HTTP 只交付 stable task ref。LearningUnit 重新授权并只接受当前 pending 的 `teacher_assignment`（恰好一个正式目标）或窗口内 `spaced_retest`（既有因果链），再解析 canonical lesson/knowledge point 和 opaque sourceVersion 并合入 goalVersion；未知、失权、已完成/取消、非正式目标、未到期或过期均失败关闭。preview 零写入。 |
+| GET | `URL /learning-wrong-questions/:wrongQuestionRef/learning-round-preview?knowledgePointRef?` | canonical `wrong-question:<正整数>`、可选 canonical `knowledge-point:<正整数>`；无未知 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=student` 本人；LearningUnit 从 WrongQuestionBook 重新授权、读取 current lifecycle/source fence 和正式课时/KP。pending 且无正式知识点时返回仅含 `correction` 的订正目标；resolved 且无知识点只返回 `invalid_state` + `return_to_wrong_book`。多知识点未明确选择失败关闭；preview 零写入，不返回答案或 grader 数据。 |
+| GET | `URL /lessons/:lessonId/learning-round-preview?knowledgePointId?` | 正整数课时/可选正式知识点；可传 `X-Request-Id`、`X-Correlation-Id` | 旧数字兼容 Adapter；与 canonical preview 委托同一 `LearningUnit.read`，仅转换边界输入 |
+| GET | `URL /learning-lessons/:lessonRef/learning-round` | canonical `lesson:<正整数>`；无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | canonical lesson-scoped current read；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；经 `LearningUnit.read({ view:'learning_round', lessonRef })` 重新校验匹配轮次的授权、教材和目标版本。当前 active 不属于该课时或不存在时都返回 `{ view:'learning_round', round:null }`，不泄露另一课时目标 |
+| GET | `URL /learning-rounds/current` | 可传 `X-Request-Id`、`X-Correlation-Id`（边界生成 canonical 追踪上下文） | 仅认证学生本人；`Cache-Control: private, no-store`；返回 `{ view:'learning_round', round }`，无 active 为 `round:null`；`correction` phase 仅额外返回当前固化题面的 `{ ordinal,type,stem,options }`，不返回 question/wrong-question ref 或正确答案。每次读取都复核来源和目标版本：课时来源缺失为 `not_found`，撤权为通用 `forbidden`，教材/目录/知识点或目标版本变更为 `invalid_state`；课时来源 recovery 仅为 `return_to_lesson`，错题来源 recovery 仅为 `return_to_wrong_book`。 |
+| GET | `URL /learning-rounds/:roundId` | 正整数轮次 ID；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；`Cache-Control: private, no-store`；不存在或非本人统一 `not_found`；读取按持久 source 复核：课时来源缺失、撤权、内容或目标变更按既有 `not_found` / `forbidden` / `invalid_state` 失败并只带 `return_to_lesson`；错题 lifecycle/source fence 的缺失或变更失败关闭并只带 `return_to_wrong_book`，不泄露 owner 细节。 |
+| POST | `URL /learning-lessons/:lessonRef/learning-round` | canonical `lesson:<正整数>`；`{ knowledgePointRef?, expectedGoalVersion, confirmSwitch?: { confirmed:true, activeRoundRef, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | canonical Journey→Round handoff；仅 `activeRole=student` 本人；`Cache-Control: private, no-store`；stable refs 原样委托同一 `start_learning_round` 写者。一个学生最多一个 active；若需切换，先返回 `{ view:'learning_round_switch_confirmation', activeRound, action:{ code:'confirm_switch', activeRoundRef, expectedRoundVersion } }`，客户端必须原样回传当前 action；陈旧确认不会暂停更新后的 active。成功才返回服务端权威 `roundRef` / `roundVersion` / `target` / `phase` / `action` |
+| POST | `URL /learning-tasks/:taskRef/learning-round` | canonical `daily-task:<正整数>`；严格 `{ expectedGoalVersion, confirmSwitch? }`，不接受 lesson/knowledge-point/subtype/policy/cycle；必须传非空 `Idempotency-Key` | 当前只接受到期 `spaced_retest` 任务：每次由 Intervention 内部 capability 在副作用前重新解析同一 task source，并比较含 opaque sourceVersion 的 goalVersion；task-bound round 持久 taskRef/sourceRevision，复测另持久 cycle 与 owner effect receipt。它复用原 cycle 固定三题，经既有 SpacedRetest/Intervention 写链完成任务，并在绑定和后续每一步重验 cycle/schedule/effect/correlation 因果及当前 content/catalog goalVersion。`teacher_assignment` 在学生确认或学习闭环 proof owner 落地前稳定返回 `invalid_state`，不从教师目标推断完成。 |
+| POST | `URL /learning-wrong-questions/:wrongQuestionRef/learning-round` | canonical `wrong-question:<正整数>`；严格 `{ knowledgePointRef?, expectedGoalVersion, confirmSwitch? }`；必须传非空 `Idempotency-Key` | 仅 `activeRole=student` 本人；Round 持久 wrongQuestionRef/source fence。pending 无正式知识点只创建订正专用 round，不创建微测；pending 有知识点从既有订正→变式→新三题微测开始。resolved 有知识点每次显式启动都创建新 round，并由 Content owner 固定全新三题；resolved 无知识点失败为 `invalid_state` + `return_to_wrong_book`，零 round/receipt/Evidence 写入。每个阶段只接受同一订正 effect 的预期 source fence 变化；错题 lifecycle、Evidence 和 Insight 仍由既有 owner 写入。 |
+| GET | `URL /learning-answer-workspaces/spaced-retest/:roundRef` | canonical `learning-round:<正整数>`；无 query/body | 仅认证学生本人；`Cache-Control: private, no-store`；只接受由到期 spaced-retest task 创建、仍 active 的同一 round。返回固定三题的安全工作台投影及 `submit_spaced_retest` action，不返回 task/cycle/source、题目 ID、正确答案或解析。 |
+| POST | `URL /learning-answer-workspaces/spaced-retest/:roundRef` | canonical `learning-round:<正整数>`；严格 `{ expectedRoundVersion, answers }`，answers 只含 ordinal 与 opaque option/blank refs；必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。Adapter 只提交同一 round 的版本和 opaque 答案给 LearningRound；其已验证的 spaced-retest source 才在内部恢复既有 `submit_spaced_retest`，不接受 task/lesson/cycle/source identity。 |
 | POST | `/learning-rounds` | `{ lessonId, knowledgePointId?, expectedGoalVersion, confirmSwitch?: { confirmed:true, activeRoundId, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 旧数字兼容 Adapter；与 canonical start 委托同一 `start_learning_round` 写者 |
-| PATCH | `/learning-rounds/:roundId/pause` | `{ expectedRoundVersion }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅暂停本人当前 active 轮次；版本陈旧、状态不匹配或来源变更失败关闭，成功返回新版本；receipt replay 同样先复核绑定，不能绕过撤权或失效 |
-| PATCH | `/learning-rounds/:roundId/resume` | `{ expectedRoundVersion, confirmSwitch?: { confirmed:true, activeRoundId, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅恢复本人 paused 轮次；若已有另一 active，先返回同一 `confirm_switch` 契约，确认时在 learner lock 内比对 active ref/version 后才暂停；同键同输入重放原公开结果，同键异输入冲突，且 replay 仍先复核持久化绑定 |
-| POST | `/learning-rounds/:roundId/micro-assessment` | `{ expectedRoundVersion, selectionRef, answers:[string,string,string] }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim 同一 immutable 三题 snapshot，才由内部恢复普通微测命令；客户端不得传题目、课时、教材或知识点引用。同键重放返回既有微测结果，异输入或其他 key 在 pending 时失败关闭。 |
-| POST | `/learning-rounds/:roundId/correction` | `{ expectedRoundVersion, answer, durationSeconds? }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从本轮 immutable 错题绑定恢复既有订正命令；客户端不提交错题/题目/教材/知识点身份。 |
-| POST | `/learning-rounds/:roundId/variant-practice` | `{ expectedRoundVersion, answer }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从订正后固定的变式快照恢复既有变式命令；客户端不提交题目或错题身份。变式通过后 Content owner 排除旧题固定新三题并返回 `micro_assessment`。 |
-| POST | `/learning-rounds/:roundId/teachback` | `{ expectedRoundVersion, explanation }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim，才从同一 immutable snapshot 和已记录 3/3 微测恢复既有阐述命令；客户端不得传 assessment/content/knowledge-point/题目引用。阐述通过后 round 才 completed；同键重放返回既有结果，异输入或 pending 失败关闭。 |
+| PATCH | `URL /learning-rounds/:roundId/pause` | `{ expectedRoundVersion }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅暂停本人当前 active 轮次；版本陈旧、状态不匹配或来源变更失败关闭，成功返回新版本；receipt replay 同样先复核绑定，不能绕过撤权或失效 |
+| PATCH | `URL /learning-rounds/:roundId/resume` | `{ expectedRoundVersion, confirmSwitch?: { confirmed:true, activeRoundId, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅恢复本人 paused 轮次；若已有另一 active，先返回同一 `confirm_switch` 契约，确认时在 learner lock 内比对 active ref/version 后才暂停；同键同输入重放原公开结果，同键异输入冲突，且 replay 仍先复核持久化绑定 |
+| POST | `URL /learning-rounds/:roundId/micro-assessment` | `{ expectedRoundVersion, selectionRef, answers:[string,string,string] }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim 同一 immutable 三题 snapshot，才由内部恢复普通微测命令；客户端不得传题目、课时、教材或知识点引用。同键重放返回既有微测结果，异输入或其他 key 在 pending 时失败关闭。 |
+| POST | `URL /learning-rounds/:roundId/correction` | `{ expectedRoundVersion, answer, durationSeconds? }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从本轮 immutable 错题绑定恢复既有订正命令；客户端不提交错题/题目/教材/知识点身份。 |
+| POST | `URL /learning-rounds/:roundId/variant-practice` | `{ expectedRoundVersion, answer }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 从订正后固定的变式快照恢复既有变式命令；客户端不提交题目或错题身份。变式通过后 Content owner 排除旧题固定新三题并返回 `micro_assessment`。 |
+| POST | `URL /learning-rounds/:roundId/teachback` | `{ expectedRoundVersion, explanation }`；严格 DTO，必须传非空 `Idempotency-Key` | 仅认证学生本人；`Cache-Control: private, no-store`。round 在事务内先 claim，才从同一 immutable snapshot 和已记录 3/3 微测恢复既有阐述命令；客户端不得传 assessment/content/knowledge-point/题目引用。阐述通过后 round 才 completed；同键重放返回既有结果，异输入或 pending 失败关闭。 |
 
 ### AI 教练轮次前端 release surface
 
 学生入口与面板默认隐藏。只有前端 **构建/启动环境**的 `VITE_AI_LEARNING_ROUND_SURFACE` 恰为字符串 `true` 才显示；缺失、`false`、大小写变体或其他值都关闭。该变量只控制可见性，不能代替后端 feature gate、学生角色校验、owner 授权或轮次状态校验；后端仍是唯一权威。
 
-学生 AI 教练主导航的构建期 `VITE_STUDENT_AI_ENTRY_MODE` 只接受 `v1 | dual`；`v1` 只显示 `/student/ai-teacher`，缺失、空或其他值回退为双入口。无论构建模式，`/student/ai-teacher-v2` 都保留深链接兼容表面；其“进入 AI 学习教练”只导航到 V1，绝不携带 V2 session 或迁移状态。今日计划、课时、错题和普通 V1 Ask 建议传给 V1 的只可是既有 canonical source hint，实际 preview/start 每次仍由上述 HTTP 契约重新授权；该构建模式不改变 V1/V2 会话、HTTP 或持久化语义。
+学生 AI 教练主导航的构建期 `VITE_STUDENT_AI_ENTRY_MODE` 只接受 `v1 | dual`；`v1` 只显示 `URL /student/ai-teacher`，缺失、空或其他值回退为双入口。无论构建模式，`URL /student/ai-teacher-v2` 都保留深链接兼容表面；其“进入 AI 学习教练”只导航到 V1，绝不携带 V2 session 或迁移状态。今日计划、课时、错题和普通 V1 Ask 建议传给 V1 的只可是既有 canonical source hint，实际 preview/start 每次仍由上述 HTTP 契约重新授权；该构建模式不改变 V1/V2 会话、HTTP 或持久化语义。
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
-| POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
-| POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；multipart 临时文件只进入私有 LearningAsset ingress，学习命令与 attempt 仅保存 opaque `assetRef`，OCR 读取前绑定 attempt usage；返回候选安全摘要、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
-| GET | `/paper-assessments/:attemptId` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅当前认证学生本人；经 `LearningUnit.read({ view:'paper_assessment' })` 重新授权并返回 OCR 状态、候选文字、清晰度、页码及当前 lesson 的 reviewed-question 安全建议；reviewed-confirm 中断时最多额外返回安全的 `{ recovery: { state: pending|processing|failed, retryAt? } }`，不返回 raw confidence、题库数字 ID/题目引用、正确答案、解析、提交 token、worker、内部错误或 private selection/grading 引用；响应 `Cache-Control: private, no-store`。该读侧不创建 selection，也不能用于提交确认。 |
-| POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
-| POST | `/paper-assessments/:attemptId/reviewed-selection` | `{ choices: [{ candidateRef, suggestionRef, answer }] }`，固定 3 项，必传 `Idempotency-Key` | 仅学生本人；候选与建议必须属于同一 private OCR attempt。服务端从固定 OCR 文字解析 approved lesson-safe 三题并返回 opaque `selectionRef`；请求没有且不能携带 `questionId`。响应 `Cache-Control: private, no-store`。 |
-| POST | `/paper-assessments/:attemptId/reviewed-confirm` | 无 body，必传 `Idempotency-Key` | 仅学生本人；只确认既有 server-owned 三题选择，客户端不能指定题目或答案。复用既有微测、错题和证据单写链，重放返回同一结果，响应 `Cache-Control: private, no-store`。 |
-| PATCH | `/paper-assessments/:attemptId/candidates/:candidateRef/review` | `{ expectedCandidateVersion, text, options?: [{ label, content }], answer }`，必传 `Idempotency-Key` | 仅学生本人；`candidateRef` 必须属于该 attempt。服务端规范化并 CAS 保存学生核对后的题面、可选选项和作答，返回新 version；不接收/返回 `questionId`、`questionRef` 或 `correctAnswer`。同 key 同输入重放、异输入冲突，旧 version 为 409；响应 `Cache-Control: private, no-store`。未确认三题 selection 被编辑失效，已确认 attempt 不可编辑。 |
-| POST | `/lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
-| GET | `/lessons/:id/spaced-retest?taskId=&cycleId=` | 三个规范正整数引用；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningUnit.read({ view: 'spaced_retest_questions' })` 核对 learner/pending task/cycle/课时与有效窗口，返回恰好 3 题 `{ questionRef,type,stem,options }`；不返回 `correctAnswer`、`analysis` 或选项正确位。 |
+| POST | `URL /practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
+| POST | `URL /lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；multipart 临时文件只进入私有 LearningAsset ingress，学习命令与 attempt 仅保存 opaque `assetRef`，OCR 读取前绑定 attempt usage；返回候选安全摘要、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
+| GET | `URL /paper-assessments/:attemptId` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅当前认证学生本人；经 `LearningUnit.read({ view:'paper_assessment' })` 重新授权并返回 OCR 状态、候选文字、清晰度、页码及当前 lesson 的 reviewed-question 安全建议；reviewed-confirm 中断时最多额外返回安全的 `{ recovery: { state: pending|processing|failed, retryAt? } }`，不返回 raw confidence、题库数字 ID/题目引用、正确答案、解析、提交 token、worker、内部错误或 private selection/grading 引用；响应 `Cache-Control: private, no-store`。该读侧不创建 selection，也不能用于提交确认。 |
+| POST | `URL /paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
+| POST | `URL /paper-assessments/:attemptId/reviewed-selection` | `{ choices: [{ candidateRef, suggestionRef, answer }] }`，固定 3 项，必传 `Idempotency-Key` | 仅学生本人；候选与建议必须属于同一 private OCR attempt。服务端从固定 OCR 文字解析 approved lesson-safe 三题并返回 opaque `selectionRef`；请求没有且不能携带 `questionId`。响应 `Cache-Control: private, no-store`。 |
+| POST | `URL /paper-assessments/:attemptId/reviewed-confirm` | 无 body，必传 `Idempotency-Key` | 仅学生本人；只确认既有 server-owned 三题选择，客户端不能指定题目或答案。复用既有微测、错题和证据单写链，重放返回同一结果，响应 `Cache-Control: private, no-store`。 |
+| PATCH | `URL /paper-assessments/:attemptId/candidates/:candidateRef/review` | `{ expectedCandidateVersion, text, options?: [{ label, content }], answer }`，必传 `Idempotency-Key` | 仅学生本人；`candidateRef` 必须属于该 attempt。服务端规范化并 CAS 保存学生核对后的题面、可选选项和作答，返回新 version；不接收/返回 `questionId`、`questionRef` 或 `correctAnswer`。同 key 同输入重放、异输入冲突，旧 version 为 409；响应 `Cache-Control: private, no-store`。未确认三题 selection 被编辑失效，已确认 attempt 不可编辑。 |
+| POST | `URL /lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
+| GET | `URL /lessons/:id/spaced-retest?taskId=&cycleId=` | 三个规范正整数引用；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningUnit.read({ view: 'spaced_retest_questions' })` 核对 learner/pending task/cycle/课时与有效窗口，返回恰好 3 题 `{ questionRef,type,stem,options }`；不返回 `correctAnswer`、`analysis` 或选项正确位。 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
-| GET | `/learning-activity?view=timeline&filter=all|practice&limit=1..20` | 严格只接受 `view/filter/limit`；`view=timeline` 必填，`filter` 默认 `all` | 仅 `activeRole=student` 的当前本人；经 `LearningProjection.read({ view: 'learner_activity_timeline' })` 返回 `{ schemaVersion: 1, view: 'timeline', filter, timezone, freshness: 'current', items }`。每项仅含类别、安全标题/摘要、规范 UTC `occurredAt`、`localDate` 与 `detailStatus`，不含 activity/evidence/audit/题目/答案/明细引用；响应 `Cache-Control: private, no-store`。 |
-| GET | `/learning-activity?view=calendar&month=YYYY-MM` | 严格仅 `view/month`，月份为规范 Gregorian 年月，仅允许受信任 server clock 的当前月及前 24 个月 | 仅当前 student；经 `LearningProjection.read({ view: 'learner_activity_calendar' })` 返回完整自然月 `days`、`monthActiveDays` 与每条安全活动摘要。首页必须取得非空 Evidence source fence，续页固定使用同一 fence。月历活动的 `activityRef` 是不透明、领域隔离加密且无持久化的 Demo continuation，不能解析或当作内部/永久 ID；响应 `Cache-Control: private, no-store`。 |
-| GET | `/learning-activity/:activityRef` | 空 query；仅接受月历返回的、15 分钟内未到期不透明引用 | 仅当前 student；经 `LearningProjection.read({ view: 'learner_activity_detail' })` 先复核本人授权，再以原 Evidence 精确查询重验，返回同一安全汇总和 `summary_only | not_applicable`，不返回题答、Evidence、审计或内部引用。伪造、跨学生、过期密钥、超过 15 分钟或已缺失事实统一 `not_found`；响应 `Cache-Control: private, no-store`。 |
-| GET | `/attention-center/summary` | 无 query/body；可传追踪头 | 仅 active student 本人；经同一 `learner_attention.read` 授权后，Projection 只组合四个 owner 的 count 读侧，返回 `{ countStatus, requiresResponseCount, unreadNotificationCount, totalAttentionCount, unavailableSources, asOf }`，不读取或返回任何 item/正文。全部 count 成功时精确求和；单一来源不可用时仅受影响 count 和总数为 null、`countStatus: partial`，全部来源不可用才 `dependency_unavailable`；响应始终 `Cache-Control: private, no-store`。 |
-| GET | `/attention-center` | query 仅 `tab=requires_response|unread|resolved` 与可选 `{ source, cursor, limit:1..20 }`；source 只能是当前 tab 允许的 owner（unread 仅 periodic_reports，其他 tab 排除它）；可传追踪头 | 仅 active student 本人；`LearningProjection` 先以专用 `LearningAccess.authorize(learner_attention.read)` 获得 `learner_full`，拒绝时 owner 零读取，再返回四个安全 source page `{items,nextCursor,count,partial}`。`nextCursor` 是绑定 student/active role/tab/source 的私有 AES-GCM+HMAC continuation；只接受当前 `LEARNER_ATTENTION_CURSOR_CURRENT_KEY` 或轮换期 `LEARNER_ATTENTION_CURSOR_PREVIOUS_KEY` 所签 token，绝不暴露 owner cursor。`requires_response` 只含 proposed/pending/sent，`unread` 只含未读 week/month 报告，`resolved` 只含已处理的家庭约定/协作/家庭支持，绝不含已读报告。单一 owner 不可用只令对应 page `partial:true`，全部 owner 不可用才返回 `dependency_unavailable`；未知、重复、错 source、空/裸/跨上下文 cursor 或越界 limit 均为 `invalid_command`；响应始终 `Cache-Control: private, no-store`。不新增状态或 Schema；旧 `/student/learning-reminders` 仅兼容，不再由学生入口消费，可通过撤回本新 Adapter 回滚。 |
-| GET | `/student/legacy-support-reminders` | query 严格仅可为可选 `{ cursor, status: requires_response\|resolved, limit:1..20 }` | 仅 active student 本人；直接委托 Intervention 的 owner keyset page，按 `sentAt DESC`、稳定 reminder ref 续页，并返回该学生稳定 `{ requiresResponse, resolved }` count。旧无分页 `/student/learning-reminders` 形状及其兼容 `take:100` 查询保持不变；新页不在内存中从该旧结果切片。响应 `Cache-Control: private, no-store`。现有 `learning_reminders(child_id, sent_at)` 索引支持 demo 的范围读取；若数据量增长，应另票评估按 child/status/sentAt/ref 的复合索引，当前不引入 Schema 变更。 |
-| PATCH | `/legacy-support-reminders/:supportRef/reply` | opaque `learning-reminder:<正整数>` 路径；body 严格为 `{ reply: '知道了'|'马上开始'|'需要帮助', expectedStateVersion: 正整数 }`；必须 `Idempotency-Key`，可传追踪头 | 仅 active student 本人；Adapter 不读取提醒正文或状态，只调用 Intervention 的 stable-ref reply command。owner 在本人/当前 sent 状态和版本 CAS 后恢复已有可信业务关联；相同 key+输入重放、同 key 异输入冲突、陈旧版本或已回复为稳定 409。客户端 `X-Correlation-Id` 仅供追踪，不能指定旧提醒的业务关联。旧数字 `/student/learning-reminders/:id/reply` 保留兼容并走同一 owner 写入。 |
-| GET | `/learning-materials` | 无 query/body；`/outline` 严格仅 `contentRef=knowledge-base:<正整数>` | 仅 active student 本人；经 `ContentCatalog.listAvailableForLearner({ requesterRef })` 对每个 active、已解析/向量就绪且有可用文档的教材复核 `ContentAccess`，只返回 `{ materials: [{ contentRef, title, description, subjectRef, subject, grade, textbook, version, availableDocumentCount }] }`。`/outline` 的每个 document 返回已验证的 `{ documentRef, revisionRef:'sha256:<64 lowercase hex>', title, chapters }`，拒绝缺失或畸形 revision 的整份 outline；正式目录绑定只把已验证的 `document:<id>`、`sha256:<64 lowercase hex>` 及页码/章节白名单写入 chunk metadata，不再透传旧 `sourceUrl/fileHash/sourcePath`。不返回数字管理 ID、文件路径、原文、chunk、下载 URL 或权限细节。依赖故障 503、畸形请求 400、非学生 403；响应 `Cache-Control: private, no-store`。此为 #96 目录最小切片，旧 `/knowledge-bases` 和原始来源读取仍在兼容窗。 |
+| GET | `URL /learning-activity?view=timeline&filter=all|practice&limit=1..20` | 严格只接受 `view` / `filter` / `limit`；`view=timeline` 必填，`filter` 默认 `all` | 仅 `activeRole=student` 的当前本人；经 `LearningProjection.read({ view: 'learner_activity_timeline' })` 返回 `{ schemaVersion: 1, view: 'timeline', filter, timezone, freshness: 'current', items }`。每项仅含类别、安全标题/摘要、规范 UTC `occurredAt`、`localDate` 与 `detailStatus`，不含 activity/evidence/audit/题目/答案/明细引用；响应 `Cache-Control: private, no-store`。 |
+| GET | `URL /learning-activity?view=calendar&month=YYYY-MM` | 严格仅 `view` / `month`，月份为规范 Gregorian 年月，仅允许受信任 server clock 的当前月及前 24 个月 | 仅当前 student；经 `LearningProjection.read({ view: 'learner_activity_calendar' })` 返回完整自然月 `days`、`monthActiveDays` 与每条安全活动摘要。首页必须取得非空 Evidence source fence，续页固定使用同一 fence。月历活动的 `activityRef` 是不透明、领域隔离加密且无持久化的 Demo continuation，不能解析或当作内部/永久 ID；响应 `Cache-Control: private, no-store`。 |
+| GET | `URL /learning-activity/:activityRef` | 空 query；仅接受月历返回的、15 分钟内未到期不透明引用 | 仅当前 student；经 `LearningProjection.read({ view: 'learner_activity_detail' })` 先复核本人授权，再以原 Evidence 精确查询重验，返回同一安全汇总和 `summary_only | not_applicable`，不返回题答、Evidence、审计或内部引用。伪造、跨学生、过期密钥、超过 15 分钟或已缺失事实统一 `not_found`；响应 `Cache-Control: private, no-store`。 |
+| GET | `URL /attention-center/summary` | 无 query/body；可传追踪头 | 仅 active student 本人；经同一 `learner_attention.read` 授权后，Projection 只组合四个 owner 的 count 读侧，返回 `{ countStatus, requiresResponseCount, unreadNotificationCount, totalAttentionCount, unavailableSources, asOf }`，不读取或返回任何 item/正文。全部 count 成功时精确求和；单一来源不可用时仅受影响 count 和总数为 null、`countStatus: partial`，全部来源不可用才 `dependency_unavailable`；响应始终 `Cache-Control: private, no-store`。 |
+| GET | `/attention-center` | query 仅 `tab=requires_response|unread|resolved` 与可选 `{ source, cursor, limit:1..20 }`；source 只能是当前 tab 允许的 owner（unread 仅 periodic_reports，其他 tab 排除它）；可传追踪头 | 仅 active student 本人；`LearningProjection` 先以专用 `LearningAccess.authorize(learner_attention.read)` 获得 `learner_full`，拒绝时 owner 零读取，再返回四个安全 source page `{items,nextCursor,count,partial}`。`nextCursor` 是绑定 student/active role/tab/source 的私有 AES-GCM+HMAC continuation；只接受当前 `LEARNER_ATTENTION_CURSOR_CURRENT_KEY` 或轮换期 `LEARNER_ATTENTION_CURSOR_PREVIOUS_KEY` 所签 token，绝不暴露 owner cursor。`requires_response` 只含 proposed/pending/sent，`unread` 只含未读 week/month 报告，`resolved` 只含已处理的家庭约定/协作/家庭支持，绝不含已读报告。单一 owner 不可用只令对应 page `partial:true`，全部 owner 不可用才返回 `dependency_unavailable`；未知、重复、错 source、空/裸/跨上下文 cursor 或越界 limit 均为 `invalid_command`；响应始终 `Cache-Control: private, no-store`。不新增状态或 Schema；旧 `URL /student/learning-reminders` 仅兼容，不再由学生入口消费，可通过撤回本新 Adapter 回滚。 |
+| GET | `URL /student/legacy-support-reminders` | query 严格仅可为可选 `{ cursor, status: requires_response\|resolved, limit:1..20 }` | 仅 active student 本人；直接委托 Intervention 的 owner keyset page，按 `sentAt DESC`、稳定 reminder ref 续页，并返回该学生稳定 `{ requiresResponse, resolved }` count。旧无分页 `URL /student/learning-reminders` 形状及其兼容 `take:100` 查询保持不变；新页不在内存中从该旧结果切片。响应 `Cache-Control: private, no-store`。现有 `learning_reminders(child_id, sent_at)` 索引支持 demo 的范围读取；若数据量增长，应另票评估按 child/status/sentAt/ref 的复合索引，当前不引入 Schema 变更。 |
+| PATCH | `URL /legacy-support-reminders/:supportRef/reply` | opaque `learning-reminder:<正整数>` 路径；body 严格为 `{ reply: '知道了'|'马上开始'|'需要帮助', expectedStateVersion: 正整数 }`；必须 `Idempotency-Key`，可传追踪头 | 仅 active student 本人；Adapter 不读取提醒正文或状态，只调用 Intervention 的 stable-ref reply command。owner 在本人/当前 sent 状态和版本 CAS 后恢复已有可信业务关联；相同 key+输入重放、同 key 异输入冲突、陈旧版本或已回复为稳定 409。客户端 `X-Correlation-Id` 仅供追踪，不能指定旧提醒的业务关联。旧数字 `URL /student/learning-reminders/:id/reply` 保留兼容并走同一 owner 写入。 |
+| GET | `/learning-materials` | 无 query/body；`/outline` 严格仅 `contentRef=knowledge-base:<正整数>` | 仅 active student 本人；经 `ContentCatalog.listAvailableForLearner({ requesterRef })` 对每个 active、已解析/向量就绪且有可用文档的教材复核 `ContentAccess`，只返回 `{ materials: [{ contentRef, title, description, subjectRef, subject, grade, textbook, version, availableDocumentCount }] }`。`/outline` 的每个 document 返回已验证的 `{ documentRef, revisionRef:'sha256:<64 lowercase hex>', title, chapters }`，拒绝缺失或畸形 revision 的整份 outline；正式目录绑定只把已验证的 `document:<id>`、`sha256:<64 lowercase hex>` 及页码/章节白名单写入 chunk metadata，不再透传旧 `sourceUrl` / `fileHash` / `sourcePath`。不返回数字管理 ID、文件路径、原文、chunk、下载 URL 或权限细节。依赖故障 503、畸形请求 400、非学生 403；响应 `Cache-Control: private, no-store`。此为 #96 目录最小切片，旧 `/knowledge-bases` 和原始来源读取仍在兼容窗。 |
 | GET | `/learning-sources/availability?documentRef=document:<正整数>` | 严格仅 `documentRef`，无 body | 仅 active student 本人；经 `ContentCatalog.readSourceAvailability` 复核当前 active、ready、未失败 document 所属教材的 `ContentAccess`，未授权/不存在统一 404。成功只返回 `{ documentRef, revisionRef, documentName, fileType, bodyAvailability:'available' }`；不返回数字 ID、contentRef、文件路径、storage key、下载 URL、chunk 或原文。响应 `Cache-Control: private, no-store`。`bodyAvailability` 只描述原文件字节，不能作为 preview 授权凭证。 |
 | GET | `/learning-sources/preview?documentRef=document:<正整数>&chunkRef=chunk:<正整数>&revisionRef=sha256:<64 lowercase hex>` | 严格仅 `documentRef`、`chunkRef`、`revisionRef`，无 body、ticket 或路径 | 仅 active student 本人；经 `ContentCatalog.readSourcePreview` 读取当前 active、ready、未失败 document 中属于该 document 的单一 chunk。每次在 chunk 读取前后都复核 `ContentAccess` 与同一 revision；未授权、撤权、教材/文档退役、chunk 归属不符和不存在统一 404，版本漂移 409 `source_version_changed`，空/不可用解析块 422 `source_preview_unavailable`，依赖故障 503。成功只返回 `{ documentRef, chunkRef, revisionRef, documentName, fileType, pageStart?, pageEnd?, content, truncated }`，`content` 最多 20,000 Unicode code points；不返回数字 ID、contentRef、文件路径、storage key、下载 URL、JWT、ticket、文件字节或原始 Prisma 行。响应 `Cache-Control: private, no-store`。 |
 | GET/HEAD | `/learning-sources/file?documentRef=document:<正整数>&revisionRef=sha256:<64 lowercase hex>` | 严格仅 `documentRef`、`revisionRef`；可选单一 `Range: bytes=<start>-<end?>` 或 `bytes=-<length>`，无 body、ticket 或路径 | 仅 active student 本人；HTTP Adapter 只解析 canonical refs 和单 Range，再委托 `ContentCatalog.openSourceFile`。Catalog 在私有 descriptor 上完成路径 containment、类型/hash/size 与首字节前的授权/revision 重验；不返回路径、storage key、ticket 或公共 URL。无 Range 为 200，有效 Range 为 206；`bytes=-0`、多 Range、反向、越界或非安全整数为 416 `invalid_range`（越界带 `Content-Range: bytes */<size>`）。响应含 `Accept-Ranges`、精确 `Content-Length`、适用的 `Content-Range`、`ETag`、`Cache-Control: private, no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 与安全 `Content-Disposition`；HEAD 不发送 bytes。 |
 | GET | `/smart-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'smart' })` 返回原有数组 JSON。按历史练习正确率推荐薄弱或巩固课时，不表达掌握阶段 |
 | GET | `/special-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'special' })` 返回原有数组 JSON，按历史练习正确率从低到高排序，不表达掌握阶段 |
 | GET | `/sync-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_sync_practice' })` 返回原有课程/单元/课时数组 JSON。有效直接分配和有效班级项目均可提供课程；目录、题量、练习统计与最近练习时间均由核心聚合 |
-| PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }`；响应 `Cache-Control: private, no-store` |
+| PATCH | `URL /daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }`；响应 `Cache-Control: private, no-store` |
 | GET | `/today-learning` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_today_plan' })` 返回今日学习单 `{ planRef, localDate, timezone, version, changeReason, mainItem, optionalItems }`；main 至多 1 条，optional 可为空数组 |
-| POST | `/today-learning/items/:itemId/commit` | `{ scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'commit_plan_item' })` 提交计划项并返回 `{ kind, itemRef, taskRef, planRef, version, correlationId, replayed }`；普通 target 物化任务，`reinforcement_practice` 只启动既有五题强化周期 |
-| GET | `/today-learning/choice-candidates` | 无 body | 仅认证学生本人；返回当前已验证、可被自主选择的行动候选，不含自由文本或路由 |
-| POST | `/today-learning/choices` | `{ candidateKey }`；必须传 `Idempotency-Key` | 仅认证学生本人；只能从当前已验证候选创建带 `localDate`/`timezone` 的 `student_choice` 不可变快照。同键同输入重放、同键异输入冲突；同 learner+本地日+候选在事务内原子复用。未物化选择才替换当日原候选，物化时关联 task 并消费，快照/target 严格解码且不含路由/HTTP。 |
-| GET | `/family-agreements` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_family_agreements' })` 返回 `{ agreements }`，含 `proposed/confirmed/rejected/invalidated` 状态与服务端权威时间 `proposedAt`/`statusChangedAt`/`confirmedAt` |
-| PATCH | `/family-agreements/:agreementId` | `{ decision: 'confirm' \| 'reschedule' \| 'reject', scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'respond_family_agreement' })` 响应家庭约定；确认/改期会物化正式任务并触发当日 replan |
+| POST | `URL /today-learning/items/:itemId/commit` | `{ scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'commit_plan_item' })` 提交计划项并返回 `{ kind, itemRef, taskRef, planRef, version, correlationId, replayed }`；普通 target 物化任务，`reinforcement_practice` 只启动既有五题强化周期 |
+| GET | `URL /today-learning/choice-candidates` | 无 body | 仅认证学生本人；返回当前已验证、可被自主选择的行动候选，不含自由文本或路由 |
+| POST | `URL /today-learning/choices` | `{ candidateKey }`；必须传 `Idempotency-Key` | 仅认证学生本人；只能从当前已验证候选创建带 `localDate`/`timezone` 的 `student_choice` 不可变快照。同键同输入重放、同键异输入冲突；同 learner+本地日+候选在事务内原子复用。未物化选择才替换当日原候选，物化时关联 task 并消费，快照/target 严格解码且不含路由/HTTP。 |
+| GET | `/family-agreements` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_family_agreements' })` 返回 `{ agreements }`，含 `proposed` / `confirmed` / `rejected` / `invalidated` 状态与服务端权威时间 `proposedAt`/`statusChangedAt`/`confirmedAt` |
+| PATCH | `URL /family-agreements/:agreementId` | `{ decision: 'confirm' \| 'reschedule' \| 'reject', scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'respond_family_agreement' })` 响应家庭约定；确认/改期会物化正式任务并触发当日 replan |
 | GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态 |
-| POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
-| POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
-| GET | `/learning-wrong-questions/:wrongQuestionRef` | 路径必须为 `wrong-question:<正整数>` | canonical 安全读侧；仅 `activeRole=student` 本人，经已初始化的 WrongQuestion owner 返回 `{ schemaVersion:1, wrongQuestionRef, status:'pending'\|'resolved', stateVersion, sourceVersion, errorOccurrenceCount, lastOccurredAt, title, subject?, question:{ type, stem, options }, action }`。题目投影仅供该学生的订正 workspace；不返回答案、解析或数据库数字 ID。已停用题的历史错题仍返回题目安全投影与新的 source fence，但 `action` 固定为 `none`；Stage A 的未迁移旧行稳定 `dependency_unavailable`，绝不伪装为 pending。响应 `Cache-Control: no-store`。 |
-| POST | `/learning-wrong-questions/:wrongQuestionRef/corrections` | exact `{ schemaVersion:1, answer, expectedSourceVersion, roundRef, expectedRoundStateVersion }`，必传 `Idempotency-Key` | canonical HTTP 只校验本人、稳定引用和已读取的 source fence；只有 `action=submit_correction` 才委托 `LearningUnit.submit_learning_round_correction`。已停用历史题稳定拒绝，不判题、不写错题状态。Round/LearningUnit 继续拥有变式和复测阶段；WrongQuestion private owner 仅接收其已持久化的受信任判定结果。响应 `Cache-Control: no-store`。 |
+| POST | `URL /wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
+| POST | `URL /wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
+| GET | `URL /learning-wrong-questions/:wrongQuestionRef` | 路径必须为 `wrong-question:<正整数>` | canonical 安全读侧；仅 `activeRole=student` 本人，经已初始化的 WrongQuestion owner 返回 `{ schemaVersion:1, wrongQuestionRef, status:'pending'\|'resolved', stateVersion, sourceVersion, errorOccurrenceCount, lastOccurredAt, title, subject?, question:{ type, stem, options }, action }`。题目投影仅供该学生的订正 workspace；不返回答案、解析或数据库数字 ID。已停用题的历史错题仍返回题目安全投影与新的 source fence，但 `action` 固定为 `none`；Stage A 的未迁移旧行稳定 `dependency_unavailable`，绝不伪装为 pending。响应 `Cache-Control: no-store`。 |
+| POST | `URL /learning-wrong-questions/:wrongQuestionRef/corrections` | exact `{ schemaVersion:1, answer, expectedSourceVersion, roundRef, expectedRoundStateVersion }`，必传 `Idempotency-Key` | canonical HTTP 只校验本人、稳定引用和已读取的 source fence；只有 `action=submit_correction` 才委托 `LearningUnit.submit_learning_round_correction`。已停用历史题稳定拒绝，不判题、不写错题状态。Round/LearningUnit 继续拥有变式和复测阶段；WrongQuestion private owner 仅接收其已持久化的受信任判定结果。响应 `Cache-Control: no-store`。 |
 
-## 当前家长授权投影契约：`/api/parent`
+## 当前家长授权投影契约：`URL /api/parent`
 
-### 当前本人账户契约：`/api/parent/account`
+### 当前本人账户契约：`URL /api/parent/account`
 
 三条路由仅接受经 access Token 确认且 `activeRole=parent` 的当前用户；不接受 path/query/body 中任何目标用户标识，且只由 `IdentitySelfAccount` 使用受信任 actor 的 `userId` 读写本人。
 
@@ -189,14 +203,14 @@
 |---|---|---|---|
 | GET | `/account` | 无 body、空 query | 精确 `{ username, name, phone: string \| null, createdAt, accountStateVersion }`；存量非空不规范手机号照实只读 |
 | PATCH | `/account` | exact `{ name?: string, phone?: string, expectedAccountStateVersion }`，且至少提供一个资料字段与 1–100 字符 `Idempotency-Key` | `name` trim 后为 1–100 字符；phone 必须为大陆 11 位；未知字段、空对象、数组/null 或畸形值拒绝。仅更新当前 User 的变更字段，成功只返回 `{ accountStateVersion }`；有效 no-op 不写 User 或成功审计，但仍保存可重放回执 |
-| POST | `/account/password` | exact `{ oldPassword, newPassword }` | 新密码为 8–100 字符且至少包含字母、数字；成功只返回精确 `{ changed: true }`，不签发 Token |
+| POST | `URL /account/password` | exact `{ oldPassword, newPassword }` | 新密码为 8–100 字符且至少包含字母、数字；成功只返回精确 `{ changed: true }`，不签发 Token |
 
 - PATCH 与改密的公开写边界均为 `unknown`，只有 `IdentitySelfAccount` 可运行时解码；Controller 不预读字段或使用 DTO transform。含 `id`、`userId` 或 `targetUserId` 的请求在 HTTP 边界拒绝且不调用 Module。PATCH 和学生显示姓名使用同一不透明 `accountStateVersion`、`IdentityAccountMutationReceipt`、User 行锁顺序与审计事务；相同 key/输入重放持久结果，异输入或跨角色复用 key 为 409 `idempotency_conflict`，陈旧版本为 409 `account_version_conflict`。
 - Module 在短 PostgreSQL 事务内按 `User → parent UserRole` 锁序执行，且任一业务行锁前 `SET LOCAL lock_timeout = '1500ms'`。锁、死锁、序列化、密码/hash、User 或审计依赖故障不重试，返回 503 `account_unavailable`，不得留下部分 User/UserRole/AuditLog 写入。
 - 审计只允许三种 exact schema：资料成功 `self_account_profile_updated/{ changedFields }`，改密成功 `self_account_password_changed/{ passwordChanged: true }`，Module 拒绝 `self_account_request_rejected/{ reasonCode }`；固定 actor/target 为本人、`auditType=identity_self_account`、`targetType=user_account`，合法 IPv4/IPv6 才写 IP。姓名、手机号、密码、hash、tokenVersion、未知字段、原始 body 和 request/correlation metadata 一律省略。
 - 失败 envelope 的稳定语义为：认证无效 401 `auth_session_invalid`；认证依赖不可用 503 `auth_unavailable`；非 parent activeRole 403 `active_role_forbidden`；Module 请求无效 400 `account_invalid_request`；旧密码无效 401 `account_invalid_credentials`；角色/账号复核失败 403 `account_forbidden`；账户依赖或审计不可用 503 `account_unavailable`。稳定 message 分别为“登录状态已失效，请重新登录 / 认证服务暂不可用 / 当前角色无权访问 / 账户资料请求无效 / 账户凭据无效 / 当前角色无权管理账户 / 账户服务暂不可用”。
 
-### 当前学生本人账户契约：`/api/student/account`
+### 当前学生本人账户契约：`URL /api/student/account`
 
 仅接受 access Token 已确认 `activeRole=student` 的当前本人；无 body、无 query 或目标用户标识，响应 `Cache-Control: private, no-store`。`data` 严格为 `{ username, name, maskedPhone, createdAt, accountStateVersion, capabilities, enrollment }`：`createdAt` 是当前 User 注册时间的 ISO 字符串；`capabilities` 固定为显示名/改密可用、手机号/学籍不可编辑；`accountStateVersion` 为不透明版本串。`enrollment` 只可能是：
 
@@ -213,46 +227,46 @@
 
 学生显示姓名写入按 `User → student UserRole` 锁序，在同一事务中先检查当前用户的幂等回执，再校验 `expectedAccountStateVersion`，只在有变化时更新 User 和写入脱敏 `self_account_profile_updated/{ changedFields:['name'] }` 审计；回执不保存姓名或原始 body，仅保存命令种类、指纹、处置、结果版本和 30 天过期时间。家长资料 PATCH 复用同一版本与回执表，但按 `User → parent UserRole` 锁序复核当前 parent 角色；因此共享账户的一端更新后，另一端持旧版本的资料写入必然冲突。
 
-### 旧学生资料兼容契约：`/api/student/profile`
+### 旧学生资料兼容契约：`URL /api/student/profile`
 
 该路由仅保留给存量客户端，学生 HTTP Adapter 只经 Identity 私有 compatibility projection 读取，绝不再由 `StudentService` 直接读写 `User` 或 `StudentProfile`。GET 保持精确旧字段 `{ id, username, name, phone, grade, school, learningGoal, createdAt, roles }`，同时返回 `ETag: <accountStateVersion>` 和 `Cache-Control: private, no-store`；版本只在 header 提供，绝不进入 JSON body。档案缺失、年级引用缺失或失效统一为 503 `legacy_student_profile_unavailable`，不伪造资料。PATCH 只接受顶层唯一字段 `{ name }`，必须同时提供未加引号的原始 `If-Match: <accountStateVersion>` 和 1–100 字符 `Idempotency-Key`；缺 `If-Match` 为 428 `account_version_required`，包含 `gradeId`、`school`、`learningGoal`、`settings` 或任何未知字段立即为 410 `legacy_student_profile_field_retired`。有效写入委托学生 canonical 显示姓名 CAS，同 key/输入重放，陈旧版本为 409 `account_version_conflict`，异输入为 409 `idempotency_conflict`；成功保持旧响应 `{ message: '资料更新成功' }`。
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
-| GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |
+| GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar` / `relation` / `gradeName` 当前为兼容字段 |
 | GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部经 `LearningAccess.listBoundLearners` 返回稳定引用、姓名、`shared_self \| guardian_binding` 和审计引用。共享账号只返回同 ID 本人且不查亲子关系；独立家长返回有效绑定多孩 |
 | GET | `/guardian-relations` | 无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；经 `LearningAccess.listGuardianRelationManagement` 返回 `shared_self`（无关系数组）或 `guardian_binding` 的 `{ relationRef, displayName, relationshipLabel? }[]`。只列启用家长与启用学生之间的 active 关系，按数值 relationRef 稳定排序，不暴露内部用户、孩子或审计表 ID |
-| DELETE | `/guardian-relations/:relationRef` | canonical `guardian-relation:<positive-safe-int>`；无 query/body；必须传 1—100 字符 `Idempotency-Key`，可传追踪头 | 仅解绑当前独立家长名下的 active 关系；成功返回 `{ relationRef, status:'unbound', auditRef, replayed }`。非法命令 400 `invalid_command`，关系已撤权 403 `access_revoked`，幂等冲突 409 `idempotency_conflict`，依赖不可用 503 `dependency_unavailable` |
-| GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`。`shared_self` 只允许相同 ID，`guardian_binding` 要求有效绑定；两者都只返回 `guardian_summary`，越权统一拒绝 |
-| GET | `/children/:childId/learning-summaries` | canonical 正整数 `childId`；query 仅 `{ type: 'stage', cursor?, limit? }`；可传追踪头 | 仅 `activeRole=parent`；只经根 `LearningProjection.read({ view: 'periodic_learning_summary_history' })` 读取 `parent:<id> → student:<childId>` 的 `guardian_summary`。成功返回 `{ items, nextCursor }`，响应始终 `Cache-Control: private, no-store` |
-| GET | `/children/:childId/learning-summaries/:summaryRef` | canonical 正整数 `childId`、`summaryRef`；无 query；可传追踪头 | 仅 `activeRole=parent`；只经根 `LearningProjection.read({ view: 'periodic_learning_summary_detail' })` 读取匹配孩子的 `guardian_summary`。成功返回 summary，响应始终 `Cache-Control: private, no-store` |
-| GET | `/children/:childId/learning-summaries/:summaryRef/revisions` | canonical 正整数 `childId`、`summaryRef`；无 query；可传追踪头 | 仅 `activeRole=parent`；只经根 `LearningProjection.read({ view: 'periodic_learning_summary_revisions' })` 读取匹配孩子的 `guardian_summary`。成功返回 `{ revisions }`，响应始终 `Cache-Control: private, no-store` |
-| GET | `/children/:childId/wrong-question-summary` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；先经 `guardian_wrong_question_summary.read` 授权。成功只含孩子姓名、学科/知识点、待订正/已订正去重数和 UTC 时间；授权后数据异常固定为 `{ freshness: 'unavailable', subjects: [] }`，不泄露 ID、题目或依赖细节 |
-| GET | `/children/:childId/action-candidates` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.read({ view: 'guardian_action_candidates' })` 返回当前可约定的稳定候选。`shared_self` 只允许相同 ID 且不查亲子关系，`guardian_binding` 要求有效绑定 |
-| POST | `/children/:childId/family-agreements` | `{ itemRef, proposedFor }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.dispatch({ type: 'propose_family_agreement' })` 对经授权孩子发起时间约定。`shared_self` 和 `guardian_binding` 均沿用同一 `parent:<id> → student:<id>` 授权；同一 `itemRef` 幂等复用进行中的约定 |
-| GET | `/children/:childId/family-agreements?cursor?` | 正整数 `childId`，仅可选不透明 cursor；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；每页先经 `LearningAccess.family_agreement.read` 授权，再经 `LearningPlan.read({ view:'guardian_family_agreements' })` 返回 `{ asOf, items, nextCursor }`。item 只含 `agreementRef`、`candidate:{ safeTitle,type }`、状态、提议/确认/状态时间、`effectiveStatusAt`、`isRescheduled`；不含说明、action、候选键、关系/身份引用、版本或自由文本。cursor 仅签名 `snapshotRef+position`，实际 owner/孩子/到期/版本由私有 PostgreSQL snapshot 行复核 |
+| DELETE | `URL /guardian-relations/:relationRef` | canonical `guardian-relation:<positive-safe-int>`；无 query/body；必须传 1—100 字符 `Idempotency-Key`，可传追踪头 | 仅解绑当前独立家长名下的 active 关系；成功返回 `{ relationRef, status:'unbound', auditRef, replayed }`。非法命令 400 `invalid_command`，关系已撤权 403 `access_revoked`，幂等冲突 409 `idempotency_conflict`，依赖不可用 503 `dependency_unavailable` |
+| GET | `URL /children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`。`shared_self` 只允许相同 ID，`guardian_binding` 要求有效绑定；两者都只返回 `guardian_summary`，越权统一拒绝 |
+| GET | `URL /children/:childId/learning-summaries` | canonical 正整数 `childId`；query 仅 `{ type: 'stage', cursor?, limit? }`；可传追踪头 | 仅 `activeRole=parent`；只经根 `LearningProjection.read({ view: 'periodic_learning_summary_history' })` 读取 `parent:<id> → student:<childId>` 的 `guardian_summary`。成功返回 `{ items, nextCursor }`，响应始终 `Cache-Control: private, no-store` |
+| GET | `URL /children/:childId/learning-summaries/:summaryRef` | canonical 正整数 `childId`、`summaryRef`；无 query；可传追踪头 | 仅 `activeRole=parent`；只经根 `LearningProjection.read({ view: 'periodic_learning_summary_detail' })` 读取匹配孩子的 `guardian_summary`。成功返回 summary，响应始终 `Cache-Control: private, no-store` |
+| GET | `URL /children/:childId/learning-summaries/:summaryRef/revisions` | canonical 正整数 `childId`、`summaryRef`；无 query；可传追踪头 | 仅 `activeRole=parent`；只经根 `LearningProjection.read({ view: 'periodic_learning_summary_revisions' })` 读取匹配孩子的 `guardian_summary`。成功返回 `{ revisions }`，响应始终 `Cache-Control: private, no-store` |
+| GET | `URL /children/:childId/wrong-question-summary` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；先经 `guardian_wrong_question_summary.read` 授权。成功只含孩子姓名、学科/知识点、待订正/已订正去重数和 UTC 时间；授权后数据异常固定为 `{ freshness: 'unavailable', subjects: [] }`，不泄露 ID、题目或依赖细节 |
+| GET | `URL /children/:childId/action-candidates` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.read({ view: 'guardian_action_candidates' })` 返回当前可约定的稳定候选。`shared_self` 只允许相同 ID 且不查亲子关系，`guardian_binding` 要求有效绑定 |
+| POST | `URL /children/:childId/family-agreements` | `{ itemRef, proposedFor }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.dispatch({ type: 'propose_family_agreement' })` 对经授权孩子发起时间约定。`shared_self` 和 `guardian_binding` 均沿用同一 `parent:<id> → student:<id>` 授权；同一 `itemRef` 幂等复用进行中的约定 |
+| GET | `URL /children/:childId/family-agreements?cursor?` | 正整数 `childId`，仅可选不透明 cursor；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；每页先经 `LearningAccess.family_agreement.read` 授权，再经 `LearningPlan.read({ view:'guardian_family_agreements' })` 返回 `{ asOf, items, nextCursor }`。item 只含 `agreementRef`、`candidate:{ safeTitle,type }`、状态、提议/确认/状态时间、`effectiveStatusAt`、`isRescheduled`；不含说明、action、候选键、关系/身份引用、版本或自由文本。cursor 仅签名 `snapshotRef+position`，实际 owner/孩子/到期/版本由私有 PostgreSQL snapshot 行复核 |
 
-## 当前教师授权投影契约：`/api/teacher`
+## 当前教师授权投影契约：`URL /api/teacher`
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
-| GET | `/students/:studentId/learning-insight` | 正整数 `studentId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>` 和 `student:<studentId>` 调用 `LearningProjection.read`，只有 LearningAccess 能证明教学关系时才返回携带 `teachingScope` 与排除私密内容字段策略的 `instructor_summary`；当前仅班主任班级范围可证，学科教师/助教默认拒绝 |
-| GET | `/classes/:classId/learning-worklist` | 正整数 `classId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>`、`class:<classId>` 调用 `LearningProjection.read({ view: 'teacher_worklist' })`。仅已授权班主任班级可读，返回学生姓名、聚合阶段计数、`needs_reinforcement | awaiting_teachback | insufficient_data | none`、新鲜度和最后观察时间；不返回知识点引用、原始证据或私密对话 |
-| GET | `/classes/:classId/course-progress` | 正整数 `classId`；空 query；可传追踪头 | 仅 `activeRole=teacher` 的当前班主任可请求；每次经 `LearningAccess.listAuthorizedClasses` 复核班级，`LearningProjection.read({ view:'teacher_class_course_progress' })` 只以 active 项目课程、正式课时和 active roster 的 `lesson_complete` 去重槽位计算。响应固定 `{ classRef, className, courses: [{ courseRef, courseTitle, learnerCount, totalLessons, totalLessonSlots, completedLessonSlots, completionRate }] }`，分母恒为 `learnerCount × totalLessons`，不返回 learner、课时、Evidence、任务、答案或原始记录；响应 `Cache-Control: private, no-store`。失权 403，空/未知 query 400，事实或 roster 不一致 409，依赖不可用 503 |
-| GET | `/classes/:classId/preparation-workspace` | 正整数 `classId`；空 query；可传追踪头 | 仅 `activeRole=teacher` 的当前班主任可请求；每次经 `LearningAccess.listAuthorizedClasses` 复核。`LearningProjection.read({ view:'teacher_preparation_workspace' })` 在同一 active roster/项目课程范围内返回课程 aggregate 及每课时 `{ lessonRef, lessonTitle, totalLessonSlots, completedLessonSlots, completionRate, availableQuestionCount }`；题量只能经 `QuestionSupply.countAvailableForLessons` 的 approved、完整、可选择题判定得出，不得以裸 `Question.status` 推断。响应不含 learner、题目、答案、Evidence、任务、内容正文或内部 hash，且固定 `Cache-Control: private, no-store`；失权 403，空/未知 query 400，来源不一致 409，依赖不可用 503 |
-| GET | `/classes/:classId/assignable-learning-scopes` | 正整数 `classId`；query 仅可为 `cursor`、`limit`（1–100，默认 20）、`query`；可传追踪头 | 仅 `activeRole=teacher` 可请求，响应 `Cache-Control: private, no-store`；先经 `LearningAccess.listAuthorizedClasses` 证明当前班主任—班级关系，再由 `ContentCatalog` 返回 active binding、ready immutable version 与同一有效项目班级/课程/知识库关系的交集。结果严格为 `CursorPage<TeacherAssignableScope>` 白名单；opaque cursor 绑定班级、规范化搜索和最后排序键，15 分钟过期，签名依赖至少 32 字节的 `TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET`。未知 query、失权为 400、403 或既有隐匿 404，畸形/跨范围/过期 cursor 为 400，断链为 409，mode off 或依赖故障为 503；不得用空页代替错误 |
+| GET | `URL /students/:studentId/learning-insight` | 正整数 `studentId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>` 和 `student:<studentId>` 调用 `LearningProjection.read`，只有 LearningAccess 能证明教学关系时才返回携带 `teachingScope` 与排除私密内容字段策略的 `instructor_summary`；当前仅班主任班级范围可证，学科教师/助教默认拒绝 |
+| GET | `URL /classes/:classId/learning-worklist` | 正整数 `classId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>`、`class:<classId>` 调用 `LearningProjection.read({ view: 'teacher_worklist' })`。仅已授权班主任班级可读，返回学生姓名、聚合阶段计数、`needs_reinforcement | awaiting_teachback | insufficient_data | none`、新鲜度和最后观察时间；不返回知识点引用、原始证据或私密对话 |
+| GET | `URL /classes/:classId/course-progress` | 正整数 `classId`；空 query；可传追踪头 | 仅 `activeRole=teacher` 的当前班主任可请求；每次经 `LearningAccess.listAuthorizedClasses` 复核班级，`LearningProjection.read({ view:'teacher_class_course_progress' })` 只以 active 项目课程、正式课时和 active roster 的 `lesson_complete` 去重槽位计算。响应固定 `{ classRef, className, courses: [{ courseRef, courseTitle, learnerCount, totalLessons, totalLessonSlots, completedLessonSlots, completionRate }] }`，分母恒为 `learnerCount × totalLessons`，不返回 learner、课时、Evidence、任务、答案或原始记录；响应 `Cache-Control: private, no-store`。失权 403，空/未知 query 400，事实或 roster 不一致 409，依赖不可用 503 |
+| GET | `URL /classes/:classId/preparation-workspace` | 正整数 `classId`；空 query；可传追踪头 | 仅 `activeRole=teacher` 的当前班主任可请求；每次经 `LearningAccess.listAuthorizedClasses` 复核。`LearningProjection.read({ view:'teacher_preparation_workspace' })` 在同一 active roster/项目课程范围内返回课程 aggregate 及每课时 `{ lessonRef, lessonTitle, totalLessonSlots, completedLessonSlots, completionRate, availableQuestionCount }`；题量只能经 `QuestionSupply.countAvailableForLessons` 的 approved、完整、可选择题判定得出，不得以裸 `Question.status` 推断。响应不含 learner、题目、答案、Evidence、任务、内容正文或内部 hash，且固定 `Cache-Control: private, no-store`；失权 403，空/未知 query 400，来源不一致 409，依赖不可用 503 |
+| GET | `URL /classes/:classId/assignable-learning-scopes` | 正整数 `classId`；query 仅可为 `cursor`、`limit`（1–100，默认 20）、`query`；可传追踪头 | 仅 `activeRole=teacher` 可请求，响应 `Cache-Control: private, no-store`；先经 `LearningAccess.listAuthorizedClasses` 证明当前班主任—班级关系，再由 `ContentCatalog` 返回 active binding、ready immutable version 与同一有效项目班级/课程/知识库关系的交集。结果严格为 `CursorPage<TeacherAssignableScope>` 白名单；opaque cursor 绑定班级、规范化搜索和最后排序键，15 分钟过期，签名依赖至少 32 字节的 `TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET`。未知 query、失权为 400、403 或既有隐匿 404，畸形/跨范围/过期 cursor 为 400，断链为 409，mode off 或依赖故障为 503；不得用空页代替错误 |
 | GET | `/questions` | query 必须含规范 `classId`、`bindingId`、`courseId`，可选 `state=draft|published|retired`、`cursor=q1:<正安全整数>` 与 `limit=1..100`（默认 20）；无 body、无未知字段 | 仅 `activeRole=teacher`；owner 复核当前持久教师角色的 `question:view` 和当前 class/binding/course 范围。以 `id DESC` / `q1:<id>` 续页，响应仅白名单题干摘要、题型、难度、来源、authoring/content/placement version 与 `isOwner`，固定 `Cache-Control: private, no-store`；不返回答案、解析、content JSON、hash、审计或学生数据。 |
-| POST | `/questions` | body 严格为 `{ classId, courseId, bindingId, draft }`；`draft` 仅允许 `type/title/content/analysis?/correctAnswer/difficulty/sourceLabel?`，query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；服务端构造 actor 与 request/correlation context，只调用私有 owner。owner 在事务内重验持久 `question:create` 与当前 class/binding/course scope；同键同 canonical 指纹返回同一 `{ bankRef, questionRef, authoringState:'draft', contentVersion:1, placementVersion:0 }`，同键异输入为 409 `idempotency_conflict`。畸形输入/缺 key 为 400，失权或权限不足按既有安全错误映射；固定 `Cache-Control: private, no-store`。 |
-| GET | `/questions/:questionId` | 正安全整数路径 ID；query 必须含规范 `classId`、`bindingId`、`courseId`，无 body、无未知字段 | 仅 `activeRole=teacher`；owner 复核当前持久教师角色的 `question:view` 和当前 class/binding/course 范围，跨课程或未知题统一 `not_found`。响应严格限于题干、题型、难度、来源、状态/版本、`isOwner`、排序选项、正确答案和解析，固定 `Cache-Control: private, no-store`；不返回任意 `content` JSON、hash、审计或学生数据。 |
-| PATCH | `/questions/:questionId` | body 严格为 `{ classId, courseId, bindingId, expectedContentVersion, draft }`；`draft` 与创建一致，query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；薄 Adapter 只构造受信任 actor/context 后委托既有 `QuestionAuthoringOwner.reviseDraft`。owner 在事务内重验 `question:edit`、当前 scope、本人手工 draft 与内容版本；同键同 canonical 指纹重放，异输入为 409。成功返回 `{ questionRef, authoringState:'draft', contentVersion, placementVersion:0 }`，固定 `Cache-Control: private, no-store`。 |
-| POST | `/questions/:questionId/bind` | body 严格为 `{ classId, courseId, bindingId, lessonId, primaryKnowledgePointId, expectedPlacementVersion }`；query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；薄 Adapter 只派生受信任 actor/context。owner 在同一事务内重验 `question:edit`、当前 class/binding/course/lesson/主要知识点范围、本人 `manual` 题所有权、`published_unbound` 与 placement CAS。成功一次性写入课时、主要知识点和 relation，返回 `{ questionRef, authoringState:'published_ready', contentVersion, placementVersion }`；已关联或范围/版本变化为稳定冲突，固定 `Cache-Control: private, no-store`。 |
-| POST | `/questions/:questionId/copy` | body 严格为 `{ classId, courseId, bindingId }`；query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；owner 在同一事务锁定并重新授权 `question:create` 与当前 scope，只允许复制本人 `manual` 已发布题。新行返回 `{ bankRef, questionRef, authoringState:'draft', contentVersion:1, placementVersion:0 }`，仅深拷贝题目内容/选项，不复制审核、课时/知识点、选择、作答、错题或其他历史；同键同指纹重放，异输入 409，固定 `Cache-Control: private, no-store`。 |
-| POST | `/questions/:questionId/retire` | body 严格为 `{ classId, courseId, bindingId, expectedContentVersion, reason }`；reason 1–500 字符，query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；owner 在同一事务锁定并重新授权 `question:edit` 与当前 scope，只允许以 contentVersion CAS 软停用本人 `manual` 已发布题。成功返回 `{ questionRef, authoringState:'retired', contentVersion, placementVersion }`；题目行及已有选择/作答/错题/证据快照均保留，`retired` 不进入新的 `QuestionSupply` 选择；同键同指纹重放，异输入 409，固定 `Cache-Control: private, no-store`。 |
-| POST | `/classes/:classId/learning-tasks` | 严格且互斥的 exact union：V1 `{ documentId?, chapterId?, sectionId?, title, description?, taskType, reason, estimatedMinutes, completionCriteria, nextStep, scheduledFor, dueAt?, learnerIds? }`（`chapterId/sectionId` 不得脱离 `documentId`）；或 V2 `{ bindingRef, knowledgePointRef, title, description?, taskType, reason, estimatedMinutes, completionCriteria, nextStep, scheduledFor, dueAt?, learnerIds? }`。混合、半套 V2 或未知字段一律 400。V2 必须传 `Idempotency-Key`，且 `bindingRef` 为 canonical active course-content binding、`knowledgePointRef` 属于该 binding | V1 兼容窗继续走既有教师 membership 与 Intervention V1，直至独立退役，不进入 V2 mode gate。仅 V2 要求 `activeRole=teacher`、响应 `Cache-Control: private, no-store`，先经 `ContentCatalog.listTeacherAssignableScopes` 证明教师—班级、active binding、ready immutable version 与知识点目标，再以 V2 versioned scope 委托 `Intervention.dispatch({ type: 'assign' })`。resolution/claim 在同一 repeatable-read 事务按 receipt owner 重验 active 项目—班级—课程—知识库交集，分页结果不作为授权凭证。省略 `learnerIds` 即向授权班级全员发布；传入时仅向该班级授权 roster 中的筛选组或个人发布，重复 ID 去重，班外学生失败关闭。每名目标学生获得独立任务，发布、证据与回放由 Intervention 原子处理 |
-| GET | `/classes/:classId/learning-tasks/worklist` | 正整数 `classId`；省略 query 为 V1；V2 只能显式 `?contract=v2` 加可选 `bucket=active|needs_action|ended`、opaque `cursor`、`limit=1..50`；可传追踪头 | 仅认证教师可读。V1 严格保留发布者本人批次与 `completionRate`、`incompleteLearnerRefs`、`effectEvidenceRefs` 六个兼容字段，且不得带 V2 字段。V2 默认关闭，仅经班主任班级授权返回全历史发布批次的安全统计，不返回 learner/evidence/correlation refs，响应 `Cache-Control: private, no-store`。未知、重复、空白、数组 query，或省略 contract 却附带 V2 字段一律稳定 400 `invalid_command`。Controller/前端不得重算 bucket、分母或操作权限。 |
-| POST | `/learning-tasks/:taskId/feedback` | `{ message }`；必须传 `Idempotency-Key` | 仅原发布教师可对已完成任务反馈；学生今日任务投影读取该反馈，反馈事实写入 LearningEvidence |
-| POST | `/students/:studentId/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 仅已验证班主任在文件写入前通过班级授权；与学生入口共用同一 intake Interface |
-| POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 重新验证教师范围后确认；不会创建独立教师学习事实 |
+| POST | `/questions` | body 严格为 `{ classId, courseId, bindingId, draft }`；`draft` 仅允许 `type` / `title` / `content` / `analysis?` / `correctAnswer` / `difficulty` / `sourceLabel?`，query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；服务端构造 actor 与 request/correlation context，只调用私有 owner。owner 在事务内重验持久 `question:create` 与当前 class/binding/course scope；同键同 canonical 指纹返回同一 `{ bankRef, questionRef, authoringState:'draft', contentVersion:1, placementVersion:0 }`，同键异输入为 409 `idempotency_conflict`。畸形输入/缺 key 为 400，失权或权限不足按既有安全错误映射；固定 `Cache-Control: private, no-store`。 |
+| GET | `URL /questions/:questionId` | 正安全整数路径 ID；query 必须含规范 `classId`、`bindingId`、`courseId`，无 body、无未知字段 | 仅 `activeRole=teacher`；owner 复核当前持久教师角色的 `question:view` 和当前 class/binding/course 范围，跨课程或未知题统一 `not_found`。响应严格限于题干、题型、难度、来源、状态/版本、`isOwner`、排序选项、正确答案和解析，固定 `Cache-Control: private, no-store`；不返回任意 `content` JSON、hash、审计或学生数据。 |
+| PATCH | `URL /questions/:questionId` | body 严格为 `{ classId, courseId, bindingId, expectedContentVersion, draft }`；`draft` 与创建一致，query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；薄 Adapter 只构造受信任 actor/context 后委托既有 `QuestionAuthoringOwner.reviseDraft`。owner 在事务内重验 `question:edit`、当前 scope、本人手工 draft 与内容版本；同键同 canonical 指纹重放，异输入为 409。成功返回 `{ questionRef, authoringState:'draft', contentVersion, placementVersion:0 }`，固定 `Cache-Control: private, no-store`。 |
+| POST | `URL /questions/:questionId/bind` | body 严格为 `{ classId, courseId, bindingId, lessonId, primaryKnowledgePointId, expectedPlacementVersion }`；query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；薄 Adapter 只派生受信任 actor/context。owner 在同一事务内重验 `question:edit`、当前 class/binding/course/lesson/主要知识点范围、本人 `manual` 题所有权、`published_unbound` 与 placement CAS。成功一次性写入课时、主要知识点和 relation，返回 `{ questionRef, authoringState:'published_ready', contentVersion, placementVersion }`；已关联或范围/版本变化为稳定冲突，固定 `Cache-Control: private, no-store`。 |
+| POST | `URL /questions/:questionId/copy` | body 严格为 `{ classId, courseId, bindingId }`；query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；owner 在同一事务锁定并重新授权 `question:create` 与当前 scope，只允许复制本人 `manual` 已发布题。新行返回 `{ bankRef, questionRef, authoringState:'draft', contentVersion:1, placementVersion:0 }`，仅深拷贝题目内容/选项，不复制审核、课时/知识点、选择、作答、错题或其他历史；同键同指纹重放，异输入 409，固定 `Cache-Control: private, no-store`。 |
+| POST | `URL /questions/:questionId/retire` | body 严格为 `{ classId, courseId, bindingId, expectedContentVersion, reason }`；reason 1–500 字符，query 必须为空，必传非空 `Idempotency-Key` | 仅 `activeRole=teacher`；owner 在同一事务锁定并重新授权 `question:edit` 与当前 scope，只允许以 contentVersion CAS 软停用本人 `manual` 已发布题。成功返回 `{ questionRef, authoringState:'retired', contentVersion, placementVersion }`；题目行及已有选择/作答/错题/证据快照均保留，`retired` 不进入新的 `QuestionSupply` 选择；同键同指纹重放，异输入 409，固定 `Cache-Control: private, no-store`。 |
+| POST | `URL /classes/:classId/learning-tasks` | 严格且互斥的 exact union：V1 `{ documentId?, chapterId?, sectionId?, title, description?, taskType, reason, estimatedMinutes, completionCriteria, nextStep, scheduledFor, dueAt?, learnerIds? }`（`chapterId` / `sectionId` 不得脱离 `documentId`）；或 V2 `{ bindingRef, knowledgePointRef, title, description?, taskType, reason, estimatedMinutes, completionCriteria, nextStep, scheduledFor, dueAt?, learnerIds? }`。混合、半套 V2 或未知字段一律 400。V2 必须传 `Idempotency-Key`，且 `bindingRef` 为 canonical active course-content binding、`knowledgePointRef` 属于该 binding | V1 兼容窗继续走既有教师 membership 与 Intervention V1，直至独立退役，不进入 V2 mode gate。仅 V2 要求 `activeRole=teacher`、响应 `Cache-Control: private, no-store`，先经 `ContentCatalog.listTeacherAssignableScopes` 证明教师—班级、active binding、ready immutable version 与知识点目标，再以 V2 versioned scope 委托 `Intervention.dispatch({ type: 'assign' })`。resolution/claim 在同一 repeatable-read 事务按 receipt owner 重验 active 项目—班级—课程—知识库交集，分页结果不作为授权凭证。省略 `learnerIds` 即向授权班级全员发布；传入时仅向该班级授权 roster 中的筛选组或个人发布，重复 ID 去重，班外学生失败关闭。每名目标学生获得独立任务，发布、证据与回放由 Intervention 原子处理 |
+| GET | `URL /classes/:classId/learning-tasks/worklist` | 正整数 `classId`；省略 query 为 V1；V2 只能显式 `?contract=v2` 加可选 `bucket=active|needs_action|ended`、opaque `cursor`、`limit=1..50`；可传追踪头 | 仅认证教师可读。V1 严格保留发布者本人批次与 `completionRate`、`incompleteLearnerRefs`、`effectEvidenceRefs` 六个兼容字段，且不得带 V2 字段。V2 默认关闭，仅经班主任班级授权返回全历史发布批次的安全统计，不返回 learner/evidence/correlation refs，响应 `Cache-Control: private, no-store`。未知、重复、空白、数组 query，或省略 contract 却附带 V2 字段一律稳定 400 `invalid_command`。Controller/前端不得重算 bucket、分母或操作权限。 |
+| POST | `URL /learning-tasks/:taskId/feedback` | `{ message }`；必须传 `Idempotency-Key` | 仅原发布教师可对已完成任务反馈；学生今日任务投影读取该反馈，反馈事实写入 LearningEvidence |
+| POST | `URL /students/:studentId/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 仅已验证班主任在文件写入前通过班级授权；与学生入口共用同一 intake Interface |
+| POST | `URL /paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 重新验证教师范围后确认；不会创建独立教师学习事实 |
 
 V1 附件的当前形状：
 
@@ -311,28 +325,28 @@ V1 必须保留的特殊语义：
 - 流式请求找不到或无权访问会话时，返回 `event: error` + `CHAT_SESSION_NOT_FOUND`；已写出 SSE 头后的业务异常也以同一 `{ errorCode, message }` 形状发送。客户端可据此显示提示或走既有非流式降级，不能依赖错误文案判断。
 - 当前实现先持久化用户消息，再产生与持久化助手消息；这是现状，不是未来的事务目标。
 - 普通 V1 非流响应和普通 SSE `done` 只有在 LearningUnit 已从当前学生授权范围与正式 membership 选出候选时才带 `goalSuggestion`；它始终由服务端生成，客户端、模型或请求体不能传入 lesson、知识点或 fence。没有建议时不新增字段；V2 与 round-aware SSE 不使用此字段。
-- `POST /api/student/tutor-answers/feedback` 只接受 opaque `answerRef`、`rating`、（仅不满意时必填的）`category`、可选 `detail/correction` 与替换既有反馈时必填的 `expectedStateVersion`；不得接受 V1 数字 message ID。它只允许本人已持久化 assistant 回答，并由 TutorQualityFeedback 在私有 Adapter 内恢复并冻结问题、回答与来源安全快照；不写 LearningEvidence、任务、Insight 或 RAG。每次提交返回 canonical `feedbackRef/revisionRef/stateVersion`；同键同载荷精确重放原回执、同键异载荷冲突，相同载荷为 no-op，A→B→A 形成不可变 revision。
+- `POST /api/student/tutor-answers/feedback` 只接受 opaque `answerRef`、`rating`、（仅不满意时必填的）`category`、可选 `detail` / `correction` 与替换既有反馈时必填的 `expectedStateVersion`；不得接受 V1 数字 message ID。它只允许本人已持久化 assistant 回答，并由 TutorQualityFeedback 在私有 Adapter 内恢复并冻结问题、回答与来源安全快照；不写 LearningEvidence、任务、Insight 或 RAG。每次提交返回 canonical `feedbackRef` / `revisionRef` / `stateVersion`；同键同载荷精确重放原回执、同键异载荷冲突，相同载荷为 no-op，A→B→A 形成不可变 revision。
 - `GET /api/knowledge-admin/tutor-feedback` 与 `GET /api/knowledge-admin/tutor-feedback/:feedbackRef` 只对当前启用的精确 `admin_quality_reviewer` 且当前拥有 `tutor_feedback:review` 的账号返回 pending 负反馈；`POST /api/knowledge-admin/tutor-feedback/:feedbackRef/review` 只接受 `{ revisionRef, decision: 'accepted'|'dismissed', expectedStateVersion }`，必须带非空 `Idempotency-Key`。关闭同事务持久化 reviewer、decision、reviewedAt 及 receipt；同键同载荷重放，同键异载荷返回冲突。三条路由都是 `private, no-store`，不返回 learner、用户、会话、附件或下载地址；复核不修改教材、模型或学习状态。旧 `GET /api/knowledge-admin/benchmark/feedback` 仅保留为同一安全投影，不再读取或返回 V2 原始反馈字段。
 - 删除已验证为本人的会话时，V1 单会话软删仅将 answer identity 标为 `soft_deleted` 并递增 identityVersion，保留 canonical tutor-quality receipt、revision 与 aggregate；随后 resolve、学生历史覆盖、管理 list/detail/review 与再次提交均不可见或失败关闭。V1 clearAll 与 V2 单删/清空才在同一事务先锁 identity，再按 receipt、revision、aggregate、identity 顺序物理清理，之后继续删除消息/会话；任何 participant 失败整单回滚，跨用户会话不触发清理。
 
 `GET /api/teacher/authorized-classes` 只接受认证教师，并通过 `LearningAccess.listAuthorizedClasses({ capability: 'teacher_class_context.read' })` 返回稳定排序的 `{ classRef, displayName, learnerCount, accessScope }`。仅有效班主任可读，零学生班级是合法结果；学科教师、助教、停用账号、畸形请求或审计失败均失败关闭。允许与拒绝审计分别只记录最终授权的 `classRefs` 或空数组。
 
-## 当前 V2 契约：`/api/student-v2`
+## 当前 V2 契约：`URL /api/student-v2`
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/models` | — | V2 可用模型列表 |
 | GET | `/sessions` | — | V2 会话列表 |
 | POST | `/sessions` | `{ subject, title? }` | 创建会话；学科不可后改 |
-| PATCH | `/sessions/:id` | `{ title? }` | 仅修改标题 |
-| DELETE | `/sessions/:id` | — | 单会话硬删，返回 `{ deleted: true }` |
+| PATCH | `URL /sessions/:id` | `{ title? }` | 仅修改标题 |
+| DELETE | `URL /sessions/:id` | — | 单会话硬删，返回 `{ deleted: true }` |
 | DELETE | `/sessions` | — | 当前用户 V2 会话硬删，返回 `{ deleted }` |
-| GET | `/sessions/:id/messages` | — | 消息列表；已持久化 assistant 消息额外含 opaque `answerRef`，每条仍可含 `feedback` |
-| POST | `/sessions/:id/messages` | `{ content, modelId? }` | 原子保存一问一答；assistant 消息额外返回 opaque `answerRef` |
-| POST | `/messages/:messageId/feedback` | `rating`、负反馈的 `category`、可选 `detail/correction/expectedStateVersion` | V2 兼容 Adapter 保留数字路径和数值 `id` 字段，但先在私有 answer identity owner 转成 `tutor-answer:<uuid>`；TutorQualityFeedback 是唯一写入者，重验学生—AI 回答归属，并以同一 sanitizer/context reader 持久化 canonical revision 与 submit receipt，不再写 `chat_message_feedback_v2`。|
-| GET | `/knowledge-bases?subject=` | 必填学科 | 经权限、激活、解析、向量和可用文档筛选后的知识库 |
-| PATCH | `/sessions/:id/knowledge-base` | `{ knowledgeBaseId?: number \| null }` | 选择或取消单一知识库 |
-| POST | `/sessions/:id/query` | `{ content }` | 查询原始教材资料，不调用 LLM |
+| GET | `URL /sessions/:id/messages` | — | 消息列表；已持久化 assistant 消息额外含 opaque `answerRef`，每条仍可含 `feedback` |
+| POST | `URL /sessions/:id/messages` | `{ content, modelId? }` | 原子保存一问一答；assistant 消息额外返回 opaque `answerRef` |
+| POST | `URL /messages/:messageId/feedback` | `rating`、负反馈的 `category`、可选 `detail` / `correction` / `expectedStateVersion` | V2 兼容 Adapter 保留数字路径和数值 `id` 字段，但先在私有 answer identity owner 转成 `tutor-answer:<uuid>`；TutorQualityFeedback 是唯一写入者，重验学生—AI 回答归属，并以同一 sanitizer/context reader 持久化 canonical revision 与 submit receipt，不再写 `chat_message_feedback_v2`。|
+| GET | `URL /knowledge-bases?subject=` | 必填学科 | 经权限、激活、解析、向量和可用文档筛选后的知识库 |
+| PATCH | `URL /sessions/:id/knowledge-base` | `{ knowledgeBaseId?: number \| null }` | 选择或取消单一知识库 |
+| POST | `URL /sessions/:id/query` | `{ content }` | 查询原始教材资料，不调用 LLM |
 
 V2 发送响应的 `data` payload：
 
@@ -390,8 +404,8 @@ type SourceCitation = {
 
 - 核心数字引用的 canonical 形式固定为 `prefix:[1-9]\d*`，数值必须是 JavaScript 安全正整数。`0`、负数、`+1`、前导零、科学计数法、首尾空格、超安全整数和错前缀均为非法引用。
 - LearningUnit 与 Intervention 必须在调用判分、证据、数据库或 LLM 等依赖前拒绝非 canonical actor/业务引用；伪造学生 actor 保持 `forbidden`，其他非法业务引用保持 `invalid_command`。Ask 会话引用当前只接受 `student-v1:<id> | student-v2:<id>`，测试与生产 Adapter 不得自行扩展前缀。
-- LearningEvidence 的非 `legacy_import` source、`contentRefs/knowledgePointRefs/evidence.refs` 及 result 中的数字引用都必须 canonical；`legacy_import` 只保留自由 source identity，不放宽其他数字引用。ContentSupply 的旧 RAG 非正 chunk ID 不得泄漏为 `chunk:0/-n`，应映射为 canonical document ref。
-- 数字解析只存在于 Learning Core 内部纯 `canonical-learning-ref` seam；命令失败、内部持久化状态和依赖结果分别在调用边界映射为稳定错误。根 `public/v1` 只传递稳定引用，不导出 parser，不暴露 ORM ID 或角色兼容细节。
+- LearningEvidence 的非 `legacy_import` source、`contentRefs` / `knowledgePointRefs` / `evidence.refs` 及 result 中的数字引用都必须 canonical；`legacy_import` 只保留自由 source identity，不放宽其他数字引用。ContentSupply 的旧 RAG 非正 chunk ID 不得泄漏为 `分块锚点格式 chunk:0/-n`，应映射为 canonical document ref。
+- 数字解析只存在于 Learning Core 内部纯 `canonical-learning-ref` seam；命令失败、内部持久化状态和依赖结果分别在调用边界映射为稳定错误。根 `backend/src/learning-core/public/v1` 只传递稳定引用，不导出 parser，不暴露 ORM ID 或角色兼容细节。
 
 ## 已激活的 LearningUnit Interface（P1/P3）
 
@@ -435,20 +449,20 @@ interface LearningUnit {
 - OCR 结果只是 `candidateRef + text` 待确认候选；prepare/read 对学生只投影 `clarity: clear | needs_review`，不投影 OCR 小数 confidence。`paper_assessment` 安全读侧逐请求重验学生本人和课时访问，返回 attempt 的 `candidateVersion` 与该学生自己已核对的 options/answer，且只返回 QuestionSupply 的同课时已审核建议。candidate review 必须带同 attempt opaque `candidateRef`、`expectedCandidateVersion` 和 `Idempotency-Key`；它不接受题目 ID/ref/正确答案，规范化内容在 attempt JSON 内 receipt-first CAS 保存。编辑使未确认 reviewed selection 失效，任何已 claim/confirmed 确认均拒绝编辑。学生安全 selection 写侧再以 `candidateRef + suggestionRef + answer` 固定 immutable 三题；QuestionSupply 用 learner + attempt business key 持久化题面/私有判分 snapshot，PaperAssessment 仅保存 server-resolved question refs 与答案。安全确认没有 request body，内部 grader 只能按该 selection 判分并经既有微测、错题和追加式证据链写入一次权威事实；selection 或确认的同键重放/并发不得产生第二条事实。legacy `confirm_paper_assessment` 仍明确提交三道题库 `questionRef + answer`，只为兼容保留并与安全入口隔离。
 - 教师 `POST /teacher/students/:studentId/lessons/:lessonId/paper-assessments` 继续接收一个既有 guard 保护的 multipart 私有临时文件，并只以现有 `head_teacher`—在籍学生校验授权；不得要求客户端传 `assetRef` 或 `classId`。`teacherScope`/actor read-review-select-confirm 是未公开的 #90 A0 内部 seam，不能作为旧 prepare 的必填输入。教师 grant → LearningAsset 暂存 → learner OCR claim 的八步链路尚未实现；在该链路落地前，不得新增 assetRef/grant/permit、删除旧 multipart 或把该 scope seam 宣称为已切流。
 
-- `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`，并始终精确返回 `LearningOutcome`。独立的 `CoachLearningCommand` 附带 `roundRef/expectedRoundVersion/intent`，不含题目、selection、教材或知识点；非流请求可返回 `coach-action.v1`，round-aware 流请求只在 policy 允许时进入既有 Ask owner。
+- `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId` / `idempotencyKey` / `correlationId`，并始终精确返回 `LearningOutcome`。独立的 `CoachLearningCommand` 附带 `roundRef` / `expectedRoundVersion` / `intent`，不含题目、selection、教材或知识点；非流请求可返回 `coach-action.v1`，round-aware 流请求只在 policy 允许时进入既有 Ask owner。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。
-- 生产 `LEARNING_UNIT` 仍由 `RoutedLearningUnit` 组合 Legacy Tutor 与既有学习闭环；#73 将真实 `LearningRoundHandler` 注入该组合。轮次持久化是 `LearningRound/LearningRoundCommandReceipt` 的追加 migration，默认 `AI_LEARNING_ROUND_ENABLED` 关闭。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
+- 生产 `LEARNING_UNIT` 仍由 `RoutedLearningUnit` 组合 Legacy Tutor 与既有学习闭环；#73 将真实 `LearningRoundHandler` 注入该组合。轮次持久化是 `LearningRound` / `LearningRoundCommandReceipt` 的追加 migration，默认 `AI_LEARNING_ROUND_ENABLED` 关闭。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `backend/src/learning-core/public/v1`。
 - 轮次 `target` 是严格 sealed `goal-contract.v1` union：既有 `knowledge_point` variant 必须同时携带 lesson/course/KP/教材 stable refs；新增无-KP `teacher_task` variant 只携带 daily task、正式 publication/target refs、`student_confirmation` completionPolicy，禁止混合字段或假 KP。其对应 `learning_rounds` 三个知识目标列均为 NULL；receipt 同样保存 target kind binding。`POST /api/student/learning-rounds/:roundId/complete-teacher-task` 仅接受 `{ expectedRoundVersion }` 且必须有 `Idempotency-Key`，响应 `private, no-store`；它经 LearningRound 后只委托 Intervention 写任务。`teacher_task` 无 KP 确认恢复时，Intervention 从同一幂等键的已提交 `task_completed` receipt 重建 proof，重试仅推进 round；对外 recovery 为 `return_to_tasks`，不伪造课时。单 KP 教师任务为 `learning_closure`：仅同一 learner/task/round 的满分 `practice_submitted → teachback_submitted` 因果链通过后才由 Intervention 完成任务并保存 durable proof receipt。旧 `PATCH /daily-tasks/:id/complete` 在任何写入前拒绝受管理的 `teacher_assignment` 和 `spaced_retest` task。知识点轮次的 `goalVersion` 包含课程资格、教材修订、目录成员与知识点修订，不包含展示文案。round 开始时由 Content 内部私有 selection owner 固定三题题面与私有正确答案快照；公开 `SubmitLearningRoundMicroAssessmentCommand` 只接受 round/version/opaque selection 和按序答案，`SubmitLearningRoundTeachbackCommand` 只接受 round/version 与阐述正文。非满分时 round 固定错题绑定，round-scoped correction/variant 命令只接收 round/version/答案，既有 Correction/Variant owner 仍是错题与证据唯一 writer；变式通过后 Content owner 排除旧题并固定新三题。所有步骤先持久 claim；客户端不提交题目 identity、assessment/content/knowledge-point。
 - 轮次 command 在 receipt 查询前校验 canonical 课时/知识点/round 引用、SHA-256 `expectedGoalVersion`、正整数版本和完整 `confirm_switch`；空字符串不是缺失值，指纹以固定字段规范化。失败 HTTP envelope 只可投影 canonical `{ code:'return_to_lesson', lessonRef }`；前端严格解码后有 action 时只显示“返回课时”，无 action 时才显示“重试”。
 - Partial #73 在 fixed-three 微测/阐述协调外，增加了确定性 `coach-action.v1` 提议与内部 `schedule_spaced_retest` 命令。只有 active/explanation 的 `answer | hint | reteach` 能继续既有 Ask owner；开始微测、已进入 micro/correction/variant/teachback 和未知/越阶段/`start_spaced_retest` 都只返回 action、失败关闭。调度命令只接收受信 learner、课时/知识点与已接受的 micro/teachback evidence refs、追踪上下文，绝不接收 dueAt、任务状态或完成状态；Intervention 重新验证因果链，在同一事务创建/恢复唯一 `spaced_retest` task 与 `retest_scheduled` receipt。低分 correction→variant→新三题与 round SSE journal 已定义；#49 participant 仍待绑定，Issue 保持开启。
-- `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `/messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 round stream 先重验当前 round owner/policy/version，再以 receipt-first claim 防并发重复；安全 journal 只保存文本增量、终态、roundVersion、correlation 与幂等绑定，不保存 prompt、正确答案、私有推理或供应商元数据。
+- `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `URL /messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 round stream 先重验当前 round owner/policy/version，再以 receipt-first claim 防并发重复；安全 journal 只保存文本增量、终态、roundVersion、correlation 与幂等绑定，不保存 prompt、正确答案、私有推理或供应商元数据。
 - `LearningUnit.stream` 仅输出 `text_delta | completed | failed`；round 事件可附带持久 `eventId`，不暴露 Nest、Express、Prisma 或供应商类型。`Last-Event-ID` 必须连同原幂等键续播；不存在相同收据、同键异 payload 或已变化 round 均失败关闭，绝不因此重跑模型。普通非 round SSE 仍保持“先持久化用户消息、再流式产生、最后持久化助手消息”的兼容顺序和 start 帧。
 - AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。
 - `SubmitCorrectionCommand` 只公开学生、追踪上下文、不透明错题引用、答案和可选用时。正确时逐次减少累积错误次数，降为 0 后进入 `variant_practice`；未解决则返回 `retry_correction`。
 - 生产订正将 `WrongQuestion` 状态、新 `WrongQuestionReview` 和 `correction_completed` 证据放在同一 Prisma 事务。证据包含题目/微测内容引用、知识点、对错、剩余错误次数、是否解决和输入指纹。
-- `/student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
+- `URL /student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
 - 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
-- 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`/student/practice/submit` 与 `/student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
+- 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`URL /student/practice/submit` 与 `URL /student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
 - `ExplainReasoningCommand` 只包含学生阐述、可选追问及其回答、稳定内容/知识点引用和幂等追踪上下文；`TeachbackEvaluator` 评估概念、依据、逻辑和追问目的。默认 `TEACHBACK_AI_GATEWAY_ENABLED=false` 保持现有 `LlmService`/模型提供商处理路径；明确开启时，必须以配置的业务 alias 通过 `ChatCompletionPort`，不读取模型密钥、不拼供应商 endpoint，也不向调用方暴露供应商类型。开启后 alias 缺失、网关失败或无效模型输出均返回稳定可恢复的 `dependency_unavailable`，绝不回退 legacy，且不写入 `teachback_submitted` 伪完成证据。
 - `SubmitSpacedRetestCommand` 只含学生 actor、追踪上下文、课时引用、每日任务引用和 3 道回答。核心从微测事实恢复可信周期，并通过 `retest_scheduled → teachback_submitted → practice_submitted` 链路验证同课时、同轮次、3 道不重复题与完整知识点集；调用方不提交掌握等级、时间窗或证据引用。
 - 复测的 `StudyRecord`、可选错题与 `retest_submitted` 在 LearningUnit 内同事务；同一任务在事务 advisory lock 内重查，不同幂等键并发也只能提交一次。`StudyTasksDaily` 状态与 `task_completed` 仍只由 Intervention 写入；`spaced_retest` 子类任务缺失 schedule，或缺失同 cycle 的 `retest_submitted` 因果时，通用任务完成入口失败关闭。若费曼调度或任务完成依赖暂时失败，必须携带原 `Idempotency-Key` 重试；核心使用已接受事实的原时间、原周期、原评估和完整公开结果继续收口，不重评或丢失正确答案/解析；换键不会重复提交同一任务。
@@ -468,13 +482,13 @@ interface WrongQuestionBook {
 ```
 
 - 只接受合法 `student:<id>`，非学生或畸形引用以稳定 `forbidden` 失败，且不得进入读取 Adapter。
-- 公共条目使用 `wrongQuestionRef/questionRef`、教材展示字段、作答内容、`wrongCount/resolved` 与 ISO 时间；不暴露 Prisma ID、表名或 `isMastered` 字段名。
-- 旧数值型 `isMastered` 不进入根 `public/v1`；学生 HTTP Adapter 通过角色端内部的私有兼容 Reader 回填原值。它不能覆盖 canonical `resolved`，未来业务 Module 也无法从该 Interface 依赖旧掌握位。
+- 公共条目使用 `wrongQuestionRef` / `questionRef`、教材展示字段、作答内容、`wrongCount` / `resolved` 与 ISO 时间；不暴露 Prisma ID、表名或 `isMastered` 字段名。
+- 旧数值型 `isMastered` 不进入根 `backend/src/learning-core/public/v1`；学生 HTTP Adapter 通过角色端内部的私有兼容 Reader 回填原值。它不能覆盖 canonical `resolved`，未来业务 Module 也无法从该 Interface 依赖旧掌握位。
 - 生产由 `PrismaWrongQuestionBookReader` 通过显式窄 Store 批量拼装错题、题目、学科、章节与知识点，测试使用 In-memory Reader；两者都经同一 Handler。Handler 拒绝非安全整数引用和畸形条目，未知读依赖异常统一为 `dependency_unavailable`。`StudentService.getWrongQuestions` 已删除。
-- `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
-- Stage A 的 lifecycle 安全读只返回 stable `wrongQuestionRef/questionRef`、正式 `contentRefs`、正式 `knowledgePointRefs`、`pending|resolved`、版本与安全展示字段；不返回答案、原始 content hash、题目数字 ID 或写入 token。其 `sourceVersion` 必须同时绑定 lifecycle 自身版本、已审核或已停用题目的 `reviewVersion/contentHash`、正式课时归属和完整题目→知识点关联；其中任一权威来源缺失或变化均失败关闭或使旧 fence 失效。已停用题仅供历史读取，action 固定 `none` 且 writer 拒绝新的订正。此为 `Related to #78` 的 A0，尚未创建 round、assessment 或知识点掌握闭环。
+- `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `backend/src/learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
+- Stage A 的 lifecycle 安全读只返回 stable `wrongQuestionRef` / `questionRef`、正式 `contentRefs`、正式 `knowledgePointRefs`、`pending|resolved`、版本与安全展示字段；不返回答案、原始 content hash、题目数字 ID 或写入 token。其 `sourceVersion` 必须同时绑定 lifecycle 自身版本、已审核或已停用题目的 `reviewVersion` / `contentHash`、正式课时归属和完整题目→知识点关联；其中任一权威来源缺失或变化均失败关闭或使旧 fence 失效。已停用题仅供历史读取，action 固定 `none` 且 writer 拒绝新的订正。此为 `Related to #78` 的 A0，尚未创建 round、assessment 或知识点掌握闭环。
 
-该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered/masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered` / `masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
 
 ## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
 
@@ -489,9 +503,9 @@ interface LearnerCourseJourney {
 ```
 
 - 对外只有一个 `read` 行为，用 `view` 区分课程列表、课程详情和课时详情。当前只接受合法安全整数 `student:<id>`；非学生、畸形 actor 或畸形目标引用在进入 Reader 前失败。
-- 公共结果只使用 `courseRef`、可选的 `projectRef`、`unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。`projectRef` 缺席表示全员可读的教材课程，而非伪造项目归属。
+- 公共结果只使用 `courseRef`、可选的 `projectRef`、`unitRef` / `lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。`projectRef` 缺席表示全员可读的教材课程，而非伪造项目归属。
 - 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权；另将“已发布且有 `defaultKnowledgeBaseId`”的正式教材课程作为全体学生可读范围，并以其默认教材作为轮次只读 RAG scope。项目专属且未绑定教材的课程仍须项目授权。Reader 拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
-- `GET /student/learning-entry`、`/student/learning-courses`、`/student/learning-courses/:courseRef` 与 `/student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。课程浏览固定以服务端进度时间、课程引用排序，续页 cursor 绑定学生、筛选、首屏 `asOf` 和 `browseVersion`；它只检测版本变化，不宣称跨请求的数据库快照。`GET /student/courses`、`/student/courses/:id` 和 `/student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；兼容课时详情另携带服务端授权的 `lessonRef`，仅供跳转 V1 学习教练后再次预览校验，前端不得由数字路由 ID 组装它。未删除，待旧调用观察后另票退役。
+- `GET /student/learning-entry`、`URL /student/learning-courses`、`URL /student/learning-courses/:courseRef` 与 `URL /student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。课程浏览固定以服务端进度时间、课程引用排序，续页 cursor 绑定学生、筛选、首屏 `asOf` 和 `browseVersion`；它只检测版本变化，不宣称跨请求的数据库快照。`GET /student/courses`、`URL /student/courses/:id` 和 `URL /student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；兼容课时详情另携带服务端授权的 `lessonRef`，仅供跳转 V1 学习教练后再次预览校验，前端不得由数字路由 ID 组装它。未删除，待旧调用观察后另票退役。
 - 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
 ## 已激活的 LearnerCourseProgress Interface（课时完成写侧）
@@ -509,18 +523,18 @@ interface LearnerCourseProgress {
 }
 ```
 
-- 对外只有一个 `complete` 行为；只接受受信任的合法 `student:<id>`、规范 `lesson:<id>`、正整数分钟和 canonical 追踪上下文。公共命令不接受 `courseRef/courseId`，防止调用方伪造课时所属课程。
+- 对外只有一个 `complete` 行为；只接受受信任的合法 `student:<id>`、规范 `lesson:<id>`、正整数分钟和 canonical 追踪上下文。公共命令不接受 `courseRef` / `courseId`，防止调用方伪造课时所属课程。
 - 生产 Processor 从课时反查激活课程，内部统一本人直接项目与活跃班级项目授权；缺失、越权或非课时目标统一 `not_found`，不暴露存在性。
 - 同一学生/课时在 Prisma 事务内获取 advisory lock；`StudyRecord` 新建或更新、`lesson_completed` 学习证据和 `learning-evidence.recorded.v1` Outbox 同事务提交。证据失败、幂等冲突或结果不可解释时不保留半成品记录。
 - 幂等指纹只由学生、课时和学习时长组成；同键同输入可使用新 request/correlation/重试时间重放原结果，不二次进事务；同键不同业务输入返回 `idempotency_conflict`。
-- 结果使用 `learnerRef/courseRef/lessonRef`、`created | updated`、进度、可选 `nextLessonRef`、标准时间与 `evidenceRefs`。Handler 对不可能的零课时进度、非安全引用或空证据失败关闭。
-- `POST /student/learning-lessons/:lessonRef/complete` 是学生自主学习的 canonical HTTP 边界：严格只接受 `{ schemaVersion: 1 }`，由服务端当前过渡 policy 固定计入 15 分钟，不接受客户端课程或时长，且不向客户端暴露证据字段。它保留核心原有幂等/授权/事务语义；未来的 source-version 语义需随核心命令一并演进，不能在 Adapter 臆造。`POST /student/study-records` 仍是旧 HTTP Adapter：将数字 `lessonId` 转为稳定引用，将结果转回原 `message/existing/progress/nextLessonId` 形状，不向旧客户端暴露证据字段。`StudentService.createStudyRecord` 与其进度计算已删除。
+- 结果使用 `learnerRef` / `courseRef` / `lessonRef`、`created | updated`、进度、可选 `nextLessonRef`、标准时间与 `evidenceRefs`。Handler 对不可能的零课时进度、非安全引用或空证据失败关闭。
+- `POST /student/learning-lessons/:lessonRef/complete` 是学生自主学习的 canonical HTTP 边界：严格只接受 `{ schemaVersion: 1 }`，由服务端当前过渡 policy 固定计入 15 分钟，不接受客户端课程或时长，且不向客户端暴露证据字段。它保留核心原有幂等/授权/事务语义；未来的 source-version 语义需随核心命令一并演进，不能在 Adapter 臆造。`POST /student/study-records` 仍是旧 HTTP Adapter：将数字 `lessonId` 转为稳定引用，将结果转回原 `message` / `existing` / `progress` / `nextLessonId` 形状，不向旧客户端暴露证据字段。`StudentService.createStudyRecord` 与其进度计算已删除。
 
 ## 已激活的 Intervention Interface（P2-C/P5）
 
 ### ParentTaskSummary v1
 
-- 根 `learning-core/public/v1` 导出 `PARENT_TASK_SUMMARY`、`ParentTaskSummary` 与 Intervention 的三个只读 Port（reminder、当前任务、calendar）。公开列表只返回 `safeTitle`、`lastReminderAt` 与 `{ kind: 'parent_task_summary', ref }`；详情额外只返回 canonical taskType/status/plannedAt/dueAt。任何 raw taskRef、reminder parentId、message/reply、标题和描述均不属于 DTO、URL 或 cursor。
+- 根 `backend/src/learning-core/public/v1` 导出 `PARENT_TASK_SUMMARY`、`ParentTaskSummary` 与 Intervention 的三个只读 Port（reminder、当前任务、calendar）。公开列表只返回 `safeTitle`、`lastReminderAt` 与 `{ kind: 'parent_task_summary', ref }`；详情额外只返回 canonical taskType/status/plannedAt/dueAt。任何 raw taskRef、reminder parentId、message/reply、标题和描述均不属于 DTO、URL 或 cursor。
 - `GET /parent/children/:childId/learning-calendar?month=YYYY-MM` 只接受 `month` 这一个 query key，返回 `{ days: [{ localDate, planned, completed, pending, skipped }], calendarScope }`；日期路由只接受 `calendarScope` 与可选 opaque cursor，固定 50 条 keyset。两路成功或失败均 `Cache-Control: private, no-store`，不含 taskRef、destination、标题说明或写入参数；scope/cursor 绑定 revision 与服务器固化 `throughLocalDate`，过期、revision 或可用日变化返回稳定错误并要求重读月摘要。
 - `GET /parent/task-summary-children` 以同一 capability 返回可选择的授权孩子；`GET /parent/children/:childId/task-summaries?cursor=` 与 `GET /parent/children/:childId/task-summaries/destinations/:destinationRef` 都要求可信 `activeRole=parent`。handler 的 deny 为 `not_found:404`，失效/篡改 token 为 `invalid_command:400`，授权或 source/task 完整性故障为 `dependency_unavailable:503`；guard 前 401/403 仍沿既有非 LearningCore envelope。
 - destination/cursor 是 actor/role/learner/view 绑定的 AES-GCM token。列表固定 20 条，以首次 `asOf` 和 `sentAt DESC,dailyTaskId DESC` tuple keyset 翻页；详情先验证 reminder source，再读取 task。`StudyTasksDaily.taskDate` 是 plannedAt，teacher_assignment 仅在 publication scheduledFor 一致时给 dueAt，其他任务 dueAt 为 null。
@@ -536,12 +550,12 @@ interface Intervention {
 ```
 
 - `complete_task` 由受信任学生 actor、追踪上下文和不透明 `daily-task:<id>` 调用；教师 `assign` 只接受授权班级与其受信任学生稳定引用。调用方不接触 Prisma Model 或学习事实写入 Interface。
-- Intervention 内部校验任务归属和可完成状态，把 `StudyTasksDaily.status/completedAt` 与 `task_completed` 事实放在同一 Prisma 事务；教师批次为每名目标学生创建同一状态机下的独立任务与 `teacher_task_assigned` 事实。
+- Intervention 内部校验任务归属和可完成状态，把 `StudyTasksDaily.status` / `completedAt` 与 `task_completed` 事实放在同一 Prisma 事务；教师批次为每名目标学生创建同一状态机下的独立任务与 `teacher_task_assigned` 事实。
 - 相同幂等键和相同任务返回原结果；同一幂等键改投另一任务返回 `idempotency_conflict`；同一任务用新请求重试也只保留一条完成事实。
-- 证据写入失败时任务状态回滚。`not_found/forbidden/invalid_command/invalid_state/idempotency_conflict/dependency_unavailable` 在 HTTP Adapter 映射为稳定状态码和 `errorCode`。
+- 证据写入失败时任务状态回滚。`not_found` / `forbidden` / `invalid_command` / `invalid_state` / `idempotency_conflict` / `dependency_unavailable` 在 HTTP Adapter 映射为稳定状态码和 `errorCode`。
 - 学生旧路由仍返回 `{ message: '任务已完成', taskId, completedAt }`，不向客户端暴露 `evidenceRefs`。未来 Module 可直接注入 `INTERVENTION`，不调用学生 Controller。
 - `progress({ view: 'teacher_task_worklist' })` 对授权班级后端权威聚合每批次的完成率、未完成学生稳定引用和已完成任务的效果证据引用；教师任务反馈只在任务完成后可写入。`parent_support` 不属于本票的教师干预闭环。
-- `materialize_plan_item`（ADR-0009）是 LearningPlan 专用窄命令：只接收核心已验证的 `learnerRef`、`planSourceRef`、任务类型/标题/排期快照与幂等上下文，在同一原始 Prisma 事务创建（或幂等复用）正式 `StudyTasksDaily`、`plan_item_committed` 证据和对应 Outbox。该事实以 `plan_item` 来源引用 `plan-item:<id>` 或 `family-agreement:<id>`，结果带正式 `taskRef/taskType`，并固定以任务 `createdAt` 为发生时间；因此同一业务快照使用新的请求、关联或发生时间重试仍返回原任务且不追加事实/Outbox。它表示学生承诺计划行动而非教师布置或任务完成；排序、优先级与家庭约定规则不进入 Intervention。角色 Controller 不得直接调用该命令。
+- `materialize_plan_item`（ADR-0009）是 LearningPlan 专用窄命令：只接收核心已验证的 `learnerRef`、`planSourceRef`、任务类型/标题/排期快照与幂等上下文，在同一原始 Prisma 事务创建（或幂等复用）正式 `StudyTasksDaily`、`plan_item_committed` 证据和对应 Outbox。该事实以 `plan_item` 来源引用 `plan-item:<id>` 或 `family-agreement:<id>`，结果带正式 `taskRef` / `taskType`，并固定以任务 `createdAt` 为发生时间；因此同一业务快照使用新的请求、关联或发生时间重试仍返回原任务且不追加事实/Outbox。它表示学生承诺计划行动而非教师布置或任务完成；排序、优先级与家庭约定规则不进入 Intervention。角色 Controller 不得直接调用该命令。
 
 ## 已激活的 LearningPlan Interface（P6）
 
@@ -559,19 +573,19 @@ interface LearningPlan {
 }
 ```
 
-既有根 `LEARNING_CALENDAR_POLICY` 的 `LearningCalendarPolicy` 保持 `scope()`、`localDate()` 与 `range({ startDate, endDate })` 的输入和 DTO 不变。`month({ yearMonth })` 由同一 owner 返回严格 Gregorian 自然月的完整有序 `localDates`、`localStart/localEnd` 和半开 UTC 边界，供 Activity 月历使用，消费者不得自行计算月底或日期序列。`normalizeClosedPeriod({ selector })`：`week(anchorDate)` 归一化为 ISO 周一至周日，`month(yearMonth)` 归一化为严格 Gregorian 自然月，`range(startDate,endDate)` 复用原有含首含尾范围；三者均返回 `{ type, timezone, timezoneSource: 'system_default', localStart, localEnd, periodStart, periodEnd, localDayCount, policyVersion }`。`periodStart/periodEnd` 是各自本地零点（结束取下一本地日）的 UTC ISO instant，故 DST 可为 23 或 25 小时。只有内部受信任服务器 `CalendarClock` 判定 `periodEnd <= now` 才返回；调用方不能传入时间或时区。生产固定 `Asia/Shanghai`；内部算法可验证显式 IANA 时区。非法 selector/日期/月、反向范围或未关闭周期统一为 `invalid_command`，时钟缺失或非法值失败关闭为 `dependency_unavailable`，不得回退机器时区、UTC、浏览器或调用方时间。
+既有根 `LEARNING_CALENDAR_POLICY` 的 `LearningCalendarPolicy` 保持 `scope()`、`localDate()` 与 `range({ startDate, endDate })` 的输入和 DTO 不变。`month({ yearMonth })` 由同一 owner 返回严格 Gregorian 自然月的完整有序 `localDates`、`localStart` / `localEnd` 和半开 UTC 边界，供 Activity 月历使用，消费者不得自行计算月底或日期序列。`normalizeClosedPeriod({ selector })`：`week(anchorDate)` 归一化为 ISO 周一至周日，`month(yearMonth)` 归一化为严格 Gregorian 自然月，`range(startDate,endDate)` 复用原有含首含尾范围；三者均返回 `{ type, timezone, timezoneSource: 'system_default', localStart, localEnd, periodStart, periodEnd, localDayCount, policyVersion }`。`periodStart` / `periodEnd` 是各自本地零点（结束取下一本地日）的 UTC ISO instant，故 DST 可为 23 或 25 小时。只有内部受信任服务器 `CalendarClock` 判定 `periodEnd <= now` 才返回；调用方不能传入时间或时区。生产固定 `IANA 时区 Asia/Shanghai`；内部算法可验证显式 IANA 时区。非法 selector/日期/月、反向范围或未关闭周期统一为 `invalid_command`，时钟缺失或非法值失败关闭为 `dependency_unavailable`，不得回退机器时区、UTC、浏览器或调用方时间。
 
-- `guardian_family_agreements` 是只读家长契约：`proposed`/`confirmed` 始终可查；`rejected`/`invalidated` 按 `asOf` 的 `Asia/Shanghai` 本地日保留含当天最近 90 日。`effectiveStatusAt` 对 proposed 为 `proposedAt`，其余终态为权威 `statusChangedAt`；终态缺该时间、快照/签名密钥/迁移不可用均失败关闭。授权 allow 必须返回并由用例采用 canonical `parentRef + learnerRef`；首页在同一个 REPEATABLE READ 中取得 PostgreSQL transaction timestamp、投影并写入 module-private TTL snapshot，续页在一个 REPEATABLE READ 原子读取 snapshot+items 并核对期望页长。快照列是 Prisma UTC-naive `timestamp(3)`，janitor 以 PostgreSQL `transaction_timestamp() AT TIME ZONE 'UTC'` 比较，绝不使用应用机或上海墙钟；cursor 仅签名 `{ snapshotRef, position }`；TTL 默认 15 分钟、配置只能缩短，过期、越界、篡改、跨家长/孩子复用或撤权均不回退动态分页。
+- `guardian_family_agreements` 是只读家长契约：`proposed`/`confirmed` 始终可查；`rejected`/`invalidated` 按 `asOf` 的 `IANA 时区 Asia/Shanghai` 本地日保留含当天最近 90 日。`effectiveStatusAt` 对 proposed 为 `proposedAt`，其余终态为权威 `statusChangedAt`；终态缺该时间、快照/签名密钥/迁移不可用均失败关闭。授权 allow 必须返回并由用例采用 canonical `parentRef + learnerRef`；首页在同一个 REPEATABLE READ 中取得 PostgreSQL transaction timestamp、投影并写入 module-private TTL snapshot，续页在一个 REPEATABLE READ 原子读取 snapshot+items 并核对期望页长。快照列是 Prisma UTC-naive `timestamp(3)`，janitor 以 PostgreSQL `transaction_timestamp() AT TIME ZONE 'UTC'` 比较，绝不使用应用机或上海墙钟；cursor 仅签名 `{ snapshotRef, position }`；TTL 默认 15 分钟、配置只能缩短，过期、越界、篡改、跨家长/孩子复用或撤权均不回退动态分页。
 
 - migration `20260828020000_add_guardian_family_agreement_page_snapshots` 只新增私有 snapshot 与 item 表、索引和约束。发布必须先执行 migration，再部署读取代码并配置至少 32 字节的 `GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET`；`GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED=false` 是只关闭 #65 家长读取 surface 的窄回滚开关，关闭时 HTTP 失败关闭且不触达 LearningPlan，不影响既有 #19 家庭约定写路径；janitor 继续以 PostgreSQL `transaction_timestamp()` 清理。回滚顺序是先关读取、至少保留 janitor 至最大 TTL 加观察期、另票以纯新增 migration 删表，不能手工 drop snapshot 表，因为旧 cursor 应按到期失败关闭而非回退动态分页。
 
-- LearningPlan 拥有「今天先做什么」的完整决策：候选归一化（教师任务/复测到期/薄弱巩固/课程下一课）、固定六层优先级、学生本地日期（首期固定 `Asia/Shanghai`，无个人时区）、当日计划版本（`LearningPlanVersion` + `LearningPlanItem`，`changeReason` 记录重排原因）与家庭约定生命周期（`FamilyAgreement`，乐观并发由 `stateVersion` 守卫）。
+- LearningPlan 拥有「今天先做什么」的完整决策：候选归一化（教师任务/复测到期/薄弱巩固/课程下一课）、固定六层优先级、学生本地日期（首期固定 `IANA 时区 Asia/Shanghai`，无个人时区）、当日计划版本（`LearningPlanVersion` + `LearningPlanItem`，`changeReason` 记录重排原因）与家庭约定生命周期（`FamilyAgreement`，乐观并发由 `stateVersion` 守卫）。
 - `learner_today_plan` 至多 1 条 `mainItem`，其余为 `optionalItems`；每条计划项携带稳定 `itemRef`、来源类型、优先级层级/原因和领域 `action`（`enter_task` 已物化任务 / `commit_plan_item` 待学生承诺）。`action.target` 必须为 `teacher_task(taskRef)`、`spaced_retest(taskRef, cycleRef, lessonRef)`、`course_lesson(lessonRef)` 或 canonical `reinforcement_practice(lessonRef, chapterRef, knowledgePointRef)`；`action`、计划项和家庭约定快照均不包含 Vue 路由或 HTTP 细节。存量含三个 `questionRefs` 的 reinforcement JSON 只归一为 retired，不能再提交或恢复题目。前端只能在边缘映射这些领域引用；无权威 target 必须失败关闭。课程课时完成仅在 CTA 显式携带的 `taskRef` 上经 Intervention 完成；复测走既有 spaced-retest 命令，其任务完成仍由 LearningUnit 委托 Intervention。
-- 计划项不是任务。普通 `commit_plan_item` 与家庭约定 `confirm/reschedule` 通过 Intervention `materialize_plan_item` 窄命令物化正式任务；canonical reinforcement target 以 `plan-item:<id>` 作为 selection business key 调用 `LearningUnit.start_reinforcement_cycle`，由该周期经 Intervention 创建或重放唯一的五题初始任务，LearningPlan 不得再物化第二项任务。强化 target 目前不能进入家庭约定排期，固定以 `dependency_unavailable` 失败关闭，避免以 agreement 再造第二任务。任务完成仍只由 `Intervention.complete_task` 写状态。`task_completed` 事件经 `LearningEvents` 提交后订阅触发当日 replan（主项完成或更高优先级候选出现时版本递增）。
+- 计划项不是任务。普通 `commit_plan_item` 与家庭约定 `confirm` / `reschedule` 通过 Intervention `materialize_plan_item` 窄命令物化正式任务；canonical reinforcement target 以 `plan-item:<id>` 作为 selection business key 调用 `LearningUnit.start_reinforcement_cycle`，由该周期经 Intervention 创建或重放唯一的五题初始任务，LearningPlan 不得再物化第二项任务。强化 target 目前不能进入家庭约定排期，固定以 `dependency_unavailable` 失败关闭，避免以 agreement 再造第二任务。任务完成仍只由 `Intervention.complete_task` 写状态。`task_completed` 事件经 `LearningEvents` 提交后订阅触发当日 replan（主项完成或更高优先级候选出现时版本递增）。
 - 并发安全：同一学生的 replan 在 Prisma 事务内以 `pg_advisory_xact_lock(20260826, learnerId)` 串行；家庭约定提议在 learner 事务锁和 `status='proposed'` 的 `(learnerId,candidateKey)` 部分唯一索引下收敛。每个约定幂等键被独立映射到指纹和 agreement：同键不同输入冲突；丢响应换键仍复用同一进行中候选；约定终态后可再次提议。
 - 授权边界：学生只能读/写本人计划与约定；家长 `guardian_action_candidates`/`propose_family_agreement` 必须先经 LearningAccess 证明已确认绑定，越权统一 `forbidden`，不暴露关系细节。教师端本票不暴露计划路由。
 - 家庭约定时间语义（支撑 #65 家长只读状态追踪）：`proposedAt` 为提议成功写入的服务端时间，初始状态 `proposed`；`statusChangedAt` 只在状态实际离开 `proposed`（进入 confirmed/rejected/invalidated）时写入服务端业务时间，初始为 null；`confirmedAt` 与 `confirmedFor` 仅 confirmed 有值，改期保留最初 `proposedFor` 与最终 `confirmedFor`。同键重放、并发状态收敛和纯读取不得改变 `proposedAt`/`statusChangedAt` 或其他既有状态事实；客户端不得自行推断这些时间。
-- 持久化为纯新增四张表（migration `20260826190000_add_learning_plan`），不改既有表；回滚等价于 drop 四表并回退代码，旧 `/student/daily-tasks` 兼容入口不受影响。
+- 持久化为纯新增四张表（migration `20260826190000_add_learning_plan`），不改既有表；回滚等价于 drop 四表并回退代码，旧 `URL /student/daily-tasks` 兼容入口不受影响。
 
 ## P1-C V2 Chat Gateway 试点契约
 
@@ -585,7 +599,7 @@ interface LearningPlan {
 ## P1-D V1 SSE LearningUnit 契约
 
 - `STUDENT_V1_SSE_AI_GATEWAY_ENABLED` 默认是 `false`。关闭时保留 V1 现有模型选择、流式调用和回退语义；开启时用同一 `AI_GATEWAY_MODEL_ALIASES` 解析业务 alias。
-- 开启后，V1 SSE 仅读取模型的 `provider/modelCode/maxTokensLimit` 与业务启用状态，不读取 `encryptedApiKey`；流式失败可在同一 Gateway alias 上做非流式回退，但不得改走国内供应商直连。
+- 开启后，V1 SSE 仅读取模型的 `provider` / `modelCode` / `maxTokensLimit` 与业务启用状态，不读取 `encryptedApiKey`；流式失败可在同一 Gateway alias 上做非流式回退，但不得改走国内供应商直连。
 - 普通对外 SSE 仍为 `event: start` → 零个或多个 `data: {"t":...}` → `event: done`。round-aware SSE 不输出非持久 start；每个 text/done/error 帧带持久 `id:`，业务失败后不再输出 done。
 - `completed` 事件只在助手消息与会话计数已持久化后发出；来源字段、附件命令映射、路由和 SSE 帧形状保持 V1 兼容。
 - round-aware SSE 使用 additive `LearningRoundStreamAttempt` 与 `LearningRoundStreamJournal`；attempt 固化 `student-v1:<sessionId>` conversation ref、session FK 和 `replayable | invalidated` 状态，journal 必须以 attempt FK 写入。单会话软删先在同一 Prisma transaction 标记 receipt invalidated，live claim 同时转为 failed，之后 replay/append/settle 失败关闭；普通 V1 SSE 兼容路径不依赖该 journal。clearAll 的物理 journal/attempt participant 尚未接入，遇到绑定流记录时在删除消息前稳定 409，避免半删与孤儿。
@@ -593,7 +607,7 @@ interface LearningPlan {
 ## P1-E Embedding Gateway 契约
 
 - 业务侧只通过内部 `EmbeddingPort.embed({ modelAlias, texts, dimension, textType })` 请求向量；该 Interface 不接受 provider、endpoint、API Key 或 SDK 参数。
-- Gateway `POST /v1/embeddings` 只接受业务 alias、文本数组、期望维度和 `query | document` 用途；它以配置的真实模型、endpoint、凭据和固定维度请求上游，并返回标准 `{ data: [{ index, embedding }] }`。客户端传来的 `apiKey/providerKey` 不会向上游透传。
+- Gateway `POST /v1/embeddings` 只接受业务 alias、文本数组、期望维度和 `query | document` 用途；它以配置的真实模型、endpoint、凭据和固定维度请求上游，并返回标准 `{ data: [{ index, embedding }] }`。客户端传来的 `apiKey` / `providerKey` 不会向上游透传。
 - 默认 `EMBEDDING_PROVIDER=dashscope` 不变。只有显式配置 `EMBEDDING_PROVIDER=gateway`、`AI_GATEWAY_EMBEDDING_ALIAS` 且 Gateway 已部署对应 alias 时，教材向量化才走 Gateway；本地 Ollama 与 lexical 仍是各自明确的本地模式。
 - Gateway alias 不可用、固定维度不匹配、上游超时/拒绝/不可用均返回稳定错误；切流失败以 `EMBEDDING_PROVIDER` 回到已验证的前一模式，不在业务 Module 增加提供商分支。
 
@@ -622,10 +636,10 @@ interface LearningPlan {
 
 - `DocumentImportService.run(documentId, standard | automatic | ocr)` 是知识库文档进入解析链的唯一协调入口；普通上传、ZIP、预览确认、单文档重解析、手动 OCR 与替换文件均复用它，Controller/CRUD Service 不再自行决定 Parser 与 OCR 的串联。
 - `standard` 只走格式解析；`automatic` 先走格式解析，仅当 PDF 的 `totalChunks=0` 或 `qualityStatus=3` 时尝试 OCR；`ocr` 是人工明确触发的 OCR 路径。OCR 仍只负责远程识别与它原有的原子产物替换，不被拆成独立微服务。
-- 同一进程内同一文档的并发导入请求复用同一个执行结果；每次结束后由协调器统一回写 KnowledgeBase 的 `totalChunks/parseStatus`。Parser/OCR 本身保留可重复执行的清理/原子替换语义，因此可从 `KnowledgeDocument` 的持久状态由既有重解析/OCR端点恢复。
+- 同一进程内同一文档的并发导入请求复用同一个执行结果；每次结束后由协调器统一回写 KnowledgeBase 的 `totalChunks` / `parseStatus`。Parser/OCR 本身保留可重复执行的清理/原子替换语义，因此可从 `KnowledgeDocument` 的持久状态由既有重解析/OCR端点恢复。
 - 上传后的后台执行仍是进程内 best-effort，不宣称为持久队列；若进程在后台执行前或中途退出，应以文档状态和显式重试恢复，而不是将其误认为已完成的异步任务。
 
-## DocumentVersioning 管理读侧契约：`/api/knowledge-admin`
+## DocumentVersioning 管理读侧契约：`URL /api/knowledge-admin`
 
 `KnowledgeDocument` 仍是 legacy 兼容根。B1 新增版本私有表和 `DocumentVersioning` 生命周期能力：同一 `(documentId, idempotencyKey)` 仅可重放相同 canonical input fingerprint；`building → ready | failed`、失败标记、attempt token 与 `stateVersion` 都经预期版本 CAS 失败关闭。`ready` document version、其 source/artifact 和 ready retrieval generation/vector 不可原地修改或删除；root current 与 retrieval current 分别由同根复合外键保护的 pointer 派生。generation 固化 `documentKind`、`retrievalMode` 以及适用的 model alias/dimension 策略快照，不能从文件名或进程配置推断。
 
@@ -635,9 +649,9 @@ B1 历史迁移只 expand；`audit-document-version-backfill.ts` 继续强制 po
 
 | 方法 | 路径 | 输入 | 返回与边界 |
 |---|---|---|---|
-| GET | `/knowledge-admin/documents/:documentId/versions?cursor=&limit=` | 正整数 document ID；`limit` 1–100，默认 20 | `VersionPageDto { items, nextCursor }`；generation DESC、versionRef DESC。条目仅含 stable `versionRef`、generation/status、标题/文件名/media type/大小、source/structure hash 摘要、时间与 artifact 完整度计数。 |
-| GET | `/knowledge-admin/documents/:documentId/versions/:versionRef/outline?cursor=&limit=` | 同上；`versionRef` 必须是 `document-version:<documentId>:<generation>` | `VersionOutlinePageDto`；chapterNo、sortOrder、outlineRef ASC。仅返回 outline/section stable ref、标题、页码、排序、hash 摘要和完整度。 |
-| GET | `/knowledge-admin/documents/:documentId/versions/compare?leftVersionRef=&rightVersionRef=` | 同一 logical document 的两个不同 version ref | 仅两个 `ready` generation 可比较，返回标题、页/排序/hash/完整度的摘要差异；不返回正文或自动匹配结果。 |
+| GET | `URL /knowledge-admin/documents/:documentId/versions?cursor=&limit=` | 正整数 document ID；`limit` 1–100，默认 20 | `VersionPageDto { items, nextCursor }`；generation DESC、versionRef DESC。条目仅含 stable `versionRef`、generation/status、标题/文件名/media type/大小、source/structure hash 摘要、时间与 artifact 完整度计数。 |
+| GET | `URL /knowledge-admin/documents/:documentId/versions/:versionRef/outline?cursor=&limit=` | 同上；`versionRef` 必须是 `document-version:<documentId>:<generation>` | `VersionOutlinePageDto`；chapterNo、sortOrder、outlineRef ASC。仅返回 outline/section stable ref、标题、页码、排序、hash 摘要和完整度。 |
+| GET | `URL /knowledge-admin/documents/:documentId/versions/compare?leftVersionRef=&rightVersionRef=` | 同一 logical document 的两个不同 version ref | 仅两个 `ready` generation 可比较，返回标题、页/排序/hash/完整度的摘要差异；不返回正文或自动匹配结果。 |
 
 stable ref 固定为 `document-version:<documentId>:<generation>`、`document-outline-version:<versionRef>:<chapterNo>`、`document-section-version:<outlineRef>:<sectionNo>`，不得以数字内部主键作为长期身份。分页 cursor 是绑定 actor/document/(version)/view/sort/limit/last key 的 HMAC opaque token，续页重新读取；签名配置或底层读取不可用为 `503`。畸形 ID/ref/cursor/limit 为 `400`，不存在 document/version 为 `404`，cross-document ref、非 ready compare 或不合法版本数据为 `409`。
 
@@ -660,30 +674,30 @@ receipt-bound worker 在私有产物写入后中断且租约到期时，不得�
 - source 只从 `DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT` 读取并复制到私有 staging，必须匹配审计 hash/size，原文件不移动、不删除；
 - legacy artifact 在 repeatable-read 快照中重新计算完整 digest，再转换成 generation stable refs；
 - `FAILED` block 默认拒绝；只有未展示、未进入 RAG、类型为 `noise` 且未被 chunk 引用的 block 才可被确定性排除，新 root quality 仅从保留 block 派生；
-- apply 只调用 `begin/inspectBuild/resumeBuilding/writeArtifacts/promoteDocument`，中断重放仍复用 generation 1；
+- apply 只调用 `begin` / `inspectBuild` / `resumeBuilding` / `writeArtifacts` / `promoteDocument`，中断重放仍复用 generation 1；
 - audit run/item 记录备份引用、artifact manifest、ready version 或失败码；公开输出只含 documentId、versionRef 和状态，不含文件路径或正文；
 - 八年级整本书 bootstrap 只接受两个同知识库的 ready version，所有 Lesson 必须经 `CourseContentScopeBinding` 固定 outline/section；全部绑定成功前课程保持 draft。无 section 的总复习范围绑定 outline。该 bootstrap 不自动创建 `KnowledgePoint`。
 
 ## #108 Courses Admin 正式内容绑定契约
 
-以下 `/api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`，唯一例外是下述受控的八年级数学建课命令：它只允许同时拥有 `course:edit` 与 `knowledge_base:view` 的管理会话调用，并以知识库、课程名与每课固定 binding 的持久化唯一性安全复用。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
+以下 `URL /api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`，唯一例外是下述受控的八年级数学建课命令：它只允许同时拥有 `course:edit` 与 `knowledge_base:view` 的管理会话调用，并以知识库、课程名与每课固定 binding 的持久化唯一性安全复用。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
 
 | 方法 | 路径 | 输入 | 返回与语义 |
 |---|---|---|---|
-| GET | `/content-bindings?lessonId?` | 可选正整数 lessonId | stable binding 白名单数组；不含内部 ID、FK 或 scope fingerprint |
+| GET | `URL /content-bindings?lessonId?` | 可选正整数 lessonId | stable binding 白名单数组；不含内部 ID、FK 或 scope fingerprint |
 | POST | `/content-bindings` | `{ lessonId, documentVersionRef, outlineVersionRef?, sectionVersionRef? }` | 仅 draft/published course 下 lesson 与 ready、同源 versioned range；同 actor/key 同命令重放 |
-| POST | `/content-bindings/:bindingRef/replace` | 上述范围 + `{ reason }` | 显式创建 successor 并退役 predecessor；新 ready 绝不自动替代，历史 scope 保留 |
-| POST | `/content-bindings/:bindingRef/retire` | `{ reason }` | 幂等退役 active binding，保留历史与审计 |
-| POST | `/knowledge-points/:id/reassign-lesson` | `{ lessonId, expectedUpdatedAt, reason }` | 只改未来父 lesson；严格 UTC 毫秒乐观并发，不回填历史 publication |
+| POST | `URL /content-bindings/:bindingRef/replace` | 上述范围 + `{ reason }` | 显式创建 successor 并退役 predecessor；新 ready 绝不自动替代，历史 scope 保留 |
+| POST | `URL /content-bindings/:bindingRef/retire` | `{ reason }` | 幂等退役 active binding，保留历史与审计 |
+| POST | `URL /knowledge-points/:id/reassign-lesson` | `{ lessonId, expectedUpdatedAt, reason }` | 只改未来父 lesson；严格 UTC 毫秒乐观并发，不回填历史 publication |
 | POST | `/grade8-math-bootstrap` | `{ knowledgeBaseId, courseName }` | 仅同时具有 `course:edit`、`knowledge_base:view` 的管理会话；仅接受八年级数学知识库内 current-ready 且已提取目录的 1–2 个版本，创建或复用整本书课程、每课 immutable scope binding 后才发布；actor 固定为当前认证用户，不接收版本 ref 或 actorId |
 
-binding 输出只可含 `bindingRef/lessonRef/documentVersionRef/outlineVersionRef?/sectionVersionRef?/generation/status/stateVersion/createdAt/retiredAt?/retireReason?/supersedesBindingRef?`。数据库以同源复合 FK、Restrict、永久 `(scopeFingerprint,generation)` unique、active partial unique、lesson/ready/course trigger 和 actor+idempotency unique 失败关闭；写事务先锁 actor+key，再按 lesson root → active binding → target ready range 固定顺序执行。
+binding 输出只可含 `bindingRef` / `lessonRef` / `documentVersionRef` / `outlineVersionRef?` / `sectionVersionRef?` / `generation` / `status` / `stateVersion` / `createdAt` / `retiredAt?` / `retireReason?` / `supersedesBindingRef?`。数据库以同源复合 FK、Restrict、永久 `(scopeFingerprint,generation)` unique、active partial unique、lesson/ready/course trigger 和 actor+idempotency unique 失败关闭；写事务先锁 actor+key，再按 lesson root → active binding → target ready range 固定顺序执行。
 
 `audit-course-content-bindings.ts --dry-run` 在 REPEATABLE READ 只读事务内输出可续跑 checkpoint 和脱敏计数，分类 version missing、unbound、multiple candidates、unit/section parent 与 broken chain；不按名称、标题或 AI 相似度创建 binding。
 
 ## #49A LearningAsset 私有内部契约
 
-`backend/src/learning-core/learning-asset/` 只向同一 Learning Core 的受信任实现暴露 `LearningAssetOwner`；根 `public/v1`、角色 HTTP、前端和客户端 DTO 均不导出。稳定用例为 `withOwnerTransaction`、`stage`、`readStaged`、`claimUsage`、`authorizeUsageRevocation`、`revokeUsage` 与 `reconcile`。
+`backend/src/learning-core/learning-asset/` 只向同一 Learning Core 的受信任实现暴露 `LearningAssetOwner`；根 `backend/src/learning-core/public/v1`、角色 HTTP、前端和客户端 DTO 均不导出。稳定用例为 `withOwnerTransaction`、`stage`、`readStaged`、`claimUsage`、`authorizeUsageRevocation`、`revokeUsage` 与 `reconcile`。
 
 `PaperIntakeAssetOwner` 是同目录私有组合 Port：`stagePaperIntake` 只接收已由私有 ingress 收到的文件并返回 opaque assetRef；`claimPaperIntakeForOcr` 只把该 asset 绑定到规范 `paper-assessment:<id>` usage；`readPaperIntakeOnce` 仅接受前一步进程内 capability，在重验 student、purpose、有效 usage、期限与私有对象后向受信 OCR adapter 返回一次内存字节。它不返回路径、storage key、grant 或 URL；学生 HTTP 已完成 ingress→assetRef→OCR 接线，OCR 完成或失败以 `revokePaperIntake` 复用既有 revoke/cleanup intent。已有 attempt 与教师收集上传保留只读兼容边界，不新建 Blob 或删除管线。
 
@@ -705,12 +719,12 @@ interface LearningEvidence {
 }
 ```
 
-- 每条事实必须包含全局幂等键、学生引用、行为类型、来源类型/引用、内容引用、知识点引用、发生时间和类型化结果；`requestId/correlationId/causationId` 由受信任调用上下文提供。
+- 每条事实必须包含全局幂等键、学生引用、行为类型、来源类型/引用、内容引用、知识点引用、发生时间和类型化结果；`requestId` / `correlationId` / `causationId` 由受信任调用上下文提供。
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 提供按学生、行为、来源和数量裁剪的事实读取，并以 `occurredAt + evidenceId` 复合顺序返回不透明游标；调用方不接触 Prisma Model、表名或裸数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
 - 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、间隔复测、错题订正、变式题、`LearnerCourseProgress.complete`、`Intervention.complete_task`、计划项 `materialize_plan_item` 与教师任务发布/反馈会写入类型化证据。计划项物化只写 `plan_item_committed`，不得伪装为 `teacher_task_assigned` 或 `task_completed`；它的正式任务、事实和 Outbox 同事务，重放不追加第二条事实或事件。Ask、微测、复测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测、复测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
-- V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
+- V2 HTTP 响应仍严格保持 `userMessage` / `assistantMessage` / `queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
 P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日任务完成和教师任务发布/反馈已收口；家长支持和其他旧进度写入仍处于兼容窗。
@@ -729,7 +743,7 @@ interface LearningEvents {
 ```
 
 - 新增事实、对应 `learning-evidence.recorded.v1` 和业务状态处于同一 Prisma 事务；事实或 Outbox 任一写入失败，整个业务动作回滚。相同事实重放不会生成第二条事件。
-- 事件固定包含 `eventId/eventType/aggregateRef/stateVersion/correlationId/causationId/occurredAt/payload`。payload 只含证据引用、学生引用、行为/来源、内容/知识点引用和类型化结果，不复制 `evidence.summary/inputHash`、私密问答正文或完整答案。
+- 事件固定包含 `eventId` / `eventType` / `aggregateRef` / `stateVersion` / `correlationId` / `causationId` / `occurredAt` / `payload`。payload 只含证据引用、学生引用、行为/来源、内容/知识点引用和类型化结果，不复制 `evidence.summary` / `inputHash`、私密问答正文或完整答案。
 - 事务提交后，`LearningEventOutboxPump` 通过 `InProcessLearningEvents` 至少一次交付。订阅者异常或尚无订阅者时记录尝试次数和错误摘要，5 秒后可重试；只有全部当前订阅者成功后才标记 `published`。
 - 至少一次意味着订阅者必须按 `eventId` 幂等。当前事件以不可变 `learning-evidence:<id>` 为 aggregate，每个 aggregate 只有 stateVersion 1 或事实结果版本；不承诺跨 aggregate 全局顺序。
 - 当前 Adapter 只覆盖单体进程内订阅，没有持久化消费者 offset，也不是跨服务消息代理。未来拆服务前必须新增数据库 claim/lease 或消息代理 Adapter，不能让角色端轮询 Outbox 表。
@@ -737,7 +751,7 @@ interface LearningEvents {
 
 ## P4-A LearnerInsight 内部读模型契约
 
-权威只读 Interface 位于 `backend/src/learning-core/insight/public/v1/`，但不会从学习核心根 `public/v1` 导出：
+权威只读 Interface 位于 `backend/src/learning-core/insight/public/v1/`，但不会从学习核心根 `backend/src/learning-core/public/v1` 导出：
 
 ```ts
 interface LearnerInsightReader {
@@ -748,7 +762,7 @@ interface LearnerInsightReader {
 - Nest 组装会订阅 `learning-evidence.recorded.v1`。生产消费者先以 `evidenceRef` 重读已提交的单条事实，逐字段核对事件后再在同一 opaque `sourceVersion` fence 下归约全部事实；核对或分页失败应保留 Outbox 重试。以 eventId 保存处理凭证，并在同一事务更新 Insight 快照；相同事件重复交付返回 duplicate，不重复累计。
 - 同一学生的事件在 PostgreSQL 事务级锁内串行归约。状态先后使用 `occurredAt + 数字 evidenceId`，较旧或同毫秒低序号事实不能覆盖较新阶段。
 - 当前知识点阶段为 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery | stable_mastery`。普通微测 3/3 进入等待阐述，满分阐述进入初步掌握；只有第 3—7 天内同轮、同知识点集的间隔复测再次 3/3 才进入稳定掌握，未满分回到需要巩固。变式练习或纠错不能单独提升掌握等级。
-- 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数，以及内部 `masteryThroughSourceVersion/masteryAlgorithmVersion`。每个知识点的 `masteryIndex` 仅由可验证事实决定：无有效微测为 `null`；0–1/3 为 25、2/3 为 50、3/3 为 60、通过同轮阐述为 75、合法延迟复测 3/3 为 90，复测未满分回到 50。聊天文本只能进入事实候选，不能直接打分。
+- 快照返回 `sourceVersion` / `evidenceCount` / `asOf` / `correlationId` / `recentEvidenceRefs`、活动计数和知识点证据计数，以及内部 `masteryThroughSourceVersion` / `masteryAlgorithmVersion`。每个知识点的 `masteryIndex` 仅由可验证事实决定：无有效微测为 `null`；0–1/3 为 25、2/3 为 50、3/3 为 60、通过同轮阐述为 75、合法延迟复测 3/3 为 90，复测未满分回到 50。聊天文本只能进入事实候选，不能直接打分。
 - 内部重建逐页回放同一 Evidence fence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。私有 `backend/scripts/rebuild-learner-insights.ts --cursor=<last learner id>` 每次最多处理 100 位学生、逐行输出 JSONL checkpoint；失败不吞没并以非零退出，HTTP 不暴露该维护命令。
 - 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。三端 `learning-insight` 已只经 `LearningProjection` 间接读取。当前不发布 insight updated 事件。
 - migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
@@ -766,11 +780,11 @@ interface LearningAccess {
 }
 ```
 
-- 当前只接受 `learner_insight.read`。请求携带由受信任认证 Adapter 构造的 `ActorContext`、`student:<id>` 学生引用与 `requestId/correlationId/occurredAt`；客户端不能自由声明角色。
+- 当前只接受 `learner_insight.read`。请求携带由受信任认证 Adapter 构造的 `ActorContext`、`student:<id>` 学生引用与 `requestId` / `correlationId` / `occurredAt`；客户端不能自由声明角色。
 - 生产 Adapter 仍核对账号启用状态和数据库实际角色。仅学生本人获得 `learner_full`；同一用户 ID 同时拥有启用的学生/家长角色时，以 `accessMode=shared_self` 只授权本人 `guardian_summary` 且不查询关系表；存在有效关系的独立家长以 `accessMode=guardian_binding` 获得 `guardian_summary`；教师最多获得 `instructor_summary`，并必须携带可验证的班级/学科 assignment 与 `learning_summary_without_private_content` 字段策略。
-- `BoundLearnerListResult.learners[]` 稳定返回 `{ learnerRef, displayName, accessMode }`。#19 FamilyAgreement 必须沿用 `parent:<id> → student:<id>`：`shared_self` 两个数字 ID 相同且不得创建 `ParentChild/GuardianRelationState/Event`；`guardian_binding` 继续依赖关系生命周期。
+- `BoundLearnerListResult.learners[]` 稳定返回 `{ learnerRef, displayName, accessMode }`。#19 FamilyAgreement 必须沿用 `parent:<id> → student:<id>`：`shared_self` 两个数字 ID 相同且不得创建 `ParentChild` / `GuardianRelationState` / `Event`；`guardian_binding` 继续依赖关系生命周期。
 - 存量 `ParentChild` 已回填为 active 兼容投影；新关系通过 `LearningAccess.changeRelation` 的申请、学生/管理员确认或拒绝、解绑状态机变更。待确认不授权，解绑后兼容投影立即失效。
-- 家长管理清单只返回 active、双方账号启用且拥有对应 `parent/student` 角色的绑定，并按 relationRef 数值稳定排序；同 ID 双角色固定返回 `shared_self` 且不暴露可解绑目标。管理解绑必须 receipt-first，并以关系版本 CAS 同事务写状态、事件与兼容投影；同键同指纹可重放，不同指纹稳定冲突。
+- 家长管理清单只返回 active、双方账号启用且拥有对应 `parent` / `student` 角色的绑定，并按 relationRef 数值稳定排序；同 ID 双角色固定返回 `shared_self` 且不暴露可解绑目标。管理解绑必须 receipt-first，并以关系版本 CAS 同事务写状态、事件与兼容投影；同键同指纹可重放，不同指纹稳定冲突。
 - `backend/scripts/audit-guardian-relation-lifecycle.ts` 是只读发布审计：核对 state/event 连续版本与合法 from/to、active 兼容投影一致性、receipt 指纹/结果和 migration baseline 唯一有效性；不修复或写入业务表。本票无 Schema migration。
 - 任课教师班级范围由 `ClassTeacher + 启用 Class + 启用 ClassStudent` 证明。当前生产 Adapter 只允许 `head_teacher` 的班级摘要；现有 `TeacherProfile.subjects` 只是全局教师学科列表，不能证明具体班级的任课学科，因此 `subject`、`assistant` 在新增可审计的班级—教师—学科关系前默认拒绝。单一教学项目关系不会自动扩大为对学生全部画像的访问。
 - 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。
@@ -789,9 +803,9 @@ interface LearningProjection {
 }
 ```
 
-- #95 教师专用 `LearningProjection.read({ view: 'teacher_paper_batch_result', actor, batchRef, context })` 先读取不含成员的 owner scope；整卷分支随后先验证当前班级、完整分页中唯一的 course/binding，再读取当前 roster，最后执行 owner-scoped repeatable-read snapshot。confirmed child 仅在其 published receipt 指向同 learner、同 `reviewed_whole_paper` source、`status=completed` 的 committed `paper_assessment_submitted` Evidence 时可计 finalized；无 child/未确认计 unconfirmed，child/Evidence/快照缺失或畸形计 unavailable，编排/依赖故障计 failed，abandoned/expired 直映射，失权计 redacted。授权 decision 与 snapshot token 都要在输出前复核，任一漂移丢弃并仅重试一次。公开结果只返回 `batchRef/stateVersion/fixedItemCount` 和七个稳定 availability 计数（含 `unavailableItemCount`）；绝不返回 learner、attempt、grant、asset、Evidence、题目、答案、OCR、评分、coverage 或原始 receipt。聚合白名单或守恒异常稳定失败关闭；现有教师 HTTP 仅透传该安全投影，不代表 #95 最终分析、共性错题或完整批改闭环已交付。
-- #111 的私有 `TeacherPaperBatchPermit`/intake 与 `PaperAssessmentBatch` 共享 sealed kind：兼容 permit 省略 kind 时只能是 `micro_3 + unitRef`；`reviewed_whole_paper` 必须带 `bindingRef + courseRef`，且 binding 等于 teaching scope。kind/scope、成员顺序、指纹和 business key 都进入 claim/recovery/replay 比对；同 key 的跨整点 replay 忽略新候选 expiry 并复用首次 sealed deadline。`TEACHER_WHOLE_PAPER_BATCH_MODE` 的 create/upload/read 独立门禁（shadow 需 allowlist 和 activatedAt）。教师仅可用 `POST /api/teacher/paper-assessment-batches/reviewed-whole-paper`（body 严格为 opaque `classRef/bindingRef/courseRef/learnerRefs`，2—60 人，必带 `Idempotency-Key`）创建固定容量整卷 batch；上传 guard 在 Multer 前校验当前 mode/batch/item/scope/未过期及一成员一 grant 的短 lease，冲突返回 `Retry-After`。`POST /api/teacher/paper-assessment-batches/:batchRef/items/:itemRef/whole-paper` 只接受 opaque UUID path、一个至多 10MB 的私有 PDF/JPEG/PNG/WebP 和必带 `Idempotency-Key`；服务端安全 display name 代替原文件名，Controller 不得读取 ORM、路径、assetRef、hash 或 child Store。创建/上传与 `GET /api/teacher/paper-assessment-batches/:batchRef` 都固定 `Cache-Control: private, no-store`；安全 progress 只含 batch/item/learner opaque refs、版本、计数、严格白名单 phase/uploaded/expired，当前授权二次复验后才可附 child `{attemptRef,state,nextAction}`；不得返回 grant、asset、OCR、答案、Evidence 或结果。batch 仍只允许 `micro_3` 的 `attemptRef` 或整卷的 `wholePaperChildRef` 之一；#95 的安全结果读侧分别按 kind 走各自的受限 source，二者都不得直接暴露 child/outcome。
-- `GET /api/teacher/whole-paper-assessments/:attemptRef` 只接受小写 UUID attempt 路径和当前 `activeRole=teacher`；Controller 不读取 ORM、不组装草稿，而是调用 ReviewedWholePaper 的 owner-scoped 授权 reader。读前后均复验当前班级、学生、课程与 binding 范围，失权返回 `403 access_revoked`，不存在或非原 operator 返回 `404`，响应固定 `Cache-Control: private, no-store`。安全 draft projection 仅返回 `attemptRef/state/attemptVersion/activeRevision`、页面 `blockRef/pageNumber/text`、项目的公开计分/处置状态与当前 revision 汇总；不返回 owner、范围、asset、hash、OCR 原始 payload、题库 snapshot 或私有 revision。
+- #95 教师专用 `LearningProjection.read({ view: 'teacher_paper_batch_result', actor, batchRef, context })` 先读取不含成员的 owner scope；整卷分支随后先验证当前班级、完整分页中唯一的 course/binding，再读取当前 roster，最后执行 owner-scoped repeatable-read snapshot。confirmed child 仅在其 published receipt 指向同 learner、同 `reviewed_whole_paper` source、`status=completed` 的 committed `paper_assessment_submitted` Evidence 时可计 finalized；无 child/未确认计 unconfirmed，child/Evidence/快照缺失或畸形计 unavailable，编排/依赖故障计 failed，abandoned/expired 直映射，失权计 redacted。授权 decision 与 snapshot token 都要在输出前复核，任一漂移丢弃并仅重试一次。公开结果只返回 `batchRef` / `stateVersion` / `fixedItemCount` 和七个稳定 availability 计数（含 `unavailableItemCount`）；绝不返回 learner、attempt、grant、asset、Evidence、题目、答案、OCR、评分、coverage 或原始 receipt。聚合白名单或守恒异常稳定失败关闭；现有教师 HTTP 仅透传该安全投影，不代表 #95 最终分析、共性错题或完整批改闭环已交付。
+- #111 的私有 `TeacherPaperBatchPermit`/intake 与 `PaperAssessmentBatch` 共享 sealed kind：兼容 permit 省略 kind 时只能是 `micro_3 + unitRef`；`reviewed_whole_paper` 必须带 `bindingRef + courseRef`，且 binding 等于 teaching scope。kind/scope、成员顺序、指纹和 business key 都进入 claim/recovery/replay 比对；同 key 的跨整点 replay 忽略新候选 expiry 并复用首次 sealed deadline。`TEACHER_WHOLE_PAPER_BATCH_MODE` 的 create/upload/read 独立门禁（shadow 需 allowlist 和 activatedAt）。教师仅可用 `POST /api/teacher/paper-assessment-batches/reviewed-whole-paper`（body 严格为 opaque `classRef` / `bindingRef` / `courseRef` / `learnerRefs`，2—60 人，必带 `Idempotency-Key`）创建固定容量整卷 batch；上传 guard 在 Multer 前校验当前 mode/batch/item/scope/未过期及一成员一 grant 的短 lease，冲突返回 `Retry-After`。`POST /api/teacher/paper-assessment-batches/:batchRef/items/:itemRef/whole-paper` 只接受 opaque UUID path、一个至多 10MB 的私有 PDF/JPEG/PNG/WebP 和必带 `Idempotency-Key`；服务端安全 display name 代替原文件名，Controller 不得读取 ORM、路径、assetRef、hash 或 child Store。创建/上传与 `GET /api/teacher/paper-assessment-batches/:batchRef` 都固定 `Cache-Control: private, no-store`；安全 progress 只含 batch/item/learner opaque refs、版本、计数、严格白名单 phase/uploaded/expired，当前授权二次复验后才可附 child `{attemptRef,state,nextAction}`；不得返回 grant、asset、OCR、答案、Evidence 或结果。batch 仍只允许 `micro_3` 的 `attemptRef` 或整卷的 `wholePaperChildRef` 之一；#95 的安全结果读侧分别按 kind 走各自的受限 source，二者都不得直接暴露 child/outcome。
+- `GET /api/teacher/whole-paper-assessments/:attemptRef` 只接受小写 UUID attempt 路径和当前 `activeRole=teacher`；Controller 不读取 ORM、不组装草稿，而是调用 ReviewedWholePaper 的 owner-scoped 授权 reader。读前后均复验当前班级、学生、课程与 binding 范围，失权返回 `403 access_revoked`，不存在或非原 operator 返回 `404`，响应固定 `Cache-Control: private, no-store`。安全 draft projection 仅返回 `attemptRef` / `state` / `attemptVersion` / `activeRevision`、页面 `blockRef` / `pageNumber` / `text`、项目的公开计分/处置状态与当前 revision 汇总；不返回 owner、范围、asset、hash、OCR 原始 payload、题库 snapshot 或私有 revision。
 - `POST /api/teacher/whole-paper-assessments/:attemptRef/confirm` 仅接受 `{ expectedAttemptVersion, expectedRevision }` 和现有命令追踪头；`POST .../abandon` 仅接受 `{ expectedAttemptVersion }`。两者均由当前 `activeRole=teacher`、owner-scoped 当前授权读取和 owner CAS 共同判定，响应 `private, no-store`。前端只在 GET 返回的 `ready_to_confirm` 状态显示确认，在可变草稿状态显示放弃；每次操作经显式二次确认后仍重新读取服务器投影，不乐观修改状态。
 
 ### PeriodicLearningSummary 阶段总结
@@ -803,7 +817,7 @@ interface PeriodicLearningSummary {
 }
 ```
 
-- 根 `public/v1` 新增 `PeriodicLearningSummary` 与 `PERIODIC_LEARNING_SUMMARY`；公开命令仅允许学生本人 `request_stage_summary`，返回持久 job receipt。持久化、lease、Evidence fence、revision、角色 snapshot 和 Outbox 都是 Module 私有实现。
+- 根 `backend/src/learning-core/public/v1` 新增 `PeriodicLearningSummary` 与 `PERIODIC_LEARNING_SUMMARY`；公开命令仅允许学生本人 `request_stage_summary`，返回持久 job receipt。持久化、lease、Evidence fence、revision、角色 snapshot 和 Outbox 都是 Module 私有实现。
 - 阶段总结把其显式日期无计算地传给根 `LearningCalendarPolicy.normalizeClosedPeriod({ selector: { type: 'range', ... } })`；Calendar 独占通用 Gregorian/timezone/已关闭判定和受信任时钟。Summary 继续独占 366 天上限、学生授权、总结类型、幂等和生成规则，不接收调用方 `asOf`，也不重复解析 `periodEnd`。
 - `LearningAccess` capability `periodic_learning_summary.read` 使用当前关系：学生本人、有效亲子绑定家长、可证教师教学关系；`LearningProjection` 在 Source 调用前完成授权，按角色只读 student/guardian/teacher snapshot，不动态重裁剪 payload。
 - 学生 Adapter：`POST /api/student/learning-summaries/stage`（活动 job 202、终态复用 200，必须提供 `Idempotency-Key`）；`GET /api/student/learning-summaries/jobs/:jobId`；`GET /api/student/learning-summaries?type=stage&cursor?&limit?`；`GET /api/student/learning-summaries/:summaryRef`；`GET /api/student/learning-summaries/:summaryRef/revisions`。历史路由只接受这三个 query key，`limit` 为 1–50 的无前导零十进制；请求 body 与 route ref 均严格解码。非本人或不存在统一不泄漏内部 job/error/payload。
@@ -814,7 +828,7 @@ interface PeriodicLearningSummary {
 
 - 教师班级复盘 Adapter：`POST /api/teacher/classes/:classId/teaching-reviews` 要求当前 `teacher` activeRole 与 `Idempotency-Key`，请求仅为严格互斥顶层 `{ type: 'week', anchorDate } | { type: 'month', yearMonth } | { type: 'stage', startDate, endDate }`。所有 selector 均只由 `LearningCalendarPolicy.normalizeClosedPeriod` 固定 Asia/Shanghai、policy version 与已结束判定；顶层 selector 与 policy version 绑定 fingerprintVersion 2 的 job receipt。响应及 latest/history 均为 `private, no-store`。
 
-- #28 扩展只增加自动化 cursor、refresh intent/inbox 与 job `trigger/businessKey`。首期固定 `system_default/Asia/Shanghai`；自动和迟到修订不接受客户端幂等键。相同 automatic period 或 refresh generation 重放复用同一 job，下一 generation 才创建新 late-evidence job。Evidence committed fence 仅供 Summary 私有最终事务使用，不成为根公共契约；无 generated-event subscriber 时既有安全停放语义不变。`teaching-review-input.changed.v1` 是 Intervention → Summary 的私有安全输入：当前 sealed payload 仅接受 `schemaVersion: 1`、eventRef、classRef、`changeKind: task_completed` 和单一 `affectedAt`；Summary 以 eventRef inbox 幂等，只提升同 class、覆盖该时点且已完成最新的自然周/月 refresh intent。它不携带、也不复制任何任务状态；未来 changeKind 必须先扩展事件 union、decode 与 Summary owner，不能静默消费。
+- #28 扩展只增加自动化 cursor、refresh intent/inbox 与 job `trigger` / `businessKey`。首期固定 `system_default（使用 IANA 时区 Asia/Shanghai）`；自动和迟到修订不接受客户端幂等键。相同 automatic period 或 refresh generation 重放复用同一 job，下一 generation 才创建新 late-evidence job。Evidence committed fence 仅供 Summary 私有最终事务使用，不成为根公共契约；无 generated-event subscriber 时既有安全停放语义不变。`teaching-review-input.changed.v1` 是 Intervention → Summary 的私有安全输入：当前 sealed payload 仅接受 `schemaVersion: 1`、eventRef、classRef、`changeKind: task_completed` 和单一 `affectedAt`；Summary 以 eventRef inbox 幂等，只提升同 class、覆盖该时点且已完成最新的自然周/月 refresh intent。它不携带、也不复制任何任务状态；未来 changeKind 必须先扩展事件 union、decode 与 Summary owner，不能静默消费。
 
 - #141 学生周期总结提醒是 `PeriodicLearningSummary` 内部的 payload-free inbox，不复用通用通知或家长/教师提醒。仅 `periodic-learning-summary.generated.v1` 的 `week | month` revision 消费时创建一条记录；`stage` 忽略，`summaryRef` 唯一保证至少一次重放不重复。记录只含提醒/总结稳定引用、学生、类型、本地起止日、生成时间与 `readAt`，不复制摘要正文；标记已读前必须再次证明该学生拥有完全匹配的 immutable `student` snapshot。
 - #24 教师班级复盘最小出口：`POST /api/teacher/classes/:classId/teaching-reviews` 仅接受严格互斥的 week/month/stage selector 与必需 `Idempotency-Key`，返回 job receipt；`GET` 同路径返回最新安全 aggregate，`GET .../history` 返回不可变 revision 摘要。每次命令或读取均重新经班主任 roster capture 授权，三路固定 `Cache-Control: private, no-store`；响应只含范围、revision 与 reducer 的名单/活动/任务聚合，不含 learner、Evidence、答案或输入 hash。detail/revisions 另返回持久 review `generatedAt`、冻结输入完整度计数、`suggestionCandidates`，以及新 revision 持久的 `knowledgePointTargets`：每项仅含稳定 `knowledgePointRef`、正式任务发布时冻结的安全展示名与同一知识点的 8 个 `effectAtClose` 桶/分母；只把其中 `needsReinforcement`、`incompleteFollowUp` 映射为带该知识点快照的确定性候选。latest/history 不公开知识点明细；读取绝不回查当前知识点名，且不返回 learner、答案、Evidence、任务/attempt refs、hash 或备注。历史 revision 若在该 additive snapshot 之前生成，可只保留总量候选且 `knowledgePointTargets=[]`。`CLASS_TEACHING_REVIEW_MODE` 缺失/非法/`off` 时新出口稳定返回 `feature_disabled` 且 worker 不领取 Job；`shadow` 仅 `CLASS_TEACHING_REVIEW_SHADOW_ALLOWLIST` 中规范 `teacher:<id>` 可显式生成和读取，`enabled` 才向全部已授权班主任开放。新生成 revision 的任务聚合保留既有总数，并新增 `tasks.cohortAtClose`：仅计 `dueAt ?? scheduledFor` 落在该半开周期的正式教师任务，按期末冻结为提前完成、按期完成、期内逾期、期末待完成或已跳过；其状态桶与分母守恒。`tasks.effectAtClose` 同样只按期末前 #23 lifecycle 的 latest attempt 返回固定 8 桶与分母；其中 `needsReinforcement`、`incompleteFollowUp` 是确定性需行动事实，但不自动创建任务。旧不可变 revision 可不含这些追加字段。
@@ -824,13 +838,13 @@ interface PeriodicLearningSummary {
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
 - `GET /api/student/learning-activity` 与 `GET /api/student/learning-activity/:activityRef` 是 #45 的受限 Adapter：只接受 `activeRole=student` 的当前本人、严格 timeline/calendar query 或空详情 query，并经 `learner_activity.read` 的 self-only 授权。Projection 从 `LearningEvidenceReader` 的持久 activity identity index 提供时间线、月历与安全汇总，canonical 列表和详情 ref 固定为 `learning-activity:<uuid>`，timeline cursor 也是该 opaque ref；月历返回本地日期连续 streak。Index 只保存 evidence pointer、展示类型与本地日，所有 Evidence 事件由 Inbox source fence 确认；回填、Inbox 或 sourceVersion 未追平时稳定 `dependency_unavailable`，HTTP 删除 access audit 与内部引用并固定 `Cache-Control: private, no-store`。旧加密详情 ref 仅保留兼容读取，绝不作为新的列表输出。
 - `GET /api/student/dashboard` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_dashboard' })`，Controller 不读取 Prisma 或重算指标；返回既有 Dashboard JSON 形状。看板的 `learningIndex` 前端标签为“学习活跃度”，只由练习正确率与连续学习等活跃事实组成，不能解释为知识掌握；掌握阶段继续只读 `learner_insight`。自 P6 起 Dashboard 投影不再携带 `todayPlan`：今日学习单唯一来源是 `GET /api/student/today-learning`（LearningPlan），前端不得再从 Dashboard 聚合推导「今天学什么」。
-- `GET /api/student/study-analysis` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_study_analysis' })`，Controller 不读取 Prisma 或重算指标；返回既有 `stats/accuracyTrend/courseProgress/weakKnowledge/suggestions` JSON 形状。`weakKnowledge` 仅表示 `wrongCount > 0` 的待订正题目按学科聚合，不表达掌握。
+- `GET /api/student/study-analysis` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_study_analysis' })`，Controller 不读取 Prisma 或重算指标；返回既有 `stats` / `accuracyTrend` / `courseProgress` / `weakKnowledge` / `suggestions` JSON 形状。`weakKnowledge` 仅表示 `wrongCount > 0` 的待订正题目按学科聚合，不表达掌握。
 - `GET /api/parent/children/:childId/learning-insight` 只接受认证上下文中带有 `parent` 角色的当前用户；客户端只提供正整数孩子标识，是否存在已确认绑定由 LearningAccess 统一判断，Controller 不查询或泄露关系状态。非目标角色都在调用 Projection 前被拒绝。
 - `GET /api/parent/children/:childId/ai-guidance` 只接受当前 `parent`；Controller 先读取并核对 `guardian_learning_overview + guardian_summary + learnerRef`，未授权前不触达 Guidance 缓存。`GUARDIAN_GUIDANCE_AI_GATEWAY_ENABLED` 默认关闭；关闭或 `GUARDIAN_GUIDANCE_MODEL_ALIAS` 缺失时返回 `{ status: 'unavailable' }`，不查缓存、不调模型。启用后唯一输入是 `pendingTasks`、`completedTasks`、`initialMasteryCount` 和至多三个知识点展示名；缓存键为 `guardianId + learnerId + sha256(safeInput + promptVersion + modelAlias)`，模型仅经 `ChatCompletionPort` 且必须返回严格 `focus`、`supportAction`、`communicationScript` 三键 JSON。成功返回 ready 与该三键、`inputVersion`；非法输出、超时、依赖或缓存失败一律 unavailable，不泄露缓存存在或生成学习事实/风险/任务。
 - `GET /api/teacher/students/:studentId/learning-insight` 只接受认证上下文中带有 `teacher` 角色的当前用户；客户端只提供正整数学生标识，Controller 不接收任课范围或字段权限，由 LearningAccess 从可验证关系生成 `teachingScope`。非教师在调用 Projection 前被拒绝。
 - `GET /api/teacher/learning-students` 只接受受信任教师身份，通过 `LearningAccess.listAuthorizedLearners` 列出当前在职班主任在活跃班级内可读的活跃学生。结果只包含稳定 `learnerRef`、受信任姓名和班级引用，并返回清单审计引用；学科教师/助教在班级—学科关系可证前不进入清单。
-- 角色 Adapter 只从 `learning-core/public/v1` 导入公共契约，共用外层 `common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
-- 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/masteryStatus/accessAuditRef/activity`；知识点可返回 `masteryIndex`、`masteryBand` 与三项布尔证据摘要。学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`；家长 `guardian_summary` 只可含指数、等级、三项摘要和最后观察时间，必须删除 evidenceRefs、单题、答案与聊天内容；教师仍须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
+- 角色 Adapter 只从 `backend/src/learning-core/public/v1` 导入公共契约，共用外层 `backend/src/common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
+- 成功结果保持 `LearningProjectionResult` 的 `view` / `scope` / `status` / `sourceVersion` / `asOf` / `correlationId` / `freshness` / `masteryStatus` / `accessAuditRef` / `activity`；知识点可返回 `masteryIndex`、`masteryBand` 与三项布尔证据摘要。学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`；家长 `guardian_summary` 只可含指数、等级、三项摘要和最后观察时间，必须删除 evidenceRefs、单题、答案与聊天内容；教师仍须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
 - 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null` 与 `masteryStatus: insufficient_data`；投影落后于事实版本时返回 `freshness: updating` 与 `masteryStatus: rebuild_required`，不得把旧指数作为当前结论。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
 - 学生首页、学习分析页和成长档案的画像区域都与各自主数据同时发起读取，但不得阻塞主内容先展示；成长档案不得再用旧 `abilityChanges` 正确率计算掌握阶段。教师学情页必须先经 `listAuthorizedLearners()` 读取受信任只读清单，匹配后才可读取画像，不得复用全局班级 CRUD 或信任 URL 姓名。四处只经前端 `learning-insight` Module 将稳定阶段码映射为“需要强化 / 等待思路阐述 / 初步掌握 / 证据积累中”数量，保留整体 `insufficient_data` 和 `updating` 语义。三端角色路径、清单解包和家长/教师 `learnerRef` 响应校验由单一 `LearningInsightHttpAdapter` 收口，资源 Module 统一处理局部加载/失败、重试时过期响应丢弃和学生页主数据非阻塞；教师页明确提示只展示任课摘要，不包含私密对话或原始证据。不得将 Dashboard 活跃度、旧 `weakPoints`、`study-analysis.weakKnowledge` 或成长档案 `abilityChanges` 回退为掌握结论。家长 `learning-overview`/页面、周期报告和证据详情下钻仍待续；不得因当前切流宣称家庭闭环或三端页面已经完成。
 
@@ -845,7 +859,7 @@ interface ContentSupply {
 ```
 
 - 请求只包含受信任 `requesterRef`、不透明 `contentRef`、问题、可选 `sourceRefs` 和结果上限；调用方不传数据库 ID、文件路径、解析状态或向量配置。
-- `requesterRef` 的角色语义必须由内部 ContentAccess 明确区分：只有 `student:*` 可继承 `ProjectStudent/ClassStudent` 的教材绑定；`parent:*` 与 `teacher:*` 不得因数字 ID 与学生重合而继承学生绑定，只能使用显式用户/角色知识库授权；管理员仍须同时通过持久化管理员角色与启用状态校验。
+- `requesterRef` 的角色语义必须由内部 ContentAccess 明确区分：只有 `student:*` 可继承 `ProjectStudent` / `ClassStudent` 的教材绑定；`parent:*` 与 `teacher:*` 不得因数字 ID 与学生重合而继承学生绑定，只能使用显式用户/角色知识库授权；管理员仍须同时通过持久化管理员角色与启用状态校验。
 - `ready` 结果只返回稳定的 content/source/document/excerpt/revision 引用、检索模式、教材片段和来源身份。当前旧 RAG 数字标识的解析只存在于 ContentSupply 内部兼容层，不泄漏给未来调用 Module。
 - 不可用结果固定为 `not_ready | not_accessible | failed`，并配套稳定 code；无效的显式来源范围按空范围处理，不能回退成全库检索。
 - 生产 `CONTENT_SUPPLY` 必须由 Nest 组装并绑定 `PrismaContentSupplyAdapter`；测试和未来 Module 可使用 `InMemoryContentSupply`。生产调用不得静默绕过该 token。
@@ -857,9 +871,9 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 
 - `QUESTION_SUPPLY.select` 当前只接受学生本人、稳定 chapter/primary knowledge-point 引用、目标难度、用途、排除集和业务幂等键；教师选择必须等待具备 learner/course 授权证明的后续内部用例，不能凭 teacher ref 放行。
 - `QUESTION_SUPPLY.suggestForPaperCandidate` 是只读、学生本人、`lessonRef + candidateRef + recognizedText` 的窄建议用例。它仅在同一 lesson 中从 approved、启用、版本/hash 完整且可确定判分的客观题返回至多 5 个规范化精确匹配；结果只有 opaque `suggestionRef`、来源标签、题型、题干和选项。该 ref 不是题目 ID、resolution 或 selection，不能接入确认命令；PaperAssessment 只消费它的安全投影，不访问 Question Prisma 表。
-- `PAPER_QUESTION_SELECTION_OWNER.fixPaperSelection` 是 content/PaperAssessment 组合的私有 token，不从根 `public/v1` 导出；它仅在 PaperAssessment 已核验学生本人、当前 OCR attempt 与 server-derived candidate text 后调用。它把三个 opaque candidate/suggestion 对固定为 learner + attempt business key 的 immutable reviewed snapshot；答案和可判分映射仅留在 `QuestionSelectionGrader` 私有 snapshot，根 `QUESTION_SUPPLY` 仍只有安全读题能力。
+- `PAPER_QUESTION_SELECTION_OWNER.fixPaperSelection` 是 content/PaperAssessment 组合的私有 token，不从根 `backend/src/learning-core/public/v1` 导出；它仅在 PaperAssessment 已核验学生本人、当前 OCR attempt 与 server-derived candidate text 后调用。它把三个 opaque candidate/suggestion 对固定为 learner + attempt business key 的 immutable reviewed snapshot；答案和可判分映射仅留在 `QuestionSelectionGrader` 私有 snapshot，根 `QUESTION_SUPPLY` 仍只有安全读题能力。
 - 生产选择只使用 approved、启用、来源/主知识点/章节/难度/答案/讲解完整且具备可判分客观结构的题目。选择决定按 learner + business key 持久化，重放返回同一安全快照；同键异输入为 `idempotency_conflict`。
-- 公开 selection 只含题面、选项、stable question/snapshot refs 与 snapshot hash，不含 correctAnswer、analysis 或私有判分材料；持久快照按字段白名单重建并拒绝任何额外敏感字段。`QuestionSelectionGrader` 与审核 `QuestionReviewOwner` 均仅为 LearningUnit/管理端内部注入，绝不从根 `public/v1` 导出；审核会重验在用 `admin_super` 身份、expected review version 与 `(adminRef, idempotencyKey)` 收据。
+- 公开 selection 只含题面、选项、stable question/snapshot refs 与 snapshot hash，不含 correctAnswer、analysis 或私有判分材料；持久快照按字段白名单重建并拒绝任何额外敏感字段。`QuestionSelectionGrader` 与审核 `QuestionReviewOwner` 均仅为 LearningUnit/管理端内部注入，绝不从根 `backend/src/learning-core/public/v1` 导出；审核会重验在用 `admin_super` 身份、expected review version 与 `(adminRef, idempotencyKey)` 收据。
 
 ## #23 教师任务 V2 HTTP 登记（后端已实现，默认关闭）
 
@@ -888,10 +902,10 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 
 | 方法 | 路径 | 请求 | 约束 |
 |---|---|---|---|
-| POST | `/student/wrong-question-uploads` | `multipart/form-data`，`file` 为 JPEG/PNG/WebP，最大 10MB | 仅学生本人；临时图仅在当前请求中作为既有 Chat Gateway 的 GPT/Kimi 多模态消息发送，响应完成后删除。没有已配置的视觉模型 alias 时失败关闭，绝不降级 OCR。返回 30 分钟内只能由上传学生确认的 `draftId` 与结构化卡。 |
-| POST | `/student/wrong-question-uploads/confirm` | `{ draftId, title?, userAnswer? }` | 仅本人未过期草稿；服务端用保留的 AI 卡创建原题与固定五道变式题。公共题库只标记“学生上传”，身份、原作答、错因和训练结果不公开。 |
-| GET | `/student/wrong-questions/:id/upload-training` | 无 body | 仅本人；返回当前一轮五道题的安全题面，不返回答案或解析。 |
-| POST | `/student/wrong-questions/:id/upload-training` | `{ answers: [{ questionId, answer }] }`，恰 5 项 | 仅本人；全对才标记错题已掌握。任意错误保留旧轮结果，并生成下一轮五题。 |
+| POST | `URL /student/wrong-question-uploads` | `MIME multipart/form-data`，`file` 为 JPEG/PNG/WebP，最大 10MB | 仅学生本人；临时图仅在当前请求中作为既有 Chat Gateway 的 GPT/Kimi 多模态消息发送，响应完成后删除。没有已配置的视觉模型 alias 时失败关闭，绝不降级 OCR。返回 30 分钟内只能由上传学生确认的 `draftId` 与结构化卡。 |
+| POST | `URL /student/wrong-question-uploads/confirm` | `{ draftId, title?, userAnswer? }` | 仅本人未过期草稿；服务端用保留的 AI 卡创建原题与固定五道变式题。公共题库只标记“学生上传”，身份、原作答、错因和训练结果不公开。 |
+| GET | `URL /student/wrong-questions/:id/upload-training` | 无 body | 仅本人；返回当前一轮五道题的安全题面，不返回答案或解析。 |
+| POST | `URL /student/wrong-questions/:id/upload-training` | `{ answers: [{ questionId, answer }] }`，恰 5 项 | 仅本人；全对才标记错题已掌握。任意错误保留旧轮结果，并生成下一轮五题。 |
 
 ## 变更规则
 
@@ -909,7 +923,7 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 
 ## AI 教练指令库（2026-09-04）
 
-`/teacher/prompts` 复用现有指令管理 HTTP。`POST /prompt-admin`、`PUT /prompt-admin/:id`、`DELETE /prompt-admin/:id` 和排序要求服务端当前角色为 `admin_super`；既有角色或权限清单不替代当前角色校验。读取仍要求 `prompt:view`。
+`URL /teacher/prompts` 复用现有指令管理 HTTP。`POST /prompt-admin`、`PUT /prompt-admin/:id`、`DELETE /prompt-admin/:id` 和排序要求服务端当前角色为 `admin_super`；既有角色或权限清单不替代当前角色校验。读取仍要求 `prompt:view`。
 
 创建/修改新增 `coachEnabled?: boolean`、`requiresKnowledgeBase?: boolean`，同时使用已有 `description` 作为适用场景（教练指令必填，最多 1000 字）、`systemPrompt`（1–30000 字）、`knowledgeBaseIds` 和 `status: 0 | 1 | 2`。省略 coachEnabled 保持已有指令用途；前端新建默认为教练指令草稿。通用指令不绑定知识库；教材指令绑定为空时适用于当前学生已授权教材。已发布配置最多 100 条进入选择候选，超限返回 unavailable。
 
@@ -923,12 +937,12 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 ## AI 模型管理收敛（2026-09-04）
 
-- 沿用 `/api/ai-models` 与既有 provider、模型列表、加密 Key 字段，不新增网关后台、账号同步或业务 Schema。
+- 沿用 `URL /api/ai-models` 与既有 provider、模型列表、加密 Key 字段，不新增网关后台、账号同步或业务 Schema。
 - 写入、删除、排序、刷新模型与测试要求当前 `admin_super`；普通管理员有基础权限也不能写入。
-- `/api/ai-models/provider-endpoints` 返回各提供商完整调用地址，避免自动填入截短 Base URL 后测试/聊天调用错误。
+- `URL /api/ai-models/provider-endpoints` 返回各提供商完整调用地址，避免自动填入截短 Base URL 后测试/聊天调用错误。
 - 模型投影追加 `canTest`（已配置 Key 或免 Key 的 Ollama），Key 仍只输出指纹。测试不自动开启学生可见；失败写 connectionStatus=2，提供商/模型/Key/地址变更清除连通状态和测试时间。
 - V1 学生只选择 active + allowStudentSelect + connectionStatus=1 的模型，默认模型先于排序。
-- 本轮曾引入的 `/api/ai-models/gateway`、new-api provider 和相关环境开关未发布，现已撤下，无生产兼容窗口。指令库和原 Chat Gateway alias 模式保持。
+- 本轮曾引入的 `URL /api/ai-models/gateway`、new-api provider 和相关环境开关未发布，现已撤下，无生产兼容窗口。指令库和原 Chat Gateway alias 模式保持。
 
 ## 错题本自然对话兼容扩展（#597，本地未发布）
 

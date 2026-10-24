@@ -9,6 +9,7 @@ import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-erro
 import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
 import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
 import { PhotoReferenceService } from './photo-reference.service'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(canonicalJson)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalJson(value[key])])) : value
@@ -220,6 +221,7 @@ export class PhotoCollectionService {
   private card(candidate: { card: unknown; status: string }): UploadedWrongQuestionCard {
     const card = candidate.card as UploadedWrongQuestionCard
     if (!['ready', 'source_ready', 'collected'].includes(candidate.status) || !card || typeof card.title !== 'string' || !card.title.trim() || !card.type || !Array.isArray(card.options)) throw new ConflictException('请先完成题目识别')
+    if (!validPhotoChoiceOptions(card.options)) throw new ConflictException(PHOTO_CHOICE_OPTIONS_ERROR)
     return structuredClone(card)
   }
 

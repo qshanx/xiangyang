@@ -21,7 +21,7 @@
           <button v-if="mobilePractice && practiceStartIndex > 0" class="practice-history-toggle quiet" type="button" :aria-expanded="mobileHistoryOpen" aria-controls="practice-history" @click="togglePracticeHistory">{{mobileHistoryOpen?'收起讲解':'查看讲解'}}</button>
           <details v-if="mobilePractice && mapContent" class="practice-map-history"><summary>学习地图</summary><div class="rich-copy" v-html="renderRichMarkdown(mapContent)" /></details>
           <article v-if="chat.stage==='guide'" class="message assistant learning-map" :data-status="mapReply?.status"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
-            <LearningMapSteps v-if="mapContent" :content="mapContent" :storage-key="session.key + ':map-reading'" :steps="snapshot.learningMap?.steps" :disabled="busy || waitingForSavedReply || mapReply?.status==='streaming'" :load-steps="prepareMapSteps"><div v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /></LearningMapSteps>
+            <LearningMapSteps :entry-target="mapEntryTarget" v-if="mapContent" :content="mapContent" :storage-key="session.key + ':map-reading'" :steps="snapshot.learningMap?.steps" :disabled="busy || waitingForSavedReply || mapReply?.status==='streaming'" :load-steps="prepareMapSteps"><div v-read-aloud="readAloudBinding(mapReadAloud)" class="rich-copy" v-html="mapReply?.status==='streaming'?renderStreamingMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown)):renderRichMarkdown(flowingCoachText(splitAiCoachMessage(mapContent).markdown))" /></LearningMapSteps>
             <WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /><button v-if="canPrepareMapDiagram" class="secondary" :disabled="busy||drawingMapDiagram" @click="prepareMapDiagram">{{drawingMapDiagram?'正在补绘…':'补绘示意图'}}</button><button v-if="!mapContent&&!busy" class="secondary" @click="prepareMap">查看讲解</button><button v-if="mapReply?.status==='failed'||mapReply?.status==='stopped'" class="quiet" :disabled="busy" @click="prepareMap">继续生成学习地图</button></article>
           <div class="messages"><article v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role" :data-status="message.status" :data-message-id="message.id"><span v-if="message.role==='assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role==='assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message))" v-html="message.status==='streaming'?renderStreamingMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown)):renderRichMarkdown((message.role==='assistant'?flowingCoachText(compactOptions(splitAiCoachMessage(message.content).markdown)):splitAiCoachMessage(message.content).markdown))" /><section v-if="message.role==='assistant'&&message.status==='complete'&&questionFor(message)" class="question-card" aria-label="练习题卡">
  <div class="rich-copy" v-html="renderRichMarkdown(questionFor(message)!.stem)" />
@@ -49,11 +49,11 @@
           </div>
           <div v-if="imagePreview" class="image-draft"><button class="preview-draft" type="button" aria-label="放大待发送图片" @click="draftViewer?.showModal()"><img :src="imagePreview" alt="待发送解题图片" /></button><button class="quiet" type="button" :disabled="busy || imagePreparing" @click="removeSelectedImage">移除图片</button><span v-if="imageOptimizing" role="status">正在优化图片…</span><ElButton v-if="imageOptimizationFailed" class="quiet learning-action-button" native-type="button" @click="acceptImage(pendingImage || undefined)">重试优化</ElButton></div>
           <ElButton v-if="activeOpenTask" class="secondary learning-action-button" native-type="button" :disabled="imageRestoreFailed||imagePreparing||imageOptimizationFailed||busy||controlling||waitingForSavedReply||voiceInputState!=='idle'||(!input.trim()&&!pendingImage&&!hasPendingImage)" @click="submitOpenAnswer">提交本题作答</ElButton>
+          <div ref="mapEntryTarget" class="map-composer-actions" />
           <div class="input-row"><button class="mobile-more quiet" type="button" aria-label="更多学习操作" :aria-expanded="mobileMoreOpen" aria-controls="wrong-coach-actions" @click="mobileMoreOpen=!mobileMoreOpen">＋</button><button class="desktop-upload quiet" type="button" aria-label="上传解题过程" :disabled="busy || voiceInputState !== 'idle'" @click="imageInput?.click()">＋ 上传解题过程</button><input ref="imageInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="draftTooLong" :aria-describedby="draftTooLong ? 'wrong-draft-limit' : undefined" :readonly="voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : isMobile ? (chat.stage==='practice'?'输入你的答案…':'输入你的想法…') : '说说你的想法，或上传解题过程…'" title="回车发送 · Shift+回车换行" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="finishVoiceInput" @pointercancel="cancelVoiceInput" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy||waitingForSavedReply" class="quiet" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || draftTooLong || voiceInputState !== 'idle' || (!input.trim()&&!pendingImage&&!hasPendingImage)">发送</button></div>
           <p v-if="draftTooLong" id="wrong-draft-limit" class="draft-limit-error" role="alert">草稿超过 4000 字，请缩短后发送（当前 {{ input.length }} 字）。</p>
           <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" @retry="voiceInput.refreshAvailability" />
-          <p v-if="voiceInputAvailable && voiceInputState !== 'recording' && (!isMobile || voiceInputState !== 'idle')" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInput.holdHint }}</p>
-          <div class="composer-preferences"><span>回车发送 · Shift+回车换行</span></div>
+          <p v-if="voiceInputAvailable && (voiceInputState === 'preparing' || voiceInputState === 'transcribing')" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
         </form>
         <dialog ref="draftViewer" class="draft-viewer" @click="($event.target===draftViewer)&&draftViewer?.close()"><button type="button" @click="draftViewer?.close()">关闭预览</button><img v-if="imagePreview" :src="imagePreview" alt="待发送图片大图" /></dialog>
       </section>
@@ -87,6 +87,7 @@ import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiag
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import { preparePhotoUpload } from '@/modules/photo-upload-image'
 import 'katex/dist/katex.min.css'
+const mapEntryTarget = ref<HTMLElement | null>(null)
 const PhotoSessionCoach = defineAsyncComponent(() => import('./PhotoSessionCoach.vue'))
 const photoSessionId = ref('')
 const recoveryBatchId = ref('')
@@ -319,5 +320,15 @@ const unsubscribe=subscribeSessionEpoch(()=>{abort();session.clear();snapshot.va
 onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',resizeViewport);window.removeEventListener('resize',resizeViewport);remember();disposed=true;session.dispose();abort();replyStream.dispose();unsubscribe();clearInterval(poll);clearImage()})
 </script>
 <style scoped src="./WrongQuestionCoach.css" />
-
+<style scoped>
+.map-composer-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+.map-composer-actions:empty { display:none; }
+.map-composer-actions :deep(.step-entry) { margin-top:0; }
+@media(min-width:900px) {
+ .composer:has(> .map-composer-actions:not(:empty)) { grid-template-columns:auto minmax(0,1fr) auto; }
+ .composer:has(> .map-composer-actions:not(:empty)) > .map-composer-actions { grid-column:1; grid-row:1; margin:0; align-self:center; }
+ .composer:has(> .map-composer-actions:not(:empty)) > .quick-actions { grid-column:2; }
+ .composer:has(> .map-composer-actions:not(:empty)) > .stage-continue { grid-column:3; }
+}
+</style>
 <style scoped src="./QuestionLearningTheme.css" />

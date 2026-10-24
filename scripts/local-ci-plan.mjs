@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { moduleComponent } from './local-ci-modules.mjs'
+import { moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
@@ -15,13 +15,16 @@ const ciFiles = new Set([
   'scripts/wrongbook-eval/teaching-cases.json',
   'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging-provenance.spec.mjs',
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
+  'scripts/local-ci-stage-cache.mjs', 'scripts/local-ci-frontend-suites.json',
   'scripts/test/core-learning-runner.spec.mjs',
   'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
-  'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs',
+  'scripts/local-ci-build.mjs', 'scripts/local-release.sh', 'scripts/release-artifact.mjs',
+  'deploy/server-bootstrap/domestic-release.sh', 'deploy/scripts/send-domestic-artifact.sh',
+  'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
@@ -305,6 +308,7 @@ export function photoIntegrationComponent(file, before, after) {
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
   if (integrationComponents.has(file)) return [integrationComponents.get(file)]
+  if (/^docs\/verification\/(?:coach-composer-spacing|photo-composer-compact)\/(?:desktop|mobile)\.png$/.test(file)) return []
 
   if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
   if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints|agent-recognition)\.md)$/.test(file)) return []
@@ -329,7 +333,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
   if (/^deploy\/scripts\/(?:fixed-ingress-immutable-asset-lock|private-textbook-candidate-lock|grade7-math-(?:triangle|recaps)-review-rollback)\.cjs$/.test(file)) return ['backend-textbook', 'config']
-  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend']
+  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend', 'ocr']
+  if (['deploy/scripts/deploy-ocr.cjs', 'deploy/scripts/ocr-release.spec.mjs'].includes(file)) return ['config', 'ocr']
   if (/^backend\/prisma\//.test(file)) return ['backend']
   if (/^backend\/src\/(auth|identity-self-account|roles|users|permissions)\//.test(file)
     || /^backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)/.test(file)
@@ -349,6 +354,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
   if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
   if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
+  if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
+  if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
   if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) return ['gateway']
   return null
@@ -360,20 +367,15 @@ export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles =
     if (!selected) return 'full' // Unknown scope blocks the default entry below.
     for (const component of selected) scopes.add(component)
   }
-  return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
+  const selected = normalizeComponents([...scopes])
+  return selected.length > 1 ? 'partial' : selected[0] || 'docs'
 }
 function components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) {
   const scopes = new Set()
   for (const file of files) {
     for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) || []) scopes.add(component)
   }
-  for (const owner of ['backend', 'frontend']) {
-    if (scopes.has(owner)) {
-      scopes.delete(`${owner}-student-learning`)
-      if (owner === 'backend') scopes.delete('backend-textbook')
-    }
-  }
-  return [...scopes].sort()
+  return normalizeComponents([...scopes])
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 export function changes(base, source) {
@@ -422,7 +424,7 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
-  return { scope: (scope.endsWith('-student-learning') || scope === 'backend-textbook') ? 'partial' : scope, components: selected, base, source, files }
+  return { scope: moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate
@@ -430,8 +432,8 @@ export function requireFailedComponents(candidate, failedComponents) {
   const required = new Set(candidate.components)
   required.delete('docs')
   for (const component of failedComponents) required.add(component)
-  const scopes = [...required].sort()
-  return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
+  const scopes = normalizeComponents([...required])
+  return { ...candidate, scope: scopes.length > 1 || moduleComponents.includes(scopes[0]) ? 'partial' : scopes[0], components: scopes }
 }
 export function plan() {
   const requireExplicitFull = candidate => {

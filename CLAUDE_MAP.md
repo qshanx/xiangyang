@@ -35,9 +35,9 @@
 |---|---|---|
 | 后端真实组装入口 | `backend/src/app.module.ts` | 当前是扁平 NestJS 模块组装，不以旧架构报告为准 |
 | 学习核心 P1 公开 Interface | `backend/src/learning-core/public/v1/` | Ask 与 V1 SSE 已激活；生产由 Legacy Adapter 调 V1/V2，不要把它误判为已完成状态迁移 |
-| 学习事实 P2-A Interface | `backend/src/learning-core/evidence/public/v1/`、`evidence/adapters/` | `record/query` 是受信任内部 Module 的稳定 Seam，不是角色 Controller API；V2 Ask 已事务内写入，旧学习事实尚未迁完 |
-| 内容供给 P2-B Interface | `backend/src/learning-core/content/public/v1/`、`content/adapters/` | `resolve` 只暴露稳定 content/source/document/excerpt refs 和稳定失败态；Prisma、解析/OCR、向量和文件路径留在 Adapter 内 |
-| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts`、`adapters/ai-gateway/` | V2 非流式与 V1 SSE 试点均默认关闭；HTTP Adapter 只接受业务 alias，内存 Adapter 用于确定性测试 |
+| 学习事实 P2-A Interface | `backend/src/learning-core/evidence/public/v1/`、`backend/src/learning-core/evidence/adapters/` | `record` / `query` 是受信任内部 Module 的稳定 Seam，不是角色 Controller API；V2 Ask 已事务内写入，旧学习事实尚未迁完 |
+| 内容供给 P2-B Interface | `backend/src/learning-core/content/public/v1/`、`backend/src/learning-core/content/adapters/` | `resolve` 只暴露稳定 content/source/document/excerpt refs 和稳定失败态；Prisma、解析/OCR、向量和文件路径留在 Adapter 内 |
+| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts`、`backend/src/learning-core/adapters/ai-gateway/` | V2 非流式与 V1 SSE 试点均默认关闭；HTTP Adapter 只接受业务 alias，内存 Adapter 用于确定性测试 |
 | 数据模型与状态载体 | `backend/prisma/schema.prisma` | 状态归属仍需结合写入方判断，不能只看模型名 |
 | 学生端 V1 业务入口 | `backend/src/student/` | 同时承载问答、课程、练习、错题、任务和报告，当前不是理想边界 |
 | 学生端 V2 对话入口 | `backend/src/student-v2/` | 与 V1 并存，不能默认它已替代 V1 |
@@ -50,19 +50,19 @@
 
 | 路径 | 真相 |
 |---|---|
-| `backend/dist/`、`frontend/dist/` | 构建产物，禁止手改；修改对应源码后重新构建 |
+| `生成目录 backend/dist/（构建后生成）`、`生成目录 frontend/dist/（构建后生成）` | 构建产物，禁止手改；修改对应源码后重新构建 |
 | `deploy-package/` | 已跟踪的部署快照/副本，不是日常开发源码入口；变更前先确认发布流程是否仍消费它 |
-| `deliverables/` | 交接副本和历史证据，已被 `.gitignore` 忽略；不要从这里反向覆盖主工作区 |
+| `忽略目录 deliverables/（不随 Git 提供）` | 交接副本和历史证据，已被 `.gitignore` 忽略；不要从这里反向覆盖主工作区 |
 | `prototypes/ai-gateway-prototype/` | 名字仍叫 prototype，但 `deploy/scripts/deploy-ai-gateway.sh` 当前会发布其中的 `server.mjs`；它不是国内业务服务，却是迁出前的真实网关运行源码 |
-| `prototypes/deeptutor-core-lab/` | 真正的隔离后端试验：固定 DeepTutor chat 核心 + 本机 Ollama + 合成教材/题库。`run.sh` 为终端入口；没有接入正式 RAG、批改、画像、网关或发布流程，不能据此判断正式 Agent 已上线 |
+| `历史隔离实验目录 prototypes/deeptutor-core-lab/（当前快照缺失）` | 真正的隔离后端试验：固定 DeepTutor chat 核心 + 本机 Ollama + 合成教材/题库。`历史实验入口 run.sh（随上述实验目录缺失）` 为终端入口；没有接入正式 RAG、批改、画像、网关或发布流程，不能据此判断正式 Agent 已上线 |
 | `docs/Phase*.md`、历史设计报告 | 历史阶段材料，可能与当前代码和 PRD 漂移；先查当前架构、状态和 ADR |
 | `.github/`、`deploy/` | 当前尚未纳入本分支基线的发布资产；不能因本地存在就认定已进入主干 |
-| `.scratch/xiangyang-learning-product-wayfinder/` | 产品架构任务的决策地图与候选 Issue，不是运行代码；在收敛为 Spec/PRD 前保留原样，不与工程实施状态混写 |
+| `历史本地草稿目录 .scratch/xiangyang-learning-product-wayfinder/（当前快照不提供）` | 产品架构任务的决策地图与候选 Issue，不是运行代码；在收敛为 Spec/PRD 前保留原样，不与工程实施状态混写 |
 
 ## 别碰区
 
 - 真实 `.env`、API Key、SSH 私钥、数据库口令和生产凭据 —— 不读值、不改、不提交。
-- `backend/uploads/`、数据库 dump、教材原文和学生数据 —— 属于业务数据，不得进入 Git 或境外 AI 网关。
+- `运行期业务数据目录 backend/uploads/（不随 Git 提供）`、数据库 dump、教材原文和学生数据 —— 属于业务数据，不得进入 Git 或境外 AI 网关。
 - `backend/package-lock.json`、`frontend/package-lock.json` —— 只允许包管理器因明确依赖变更而更新，禁止手改。
 - `frontend/vite.config.*` 的 `/api` 代理、生产发布脚本和 Prisma 迁移 —— 改动前先说明影响、回滚和验证方式。
 
@@ -71,3 +71,10 @@
 - 拍题完整题面/后台参考（#1038）：`backend/src/student/photo-study/photo-reference.service.ts` 管任务、租约、预算和等待；`photo-recognition.service.ts` 同事务提交题面/任务；`photo-study.service.ts` 管核对/学习；`photo-collection.service.ts` 复用参考并保留收录门槛。入口与验收：`docs/specs/2026-10-07-photo-source-first-production.md`。
 
 教材服务器上传 CLI（#1051）：`scripts/textbook-upload.mjs`，四个入口 preflight/upload/status/verify；包契约、文件级续跑及验证边界见 `docs/textbook-ingestion/textbook-upload-cli.md`。仅封装现有服务器版本化服务，不启动应用或安装 MCP。
+
+## 本地签名产物发布入口（#1083）
+
+- `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 只打包，`--via-github` 可选附件中转。
+- `scripts/release-artifact.mjs`：签名包格式、校验、受限解包；`deploy/scripts/send-domestic-artifact.sh`：本机/GitHub→服务器传输。
+- `deploy/server-bootstrap/domestic-release.sh`：固定受限接收程序，须由管理员安装后启用。
+- `.runtime/local-release/`：生成的隔离源码、依赖缓存与构建包，不是维护源码，不提交。操作文档为 `docs/GitHub-CI-CD发布手册.md`。

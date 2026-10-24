@@ -3,12 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node --test scripts/test/issue-closure-gate.spec.mjs scripts/test/issue-map-gate.spec.mjs
-node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs scripts/test/local-staging.spec.mjs
+node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-*.spec.mjs scripts/test/local-staging.spec.mjs scripts/test/local-staging-snapshot.spec.mjs
 node --test tests/e2e/evals/*.test.mjs tests/e2e/helpers/*.test.mjs
 node --test scripts/test/core-learning-runner.spec.mjs scripts/test/local-staging-provenance.spec.mjs
 node --test scripts/test/pr-agent-review*.spec.mjs scripts/test/pr-review-hook.spec.mjs scripts/test/local-staging-lease.spec.mjs scripts/test/product-usage-review.spec.mjs scripts/wrongbook-eval/teaching-replay*.test.mjs
 node --test scripts/test/textbook-deployment-verify.spec.mjs scripts/test/textbook-upload.spec.mjs scripts/test/textbook-upload.postgres.spec.mjs scripts/test/import-verified-textbook-from-source-bundle.spec.mjs
 node --test deploy/scripts/pi-report-release.spec.mjs
+node --test deploy/scripts/ocr-release.spec.mjs
 node --test deploy/scripts/rag-release-maintenance.spec.cjs
 node --test deploy/scripts/read-ai-gateway-env.spec.mjs deploy/scripts/gateway-build-context.spec.mjs deploy/scripts/frontend-build-context.spec.mjs
 node --test deploy/scripts/speech-probe-failure.spec.mjs
@@ -16,4 +17,4 @@ node --test deploy/scripts/ensure-domestic-ai-gateway-env.spec.mjs deploy/script
 bash deploy/scripts/ai-gateway-release-lib.spec.sh
 bash -c 'cd backend && node --test --require ts-node/register test/production-ci-gate.spec.ts'
 node -e 'const fs=require("fs"),path=require("path"),yaml=require("./backend/node_modules/js-yaml");function walk(p){for(const d of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,d.name);if(d.isDirectory())walk(f);else if(/\.ya?ml$/.test(f))yaml.load(fs.readFileSync(f,"utf8"));}}walk(".github");'
-bash -c 'for f in scripts/local-ci.sh scripts/local-ci-config.sh scripts/local-ci-env.sh scripts/health-check.sh scripts/local-staging.sh scripts/setup-local-ci.sh scripts/publish-local-ci.sh scripts/verified-pr.sh scripts/require-successful-ci.sh scripts/audit-release-protection.sh deploy/scripts/deploy-ai-gateway.sh deploy/scripts/deploy-ai-gateway-release.sh deploy/scripts/ai-gateway-release-lib.sh deploy/scripts/verify-ai-gateway-model.sh deploy/scripts/deploy-domestic-ai-gateway.sh deploy/scripts/deploy-domestic.sh deploy/scripts/deploy-domestic-frontend.sh deploy/scripts/deploy-target.sh .githooks/pre-push .githooks/pre-commit; do bash -n "$f" || exit; done'
+bash -c 'for f in scripts/local-release.sh deploy/server-bootstrap/domestic-release.sh deploy/scripts/send-domestic-artifact.sh scripts/local-ci.sh scripts/local-ci-config.sh scripts/local-ci-env.sh scripts/health-check.sh scripts/local-staging.sh scripts/setup-local-ci.sh scripts/publish-local-ci.sh scripts/verified-pr.sh scripts/require-successful-ci.sh scripts/audit-release-protection.sh deploy/scripts/deploy-ai-gateway.sh deploy/scripts/deploy-ai-gateway-release.sh deploy/scripts/ai-gateway-release-lib.sh deploy/scripts/verify-ai-gateway-model.sh deploy/scripts/deploy-domestic-ai-gateway.sh deploy/scripts/deploy-domestic.sh deploy/scripts/deploy-domestic-frontend.sh deploy/scripts/deploy-target.sh .githooks/pre-push .githooks/pre-commit; do bash -n "$f" || exit; done'

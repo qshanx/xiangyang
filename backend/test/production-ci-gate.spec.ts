@@ -14,7 +14,8 @@ test('CI 只在本地执行，不恢复已删除的云端测试工作流', () =>
   assert.match(local, /repository-safety-check\.sh/)
   assert.match(local, /test-with-isolated-postgres\.sh --ci/)
   assert.match(local, /frontend run test:ci/)
-  assert.match(local, /frontend run build/)
+  assert.match(local, /local-ci-build\.mjs frontend/)
+  assert.match(local, /local-ci-build\.mjs backend/)
   assert.match(local, /run-core-learning-ci\.sh --prepared/)
 })
 

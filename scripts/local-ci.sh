@@ -15,18 +15,26 @@ if [[ "${1:-}" == --verify ]]; then
   node scripts/local-ci-coverage.mjs verify
   exit 0
 fi
+build_only=false
+prepared_build=false
+if [[ "${1:-}" == --build ]]; then
+  if [[ "$#" == 3 && "$2" == backend && "$3" == --prepared ]]; then prepared_build=true
+  elif [[ "$#" != 2 || ( "$2" != backend && "$2" != frontend ) ]]; then echo '用法: bash scripts/local-ci.sh --build backend|frontend [后端 staging 可用 --prepared]' >&2; exit 2
+  fi
+  build_only=true
+fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
   # Standing authorization for ordinary changes; scope and reason are recorded.
-  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
+  [[ "$2" =~ ^(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card)(,(config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card))*$ ]] || { echo '无效的部分 CI 组件列表。' >&2; exit 2; }
 elif [[ "$#" == 3 && "${1:-}" == --full && "$2" == --reason && -n "${3//[[:space:]]/}" ]]; then
   : # Explicit, recorded exception to automatic component selection.
-elif [[ "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
-  echo '用法: bash scripts/local-ci.sh [--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning]' >&2
+elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) ]]; then
+  echo '用法: bash scripts/local-ci.sh [--build backend|frontend|--verify|--plan|--full --reason 原因|--partial 组件列表 --reason 授权原因|--check 组件]；业务细组见 node scripts/local-ci-modules.mjs --components' >&2
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
@@ -34,7 +42,9 @@ if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success"
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi
-if [[ "$diagnostic" == true ]]; then
+if [[ "$build_only" == true ]]; then
+  plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"仅构建，不执行测试或签发发布证明\"}"
+elif [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
 elif [[ "${1:-}" == --partial ]]; then
   required=$(node scripts/local-ci-plan.mjs)
@@ -50,16 +60,35 @@ if ! printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);pr
 fi
 export LOCAL_CI_SCOPE=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).scope))')
 export LOCAL_CI_COMPONENTS=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);console.log((p.components || [p.scope]).join(","))})')
-source scripts/local-ci-env.sh
 if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
   exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh "$@"
 fi
 mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退出后请检查 .runtime/local-ci/lock。' >&2; exit 1; }
 trap 'result=$?; rmdir "$state/lock"; exit "$result"' EXIT
+if [[ "$build_only" == true ]]; then
+  source scripts/local-ci-env.sh
+  # Keep tests/proofs separate from the fast local build path.
+  if [[ "$prepared_build" == false ]]; then
+    node scripts/local-ci-install.mjs "$2"
+    if [[ "$2" == backend ]]; then
+      DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable' npm --prefix backend run prisma:generate
+      shasum -a 256 backend/prisma/schema.prisma backend/node_modules/.prisma/client/schema.prisma > "$state/prisma-build-inputs"
+    fi
+  else
+    node scripts/local-ci-install.mjs backend --verify
+    [[ -f "$state/prisma-build-inputs" ]] && shasum -a 256 -c "$state/prisma-build-inputs" >/dev/null 2>&1 || { echo 'Prisma Client 需要更新；请停止 staging 后运行 --build backend。' >&2; exit 1; }
+  fi
+  node scripts/local-ci-build.mjs "$2"
+  echo "仅构建完成：$2/dist；未运行测试或签发发布证明。"
+  exit 0
+fi
+retry_failed=false
+if node --input-type=module -e 'import {revokedComponents} from "./scripts/local-ci-proof.mjs"; process.exit(revokedComponents() === null ? 1 : 0)'; then retry_failed=true; fi
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
   rm -f "$state/success" "$state/scope" "$state/coverage.json"
 fi
+source scripts/local-ci-env.sh
 was_clean=false
 clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"
@@ -68,8 +97,12 @@ printf '%s\n' "$plan" > "$report/plan.json"
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
+frontend_modules_checked=false
+export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
+if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true ]]; then export LOCAL_CI_FORCE_RUN=1; fi
 step() {
   local label="$1"; shift
+  local started=$SECONDS
   echo "▶ ${label}（日志：$report/$label.log）"
   "$@" > "$report/$label.log" 2>&1 &
   local step_pid=$!
@@ -94,12 +127,12 @@ step() {
   if wait "$step_pid"; then
     kill "$heartbeat_pid" 2>/dev/null || true
     wait "$heartbeat_pid" 2>/dev/null || true
-    echo "PASS $label" | tee -a "$report/summary.txt"
+    echo "PASS $label ($((SECONDS - started))s)" | tee -a "$report/summary.txt"
     return 0
   else
     kill "$heartbeat_pid" 2>/dev/null || true
     wait "$heartbeat_pid" 2>/dev/null || true
-    echo "FAIL $label" | tee -a "$report/summary.txt"
+    echo "FAIL $label ($((SECONDS - started))s)" | tee -a "$report/summary.txt"
     tail -15 "$report/$label.log"
     failed=1
     if [[ "$diagnostic" == true ]]; then exit 1; fi
@@ -107,7 +140,7 @@ step() {
   fi
 }
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
-unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE
+unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 step repository-safety bash scripts/repository-safety-check.sh || true
@@ -135,16 +168,26 @@ backend_checks() {
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
-  step backend-build npm --prefix backend run build || true
+  step backend-build node scripts/local-ci-build.mjs backend || true
 }
 frontend_checks() {
   install_package frontend
-  step frontend npm --prefix frontend run test:ci || true
-  step frontend-build npm --prefix frontend run build
+  step frontend node scripts/local-ci-stage-cache.mjs frontend -- npm --prefix frontend run test:ci || true
+  step frontend-build node scripts/local-ci-build.mjs frontend
 }
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
-  selection=$(node scripts/local-ci-modules.mjs "$component") || exit 1
+  if [[ "$owner" == frontend ]]; then
+    if [[ "$frontend_modules_checked" == true ]]; then return 0; fi
+    frontend_modules_checked=true
+    LOCAL_CI_MODULE_COMPONENTS=$(node --input-type=module -e 'import {moduleComponents,normalizeComponents} from "./scripts/local-ci-modules.mjs"; console.log(JSON.stringify(normalizeComponents(process.env.LOCAL_CI_COMPONENTS.split(",").filter(c=>c.startsWith("frontend-")&&moduleComponents.includes(c)))))') || exit 1
+    export LOCAL_CI_MODULE_COMPONENTS
+    selection=$(node --input-type=module -e 'import {moduleTests} from "./scripts/local-ci-modules.mjs"; const components=JSON.parse(process.env.LOCAL_CI_MODULE_COMPONENTS); if(!components.length) throw Error("缺少前端模块范围"); console.log(JSON.stringify([...new Set(components.flatMap(c=>moduleTests(c)))].sort()))') || exit 1
+    printf '%s\n' "$LOCAL_CI_MODULE_COMPONENTS" > "$report/frontend-modules.json"
+    component=frontend-student-learning
+  else
+    selection=$(node scripts/local-ci-modules.mjs "$component") || exit 1
+  fi
   export LOCAL_CI_TEST_FILES="$selection" LOCAL_CI_BUSINESS_MODULE="${component#*-}"
   printf '%s\n' "$selection" > "$report/$component-tests.json"
   install_package "$owner"
@@ -153,20 +196,20 @@ module_checks() {
     step prisma npm --prefix backend run prisma:generate || exit 1
     if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
-    step backend-build npm --prefix backend run build || true
+    step backend-build node scripts/local-ci-build.mjs backend || true
   else
-    step "$component" npm --prefix frontend run test:ci || true
-    if step frontend-build npm --prefix frontend run build; then
-      step student-learning-browser bash scripts/run-core-learning-browser.sh browser || true
+    step "$component" node scripts/local-ci-stage-cache.mjs frontend-student-learning -- npm --prefix frontend run test:ci || true
+    if step frontend-build node scripts/local-ci-build.mjs frontend; then
+      step student-learning-browser node scripts/local-ci-stage-cache.mjs student-learning-browser -- bash scripts/run-core-learning-browser.sh browser || true
     fi
   fi
-  unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE
+  unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
 }
 read_aloud_checks() {
   install_package backend
   step prisma npm --prefix backend run prisma:generate || exit 1
   step read-aloud-tests bash -c 'cd backend && node --test --test-concurrency=1 --require ts-node/register test/read-aloud-audio-store.spec.ts test/student-read-aloud.service.spec.ts test/student-wrongbook-read-aloud.spec.ts test/student-read-aloud-http.spec.ts test/chat-completion-port.spec.ts' || true
-  step backend-build npm --prefix backend run build || true
+  step backend-build node scripts/local-ci-build.mjs backend || true
 }
 case "$LOCAL_CI_SCOPE" in
   docs)
@@ -178,16 +221,16 @@ case "$LOCAL_CI_SCOPE" in
     step configuration bash scripts/local-ci-config.sh || true
     ;;
   frontend)
-    if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi
+    if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi
     ;;
   coach-prompts)
     install_package backend
     step prisma npm --prefix backend run prisma:generate || exit 1
     step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
-    step backend-build npm --prefix backend run build || true
+    step backend-build node scripts/local-ci-build.mjs backend || true
     ;;
   read-aloud) read_aloud_checks ;;
-  backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$LOCAL_CI_SCOPE" ;;
+  backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -196,15 +239,15 @@ case "$LOCAL_CI_SCOPE" in
     for component in "${components[@]}"; do
       case "$component" in
         config) install_package backend; step configuration bash scripts/local-ci-config.sh || true ;;
-        frontend) if frontend_checks; then step browser bash scripts/run-core-learning-browser.sh browser || true; fi ;;
+        frontend) if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi ;;
         coach-prompts)
           install_package backend
           step prisma npm --prefix backend run prisma:generate || exit 1
           step coach-prompt-tests bash -c 'cd backend && node --test --require ts-node/register test/llm-stream-empty-response.spec.ts test/wrong-question-learning-map-ai.spec.ts' || true
-          step backend-build npm --prefix backend run build || true
+          step backend-build node scripts/local-ci-build.mjs backend || true
           ;;
         read-aloud) read_aloud_checks ;;
-        backend-textbook|backend-student-learning|frontend-student-learning) module_checks "$component" ;;
+        backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$component" ;;
   backend) backend_checks ;;
         ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
         gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
@@ -239,5 +282,5 @@ if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]
   printf '%s %s\n' "$sha" "$(node --version)" > "$state/success"
   echo "CI 通过：${sha}。可推送后登记本地 CI 状态。"
 else
-  echo '检查通过，但工作区有未提交改动或测试期间发生变化；未签发提交通过记录。提交后需重新运行。'
+  echo '检查通过，但工作区有未提交改动或测试期间发生变化；未签发提交通过记录。提交后再运行入口；输入未变化的有效前端阶段可复用。'
 fi

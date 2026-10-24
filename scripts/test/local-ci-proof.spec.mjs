@@ -16,7 +16,7 @@ test('a database migration without a verified baseline plans backend partial CI'
   try {
     for (const path of [root, bin, join(root, 'scripts'), join(root, 'backend/prisma/migrations/reconcile')]) mkdirSync(path, { recursive: true })
     writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
     git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid')
     git('add', '.'); git('commit', '-qm', 'baseline')
     git('update-ref', 'refs/remotes/origin/main', git('rev-parse', 'HEAD'))
@@ -45,7 +45,7 @@ test('reuse full local evidence across worktrees and equal trees without remote 
   const git = (...args) => run('git', ['-c', 'core.hooksPath=/dev/null', ...args])
   const plan = () => JSON.parse(run(process.execPath, ['scripts/local-ci-plan.mjs']))
   try {
-    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
     writeFileSync(join(root, '.gitignore'), '.runtime/\n')
     writeFileSync(join(root, 'frontend/src/page.vue'), 'old\n')
     writeFileSync(join(root, 'backend/src/auth/auth.ts'), 'old\n')
@@ -168,7 +168,7 @@ test('task branch uses its local main ancestor without rechecking older migratio
   try {
     for (const path of [root, bin, join(root, 'scripts'), join(root, 'backend/prisma/migrations/older')]) mkdirSync(path, { recursive: true })
     writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+    for (const name of ['local-ci-plan.mjs', 'local-ci-proof.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
     git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid')
     git('add', '.'); git('commit', '-qm', 'remote baseline'); git('branch', '-M', 'main')
     git('update-ref', 'refs/remotes/origin/main', git('rev-parse', 'HEAD'))

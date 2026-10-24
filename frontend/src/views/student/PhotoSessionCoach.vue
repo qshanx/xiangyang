@@ -8,7 +8,7 @@
       <section class="learning-panel" aria-label="原拍题会话">
         <div ref="conversation" class="conversation" role="log" aria-label="学习对话">
           <article v-if="phase === 'guide'" class="message assistant learning-map"><span class="coach-avatar" aria-hidden="true">AI</span><span class="speaker">AI 学习教练</span>
-            <LearningMapSteps v-if="snapshot.learningMap" :content="snapshot.learningMap.content" :storage-key="session.key + ':map-reading'" :steps="snapshot.learningMap.steps" :disabled="busy || !!pending || snapshot.historicalVersion" :load-steps="prepareMapSteps"><div class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /></LearningMapSteps>
+            <LearningMapSteps :entry-target="mapEntryTarget" v-if="snapshot.learningMap" :content="snapshot.learningMap.content" :storage-key="session.key + ':map-reading'" :steps="snapshot.learningMap.steps" :disabled="busy || !!pending || snapshot.historicalVersion" :load-steps="prepareMapSteps"><div class="rich-copy" v-read-aloud="readAloudBinding(mapReadAloud)" v-html="renderRichMarkdown(snapshot.learningMap.content)" /></LearningMapSteps>
             <template v-else-if="mapGenerating"><div v-if="streamed" class="rich-copy map-stream" aria-busy="true" v-html="renderStreamingMarkdown(streamed)" /><p v-else role="status">正在生成学习地图…</p></template><button v-else-if="canPrepareMap" type="button" @click="prepareMap">{{ mapAttempted ? '重试讲解' : '开始讲解' }}</button><WrongQuestionGeometryDiagram v-if="snapshot.learningMap?.diagram" :diagram="snapshot.learningMap.diagram" /></article>
           <article v-for="{message,index} in visibleMessages" :key="index" class="message" :class="message.role"><span v-if="message.role === 'assistant'" class="coach-avatar" aria-hidden="true">AI</span><span v-if="message.role === 'assistant'" class="speaker">AI 学习教练</span><div class="rich-copy" v-read-aloud="readAloudBinding(readAloudMessage(message,index))" v-html="renderRichMarkdown(message.role === 'assistant' ? visibleAssistantContent(message.content) : visibleUserAnswer(message))" /><WrongQuestionSourceImage v-if="message.imageId" :photo-session-id="sessionId" :wrong-question-id="snapshot.wrongQuestionId || undefined" :coaching-image-id="message.imageId" /></article>
           <section v-for="round in snapshot.dialoguePractice?.rounds || []" :key="round.id" class="question-card" aria-label="练习题卡">
@@ -28,7 +28,8 @@
           <div class="learning-controls"><div v-if="phase === 'practice'" class="practice-actions"><button v-if="!snapshot.dialoguePractice" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('start', input || '请根据原题出一道变式题。')">开始练习</button><template v-else-if="snapshot.dialoguePractice.status === 'active'"><button v-if="snapshot.dialoguePractice.canContinue" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('chat','请继续练习。')">继续练习</button><button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('hint','给我一点提示')">给点提示</button><button v-for="label in ['简单一点','难一点','换一道']" :key="label" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act(label==='简单一点'?'easier':label==='难一点'?'harder':'next',label)">{{ label === '换一道' ? '再练一道' : label }}</button><button type="button" :disabled="snapshot?.historicalVersion || busy" @click="pausePractice">暂停</button></template><button v-else-if="snapshot.dialoguePractice.status === 'paused'" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="act('resume','')">继续练习</button></div><button v-if="nextStep" class="stage-next" type="button" :disabled="snapshot?.historicalVersion || busy || !!pending" @click="navigate(nextStep.id)">继续下一步 →</button><template v-else><span v-if="!snapshot.completion&&!snapshot.canComplete" role="status">先完成并答对一道变式题</span><ElButton class="primary stage-next photo-added-control" native-type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle' || (!snapshot.completion&&!snapshot.canComplete)" @click="completeQuestion">{{snapshot.completion ? '返回错题本' : '完成本题'}}</ElButton></template></div>
           <ReadAloudOptions v-if="hasReadAloudContent" :expanded="readAloudExpanded" @toggle="toggleReadAloudExtras" />
           <div v-if="image" class="coaching-image-draft"><p>已选解题图片：{{ image.name }} <button type="button" :disabled="snapshot?.historicalVersion || busy || !!pending || imagePreparing" @click="image=null;imageOptimizationFailed=false">移除</button><span v-if="imageOptimizing" role="status">正在优化图片…</span><ElButton v-if="imageOptimizationFailed" native-type="button" class="photo-added-control" @click="acceptImage(image || undefined)">重试优化</ElButton></p><img v-if="imagePreview && !imagePreparing && !imageOptimizationFailed" :src="imagePreview" alt="待发送解题图片" /></div>
-          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="2" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInput.cancelKeyboard" @compositionstart="voiceInput.cancelKeyboard" /><button class="voice-input-button" type="button" aria-label="按住说话" :title="voiceButtonTitle" :disabled="voiceButtonDisabled" @pointerdown="voiceInput.begin" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @contextmenu.prevent @keydown.enter.prevent="composerInput?.focus()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" /></svg><span>按住说话</span></button><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">发送</button></div>
+          <div ref="mapEntryTarget" class="map-composer-actions" />
+          <div class="input-row"><button class="desktop-upload" type="button" aria-label="上传解题图片" :disabled="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" @click="imageInput?.click()">＋<span> 上传解题过程</span></button><input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="chooseImage" /><textarea ref="composerInput" v-model="input" aria-label="给教练的消息" rows="1" maxlength="4000" :aria-invalid="input.length > 4000" :aria-describedby="input.length > 4000 ? 'photo-coach-draft-limit' : undefined" :readonly="snapshot?.historicalVersion || busy || !!pending || voiceInputState !== 'idle'" :aria-busy="voiceInputState !== 'idle'" :placeholder="voiceInputState === 'preparing' ? '正在准备麦克风…' : voiceInputState === 'recording' ? (voiceKeyboardHeld ? '正在听，松开空格结束' : '正在听，请松开结束') : voiceInputState === 'transcribing' ? '正在识别语音…' : voiceInputAvailable && !input.trim() ? '输入想法，' + voiceInput.holdHint : '说说你的想法，或上传解题过程…'" @keydown="keydown" @pointerdown="beginVoiceInput" @pointerup="voiceInput.finish" @pointercancel="voiceInput.cancel" @keyup="voiceInput.keyup" @blur="voiceInputState !== 'transcribing' && voiceInput.cancel()" @compositionstart="voiceInput.cancelKeyboard" /><button v-if="busy" type="button" @click="stop">停止</button><button v-else class="primary" type="submit" :disabled="imagePreparing || imageOptimizationFailed || imageRestoreFailed || snapshot?.historicalVersion || !!pending || voiceInputState !== 'idle' || (!input.trim() && !image) || input.length > 4000">发送</button></div>
           <p v-if="input.length > 4000" id="photo-coach-draft-limit" class="draft-limit-error" role="alert">文字超过 4000 字（当前 {{ input.length }} 字），已完整保留，请缩短后发送。</p>
           <p v-if="voiceInputState === 'preparing' || voiceInputState === 'transcribing'" class="voice-input-hint" role="status">{{ voiceInputState === 'preparing' ? '正在准备麦克风…' : '正在识别语音…' }}</p>
           <VoiceInputAvailability :status="voiceInput.availabilityStatus.value" @retry="voiceInput.refreshAvailability" />
@@ -63,6 +64,7 @@ import { useEnglishReadAloud } from '@/composables/useEnglishReadAloud'
 type Phase = 'guide' | 'explain' | 'practice' | 'review'
 type Round = { id:string; prompt:string; options:Array<{label:string;content:string}>; multiple:boolean; closed:boolean; responses:Array<{answer:string;requestId?:string}>; diagram?:GeometryDiagram; questionType?:AiCoachQuestion['type']; responseMode?:'open'|'choice'|'judgment'; blanks?:AiCoachBlank[]; requireReason?:boolean }
 type Snapshot = { historicalVersion?: boolean; canComplete?:boolean; completion?:{completedAt:string}; sessionId:string; wrongQuestionId:number|null; version:number; phase:Phase; viewPhase?:Phase; question:{title:string;hasSourceImage:boolean}; messages:Array<{role:string;content:string;imageId?:number;requestId?:string;roundId?:string}>; learningMap?:{content:string;diagram?:GeometryDiagram;steps?:Array<{title:string;content:string}>}; reflection?:string; dialoguePending?:{action:string;message:string;requestId:string;questionId?:string}; dialoguePractice?:{status:string;rounds:Round[];draftAnswer?:string;canContinue?:boolean} }
+const mapEntryTarget = ref<HTMLElement | null>(null)
 const props = withDefaults(defineProps<{ wrongQuestionId?:number|null; sessionId:string; embedded?:boolean }>(), { embedded: false })
 const route = useRoute(), router = useRouter(), wide = window.matchMedia('(min-width:900px)').matches
 const returnToUpload = computed(() => typeof route.query.returnTo === 'string' && /^\/student\/photo-study\?batch=[a-zA-Z0-9-]+(?:&candidate=[a-zA-Z0-9-]+)?$/.test(route.query.returnTo))
@@ -120,6 +122,14 @@ type Intent = LearningIntent
 const pending = ref<Intent|null>(null)
 const canPrepareMap = computed(() => !!snapshot.value && !snapshot.value.historicalVersion && phase.value === 'guide' && !snapshot.value.learningMap && !pending.value && !snapshot.value.dialoguePending && !busy.value)
 const composerInput = ref<HTMLTextAreaElement|null>(null), voiceDraftRevision = ref(0)
+function resizeComposer() {
+  const field = composerInput.value
+  if (!field) return
+  field.style.height = 'auto'
+  if (!field.value) return
+  field.style.height = Math.min(field.scrollHeight, 140) + 'px'
+}
+watch([input, composerInput], resizeComposer, { flush: 'post' })
 const voiceInput = useVoiceInput({
   surface: 'photo_session',
   contextId: () => snapshot.value && !snapshot.value.historicalVersion ? props.sessionId : null,
@@ -133,8 +143,6 @@ const voiceInput = useVoiceInput({
   onError: message => { error.value = message },
 })
 const voiceInputState = voiceInput.state, voiceKeyboardHeld = voiceInput.keyboardHeld, voiceInputAvailable = voiceInput.available
-const voiceButtonDisabled = computed(() => !snapshot.value || snapshot.value.historicalVersion || busy.value || !!pending.value || voiceInput.availabilityStatus.value !== 'ready' || voiceInputState.value === 'transcribing')
-const voiceButtonTitle = computed(() => snapshot.value?.historicalVersion ? '历史记录不能录音' : busy.value ? '请等待讲解完成' : pending.value ? '请先处理未确认请求' : voiceInput.availabilityStatus.value === 'loading' ? '正在连接语音' : voiceInput.availabilityStatus.value === 'disabled' ? '语音未开启' : voiceInput.availabilityStatus.value === 'error' ? '语音连接暂时失败' : voiceInputState.value === 'transcribing' ? '正在识别语音' : '按住说话，松开回填文字；按 Enter 后可在输入框按住空格说话')
 const mapReadAloud = computed(() => ({ id: 'learning-map', content: snapshot.value?.learningMap?.content || '', role: 'assistant', streaming: false }))
 async function prepareMapSteps() {
   if (snapshot.value?.historicalVersion || busy.value || pending.value) return
@@ -151,7 +159,7 @@ function readAloudBinding(message:Record<string,unknown>) {
   return { message, blocks: readAloudBlocksFor(message), failed: readAloudBlocksFailedFor(message), enabled: message.role === 'assistant' && !message.streaming }
 }
 function beginVoiceInput(event:PointerEvent) {
-  if(input.value.trim() || busy.value || pending.value || !snapshot.value)return
+  if(input.value.trim() || busy.value || pending.value || !snapshot.value || snapshot.value.historicalVersion)return
   voiceInput.begin(event)
 }
 let disposed = false, authorized = true, autoMapChecked = false, controller:AbortController|undefined
@@ -307,7 +315,7 @@ async function send(){
   if(image.value){const form=new FormData();form.set('file',image.value);form.set('message',input.value);form.set('version',String(snapshot.value.version));form.set('requestId',crypto.randomUUID());await execute('/image',form);return}
   if(input.value.trim())await act('send',input.value.trim())
 }
-function keydown(event:KeyboardEvent){if(voiceInput.keydown(event,!!snapshot.value&&!busy.value&&!pending.value))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
+function keydown(event:KeyboardEvent){if(voiceInput.keydown(event,!!snapshot.value&&!snapshot.value.historicalVersion&&!busy.value&&!pending.value))return;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void send()}}
 async function prepareMap(){
   if(disposed||!authorized||!canPrepareMap.value)return
   voiceInput.cancel();busy.value=true;mapGenerating.value=true;mapAttempted.value=true;error.value='';streamed.value=''
@@ -321,10 +329,17 @@ async function prepareMap(){
 function stop(){const wasMapGenerating=mapGenerating.value;voiceInput.cancel();remember();session.stop();controller?.abort();chatStream.cancel();mapStream.cancel();busy.value=false;mapGenerating.value=false;streamed.value='';error.value=wasMapGenerating?'讲解已停止，可重试讲解。':'已停止等待。未确认的请求与输入已保留，可同步进度或重试原请求。'}
 async function back(){stop();const target=route.query.returnTo;await router.push(typeof target==='string'&&(/^\/student\/wrong-book(?:\?[^#]*)?$/.test(target) || returnToUpload.value)?target:'/student/wrong-book')}
 const unsubscribe=subscribeSessionEpoch(()=>{authorized=false;stop();snapshot.value=null;clearPending();input.value='';image.value=null;session.clear()})
-onMounted(async()=>{let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;imageRestoreFailed.value=!!restoreError;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
-onUnmounted(()=>{remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
+onMounted(async()=>{window.addEventListener('resize',resizeComposer);let restoreError='';try{await restoreIntent()}catch(cause){restoreError=cause instanceof Error?cause.message:'待发送图片暂时无法恢复，已停止重试。'}if(disposed||!authorized)return;imageRestoreFailed.value=!!restoreError;await load();if(restoreError&&!disposed&&authorized)error.value=restoreError})
+onUnmounted(()=>{window.removeEventListener('resize',resizeComposer);remember();disposed=true;session.dispose();controller?.abort();chatStream.dispose();mapStream.dispose();unsubscribe();if(imagePreview.value)URL.revokeObjectURL(imagePreview.value)})
 </script>
 <style scoped>
+.map-composer-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+.map-composer-actions:empty { display:none; }
+.composer:has(> .map-composer-actions:not(:empty)) { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; }
+.composer:has(> .map-composer-actions:not(:empty)) > * { grid-column:1 / -1; }
+.composer:has(> .map-composer-actions:not(:empty)) > .learning-controls { grid-column:2; grid-row:1; }
+.composer:has(> .map-composer-actions:not(:empty)) > .map-composer-actions { grid-column:1; grid-row:1; align-self:center; }
+.map-composer-actions :deep(.step-entry) { margin-top:0; }
 .photo-session-coach { height:100dvh; box-sizing:border-box; display:flex; flex-direction:column; gap:12px; padding:12px 20px; color:var(--color-text-primary); }
 button,textarea { font:inherit; color:inherit; }
 button { min-height:44px; padding:8px 14px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-bg-card); cursor:pointer; }
@@ -354,13 +369,11 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .photo-added-control.el-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:2px; }
 .photo-added-control.el-button:disabled { cursor:not-allowed; opacity:.5; }
 .error { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:var(--color-danger); padding:12px 20px; margin:0; background:color-mix(in srgb,var(--color-danger) 5%,var(--color-bg-card)); }
-.photo-session-coach.question-learning-page .composer .input-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-areas:"message message message message" "upload . voice send"; }
+.photo-session-coach.question-learning-page .composer .input-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"upload message send"; padding:8px; }
 .photo-session-coach.question-learning-page .input-row > textarea { grid-area:message; }
 .photo-session-coach.question-learning-page .input-row > .desktop-upload { grid-area:upload; min-width:44px; }
-.photo-session-coach.question-learning-page .input-row > .voice-input-button { grid-area:voice; }
 .photo-session-coach.question-learning-page .input-row > button:last-child { grid-area:send; }
-.photo-session-coach.question-learning-page .input-row > .voice-input-button { display:flex; align-items:center; justify-content:center; gap:6px; min-width:44px; min-height:44px; padding:8px; font-size:16px; touch-action:none; user-select:none; }
-.voice-input-button svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; }
+.photo-session-coach .input-row textarea:placeholder-shown { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .reflection-save { margin-left:auto; }
 .photo-session-coach.is-embedded { height:auto; min-width:0; padding:0; }
 .photo-session-coach.is-embedded .coach-topbar { display:block; }
@@ -368,10 +381,12 @@ aside summary { cursor:pointer; padding:12px 0; font-weight:600; }
 .photo-session-coach.is-embedded .learning-panel { overflow:visible; }
 .photo-session-coach.is-embedded .conversation { overflow:visible; flex:none; min-height:160px; padding:20px; gap:20px; }
 .photo-session-coach.is-embedded .coach-topbar .phase-steps > button { flex-direction:column; gap:4px; padding:8px 2px; font-size:15px; }
-.photo-session-coach.is-embedded .input-row > :is(.desktop-upload,.voice-input-button) span { display:none; }
+.photo-session-coach.is-embedded .input-row > .desktop-upload span { display:none; }
+@media(min-width:900px) {
+ .photo-session-coach.question-learning-page .composer { box-sizing:border-box; width:100%; max-width:1120px; margin-inline:auto; }
+ .photo-session-coach.question-learning-page:not(.is-embedded) .conversation { padding-inline:max(28px,calc((100% - 1120px) / 2 + 20px)); }
+}
 @media(max-width:899px) {
- .voice-input-button span { white-space:nowrap; font-size:14px; }
- .voice-input-button svg { display:none; }
  .photo-session-coach { padding:8px; }
  .workspace { display:flex; flex-direction:column; gap:8px; }
  aside { max-height:25dvh; flex-shrink:0; }

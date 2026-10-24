@@ -13,6 +13,7 @@ test('Codex hook blocks full CI before execution across worktrees', () => {
   const hook = join(repo, 'scripts/hooks/local-ci-guard.py')
   copyFileSync(new URL('../hooks/local-ci-guard.py', import.meta.url), hook)
   copyFileSync(new URL('../local-ci-modules.mjs', import.meta.url), join(repo, 'scripts/local-ci-modules.mjs'))
+  copyFileSync(new URL('../local-ci-frontend-suites.json', import.meta.url), join(repo, 'scripts/local-ci-frontend-suites.json'))
   const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, stdio: 'pipe' })
   const plan = scope => writeFileSync(join(repo, 'scripts/local-ci-plan.mjs'), `console.log(JSON.stringify({scope:${JSON.stringify(scope)}}))`)
   const check = (command, cwd = repo, extra = {}) => {
