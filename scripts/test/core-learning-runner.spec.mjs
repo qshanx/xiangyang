@@ -4,6 +4,47 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+
+test('browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines', t => {
+  const timeouts = []
+  const stub = t.mock.method(childProcess, 'spawnSync', (_command, _args, options) => {
+    timeouts.push(options.timeout)
+    return { status: 0, signal: null, stdout: 'TAP version 13\n# Subtest: bounded behavior\nok 1 - bounded behavior\n# tests 1\n# pass 1\n# fail 0\n# skipped 0\n# cancelled 0\n# todo 0\n', stderr: '' }
+  })
+  syncBuiltinESMExports()
+  try {
+    for (const options of [{ name: 'browser' }, { name: 'backend' }, { name: 'browser-postgres' }, {}, { name: 'browser', timeout: 123 }]) {
+      assert.equal(runTests([], options).success, true)
+    }
+    assert.deepEqual(timeouts, [18 * 60_000, 720_000, 720_000, 720_000, 123])
+  } finally {
+    stub.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
+test('whole-suite watchdog still rejects unfinished runs and cannot waive a per-test timeout', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'core-watchdog-'))
+  try {
+    const file = join(directory, 'probe.mjs')
+    writeFileSync(file, "import test from 'node:test';import {setTimeout as delay} from 'node:timers/promises';for(let i=0;i<3;i++)test('serial '+i,{timeout:500},async()=>{await delay(100)});\n")
+    const args = ['--test', '--test-reporter=tap', '--test-concurrency=1', file]
+    const truncated = runTests(args, { name: 'browser', timeout: 250 })
+    assert.equal(truncated.success, false)
+    assert.match(truncated.report.error, /ETIMEDOUT/)
+    const complete = runTests(args, { name: 'browser', timeout: 3000 })
+    assert.equal(complete.success, true, complete.output)
+    assert.equal(complete.report.tests, 3)
+    writeFileSync(file, "import test from 'node:test';import {setTimeout as delay} from 'node:timers/promises';test('individual deadline',{timeout:30},async()=>{await delay(100)});\n")
+    const expired = runTests(args, { name: 'browser', timeout: 3000 })
+    assert.equal(expired.success, false)
+    assert.equal(expired.report.error, undefined)
+    assert.match(expired.output, /testTimeoutFailure/)
+    assert.ok(expired.report.cancelled > 0)
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
 
 test('browser core gate includes vocabulary and lesson animation learner journeys', () => {
   const suites = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url), 'utf8'))
@@ -40,30 +81,66 @@ for (const [label, body, expected] of [
   })
 }
 
-test('模块浏览器沿用当前环境登记清单，登记用例失败仍阻断', async () => {
+async function moduleBrowserFixture(t) {
   const { mkdirSync, copyFileSync } = await import('node:fs')
   const { spawnSync } = await import('node:child_process')
   const root = mkdtempSync(join(tmpdir(), 'core-module-browser-'))
-  try {
-    mkdirSync(join(root, 'scripts'), { recursive: true })
-    mkdirSync(join(root, 'frontend/test'), { recursive: true })
-    for (const file of ['run-core-learning-tests.mjs', 'local-ci-modules.mjs']) copyFileSync(new URL('../' + file, import.meta.url), join(root, 'scripts', file))
-    const registered = 'ai-coach-registered.browser.integration.spec.mjs'
-    writeFileSync(join(root, 'scripts/core-learning-suites.json'), JSON.stringify({ frontend: [], browser: ['test/' + registered], 'browser-postgres': ['test/ai-coach-postgres.browser.integration.spec.mjs'] }))
-    const header = "import test from 'node:test';\n"
-    const selected = join(root, 'frontend/test', registered)
-    writeFileSync(selected, header + "test('registered path',()=>{})")
-    writeFileSync(join(root, 'frontend/test/ai-coach-postgres.browser.integration.spec.mjs'), header + "test('other environment',{skip:'requires PostgreSQL'},()=>{})")
-    writeFileSync(join(root, 'frontend/test/ai-coach-unregistered.browser.integration.spec.mjs'), header + "test('unregistered path',()=>{throw Error('not registered in this environment')})")
-    const run = () => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], { cwd: root, env: { ...process.env, LOCAL_CI_BUSINESS_MODULE: 'student-learning', CORE_CI_ARTIFACTS: join(root, 'artifacts') }, encoding: 'utf8', timeout: 30000 })
-    const passing = run()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts'), { recursive: true })
+  mkdirSync(join(root, 'frontend/test'), { recursive: true })
+  for (const file of ['run-core-learning-tests.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json']) {
+    copyFileSync(new URL('../' + file, import.meta.url), join(root, 'scripts', file))
+  }
+  const suites = JSON.parse(readFileSync(join(root, 'scripts/local-ci-frontend-suites.json'), 'utf8'))
+  writeFileSync(join(root, 'scripts/core-learning-suites.json'), JSON.stringify({ frontend: [], browser: [] }))
+  const put = (file, body = '') => writeFileSync(join(root, 'frontend/test', file),
+    `import test from 'node:test'; test(${JSON.stringify(file)}, () => { ${body} });\n`)
+  put('mobile-release.browser.integration.spec.mjs')
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('LOCAL_CI_')))
+  const run = selection => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], {
+    cwd: root, env: { ...env, ...selection, CORE_CI_ARTIFACTS: join(root, 'artifacts') },
+    encoding: 'utf8', timeout: 30000,
+  })
+  const files = () => JSON.parse(readFileSync(join(root, 'artifacts/browser-files.json'), 'utf8'))
+  return { suites, put, run, files }
+}
+
+test('parent and whole frontend discover browser cases while standalone environments stay excluded', async t => {
+  const f = await moduleBrowserFixture(t)
+  const discovered = 'ai-coach-discovered.browser.integration.spec.mjs'
+  f.put(discovered)
+  f.put(f.suites.standaloneBrowser[0], "throw Error('standalone environment must not run')")
+  const selections = [{ LOCAL_CI_BUSINESS_MODULE: 'student-learning' }, {}]
+  for (const selection of selections) {
+    const passing = f.run(selection)
     assert.equal(passing.status, 0, passing.stdout + passing.stderr)
-    assert.match(passing.stdout, /# tests 1/)
-    assert.match(passing.stdout, /# skipped 0/)
-    assert.doesNotMatch(passing.stdout, /other environment|unregistered path/)
-    writeFileSync(selected, header + "test('registered path',()=>{throw Error('registered failure must block')})")
-    const failing = run()
+    assert.deepEqual(f.files(), ['test/' + discovered, 'test/mobile-release.browser.integration.spec.mjs'])
+    assert.doesNotMatch(passing.stdout, /standalone environment must not run/)
+  }
+  f.put(discovered, "throw Error('discovered failure must block')")
+  for (const selection of selections) {
+    const failing = f.run(selection)
     assert.notEqual(failing.status, 0)
-    assert.match(failing.stdout, /registered failure must block/)
-  } finally { rmSync(root, { recursive: true, force: true }) }
+    assert.match(failing.stdout, /discovered failure must block/)
+  }
+})
+
+test('focused browser groups run their union with protected and newly discovered cases', async t => {
+  const f = await moduleBrowserFixture(t)
+  const components = ['frontend-wrongbook', 'frontend-photo-study']
+  const discovered = 'ai-coach-new-feature.browser.integration.spec.mjs'
+  const selected = [...new Set([...f.suites.protectedBrowser,
+    ...components.flatMap(component => f.suites.components[component].browser), discovered])].sort()
+  for (const file of selected) f.put(file)
+  for (const file of f.suites.parentOnlyBrowser) f.put(file, "throw Error('unrelated parent-only case')")
+  f.put(f.suites.standaloneBrowser[0], "throw Error('standalone environment must not run')")
+  const selection = { LOCAL_CI_MODULE_COMPONENTS: JSON.stringify(components) }
+  const passing = f.run(selection)
+  assert.equal(passing.status, 0, passing.stdout + passing.stderr)
+  assert.deepEqual(f.files(), selected.map(file => 'test/' + file))
+  assert.equal(f.files().filter(file => file.endsWith('mobile-release.browser.integration.spec.mjs')).length, 1)
+  f.put(discovered, "throw Error('new unknown browser failure must block')")
+  const failing = f.run(selection)
+  assert.notEqual(failing.status, 0)
+  assert.match(failing.stdout, /new unknown browser failure must block/)
 })

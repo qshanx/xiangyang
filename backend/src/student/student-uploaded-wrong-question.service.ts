@@ -9,12 +9,13 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import sharp = require('sharp')
-import { sourceImageData } from './wrong-question-source-image'
+import { sourceImageData, validatedSourceImageData } from './wrong-question-source-image'
 import type { RecognitionPreview } from './wrong-question-recognition-preview'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 import { readTeachBack, TEACH_BACK_PROTOCOL_VERSION, TEACH_BACK_QUOTE_KEYS, type WrongQuestionTeachBack } from './wrong-question-teachback-assessment'
 import { normalizeAnswer } from '../common/answer-normalization'
 import { privateKnowledgeTags } from './uploaded-wrong-question-knowledge-matcher'
+import { resolvePhotoSubject } from './photo-study/photo-subject'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
 type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
@@ -125,7 +126,7 @@ export class StudentUploadedWrongQuestionService {
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId) || typeof body.userAnswer !== 'string' || body.userAnswer.length > 4000) throw new BadRequestException('上传请求格式不正确')
     const notebookId = body.notebookId === undefined ? undefined : Number(body.notebookId)
     if (notebookId !== undefined && (!/^[1-9]\d*$/.test(String(body.notebookId)) || !Number.isSafeInteger(notebookId) || notebookId > 2147483647)) throw new BadRequestException('错题本格式不正确')
-    const source = sourceImageData(image.mimeType, image.data)
+    const source = await validatedSourceImageData(image.mimeType, image.data)
     const ref = `conversation-upload:${body.requestId}`
     // Keep the original target immutable even after the learner moves the question.
     const targetRef = notebookId === undefined ? ref : `${ref}:n${notebookId}`
@@ -146,7 +147,7 @@ export class StudentUploadedWrongQuestionService {
   async saveConversationImage(userId: number, id: number, image: UploadedImage, body: any) {
     await this.conversations.requireTarget(userId, id)
     if (typeof body?.requestId !== 'string' || !/^[-a-zA-Z0-9]{8,80}$/.test(body.requestId)) throw new BadRequestException('图片请求格式不正确')
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     return this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`conversation-image:${userId}:${id}`}))`
       const row = await tx.wrongQuestion.findFirst({ where: { id, userId } })
@@ -162,14 +163,14 @@ export class StudentUploadedWrongQuestionService {
   }
 
   async recognize(userId: number, image: UploadedImage) {
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     const recognized = await this.coach.recognizeUploadedQuestionImage({ mimeType: source.mimeType, data: source.data })
     return this.createRecognizedDraft(userId, recognized, source)
   }
 
   /** Buffers model output in the coach and writes the private draft only after it validates. */
   async *recognizeStream(userId: number, image: UploadedImage, signal?: AbortSignal): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
-    const uploaded = sourceImageData(image.mimetype, await readFile(image.path))
+    const uploaded = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded, signal)) {
       if (signal?.aborted) return
       if (event.type === 'first_content' || event.type === 'preview') {
@@ -221,7 +222,7 @@ export class StudentUploadedWrongQuestionService {
       if (!draft || JSON.stringify(draft.recognized) !== JSON.stringify(initial.recognized)) throw new NotFoundException('错题识别卡已失效，请重新上传')
       const claimed = await tx.studentUploadedWrongQuestionDraft.updateMany({ where: { id: draft.id, userId, status: 'recognized', expiresAt: { gt: new Date() } }, data: { status: 'confirming' } })
       if (claimed.count !== 1) throw new NotFoundException('错题识别卡已失效，请重新上传')
-      const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
+      const subject = await resolvePhotoSubject(tx, card.subject)
       const bank = await publicBank(tx, userId, subject?.id)
       const knowledgePointLabels = card.knowledgePoints
       const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointLabels })
@@ -376,7 +377,7 @@ export class StudentUploadedWrongQuestionService {
   async supplementSourceImage(userId: number, id: number, image: UploadedImage) {
     await this.requireLegacyTarget(userId, id)
     await this.ownedQuestion(userId, id)
-    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const source = await validatedSourceImageData(image.mimetype, await readFile(image.path))
     try {
       await (this.prisma as any).studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: id } })
     } catch (error: any) {
@@ -564,7 +565,7 @@ async function publicBank(tx: any, userId: number, subjectId?: number) {
 }
 /** Photo confirmation authorizes only a private mistake; shared content still requires review. */
 export async function createPhotoUploadedContent(tx: any, userId: number, card: UploadedWrongQuestionCard, sourceRef: string) {
-  const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
+  const subject = await resolvePhotoSubject(tx, card.subject)
   const bank = await publicBank(tx, userId, subject?.id)
   const question = await createQuestion(tx, bank.id, userId, { title: card.title, type: card.type, difficulty: card.difficulty || 2, options: card.options, correctAnswer: '', analysis: '' }, { sourceLabel: '学生上传', sourceRef, subjectId: subject?.id, pendingReview: true })
   return question

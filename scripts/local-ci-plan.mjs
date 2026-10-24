@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { moduleComponent } from './local-ci-modules.mjs'
+import { moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
@@ -15,13 +15,16 @@ const ciFiles = new Set([
   'scripts/wrongbook-eval/teaching-cases.json',
   'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging-provenance.spec.mjs',
   'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
+  'scripts/local-ci-stage-cache.mjs', 'scripts/local-ci-frontend-suites.json',
   'scripts/test/core-learning-runner.spec.mjs',
   'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
-  'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs',
+  'scripts/local-ci-build.mjs', 'scripts/local-release.sh', 'scripts/release-artifact.mjs',
+  'deploy/server-bootstrap/domestic-release.sh', 'deploy/scripts/send-domestic-artifact.sh',
+  'scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs',
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
@@ -31,6 +34,8 @@ const ciFiles = new Set([
   'scripts/textbook-upload.mjs', 'scripts/textbook-upload-contract.cjs',
   'scripts/textbook-upload-server.cjs', 'scripts/textbook-upload-askpass.cjs',
   'scripts/test/textbook-upload.spec.mjs', 'scripts/test/textbook-upload.postgres.spec.mjs',
+  'scripts/import-verified-textbook-from-source-bundle.mjs',
+  'scripts/test/import-verified-textbook-from-source-bundle.spec.mjs',
   'docs/textbook-deployment-grade8-math.example.json',
   'scripts/local-ci-install.mjs', 'scripts/test/local-ci-plan.spec.mjs',
   'backend/test/production-ci-gate.spec.ts',
@@ -73,14 +78,15 @@ const textbookModuleRunnerFiles = new Set([
   // The shared isolated DB runner only changes test selection behavior here.
   'backend/scripts/test-with-isolated-postgres.sh',
 ])
-const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/courses-admin\/grade8-math-course-bootstrap\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
+const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/(?:courses-admin\/grade8-math-course-bootstrap|knowledge-admin\/(?:structured-textbook-package-v2|verified-textbook-import\.service))\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
 export function textbookIngestionPartial(files) {
   return files.some(file => textbookImportPath.test(file))
     && files.every(file => textbookImportPath.test(file)
       || textbookCiPolicyFiles.has(file)
       || textbookModuleRunnerFiles.has(file)
       || file === 'deploy/scripts/deploy-domestic.sh'
-      || /^(docs\/.*\.md|README\.md|AGENTS\.md|PROJECT_LOG\.md)$/.test(file))
+      || issue1074VersionedPreviewEvidenceFiles.has(file)
+      || /^(docs\/.*\.md|README\.md|AGENTS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file))
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
 // 同时固定迁移前后的内容，不能把相同终态用于不同的迁移起点。
@@ -139,6 +145,16 @@ export function isDiagramPromptOnly(file, before, after) {
 const coachPromptFiles = new Set([
   'backend/test/llm-stream-empty-response.spec.ts',
   'backend/test/wrong-question-learning-map-ai.spec.ts',
+])
+// Fixed synthetic logs/screenshots inspected for #1055; adjacent files stay unknown.
+const photoPracticeEvidenceFiles = new Set([
+  'docs/acceptance/issue1055/before.log',
+  'docs/acceptance/issue1055/dialogue.log',
+  'docs/acceptance/issue1055/browser.log',
+  'docs/acceptance/issue1055/pg-browser.log',
+  'docs/acceptance/issue1055/cards-390.png',
+  'docs/acceptance/issue1055/cards-1440.png',
+  'docs/acceptance/issue1055/manifest.json',
 ])
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
@@ -247,6 +263,21 @@ const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-selected.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-pdf-open.png',
 ])
+// #1074 已发布教材只读预览的五档截图与固定 DOM 记录，只作为验收材料；
+// 新文件或其他格式仍必须由 CI 规划器显式分类，不能借此放宽范围。
+const issue1074VersionedPreviewEvidenceFiles = new Set([
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser.tap',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-readback.redacted.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http.tap',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/source-snapshot-fingerprints.json',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2.tap',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-320.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-390.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-430.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-1024.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-screenshots/versioned-preview-1440.png',
+])
 // These exact entrypoints execute the backend regression suite, including the
 // disposable report DB. Do not infer a scope for arbitrary backend scripts.
 const backendTestRunners = new Set([
@@ -277,6 +308,7 @@ export function photoIntegrationComponent(file, before, after) {
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
   if (integrationComponents.has(file)) return [integrationComponents.get(file)]
+  if (/^docs\/verification\/(?:coach-composer-spacing|photo-composer-compact)\/(?:desktop|mobile)\.png$/.test(file)) return []
 
   if (['docs/product/product-function-map.json', 'docs/analytics/reports/2026-10-02/usage-review.json', 'docs/analytics/reports/2026-10-02/snapshot-source.json', 'docs/agents/reports/2026-10-02/teaching-before.json', 'docs/agents/reports/2026-10-02/teaching-after.json', 'scripts/wrongbook-eval/README.md', 'scripts/wrongbook-eval/TEACHING_REPLAY.md'].includes(file)) return []
   if (/^skills\/xiangyang-textbook-rag-ingestion\/(?:SKILL\.md|references\/(?:acceptance-and-promotion|artifacts-and-mapping|content-roles-and-questions|project-entrypoints|agent-recognition)\.md)$/.test(file)) return []
@@ -284,21 +316,25 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'docs/acceptance/photo-two-entry/quality-evaluation.mjs') return ['config']
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
+  if (/^docs\/acceptance\/issue1066-synthetic-evidence\/(?:(?:structured-output|structured-content-review|long-geometry)\.json|(?:long-full-map-(?:1440|390)|long-last-step-390|long-source-diagram-1440)\.png)$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
-  if (issue984TextbookReviewEvidenceFiles.has(file)) return []
+  if (issue984TextbookReviewEvidenceFiles.has(file) || issue1074VersionedPreviewEvidenceFiles.has(file) || photoPracticeEvidenceFiles.has(file)) return []
   if (/^docs\/acceptance\/issue984-grade9-content-tabs\/visuals\/(?:mock|masked)-tabs-(?:320|390|430|1024|1440)(?:-scrolled|-source)?\.png$/.test(file)) return []
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
-  if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE\.md|CONTEXT\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md|TESTS\.md)$/.test(file)) return []
+  if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|CONTEXT\.md|CONTRACT\.md|PROJECT_LOG\.md|TESTS\.md|REGRESSION\.md)$/.test(file)) return []
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']
+  // This exact offline regression is invoked by backend/test/wrongbook-eval-runner.spec.ts.
+  if (file === 'scripts/wrongbook-eval/eval.test.mjs') return ['backend']
   if (backendTestRunners.has(file) || file === 'backend/scripts/audit-textbook-review-coverage.ts' || /^services\/pi-report\/[^/]+\.mjs$/.test(file)) return ['backend']
   if (file === 'backend/.env.example') return ['backend']
   if (file === 'docker-compose.yml') return ['backend', 'config', 'frontend', 'gateway', 'ocr']
   if (['deploy/pi-report/compose.yml', 'scripts/local-pi-report.sh', 'scripts/local-staging.sh', 'services/pi-report/Dockerfile', 'services/pi-report/Dockerfile.dockerignore', 'deploy/scripts/deploy-pi-report.sh', 'deploy/scripts/configure-pi-report.cjs', 'deploy/scripts/verify-pi-report.cjs'].includes(file)) return ['backend', 'config']
   if (/^deploy\/scripts\/(?:fixed-ingress-immutable-asset-lock|private-textbook-candidate-lock|grade7-math-(?:triangle|recaps)-review-rollback)\.cjs$/.test(file)) return ['backend-textbook', 'config']
-  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend']
+  if (file === 'deploy/scripts/deploy-domestic.sh') return ['backend', 'config', 'frontend', 'ocr']
+  if (['deploy/scripts/deploy-ocr.cjs', 'deploy/scripts/ocr-release.spec.mjs'].includes(file)) return ['config', 'ocr']
   if (/^backend\/prisma\//.test(file)) return ['backend']
   if (/^backend\/src\/(auth|identity-self-account|roles|users|permissions)\//.test(file)
     || /^backend\/src\/common\/(guards\/|decorators\/|crypto\.util\.ts$)/.test(file)
@@ -318,6 +354,8 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
   if (/^frontend\/(src\/|test\/)/.test(file)) return ['frontend']
   if (/^backend\/(src\/|test\/)/.test(file)) return ['backend']
+  if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
+  if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
   if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) return ['gateway']
   return null
@@ -329,20 +367,15 @@ export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles =
     if (!selected) return 'full' // Unknown scope blocks the default entry below.
     for (const component of selected) scopes.add(component)
   }
-  return scopes.size > 1 ? 'partial' : [...scopes][0] || 'docs'
+  const selected = normalizeComponents([...scopes])
+  return selected.length > 1 ? 'partial' : selected[0] || 'docs'
 }
 function components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) {
   const scopes = new Set()
   for (const file of files) {
     for (const component of fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) || []) scopes.add(component)
   }
-  for (const owner of ['backend', 'frontend']) {
-    if (scopes.has(owner)) {
-      scopes.delete(`${owner}-student-learning`)
-      if (owner === 'backend') scopes.delete('backend-textbook')
-    }
-  }
-  return [...scopes].sort()
+  return normalizeComponents([...scopes])
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 export function changes(base, source) {
@@ -391,7 +424,7 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
-  return { scope: (scope.endsWith('-student-learning') || scope === 'backend-textbook') ? 'partial' : scope, components: selected, base, source, files }
+  return { scope: moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate
@@ -399,8 +432,8 @@ export function requireFailedComponents(candidate, failedComponents) {
   const required = new Set(candidate.components)
   required.delete('docs')
   for (const component of failedComponents) required.add(component)
-  const scopes = [...required].sort()
-  return { ...candidate, scope: scopes.length > 1 ? 'partial' : scopes[0], components: scopes }
+  const scopes = normalizeComponents([...required])
+  return { ...candidate, scope: scopes.length > 1 || moduleComponents.includes(scopes[0]) ? 'partial' : scopes[0], components: scopes }
 }
 export function plan() {
   const requireExplicitFull = candidate => {

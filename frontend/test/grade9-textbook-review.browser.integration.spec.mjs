@@ -7,6 +7,15 @@ import { test } from 'node:test'
 
 const viewports = [320, 390, 430, 1024, 1440]
 const sourcePdf = Buffer.from('%PDF-1.7\n% Grade 9 review fixture\n')
+const versionedDocument = {
+  id: 7001,
+  fileName: '九年级上册数学已发布教材.pdf',
+  fileType: 'pdf',
+  chunkStatus: 2,
+  totalChunks: 138,
+  createdAt: '2026-10-08T00:00:00.000Z',
+}
+const versionedPreviewText = Array.from({ length: 64 }, (_, index) => `第 ${index + 1} 段合成教材正文：已发布版本只能阅读，新的教材内容应通过审核导入生成下一版本。`).join('\n\n')
 
 function response(data) {
   return JSON.stringify({ code: 200, message: '操作成功', data, timestamp: '2026-10-08T00:00:00.000Z' })
@@ -66,7 +75,7 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
     textbook: { id: subject === '数学' ? 901 : 902, name: `鲁教版（五四学制）九年级上册${subject}` },
     isActive: 1,
     totalChunks: 0,
-    documents: [],
+    documents: id === 70 ? [versionedDocument] : [],
     instructions: [],
     createdAt: '2026-10-08T00:00:00.000Z',
     updatedAt: '2026-10-08T00:00:00.000Z',
@@ -130,6 +139,14 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       else if (url.pathname === '/api/knowledge-admin') body = { list: [knowledgeBase(70, '数学'), knowledgeBase(73, '英语')], total: 2 }
       else if (url.pathname === '/api/knowledge-admin/70') body = knowledgeBase(70, '数学')
       else if (url.pathname === '/api/knowledge-admin/73') body = knowledgeBase(73, '英语')
+      else if (url.pathname === '/api/knowledge-admin/documents/7001/content') body = {
+        previewText: versionedPreviewText,
+        plainText: versionedPreviewText,
+        blocks: [],
+        source: 'version_blocks',
+        totalChunks: 138,
+        fileInfo: { ...versionedDocument, versionRef: 'grade9-fixture-v2' },
+      }
       else if (url.pathname === '/api/knowledge-admin/70/source-bundles' || url.pathname === '/api/knowledge-admin/73/source-bundles') body = []
       else if (url.pathname === '/api/subjects') body = { list: [{ id: 1, name: '数学', isActive: true }, { id: 2, name: '英语', isActive: true }] }
       else if (url.pathname === '/api/grades') body = { list: [{ id: 9, name: '九年级', isActive: true }] }
@@ -236,9 +253,95 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
       await capture(managementPage, `kb-${id}-${width}.png`)
     }
 
+    async function assertVersionedPreview(width) {
+      const selectedTab = await managementPage.evaluate(() => {
+        const tab = [...document.querySelectorAll('.el-tabs__item')].find(node => node.textContent?.trim() === '文档管理')
+        ;(tab instanceof HTMLElement ? tab : null)?.click()
+        return Boolean(tab)
+      })
+      assert.equal(selectedTab, true, `320-1440px 均应可切换到文档管理`)
+      await managementPage.waitForFunction(() => document.body.innerText.includes('九年级上册数学已发布教材.pdf'))
+      const opened = await managementPage.evaluate(() => {
+        const row = [...document.querySelectorAll('tr')].find(node => node.textContent?.includes('九年级上册数学已发布教材.pdf'))
+        const button = [...(row?.querySelectorAll('button') || [])].find(node => node.textContent?.trim() === '预览')
+        ;(button instanceof HTMLElement ? button : null)?.click()
+        return Boolean(button)
+      })
+      assert.equal(opened, true, `已发布教材在 ${width}px 应可打开预览`)
+      await managementPage.waitForFunction(() => document.querySelector('.pv-dialog-custom')?.textContent?.includes('已发布版本'))
+      await managementPage.waitForFunction(() => {
+        const dialog = document.querySelector('.pv-dialog-custom')
+        const closeButton = dialog?.querySelector('.el-dialog__headerbtn')
+        if (!(dialog instanceof HTMLElement) || !(closeButton instanceof HTMLElement)) return false
+        const style = getComputedStyle(dialog)
+        const closeStyle = getComputedStyle(closeButton)
+        const rect = dialog.getBoundingClientRect()
+        const closeRect = closeButton.getBoundingClientRect()
+        return style.opacity === '1'
+          && style.visibility !== 'hidden'
+          && style.pointerEvents !== 'none'
+          && rect.width > 0
+          && rect.height > 0
+          && closeStyle.visibility !== 'hidden'
+          && closeStyle.pointerEvents !== 'none'
+          && closeRect.width > 0
+          && closeRect.height > 0
+      })
+      await new Promise(resolve => setTimeout(resolve, 350))
+      const state = await managementPage.$eval('.pv-dialog-custom', dialog => {
+        const closeButton = dialog.querySelector('.el-dialog__headerbtn')
+        const style = getComputedStyle(dialog)
+        const rect = dialog.getBoundingClientRect()
+        const closeRect = closeButton?.getBoundingClientRect()
+        return {
+          text: dialog.textContent || '',
+          scrollWidth: dialog.scrollWidth,
+          clientWidth: dialog.clientWidth,
+          visual: {
+            opacity: style.opacity,
+            visibility: style.visibility,
+            pointerEvents: style.pointerEvents,
+            bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+            closeButton: closeRect ? { x: closeRect.x, y: closeRect.y, width: closeRect.width, height: closeRect.height } : null,
+          },
+        }
+      })
+      assert.doesNotMatch(state.text, /内容编辑/, `已发布版本在 ${width}px 不得显示内容编辑入口`)
+      assert.match(state.text, /已发布版本；请通过新的审核导入生成下一版本/, `已发布版本在 ${width}px 应说明下一步`)
+      assert.ok(state.scrollWidth <= state.clientWidth + 1, `预览弹窗在 ${width}px 横向溢出`)
+      assert.equal(state.visual.opacity, '1', `预览弹窗在 ${width}px 截图前应完全可见`)
+      assert.equal(state.visual.visibility, 'visible', `预览弹窗在 ${width}px 截图前应可见`)
+      assert.ok(state.visual.closeButton?.width && state.visual.closeButton.height, `预览弹窗在 ${width}px 应有可点击关闭按钮`)
+      const scroll = await managementPage.$eval('.pv-body-wrap', body => {
+        const before = body.scrollTop
+        body.scrollTop = body.scrollHeight
+        return { before, after: body.scrollTop, scrollHeight: body.scrollHeight, clientHeight: body.clientHeight }
+      })
+      assert.ok(scroll.scrollHeight > scroll.clientHeight, `预览正文在 ${width}px 应可滚动`)
+      assert.ok(scroll.after > scroll.before, `预览正文在 ${width}px 应实际滚动`)
+      await assertViewportFits(managementPage, `已发布教材预览 @ ${width}px`)
+      await capture(managementPage, `versioned-preview-${width}.png`)
+      await managementPage.mouse.click(
+        state.visual.closeButton.x + state.visual.closeButton.width / 2,
+        state.visual.closeButton.y + state.visual.closeButton.height / 2,
+      )
+      await managementPage.waitForFunction(() => !document.querySelector('.pv-dialog-custom'))
+      checks.push({
+        surface: 'versioned-textbook-preview',
+        width,
+        contentEditHidden: true,
+        readonlyNextVersionHint: true,
+        previewScroll: scroll,
+        dialogVisual: state.visual,
+        closeAction: 'header-close-button-pointer',
+        noHorizontalOverflow: true,
+      })
+    }
+
     for (const width of viewports) {
       await managementPage.setViewport({ width, height: width < 600 ? 844 : 900, isMobile: width < 769 })
       await openKnowledgeBase(70, width)
+      await assertVersionedPreview(width)
       await openKnowledgeBase(73, width)
     }
 

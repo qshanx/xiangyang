@@ -1,0 +1,159 @@
+// Local execution results only. Commit-bound CI proofs remain owned by local-ci.sh.
+import { createHash } from 'node:crypto'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { hostname, release } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const unitPhases = new Set(['frontend', 'frontend-student-learning'])
+const browserPhases = new Set(['browser', 'student-learning-browser'])
+const roots = ['frontend', 'backend/src', 'scripts', 'deploy', '.github', 'docs/acceptance/photo-two-entry']
+const excluded = /(^|\/)(?:\.env(?:\.|$)|node_modules(?:\/|$)|dist(?:\/|$)|uploads(?:\/|$)|private-data(?:\/|$)|backups(?:\/|$))|\.(?:pem|key|dump)$/
+// Frontend tests can opt into private files, persistent Vite state or extra tools.
+// Their path alone is not an input identity; never inspect private data to cache it.
+const externalInputs = new Set(['TEXTBOOK_PREVIEW_MANIFEST', 'ANIMATION_MANIFEST', 'PHOTO_STUDY_BROWSER_IMAGE', 'TEST_CENTER_BROWSER_FIXTURE', 'VITE_CACHE_DIR', 'FFMPEG_PATH', 'VOICE_GLOW_VIDEO'])
+const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN'])
+const digest = value => createHash('sha256').update(value).digest('hex')
+const readJson = file => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
+
+function filesBelow(root, directory) {
+  if (!existsSync(join(root, directory))) return []
+  return readdirSync(join(root, directory), { withFileTypes: true }).flatMap(entry => {
+    const path = `${directory}/${entry.name}`
+    return entry.isDirectory() ? filesBelow(root, path) : [path]
+  })
+}
+
+function snapshot(root, phase, command, env) {
+  const browser = browserPhases.has(phase)
+  const expected = browser ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser'] : ['npm', '--prefix', 'frontend', 'run', 'test:ci']
+  if ((!browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)) return null
+  // These optional modes use state outside the deterministic frontend fixture.
+  if (Object.entries(env).some(([key, value]) => value
+    && (externalInputs.has(key) || /(?:_ACCEPTANCE|_REAL_SERVICE)$|DATABASE_URL$|(?:TEST|ACCEPTANCE|BROWSER).*_(?:URL|BASE)$|^CORE_CI_INTEGRATION_URL$/.test(key))
+    && !(key === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable'))) return null
+  // Never open local environment files. Their presence disables reuse instead.
+  if (readdirSync(join(root, 'frontend')).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return null
+  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...roots], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const files = [...new Set(gitFiles.filter(file => !excluded.test(file)))].sort()
+  // Bind the actual served bundle as well as its source. A build is still required.
+  if (browser) {
+    if (!existsSync(join(root, 'frontend/dist/index.html'))) return null
+    files.push(...filesBelow(root, 'frontend/dist').sort())
+  }
+  const hash = createHash('sha256'), observations = []
+  for (const file of files) {
+    const path = join(root, file)
+    if (!existsSync(path)) { hash.update(JSON.stringify([file, 'missing'])); continue }
+    const stat = lstatSync(path)
+    if (!stat.isFile() || realpathSync(path) !== path) return null
+    observations.push([file, stat.ino, stat.mtimeMs, stat.ctimeMs])
+    hash.update(JSON.stringify([file, stat.mode & 0o777, stat.size]))
+    hash.update(readFileSync(path))
+  }
+  const installed = join(root, 'frontend/node_modules/.package-lock.json')
+  if (!existsSync(installed)) return null
+  hash.update(readFileSync(installed))
+  const installedStat = lstatSync(installed)
+  observations.push(['installed-lock', installedStat.ino, installedStat.mtimeMs, installedStat.ctimeMs])
+  const chromePath = env.CHROME_EXECUTABLE_PATH
+  if (browser && !chromePath) return null
+  const runtime = [process.version, process.execPath, process.platform, process.arch, hostname(), release(),
+    execFileSync('npm', ['--version'], { cwd: root, env, encoding: 'utf8' }).trim(),
+    chromePath ? execFileSync(chromePath, ['--version'], { cwd: root, env, encoding: 'utf8' }).trim() : null]
+  // Only this digest is stored; environment values never enter reports or records.
+  const environment = Object.entries(env).filter(([key]) => !transient.has(key)).sort(([a], [b]) => a.localeCompare(b))
+  hash.update(JSON.stringify({ version: 1, root, phase, command, runtime, environment }))
+  return { key: hash.digest('hex'), observed: digest(JSON.stringify(observations)) }
+}
+
+function successfulLog(output, browser) {
+  const numbers = key => [...output.matchAll(new RegExp(`^# ${key} (\\d+)\\r?$`, 'gm'))].map(match => Number(match[1]))
+  const tests = numbers('tests'), failures = numbers('fail'), cancellations = numbers('cancelled'), passed = numbers('pass'), skipped = numbers('skipped'), todo = numbers('todo')
+  return tests.length > 0 && tests.every(count => count > 0) && failures.length === tests.length
+    && failures.every(count => count === 0) && cancellations.length === tests.length
+    && cancellations.every(count => count === 0) && !/^not ok /m.test(output)
+    && passed.length === tests.length && skipped.length === tests.length && todo.length === tests.length
+    && tests.every((count, index) => passed[index] + skipped[index] === count && todo[index] === 0)
+    && (!browser || skipped.every(count => count === 0))
+}
+
+export async function runStage(phase, command, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
+  if (!/^[a-z][a-z0-9-]*$/.test(phase) || !command.length) throw Error('Use phase -- command [arguments]')
+  const root = realpathSync(cwd), directory = join(root, '.runtime/local-ci/stage-cache')
+  const recordPath = join(directory, `${phase}.json`), logPath = join(directory, `${phase}.log`)
+  const invalidate = () => { rmSync(recordPath, { force: true }); rmSync(logPath, { force: true }) }
+  const capture = () => { try { return snapshot(root, phase, command, env) } catch { return null } }
+  const started = Date.now(), before = capture(), key = before?.key
+  const unchanged = () => { const after = capture(); return after?.key === key && after?.observed === before?.observed }
+  const report = details => {
+    if (!env.LOCAL_CI_REPORT) return
+    const target = resolve(root, env.LOCAL_CI_REPORT)
+    if (!target.startsWith(join(root, '.runtime/local-ci') + '/')) return
+    mkdirSync(target, { recursive: true })
+    writeFileSync(join(target, `${phase}-execution.json`), JSON.stringify({ phase, elapsedMs: Date.now() - started, ...details }, null, 2) + '\n')
+  }
+  const previous = env.LOCAL_CI_FORCE_RUN === '1' ? null : readJson(recordPath)
+  if (key && previous?.version === 1 && previous.key === key && previous.state === 'success'
+    && previous.exitCode === 0 && previous.phase === phase && previous.root === root && existsSync(logPath)) {
+    const output = readFileSync(logPath, 'utf8')
+    if (digest(output) === previous.logHash && successfulLog(output, browserPhases.has(phase)) && unchanged()) {
+      stdout.write(`REUSE ${phase}（原始阶段日志：${previous.sourceLog || logPath}；执行时间：${previous.completedAt}）\n`)
+      stdout.write(output)
+      report({ result: 'reused', sourceLog: previous.sourceLog || logPath, originalCompletedAt: previous.completedAt, originalElapsedMs: previous.elapsedMs })
+      return 0
+    }
+  }
+  // Removing the old record before spawning also handles an uncatchable SIGKILL.
+  invalidate()
+  let cancelled = false, child, output = '', overflow = false
+  const signalHandlers = new Map(['SIGINT', 'SIGTERM'].map(signal => [signal, () => {
+    cancelled = true
+    invalidate()
+    child?.kill(signal)
+  }]))
+  for (const [signal, handler] of signalHandlers) process.on(signal, handler)
+  let status
+  try {
+    child = spawn(command[0], command.slice(1), { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const collect = (chunk, target) => {
+      target.write(chunk)
+      if (!overflow) {
+        output += chunk.toString()
+        if (Buffer.byteLength(output) > 32 * 1024 * 1024) { overflow = true; output = '' }
+      }
+    }
+    child.stdout.on('data', chunk => collect(chunk, stdout))
+    child.stderr.on('data', chunk => collect(chunk, stderr))
+    status = await new Promise(resolveResult => {
+      child.once('error', error => { stderr.write(`阶段无法启动：${error.code || 'spawn failed'}\n`); resolveResult(1) })
+      child.once('close', (code, signal) => resolveResult(code ?? (signal === 'SIGINT' ? 130 : 143)))
+    })
+    if (cancelled && status === 0) status = 143
+    const stable = key && unchanged()
+    if (status === 0 && before && !stable) {
+      stderr.write('阶段执行期间输入发生变化，拒绝将不稳定结果计为通过。\n')
+      status = 1
+    }
+    if (status === 0 && !cancelled && !overflow && stable && successfulLog(output, browserPhases.has(phase))) {
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(logPath, output)
+      const sourceLog = env.LOCAL_CI_REPORT ? resolve(root, env.LOCAL_CI_REPORT, `${phase}.log`) : logPath
+      const record = { version: 1, root, phase, key, state: 'success', exitCode: 0, logHash: digest(output), sourceLog, completedAt: new Date().toISOString(), elapsedMs: Date.now() - started }
+      const temporary = `${recordPath}.${process.pid}.tmp`
+      writeFileSync(temporary, JSON.stringify(record))
+      renameSync(temporary, recordPath)
+    }
+    report({ result: status === 0 ? 'executed' : 'failed', exitCode: status, cached: existsSync(recordPath) })
+    return status
+  } finally {
+    for (const [signal, handler] of signalHandlers) process.removeListener(signal, handler)
+    if (cancelled || status !== 0) invalidate()
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv[3] !== '--') throw Error('Use phase -- command [arguments]')
+  process.exitCode = await runStage(process.argv[2], process.argv.slice(4))
+}

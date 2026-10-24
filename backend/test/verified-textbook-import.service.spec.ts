@@ -519,6 +519,7 @@ test('page-reviewed manifest stays knowledge-point-pending and supports an expli
   } as any)
 
   try {
+    const legacy = await (service as any).readCandidate(manifestPath, 'approved')
     const prepared = await service.prepare({
       knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
       source: { path: sourcePath, originalname: 'book.pdf' } as Express.Multer.File,
@@ -529,9 +530,46 @@ test('page-reviewed manifest stays knowledge-point-pending and supports an expli
     assert.equal(prepared.candidate.parserVersion, 'codex-page-reviewed-textbook/v1')
     assert.equal(prepared.candidate.contents[0].metadata?.knowledgePointReviewStatus, 'pending')
     assert.equal(prepared.candidate.reviewedOutline?.length, 1)
+    assert.equal(accepted.reviewFingerprint, legacy.reviewFingerprint, 'existing receipt identity must remain replay-compatible after generation metadata is added')
+    assert.equal(prepared.candidate.artifactMetadata?.verifiedTextbook?.reviewFingerprint, legacy.reviewFingerprint)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('lesson-module projection retains the pre-module verified receipt fingerprint', () => {
+  const service = new VerifiedTextbookImportService()
+  const sourceContent = { type: 'TEXTBOOK_SOURCE_BLOCK', pageNumber: 1, content: '教材原文', metadata: { structuredKind: 'source_block' } }
+  const legacyCandidate = {
+    fullText: '--- 第 1 页 ---\n教材原文',
+    contents: [sourceContent],
+    pageCount: 1,
+    documentType: 'textbook' as const,
+    parserVersion: 'codex-structured-textbook-rag/v2',
+    artifactMetadata: {
+      structuredTextbook: {
+        schemaVersion: 'xiangyang.structured-textbook-rag/v1',
+        counts: { sourcePages: 1, sourceBlocks: 1, figures: 0, lessons: 1, knowledgePoints: 1, questionCards: 0 },
+      },
+    },
+  }
+  const moduleContent = {
+    type: 'TEXTBOOK_LESSON_MODULE', pageNumber: 1, content: '【教材模块】知识点',
+    metadata: { structuredKind: 'lesson_module', ragEligible: false },
+  }
+  const upgradedCandidate = {
+    ...legacyCandidate,
+    fullText: `${legacyCandidate.fullText}\n\n--- 第 1 页 ---\n${moduleContent.content}`,
+    contents: [...legacyCandidate.contents, moduleContent],
+    artifactMetadata: {
+      structuredTextbook: {
+        ...legacyCandidate.artifactMetadata.structuredTextbook,
+        counts: { ...legacyCandidate.artifactMetadata.structuredTextbook.counts, lessonModules: 4 },
+      },
+    },
+  }
+
+  assert.equal((service as any).reviewFingerprint(upgradedCandidate), createHash('sha256').update(JSON.stringify(legacyCandidate)).digest('hex'))
 })
 
 test('candidate textbook rejects an active knowledge base before reading files', async () => {

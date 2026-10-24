@@ -30,6 +30,7 @@ git show 7789e527a506cc1f22ba33d5b02df0d610848f14:backend/prisma/schema.prisma >
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261006090000_photo_study_client_latency_trace/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261002220000_lesson_animation_progress/migration.sql >/dev/null
 "$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261003010000_vocabulary_original_order/migration.sql >/dev/null
+"$pg_bin/psql" "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20261021010000_expand_document_version_content_type/migration.sql >/dev/null
 ./node_modules/.bin/prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma > "$test_root/schema-diff.txt"
 cmp "$test_root/baseline-diff.txt" "$test_root/schema-diff.txt" || { sed -n '1,120p' "$test_root/schema-diff.txt"; exit 1; }
 node --test --require ts-node/register test/photo-study-batch.postgres.integration.spec.ts
@@ -39,3 +40,4 @@ node --test --require ts-node/register test/photo-study-collection.postgres.inte
 node --test --require ts-node/register test/photo-study-manual-real-http.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-study-revision.postgres.integration.spec.ts
 node --test --require ts-node/register test/photo-source-first.postgres.integration.spec.ts
+node --test --require ts-node/register test/photo-subject-collection.postgres.integration.spec.ts

@@ -1,0 +1,19 @@
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 852.242375
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5359.610792

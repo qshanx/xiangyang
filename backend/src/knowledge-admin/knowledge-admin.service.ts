@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import * as path from 'path'
@@ -15,6 +15,7 @@ import { KnowledgeDocumentProcessingService } from './knowledge-document-process
 import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
 import { AcceptedWriteCommand, DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
+import { DocumentVersionReaderService } from './document-version-reader.service'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
@@ -167,6 +168,7 @@ export class KnowledgeAdminService {
     private readonly embedder: EmbeddingService,
     private readonly outlineService: OutlineService,
     private readonly documentImport: DocumentImportService,
+    @Optional() private readonly documentVersionReader?: DocumentVersionReaderService,
     @Optional() private readonly documentVersionWriteCutover?: DocumentVersionWriteCutover,
     @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly documentVersionSourceStorage?: DocumentVersionSourceStorage,
     @Optional() private readonly documentProcessing?: KnowledgeDocumentProcessingService,
@@ -1670,11 +1672,113 @@ export class KnowledgeAdminService {
   }
 
   /** 获取文档解析后的文本内容（用于预览） */
-  async getDocumentContent(docId: number, format?: string) {
+  async getDocumentContent(docId: number, format?: string, actorId?: number) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId },
-      select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true },
+      select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true, currentReadyVersionId: true },
     })
     if (!doc) throw new NotFoundException('文档不存在')
+
+    // A versioned document must never fall through to legacy tables: the
+    // latter can contain an older generation with different textbook pages.
+    // Read the root's current ready generation only, and surface an integrity
+    // failure instead of presenting stale content as the active textbook.
+    if (doc.currentReadyVersionId) {
+      const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { id: doc.currentReadyVersionId, documentId: doc.id, status: 'ready' },
+        select: { id: true, versionRef: true },
+      })
+      if (!version) throw new ConflictException('versioned_document_content_not_ready')
+      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
+        throw new ForbiddenException('无权读取该知识库的文档版本')
+      }
+      await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`)
+
+      const [blocks, contents, actualChunkCount] = await Promise.all([
+        this.prisma.documentVersionBlock.findMany({
+          where: { documentVersionId: version.id },
+          orderBy: { blockIndex: 'asc' },
+          take: 5000,
+        }),
+        this.prisma.documentVersionContent.findMany({
+          where: { documentVersionId: version.id },
+          orderBy: { sortOrder: 'asc' },
+          take: 5000,
+          select: { contentRef: true, contentType: true, pageNumber: true, sheetName: true, rowIndex: true, title: true, content: true, charCount: true, metadata: true, sortOrder: true },
+        }),
+        this.prisma.documentVersionChunk.count({ where: { documentVersionId: version.id } }),
+      ])
+      const fileInfo = {
+        id: doc.id, fileName: doc.fileName, fileType: doc.fileType,
+        chunkStatus: doc.chunkStatus, failureReason: doc.failureReason,
+        versionRef: version.versionRef,
+      }
+      if (blocks.length > 0) {
+        const previewText = this.blockifyService.generatePreviewText(blocks as any)
+        const rawText = blocks.map(block => block.content).join('\n')
+        return {
+          source: 'version_blocks',
+          totalBlocks: blocks.length,
+          totalRows: contents.length,
+          totalChunks: actualChunkCount,
+          fileInfo,
+          blocks: blocks.map(block => ({
+            blockRef: block.blockRef,
+            blockIndex: block.blockIndex,
+            blockType: block.blockType,
+            content: block.content,
+            normalizedContent: block.normalizedContent,
+            isPreviewVisible: block.isPreviewVisible,
+            isRagEligible: block.isRagEligible,
+            qualityLevel: block.qualityLevel,
+            issueReasons: block.issueReasons,
+            stats: block.stats,
+            source: block.source,
+          })),
+          // The reader keeps its existing fast preview blocks, but the same
+          // authorized response must also expose the version-private source
+          // pages, pending knowledge points and immutable question cards.
+          // Without this, a ready generation is only partially auditable.
+          contents,
+          plainText: rawText,
+          previewText,
+        }
+      }
+
+      if (contents.length > 0) {
+        const rawText = contents.map(content => {
+          const prefix = content.sheetName ? `[${content.sheetName}#${content.rowIndex}] ` : content.pageNumber ? `[第${content.pageNumber}页] ` : content.title ? `[${content.title}] ` : ''
+          return prefix + content.content
+        }).join('\n')
+        return {
+          source: 'version_document_content',
+          totalRows: contents.length,
+          totalChunks: actualChunkCount,
+          fileInfo,
+          contents,
+          plainText: rawText,
+          previewText: this.parser.generatePreviewFromContents(contents as any, doc.fileName),
+        }
+      }
+
+      const chunks = await this.prisma.documentVersionChunk.findMany({
+        where: { documentVersionId: version.id },
+        orderBy: { chunkIndex: 'asc' },
+        select: { chunkIndex: true, content: true },
+        take: 5000,
+      })
+      if (chunks.length > 0) {
+        const rawText = chunks.map(chunk => chunk.content).join('\n\n---\n\n')
+        return {
+          source: 'version_chunks',
+          totalChunks: chunks.length,
+          fileInfo,
+          contents: chunks.map(chunk => ({ content: chunk.content, sectionIndex: chunk.chunkIndex })),
+          plainText: rawText,
+          previewText: rawText,
+        }
+      }
+      throw new ConflictException('versioned_document_content_not_ready')
+    }
 
     // ★ 实际 KnowledgeChunk 数量（用于前端"Chunk:"显示，不与 DocumentContent 行数混淆）
     const actualChunkCount = await this.prisma.knowledgeChunk.count({ where: { documentId: docId } })
@@ -1786,6 +1890,9 @@ export class KnowledgeAdminService {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
     if (!text || text.trim().length === 0) throw new BadRequestException('内容不能为空')
+    if (doc.currentReadyVersionId) {
+      throw new ConflictException('versioned_document_content_immutable')
+    }
 
     // 1. 清除旧数据（幂等）
     await this.prisma.documentContent.deleteMany({ where: { documentId: docId } })

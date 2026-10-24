@@ -216,7 +216,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.deepEqual((await (await send(userIds[0], uploadedId)).json() as any).labels, ['因式分解'], 'image-only upload saves AI labels without entering coaching')
     const refreshed = await (await fetch(`${base}/student/wrong-questions`, { headers: imageHeaders })).json() as any[]
     assert.equal(refreshed.find(item => item.id === uploadedId).title, '分解 x² − 6x + 9')
-    assert.equal(refreshed.find(item => item.id === uploadedId).subject, subjectName)
+    assert.equal(refreshed.find(item => item.id === uploadedId).subject, null, 'synthetic non-fixed subject labels remain unclassified; recognition must not invent a school subject')
     assert.equal(refreshed.find(item => item.id === uploadedId).questionType, 'short_answer', 'private AI recognition must not replace the authoritative answer type')
     assert.deepEqual(refreshed.find(item => item.id === uploadedId).options, [], 'private AI options must not become correction controls')
     aiChoice = false
@@ -233,8 +233,8 @@ test('student edits private knowledge tags and refreshes without changing anothe
     assert.equal((await recognize(userIds[0], failedId, 0)).status, 201)
     assert.deepEqual((await (await send(userIds[0], failedId)).json() as any).labels, ['AI新知识点', '公式', '代数'], 'retry accepts novel AI labels, deduplicated and limited to three')
     const retryBook = await (await fetch(`${base}/student/wrong-questions`, { headers: imageHeaders })).json() as any[]
-    assert.equal(retryBook.find(item => item.id === failedId).subject, subjectName)
-    assert.equal(retryBook.find(item => item.id === uploadedId).subject, subjectName, 'manual tag edits retain private recognized subject')
+    assert.equal(retryBook.find(item => item.id === failedId).subject, null, 'recognition retry keeps a non-fixed subject unclassified')
+    assert.equal(retryBook.find(item => item.id === uploadedId).subject, null, 'manual knowledge tag edits cannot invent a fixed subject')
     aiLabels = ['待确认']
     const uncertainId = await uploadImage('uncertain-tags-upload')
     await app.get(StudentUploadedWrongQuestionService).collectKnowledgeTags()

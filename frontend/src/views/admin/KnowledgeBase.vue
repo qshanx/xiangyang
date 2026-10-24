@@ -335,7 +335,7 @@
     </template>
 
     <!-- 文档预览弹窗（自动挂载到 body） -->
-    <el-dialog v-model="previewVisible" width="85vw" top="2vh" :before-close="closePreview" destroy-on-close class="pv-dialog-custom" style="max-width:1160px;min-width:760px">
+    <el-dialog v-model="previewVisible" width="85vw" top="2vh" :before-close="closePreview" destroy-on-close class="pv-dialog-custom" style="max-width:1160px">
       <template #header>
         <div class="pv-header-wrap">
           <div class="pv-title-row">
@@ -363,7 +363,7 @@
           <el-button size="small" :type="previewShowFormatted ? 'primary' : 'default'" @click="previewShowFormatted = true">📖 阅读预览</el-button>
           <el-button size="small" :type="!previewShowFormatted ? 'primary' : 'default'" @click="previewShowFormatted = false">📝 原始文本</el-button>
           <el-divider direction="vertical" />
-          <el-button v-if="!previewEditing" size="small" plain @click="startEdit">✏️ 内容编辑</el-button>
+          <el-button v-if="!previewEditing && !isVersionedPreview" size="small" plain @click="startEdit">✏️ 内容编辑</el-button>
           <template v-if="previewEditing">
             <el-button size="small" type="primary" @click="saveEdit" :loading="previewSaving">💾 保存</el-button>
             <el-button size="small" @click="cancelEdit">取消</el-button>
@@ -375,6 +375,7 @@
           <el-button v-if="!previewEditing" size="small" @click="copyPreviewText">{{ previewCopied ? '✅' : '📋' }}</el-button>
           <el-button v-if="previewDataSource === 'preview'" size="small" type="primary" @click="confirmUpload" :loading="uploadConfirmLoading">💾 保存到知识库</el-button>
           <span v-if="previewEditing" class="pv-edit-hint">编辑后保存将重新生成片段和向量</span>
+          <span v-else-if="isVersionedPreview" class="pv-edit-hint">该教材为已发布版本；请通过新的审核导入生成下一版本</span>
         </div>
       </div>
       <!-- 内容区 -->
@@ -522,6 +523,7 @@ const previewWarning = ref('')
 const previewEditing = ref(false)
 const previewEditText = ref('')
 const previewSaving = ref(false)
+const isVersionedPreview = computed(() => Boolean(previewFileInfo.value?.versionRef))
 const selectedOutlineDocId = ref<number | null>(null)
 const openingOutlinePage = ref('')
 const readerBlobUrl = ref('')
@@ -1259,6 +1261,7 @@ function closePreview() {
 }
 
 function startEdit() {
+  if (isVersionedPreview.value) return
   // 编辑时使用全量原始文本（包含完整内容便于修改）
   previewEditText.value = rawText.value || previewText.value || ''
   previewEditing.value = true
@@ -1270,6 +1273,10 @@ function cancelEdit() {
 }
 
 async function saveEdit() {
+  if (isVersionedPreview.value) {
+    ElMessage.warning('已发布教材不能直接编辑；请通过审核导入生成新版本')
+    return
+  }
   if (!previewEditText.value || !previewFileInfo.value) return
   previewSaving.value = true
   try {
@@ -1679,6 +1686,19 @@ async function copyPreviewText() {
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
 .pv-edit-textarea textarea { min-height: 60vh; padding: 16px; }
 .pv-edit-hint { font-size: 12px; color: var(--color-warning); background: var(--color-primary-bg); padding: 2px 8px; border-radius: 4px; }
+
+@media (max-width: 767px) {
+  :global(.pv-dialog-custom.el-dialog) { width: calc(100vw - 16px) !important; margin: 1vh 8px 0 !important; }
+  .pv-header-wrap { padding: 14px 16px 4px; }
+  .pv-title-text { min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+  .pv-toolbar { align-items: flex-start; padding: 8px 16px; }
+  .pv-toolbar-left, .pv-toolbar-right { flex-wrap: wrap; max-width: 100%; }
+  .pv-toolbar-right :deep(.el-input) { max-width: 100%; }
+  .pv-body-wrap { max-height: 70vh; padding: 16px 0; }
+  .pv-reader-inner { padding: 24px 20px; font-size: 14px; line-height: 1.8; }
+  .pv-content-raw { box-sizing: border-box; padding: 18px 20px; font-size: 12px; overflow-wrap: anywhere; }
+  .pv-edit-hint { max-width: 100%; line-height: 1.5; }
+}
 
 /* ─── 拖拽上传区域 ─── */
 .upload-zone { border: 2px dashed var(--color-border); border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all .2s; background: var(--color-bg); }

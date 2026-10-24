@@ -1,13 +1,19 @@
 // Share completed CI evidence across worktrees; never infer success from progress logs.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { hostname, release } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud', 'backend-textbook', 'backend-student-learning', 'frontend-student-learning'])
+const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud', ...moduleComponents])
 const componentScopes = new Set([...scopes].filter(scope => !['full', 'partial', 'docs'].includes(scope)))
+// Git proof records are shared by every worktree.  Checking each record with a
+// subprocess makes planning grow linearly forever, while skipping an older
+// valid receipt only asks the normal fallback gate to run again.  Keep the
+// recent candidates bounded and retain the safe fallback for everything else.
+const MAX_RECENT_PROOFS = 8
 const environment = () => [process.version, process.platform, process.arch, hostname(), release()].join('|')
 const directory = () => join(resolve(git('rev-parse', '--git-common-dir')), 'local-ci-proofs')
 const location = sha => join(directory(), `${sha}.json`)
@@ -19,12 +25,20 @@ function save(proof) {
   writeFileSync(temporary, JSON.stringify(proof))
   renameSync(temporary, target)
 }
-function fromStamp(root) {
+function localCommitTrees() {
+  const entries = git('log', '--all', '--max-count=5000', '--format=%H %T').split('\n').filter(Boolean)
+  return new Map(entries.map(entry => {
+    const [sha, tree] = entry.split(' ')
+    return [sha, tree]
+  }))
+}
+function fromStamp(root, trees = localCommitTrees()) {
   try {
     const [sha, node] = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8').trim().split(/\s+/)
     const scope = readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim()
     if (!/^[a-f0-9]{40}$/.test(sha) || node !== process.version || !scopes.has(scope)) return null
-    const tree = git('rev-parse', `${sha}^{tree}`)
+    const tree = trees.get(sha)
+    if (!tree) return null
     const coverage = read(join(root, '.runtime/local-ci/coverage.json'))
     if (coverage && (coverage.sha !== sha || coverage.tree !== tree || coverage.node !== node || coverage.scope !== scope)) return null
     // Legacy partial stamps do not establish which components were tested.
@@ -36,18 +50,36 @@ function fromStamp(root) {
 export function localProofs() {
   // Import existing successful gates before a later run removes their single-SHA stamp.
   // A failed/aborted rerun tombstone always takes precedence over an old stamp.
+  const trees = localCommitTrees()
+  const proofDirectory = directory()
   const roots = git('worktree', 'list', '--porcelain', '-z').split('\0')
     .filter(value => value.startsWith('worktree ')).map(value => value.slice(9))
   for (const root of roots) {
-    const proof = fromStamp(root)
-    if (proof && !existsSync(location(proof.sha))) save(proof)
+    const proof = fromStamp(root, trees)
+    if (!proof) continue
+    mkdirSync(proofDirectory, { recursive: true })
+    // Planning runs outside the CI queue. Import only if absent atomically,
+    // never replace a tombstone written between an existence check and save.
+    try { writeFileSync(join(proofDirectory, `${proof.sha}.json`), JSON.stringify(proof), { flag: 'wx' }) }
+    catch (error) { if (error.code !== 'EEXIST') throw error }
   }
-  if (!existsSync(directory())) return []
-  return readdirSync(directory()).filter(name => /^[a-f0-9]{40}\.json$/.test(name)).flatMap(name => {
-    const proof = read(join(directory(), name))
+  if (!existsSync(proofDirectory)) return []
+  // Some historical receipts refer to commits that have been pruned locally.
+  // Asking Git to resolve those SHA values can trigger slow promisor-remote
+  // lookups. Only validate receipts for commits already reachable from a local
+  // ref; any skipped receipt safely falls back to normal CI planning.
+  const names = readdirSync(proofDirectory)
+    .filter(name => /^[a-f0-9]{40}\.json$/.test(name))
+    .filter(name => trees.has(name.slice(0, -'.json'.length)))
+    .map(name => ({ name, modifiedAt: statSync(join(proofDirectory, name)).mtimeMs }))
+    .sort((left, right) => right.modifiedAt - left.modifiedAt)
+    .slice(0, MAX_RECENT_PROOFS)
+    .map(entry => entry.name)
+  return names.flatMap(name => {
+    const proof = read(join(proofDirectory, name))
     if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== environment() || !scopes.has(proof.scope)) return []
     if (proof.scope !== 'full' && (!proof.base || !Array.isArray(proof.components))) return []
-    try { return git('rev-parse', `${proof.sha}^{tree}`) === proof.tree ? [proof] : [] } catch { return [] }
+    return trees.get(proof.sha) === proof.tree ? [proof] : []
   })
 }
 export function partialComponents(value) {
@@ -68,10 +100,14 @@ export function failedComponents(scope, components) {
 }
 export function revoke() {
   const sha = git('rev-parse', 'HEAD')
-  const scope = process.env.LOCAL_CI_SCOPE || 'full'
-  save({ sha, state: 'revoked', scope,
-    components: scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope],
-    environment: environment() })
+  let scope = process.env.LOCAL_CI_SCOPE || 'full'
+  let components = scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope]
+  const previous = read(location(sha))
+  if (previous?.state === 'revoked' && previous.environment === environment()) {
+    components = normalizeComponents([...failedComponents(previous.scope, previous.components), ...failedComponents(scope, components)])
+    scope = components.includes('full') ? 'full' : 'partial'
+  }
+  save({ sha, state: 'revoked', scope, components, environment: environment() })
 }
 export function revokedComponents() {
   const proof = read(location(git('rev-parse', 'HEAD')))

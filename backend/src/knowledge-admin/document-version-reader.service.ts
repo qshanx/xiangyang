@@ -24,7 +24,7 @@ export class DocumentVersionReaderService {
     const binding = { actorId: input.actorId, documentId: input.documentId, view: 'versions' as const, sort: VERSION_SORT, limit: input.limit }
     const after = input.cursor === undefined ? undefined : this.readVersionLast(this.cursors.open(input.cursor, binding))
     return this.storage(async () => {
-      await this.authorizedDocument(input.documentId, input.actorId)
+      await this.authorizeDocument(input.documentId, input.actorId)
       const rows = await (this.prisma as any).knowledgeDocumentVersion.findMany({
         where: {
           documentId: input.documentId,
@@ -48,7 +48,7 @@ export class DocumentVersionReaderService {
     const binding = { actorId: input.actorId, documentId: input.documentId, versionRef: input.versionRef, view: 'outline' as const, sort: OUTLINE_SORT, limit: input.limit }
     const after = input.cursor === undefined ? undefined : this.readOutlineLast(this.cursors.open(input.cursor, binding))
     return this.storage(async () => {
-      await this.authorizedDocument(input.documentId, input.actorId)
+      await this.authorizeDocument(input.documentId, input.actorId)
       const version = await this.version(input.documentId, input.versionRef)
       this.assertVersion(version)
       const rows = await (this.prisma as any).documentOutlineVersion.findMany({
@@ -81,7 +81,7 @@ export class DocumentVersionReaderService {
       throw new ConflictException('比较版本必须属于同一逻辑文档且彼此不同')
     }
     return this.storage(async () => {
-      await this.authorizedDocument(input.documentId, input.actorId)
+      await this.authorizeDocument(input.documentId, input.actorId)
       const rows = await (this.prisma as any).knowledgeDocumentVersion.findMany({
         where: { documentId: input.documentId, versionRef: { in: [input.leftVersionRef, input.rightVersionRef] } },
         select: this.versionSelect(),
@@ -108,7 +108,12 @@ export class DocumentVersionReaderService {
     })
   }
 
-  private async authorizedDocument(documentId: number, actorId: string) {
+  /**
+   * Reusable resource-level check for version-private document artifacts.
+   * Controller permissions grant access to the administration capability;
+   * this check grants access to the particular knowledge base.
+   */
+  async authorizeDocument(documentId: number, actorId: string) {
     const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: documentId }, select: { id: true, knowledgeBaseId: true } })
     if (!document) throw new NotFoundException('文档不存在')
     const userId = Number(actorId.slice('user:'.length))

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdir } from 'node:fs/promises'
 const enabled=process.env.WRONG_QUESTION_NATURAL_ACCEPTANCE==='1'
-test('real HTTP + PostgreSQL: image entry, four streamed stages, stop/retry/reload and background collection', {skip:!enabled,timeout:90_000},async()=>{
+test('real HTTP + PostgreSQL: image entry, three streamed stages, stop/retry/reload and background collection', {skip:!enabled,timeout:90_000},async()=>{
  const {default:puppeteer}=await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--no-sandbox']})
  const page=await browser.newPage();page.setDefaultTimeout(10_000)
@@ -31,19 +31,19 @@ test('real HTTP + PostgreSQL: image entry, four streamed stages, stop/retry/relo
   await complete();await click('简单一点');await complete();assert.match(await page.$eval('.conversation',el=>el.textContent),/x\^2-4x\+4|如何分解因式/)
   await send('慢速回复测试');await page.waitForFunction(()=>document.querySelector('.conversation .message.assistant:last-of-type')?.textContent.includes('请先核对'))
   await page.type('textarea[aria-label="给教练的消息"]','这个草稿要保留')
-  await page.click('.phase-steps button:nth-child(4)');await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('反思回顾'))
+  await page.click('.phase-steps button:nth-child(2)');await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('费曼'))
   await new Promise(r=>setTimeout(r,3000));assert.ok(await page.$('.message[data-status=stopped]'))
   await page.click('.phase-steps button:nth-child(3)');await page.waitForFunction(()=>document.querySelector('textarea')?.value==='这个草稿要保留')
   await page.reload();await page.waitForFunction(()=>document.querySelector('textarea[aria-label="给教练的消息"]')?.value==='这个草稿要保留')
   await page.$eval('textarea[aria-label="给教练的消息"]',el=>{el.value='';el.dispatchEvent(new Event('input',{bubbles:true}))})
-  // A stage change from another tab must not move a practice draft into reflection.
+  // A stage change from another tab must not move a practice draft into teach-back.
   await page.type('textarea[aria-label="给教练的消息"]','练习阶段专属草稿')
-  const other=await browser.newPage();await other.goto(coachUrl);await other.waitForSelector('.phase-steps button:nth-child(4)');await other.click('.phase-steps button:nth-child(4)');await page.bringToFront()
-  await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('反思回顾'))
+  const other=await browser.newPage();await other.goto(coachUrl);await other.waitForSelector('.phase-steps button:nth-child(2)');await other.click('.phase-steps button:nth-child(2)');await page.bringToFront()
+  await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('费曼'))
   assert.equal(await page.$eval('textarea',el=>el.value),'')
   await page.click('.phase-steps button:nth-child(3)');await page.waitForFunction(()=>document.querySelector('textarea')?.value==='练习阶段专属草稿');await other.close()
   await page.$eval('textarea',el=>{el.value='';el.dispatchEvent(new Event('input',{bubbles:true}))})
-  await send('断流测试');await page.waitForSelector('.message[data-status=failed]');await page.click('.phase-steps button:nth-child(4)');await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('反思回顾'));await page.click('.message[data-status=failed] .incomplete button');await complete();assert.match(await page.$eval('nav button[aria-current]',el=>el.textContent),/变式练习/)
+  await send('断流测试');await page.waitForSelector('.message[data-status=failed]');await page.click('.phase-steps button:nth-child(2)');await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('费曼'));await page.click('.message[data-status=failed] .incomplete button');await complete();assert.match(await page.$eval('nav button[aria-current]',el=>el.textContent),/变式练习/)
   // Exercise image-only student answer through actual upload and streamed vision input.
   await (await page.$('.composer input[type=file]')).uploadFile(artifacts+'/source.png');await click('发送');await complete();assert.ok(await page.$('.message.user .original-image'))
   // Changing the chosen image after a failed reply is a new intent, even with identical text.
@@ -51,13 +51,13 @@ test('real HTTP + PostgreSQL: image entry, four streamed stages, stop/retry/relo
   await (await page.$('.composer input[type=file]')).uploadFile(artifacts+'/source.png');await send('断流换图');await complete()
   const imageState=await page.evaluate(async()=>await(await fetch('/api/acceptance/state')).json());const imageAnswers=imageState.find(row=>row.id===wrongId).coachingState.conversation.messages.filter(m=>m.role==='user'&&m.content==='断流换图');assert.equal(imageAnswers.length,2);assert.notEqual(imageAnswers[0].imageId,imageAnswers[1].imageId)
   await send('丢失确认');await page.waitForFunction(()=>!document.querySelector('.thinking')&&document.querySelector('textarea')?.value==='丢失确认');await click('发送');await complete();const saved=await page.evaluate(async()=>await(await fetch('/api/acceptance/state')).json());assert.equal(saved.find(row=>row.id===wrongId).coachingState.conversation.messages.filter(m=>m.role==='user'&&m.content==='丢失确认').length,1)
-  await page.click('.phase-steps button:nth-child(4)');await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('反思回顾'))
+  await page.click('.phase-steps button:nth-child(2)');await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('费曼'))
   await send('下次我会展开并核对中间项。');await complete()
   await page.evaluate(()=>fetch('/api/acceptance/collect',{method:'POST'}));const collected=await page.evaluate(async()=>await(await fetch('/api/acceptance/state')).json());assert.equal(collected.find(row=>row.id===wrongId).coachingState.conversation.collection.status,'complete')
   await page.screenshot({path:artifacts+'/desktop.png',fullPage:true})
   await page.setViewport({width:390,height:844});await page.screenshot({path:artifacts+'/mobile.png',fullPage:true});assert.ok(await page.$eval('.input-row',el=>{const r=el.getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0}),'mobile composer must remain visible');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
-  await page.type('textarea','保存按钮也必须收录这份反思');await click('保存并退出');await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
-  await page.goto(coachUrl);await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('反思回顾'))
-  const finalState=await page.evaluate(async()=>await(await fetch('/api/acceptance/state')).json());assert.ok(finalState.find(row=>row.id===wrongId).coachingState.conversation.messages.some(m=>m.role==='user'&&m.stage==='review'&&m.content==='保存按钮也必须收录这份反思'));assert.deepEqual(errors,[])
+  await send('离开页面前保留这份思路');await complete();await page.click('button[aria-label="返回错题本"]');await page.waitForFunction(()=>location.pathname==='/student/wrong-book')
+  await page.goto(coachUrl);await page.waitForFunction(()=>document.querySelector('nav button[aria-current]')?.textContent.includes('费曼'))
+  const finalState=await page.evaluate(async()=>await(await fetch('/api/acceptance/state')).json());const finalConversation=finalState.find(row=>row.id===wrongId).coachingState.conversation;assert.ok(finalConversation.messages.some(m=>m.role==='user'&&m.stage==='explain'&&m.content==='离开页面前保留这份思路'));assert.equal(finalConversation.completion,undefined,'leaving without a correct submitted variant is not completion');assert.deepEqual(errors,[])
  }catch(error){console.error('PAGE',page.url(),await page.$eval('body',el=>el.innerText));await page.screenshot({path:artifacts+'/failure.png',fullPage:true});throw error}finally{await browser.close()}
 })

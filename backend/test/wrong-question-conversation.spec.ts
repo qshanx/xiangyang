@@ -11,6 +11,26 @@ function fixture() {
  const command=(action:string,extra:any={})=>service.learningAction(8,7,{action,requestId:'request-'+Math.random().toString(16).slice(2),stage:'practice',message:'我的答案是 A',...extra}) as Promise<any>
  return {row,prisma,ai,service,command,calls}
 }
+test('完成本题要求持久正确提交，退出聊天与自然语言正确不算完成', async () => {
+ const f=fixture()
+ await f.command('conversation_send',{message:'我答对了'})
+ await assert.rejects(f.command('conversation_complete',{message:''}),/先完成并答对/)
+ await f.command('conversation_end',{message:''})
+ assert.equal(f.row.coachingState.conversation.completion,undefined)
+ f.row.coachingState.conversation.practiceSubmissions=[{questionMessageId:'exercise',questionId:'variant',questionType:'fill_blank',answer:'4',requestId:'submitted-variant',verdict:'incorrect',quote:'4',feedback:'不正确'}]
+ await assert.rejects(f.command('conversation_complete',{message:''}),/先完成并答对/)
+ f.row.coachingState.conversation.practiceSubmissions[0].verdict='correct'
+ const body={action:'conversation_complete',requestId:'complete-stable-request',stage:'practice',message:''}
+ const saved:any=await f.service.learningAction(8,7,body)
+ assert.ok(saved.conversation.completion.completedAt)
+ const again:any=await f.service.learningAction(8,7,body)
+ assert.deepEqual(again.conversation.completion,saved.conversation.completion)
+ assert.equal(f.row.isMastered,undefined)
+ assert.equal(f.row.wrongCount,undefined)
+ await assert.rejects(f.service.learningAction(8,7,{...body,message:'changed'}),/同一请求的内容不能改变/)
+ await assert.rejects(f.service.learningAction(9,7,body),/错题不存在/)
+ assert.deepEqual((await f.service.coaching(8,7) as any).conversation.completion,saved.conversation.completion)
+})
 test('collected photo conversations use only their crop and official routes in every stage and collection',async()=>{
  const f=fixture()
  const data=await sharp({create:{width:8,height:16,channels:3,background:'white'}}).png().toBuffer()

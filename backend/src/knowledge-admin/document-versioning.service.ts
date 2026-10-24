@@ -276,6 +276,98 @@ export class DocumentVersioningService {
     })
   }
 
+  /**
+   * An expired receipt may have written its immutable rows before a worker
+   * process died.  Resuming that generation would try to insert the same
+   * stable artifact refs again.  Preserve it as a failed audit record and
+   * reopen the receipt so the next compile creates a fresh generation.
+   */
+  async recoverExpiredReceiptBound(commandRef: string, expectedReceiptStateVersion: number, now = new Date()): Promise<{ stateVersion: number }> {
+    const db = this.prisma as any
+    return db.$transaction(async (tx: any) => {
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
+      const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef } })
+      if (!receipt || receipt.status !== 'building' || receipt.stateVersion !== expectedReceiptStateVersion || !receipt.documentId || !receipt.versionRef || !receipt.leaseTokenHash || !receipt.leaseExpiresAt || new Date(receipt.leaseExpiresAt).valueOf() > now.valueOf()) {
+        throw new ConflictException('receipt 过期 recovery 不可用')
+      }
+      let version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
+      if (!version || version.documentId !== receipt.documentId || version.status !== 'building' || version.attemptTokenHash !== receipt.leaseTokenHash) {
+        throw new ConflictException('receipt/building version 已漂移')
+      }
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
+      version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
+      if (!version || version.documentId !== receipt.documentId || version.status !== 'building' || version.attemptTokenHash !== receipt.leaseTokenHash) {
+        throw new ConflictException('receipt/building version 已漂移')
+      }
+      const failed = await tx.knowledgeDocumentVersion.updateMany({
+        where: { id: version.id, status: 'building', stateVersion: version.stateVersion, attemptTokenHash: receipt.leaseTokenHash },
+        data: { status: 'failed', failureCode: 'receipt_lease_expired', stateVersion: { increment: 1 } },
+      })
+      if (failed.count !== 1) throw new ConflictException('receipt 过期 recovery 已变化')
+      const reopened = await tx.documentVersionWriteReceipt.updateMany({
+        where: {
+          id: receipt.id,
+          status: 'building',
+          stateVersion: expectedReceiptStateVersion,
+          versionRef: receipt.versionRef,
+          leaseTokenHash: receipt.leaseTokenHash,
+          leaseExpiresAt: { lte: now },
+        },
+        data: {
+          status: 'accepted',
+          versionRef: null,
+          leaseTokenHash: null,
+          leaseExpiresAt: null,
+          terminalAt: null,
+          stateVersion: { increment: 1 },
+        },
+      })
+      if (reopened.count !== 1) throw new ConflictException('receipt 过期 recovery 已变化')
+      return { stateVersion: expectedReceiptStateVersion + 1 }
+    })
+  }
+
+  /**
+   * A receipt-bound attempt can fail after its immutable version was created
+   * (for example at the vector gate).  Preserve that failed generation for
+   * audit, leave the current ready pointer untouched, and reopen only the
+   * receipt so the caller can create a fresh generation with a retry-specific
+   * idempotency key.
+   */
+  async recoverFailedReceiptBound(commandRef: string, expectedReceiptStateVersion: number): Promise<{ stateVersion: number }> {
+    const db = this.prisma as any
+    return db.$transaction(async (tx: any) => {
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
+      const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef } })
+      if (!receipt || receipt.status !== 'failed' || receipt.stateVersion !== expectedReceiptStateVersion || !receipt.documentId || !receipt.versionRef) {
+        throw new ConflictException('receipt recovery 不可用')
+      }
+      const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
+      if (!version || version.documentId !== receipt.documentId || version.status !== 'failed') {
+        throw new ConflictException('receipt/failed version 已漂移')
+      }
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM rag."knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
+      const reopened = await tx.documentVersionWriteReceipt.updateMany({
+        where: {
+          id: receipt.id,
+          status: 'failed',
+          stateVersion: expectedReceiptStateVersion,
+          versionRef: receipt.versionRef,
+        },
+        data: {
+          status: 'accepted',
+          versionRef: null,
+          leaseTokenHash: null,
+          leaseExpiresAt: null,
+          terminalAt: null,
+          stateVersion: { increment: 1 },
+        },
+      })
+      if (reopened.count !== 1) throw new ConflictException('receipt recovery 已过期或状态已变化')
+      return { stateVersion: expectedReceiptStateVersion + 1 }
+    })
+  }
+
   async inspectStagingSource(input: { documentId: number; stagingObjectRef: string }) {
     if (!Number.isInteger(input.documentId) || input.documentId < 1 || !input.stagingObjectRef || !this.sourceStorage?.inspectStaging) throw new ConflictException('source staging inspection capability 未装配或输入不合法')
     const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: input.documentId }, select: { fileName: true, fileType: true, fileSizeBytes: true, fileHash: true } })
@@ -767,7 +859,7 @@ export class DocumentVersioningService {
   }
 
   /** Reconcile derived state only for an authenticated replay of the current ready import. */
-  async reconcileReadyImport(input: { commandRef: string; knowledgeBaseId: number; actorId: number; documentId: number; versionRef: string; sourceHash: string }) {
+  async reconcileReadyImport(input: { commandRef: string; knowledgeBaseId: number; actorId: number; documentId: number; versionRef: string; sourceHash: string; allowHistoricalReplay?: boolean }) {
     return (this.prisma as any).$transaction(async (tx: any) => {
       await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock($1)', input.documentId)
       await tx.$executeRawUnsafe('SELECT "id" FROM rag."knowledge_documents" WHERE "id" = $1 FOR UPDATE', input.documentId)
@@ -778,9 +870,17 @@ export class DocumentVersioningService {
         || receipt.actorId !== input.actorId || receipt.knowledgeBaseId !== input.knowledgeBaseId
         || receipt.documentId !== input.documentId || receipt.versionRef !== input.versionRef || receipt.sourceSha256 !== input.sourceHash
         || !root || root.knowledgeBaseId !== input.knowledgeBaseId || root.fileHash !== input.sourceHash
-        || !version || version.status !== 'ready' || version.documentId !== root.id || version.sourceFileHash !== input.sourceHash
-        || root.currentReadyVersionId !== version.id) throw new ConflictException('导入回执不是匹配的当前 ready 版本')
+        || !version || version.status !== 'ready' || version.documentId !== root.id || version.sourceFileHash !== input.sourceHash) throw new ConflictException('导入回执不是匹配的当前 ready 版本')
+      // A completed receipt remains an immutable, authenticated reference even
+      // when a later reviewed revision becomes current.  It must replay as its
+      // original ready version, but only the current version may repair the
+      // root-derived KB projection.
+      if (root.currentReadyVersionId !== version.id) {
+        if (input.allowHistoricalReplay) return false
+        throw new ConflictException('导入回执不是匹配的当前 ready 版本')
+      }
       await this.refreshKnowledgeBaseProjection(tx, input.knowledgeBaseId, root.id, version.id)
+      return true
     }, { isolationLevel: 'Serializable', timeout: 60_000 })
   }
 

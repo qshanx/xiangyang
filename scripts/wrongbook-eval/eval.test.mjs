@@ -37,12 +37,13 @@ test('collection complete must cover all records, original error and real matchi
  collectionValid(state,1)
  for(const mutate of [s=>s.collection.through=1,s=>s.collection.items=[],s=>s.collection.items[0].wrongQuestionId=2,s=>s.collection.items[0].answerMessageId='unknown',s=>s.collection.items.push({...s.collection.items[0]})]){const s=structuredClone(state);mutate(s);assert.throws(()=>collectionValid(s,1))}
 })
-test('reuse actual UI card parser: reject missing D, accept fill and match reference',()=>{
+test('reuse actual UI card parser: accept consecutive 2-8 options, reject broken labels, accept fill',()=>{
  const c={id:'q',type:'single_choice',stem:'分解',options:['(x+5)^2','(x-5)^2','x+10','x-10'].map((text,i)=>({label:'ABCD'[i],text}))}
  const parse=value=>splitAiCoachMessage(`[AI_COACH_QUESTION]${JSON.stringify(value)}[/AI_COACH_QUESTION]`).question
  assert.equal(answerFor(parse(c),suite.cases[0]),'A')
  assert.throws(()=>answerFor({...c,options:c.options.map(x=>({...x,text:x.text.replace('^2','^3')}))},suite.cases[0]))
- assert.equal(parse({...c,options:c.options.slice(0,3)}),undefined)
+ assert.equal(answerFor(parse({...c,options:c.options.slice(0,3)}),suite.cases[0]),'A')
+ assert.equal(parse({...c,options:[c.options[0],c.options[2],c.options[3]]}),undefined)
  assert.equal(parse({id:'f',type:'fill_blank',stem:'填写答案'}).type,'fill_blank')
  assert.throws(()=>answerFor({...c,options:[...c.options,{label:'X',text:'(x+5)^2'}]},suite.cases[0]))
 })

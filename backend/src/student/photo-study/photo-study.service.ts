@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import sharp = require('sharp')
 import { StudentUploadedWrongQuestionService } from '../student-uploaded-wrong-question.service'
-import { sourceImageData } from '../wrong-question-source-image'
+import { sourceImageData, MAX_SOURCE_IMAGE_BYTES, MAX_SOURCE_IMAGE_PIXELS } from '../wrong-question-source-image'
 import { StudentNotebooksService } from '../notebooks/student-notebooks.service'
 import type { BatchView, BatchViewState, CandidatePatch, CollectionStyle, EditableCard, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 import { PHOTO_COLLECTION_OWNER, type PhotoCollectionOwner } from '../../learning-core/correction/public/v1'
@@ -12,6 +12,7 @@ import { newCoaching, uploadedQuestionContext } from '../question-coaching/quest
 import { recordAiCall, type CallObservation } from '../../ai-models/ai-call-metrics'
 import { clientLatency } from '../wrong-question-latency'
 import { PhotoReferenceService, type PhotoReferenceBinding } from './photo-reference.service'
+import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -114,7 +115,8 @@ export class PhotoStudyService {
     const verification = value as QuestionVerification | null
     const question = card as EditableCard | null
     if (!question || typeof question.title !== 'string' || !question.title.trim() || !question.type || !Array.isArray(question.options)) throw new BadRequestException('题干不完整，请编辑题面')
-    if (['choice', 'single_choice', 'multiple_choice', 'multi_choice'].includes(question.type) && (question.options.length < 2 || question.options.some(option => !option.label.trim() || !option.content.trim()) || new Set(question.options.map(option => option.label)).size !== question.options.length)) throw new BadRequestException('选项不完整，请编辑题面')
+    if (!validPhotoChoiceOptions(question.options)) throw new BadRequestException(PHOTO_CHOICE_OPTIONS_ERROR)
+    if (['choice', 'single_choice', 'multiple_choice', 'multi_choice'].includes(question.type) && (question.options.length < 2 || question.options.some(option => !option.label.trim() || !option.content.trim()))) throw new BadRequestException('选项不完整，请编辑题面')
     if (!verification?.complete || !verification.structureConfirmed || verification.missing.length) throw new ConflictException('请核对完整题面和结构后再开始学习')
   }
 
@@ -358,13 +360,13 @@ export class PhotoStudyService {
   async savePage(userId: number, batchId: string, file: Express.Multer.File, requestId: string): Promise<BatchView> {
     validRequestId(requestId)
     if (!file?.buffer) throw new BadRequestException('请选择题图')
-    if (file.buffer.length > 10 * 1024 * 1024) throw new BadRequestException('每页图片不能超过10MiB')
+    if (file.buffer.length > MAX_SOURCE_IMAGE_BYTES) throw new BadRequestException('每页图片不能超过10MiB')
     const source = sourceImageData(file.mimetype, file.buffer)
     let normalized: Buffer, width: number, height: number
     try {
-      const image = sharp(source.data).rotate()
+      const image = sharp(source.data, { limitInputPixels: MAX_SOURCE_IMAGE_PIXELS, failOn: 'warning' }).rotate()
       const metadata = await image.metadata()
-      if (!metadata.width || !metadata.height || metadata.width < 1 || metadata.height < 1 || metadata.width > 20000 || metadata.height > 20000) throw new Error('invalid dimensions')
+      if (!metadata.width || !metadata.height || metadata.width < 1 || metadata.height < 1 || metadata.width > 20000 || metadata.height > 20000 || (metadata.pages || 1) !== 1) throw new Error('invalid dimensions')
       normalized = await image.toBuffer()
       const dimensions = await sharp(normalized).metadata()
       width = dimensions.width!; height = dimensions.height!

@@ -1,0 +1,70 @@
+{
+  "evidenceSchema": "xiangyang.issue1074.source-snapshot-fingerprints/v1",
+  "purpose": "让没有 Git 历史的固定 PR 快照也能复算真实验收运行所依赖的实现和测试文件，不能用摘要、计数或后续 CI 声明替代。",
+  "verification": {
+    "algorithm": "sha256",
+    "command": "shasum -a 256 <每个 path>，结果必须等于 files[].sha256；若任一项不相等，相关运行证据不可用于当前快照。",
+    "scope": "仅覆盖 #1074 的 AC-01～AC-04；不表示 210 页 V17 包已导入生产或通过人工语义核准。"
+  },
+  "runs": [
+    {
+      "name": "V-01 structure contract",
+      "runCommit": "6b1e8d72738db98617d8465547e677f8ad308cc9",
+      "command": "cd backend && node --test --require ts-node/register test/structured-textbook-package-v2.spec.ts",
+      "result": "17 passed, 0 failed, 0 skipped",
+      "artifact": "docs/acceptance/issue1074-grade7-math-structured-rag/structured-textbook-package-v2.tap"
+    },
+    {
+      "name": "V-02/V-03 real HTTP and isolated PostgreSQL",
+      "runCommit": "6b1e8d72738db98617d8465547e677f8ad308cc9",
+      "command": "LOCAL_CI_TEST_FILES='[\"test/grade7-math-structured-rag-http.postgres.integration.spec.ts\"]' bash backend/scripts/test-with-isolated-postgres.sh --ci",
+      "result": "1 passed, 0 failed, 0 skipped",
+      "artifacts": [
+        "docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http.tap",
+        "docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-readback.redacted.json"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "backend/src/knowledge-admin/structured-textbook-package-v2.ts",
+      "sha256": "1d51176c2fd1f6f6ac98d8cec94333efd4ff88b383de1552d2a9d58e365c54a4"
+    },
+    {
+      "path": "backend/src/knowledge-admin/document-version-artifact-compiler.ts",
+      "sha256": "b5f1e162dd9c034911cc57e0f59f4f4e49a63cc32a888c6d6e2721d7b12e1224"
+    },
+    {
+      "path": "backend/src/knowledge-admin/verified-textbook-import.service.ts",
+      "sha256": "a9e451b60c91e993793c4432ecfaa14c09f4ed2851436a068db5a5804c52d732"
+    },
+    {
+      "path": "backend/src/knowledge-admin/document-versioning.service.ts",
+      "sha256": "790a0e384dadc0d53cd7a49cba189cff2f51ff118a0cbadcdfe2b3ac757d692a"
+    },
+    {
+      "path": "backend/src/knowledge-admin/document-version-write-cutover.service.ts",
+      "sha256": "c5a23c7a417091b28f51a69b66e35bb8c52dd7db5a0f6d6168f5ab63f82e723a"
+    },
+    {
+      "path": "backend/src/knowledge-admin/curriculum-source-bundle.service.ts",
+      "sha256": "c824b81f9c906a6814ec8f9e217f427b636be28e9c4d955e4da06eafa271eab5"
+    },
+    {
+      "path": "backend/src/knowledge-admin/knowledge-admin.controller.ts",
+      "sha256": "e2b47d06a7f96de2092c5e5e6b6311ca55493298d083e7062170ea5dd8b48ba0"
+    },
+    {
+      "path": "backend/src/knowledge-admin/knowledge-admin.service.ts",
+      "sha256": "12d09300817fa38c7c0e850e27255d553da447bc923547d62db4812369fbc9df"
+    },
+    {
+      "path": "backend/test/structured-textbook-package-v2.spec.ts",
+      "sha256": "8b8ebd4b89913385c50435ac33d0981c20c3e5681543ca78f1e36f7a166ffda8"
+    },
+    {
+      "path": "backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts",
+      "sha256": "bea1cd56798ba242a735e7a0c800edd08d36ad6ac13b82e6352c23e71f554d6e"
+    }
+  ]
+}

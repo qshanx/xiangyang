@@ -96,7 +96,7 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     await page.waitForSelector('.mobile-capture-button')
     await page.click('.mobile-capture-button')
     await page.waitForFunction(() => location.pathname === '/student/photo-study')
-    assert.equal(new URL(page.url()).searchParams.get('notebook'), null, '从未分类录入时要求学生明确选择错题本')
+    assert.equal(new URL(page.url()).searchParams.get('notebook'), null, '从未归档录入时保留总错题本入口')
     await page.goBack()
     await page.waitForSelector('.mobile-capture-button')
     if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook-home.png') }) }
@@ -105,13 +105,12 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     assert.equal(await page.$$('.question-row').then(es => es.length), 1)
     await page.goBack()
     await page.waitForSelector('.mobile-book-overview', { visible:true })
-    const books = await page.$$('.mobile-subject-book')
-    await books[3].click()
+    await page.click('.mobile-subject-book[data-notebook-id="4"]')
     await page.waitForSelector('.question-row', { visible:true })
     assert.equal(await page.$$('.question-row').then(es => es.length), 1)
     await page.click('.mobile-list-heading button')
     await page.waitForSelector('.mobile-book-overview', { visible:true })
-    await page.click('.mobile-subject-book:nth-child(2)')
+    await page.click('.mobile-subject-book[data-notebook-id="2"]')
     await page.waitForSelector('.list-empty', { visible:true })
     await page.click('.mobile-list-heading button')
     await page.waitForSelector('.mobile-book-overview', { visible:true })
@@ -126,7 +125,7 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     assert.equal(await page.$('.header-actions .subject-filter'), null)
     await page.click('.notebook-picker input')
     await page.type('.notebook-picker input', '数学')
-    await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 1)
+    await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(e => e.getBoundingClientRect().height).length === 2)
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await page.click('.question-row')
@@ -287,7 +286,7 @@ test('手机四栏与拍题入口复用最新流程，桌面仍为今日学习',
   } finally { await browser.close() }
 })
 
-test('手机多图自动框选、点题核对与明确收录保持原图和刷新恢复可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('手机错题本进入单题收录，独立多图拍题保持原图和刷新恢复可用', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless:true, args:['--no-sandbox'] })
   const temp = await mkdtemp(join(tmpdir(),'mobile-release-'))
@@ -296,8 +295,32 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
   const card = { title: '计算 2 + 3', type: 'short_answer', subject: '数学', options: [], userAnswer: '' }
   let batch = null, image, secondImage
   const writes = [], unexpected = []
+  let page, checkpoint = 'create page'
+  const events = [], pageErrors = []
+  const record = event => { events.push({at:Date.now(),checkpoint,...event}); if(events.length>60)events.shift() }
+  const unhandled = error => console.error(JSON.stringify({case:'mobile-multi-image-review-unhandled',checkpoint,error:error?.message,events,pageErrors,writes:writes.map(item=>item.path)}))
+  process.on('unhandledRejection',unhandled)
+  // Confirm the explicit refresh and bind its new GET, not the collection follow-up.
+  async function confirmedReload(options) {
+    let navigated=false
+    const requests=new Set(),dialogs=[],dialogErrors=[]
+    const onNavigation=frame=>{if(frame===page.mainFrame())navigated=true}
+    const onRequest=request=>{if(navigated&&request.method()==='GET'&&request.url().endsWith(`/batches/${batchId}`))requests.add(request)}
+    const onDialog=dialog=>{dialogs.push(dialog.type());void (dialog.type()==='beforeunload'?dialog.accept():dialog.dismiss()).catch(error=>dialogErrors.push(error.message))}
+    page.on('framenavigated',onNavigation);page.on('request',onRequest);page.on('dialog',onDialog)
+    try {
+      const [response]=await Promise.all([page.waitForResponse(response=>requests.has(response.request())),page.reload(options)])
+      assert.ok(dialogs.every(type=>type==='beforeunload'),'只有学生明确刷新产生的离页确认可以接受')
+      assert.deepEqual(dialogErrors,[])
+      assert.equal(response.status(),200)
+      return response
+    } finally {page.off('framenavigated',onNavigation);page.off('request',onRequest);page.off('dialog',onDialog)}
+  }
   try {
-    const page=await browser.newPage();page.setDefaultTimeout(8000)
+    page=await browser.newPage();page.setDefaultTimeout(8000)
+    page.on('pageerror',error=>{pageErrors.push(error.message);if(pageErrors.length>5)pageErrors.shift()})
+    page.on('requestfailed',request=>record({event:'requestfailed',path:new URL(request.url()).pathname,error:request.failure()?.errorText}))
+    page.on('framenavigated',frame=>{if(frame===page.mainFrame())record({event:'navigation',path:new URL(frame.url()).pathname})})
     await page.evaluateOnNewDocument(()=>{
       localStorage.setItem('xy-token','mobile-release-fixture')
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
@@ -322,6 +345,7 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     page.on('request',r=>{
       const path=new URL(r.url()).pathname
       if(!path.startsWith('/api/'))return void r.continue()
+      record({event:'request',method:r.method(),path})
       let data=[]
       if(path==='/api/auth/me')data={activeRole:'student',availableRoles:['student']}
       if(path==='/api/student/wrong-question-notebooks')data=[{id:7,name:'数学',count:0}]
@@ -359,7 +383,7 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
           assert.deepEqual(body.verification,{complete:true,structureConfirmed:true,missing:[],answerStatus:'blank',source:'image'})
           batch={...batch,revision:batch.revision+1,candidates:batch.candidates.map(item=>item.id===id ? {...item,revision:item.revision+1,verification:body.verification} : item)};data=batch
         }else if(photoPath===`/batches/${batchId}/collect` && r.method()==='POST'){
-          const body=JSON.parse(r.postData());assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.targetNotebookId,7);assert.ok(body.requestId)
+          const body=JSON.parse(r.postData());assert.equal(body.expectedBatchRevision,batch.revision);assert.equal(body.targetNotebookId,null);assert.ok(body.requestId)
           assert.deepEqual(body.candidates,batch.candidates.map(item=>({id:item.id,expectedRevision:item.revision})));assert.ok(batch.candidates.every(item=>item.verification?.complete&&item.verification.structureConfirmed&&!item.verification.missing.length))
           batch={...batch,revision:batch.revision+1,status:'completed',candidates:batch.candidates.map((item,index)=>({...item,revision:item.revision+1,status:'collected',wrongQuestionId:71+index}))};data=batch.candidates.map(item=>({candidateId:item.id,wrongQuestionId:item.wrongQuestionId,error:null}))
         }else if(photoPath===`/batches/${batchId}` && r.method()==='PATCH'){
@@ -378,14 +402,16 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
       void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.setViewport({width:390,height:844})
+    checkpoint='open wrong book'
     await page.goto(`${base}/student/wrong-book`)
     await page.waitForSelector('.mobile-capture-button')
     await page.click('.mobile-capture-button')
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(new URL(page.url()).pathname, '/student/photo-study')
-    assert.equal(new URL(page.url()).searchParams.get('mode'), 'teacher', '错题本拍题入口默认解题，识别题目由学生明确切换')
-    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
+    assert.equal(new URL(page.url()).searchParams.get('mode'), 'collect')
+    assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), 'manual_single')
     assert.equal(await page.$('.mode-switch'),null,'采集和核对复用正式拍题页，不引入额外步骤导航')
+    checkpoint='open photo study'
     await page.goto(`${base}/student/photo-study`)
     await page.waitForSelector('.photo-camera', { visible: true })
     assert.equal(writes.length,0,'进入拍题不创建批次或触发识别')
@@ -395,9 +421,11 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
       assert.ok(await page.$eval('.camera-actions',e=>{const rect=e.getBoundingClientRect();return rect.top>=0&&rect.bottom<=innerHeight+1}),'相册和拍照控件在视口内')
     }
     await page.setViewport({width:390,height:844})
+    checkpoint='album file chooser'
     const [picker]=await Promise.all([page.waitForFileChooser(),page.click('[aria-label="从相册选图"]')])
     assert.equal(await page.$eval('.photo-camera input[type=file]',e=>e.multiple),true)
     await picker.accept([source,secondSource])
+    checkpoint='upload and locate two images'
     await page.waitForSelector('.capture-pages .region-stage img')
     await page.waitForFunction(()=>document.querySelector('.photo-header span')?.textContent.trim()==='2 页' && !!document.querySelector('.capture-pages .region-box:not(:disabled)'))
     assert.equal(await page.$('.photo-camera'),null,'上传成功即收起相机，直接在主图调整题框')
@@ -440,12 +468,15 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
       assert.equal(await page.$$eval('.region-box',els=>els.length),1)
       assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().width>200),'核对区域保留可用宽度')
     }
+    checkpoint='first candidate selection presentation response'
     const firstSelectionSaved=page.waitForResponse(response=>response.url().endsWith('/presentation') && response.request().method()==='POST' && JSON.parse(response.request().postData()).viewState?.selectedCandidateId===candidateId)
     await page.click('.candidate-card:first-child .candidate-title'); await firstSelectionSaved
+    checkpoint='second candidate selection presentation response'
     const restoredSelectionSaved=page.waitForResponse(response=>response.url().endsWith('/presentation') && response.request().method()==='POST' && JSON.parse(response.request().postData()).viewState?.selectedCandidateId===`${candidateId}-2`)
     await page.click('.candidate-card:last-child .candidate-title'); await restoredSelectionSaved
     assert.equal(batch.viewState.selectedCandidateId,`${candidateId}-2`,'切题后明确保存选中的原图与候选')
-    await page.reload()
+    checkpoint='reload selected candidate'
+    await confirmedReload()
     await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle')
     await page.waitForSelector('.card-fields textarea')
     await page.waitForSelector('.region-stage img')
@@ -466,17 +497,17 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     assert.equal(await page.$('.capture-next'),null,'识别完成直接在原图旁核对，不再要求额外开始按钮')
     assert.deepEqual(await page.$$eval('.candidate-summary-text',els=>els.map(el=>el.textContent.trim())),[card.title,card.title],'两页识别结果均可在题目列表核对')
     for(const index of [1,2]){
+      await page.$eval(`.candidate-card:nth-child(${index}) .candidate-summary`,button=>button.scrollIntoView({block:'center'}))
       await page.click(`.candidate-card:nth-child(${index}) .candidate-summary`)
       await page.waitForSelector(`.candidate-card:nth-child(${index}) .candidate-summary[aria-pressed="true"]:not(:disabled)`)
       assert.equal(await page.$eval('.manual-question .manual-title-preview',el=>el.textContent.trim()),card.title,'点题显示当前题目的完整识别结果')
       assert.equal(await page.$$eval('.manual-question',els=>els.length),1,'逐题核对时保留当前原图和题面')
     }
     assert.equal(writes.filter(item=>item.path.endsWith('/verify')||item.path.endsWith('/collect')).length,0,'完整结果仍等待用户明确确认收录')
-    await page.waitForSelector('.target-row select:not(:disabled)')
-    assert.equal(await page.$eval('.review-footer button.primary',el=>el.disabled),true,'未选错题本时禁止收录，不提前写核对事实')
-    const targetSaved=page.waitForResponse(response=>response.url().endsWith(`/batches/${batchId}`)&&response.request().method()==='PATCH')
-    await page.select('.target-row select','7');await targetSaved
+    assert.equal(await page.$('.target-row'),null,'先进入总错题本，收录后再归档')
+    assert.equal(batch.targetNotebookId,null)
     await page.waitForFunction(()=>document.querySelector('.review-footer button.primary')?.textContent.trim()==='加入错题本（2道）'&&!document.querySelector('.review-footer button.primary').disabled)
+    checkpoint='collect response'
     const collectionResponse=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/collect'))
     await page.click('.review-footer button.primary')
     assert.equal((await collectionResponse).status(),200)
@@ -486,12 +517,15 @@ test('手机多图自动框选、点题核对与明确收录保持原图和刷�
     assert.equal(writes.filter(item=>item.path.endsWith('/verify')).length,2,'最终明确动作核对两个当前题面版本')
     assert.equal(writes.filter(item=>item.path.endsWith('/collect')).length,1);assert.equal(batch.status,'completed');assert.equal(batch.pages.length,2)
     assert.equal(new URL(page.url()).pathname,'/student/photo-study');assert.equal(new URL(page.url()).searchParams.get('batch'),batchId,'收录结束保留原批次结果')
-    await page.reload()
+    checkpoint='reload completed batch response'
+    const restored=(await (await confirmedReload({waitUntil:'domcontentloaded'})).json()).data
+    assert.equal(restored.status,'completed','刷新读取服务端已完成批次')
+    assert.deepEqual(restored.candidates.map(item=>item.wrongQuestionId),[71,72],'刷新恢复两个已收录身份')
     await page.waitForFunction(()=>document.querySelector('[aria-label="收录结果"] [role=status]')?.textContent.trim()==='已加入2题')
     assert.equal(await page.$('.photo-workspace,.batch-review'),null,'刷新恢复完成结果，不重新展开已锁定题目')
     assert.equal(writes.filter(item=>item.path.endsWith('/verify')).length,2,'刷新不重复核对')
     assert.equal(writes.filter(item=>item.path.endsWith('/collect')).length,1,'刷新不重复收录')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
     assert.deepEqual(unexpected,[])
-  }finally{await browser.close();await rm(temp,{recursive:true,force:true})}
+  }catch(error){console.error(JSON.stringify({case:'mobile-multi-image-review',checkpoint,events,pageErrors,writes:writes.map(item=>item.path),unexpected,page:page&&!page.isClosed()?await page.evaluate(()=>({path:location.pathname,body:document.body.innerText.slice(-2500)})):null}));throw error}finally{process.off('unhandledRejection',unhandled);await browser.close();await rm(temp,{recursive:true,force:true})}
 })

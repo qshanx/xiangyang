@@ -1,0 +1,29 @@
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# [Nest] 15518  - 10/09/2026, 4:14:59 PM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# PHOTO_CHAT_METRICS [{"operation":"teachback","traceId":"62df5369-c962-4649-bfbd-5d0ad0629d38","outcome":"success","elapsedMs":8,"firstContentMs":1},{"operation":"photo_server_chat","traceId":"62df5369-c962-4649-bfbd-5d0ad0629d38","outcome":"success","elapsedMs":15,"firstContentMs":5},{"operation":"photo_client_chat","traceId":"62df5369-c962-4649-bfbd-5d0ad0629d38","outcome":"success","elapsedMs":18,"firstContentMs":16}]
+# PHOTO_REPORT_VALIDATION {"duplicateStatus":201,"invalidStatus":400,"duplicateRows":1}
+# PHOTO_PRACTICE_METRICS [{"operation":"dialogue_practice","traceId":"8a57e7be-ec41-4d2b-915b-120831d14c55","streaming":false,"outcome":"success","elapsedMs":0,"firstContentMs":null,"headersMs":null},{"operation":"photo_server_chat","traceId":"8a57e7be-ec41-4d2b-915b-120831d14c55","streaming":false,"outcome":"success","elapsedMs":8,"firstContentMs":8,"headersMs":null},{"operation":"photo_client_chat","traceId":"8a57e7be-ec41-4d2b-915b-120831d14c55","streaming":false,"outcome":"success","elapsedMs":11,"firstContentMs":11,"headersMs":11}]
+# PHOTO_PRACTICE_STOP_METRICS [{"operation":"photo_client_chat","outcome":"cancelled","traceId":"4f60d2c8-dc63-4619-8228-acc638cf236d"},{"operation":"dialogue_practice","outcome":"success","traceId":"4f60d2c8-dc63-4619-8228-acc638cf236d"},{"operation":"photo_server_chat","outcome":"success","traceId":"4f60d2c8-dc63-4619-8228-acc638cf236d"}]
+# PHOTO_STOP_METRICS [{"operation":"guidance","outcome":"cancelled","traceId":"dbf50725-814b-41b7-9723-090aa3d30e5d"},{"operation":"photo_client_chat","outcome":"cancelled","traceId":"dbf50725-814b-41b7-9723-090aa3d30e5d"},{"operation":"photo_server_chat","outcome":"cancelled","traceId":"dbf50725-814b-41b7-9723-090aa3d30e5d"}]
+# Browser evidence: /var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/photo-coach-entry-5HUDjr
+# PHOTO_FOREIGN_REPORT {"status":404}
+# PHOTO_MAP_METRICS [{"operation":"learning_map","traceId":"2f21d40e-a424-405f-b818-45e2b2565b40","outcome":"success","elapsedMs":6,"firstContentMs":0},{"operation":"photo_server_map","traceId":"2f21d40e-a424-405f-b818-45e2b2565b40","outcome":"success","elapsedMs":11,"firstContentMs":5},{"operation":"photo_client_map","traceId":"2f21d40e-a424-405f-b818-45e2b2565b40","outcome":"success","elapsedMs":25,"firstContentMs":20}]
+# PHOTO_CARD_PERSISTENCE {"fill":"8","choice":"A","owner":true}
+# Subtest: collected photo session opens from the actual notebook and keeps its existing transcript
+ok 1 - collected photo session opens from the actual notebook and keeps its existing transcript
+  ---
+  duration_ms: 6071.792875
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9611.315541

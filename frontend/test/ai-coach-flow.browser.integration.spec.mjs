@@ -145,6 +145,48 @@ for(const type of ['single_choice','fill_blank'])test(`AI 教练 ${type} 题卡�
  })
 })
 
+for (const type of ['multiple_choice', 'true_false', 'multi_blank']) test(`AI 教练扩展题卡 ${type} 使用对应控件并恢复真实提交`, { skip: skipReason, timeout: 25000 }, async () => {
+  const question = type === 'multiple_choice'
+    ? { id: 'shared-multiple', type, stem: '选出偶数', options: [{ label: 'A', text: '2' }, { label: 'B', text: '3' }, { label: 'C', text: '4' }] }
+    : type === 'true_false'
+      ? { id: 'shared-judgment', type, stem: '1 是偶数，判断并说明理由', requireReason: true }
+      : { id: 'shared-blanks', type: 'fill_blank', stem: 'My brother and I __ students. We __ at school.', blanks: [{ id: 'first' }, { id: 'second' }] }
+  const options = { messages: [{ id: 1, role: 'assistant', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }], requests: [] }
+  await withMockedCoach(options, async page => {
+    await page.waitForSelector('.ai-coach-question-card')
+    assert.equal(await page.$$eval('.ai-coach-question-card .ai-coach-submit', buttons => buttons.length), 1)
+    assert.equal(await page.$eval('.ai-coach-submit', button => button.disabled), true)
+    if (type === 'multiple_choice') {
+      assert.equal(await page.$$eval('.ai-coach-question-card input[type=checkbox]', inputs => inputs.length), 3)
+      await page.click('.ai-coach-question-card input[value=A]'); await page.click('.ai-coach-question-card input[value=C]')
+    } else if (type === 'true_false') {
+      await page.click('.ai-coach-question-card input[value="错误"]')
+      assert.equal(await page.$eval('.ai-coach-submit', button => button.disabled), true)
+      await page.type('.ai-coach-question-card textarea', '1不能被2整除')
+    } else {
+      await page.type('.ai-coach-question-card input[aria-label="题卡第1空"]', 'are')
+      assert.equal(await page.$eval('.ai-coach-submit', button => button.disabled), true)
+      await page.type('.ai-coach-question-card input[aria-label="题卡第2空"]', 'study')
+    }
+    await page.click('.ai-coach-submit')
+    await page.waitForFunction(() => document.querySelector('.messages-area')?.textContent.includes('题卡作答已收到'))
+    await page.reload(); await page.waitForSelector('.ai-coach-question-card')
+    assert.match(await page.$eval('.ai-coach-question-card', card => card.textContent), /已作答/)
+    assert.equal(await page.$eval('.ai-coach-submit', button => button.disabled), true)
+    assert.equal(await page.$$eval('.ai-coach-question-card input', inputs => inputs.every(input => input.matches(':disabled'))), true)
+    if (type === 'multiple_choice') assert.deepEqual(await page.$$eval('.ai-coach-question-card input:checked', inputs => inputs.map(input => input.value)), ['A', 'C'])
+    else if (type === 'true_false') assert.equal(await page.$eval('.ai-coach-question-card textarea', input => input.value), '1不能被2整除')
+    else assert.deepEqual(await page.$$eval('.ai-coach-question-card input', inputs => inputs.map(input => input.value)), ['are', 'study'])
+    const submitted = JSON.parse(options.requests.find(request => request.path.endsWith('/31/messages/stream')).body)
+    const protocol = JSON.parse((submitted.content || submitted.message).match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1])
+    assert.equal(protocol.questionType, question.type)
+    assert.equal(protocol.questionMessageId, '1')
+    if (type === 'multiple_choice') assert.equal(protocol.answer, 'A,C')
+    else assert.equal(JSON.parse(protocol.answer).answers.length, type === 'true_false' ? 1 : 2)
+    assert.doesNotMatch(await page.$eval('.messages-area', element => element.textContent), /AI_COACH_ANSWER|AI_COACH_QUESTION/)
+  })
+})
+
 test('相同题目编号只恢复对应消息的答案，提交与刷新不串题', { skip: skipReason, timeout: 25_000 }, async () => {
   const q = { id: 'reused-q1', type: 'single_choice', stem: '选择正确结果', options: ['A', 'B', 'C', 'D'].map(label => ({ label, text: label })) }
   const card = '[AI_COACH_QUESTION]' + JSON.stringify(q) + '[/AI_COACH_QUESTION]'

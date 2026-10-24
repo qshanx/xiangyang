@@ -1,0 +1,451 @@
+{
+  "generatedAt": "2026-10-21T00:35:22.083Z",
+  "executedCommit": "8194669bc16a0ff3aff7c14835b395bb068ee878",
+  "command": "node --test test/grade9-textbook-review.browser.integration.spec.mjs",
+  "runtime": "current Vue page served by Vite with intercepted safe fixture APIs; no production writes",
+  "fixtures": {
+    "knowledgeBases": [
+      70,
+      73
+    ],
+    "courses": [
+      78,
+      81
+    ],
+    "grade": "九年级"
+  },
+  "viewports": [
+    320,
+    390,
+    430,
+    1024,
+    1440
+  ],
+  "mobileNavigation": [
+    {
+      "surface": "KB70",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB73",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB70",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB73",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB70",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "KB73",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "textbook-review",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "textbook-review",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "textbook-review",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "structured-textbook-review",
+      "width": 320,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "structured-textbook-review",
+      "width": 390,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    },
+    {
+      "surface": "structured-textbook-review",
+      "width": 430,
+      "action": "opened with menu button, then closed with visible close button via Enter"
+    }
+  ],
+  "checks": [
+    {
+      "surface": "KB70",
+      "width": 320,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "versioned-textbook-preview",
+      "width": 320,
+      "contentEditHidden": true,
+      "readonlyNextVersionHint": true,
+      "previewScroll": {
+        "before": 0,
+        "after": 5221,
+        "scrollHeight": 5812,
+        "clientHeight": 591
+      },
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 8,
+          "y": 8.4375,
+          "width": 304,
+          "height": 869.390625
+        },
+        "closeButton": {
+          "x": 264,
+          "y": 8.4375,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 320,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 390,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "versioned-textbook-preview",
+      "width": 390,
+      "contentEditHidden": true,
+      "readonlyNextVersionHint": true,
+      "previewScroll": {
+        "before": 0,
+        "after": 5221,
+        "scrollHeight": 5812,
+        "clientHeight": 591
+      },
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 8,
+          "y": 8.4375,
+          "width": 374,
+          "height": 848.28125
+        },
+        "closeButton": {
+          "x": 334,
+          "y": 8.4375,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 390,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 430,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "versioned-textbook-preview",
+      "width": 430,
+      "contentEditHidden": true,
+      "readonlyNextVersionHint": true,
+      "previewScroll": {
+        "before": 0,
+        "after": 3609,
+        "scrollHeight": 4200,
+        "clientHeight": 591
+      },
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 8,
+          "y": 8.4375,
+          "width": 414,
+          "height": 830.28125
+        },
+        "closeButton": {
+          "x": 374,
+          "y": 8.4375,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 430,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 1024,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "versioned-textbook-preview",
+      "width": 1024,
+      "contentEditHidden": true,
+      "readonlyNextVersionHint": true,
+      "previewScroll": {
+        "before": 0,
+        "after": 2296,
+        "scrollHeight": 2944,
+        "clientHeight": 648
+      },
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 76.796875,
+          "y": 18,
+          "width": 870.390625,
+          "height": 805.59375
+        },
+        "closeButton": {
+          "x": 899.1875,
+          "y": 18,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 1024,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB70",
+      "width": 1440,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "versioned-textbook-preview",
+      "width": 1440,
+      "contentEditHidden": true,
+      "readonlyNextVersionHint": true,
+      "previewScroll": {
+        "before": 0,
+        "after": 2296,
+        "scrollHeight": 2944,
+        "clientHeight": 648
+      },
+      "dialogVisual": {
+        "opacity": "1",
+        "visibility": "visible",
+        "pointerEvents": "auto",
+        "bounds": {
+          "x": 140,
+          "y": 18,
+          "width": 1160,
+          "height": 805.59375
+        },
+        "closeButton": {
+          "x": 1252,
+          "y": 18,
+          "width": 48,
+          "height": 48
+        }
+      },
+      "closeAction": "header-close-button-pointer",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "KB73",
+      "width": 1440,
+      "sourcePdfButton": true,
+      "manifestButton": true,
+      "importEnabledAfterSelectingBoth": true,
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 320,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 320,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 390,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 390,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 430,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 430,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 1024,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 1024,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78",
+      "width": 1440,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course81",
+      "width": 1440,
+      "ordinaryBody": true,
+      "candidateState": "待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78-structured",
+      "width": 320,
+      "structuredBody": true,
+      "candidateState": "候选状态：待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78-structured",
+      "width": 390,
+      "structuredBody": true,
+      "candidateState": "候选状态：待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78-structured",
+      "width": 430,
+      "structuredBody": true,
+      "candidateState": "候选状态：待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78-structured",
+      "width": 1024,
+      "structuredBody": true,
+      "candidateState": "候选状态：待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    },
+    {
+      "surface": "course78-structured",
+      "width": 1440,
+      "structuredBody": true,
+      "candidateState": "候选状态：待人工复核 · 教材可调用 · 不自动评分",
+      "noHorizontalOverflow": true
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "versioned-preview-screenshots/versioned-preview-320.png",
+      "sha256": "6ea28ad2e047e58650056b46350190eb906c7efd8bb0033a258d142bc8a19c93"
+    },
+    {
+      "path": "versioned-preview-screenshots/versioned-preview-390.png",
+      "sha256": "3ba4e4f50d7869b32969ea8a6761e4f8bb55a748727872dfe1e11dde9b9d2cef"
+    },
+    {
+      "path": "versioned-preview-screenshots/versioned-preview-430.png",
+      "sha256": "6f898ba977a6dc7ff357c85bb480848de2fe32d4bfb844d8651492928b1b3ed3"
+    },
+    {
+      "path": "versioned-preview-screenshots/versioned-preview-1024.png",
+      "sha256": "ff1e9de3b7c567cc964840aac2e7ca1b447c7f8e7b368bf3124ebd9561b15d50"
+    },
+    {
+      "path": "versioned-preview-screenshots/versioned-preview-1440.png",
+      "sha256": "9b42e232a091ef52cbd934345a9d9f4373ef14a52ff3f52d399a7fa9319a2911"
+    }
+  ],
+  "rawLog": "versioned-preview-browser.tap"
+}

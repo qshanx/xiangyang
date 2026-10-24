@@ -1,0 +1,59 @@
+{
+  "version": "f92d7186db623e1202230ea625fdf7281a3cac0f",
+  "rawEvidence": "/private/tmp/issue1066-structured-real-1791867559698/evidence.json",
+  "reviewer": "structured-subtask implementer; independent final review remains with root",
+  "samples": [
+    {
+      "name": "synthetic-english-be",
+      "recognizedSubject": "英语",
+      "actualReferenceAnswer": "are",
+      "paragraphCount": 6,
+      "boldCount": 6,
+      "displayFormulaCount": 1,
+      "tableCount": 0,
+      "stepCount": 6,
+      "unsafeMarkupOrInternalProtocol": false,
+      "mathRenderingError": false,
+      "sourceImageAvailable": true,
+      "conclusions": [
+        "The complete subject My brother and I and original is were recognized without editing.",
+        "The reference and map consistently choose are and explain the plural subject.",
+        "Explanation uses short paragraphs and bold emphasis; no forced section headings or comparison table.",
+        "Six reading steps retain the subject, tense rule, answer and reason for rejecting is."
+      ]
+    },
+    {
+      "name": "synthetic-right-triangle",
+      "recognizedSubject": "数学",
+      "actualReferenceAnswer": "5",
+      "paragraphCount": 5,
+      "boldCount": 4,
+      "displayFormulaCount": 2,
+      "tableCount": 0,
+      "stepCount": 5,
+      "unsafeMarkupOrInternalProtocol": false,
+      "mathRenderingError": false,
+      "sourceImageAvailable": true,
+      "conclusions": [
+        "AB=3, BC=4, angle ABC=90 and required AC were preserved in recognition and map.",
+        "The model correctly identifies AC as hypotenuse and computes 3²+4²=25, AC=5.",
+        "The original answer 7 is compared against the valid result; no explicit claim that an unseen student procedure occurred.",
+        "Five reading steps retain all three known conditions, theorem, calculations and final conclusion.",
+        "The original geometric figure is retained through the authenticated source-image route; no newly generated map diagram was requested."
+      ]
+    }
+  ],
+  "noWrongbookCollection": true,
+  "environmentAttempt": {
+    "path": "/private/tmp/issue1066-structured-real-1791867547815/evidence.json",
+    "result": "Sandbox loopback EPERM on auth/me before any business mutation/model call; this is a retained environment failure, not a model attempt."
+  },
+  "limitations": [
+    "Local staging synthetic fixtures only; not production or human acceptance.",
+    "No original user English or grade-three worksheet is available; these cases do not verify those originals.",
+    "Manual whole-fixture selection; no whole-page automatic locate coverage.",
+    "No Chrome or browser rendering verification in this script.",
+    "One bounded attempt per fixture; failures retained without editing recognized content or retrying the model.",
+    "References independently reviewed against synthetic question conditions: English are, right triangle AC=5."
+  ]
+}

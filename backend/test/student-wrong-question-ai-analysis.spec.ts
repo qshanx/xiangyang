@@ -10,7 +10,7 @@ import { ChatCompletionError } from '../src/learning-core/ports/chat-completion.
 
 process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
 
-test('简单错题地图只保留必要步骤和具体错因，复杂题仍保留分段', async () => {
+test('错题地图保留必要知识与自检，按模型内容分段而不强制固定标题', async () => {
   const response = { knowledge: '完全平方公式', solution: '因为 $9=3^2$ 且 $-6x=-2\\cdot x\\cdot3$，所以 $x^2-6x+9=(x-3)^2$，选 A。', pitfalls: 'B 展开后中间项为 $+6x$，与原题的 $-6x$ 不符。', check: '展开核对。' }
   const service = new StudentWrongQuestionAiAnalysisService(
     { aiModel: { findMany: async () => [{ id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }] } } as any,
@@ -22,25 +22,25 @@ test('简单错题地图只保留必要步骤和具体错因，复杂题仍保�
   assert.match(simple, /因为 \$9=3\^2\$/)
   assert.match(simple, /B 展开后中间项/)
   assert.doesNotMatch(simple, /^## /m)
-  assert.doesNotMatch(simple, /完全平方公式|展开核对/)
+  assert.match(simple, /完全平方公式/)
+  assert.match(simple, /展开核对/)
 
   const complex = await service.learningMap({ difficulty: 3 })
-  assert.match(complex, /^## 关键知识/m)
-  assert.match(complex, /^## 完整解题/m)
-  assert.match(complex, /^## 易错点/m)
+  assert.equal(complex, simple)
 })
 
-test('简单错题的流式旧标题输出在保存前压缩为两段', async () => {
+test('简单错题的流式旧标题兼容保存，保留答案与检查信息', async () => {
+  const content = '## 最终答案\n选 A。\n\n## 完整解题\n必要步骤和结论。\n\n## 易错点\nB 的符号不对。\n\n## 怎样检查\n展开核对。'
   const service = new StudentWrongQuestionAiAnalysisService(
     { aiModel: { findMany: async () => [{ id: 1, provider: 'zhipu', modelCode: 'glm-5.3-flash', connectionStatus: 1 }] } } as any,
     {} as any,
-    { stream: async function* () { yield { content: '## 最终答案\n选 A。\n\n## 完整解题\n必要步骤和结论。\n\n## 易错点\nB 的符号不对。\n\n## 怎样检查\n展开核对。' } } } as any,
+    { stream: async function* () { yield { content } } } as any,
     { resolve: () => 'coach' } as any,
   )
   const events: any[] = []
   for await (const event of service.learningMapStream({ difficulty: 2 })) events.push(event)
   assert.equal(events.at(-1).type, 'completed')
-  assert.equal(events.at(-1).content, '必要步骤和结论。\n\nB 的符号不对。')
+  assert.equal(events.at(-1).content, content)
 })
 
 test('图片识别只记录已选 GLM Flash 的一次尝试，且不记录题目、凭据或上游错误正文', async t => {

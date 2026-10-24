@@ -1,13 +1,35 @@
 // Routing and test selection for registered business modules.
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+
+// Explicit source ownership follows the current imports and page routes. Shared
+// HTTP/auth/rendering modules and new sources keep the broader existing gate.
+const frontendSuites = JSON.parse(readFileSync(new URL('./local-ci-frontend-suites.json', import.meta.url), 'utf8'))
+export const moduleComponents = ['backend-textbook', 'backend-student-learning', 'frontend-student-learning', ...Object.keys(frontendSuites.components)]
+export const componentParents = {
+  'coach-prompts': ['backend'], 'read-aloud': ['backend'],
+  'backend-textbook': ['backend'], 'backend-student-learning': ['backend'],
+  'frontend-student-learning': ['frontend'],
+  ...Object.fromEntries(Object.keys(frontendSuites.components).map(component => [component, ['frontend-student-learning', 'frontend']])),
+}
+export const componentCovers = (selected, required) => selected === 'full' || selected === required || (componentParents[required] || []).includes(selected)
+export const normalizeComponents = components => [...new Set(components)].filter(component =>
+  !components.some(other => other !== component && componentCovers(other, component))).sort()
+
+function focusedFrontendComponent(file) {
+  const candidates = Object.entries(frontendSuites.components).filter(([, suite]) =>
+    suite.sources.includes(file) || [...suite.tests, ...suite.browser].some(test => file === `frontend/test/${test}`))
+  // A shared test cannot establish just one of its consuming modules.
+  return candidates.length === 1 ? candidates[0][0] : null
+}
 
 const learningTest = /(?:wrong[-]?question|wrong[-]?book|photo[-]|ai-coach|coach[-]|five-step|guardian-progress|learning-core-import-boundary|learning-(?:cycle-correction|evidence-correction|coach-action|completion-feedback)|chat-completion|conversation-(?:context|stream-lifecycle)|student-(?:plain-chat|chat-session|ai-entry|ai-stream))/i
 export const learningTestFile = file => learningTest.test(file.split('/').at(-1))
 const textbookTest = /(?:grade8-math-course-bootstrap|grade[0-9].*-review-|textbook|reviewed-lesson-knowledge-point-catalog|curriculum-source-bundle|document-version|knowledge-document|knowledge-admin-vector|rag-version-consistency|retrieval-textbook)/i
-const textbookSource = /^backend\/src\/(?:courses-admin\/(?:verified-textbook-course-bootstrap\.service|grade8-math-course-bootstrap|staged-textbook-course-bootstrap|textbook-knowledge-point-candidate-supply|staged-textbook-knowledge-base-isolation|chat-textbook-knowledge-point-candidate-generator|reviewed-lesson-knowledge-point-catalog|textbook-knowledge-review\.service|textbook-knowledge-review\.controller|textbook-structured-content|textbook-structure-candidate-storage)\.ts$|knowledge-admin\/(?:verified-textbook-import\.service|staged-textbook-markdown-catalog)\.ts$)/
+const textbookSource = /^backend\/src\/(?:courses-admin\/(?:verified-textbook-course-bootstrap\.service|grade8-math-course-bootstrap|staged-textbook-course-bootstrap|textbook-knowledge-point-candidate-supply|staged-textbook-knowledge-base-isolation|chat-textbook-knowledge-point-candidate-generator|reviewed-lesson-knowledge-point-catalog|textbook-knowledge-review\.service|textbook-knowledge-review\.controller|textbook-structured-content|textbook-structure-candidate-storage)\.ts$|knowledge-admin\/(?:structured-textbook-package-v2|verified-textbook-import\.service|staged-textbook-markdown-catalog)\.ts$)/
 const textbookScripts = new Set([
+  'scripts/build-grade7-math-visual-rag-package.mjs',
   'backend/scripts/compile-grade8-math-wholebook.js',
   'backend/scripts/policies/grade8-math-wholebook/bookend-source.json',
   'backend/scripts/policies/grade8-math-wholebook/chapter1-2-source-audit.json',
@@ -81,6 +103,8 @@ const textbookScripts = new Set([
   'backend/scripts/textbook-outline-audit.js'
 ])
 export function moduleComponent(file) {
+  const focused = focusedFrontendComponent(file)
+  if (focused) return focused
   // This cross-cutting browser suite is already part of the learning module gate.
   if (file === 'frontend/test/mobile-release.browser.integration.spec.mjs') return 'frontend-student-learning'
   if (textbookSource.test(file)
@@ -94,6 +118,12 @@ export function moduleComponent(file) {
   return null
 }
 export function moduleTests(component, root = process.cwd()) {
+  if (Object.hasOwn(frontendSuites.components, component)) {
+    const shared = moduleTests('frontend-student-learning', root).filter(file => !file.includes('.browser.integration.'))
+    const tests = [...new Set([...shared, ...moduleBrowserTests(component, root)])].sort()
+    if (!shared.length) throw Error('模块缺少共享测试，拒绝空检查')
+    return tests
+  }
   if (component === 'backend-textbook') {
     const tests = readdirSync(resolve(root, 'backend/test')).filter(name => name.endsWith('.spec.ts') && textbookTest.test(name)).sort().map(name => `test/${name}`)
     if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
@@ -113,18 +143,42 @@ export function moduleTests(component, root = process.cwd()) {
   if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
   return tests
 }
+export function moduleBrowserTests(component, root = process.cwd()) {
+  if (!componentCovers('frontend-student-learning', component)) throw Error('未知前端业务模块')
+  const all = moduleTests('frontend-student-learning', root).filter(file => file.includes('.browser.integration.'))
+  // These pre-existing files have independent servers/environment requirements;
+  // they were not executed by the old core-browser gate. Do not silently add them.
+  const standalone = new Set(frontendSuites.standaloneBrowser.map(file => `test/${file}`))
+  const available = all.filter(file => !standalone.has(file))
+  let tests = available
+  if (component !== 'frontend-student-learning') {
+    const suite = frontendSuites.components[component]
+    const registered = new Set([
+      ...frontendSuites.protectedBrowser, ...frontendSuites.parentOnlyBrowser,
+      ...Object.values(frontendSuites.components).flatMap(value => value.browser),
+    ].map(file => `test/${file}`))
+    // A newly discovered browser test is included until its ownership is reviewed.
+    tests = [...new Set([...frontendSuites.protectedBrowser, ...suite.browser].map(file => `test/${file}`)
+      .concat(available.filter(file => !registered.has(file))))]
+  }
+  if (!tests.length || tests.some(file => !existsSync(resolve(root, 'frontend', file)))) throw Error('模块浏览器测试缺失或为空，拒绝检查')
+  return tests.sort()
+}
 export function moduleOverreach(plan) {
   for (const owner of ['backend', 'frontend']) {
     const files = (plan.files || []).filter(file => file.startsWith(`${owner}/`))
     if ((plan.components || [plan.scope]).includes(owner) && files.length
-      && files.every(file => moduleComponent(file) === `${owner}-student-learning`)) {
+      && files.every(file => componentCovers(`${owner}-student-learning`, moduleComponent(file)))) {
       return `改动仅涉及 ${owner}-student-learning，但计划将运行整个 ${owner}；请更新任务工作区的模块 CI 入口并使用默认规划。`
     }
   }
   return null
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[2] === '--policy') {
+  if (process.argv[2] === '--components') console.log(JSON.stringify(moduleComponents))
+  else if (process.argv[2] === '--parents') console.log(JSON.stringify(componentParents))
+  else if (process.argv[2] === '--browser') console.log(JSON.stringify(moduleBrowserTests(process.argv[3])))
+  else if (process.argv[2] === '--policy') {
     const reason = moduleOverreach(JSON.parse(process.argv[3]))
     if (reason) { console.error(reason); process.exitCode = 2 }
   } else console.log(JSON.stringify(moduleTests(process.argv[2])))

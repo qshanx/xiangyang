@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 
 const urls = {
   backend: 'http://127.0.0.1:3011/api/health',
@@ -14,6 +15,21 @@ const gatewayUrl = 'http://127.0.0.1:33107/health'
 const gatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 1)'
 const leaseGatewayDetection = 'process.exit(process.env.AI_GATEWAY_URL === "http://127.0.0.1:33107" ? 0 : 2)'
 const fakeGatewayEnv = 'AI_GATEWAY_URL=http://127.0.0.1:33107\n'
+
+test('staging overrides inherited photo layout endpoints with its isolated OCR port', () => {
+  const source = readFileSync(new URL('../local-staging.sh', import.meta.url), 'utf8')
+  const setter = source.match(/^set_env\(\) \{[^\n]+$/m)?.[0]
+  const assignment = source.match(/^  set_env PHOTO_LAYOUT_SERVICE_URL[^\n]+$/m)?.[0]
+  assert.ok(setter && assignment)
+  const dir = mkdtempSync(join(tmpdir(), 'staging-ocr-env-'))
+  try {
+    const file = join(dir, 'synthetic.env')
+    writeFileSync(file, 'PHOTO_LAYOUT_SERVICE_URL=http://127.0.0.1:3093/ocr\nKEEP=synthetic\n')
+    const result = spawnSync('bash', ['-c', `${setter}\nenv_file="$1"\nocr_port=3198\n${assignment}`, 'fixture', file], {encoding:'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(file, 'utf8'), 'PHOTO_LAYOUT_SERVICE_URL=http://127.0.0.1:3198/ocr\nKEEP=synthetic\n')
+  } finally { rmSync(dir, {recursive:true, force:true}) }
+})
 // Exported functions override the hook's Homebrew PATH as well as the system PATH.
 // A fixture can therefore never contact a real database, service or deployment tool.
 const stubs = `
@@ -250,4 +266,136 @@ test('Windows health compatibility quotes its project path and preserves the del
   assert.equal(lines[delegate + 2], 'popd')
   assert.equal(lines[delegate + 3], `exit /b %${capture[1]}%`)
   assert.equal(lines.length, delegate + 4, 'the wrapper exits immediately after restoring the directory')
+})
+
+test('staging builds before stopping the running service and fails early for empty dependency directories', () => {
+  const root = mkdtempSync(join(tmpdir(), 'staging-build-'))
+  const log = join(root, 'commands')
+  const installModule = (component, name, dependencies = {}) => {
+    const directory = join(root, component, 'node_modules', name)
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0', dependencies }))
+    writeFileSync(join(directory, 'index.js'), 'module.exports = {}')
+  }
+  const lockTree = (component, names) => {
+    const packages = Object.fromEntries(names.map(name => {
+      const file = join(root, component, 'node_modules', name, 'package.json')
+      return [`node_modules/${name}`, existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { version: '1.0.0' }]
+    }))
+    writeFileSync(join(root, component, 'node_modules/.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }))
+  }
+  try {
+    mkdirSync(join(root, 'scripts'))
+    copyFileSync(new URL('../local-staging.sh', import.meta.url), join(root, 'scripts/local-staging.sh'))
+    writeFileSync(join(root, 'scripts/local-staging-lease.mjs'), 'import {spawnSync} from "node:child_process";if(process.argv[2]==="run"){const args=process.argv.slice(process.argv.indexOf("--")+1);const r=spawnSync("bash",["scripts/local-staging.sh",...args],{stdio:"inherit",env:{...process.env,LOCAL_STAGING_LEASE_TOKEN:"fixture"}});process.exit(r.status??1)}\n')
+    writeFileSync(join(root, 'scripts/local-staging-provenance.mjs'), '')
+    writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
+    for (const component of ['backend', 'frontend', 'ocr-service']) {
+      mkdirSync(join(root, component, 'node_modules'), { recursive: true })
+      writeFileSync(join(root, component, 'package.json'), JSON.stringify({ name: `fixture-${component}`, version: '1.0.0', dependencies: {} }))
+    }
+    const shell = `
+      initdb() { return 0; }; pg_ctl() { return 0; }; pg_isready() { return 0; }; createdb() { return 0; }; psql() { return 0; }
+      launchctl() { echo stopped >> "$STUB_LOG"; return 0; }
+      export -f initdb pg_ctl pg_isready createdb psql launchctl
+      exec bash "$1" start
+    `
+    const run = () => spawnSync('bash', ['-c', shell, 'fixture', join(root, 'scripts/local-staging.sh')], { cwd: root, env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, STUB_LOG: log }, encoding: 'utf8' })
+    const missing = run()
+    assert.notEqual(missing.status, 0)
+    assert.match(missing.stderr, /依赖未安装完整/)
+    assert.equal(existsSync(log), false, 'empty dependency directories must fail before build or stop')
+    for (const component of ['backend', 'frontend', 'ocr-service']) lockTree(component, [])
+    const missingVite = run()
+    assert.notEqual(missingVite.status, 0)
+    assert.match(missingVite.stderr, /frontend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'a lockfile alone must not allow stopping the old service')
+    mkdirSync(join(root, 'frontend/node_modules/vite/bin'), { recursive: true })
+    writeFileSync(join(root, 'frontend/node_modules/vite/bin/vite.js'), 'console.log("fixture vite")')
+    const frontendDependencies = Object.keys(JSON.parse(readFileSync(new URL('../../frontend/package.json', import.meta.url), 'utf8')).dependencies)
+    writeFileSync(join(root, 'frontend/package.json'), JSON.stringify({ name: 'fixture-frontend', version: '1.0.0', type: 'module', dependencies: Object.fromEntries([...frontendDependencies, 'vite', 'sass', '@vitejs/plugin-vue'].map(name => [name, '1.0.0'])) }))
+    writeFileSync(join(root, 'frontend/node_modules/vite/package.json'), JSON.stringify({ name: 'vite', version: '1.0.0', type: 'module', exports: './index.mjs' }))
+    writeFileSync(join(root, 'frontend/node_modules/vite/index.mjs'), "import {pathToFileURL} from 'node:url'; export async function resolveConfig(options) { await import(pathToFileURL(process.cwd() + '/vite.config.mjs')); return options } export async function optimizeDeps(config) { return { optimized: Object.fromEntries(config.optimizeDeps.include.map(name => [name, {}])) } }")
+    writeFileSync(join(root, 'frontend/vite.config.mjs'), "import vue from '@vitejs/plugin-vue'; export default {plugins:[vue]}")
+    for (const name of [...frontendDependencies, 'sass', '@element-plus/icons-vue'].filter(name => name !== 'element-plus')) installModule('frontend', name)
+    installModule('frontend', 'element-plus', { '@element-plus/icons-vue': '1.0.0' })
+    lockTree('frontend', [...new Set([...frontendDependencies, 'vite', 'sass', '@vitejs/plugin-vue', '@element-plus/icons-vue'])])
+    const missingVitePlugin = run()
+    assert.notEqual(missingVitePlugin.status, 0)
+    assert.match(missingVitePlugin.stderr, /frontend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'Vite version success must not hide a missing startup configuration plugin')
+    installModule('frontend', '@vitejs/plugin-vue')
+    rmSync(join(root, 'frontend/node_modules/@element-plus/icons-vue'), { recursive: true })
+    const missingTransitive = run()
+    assert.notEqual(missingTransitive.status, 0)
+    assert.match(missingTransitive.stderr, /frontend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'a missing transitive app dependency must fail before build or stop')
+    installModule('frontend', '@element-plus/icons-vue')
+    writeFileSync(join(root, 'ocr-service/package.json'), JSON.stringify({ name: 'fixture-ocr', version: '1.0.0', dependencies: Object.fromEntries(['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist'].map(name => [name, '1.0.0'])) }))
+    lockTree('ocr-service', ['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist'])
+    const missingOcr = run()
+    assert.notEqual(missingOcr.status, 0)
+    assert.match(missingOcr.stderr, /ocr-service 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false)
+    for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas', 'pdfjs-dist']) installModule('ocr-service', name)
+    mkdirSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build'), { recursive: true })
+    writeFileSync(join(root, 'ocr-service/node_modules/pdfjs-dist/legacy/build/pdf.mjs'), 'export {}')
+    writeFileSync(join(root, 'backend/package.json'), JSON.stringify({ name: 'fixture-backend', version: '1.0.0', dependencies: { '@nestjs/core': '1.0.0', '@prisma/client': '1.0.0', '@modelcontextprotocol/sdk': '1.0.0' } }))
+    lockTree('backend', ['@nestjs/core', '@prisma/client', '@modelcontextprotocol/sdk'])
+    // A successful cached builder must not let incomplete runtime dependencies reach stop.
+    writeFileSync(join(root, 'scripts/local-ci.sh'), 'echo cache-hit >> "$STUB_LOG"\nexit 0\n')
+    const missingBackend = run()
+    assert.notEqual(missingBackend.status, 0)
+    assert.match(missingBackend.stderr, /backend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'missing backend dependencies must fail even when the builder would hit its cache')
+    for (const name of ['@nestjs/core', '@prisma/client']) installModule('backend', name)
+    // Derive the contract from real runtime imports, excluding TypeScript-only imports.
+    const backendLoad = createRequire(new URL('../../backend/package.json', import.meta.url))
+    const ts = backendLoad('typescript')
+    const sdkImports = new Set()
+    for (const file of ['main.ts', 'mcp/mcp-business-data.service.ts']) {
+      const source = readFileSync(new URL(`../../backend/src/${file}`, import.meta.url), 'utf8')
+      const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+      for (const statement of ast.statements) {
+        if (ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly
+          && statement.moduleSpecifier.text.startsWith('@modelcontextprotocol/sdk/')) sdkImports.add(statement.moduleSpecifier.text)
+      }
+    }
+    assert.ok(sdkImports.size > 0)
+    for (const name of sdkImports) assert.doesNotThrow(() => backendLoad(name), `locked SDK must provide ${name}`)
+    installModule('backend', '@modelcontextprotocol/sdk')
+    const sdkRoot = join(root, 'backend/node_modules/@modelcontextprotocol/sdk')
+    writeFileSync(join(sdkRoot, 'package.json'), JSON.stringify({ name: '@modelcontextprotocol/sdk', version: '1.0.0', exports: { './*': './*' } }))
+    for (const name of [...sdkImports, '@modelcontextprotocol/sdk/client/index.js']) {
+      const file = join(root, 'backend/node_modules', name)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'module.exports = {}')
+    }
+    // Package metadata alone remains valid while the page's actual module entry is missing.
+    rmSync(join(root, 'frontend/node_modules/@element-plus/icons-vue/index.js'))
+    const metadataTree = spawnSync('npm', ['ls', '--all', '--offline'], { cwd: join(root, 'frontend'), encoding: 'utf8' })
+    assert.equal(metadataTree.status, 0, metadataTree.stdout + metadataTree.stderr)
+    const missingIconEntry = run()
+    assert.notEqual(missingIconEntry.status, 0)
+    assert.match(missingIconEntry.stderr, /frontend 启动依赖缺失或损坏/)
+    assert.equal(existsSync(log), false, 'a missing page dependency entry must fail before a cached build or stop')
+    installModule('frontend', '@element-plus/icons-vue')
+    for (const name of sdkImports) {
+      const file = join(root, 'backend/node_modules', name)
+      rmSync(file)
+      const metadata = spawnSync('npm', ['ls', '--all', '--offline'], { cwd: join(root, 'backend'), encoding: 'utf8' })
+      assert.equal(metadata.status, 0, metadata.stdout + metadata.stderr)
+      const missingSdk = run()
+      assert.notEqual(missingSdk.status, 0)
+      assert.match(missingSdk.stderr, /backend 启动依赖缺失或损坏/, name)
+      assert.equal(existsSync(log), false, `${name} must fail before a cached build or stop`)
+      writeFileSync(file, 'module.exports = {}')
+    }
+    writeFileSync(join(root, 'scripts/local-ci.sh'), 'printf "build:%s\\n" "$*" >> "$STUB_LOG"\nexit 31\n')
+    const failed = run()
+    assert.equal(failed.status, 31, failed.stdout + failed.stderr)
+    assert.equal(readFileSync(join(root, '.local-staging/node-path'), 'utf8').trim(), join(dirname(process.execPath), 'node'), 'staging must preserve the caller Node used by local-ci')
+    assert.equal(readFileSync(log, 'utf8'), 'build:--build backend --prepared\n', 'compile failure must never call launchctl or copy real configuration')
+    assert.equal(existsSync(join(root, '.local-staging/backend.env')), false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

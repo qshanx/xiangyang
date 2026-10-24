@@ -1,0 +1,501 @@
+{
+  "status": "passed",
+  "syntheticSource": "/private/tmp/issue1066-long-geometry-source.png",
+  "manualReviewCorrected": true,
+  "businessApiMocked": false,
+  "modelMocked": false,
+  "resources": {
+    "userId": 470,
+    "batchId": "72853d8b-c699-4c66-bf8a-e7e506dd17db",
+    "pageId": "9a985e4b-1927-4abd-9d71-6c2c7b0d0b4b",
+    "candidateId": "98995016-b9b9-44cc-8acc-ef669461cd8c",
+    "sessionId": "ade2fb41-8499-4400-a80c-dfea9f41dae7"
+  },
+  "checks": [
+    "synthetic account is unchanged",
+    "manual review uses the exact original synthetic source",
+    "original student answer is still the actual recognized answer",
+    "normal student card API saved the complete human-reviewed source transcription",
+    "manual review did not replace the original student answer",
+    "manual review kept the raw model result unchanged",
+    "manual review kept the original source bytes unchanged",
+    "manual review only uses the existing editable-card contract",
+    "manually reviewed candidate remains ready",
+    "automatic subject mathematics",
+    "real completeness evidence",
+    "real completeness has no gaps",
+    "1440: real original diagram image remains readable",
+    "1440: first boundary is disabled",
+    "1440: last boundary is disabled",
+    "1440: returning restores the complete map",
+    "1440: full-map mode survives refresh",
+    "1440: no horizontal page overflow",
+    "1440: diagram source checksum unchanged",
+    "1440: reading does not alter saved coaching facts",
+    "390: real original diagram image remains readable",
+    "390: first boundary is disabled",
+    "390: last boundary is disabled",
+    "390: returning restores the complete map",
+    "390: full-map mode survives refresh",
+    "390: no horizontal page overflow",
+    "390: diagram source checksum unchanged",
+    "390: reading does not alter saved coaching facts",
+    "no browser runtime errors"
+  ],
+  "calls": [
+    {
+      "path": "/auth/me",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 826
+    },
+    {
+      "path": "/student/photo-study/batches/72853d8b-c699-4c66-bf8a-e7e506dd17db",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 165
+    },
+    {
+      "path": "/student/photo-study/pages/9a985e4b-1927-4abd-9d71-6c2c7b0d0b4b/image",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 48
+    },
+    {
+      "path": "/student/photo-study/batches/72853d8b-c699-4c66-bf8a-e7e506dd17db/candidates/98995016-b9b9-44cc-8acc-ef669461cd8c",
+      "method": "PATCH",
+      "status": 200,
+      "elapsedMs": 94
+    },
+    {
+      "path": "/student/photo-study/batches/72853d8b-c699-4c66-bf8a-e7e506dd17db",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 7
+    },
+    {
+      "path": "/student/photo-study/pages/9a985e4b-1927-4abd-9d71-6c2c7b0d0b4b/image",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 4
+    },
+    {
+      "path": "/student/photo-study/candidates/98995016-b9b9-44cc-8acc-ef669461cd8c/solve",
+      "method": "POST",
+      "status": 200,
+      "elapsedMs": 2800
+    },
+    {
+      "path": "/student/photo-study/batches/72853d8b-c699-4c66-bf8a-e7e506dd17db",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 6
+    },
+    {
+      "path": "/student/photo-study/candidates/98995016-b9b9-44cc-8acc-ef669461cd8c/teacher",
+      "method": "POST",
+      "status": 201,
+      "elapsedMs": 14
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/coaching/map",
+      "method": "POST",
+      "status": 201,
+      "elapsedMs": 3986
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/source-image",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 67
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/coaching",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 8
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/source-image",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 39
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/coaching",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 3
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/coaching",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 7
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/source-image",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 77
+    },
+    {
+      "path": "/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/coaching",
+      "method": "GET",
+      "status": 200,
+      "elapsedMs": 12
+    }
+  ],
+  "browserWrites": [
+    {
+      "path": "/api/student/photo-study/sessions/ade2fb41-8499-4400-a80c-dfea9f41dae7/coaching/map",
+      "method": "POST"
+    }
+  ],
+  "errors": [],
+  "views": [
+    {
+      "width": 1440,
+      "steps": 9,
+      "renderedFormulaCount": 67,
+      "persistedCoaching": {
+        "wrongQuestionId": null,
+        "sessionId": "ade2fb41-8499-4400-a80c-dfea9f41dae7",
+        "phase": "guide",
+        "version": 2,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "steps": [
+            {
+              "title": "题目条件与图形信息",
+              "content": "如图，$\\triangle ABC$ 中 $\\angle ABC=90^\\circ$，$D$ 是斜边 $AC$ 的中点，连接 $BD$。两条直角边 $AB=6\\ \\text{cm}$，$BC=8\\ \\text{cm}$。图中 $AD$、$DC$ 有相同短线，表示 $AD=DC$。图形不作为量图依据。\n\n需要依次完成五问：求 $AC$、求 $AD$ 与 $DC$、求 $BD$、求周长、求面积。"
+            },
+            {
+              "title": "用勾股定理求 AC",
+              "content": "在 $\\triangle ABC$ 中，$\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。由勾股定理：\n\n$$AC^2=AB^2+BC^2=6^2+8^2=36+64=100$$\n\n所以\n\n$$AC=\\sqrt{100}=10\\ \\text{cm}$$"
+            },
+            {
+              "title": "由中点求 AD 和 DC",
+              "content": "因为 $D$ 是斜边 $AC$ 的中点，所以 $AD=DC$，且都等于 $AC$ 的一半：\n\n$$AD=DC=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$"
+            },
+            {
+              "title": "用斜边中线定理求 BD",
+              "content": "$BD$ 是直角三角形 $ABC$ 斜边 $AC$ 上的中线。由**直角三角形斜边中线定理**，斜边上的中线等于斜边的一半：\n\n$$BD=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n该定理只适用于直角三角形斜边上的中线，本题 $D$ 是斜边 $AC$ 的中点，条件正好满足。"
+            },
+            {
+              "title": "求三角形周长",
+              "content": "周长是三条边之和：\n\n$$6+8+10=24\\ \\text{cm}$$"
+            },
+            {
+              "title": "求三角形面积",
+              "content": "因为 $\\angle ABC=90^\\circ$，两条直角边 $AB$、$BC$ 互相垂直，可以分别作为底和高。取底 $AB=6\\ \\text{cm}$，高 $BC=8\\ \\text{cm}$：\n\n$$S=\\frac12\\times AB\\times BC=\\frac12\\times6\\times8=24\\ \\text{cm}^2$$"
+            },
+            {
+              "title": "结论汇总",
+              "content": "$AC=10\\ \\text{cm}$，$AD=DC=5\\ \\text{cm}$，$BD=5\\ \\text{cm}$，周长为 $24\\ \\text{cm}$，面积为 $24\\ \\text{cm}^2$。"
+            },
+            {
+              "title": "原作答差异核对",
+              "content": "原作答中可核对的差异如下：\n\n- $AC$ 写成 $14\\ \\text{cm}$。由 $AC^2=6^2+8^2=100$ 得 $AC=10\\ \\text{cm}$，不是 $14$。\n- $AD=DC=7\\ \\text{cm}$ 随之出错。$D$ 是 $AC$ 中点，应为 $\\frac{10}{2}=5\\ \\text{cm}$。\n- $BD=7\\ \\text{cm}$ 不对。$BD$ 是斜边中线，应为 $\\frac{AC}{2}=5\\ \\text{cm}$。\n- 周长写成 $28\\ \\text{cm}$。三条边为 $6$、$8$、$10$，和为 $24\\ \\text{cm}$。\n- 面积写成 $48\\ \\text{cm}^2$。应为 $\\frac12\\times6\\times8=24\\ \\text{cm}^2$。"
+            },
+            {
+              "title": "检查提醒",
+              "content": "算完 $AC$ 后，把 $10$ 代回 $6^2+8^2=100$ 验证；再确认周长、面积都基于 $AC=10$ 计算。"
+            }
+          ],
+          "content": "**直角三角形斜边中线定理**：直角三角形斜边上的中线等于斜边的一半。本题中 $D$ 是斜边 $AC$ 的中点，$BD$ 就是斜边 $AC$ 上的中线。\n\n**（1）求 $AC$**\n\n在 $\\triangle ABC$ 中，$\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。由勾股定理：\n\n$$AC^2=AB^2+BC^2=6^2+8^2=36+64=100$$\n\n所以\n\n$$AC=\\sqrt{100}=10\\ \\text{cm}$$\n\n**（2）求 $AD$ 和 $DC$**\n\n因为 $D$ 是斜边 $AC$ 的中点，所以 $AD=DC$，且都等于 $AC$ 的一半：\n\n$$AD=DC=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n**（3）求 $BD$**\n\n$BD$ 是直角三角形 $ABC$ 斜边 $AC$ 上的中线。由**直角三角形斜边中线定理**，斜边上的中线等于斜边的一半：\n\n$$BD=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n**（4）求 $\\triangle ABC$ 的周长**\n\n周长是三条边之和：\n\n$$6+8+10=24\\ \\text{cm}$$\n\n**（5）求 $\\triangle ABC$ 的面积**\n\n因为 $\\angle ABC=90^\\circ$，两条直角边 $AB$、$BC$ 互相垂直，可以分别作为底和高。取底 $AB=6\\ \\text{cm}$，高 $BC=8\\ \\text{cm}$：\n\n$$S=\\frac12\\times AB\\times BC=\\frac12\\times6\\times8=24\\ \\text{cm}^2$$\n\n> **结论：** $AC=10\\ \\text{cm}$，$AD=DC=5\\ \\text{cm}$，$BD=5\\ \\text{cm}$，周长为 $24\\ \\text{cm}$，面积为 $24\\ \\text{cm}^2$。\n\n原作答中可核对的差异如下：\n\n- $AC$ 写成 $14\\ \\text{cm}$。由 $AC^2=6^2+8^2=100$ 得 $AC=10\\ \\text{cm}$，不是 $14$。\n- $AD=DC=7\\ \\text{cm}$ 随之出错。$D$ 是 $AC$ 中点，应为 $\\frac{10}{2}=5\\ \\text{cm}$。\n- $BD=7\\ \\text{cm}$ 不对。$BD$ 是斜边中线，应为 $\\frac{AC}{2}=5\\ \\text{cm}$。\n- 周长写成 $28\\ \\text{cm}$。三条边为 $6$、$8$、$10$，和为 $24\\ \\text{cm}$。\n- 面积写成 $48\\ \\text{cm}^2$。应为 $\\frac12\\times6\\times8=24\\ \\text{cm}^2$。\n\n检查提醒：算完 $AC$ 后，把 $10$ 代回 $6^2+8^2=100$ 验证；再确认周长、面积都基于 $AC=10$ 计算。\n\n斜边中线定理只适用于**直角三角形斜边上的中线**，本题 $D$ 是斜边 $AC$ 的中点，条件正好满足。",
+          "recordedAt": "2026-10-13T06:03:49.368Z"
+        },
+        "canComplete": false,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "合成验收题：直角三角形的长题分步解答\n仅用于隔离本地验收；不是学生真实教材或个人数据。\n\n已知条件\n如图，△ABC 中 ∠ABC = 90°，D 是斜边 AC 的中点，连接 BD。\n两条直角边的长度标在图上。单位均为 cm，图形不作为量图依据。\n请保留图中的点、直角、中点及长度信息，再依次完成下面五问。\n\n原图图形标注转录：点 A、B、C 构成三角形；AB 标为 6 cm，BC 标为 8 cm；B 处有直角标记；D 位于 AC 上并连接 BD；AD、DC 有相同短线，图旁文字为“相同短线表示 AD = DC”。\n\n作答要求：逐问写出计算及依据，不能只报一个总答案。\n（1）用勾股定理求 AC 的长，写出平方关系和开方过程。\n（2）求 AD 和 DC 的长，说明为什么可以这样求。\n（3）求 BD 的长，说明所用的直角三角形性质。\n（4）求 △ABC 的周长，列出三条边的求和算式。\n（5）求 △ABC 的面积，写清所选的底、高和面积公式。\n\n请解释原作答的问题，并完整回答五个小问。",
+          "type": "short_answer",
+          "subject": "数学",
+          "difficulty": 2,
+          "options": [],
+          "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。",
+          "knowledgePoints": [
+            "勾股定理",
+            "直角三角形斜边中线定理",
+            "三角形的周长与面积"
+          ]
+        },
+        "training": null,
+        "results": null
+      }
+    },
+    {
+      "width": 390,
+      "steps": 9,
+      "renderedFormulaCount": 67,
+      "persistedCoaching": {
+        "wrongQuestionId": null,
+        "sessionId": "ade2fb41-8499-4400-a80c-dfea9f41dae7",
+        "phase": "guide",
+        "version": 2,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "steps": [
+            {
+              "title": "题目条件与图形信息",
+              "content": "如图，$\\triangle ABC$ 中 $\\angle ABC=90^\\circ$，$D$ 是斜边 $AC$ 的中点，连接 $BD$。两条直角边 $AB=6\\ \\text{cm}$，$BC=8\\ \\text{cm}$。图中 $AD$、$DC$ 有相同短线，表示 $AD=DC$。图形不作为量图依据。\n\n需要依次完成五问：求 $AC$、求 $AD$ 与 $DC$、求 $BD$、求周长、求面积。"
+            },
+            {
+              "title": "用勾股定理求 AC",
+              "content": "在 $\\triangle ABC$ 中，$\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。由勾股定理：\n\n$$AC^2=AB^2+BC^2=6^2+8^2=36+64=100$$\n\n所以\n\n$$AC=\\sqrt{100}=10\\ \\text{cm}$$"
+            },
+            {
+              "title": "由中点求 AD 和 DC",
+              "content": "因为 $D$ 是斜边 $AC$ 的中点，所以 $AD=DC$，且都等于 $AC$ 的一半：\n\n$$AD=DC=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$"
+            },
+            {
+              "title": "用斜边中线定理求 BD",
+              "content": "$BD$ 是直角三角形 $ABC$ 斜边 $AC$ 上的中线。由**直角三角形斜边中线定理**，斜边上的中线等于斜边的一半：\n\n$$BD=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n该定理只适用于直角三角形斜边上的中线，本题 $D$ 是斜边 $AC$ 的中点，条件正好满足。"
+            },
+            {
+              "title": "求三角形周长",
+              "content": "周长是三条边之和：\n\n$$6+8+10=24\\ \\text{cm}$$"
+            },
+            {
+              "title": "求三角形面积",
+              "content": "因为 $\\angle ABC=90^\\circ$，两条直角边 $AB$、$BC$ 互相垂直，可以分别作为底和高。取底 $AB=6\\ \\text{cm}$，高 $BC=8\\ \\text{cm}$：\n\n$$S=\\frac12\\times AB\\times BC=\\frac12\\times6\\times8=24\\ \\text{cm}^2$$"
+            },
+            {
+              "title": "结论汇总",
+              "content": "$AC=10\\ \\text{cm}$，$AD=DC=5\\ \\text{cm}$，$BD=5\\ \\text{cm}$，周长为 $24\\ \\text{cm}$，面积为 $24\\ \\text{cm}^2$。"
+            },
+            {
+              "title": "原作答差异核对",
+              "content": "原作答中可核对的差异如下：\n\n- $AC$ 写成 $14\\ \\text{cm}$。由 $AC^2=6^2+8^2=100$ 得 $AC=10\\ \\text{cm}$，不是 $14$。\n- $AD=DC=7\\ \\text{cm}$ 随之出错。$D$ 是 $AC$ 中点，应为 $\\frac{10}{2}=5\\ \\text{cm}$。\n- $BD=7\\ \\text{cm}$ 不对。$BD$ 是斜边中线，应为 $\\frac{AC}{2}=5\\ \\text{cm}$。\n- 周长写成 $28\\ \\text{cm}$。三条边为 $6$、$8$、$10$，和为 $24\\ \\text{cm}$。\n- 面积写成 $48\\ \\text{cm}^2$。应为 $\\frac12\\times6\\times8=24\\ \\text{cm}^2$。"
+            },
+            {
+              "title": "检查提醒",
+              "content": "算完 $AC$ 后，把 $10$ 代回 $6^2+8^2=100$ 验证；再确认周长、面积都基于 $AC=10$ 计算。"
+            }
+          ],
+          "content": "**直角三角形斜边中线定理**：直角三角形斜边上的中线等于斜边的一半。本题中 $D$ 是斜边 $AC$ 的中点，$BD$ 就是斜边 $AC$ 上的中线。\n\n**（1）求 $AC$**\n\n在 $\\triangle ABC$ 中，$\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。由勾股定理：\n\n$$AC^2=AB^2+BC^2=6^2+8^2=36+64=100$$\n\n所以\n\n$$AC=\\sqrt{100}=10\\ \\text{cm}$$\n\n**（2）求 $AD$ 和 $DC$**\n\n因为 $D$ 是斜边 $AC$ 的中点，所以 $AD=DC$，且都等于 $AC$ 的一半：\n\n$$AD=DC=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n**（3）求 $BD$**\n\n$BD$ 是直角三角形 $ABC$ 斜边 $AC$ 上的中线。由**直角三角形斜边中线定理**，斜边上的中线等于斜边的一半：\n\n$$BD=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n**（4）求 $\\triangle ABC$ 的周长**\n\n周长是三条边之和：\n\n$$6+8+10=24\\ \\text{cm}$$\n\n**（5）求 $\\triangle ABC$ 的面积**\n\n因为 $\\angle ABC=90^\\circ$，两条直角边 $AB$、$BC$ 互相垂直，可以分别作为底和高。取底 $AB=6\\ \\text{cm}$，高 $BC=8\\ \\text{cm}$：\n\n$$S=\\frac12\\times AB\\times BC=\\frac12\\times6\\times8=24\\ \\text{cm}^2$$\n\n> **结论：** $AC=10\\ \\text{cm}$，$AD=DC=5\\ \\text{cm}$，$BD=5\\ \\text{cm}$，周长为 $24\\ \\text{cm}$，面积为 $24\\ \\text{cm}^2$。\n\n原作答中可核对的差异如下：\n\n- $AC$ 写成 $14\\ \\text{cm}$。由 $AC^2=6^2+8^2=100$ 得 $AC=10\\ \\text{cm}$，不是 $14$。\n- $AD=DC=7\\ \\text{cm}$ 随之出错。$D$ 是 $AC$ 中点，应为 $\\frac{10}{2}=5\\ \\text{cm}$。\n- $BD=7\\ \\text{cm}$ 不对。$BD$ 是斜边中线，应为 $\\frac{AC}{2}=5\\ \\text{cm}$。\n- 周长写成 $28\\ \\text{cm}$。三条边为 $6$、$8$、$10$，和为 $24\\ \\text{cm}$。\n- 面积写成 $48\\ \\text{cm}^2$。应为 $\\frac12\\times6\\times8=24\\ \\text{cm}^2$。\n\n检查提醒：算完 $AC$ 后，把 $10$ 代回 $6^2+8^2=100$ 验证；再确认周长、面积都基于 $AC=10$ 计算。\n\n斜边中线定理只适用于**直角三角形斜边上的中线**，本题 $D$ 是斜边 $AC$ 的中点，条件正好满足。",
+          "recordedAt": "2026-10-13T06:03:49.368Z"
+        },
+        "canComplete": false,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "合成验收题：直角三角形的长题分步解答\n仅用于隔离本地验收；不是学生真实教材或个人数据。\n\n已知条件\n如图，△ABC 中 ∠ABC = 90°，D 是斜边 AC 的中点，连接 BD。\n两条直角边的长度标在图上。单位均为 cm，图形不作为量图依据。\n请保留图中的点、直角、中点及长度信息，再依次完成下面五问。\n\n原图图形标注转录：点 A、B、C 构成三角形；AB 标为 6 cm，BC 标为 8 cm；B 处有直角标记；D 位于 AC 上并连接 BD；AD、DC 有相同短线，图旁文字为“相同短线表示 AD = DC”。\n\n作答要求：逐问写出计算及依据，不能只报一个总答案。\n（1）用勾股定理求 AC 的长，写出平方关系和开方过程。\n（2）求 AD 和 DC 的长，说明为什么可以这样求。\n（3）求 BD 的长，说明所用的直角三角形性质。\n（4）求 △ABC 的周长，列出三条边的求和算式。\n（5）求 △ABC 的面积，写清所选的底、高和面积公式。\n\n请解释原作答的问题，并完整回答五个小问。",
+          "type": "short_answer",
+          "subject": "数学",
+          "difficulty": 2,
+          "options": [],
+          "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。",
+          "knowledgePoints": [
+            "勾股定理",
+            "直角三角形斜边中线定理",
+            "三角形的周长与面积"
+          ]
+        },
+        "training": null,
+        "results": null
+      }
+    }
+  ],
+  "version": {
+    "head": "fdf09d40894cbeb1c78614e96289f928611b10b3",
+    "dirty": "M docs/acceptance/2026-10-13-issue1066-learning-experience.md",
+    "componentBlob": "c5e0257a8c7e9660a9e57fb401bfceb07c0204c5",
+    "componentSha256": "68b291102f57961aada9ffa8d9a3c7d76e4947feb0b9f5af37e97155a585b916",
+    "frontendRuntime": "Normal staging Vite serves the current working tree; startup provenance is not inferred from HEAD"
+  },
+  "sourceBytes": 154801,
+  "sourceSha256": "057049b0d2cba49834318070cfac45150b6e9b2fcd54e336ed24fd3810f6a95a",
+  "originalRecognitionFailure": {
+    "path": "/private/tmp/issue1066-real-long-geometry-evidence/evidence.json",
+    "sha256": "905b225f97307358d28944295a21bd5c0726becce0937f434cfa2b407f332bbd",
+    "error": "Original conditions and all five tasks must survive recognition: /ABC/",
+    "resources": {
+      "userId": 470,
+      "batchId": "72853d8b-c699-4c66-bf8a-e7e506dd17db",
+      "pageId": "9a985e4b-1927-4abd-9d71-6c2c7b0d0b4b",
+      "candidateId": "98995016-b9b9-44cc-8acc-ef669461cd8c"
+    },
+    "recognition": {
+      "sessionId": null,
+      "lineage": null,
+      "verification": null,
+      "rawCard": {
+        "title": "合成验收题：直角三角形的长题分步解答",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。"
+      },
+      "recognitionEvidence": {
+        "source": "image",
+        "missing": [],
+        "complete": true,
+        "answerStatus": "readable"
+      },
+      "id": "98995016-b9b9-44cc-8acc-ef669461cd8c",
+      "revision": 3,
+      "regions": [
+        {
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 1200,
+            "height": 1600
+          },
+          "role": "stem",
+          "pageId": "9a985e4b-1927-4abd-9d71-6c2c7b0d0b4b"
+        }
+      ],
+      "selected": true,
+      "status": "ready",
+      "card": {
+        "title": "合成验收题：直角三角形的长题分步解答",
+        "type": "short_answer",
+        "subject": "数学",
+        "options": [],
+        "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。"
+      },
+      "wrongQuestionId": null,
+      "error": null
+    }
+  },
+  "transcription": "合成验收题：直角三角形的长题分步解答\n仅用于隔离本地验收；不是学生真实教材或个人数据。\n\n已知条件\n如图，△ABC 中 ∠ABC = 90°，D 是斜边 AC 的中点，连接 BD。\n两条直角边的长度标在图上。单位均为 cm，图形不作为量图依据。\n请保留图中的点、直角、中点及长度信息，再依次完成下面五问。\n\n原图图形标注转录：点 A、B、C 构成三角形；AB 标为 6 cm，BC 标为 8 cm；B 处有直角标记；D 位于 AC 上并连接 BD；AD、DC 有相同短线，图旁文字为“相同短线表示 AD = DC”。\n\n作答要求：逐问写出计算及依据，不能只报一个总答案。\n（1）用勾股定理求 AC 的长，写出平方关系和开方过程。\n（2）求 AD 和 DC 的长，说明为什么可以这样求。\n（3）求 BD 的长，说明所用的直角三角形性质。\n（4）求 △ABC 的周长，列出三条边的求和算式。\n（5）求 △ABC 的面积，写清所选的底、高和面积公式。\n\n请解释原作答的问题，并完整回答五个小问。",
+  "manualReviewWrites": [
+    {
+      "path": "/api/student/photo-study/batches/72853d8b-c699-4c66-bf8a-e7e506dd17db/candidates/98995016-b9b9-44cc-8acc-ef669461cd8c",
+      "method": "PATCH",
+      "body": {
+        "expectedRevision": 4,
+        "requestId": "e83a3fa7-5b2c-45d7-a506-52d4af2ae4b4",
+        "patch": {
+          "card": {
+            "title": "合成验收题：直角三角形的长题分步解答\n仅用于隔离本地验收；不是学生真实教材或个人数据。\n\n已知条件\n如图，△ABC 中 ∠ABC = 90°，D 是斜边 AC 的中点，连接 BD。\n两条直角边的长度标在图上。单位均为 cm，图形不作为量图依据。\n请保留图中的点、直角、中点及长度信息，再依次完成下面五问。\n\n原图图形标注转录：点 A、B、C 构成三角形；AB 标为 6 cm，BC 标为 8 cm；B 处有直角标记；D 位于 AC 上并连接 BD；AD、DC 有相同短线，图旁文字为“相同短线表示 AD = DC”。\n\n作答要求：逐问写出计算及依据，不能只报一个总答案。\n（1）用勾股定理求 AC 的长，写出平方关系和开方过程。\n（2）求 AD 和 DC 的长，说明为什么可以这样求。\n（3）求 BD 的长，说明所用的直角三角形性质。\n（4）求 △ABC 的周长，列出三条边的求和算式。\n（5）求 △ABC 的面积，写清所选的底、高和面积公式。\n\n请解释原作答的问题，并完整回答五个小问。",
+            "type": "short_answer",
+            "subject": "数学",
+            "options": [],
+            "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。"
+          }
+        }
+      }
+    }
+  ],
+  "manualReviewMode": "Official student PATCH card API, explicitly human-reviewed setup; frontend editing driver did not pass",
+  "previousDriverFailures": [
+    "/private/tmp/issue1066-real-long-geometry-reviewed-evidence/evidence.json",
+    "/private/tmp/issue1066-real-long-geometry-reviewed-evidence-attempt2/evidence.json",
+    "/private/tmp/issue1066-real-long-geometry-reviewed-evidence-attempt3/evidence.json"
+  ],
+  "recognition": {
+    "sessionId": null,
+    "lineage": null,
+    "verification": null,
+    "rawCard": {
+      "title": "合成验收题：直角三角形的长题分步解答",
+      "type": "short_answer",
+      "subject": "数学",
+      "options": [],
+      "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。"
+    },
+    "recognitionEvidence": {
+      "source": "image",
+      "missing": [],
+      "complete": true,
+      "answerStatus": "readable"
+    },
+    "id": "98995016-b9b9-44cc-8acc-ef669461cd8c",
+    "revision": 5,
+    "regions": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "width": 1200,
+          "height": 1600
+        },
+        "role": "stem",
+        "pageId": "9a985e4b-1927-4abd-9d71-6c2c7b0d0b4b"
+      }
+    ],
+    "selected": true,
+    "status": "ready",
+    "card": {
+      "title": "合成验收题：直角三角形的长题分步解答\n仅用于隔离本地验收；不是学生真实教材或个人数据。\n\n已知条件\n如图，△ABC 中 ∠ABC = 90°，D 是斜边 AC 的中点，连接 BD。\n两条直角边的长度标在图上。单位均为 cm，图形不作为量图依据。\n请保留图中的点、直角、中点及长度信息，再依次完成下面五问。\n\n原图图形标注转录：点 A、B、C 构成三角形；AB 标为 6 cm，BC 标为 8 cm；B 处有直角标记；D 位于 AC 上并连接 BD；AD、DC 有相同短线，图旁文字为“相同短线表示 AD = DC”。\n\n作答要求：逐问写出计算及依据，不能只报一个总答案。\n（1）用勾股定理求 AC 的长，写出平方关系和开方过程。\n（2）求 AD 和 DC 的长，说明为什么可以这样求。\n（3）求 BD 的长，说明所用的直角三角形性质。\n（4）求 △ABC 的周长，列出三条边的求和算式。\n（5）求 △ABC 的面积，写清所选的底、高和面积公式。\n\n请解释原作答的问题，并完整回答五个小问。",
+      "type": "short_answer",
+      "subject": "数学",
+      "options": [],
+      "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。"
+    },
+    "wrongQuestionId": null,
+    "error": null
+  },
+  "reference": {
+    "candidateId": "98995016-b9b9-44cc-8acc-ef669461cd8c",
+    "revision": 5,
+    "answer": "（1）AC=10 cm；（2）AD=DC=5 cm；（3）BD=5 cm；（4）周长为24 cm；（5）面积为24 cm²",
+    "explanation": "由∠ABC=90°，AB=6，BC=8，得 AC=\\sqrt{6^2+8^2}=\\sqrt{100}=10 cm。D是AC中点，所以 AD=DC=\\frac{10}{2}=5 cm。直角三角形斜边中线等于斜边一半，故 BD=\\frac{AC}{2}=5 cm。周长=6+8+10=24 cm。面积=\\frac12\\times6\\times8=24 cm²。"
+  },
+  "independentlyDerivedExpected": {
+    "AC": 10,
+    "AD": 5,
+    "DC": 5,
+    "BD": 5,
+    "perimeter": 24,
+    "area": 24
+  },
+  "initialMap": {
+    "wrongQuestionId": null,
+    "sessionId": "ade2fb41-8499-4400-a80c-dfea9f41dae7",
+    "phase": "guide",
+    "version": 1,
+    "messages": [
+      {
+        "role": "assistant",
+        "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+      }
+    ],
+    "learningMap": {
+      "content": "**直角三角形斜边中线定理**：直角三角形斜边上的中线等于斜边的一半。本题中 $D$ 是斜边 $AC$ 的中点，$BD$ 就是斜边 $AC$ 上的中线。\n\n**（1）求 $AC$**\n\n在 $\\triangle ABC$ 中，$\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。由勾股定理：\n\n$$AC^2=AB^2+BC^2=6^2+8^2=36+64=100$$\n\n所以\n\n$$AC=\\sqrt{100}=10\\ \\text{cm}$$\n\n**（2）求 $AD$ 和 $DC$**\n\n因为 $D$ 是斜边 $AC$ 的中点，所以 $AD=DC$，且都等于 $AC$ 的一半：\n\n$$AD=DC=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n**（3）求 $BD$**\n\n$BD$ 是直角三角形 $ABC$ 斜边 $AC$ 上的中线。由**直角三角形斜边中线定理**，斜边上的中线等于斜边的一半：\n\n$$BD=\\frac{AC}{2}=\\frac{10}{2}=5\\ \\text{cm}$$\n\n**（4）求 $\\triangle ABC$ 的周长**\n\n周长是三条边之和：\n\n$$6+8+10=24\\ \\text{cm}$$\n\n**（5）求 $\\triangle ABC$ 的面积**\n\n因为 $\\angle ABC=90^\\circ$，两条直角边 $AB$、$BC$ 互相垂直，可以分别作为底和高。取底 $AB=6\\ \\text{cm}$，高 $BC=8\\ \\text{cm}$：\n\n$$S=\\frac12\\times AB\\times BC=\\frac12\\times6\\times8=24\\ \\text{cm}^2$$\n\n> **结论：** $AC=10\\ \\text{cm}$，$AD=DC=5\\ \\text{cm}$，$BD=5\\ \\text{cm}$，周长为 $24\\ \\text{cm}$，面积为 $24\\ \\text{cm}^2$。\n\n原作答中可核对的差异如下：\n\n- $AC$ 写成 $14\\ \\text{cm}$。由 $AC^2=6^2+8^2=100$ 得 $AC=10\\ \\text{cm}$，不是 $14$。\n- $AD=DC=7\\ \\text{cm}$ 随之出错。$D$ 是 $AC$ 中点，应为 $\\frac{10}{2}=5\\ \\text{cm}$。\n- $BD=7\\ \\text{cm}$ 不对。$BD$ 是斜边中线，应为 $\\frac{AC}{2}=5\\ \\text{cm}$。\n- 周长写成 $28\\ \\text{cm}$。三条边为 $6$、$8$、$10$，和为 $24\\ \\text{cm}$。\n- 面积写成 $48\\ \\text{cm}^2$。应为 $\\frac12\\times6\\times8=24\\ \\text{cm}^2$。\n\n检查提醒：算完 $AC$ 后，把 $10$ 代回 $6^2+8^2=100$ 验证；再确认周长、面积都基于 $AC=10$ 计算。\n\n斜边中线定理只适用于**直角三角形斜边上的中线**，本题 $D$ 是斜边 $AC$ 的中点，条件正好满足。",
+      "recordedAt": "2026-10-13T06:03:49.368Z"
+    },
+    "canComplete": false,
+    "conversation": null,
+    "manualAdvance": false,
+    "question": {
+      "hasSourceImage": true,
+      "title": "合成验收题：直角三角形的长题分步解答\n仅用于隔离本地验收；不是学生真实教材或个人数据。\n\n已知条件\n如图，△ABC 中 ∠ABC = 90°，D 是斜边 AC 的中点，连接 BD。\n两条直角边的长度标在图上。单位均为 cm，图形不作为量图依据。\n请保留图中的点、直角、中点及长度信息，再依次完成下面五问。\n\n原图图形标注转录：点 A、B、C 构成三角形；AB 标为 6 cm，BC 标为 8 cm；B 处有直角标记；D 位于 AC 上并连接 BD；AD、DC 有相同短线，图旁文字为“相同短线表示 AD = DC”。\n\n作答要求：逐问写出计算及依据，不能只报一个总答案。\n（1）用勾股定理求 AC 的长，写出平方关系和开方过程。\n（2）求 AD 和 DC 的长，说明为什么可以这样求。\n（3）求 BD 的长，说明所用的直角三角形性质。\n（4）求 △ABC 的周长，列出三条边的求和算式。\n（5）求 △ABC 的面积，写清所选的底、高和面积公式。\n\n请解释原作答的问题，并完整回答五个小问。",
+      "type": "short_answer",
+      "subject": "数学",
+      "difficulty": 2,
+      "options": [],
+      "userAnswer": "AC = 14 cm，AD = DC = 7 cm，BD = 7 cm；△ABC 的周长 = 28 cm，面积 = 48 cm²。",
+      "knowledgePoints": [
+        "勾股定理",
+        "直角三角形斜边中线定理",
+        "三角形的周长与面积"
+      ]
+    },
+    "training": null,
+    "results": null
+  },
+  "limitations": [
+    "Synthetic long-geometry image with real isolated staging frontend/API/model; not production or human acceptance",
+    "Expected values were independently derived and never sent as a seeded card/reference",
+    "The previous real transmitted-sheet automatic-location defect remains separately unresolved",
+    "The initial long-question automatic recognition failed; this continuation uses an explicit official student card API human review correction, not a claim that recognition or frontend editing driver passed"
+  ]
+}

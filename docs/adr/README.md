@@ -2,6 +2,8 @@
 
 后续家长报告决策：[0022：按错题 owner 的带时间进度还原历史](./0022-guardian-report-reads-timestamped-owner-progress.md)。
 
+历史上存在重复编号；下表以完整文件链接区分，不根据编号推断替代关系或重新编号既有决策。状态沿用正文；阶段限定不因索引登记扩大。
+
 | ADR | 状态 | 决策 |
 |---|---|---|
 | [0001](./0001-ai-gateway-owns-model-credentials.md) | accepted | 境外 AI 网关持有模型凭据 |
@@ -24,3 +26,11 @@
 | [0018](./0018-learning-coach-actions-are-durable-facts.md) | accepted | 学习教练反思与行动使用持久化事实 |
 | [0019](./0019-teacher-owns-teaching-class-lifecycle.md) | accepted | 教学班生命周期由教师拥有 |
 | [0020](./0020-lesson-five-step-learning-is-shared-progress.md) | accepted | 课时五步学习使用单一持久进度 |
+| [0011（教练评测）](./0011-ai-coach-assessments-are-a-separate-persisted-aggregate.md) | accepted | AI 教练评测会话是独立持久化聚合 |
+| [0016（旧教材回填）](./0016-audited-legacy-textbook-backfill-uses-document-versioning.md) | accepted | 旧教材回填经审计快照进入 DocumentVersioning |
+| [0017（后台任务）](./0017-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由可恢复后台任务承接，保留正文阶段限制 |
+| [0017（教材约束题）](./0017-textbook-grounded-questions-require-reviewed-catalog.md) | accepted | 教材约束题先经过审核知识点目录与题目复核 |
+| [0019（题库分类）](./0019-question-bank-taxonomy-is-normalized.md) | accepted | 题库分类与命名测试使用规范化关系和版本化编排 |
+| [0020（作答事实）](./0020-learner-attempt-facts-and-versioned-question-rag-evidence.md) | accepted | 追加式作答事实与固定教材版本的测试 RAG 证据 |
+| [0021](./0021-lesson-five-step-learning-is-shared-progress.md) | accepted | 五步课时学习由单一进度与固定题库约束 |
+| [0022（词汇版本）](./0022-vocabulary-content-is-versioned.md) | accepted | 已发布词汇内容更正形成新版本 |

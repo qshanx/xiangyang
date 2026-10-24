@@ -1,0 +1,700 @@
+{
+  "version": "f92d7186db623e1202230ea625fdf7281a3cac0f",
+  "api": "http://127.0.0.1:3066/api",
+  "synthetic": true,
+  "mockBusinessApi": false,
+  "mockAi": false,
+  "runStartedAt": "2026-10-13T04:59:19.792Z",
+  "userId": 470,
+  "calls": [
+    {
+      "path": "/auth/me",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:19.793Z",
+      "status": 200,
+      "elapsedMs": 53
+    },
+    {
+      "path": "/student/wrong-questions",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:19.849Z",
+      "status": 200,
+      "elapsedMs": 62
+    },
+    {
+      "path": "/student/photo-study/batches",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:20.030Z",
+      "status": 201,
+      "elapsedMs": 23
+    },
+    {
+      "path": "/student/photo-study/batches/0dea05b9-9a39-436f-bbc2-a4eb9d4385c2/pages",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:20.054Z",
+      "status": 201,
+      "elapsedMs": 45
+    },
+    {
+      "path": "/student/photo-study/batches/0dea05b9-9a39-436f-bbc2-a4eb9d4385c2/candidates",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:20.100Z",
+      "status": 201,
+      "elapsedMs": 11
+    },
+    {
+      "path": "/student/photo-study/candidates/2c8c08a0-c3e3-4553-b454-0cb1482ff1e8/recognize",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:20.112Z",
+      "status": 200,
+      "elapsedMs": 2745
+    },
+    {
+      "path": "/student/photo-study/batches/0dea05b9-9a39-436f-bbc2-a4eb9d4385c2",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:22.858Z",
+      "status": 200,
+      "elapsedMs": 23
+    },
+    {
+      "path": "/student/photo-study/candidates/2c8c08a0-c3e3-4553-b454-0cb1482ff1e8/solve",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:22.890Z",
+      "status": 200,
+      "elapsedMs": 1125
+    },
+    {
+      "path": "/student/photo-study/batches/0dea05b9-9a39-436f-bbc2-a4eb9d4385c2",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:24.016Z",
+      "status": 200,
+      "elapsedMs": 9
+    },
+    {
+      "path": "/student/photo-study/candidates/2c8c08a0-c3e3-4553-b454-0cb1482ff1e8/teacher",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:24.026Z",
+      "status": 201,
+      "elapsedMs": 13
+    },
+    {
+      "path": "/student/photo-study/sessions/7c5b60c6-1374-43c7-9f9e-1667ffea2c07/coaching/map",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:24.039Z",
+      "status": 201,
+      "elapsedMs": 2365
+    },
+    {
+      "path": "/student/photo-study/sessions/7c5b60c6-1374-43c7-9f9e-1667ffea2c07/coaching/map",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:26.407Z",
+      "status": 201,
+      "elapsedMs": 1863
+    },
+    {
+      "path": "/student/photo-study/sessions/7c5b60c6-1374-43c7-9f9e-1667ffea2c07/coaching/history",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:28.270Z",
+      "status": 200,
+      "elapsedMs": 5
+    },
+    {
+      "path": "/student/photo-study/sessions/7c5b60c6-1374-43c7-9f9e-1667ffea2c07/source-image",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:28.275Z",
+      "status": 200,
+      "elapsedMs": 47,
+      "bytes": 42351,
+      "sha256": "c128b9c6a353dc4c3e77737c8dfff01f0cd5da0a6fe77d6cad67f39c3c1dea32"
+    },
+    {
+      "path": "/student/photo-study/batches",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:28.404Z",
+      "status": 201,
+      "elapsedMs": 8
+    },
+    {
+      "path": "/student/photo-study/batches/5d03d75f-4f14-4aca-80d5-f2efa1c6cb4a/pages",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:28.412Z",
+      "status": 201,
+      "elapsedMs": 27
+    },
+    {
+      "path": "/student/photo-study/batches/5d03d75f-4f14-4aca-80d5-f2efa1c6cb4a/candidates",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:28.439Z",
+      "status": 201,
+      "elapsedMs": 9
+    },
+    {
+      "path": "/student/photo-study/candidates/1af9100e-fee6-47f3-b4e2-a6b38e3d8f06/recognize",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:28.448Z",
+      "status": 200,
+      "elapsedMs": 3134
+    },
+    {
+      "path": "/student/photo-study/batches/5d03d75f-4f14-4aca-80d5-f2efa1c6cb4a",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:31.583Z",
+      "status": 200,
+      "elapsedMs": 9
+    },
+    {
+      "path": "/student/photo-study/candidates/1af9100e-fee6-47f3-b4e2-a6b38e3d8f06/solve",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:31.593Z",
+      "status": 200,
+      "elapsedMs": 973
+    },
+    {
+      "path": "/student/photo-study/batches/5d03d75f-4f14-4aca-80d5-f2efa1c6cb4a",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:32.567Z",
+      "status": 200,
+      "elapsedMs": 9
+    },
+    {
+      "path": "/student/photo-study/candidates/1af9100e-fee6-47f3-b4e2-a6b38e3d8f06/teacher",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:32.576Z",
+      "status": 201,
+      "elapsedMs": 12
+    },
+    {
+      "path": "/student/photo-study/sessions/a353eb47-9115-44f0-8c2b-127e7ccc8999/coaching/map",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:32.589Z",
+      "status": 201,
+      "elapsedMs": 1487
+    },
+    {
+      "path": "/student/photo-study/sessions/a353eb47-9115-44f0-8c2b-127e7ccc8999/coaching/map",
+      "method": "POST",
+      "startedAt": "2026-10-13T04:59:34.078Z",
+      "status": 201,
+      "elapsedMs": 1323
+    },
+    {
+      "path": "/student/photo-study/sessions/a353eb47-9115-44f0-8c2b-127e7ccc8999/coaching/history",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:35.401Z",
+      "status": 200,
+      "elapsedMs": 5
+    },
+    {
+      "path": "/student/photo-study/sessions/a353eb47-9115-44f0-8c2b-127e7ccc8999/source-image",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:35.406Z",
+      "status": 200,
+      "elapsedMs": 36,
+      "bytes": 55518,
+      "sha256": "31ec3bd7f1c33783d2583110801433540aa1eb6345b1f54057c089ccee796149"
+    },
+    {
+      "path": "/student/wrong-questions",
+      "method": "GET",
+      "startedAt": "2026-10-13T04:59:35.444Z",
+      "status": 200,
+      "elapsedMs": 10
+    }
+  ],
+  "samples": [
+    {
+      "name": "synthetic-english-be",
+      "synthetic": true,
+      "expected": "are",
+      "independentRationale": "My brother and I is a plural subject equivalent to we; present-tense be is are.",
+      "status": "api-path-passed-awaiting-independent-content-review",
+      "resources": {
+        "batchId": "0dea05b9-9a39-436f-bbc2-a4eb9d4385c2",
+        "pageId": "187ad4cf-9c91-443a-8485-e42006da3218",
+        "candidateId": "2c8c08a0-c3e3-4553-b454-0cb1482ff1e8",
+        "sessionId": "7c5b60c6-1374-43c7-9f9e-1667ffea2c07"
+      },
+      "startedAt": "2026-10-13T04:59:19.912Z",
+      "fixture": {
+        "path": "/private/tmp/issue1066-structured-real-1791867559698/synthetic-english-be.png",
+        "width": 1400,
+        "height": 620,
+        "bytes": 39028,
+        "sha256": "075ccd830fccf8e334293e845edabcc772ff971aefd6b1e8021e641ef5cd26c4"
+      },
+      "recognition": {
+        "sessionId": null,
+        "lineage": null,
+        "verification": null,
+        "rawCard": {
+          "title": "Fill in the blank with the correct form of be: My brother and I ___ in the same school. Explain your choice.",
+          "type": "fill_blank",
+          "subject": "英语",
+          "options": [],
+          "userAnswer": "is"
+        },
+        "recognitionEvidence": {
+          "source": "image",
+          "missing": [],
+          "complete": true,
+          "answerStatus": "readable"
+        },
+        "id": "2c8c08a0-c3e3-4553-b454-0cb1482ff1e8",
+        "revision": 3,
+        "regions": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 1400,
+              "height": 620
+            },
+            "role": "stem",
+            "pageId": "187ad4cf-9c91-443a-8485-e42006da3218"
+          }
+        ],
+        "selected": true,
+        "status": "ready",
+        "card": {
+          "title": "Fill in the blank with the correct form of be: My brother and I ___ in the same school. Explain your choice.",
+          "type": "fill_blank",
+          "subject": "英语",
+          "options": [],
+          "userAnswer": "is"
+        },
+        "wrongQuestionId": null,
+        "error": null
+      },
+      "recognitionIndependentReview": "Complete synthetic conditions and original wrong answer matched the generated fixture; no edit made.",
+      "reference": {
+        "candidateId": "2c8c08a0-c3e3-4553-b454-0cb1482ff1e8",
+        "revision": 3,
+        "answer": "are",
+        "explanation": "主语 My brother and I 为复数，一般现在时 be 动词用 are。"
+      },
+      "mapSnapshot": {
+        "wrongQuestionId": null,
+        "sessionId": "7c5b60c6-1374-43c7-9f9e-1667ffea2c07",
+        "phase": "guide",
+        "version": 1,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "content": "**主谓一致**：一般现在时中，be 动词的形式由主语的人称和数决定。第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。\n\n主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。\n\n一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。\n\n你填的是 **is**，它只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。\n\n遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。",
+          "recordedAt": "2026-10-13T04:59:26.395Z"
+        },
+        "canComplete": false,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "Fill in the blank with the correct form of be: My brother and I ___ in the same school. Explain your choice.",
+          "type": "fill_blank",
+          "subject": "英语",
+          "difficulty": 1,
+          "options": [],
+          "userAnswer": "is",
+          "knowledgePoints": [
+            "be动词的用法",
+            "主谓一致"
+          ]
+        },
+        "training": null,
+        "results": null
+      },
+      "originalMap": "**主谓一致**：一般现在时中，be 动词的形式由主语的人称和数决定。第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。\n\n主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。\n\n一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。\n\n你填的是 **is**，它只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。\n\n遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。",
+      "stepsSnapshot": {
+        "wrongQuestionId": null,
+        "sessionId": "7c5b60c6-1374-43c7-9f9e-1667ffea2c07",
+        "phase": "guide",
+        "version": 2,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "steps": [
+            {
+              "title": "题目与空格",
+              "content": "填空题：用 be 动词的正确形式填空。\n\n$$\\text{My brother and I \\underline{\\quad} in the same school.}$$\n\n需要判断空格处应填 am、is 还是 are。"
+            },
+            {
+              "title": "be 动词的选择依据",
+              "content": "一般现在时中，be 动词的形式由主语的人称和数决定：第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。"
+            },
+            {
+              "title": "判断主语单复数",
+              "content": "主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。"
+            },
+            {
+              "title": "确定答案",
+              "content": "一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。"
+            },
+            {
+              "title": "为什么不能用 is",
+              "content": "is 只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。"
+            },
+            {
+              "title": "解题方法",
+              "content": "遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。"
+            }
+          ],
+          "content": "**主谓一致**：一般现在时中，be 动词的形式由主语的人称和数决定。第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。\n\n主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。\n\n一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。\n\n你填的是 **is**，它只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。\n\n遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。",
+          "recordedAt": "2026-10-13T04:59:26.395Z"
+        },
+        "canComplete": false,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "Fill in the blank with the correct form of be: My brother and I ___ in the same school. Explain your choice.",
+          "type": "fill_blank",
+          "subject": "英语",
+          "difficulty": 1,
+          "options": [],
+          "userAnswer": "is",
+          "knowledgePoints": [
+            "be动词的用法",
+            "主谓一致"
+          ]
+        },
+        "training": null,
+        "results": null
+      },
+      "steps": [
+        {
+          "title": "题目与空格",
+          "content": "填空题：用 be 动词的正确形式填空。\n\n$$\\text{My brother and I \\underline{\\quad} in the same school.}$$\n\n需要判断空格处应填 am、is 还是 are。"
+        },
+        {
+          "title": "be 动词的选择依据",
+          "content": "一般现在时中，be 动词的形式由主语的人称和数决定：第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。"
+        },
+        {
+          "title": "判断主语单复数",
+          "content": "主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。"
+        },
+        {
+          "title": "确定答案",
+          "content": "一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。"
+        },
+        {
+          "title": "为什么不能用 is",
+          "content": "is 只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。"
+        },
+        {
+          "title": "解题方法",
+          "content": "遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。"
+        }
+      ],
+      "history": {
+        "wrongQuestionId": null,
+        "sessionId": "7c5b60c6-1374-43c7-9f9e-1667ffea2c07",
+        "learningMap": {
+          "steps": [
+            {
+              "title": "题目与空格",
+              "content": "填空题：用 be 动词的正确形式填空。\n\n$$\\text{My brother and I \\underline{\\quad} in the same school.}$$\n\n需要判断空格处应填 am、is 还是 are。"
+            },
+            {
+              "title": "be 动词的选择依据",
+              "content": "一般现在时中，be 动词的形式由主语的人称和数决定：第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。"
+            },
+            {
+              "title": "判断主语单复数",
+              "content": "主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。"
+            },
+            {
+              "title": "确定答案",
+              "content": "一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。"
+            },
+            {
+              "title": "为什么不能用 is",
+              "content": "is 只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。"
+            },
+            {
+              "title": "解题方法",
+              "content": "遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。"
+            }
+          ],
+          "content": "**主谓一致**：一般现在时中，be 动词的形式由主语的人称和数决定。第一人称单数 I 用 am，第三人称单数用 is，其余情况（包括复数主语和 you）用 are。\n\n主语是 **My brother and I**，由 and 连接“我哥哥”和“我”两个人，相当于复数主语，不是单数。\n\n一般现在时中，复数主语对应的 be 动词是 **are**，所以完整句子为：\n\n$$\\text{My brother and I \\underline{are} in the same school.}$$\n\n因此空格处应填 **are**。\n\n你填的是 **is**，它只用于第三人称单数主语（如 he、she、it 或单个的人/物）。本题主语包含两个人，属于复数，不能用 is。注意：虽然 I 单独作主语时用 am，但 **My brother and I** 是复数整体，要用 are。\n\n遇到 be 动词填空题，先找主语并判断单复数：主语是“一个人/物”还是“两个及以上”？本题 and 连接两个主语，是复数，选 are。",
+          "recordedAt": "2026-10-13T04:59:26.395Z"
+        },
+        "previousLearningMaps": [],
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "reflection": "",
+        "conversationMessages": [],
+        "practices": []
+      },
+      "sourceImage": {
+        "path": "/private/tmp/issue1066-structured-real-1791867559698/synthetic-english-be-stored.png",
+        "sha256": "c128b9c6a353dc4c3e77737c8dfff01f0cd5da0a6fe77d6cad67f39c3c1dea32",
+        "bytes": 42351
+      },
+      "finishedAt": "2026-10-13T04:59:28.336Z"
+    },
+    {
+      "name": "synthetic-right-triangle",
+      "synthetic": true,
+      "expected": "5",
+      "independentRationale": "AB and BC are perpendicular legs of lengths 3 and 4, so AC=sqrt(3^2+4^2)=5, not 3+4.",
+      "status": "api-path-passed-awaiting-independent-content-review",
+      "resources": {
+        "batchId": "5d03d75f-4f14-4aca-80d5-f2efa1c6cb4a",
+        "pageId": "333b758c-d520-40ac-b2c5-55a4a5e9ef9d",
+        "candidateId": "1af9100e-fee6-47f3-b4e2-a6b38e3d8f06",
+        "sessionId": "a353eb47-9115-44f0-8c2b-127e7ccc8999"
+      },
+      "startedAt": "2026-10-13T04:59:28.336Z",
+      "fixture": {
+        "path": "/private/tmp/issue1066-structured-real-1791867559698/synthetic-right-triangle.png",
+        "width": 1400,
+        "height": 900,
+        "bytes": 46998,
+        "sha256": "3c89a91a3c0950dbb6f7ded284ea7f27771aa5ba332bb16abfcbd7a88a444694"
+      },
+      "recognition": {
+        "sessionId": null,
+        "lineage": null,
+        "verification": null,
+        "rawCard": {
+          "title": "In triangle ABC, AB = 3, BC = 4, angle ABC = 90 degrees. Find AC and explain your reasoning.",
+          "type": "short_answer",
+          "subject": "数学",
+          "options": [],
+          "userAnswer": "AC = 7"
+        },
+        "recognitionEvidence": {
+          "source": "image",
+          "missing": [],
+          "complete": true,
+          "answerStatus": "readable"
+        },
+        "id": "1af9100e-fee6-47f3-b4e2-a6b38e3d8f06",
+        "revision": 3,
+        "regions": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 1400,
+              "height": 900
+            },
+            "role": "stem",
+            "pageId": "333b758c-d520-40ac-b2c5-55a4a5e9ef9d"
+          }
+        ],
+        "selected": true,
+        "status": "ready",
+        "card": {
+          "title": "In triangle ABC, AB = 3, BC = 4, angle ABC = 90 degrees. Find AC and explain your reasoning.",
+          "type": "short_answer",
+          "subject": "数学",
+          "options": [],
+          "userAnswer": "AC = 7"
+        },
+        "wrongQuestionId": null,
+        "error": null
+      },
+      "recognitionIndependentReview": "Complete synthetic conditions and original wrong answer matched the generated fixture; no edit made.",
+      "reference": {
+        "candidateId": "1af9100e-fee6-47f3-b4e2-a6b38e3d8f06",
+        "revision": 3,
+        "answer": "5",
+        "explanation": "因为角 ABC 为直角，所以三角形 ABC 是以 AC 为斜边的直角三角形。由勾股定理，AC^2=AB^2+BC^2=3^2+4^2=9+16=25，故 AC=5。"
+      },
+      "mapSnapshot": {
+        "wrongQuestionId": null,
+        "sessionId": "a353eb47-9115-44f0-8c2b-127e7ccc8999",
+        "phase": "guide",
+        "version": 1,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "content": "**识别直角三角形**：因为 $\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。\n\n**用勾股定理**：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$\n\n所以\n\n$$AC=\\sqrt{25}=5$$\n\n> **结论：** $AC=5$。\n\n你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是**平方和**，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。",
+          "recordedAt": "2026-10-13T04:59:34.069Z"
+        },
+        "canComplete": false,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "In triangle ABC, AB = 3, BC = 4, angle ABC = 90 degrees. Find AC and explain your reasoning.",
+          "type": "short_answer",
+          "subject": "数学",
+          "difficulty": 1,
+          "options": [],
+          "userAnswer": "AC = 7",
+          "knowledgePoints": [
+            "勾股定理",
+            "直角三角形"
+          ]
+        },
+        "training": null,
+        "results": null
+      },
+      "originalMap": "**识别直角三角形**：因为 $\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。\n\n**用勾股定理**：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$\n\n所以\n\n$$AC=\\sqrt{25}=5$$\n\n> **结论：** $AC=5$。\n\n你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是**平方和**，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。",
+      "stepsSnapshot": {
+        "wrongQuestionId": null,
+        "sessionId": "a353eb47-9115-44f0-8c2b-127e7ccc8999",
+        "phase": "guide",
+        "version": 2,
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "learningMap": {
+          "steps": [
+            {
+              "title": "题目条件",
+              "content": "在三角形 $ABC$ 中，$AB=3$，$BC=4$，$\\angle ABC=90^\\circ$，求 $AC$。"
+            },
+            {
+              "title": "识别直角三角形",
+              "content": "因为 $\\angle ABC=90^\\circ$，所以三角形 $ABC$ 是以 $AC$ 为斜边的直角三角形，$AB$、$BC$ 是两条直角边。"
+            },
+            {
+              "title": "用勾股定理",
+              "content": "由勾股定理：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$"
+            },
+            {
+              "title": "求 AC",
+              "content": "$$AC=\\sqrt{25}=5$$\n\n结论：$AC=5$。"
+            },
+            {
+              "title": "对照你的答案",
+              "content": "你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是平方和，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。"
+            }
+          ],
+          "content": "**识别直角三角形**：因为 $\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。\n\n**用勾股定理**：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$\n\n所以\n\n$$AC=\\sqrt{25}=5$$\n\n> **结论：** $AC=5$。\n\n你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是**平方和**，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。",
+          "recordedAt": "2026-10-13T04:59:34.069Z"
+        },
+        "canComplete": false,
+        "conversation": null,
+        "manualAdvance": false,
+        "question": {
+          "hasSourceImage": true,
+          "title": "In triangle ABC, AB = 3, BC = 4, angle ABC = 90 degrees. Find AC and explain your reasoning.",
+          "type": "short_answer",
+          "subject": "数学",
+          "difficulty": 1,
+          "options": [],
+          "userAnswer": "AC = 7",
+          "knowledgePoints": [
+            "勾股定理",
+            "直角三角形"
+          ]
+        },
+        "training": null,
+        "results": null
+      },
+      "steps": [
+        {
+          "title": "题目条件",
+          "content": "在三角形 $ABC$ 中，$AB=3$，$BC=4$，$\\angle ABC=90^\\circ$，求 $AC$。"
+        },
+        {
+          "title": "识别直角三角形",
+          "content": "因为 $\\angle ABC=90^\\circ$，所以三角形 $ABC$ 是以 $AC$ 为斜边的直角三角形，$AB$、$BC$ 是两条直角边。"
+        },
+        {
+          "title": "用勾股定理",
+          "content": "由勾股定理：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$"
+        },
+        {
+          "title": "求 AC",
+          "content": "$$AC=\\sqrt{25}=5$$\n\n结论：$AC=5$。"
+        },
+        {
+          "title": "对照你的答案",
+          "content": "你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是平方和，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。"
+        }
+      ],
+      "history": {
+        "wrongQuestionId": null,
+        "sessionId": "a353eb47-9115-44f0-8c2b-127e7ccc8999",
+        "learningMap": {
+          "steps": [
+            {
+              "title": "题目条件",
+              "content": "在三角形 $ABC$ 中，$AB=3$，$BC=4$，$\\angle ABC=90^\\circ$，求 $AC$。"
+            },
+            {
+              "title": "识别直角三角形",
+              "content": "因为 $\\angle ABC=90^\\circ$，所以三角形 $ABC$ 是以 $AC$ 为斜边的直角三角形，$AB$、$BC$ 是两条直角边。"
+            },
+            {
+              "title": "用勾股定理",
+              "content": "由勾股定理：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$"
+            },
+            {
+              "title": "求 AC",
+              "content": "$$AC=\\sqrt{25}=5$$\n\n结论：$AC=5$。"
+            },
+            {
+              "title": "对照你的答案",
+              "content": "你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是平方和，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。"
+            }
+          ],
+          "content": "**识别直角三角形**：因为 $\\angle ABC=90^\\circ$，所以 $AC$ 是斜边，$AB$、$BC$ 是两条直角边。\n\n**用勾股定理**：\n\n$$AC^2=AB^2+BC^2=3^2+4^2=9+16=25$$\n\n所以\n\n$$AC=\\sqrt{25}=5$$\n\n> **结论：** $AC=5$。\n\n你的答案是 $AC=7$，它等于 $3+4$。但勾股定理要求的是**平方和**，不是两直角边直接相加；$3^2+4^2=25$，开方后是 $5$。检查时先确认哪条边是斜边，再算 $AC^2$，最后开平方。",
+          "recordedAt": "2026-10-13T04:59:34.069Z"
+        },
+        "previousLearningMaps": [],
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "这道题的讲解与对话会保存在这里。哪里不懂可以随时问，也可以直接进入变式练习。"
+          }
+        ],
+        "reflection": "",
+        "conversationMessages": [],
+        "practices": []
+      },
+      "sourceImage": {
+        "path": "/private/tmp/issue1066-structured-real-1791867559698/synthetic-right-triangle-stored.png",
+        "sha256": "31ec3bd7f1c33783d2583110801433540aa1eb6345b1f54057c089ccee796149",
+        "bytes": 55518
+      },
+      "finishedAt": "2026-10-13T04:59:35.443Z"
+    }
+  ],
+  "limitations": [
+    "Local staging synthetic fixtures only; not production or human acceptance.",
+    "No original user English or grade-three worksheet is available; these cases do not verify those originals.",
+    "Manual whole-fixture selection; no whole-page automatic locate coverage.",
+    "No Chrome or browser rendering verification in this script.",
+    "One bounded attempt per fixture; failures retained without editing recognized content or retrying the model.",
+    "References independently reviewed against synthetic question conditions: English are, right triangle AC=5."
+  ],
+  "identity": {
+    "userId": 470,
+    "username": "accept1066_1791865895937_6161",
+    "activeRole": "student"
+  },
+  "wrongbookIdsBefore": [
+    272
+  ],
+  "wrongbookIdsAfter": [
+    272
+  ],
+  "noWrongbookCollection": true,
+  "finishedAt": "2026-10-13T04:59:35.455Z",
+  "status": "api-path-passed-awaiting-independent-content-review"
+}

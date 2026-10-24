@@ -18,6 +18,15 @@ import {
 import { EmbeddingService } from '../rag/embedding.service'
 import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
 
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    const object = value as Record<string, unknown>
+    return `{${Object.keys(object).sort().map(key => `${JSON.stringify(key)}:${stableJson(object[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 export type DocumentImportStrategy = 'standard' | 'automatic' | 'ocr'
 
 export type DocumentImportResult = {
@@ -44,7 +53,7 @@ type VersionedCandidateCompileInput = {
   /** Only the verified-textbook command path may supply this pure candidate. */
   parsed?: ParsedDocumentCandidate
   promotionWork?: DocumentPromotionWork
-  receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean }
+  receipt?: { commandRef: string; expectedStateVersion: number; retryStateVersion?: number }
   onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
 }
 
@@ -236,7 +245,7 @@ export class DocumentImportService {
     const beginInput = {
       documentId: input.documentId,
       createdById: document.uploadedById,
-      idempotencyKey: this.versionedImportIdempotencyKey(input.documentId, source.sha256, policyFingerprint, compiled.candidate),
+      idempotencyKey: this.versionedImportIdempotencyKey(input.documentId, source.sha256, policyFingerprint, compiled.candidate, input.receipt?.retryStateVersion),
       documentKind,
       retrievalMode: retrieval.mode,
       ...(retrieval.mode === 'vector' ? { retrievalModelAlias: retrieval.model, retrievalDimension: retrieval.dimension } : {}),
@@ -252,13 +261,12 @@ export class DocumentImportService {
       },
     }
     const attempt = input.receipt
-      ? input.receipt.reclaim
-        ? await this.versioning.reclaimReceiptBound(input.receipt.commandRef, input.receipt.expectedStateVersion)
-        : await this.versioning.beginReceiptBound({ ...beginInput, commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion, leaseExpiresAt: new Date(Date.now() + 5 * 60_000) })
+      ? await this.versioning.beginReceiptBound({ ...beginInput, commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion, leaseExpiresAt: new Date(Date.now() + 5 * 60_000) })
       : await this.versioning.begin(beginInput)
-    if (attempt.status !== 'building' || !attempt.attemptToken) {
+    if (attempt.status !== 'building') {
       return { status: 'ready', versionRef: attempt.versionRef }
     }
+    if (!attempt.attemptToken) throw new ConflictException('版本 worker attempt 缺少令牌')
 
     const writeInput: any = this.bindCandidate(
       compiled.candidate,
@@ -402,9 +410,10 @@ export class DocumentImportService {
   }
 
   /** Artifact metadata such as source pages is part of an immutable revision. */
-  private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate): string {
-    const artifactFingerprint = createHash('sha256').update(JSON.stringify({
+  private versionedImportIdempotencyKey(documentId: number, sourceHash: string, policyFingerprint: string, candidate: DocumentVersionArtifactCandidate, retryStateVersion?: number): string {
+    const artifactFingerprint = createHash('sha256').update(stableJson({
       parserVersion: this.parserVersion(candidate) || null,
+      manifest: candidate.manifest,
       structureContentHash: candidate.structureContentHash,
       contents: candidate.contents.map(item => ({ sortOrder: item.sortOrder, contentHash: item.contentHash, metadata: item.metadata })),
       blocks: candidate.blocks.map(item => ({ blockIndex: item.blockIndex, contentHash: item.contentHash, source: item.source })),
@@ -413,7 +422,9 @@ export class DocumentImportService {
       sections: candidate.sections.map(item => ({ outlineKey: item.outlineKey, sectionNo: item.sectionNo, contentHash: item.contentHash, pageNumber: item.pageNumber })),
     })).digest('hex')
     const keyFingerprint = createHash('sha256').update(JSON.stringify({ sourceHash, policyFingerprint, artifactFingerprint })).digest('hex')
-    return `document-version-import:v2:${documentId}:${keyFingerprint}`
+    return retryStateVersion === undefined
+      ? `document-version-import:v2:${documentId}:${keyFingerprint}`
+      : `document-version-import:v2:${documentId}:${keyFingerprint}:retry:${retryStateVersion}`
   }
 
   private bindCandidate(

@@ -14,6 +14,9 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...voiceBrowserArgs] })
   const calls = [], streams = [], actions = [], snapshots = {}, loads = [], mapRequests = []
+  let checkpoint = 'create page'
+  const events = [], pageErrors = []
+  const record = event => { events.push(event); if(events.length>60)events.shift() }
   const locatedCandidates = [1,2].map(n=>({id:`c${n}`,revision:1,status:'located',selected:true,card:null,wrongQuestionId:null,regions:[{pageId:'p1',role:'stem',rect:{x:100,y:n===1?200:760,width:800,height:420}}]}))
   const batch = { id:'inline-batch', revision:1, contractVersion:2, acquisitionStatus:'collecting', decisionRevision:1, mode:'teacher', collectionStyle:'batch', targetNotebookId:null, status:'draft', pages:[], candidates:[] }
   let releaseLocate, locateStarted
@@ -31,6 +34,8 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   try {
    const page=await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({width,height:width<768?844:900,isMobile:width<768,hasTouch:width<768})
+   page.on('pageerror',error=>{pageErrors.push(error.message);if(pageErrors.length>5)pageErrors.shift()})
+   page.on('requestfailed',request=>record({event:'requestfailed',path:new URL(request.url()).pathname,error:request.failure()?.errorText}))
    await setupVoice(page)
    if(width===320)await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
    await page.evaluateOnNewDocument(theme=>{localStorage.setItem('xy-token','photo-inline-test');localStorage.setItem('xy-role','student');localStorage.setItem('xy-student-style-theme',theme)},theme)
@@ -38,6 +43,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    page.on('request',request=>{
     const path=new URL(request.url()).pathname
     if(!path.startsWith('/api/'))return request.continue()
+    record({event:'request',method:request.method(),path})
     const reply=data=>request.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
     if(path.endsWith('/voice-input/availability'))return reply({enabled:true})
@@ -56,8 +62,10 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     if(path.endsWith('/action/stream')||path.endsWith('/action')){const sid=path.split('/')[5],snapshot=snapshots[sid],body=JSON.parse(request.postData());actions.push(body);snapshot.version++;if(body.action==='navigate')snapshot.viewPhase=body.viewPhase;if(body.message)snapshot.messages.push({role:'user',content:body.message});return path.endsWith('/stream')?request.respond({status:200,contentType:'text/event-stream',body:`event: done\ndata: ${JSON.stringify(snapshot)}\n\n`}):reply(snapshot)}
     return reply([])
    })
+   checkpoint='open photo study'
    await page.goto(`${base}/student/photo-study?mode=teacher&batch=inline-batch`)
    await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+   checkpoint='upload and locate image'
    await (await page.$('input[aria-label="选择题图"]')).uploadFile(imagePath)
    await locating;await page.waitForFunction(()=>{const img=document.querySelector('.capture-pages .region-picker img');return img?.complete&&img.naturalWidth>0})
    if(process.env.PHOTO_LAYOUT_SCREENSHOTS){mkdirSync(process.env.PHOTO_LAYOUT_SCREENSHOTS,{recursive:true});await page.screenshot({path:join(process.env.PHOTO_LAYOUT_SCREENSHOTS,`photo-locating-${width}-${theme}.png`),fullPage:true})}
@@ -68,6 +76,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    if(width===320)assert.equal(await page.$eval('.capture-wait',el=>getComputedStyle(el,'::before').animationName),'none','reduced motion disables the waiting animation')
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'waiting state fits the viewport')
    assert.deepEqual(calls,['upload:p1','locate:p1'],'upload and a single locate run without premature recognition or teaching')
+   checkpoint='release locate and wait for enabled boxes'
    await releaseLocate()
    if(width===430){
     await page.waitForSelector('.original-panel .capture-retry button:not(:disabled)')
@@ -83,14 +92,16 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    assert.equal(await page.$('.original-panel [role="status"]'),null,'waiting feedback ends when locating finishes')
    assert.equal(await page.$$eval('.capture-pages .region-index', labels => labels.every(label => { const number=label.getBoundingClientRect(), image=label.parentElement.querySelector('img').getBoundingClientRect(), stage=label.parentElement.getBoundingClientRect(); return number.width>0 && number.right<=image.left && number.top>=stage.top && number.bottom<=stage.bottom })),true,'visible question numbers stay outside the image at every breakpoint')
    // Mouse movement must save a crop without triggering identification or teaching.
+   checkpoint='drag first crop and wait for PATCH response'
    const originalRect={...batch.candidates[0].regions[0].rect};const patch=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/candidates/c1'));const bounds=await (await page.$('.region-box.active')).boundingBox()
    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width/2+14,bounds.y+bounds.height/2+8,{steps:5});await page.mouse.up()
    await patch;await page.waitForFunction(()=>!document.querySelector('.capture-pages .region-box.active')?.disabled);assert.notDeepEqual(batch.candidates[0].regions[0].rect,originalRect);assert.equal(calls.filter(c=>c==='patch:c1').length,1)
    assert.deepEqual(calls.filter(c=>/recognize|teacher/.test(c)),[])
+   checkpoint='recognize selected first crop'
    await page.click('.region-box.active');await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
    assert.deepEqual(calls.filter(c=>/verify|teacher/.test(c)),[],'selecting a box only recognizes its question; no human confirmation is inferred')
    assert.deepEqual(mapRequests,[],'the learning map cannot start before the review action')
-   assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'four-step learning appears after review')
+   assert.equal(await page.$('.inline-study .learning-map,.inline-study .phase-tabs'),null,'three-step learning appears after review')
    assert.equal(await page.$eval('.inline-study .verification button.primary',el=>el.textContent),'核对无误，进入学习')
    async function activate(selector) {
     const element=await page.waitForSelector(selector);await element.evaluate(el=>el.scrollIntoView({block:'center'}))
@@ -118,14 +129,15 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    }
    async function assertOriginalStudy(sessionId) {
     await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
-    assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sessionId}`,'confirmation opens the original independent four-step learning route')
+    assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sessionId}`,'confirmation opens the original independent learning route')
     assert.equal(await page.$eval('.photo-session-coach .coach-back',el=>el.getAttribute('aria-label')),'返回本次上传','the original upload-return accessible name remains');assert.equal(await page.$eval('.photo-session-coach .coach-back',el=>el.textContent.trim()),'← 本次上传','the original upload-return text remains')
     assert.equal(await page.$('.capture-intent,.capture-toolbar,.inline-study,.region-box'),null,'capture controls and purpose choices do not carry into learning')
     assert.equal(await page.$$eval('button',buttons=>buttons.some(button=>button.textContent.includes('继续添加图片'))),false,'learning does not show the capture add-image action')
-    assert.equal(await page.$$eval('.phase-steps > button',buttons=>buttons.length),4,'the existing four learning steps remain')
+    assert.deepEqual(await page.$$eval('.phase-steps > button',buttons=>buttons.map(button=>button.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'],'the approved three steps remain without a mandatory reflection stage')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1||[...document.querySelectorAll('.workspace,.learning-panel')].some(el=>el.scrollWidth>el.clientWidth+1)),false)
     if(width>=900){const placement=await page.evaluate(()=>{const learning=document.querySelector('.workspace>.learning-panel').getBoundingClientRect(),source=document.querySelector('.workspace>aside').getBoundingClientRect(),back=document.querySelector('.coach-back').getBoundingClientRect(),steps=document.querySelector('.phase-steps').getBoundingClientRect();return{learningLeft:learning.left,learningRight:learning.right,learningTop:learning.top,learningWidth:learning.width,sourceLeft:source.left,sourceRight:source.right,sourceWidth:source.width,backLeft:back.left,backRight:back.right,stepsLeft:steps.left,stepsTop:steps.top}});assert.ok(placement.learningLeft>=placement.sourceRight-1,'the original desktop template keeps source left and learning right');assert.ok(placement.learningWidth>placement.sourceWidth&&placement.sourceWidth>0);assert.ok(placement.learningRight<=width+1);assert.ok(placement.backLeft<=placement.sourceLeft+1&&placement.stepsLeft>=placement.backRight-1,'the original upload return stays upper left with the four steps beside it');assert.ok(placement.stepsTop<placement.learningTop,'the original four steps stay above learning')}
    }
+   checkpoint='confirm first question and wait for map stream'
    const firstMap=nextMap();await activate('.inline-study .verification button.primary')
    assert.equal(await firstMap,batch.candidates[0].sessionId,'the map stream belongs to the selected first question')
    const sid1=batch.candidates[0].sessionId
@@ -149,6 +161,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    const draft='第一题保留的草稿'
    await page.$eval('.photo-session-coach textarea',(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))},draft)
    await returnToReview()
+   checkpoint='recognize selected second crop'
    const secondRecognition=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/candidates/c2/recognize'))
    await activate('.region-box[aria-label="核对第 2 题"]:not(:disabled)');await secondRecognition
    await page.waitForSelector('.inline-study .verification button.primary:not(:disabled)')
@@ -159,6 +172,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    assert.equal(await page.$('.photo-session-coach,.inline-study .learning-map'),null,'the second question stays in review until its own confirmation')
    const reviewPlacement=await page.evaluate(()=>{const source=document.querySelector('.region-picker').getBoundingClientRect(),review=document.querySelector('.inline-study').getBoundingClientRect();return{sourceRight:source.right,sourceBottom:source.bottom,reviewLeft:review.left,reviewTop:review.top,reviewRight:review.right}})
    if(width<768)assert.ok(reviewPlacement.reviewTop>=reviewPlacement.sourceBottom-1,'phone recognition stays below its image');else {assert.ok(reviewPlacement.reviewLeft>=reviewPlacement.sourceRight-1,'only the capture review has image left and recognition right');assert.ok(reviewPlacement.reviewRight<=width+1)}
+   checkpoint='confirm second question and wait for map stream'
    const secondMap=nextMap();await activate('.inline-study .verification button.primary')
    assert.equal(await secondMap,batch.candidates[1].sessionId,'wait for the second HTTP stream before sending its result')
    const sid2=batch.candidates[1].sessionId
@@ -171,16 +185,16 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await assertOriginalStudy(sid1)
    assert.equal(streams.length,2,'returning reuses the authoritative saved map');assert.deepEqual(mapRequests,[sid1,sid2]);assert.deepEqual(loads,[sid1,sid2,sid1]);assert.deepEqual(calls.filter(c=>c.startsWith('teacher:')),['teacher:c1','teacher:c2','teacher:c1'])
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1','recognize:c2'])
-   const voice=await page.$('.photo-session-coach [aria-label="按住说话"]');assert.ok(voice,'the original independent coaching page preserves voice input')
+   const voice=await page.$('.photo-session-coach textarea[aria-label="给教练的消息"]');assert.ok(voice,'the original independent coaching page preserves voice input')
    await voice.evaluate(el=>el.scrollIntoView({block:'center'}))
    if(width===390&&theme==='garden'){
-    await page.waitForSelector('.photo-session-coach .voice-input-button:not(:disabled)')
+    await page.waitForSelector('.photo-session-coach textarea:not([readonly])')
     // Fake microphone, real MediaRecorder/HTTP transport; ASR is the fixed receiver above.
     const loadsBeforeRecording=loads.length,teachersBeforeRecording=calls.filter(call=>call.startsWith('teacher:')).length
-    const cancelledVoiceBounds=await voice.boundingBox();await page.mouse.move(cancelledVoiceBounds.x+cancelledVoiceBounds.width/2,cancelledVoiceBounds.y+cancelledVoiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback')
-    // Keep the recording pointer held while the original return handler cancels and leaves.
+    await voice.focus();await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback')
+    // Keep Space held while the original return handler cancels and leaves.
     await page.$eval('[aria-label="返回本次上传"]',el=>el.click())
-    await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach')&&!document.querySelector('.voice-recording-feedback'));await page.mouse.up()
+    await page.waitForFunction(()=>location.pathname==='/student/photo-study'&&!document.querySelector('.photo-session-coach')&&!document.querySelector('.voice-recording-feedback'));await page.keyboard.up('Space')
     await page.waitForSelector('.capture-pages .region-box.active:not(:disabled)')
     assert.equal(loads.length,loadsBeforeRecording);assert.equal(calls.filter(call=>call.startsWith('teacher:')).length,teachersBeforeRecording,'returning does not open another coaching session')
     assert.equal(received.length,0,'returning cancels the held recording without uploading old audio')
@@ -188,9 +202,9 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     assert.equal(await page.$eval('.photo-session-coach textarea',el=>el.value),'','cancelled recording cannot contaminate the second draft')
     await returnToReview();await activate('.region-box[aria-label="核对第 1 题"]:not(:disabled)');await page.waitForFunction(draft=>document.querySelector('.photo-session-coach textarea')?.value===draft,{},draft)
     assert.equal(received.length,0);assert.equal(actions.length,0,'cancel, return and selection do not send a learner message');assert.deepEqual(mapRequests,[sid1,sid2],'cached sessions do not request new maps')
-    const returnedVoice=await page.waitForSelector('.photo-session-coach .voice-input-button:not(:disabled)');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
+    const returnedVoice=await page.waitForSelector('.photo-session-coach textarea:not([readonly])');await returnedVoice.evaluate(el=>el.scrollIntoView({block:'center'}))
     await page.$eval('.photo-session-coach textarea',el=>{el.setSelectionRange(el.value.length,el.value.length)})
-    const voiceBounds=await returnedVoice.boundingBox();await page.mouse.move(voiceBounds.x+voiceBounds.width/2,voiceBounds.y+voiceBounds.height/2);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
+    await returnedVoice.focus();await page.keyboard.down('Space');await page.waitForSelector('.voice-recording-feedback');await page.keyboard.up('Space')
     await page.waitForFunction(()=>document.querySelector('.photo-session-coach textarea')?.value.includes('音频已接收'))
     assert.equal(received.length,1);assert.equal(received[0].contextId,sid1);assert.equal(received[0].surface,'photo_session');assert.ok(received[0].size>0);assert.equal(actions.length,0,'dictation stays draft until send')
     await page.click('.photo-session-coach button[type=submit]');await page.waitForFunction(()=>!document.querySelector('.photo-session-coach textarea')?.value);assert.equal(actions.length,1);assert.equal(actions[0].action,'chat');assert.equal(actions[0].message,draft+'音频已接收')
@@ -199,11 +213,11 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    await returnToReview();await page.waitForSelector('.inline-study .correction-toggle:not(:disabled)')
    assert.equal(await page.$('.inline-study .photo-session-coach'),null,'returning restores the original review panel')
    assert.ok(await page.$('.inline-study .batch-review'),'manual review remains accessible after learning')
-  } catch(error) {console.error({calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error((await page.evaluate(()=>document.body.innerText)).slice(-3000))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+  } catch(error) {console.error({checkpoint,events,pageErrors,calls,mapRequests,loads,streams:streams.length});for(const page of await browser.pages()){console.error(await page.evaluate(()=>({body:document.body.innerText.slice(-3000),activeCrop:[...document.querySelectorAll('.region-box.active')].map(node=>{const bounds=node.getBoundingClientRect(),hit=document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);return{bounds:bounds.toJSON(),disabled:node.disabled,hit:hit?.outerHTML.slice(0,500)}})})))};throw error} finally {await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
  })
 })
 
-for (const width of [320,390,430,1024,1440]) test(`single intake card reaches existing review and four-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const width of [320,390,430,1024,1440]) test(`single intake card reaches existing review and three-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  const calls=[]
@@ -244,7 +258,7 @@ for (const width of [320,390,430,1024,1440]) test(`single intake card reaches ex
   await page.click('.inline-study .verification button.primary')
   await page.waitForSelector('.photo-session-coach:not(.is-embedded) .learning-map')
   assert.equal(new URL(page.url()).pathname,`/student/photo-study/sessions/${sid}`)
-  assert.equal(await page.$$eval('.phase-steps > button',nodes=>nodes.length),4)
+  assert.deepEqual(await page.$$eval('.phase-steps > button',nodes=>nodes.map(node=>node.textContent.replace(/\s/g,''))),['1学习地图','2费曼（可选）','3变式练习'])
   assert.deepEqual(calls,['upload','intake','verify','teacher'])
   assert.ok(await page.$('.workspace aside .preview img'));assert.equal(candidate.wrongQuestionId,null)
  } finally {await browser.close()}
