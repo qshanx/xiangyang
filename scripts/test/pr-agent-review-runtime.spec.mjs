@@ -17,13 +17,21 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
   const previousBinary = process.env.PR_REVIEW_CODEX_BIN
   const previousComments = process.env.REVIEW_FIXTURE_COMMENTS_FILE
   try {
-    mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true })
-    const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim()
+    mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true }); mkdirSync(join(root, 'docs/agents'))
+    const gitBinary = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+    const git = (...args) => execFileSync(gitBinary, args, { cwd: root, stdio: 'pipe' }).toString().trim()
     git('init'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'Fixture')
     writeFileSync(join(root, '.gitignore'), '.runtime/\n')
     writeFileSync(join(root, 'AGENTS.md'), 'Scoped changes only.\n')
+    const contractPath = 'docs/agents/spec-contract.md', lessonsPath = 'docs/agents/pr-review-lessons.md'
+    const baseContract = 'Baseline verification contract: execute the protected behavior.\n'
+    const currentContract = 'LESSON-001: exercise the branch and assert the restored result.\n'
+    const currentLessons = 'LESSON-001 Seen 3; LESSON-002 candidate Seen 2; Done right: read authoritative state.\n'
+    writeFileSync(join(root, contractPath), baseContract)
     git('add', '.'); git('commit', '-m', 'baseline'); git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     writeFileSync(join(root, 'docs/specs/task.md'), 'AC-01: fixed public behavior\n')
+    writeFileSync(join(root, contractPath), currentContract)
+    writeFileSync(join(root, lessonsPath), currentLessons)
     git('add', '.'); git('commit', '-m', 'implement fixture')
     const body = join(root, '.runtime-body.md')
     // Body is deliberately outside the tracked tree, as in normal verified-pr usage.
@@ -46,6 +54,9 @@ const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
 const snapshot=process.argv[process.argv.indexOf('-C')+1];
 const material=JSON.parse(readFileSync(snapshot+'/.pr-review-input/requirements.json','utf8'));
 const patch=readFileSync(snapshot+'/.pr-review-input/diff.patch','utf8');
+const standards=material.standards,baselineStandards=material.baselineStandards;
+if(!standards.some(item=>item.path==='docs/agents/spec-contract.md')||!standards.some(item=>item.path==='docs/agents/pr-review-lessons.md')||!baselineStandards.some(item=>item.path==='docs/agents/spec-contract.md')||!input.includes('baselineStandards')||!input.includes('LESSON-001')||!input.includes('候选条目仅是风险线索')||!input.includes('Done right')){process.stderr.write('missing review lessons or baseline policy');process.exit(99);}
+appendFileSync(${JSON.stringify(join(root, '.runtime/materials'))},JSON.stringify({standards,baselineStandards})+'\\n');
 if(require('node:crypto').createHash('sha256').update(JSON.stringify(material)).digest('hex')!==identity.requirementsHash||material.issues[0].comments[0].body!==JSON.parse(readFileSync(process.env.REVIEW_FIXTURE_COMMENTS_FILE,'utf8'))[0][0].body||!patch.includes('fixed public behavior')){process.stderr.write('incomplete immutable review input');process.exit(98);}
 appendFileSync(${JSON.stringify(join(root, '.runtime/input-lengths'))},JSON.stringify({prompt:input.length,requirements:JSON.stringify(material).length})+'\\n');
 const spec=input.includes('审查轴：Spec。');
@@ -97,7 +108,16 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
       assert.ok(input.prompt < 1048576)
       assert.ok(input.requirements > 1048576)
     }
-    assert.deepEqual(JSON.parse(readFileSync(join(receipt, '../requirements.json'), 'utf8')).issues[0].comments, comments[0])
+    const capturedRequirements = JSON.parse(readFileSync(join(receipt, '../requirements.json'), 'utf8'))
+    assert.deepEqual(capturedRequirements.issues[0].comments, comments[0])
+    const expectedMaterials = {
+      standards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: currentContract.trim() }, { path: lessonsPath, content: currentLessons.trim() }],
+      baselineStandards: [{ path: 'AGENTS.md', content: 'Scoped changes only.' }, { path: contractPath, content: baseContract.trim() }],
+    }
+    assert.deepEqual({ standards: capturedRequirements.standards, baselineStandards: capturedRequirements.baselineStandards }, expectedMaterials)
+    for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').map(JSON.parse)) {
+      assert.deepEqual(material, expectedMaterials, 'both reviewer processes must receive current and base materials, including the newly added lesson book')
+    }
     assert.deepEqual(runtime, { binary: join(root, 'bin/codex'), cliVersion: 'codex-cli fixture-1', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
     for (const args of readFileSync(join(root, '.runtime/argv'), 'utf8').trim().split('\n').map(JSON.parse)) {
       assert.deepEqual(args.slice(0, 4), ['-a', 'never', 'exec', '--ignore-user-config'])
@@ -185,8 +205,61 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     git('update-ref', 'refs/remotes/origin/main', advanced)
     assert.throws(() => verify(root, body, current), /main 已变化/)
     const beforeMain = calls()
-    await review(root, body)
+    current = await review(root, body)
     assert.equal(calls(), beforeMain + 2, 'main changes must rerun even when merge base stays the same')
+    for (const path of [contractPath, lessonsPath]) {
+      const previousReceipt = current
+      const previousHash = JSON.parse(readFileSync(current, 'utf8')).requirementsHash
+      writeFileSync(join(root, path), readFileSync(join(root, path), 'utf8') + 'Updated evidence for this review.\n')
+      git('add', path); git('commit', '-m', 'update review material fixture')
+      assert.throws(() => verify(root, body, previousReceipt), /审查身份失效/)
+      const before = calls()
+      current = await review(root, body)
+      assert.equal(calls(), before + 2, path + ' changes must rerun both reviewers')
+      assert.notEqual(JSON.parse(readFileSync(current, 'utf8')).requirementsHash, previousHash, path + ' content must participate in requirementsHash')
+      const requirements = JSON.parse(readFileSync(join(current, '../requirements.json'), 'utf8'))
+      assert.equal(requirements.standards.find(item => item.path === path).content, readFileSync(join(root, path), 'utf8').trim())
+      for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
+        assert.deepEqual(material, { standards: requirements.standards, baselineStandards: requirements.baselineStandards })
+      }
+    }
+    const baseWithLessons = git('rev-parse', 'HEAD')
+    git('update-ref', 'refs/remotes/origin/main', baseWithLessons)
+    writeFileSync(join(root, 'docs/specs/task.md'), 'AC-01: fixed public behavior and follow-up\n')
+    git('add', 'docs/specs/task.md'); git('commit', '-m', 'follow-up review fixture')
+    current = await review(root, body)
+    const withBaselineLessons = JSON.parse(readFileSync(join(current, '../requirements.json'), 'utf8'))
+    for (const path of [contractPath, lessonsPath]) {
+      assert.equal(withBaselineLessons.baselineStandards.find(item => item.path === path).content, git('show', `${baseWithLessons}:${path}`))
+    }
+    for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
+      assert.deepEqual(material.baselineStandards, withBaselineLessons.baselineStandards, 'existing base lesson evidence must reach both reviewers')
+    }
+    writeFileSync(join(root, 'bin/git'), `#!/usr/bin/env node
+if(process.argv[2]==='show'&&process.argv[3]===${JSON.stringify(`${baseWithLessons}:${lessonsPath}`)}){process.stderr.write('fixture baseline lesson read failed');process.exit(73);}
+require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.argv.slice(2),{stdio:'inherit'});
+`, { mode: 0o755 })
+    const beforeUnreadableBase = calls()
+    await assert.rejects(review(root, body), /fixture baseline lesson read failed/)
+    assert.throws(() => verify(root, body, current), /fixture baseline lesson read failed/)
+    assert.equal(calls(), beforeUnreadableBase, 'an existing unreadable base lesson must not be mistaken for an absent new file')
+    rmSync(join(root, 'bin/git'))
+    for (const path of [contractPath, lessonsPath]) {
+      const content = readFileSync(join(root, path), 'utf8')
+      rmSync(join(root, path)); git('add', path); git('commit', '-m', 'remove required material fixture')
+      const before = calls()
+      await assert.rejects(review(root, body), error => error.message.includes(path))
+      assert.throws(() => verify(root, body, current), error => error.message.includes(path))
+      assert.equal(calls(), before, 'missing current material must stop before invoking reviewers')
+      writeFileSync(join(root, path), content); git('add', path); git('commit', '-m', 'restore required material fixture')
+    }
+    const contract = readFileSync(join(root, contractPath), 'utf8')
+    rmSync(join(root, contractPath)); git('add', contractPath); git('commit', '-m', 'missing baseline contract fixture')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    writeFileSync(join(root, contractPath), contract); git('add', contractPath); git('commit', '-m', 'restore current contract fixture')
+    const beforeMissingBase = calls()
+    await assert.rejects(review(root, body), error => error.message.includes(contractPath))
+    assert.equal(calls(), beforeMissingBase, 'a missing base contract is not the optional new lesson book')
     delete process.env.REVIEW_FIXTURE_ISSUE
     writeFileSync(join(root, 'AGENTS.md'), 'modified after review')
     assert.throws(() => verify(root, body, receipt), /干净/)
