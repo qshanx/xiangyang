@@ -87,7 +87,7 @@ test('documentation and CI configuration avoid business regression', () => {
   assert.equal(classify(['NEW_GOVERNANCE.md']), 'full', 'new root documents need scope review')
   for (const path of ['CLAUDE.md', 'ARCHITECTURE.md', 'CONTEXT.md', 'CONTRACT.md', 'PROJECT_LOG.md', 'TESTS.md', 'REGRESSION.md']) {
     assert.equal(classify([path]), 'docs', path)
-    assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning', 'records do not widen or reduce the business gate')
+    assert.equal(classify([path, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-photo-study', 'records do not widen or reduce the business gate')
     assert.equal(classify([path, 'scripts/local-ci-plan.mjs']), 'config', 'planner edits retain configuration checks')
   }
   for (const path of ['CLAUDE.mjs', 'CONTEXT.sh', 'CONTRACT.mjs', 'CONTRACT.sh', 'ARCHITECTURE.mjs', 'PROJECT_LOG.sh', 'TESTS.mjs', 'TESTS.sh', 'REGRESSION.mjs', 'REGRESSION.sh', 'UNREVIEWED.md']) assert.equal(classify([path]), 'full', 'unreviewed adjacent paths remain blocked')
@@ -98,7 +98,7 @@ test('#1066 registers only exact synthetic review evidence without narrowing bus
   const evidence = ['structured-output.json', 'structured-content-review.json', 'long-geometry.json', 'long-full-map-1440.png', 'long-full-map-390.png', 'long-last-step-390.png', 'long-source-diagram-1440.png'].map(name => prefix + name)
   assert.equal(classify(evidence), 'docs')
   assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
-  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-photo-study')
   assert.equal(classify([...evidence, 'backend/src/student/wrong-question-dialogue-practice.ts']), 'backend-student-learning')
   for (const path of [prefix + 'other.json', prefix + 'other.png', prefix + 'long-full-map-320.png', prefix + 'run.mjs', prefix + 'nested/structured-output.json']) assert.equal(classify([path]), 'full', path)
 })
@@ -115,7 +115,7 @@ test('#1055 registers only inspected synthetic card evidence and preserves busin
   const files = ['before.log', 'dialogue.log', 'browser.log', 'pg-browser.log', 'cards-390.png', 'cards-1440.png', 'manifest.json'].map(file => prefix + file)
   assert.equal(classify(files), 'docs')
   assert.equal(classify([...files, 'scripts/local-ci-plan.mjs']), 'config')
-  assert.equal(classify([...files, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-student-learning')
+  assert.equal(classify([...files, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-photo-study')
   for (const file of ['run.mjs', 'unknown.json', 'other.png']) assert.equal(classify([prefix + file]), 'full')
 })
 test('#984 textbook review evidence allows only the committed redacted readback and screenshots', () => {
@@ -235,6 +235,10 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
 })
 
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
+  assert.equal(classify(['scripts/local-ci-build.mjs', 'scripts/test/local-ci-build.spec.mjs']), 'config')
+  assert.equal(classify(['TESTS.md', 'REGRESSION.md']), 'docs')
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh']), 'config')
+  assert.equal(classify(['deploy/scripts/new-frontend-release.sh']), 'full')
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')
   assert.equal(isCritical('scripts/local-staging.sh'), true)
@@ -590,4 +594,22 @@ test('#984 Grade 9 code evidence registers only the inspected artifact paths', (
   for (const name of ['other.json', 'logs/other.txt', 'visuals/unregistered.png', 'run.mjs']) {
     assert.equal(classify(['docs/acceptance/issue984-grade9-code-evidence/' + name]), 'full')
   }
+})
+
+test('composer spacing screenshots are fixed evidence and do not narrow runtime gates', () => {
+  const prefix = 'docs/verification/coach-composer-spacing/'
+  const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/WrongQuestionCoach.vue']), 'frontend-wrong-coach')
+  for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
+})
+
+test('photo compact composer screenshots are fixed evidence and preserve runtime gates', () => {
+  const prefix = 'docs/verification/photo-composer-compact/'
+  const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-photo-study')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
 })

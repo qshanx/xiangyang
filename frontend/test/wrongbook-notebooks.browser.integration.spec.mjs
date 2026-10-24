@@ -35,7 +35,7 @@ test('题卡两端显示真实知识点，手机两列桌面自适应，点题�
         ].map(question => ({ ...question, resolved: false })) : []
       void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [320, 390, 430, 1024, 1440, 1920]) {
       await page.setViewport({ width, height: 900 })
       await page.goto(base + '/student/wrong-book?book=list&status=pending')
       await page.waitForSelector('.question-row', { visible: true })
@@ -55,7 +55,15 @@ test('题卡两端显示真实知识点，手机两列桌面自适应，点题�
       })
       assert.ok(cardLayout.tagsTop >= cardLayout.previewBottom, '标签位于内容底部，不覆盖题目')
       assert.ok(cardLayout.height < 460, '图片不撑大题卡')
-      assert.equal(cardLayout.columns, width === 1440 ? 3 : 2)
+      assert.equal(cardLayout.columns, width >= 1440 ? 3 : 2)
+      if (width === 1920) {
+        const layout = await page.$eval('.wrongbook-page', element => {
+          const page = element.getBoundingClientRect(), body = element.parentElement.getBoundingClientRect()
+          return { width: page.width, left: page.left - body.left, right: body.right - page.right }
+        })
+        assert.equal(layout.width, 1140, '电脑宽屏列表沿用服务器原有宽度和留白')
+        assert.equal(layout.left, layout.right, '保留居中布局和两侧安全留白')
+      }
       if (process.env.CORE_CI_ARTIFACTS) {
         await mkdir(process.env.CORE_CI_ARTIFACTS, { recursive: true })
         await page.screenshot({ path: join(process.env.CORE_CI_ARTIFACTS, `wrongbook-cards-${width}.png`), fullPage: true })
@@ -149,6 +157,14 @@ test('一个下拉框选择与搜索错题本，搜索不改变题目范围，�
     }
     await page.click(picker)
     await page.waitForSelector('[data-testid=create-notebook-option]', { visible: true })
+    await page.waitForFunction(() => {
+      const option = document.querySelector('[data-testid=create-notebook-option]')
+      const menu = option?.closest('.wrongbook-picker-menu')
+      if (!option || !menu || menu.getAnimations().some(animation => animation.playState === 'running')) return false
+      const rect = option.getBoundingClientRect()
+      const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return target === option || option.contains(target)
+    })
     await page.click('[data-testid=create-notebook-option]')
     await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
     await page.type('[aria-label="错题本名称"]', '期末复习')

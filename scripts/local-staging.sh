@@ -2,7 +2,8 @@
 # 本地 staging：数据库和运行配置均在 .local-staging；sync 从国内真实库刷新快照。
 set -Eeuo pipefail
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Keep the caller's supported Node version ahead of optional tool directories.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 if [[ "${PI_REPORT_ONLY:-0}" == 1 ]]; then
@@ -281,10 +282,59 @@ status() {
 }
 prepare() {
   node "$root/scripts/local-staging-provenance.mjs" assert-restored "$root" "$runtime"
-  for directory in backend frontend ocr-service; do [[ -d "$root/$directory/node_modules" ]] || fail "$directory 依赖未安装"; done
+  for directory in backend frontend ocr-service; do
+    [[ -f "$root/$directory/node_modules/.package-lock.json" ]] || fail "$directory 依赖未安装完整；请先安装锁定依赖"
+    # Validate the installed transitive tree without installing or contacting a registry.
+    (cd "$root/$directory" && npm ls --all --offline >/dev/null 2>&1) || fail "$directory 启动依赖缺失或损坏；请先修复锁定依赖树"
+  done
+  # Load the actual startup dependencies before stopping an existing instance.
+  node "$root/frontend/node_modules/vite/bin/vite.js" --version >/dev/null || fail 'frontend 启动依赖缺失或损坏'
+  (
+    cd "$root/frontend"
+    VITE_API_PROXY_TARGET="http://127.0.0.1:$backend_port" node --input-type=module <<'FRONTEND_DEPS'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { optimizeDeps, resolveConfig } from 'vite'
+const load = createRequire(`${process.cwd()}/package.json`)
+const dependencies = Object.keys(load('./package.json').dependencies)
+for (const name of dependencies) load.resolve(name)
+load('sass')
+// Check browser exports and their imports without a port or the serving cache.
+const cacheDir = mkdtempSync(join(tmpdir(), 'xiangyang-staging-frontend-'))
+try {
+  const config = await resolveConfig({ cacheDir, optimizeDeps: { entries: [], include: dependencies, noDiscovery: true } }, 'serve')
+  const metadata = await optimizeDeps(config, true)
+  // Vite warns rather than throws when an explicit dependency cannot be resolved.
+  for (const name of dependencies) if (!metadata.optimized[name]) throw Error(`frontend dependency unavailable: ${name}`)
+} finally { rmSync(cacheDir, { recursive: true, force: true }) }
+FRONTEND_DEPS
+  ) >/dev/null || fail 'frontend 启动依赖缺失或损坏'
+  node - "$root/ocr-service/package.json" <<'OCR_DEPS' || fail 'ocr-service 启动依赖缺失或损坏'
+const { createRequire } = require('node:module')
+const load = createRequire(process.argv[2])
+for (const name of ['express', 'multer', 'tesseract.js', '@napi-rs/canvas']) load(name)
+load.resolve('pdfjs-dist/legacy/build/pdf.mjs')
+OCR_DEPS
+  node - "$root/backend/package.json" <<'BACKEND_DEPS' || fail 'backend 启动依赖缺失或损坏'
+const { createRequire } = require('node:module')
+const load = createRequire(process.argv[2])
+for (const name of Object.keys(load(process.argv[2]).dependencies)) {
+  // The SDK has no root export; load the server entries used by main and the MCP service.
+  if (name === '@modelcontextprotocol/sdk') {
+    for (const entry of ['server/mcp.js', 'server/streamableHttp.js', 'server/auth/router.js', 'server/auth/middleware/bearerAuth.js', 'server/auth/errors.js']) load(`${name}/${entry}`)
+  } else load(name)
+}
+BACKEND_DEPS
   psql "$pg_url" -Atqc "SELECT 1 FROM \"_prisma_migrations\" LIMIT 1" >/dev/null || fail '本地库没有真实快照；请先恢复数据库备份'
   local node_bin; node_bin=$(command -v node); printf '%s\n' "$node_bin" > "$node_path"; chmod 600 "$node_path"
-  (cd "$root/backend" && npm run build >/dev/null)
+  # Running staging shares these installed dependencies. Do not replace them
+  # while the previous backend is still serving.
+  bash "$root/scripts/local-ci.sh" --build backend --prepared
+}
+stage_runtime() {
+  local node_bin; node_bin=$(sed -n '1p' "$node_path")
   rm -rf "$staging/backend-runtime"; mkdir -p "$staging/backend-runtime"
   cp -a "$root/backend/dist" "$staging/backend-runtime/dist"; ln -s "$root/backend/node_modules" "$staging/backend-runtime/node_modules"; ln -s "$staging/public-uploads" "$staging/backend-runtime/uploads"; cp "$env_file" "$staging/backend-runtime/.env"; chmod 600 "$staging/backend-runtime/.env"
   "$node_bin" "$root/scripts/local-staging-provenance.mjs" build "$root" "$runtime"
@@ -299,7 +349,8 @@ serve() {
   exit 1
 }
 start() {
-  stop; runtime_env; prepare; need launchctl; gateway_start
+  prepare; need launchctl
+  stop; runtime_env; stage_runtime; gateway_start
   cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>$label</string><key>ProgramArguments</key><array><string>/bin/bash</string><string>$root/scripts/local-staging.sh</string><string>serve</string></array><key>WorkingDirectory</key><string>$root</string><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>
 EOF

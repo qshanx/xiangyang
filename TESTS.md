@@ -1,5 +1,21 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-CI-FOCUSED-001
+
+- 范围：#1085，本地 CI 细组选测、前端阶段复用与失败关闭。资产：`scripts/test/local-ci-modules.spec.mjs`、`local-ci-plan.spec.mjs`、`local-ci-stage-cache.spec.mjs`、`local-ci-focused-gate.spec.mjs`、`core-learning-runner.spec.mjs`，沿用 proof、serial 与入口契约测试。
+- 行为：四组明确归属、共享/未知扩大、父覆盖子、新浏览器保守纳入、多组并集仅执行一次；相同字节提交后复用，选组/源码/锁/产物/外部输入变化失效，失败/取消/损坏不复用，脏工作区不签证；干净同 SHA 诊断失败（含环境预检）跨工作区撤证，旧凭据和阶段缓存不得复活成功，修复后实际重跑恢复证明。
+- 执行：`bash scripts/local-ci.sh --check config`。真实 CLI、规划与证明流程配合合成重命令夹具；这是 CI 控制流验证，不是学生端浏览器、真实数据库或模型专项验收。
+- 并发：同 SHA 双工作区共享临时目录，以阶段 ready/release 信号控制两队列交错；晚发生的配置失败必须保留撤证，完整范围实跑后恢复。同提交锁取消后释放，不同提交仍保留独立队列；`CI_EVIDENCE` 输出实际并集、执行/复用和恢复结果供 Issue 原始证据留档。
+- 共享用例归属：`photo-image-optimization.browser.integration.spec.mjs` 同时保护拍题图片和普通错题辅导附件失败/刷新/身份恢复，两个细组都须选中，组件选择回归固定该要求。
+- 跨页与公共解析：拍题双入口同时覆盖错题本，分本目录同时覆盖辅导返回；`aiCoachQuestion.ts` 走父学习范围，保留普通消息、地图、朗读、课程回退的解析保护，答题控件本体仍使用细组。
+- 实际调用环境：独立 CLI 与入口夹具每次改变 `CODEX_TOOL_CALL_ID`，相同测试输入仍复用；其他环境变化必须实跑，执行记录区分命中、未命中与未存储原因且不输出环境值。独占的 `WrongQuestionCoach.css` 使用辅导细组，共享/未知 CSS 继续扩大并保留语音保护。
+
+## TEST-COACH-SINGLE-VOICE-ENTRY-001
+
+- 来源：[#1066 输入区纠正](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6379011293)，阿磊要求为反复重加语音按钮建立防回归。
+- 资产：`frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`。两个辅导页在手机320/390/430、电脑1024/1440检查只有一个输入框、没有独立“按住说话”或语音/录音按钮；拍题页另以双主题、横屏、真实 MediaRecorder 与 HTTP 接收器验证空格/触摸录音、回填、手动发送及取消/切阶段/离页保护。短空格仍可输入，权限和可用性失败继续降级文字。
+- 执行：`bash scripts/local-ci.sh` 按受影响学习组件分流。ASR 内容与业务回复受控，不代表真实供应商转写或手机真机验收。测试资产存在不代表当前版本已通过，实际结果留在 Issue。
+
 ## TEST-PHOTO-INDEPENDENT-CHOICE-001
 
 - 状态：实现与测试资产已覆盖；真实原图专项、准确版本及执行结果以 #1066 后续记录为准；来源：[拍题修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-06、[五道独立选择题确认](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6342238353)。
@@ -26,7 +42,7 @@
 - 范围：[OCR 修复 Spec](docs/specs/2026-10-22-photo-ocr-release-repair.md) AC-01 至 AC-04，关联 #1066。
 - 提供者测试：`ocr-service/test/photo-layout.test.js`；消费者/分组测试：`backend/test/photo-ocr-layout.spec.ts`、`backend/test/photo-source-reference-ai.spec.ts`；发布补偿：`deploy/scripts/ocr-release.spec.mjs`；CI 路径分流：`scripts/test/local-ci-plan.spec.mjs`；本地端点隔离：`scripts/test/local-staging.spec.mjs`。
 - 2026-10-21 已记录的版本 `0f501190`：Linux ARM64 实际容器断网运行新旧 HTTP 协议通过；原始 12,288,079 字节试卷的 OCR 碎片识别约 4.8 秒、52 个碎片，仍有一处宽手写碎片需人工核对。该直接 OCR 实验不经 10MiB HTTP 上传，不证明端侧压缩、实际模型分题或学生收录路径。原图不入 Git。证据与限制见 [Issue 记录](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6316723922)。
-- 本轮精确版本的默认部分 CI、审查及后续补测结果追加同一 Issue。未执行生产、AMD64 镜像或完整真实模型 UI 专项，不以组件通过关闭原十项体验需求。
+- 精确版本的部分 CI、独立审查、AMD64 镜像及另获授权的生产运行证据统一维护在 [#1066](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6372711910)。上述测试资产不自行执行生产入口；服务/部署通过不代表完整真实模型 UI 专项，不以组件通过关闭原十项体验需求。
 - macOS Vision 的整页/分块去重尚未以原图完成质量验收：整页宽行可能覆盖细粒度分块结果。Linux 碎片测试不证明该平台效果；仍须人工核对题框，不宣称跨平台自动分题已通过。
 - 独立审查发现补白后可重新包含斜向相邻题锚点。`backend/test/photo-source-reference-ai.spec.ts` 的实际服务回归先以同输入失败，再修复通过（全文件 13/13），覆盖四个斜向及反向分组次序，并断言原字形边界完整。确定性模型夹具不替代真实模型页面验收；最终版本仍须正式部分 CI。
 - 正式 Standards/Spec 审查另发现材料框绕过，实际服务测试以整页材料先复现未拒绝，再加入最终像素材料检查；同时经实际 `cropRegions` 拼图验证合法共享图表仍保留。该次全文件 14/14；最终提交 CI 与正式复审另记 Issue。
@@ -136,8 +152,9 @@
 
 ### TEST-PHOTO-ARCHIVE-CONTROLS-001
 
-- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`，原归档失败/重试/创建/刷新/状态保护断言保留，增加正式基础控件、双主题五宽、44px、焦点、键盘和禁用检查。
-- 层级/状态：真实页面浏览器+受控HTTP；原native组件缺少el-select先红，动画中间态及程序click未关闭浮层的驱动失败保留。改用实际键盘End/Enter选择、等待选中值及浮层关闭后，最新build原文件2/2、零跳过通过（13528ms）。6秒等待、45秒用例时限及布局阈值不变，等待真实过渡完成而非加sleep；真实API联调及最终CI另验。
+- 真实持久化资产：`backend/test/wrongbook-organizer.browser.postgres.integration.spec.ts`，由 `backend-student-learning` 门禁在临时 loopback PostgreSQL 上发现，须显式设置 `WRONGBOOK_ORGANIZER_BROWSER=1` 激活Chrome/Vite路径；无浏览器的常规后端检查不隐式启动。使用合成学生、真实 Vue/Chrome→JWT/Nest/Prisma，覆盖单题收录自动返回、1440/390px列表加入已有本/新建本、刷新后的归属和学科回读、原题学习字段不变；仅AI供应商确定化，不操作真人账号或生产。结果以对应提交原始回执为准，不是人工验收。
+- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`。2026-10-24 按确认的列表归本流程增量覆盖手机/电脑下拉“整理错题”入口及键盘、原工具栏切换/恢复、列表直接选题、已有/新建本加入、失败重试、取消不写入、刷新和原题字段保护；合成身份的双主题五宽及44px/不溢出检查，不修改真实账号主题。收录成功改为直接返回错题本，不再要求独立归档页；未知学科保留未分类。
+- 层级/状态：真实页面浏览器+受控HTTP，最终本轮执行结果见 #1066；新用例存在不代表已通过。同文件覆盖从单题裁框确认到收录返回、成功响应丢失后的权威回读和恢复已收录草稿不自动启动学习。历史归档组件原native缺el-select红绿及13528ms的2/2结果仅对应旧流程，不作为列表新路径证明；旧独立手工直进教练样例不作为当前收录路径证明。既有题卡详情归本用例仍保留；真实后端与Computer Use验收单列，不以受控HTTP替代。
 
 ## #28 PeriodicLearningSummary 自动化
 
@@ -514,3 +531,9 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 以下是 2026-09-04 历史证据；对应测试路径当前缺失，23/23 与 15/15 均未在本轮复验，不构成当前模型管理门禁。
 
 `历史测试路径 backend/test/ai-model-management.spec.ts（当前快照缺失）` 经真实 Nest HTTP 检查现有提供商目录、普通管理员拒绝、超级管理员配置加密 Key、调用本机合成上游测试、可见性保持、配置变更清除测试结果、默认模型优先与网关错误脱敏。数据库/身份为隔离夹具，不代表真实 Key 或生产账号验收。与 Chat Port/KB 定向合计 23/23 通过；原指令库专用 PostgreSQL 回归 15/15。原 New API 独立接入测试已随废止方案移除。
+
+## 构建缓存与 staging（#1083）
+
+`TEST-BUILD-CACHE-001`：`scripts/test/local-ci-build.spec.mjs` 覆盖输入失效（含前端消费的学习报告与 Agent 公共契约新增/修改/删除）、输出恢复、损坏缓存、失败/并发/构建中变化拒绝、前后端发布接线；`scripts/local-ci-contract.test.mjs` 保护仅构建不签发或替换 CI 证明；`scripts/test/local-staging.spec.mjs` 保护元数据完整但模块入口缺失（含从真实 MCP 运行时导入提取的逐个服务端子路径）、空依赖及编译失败均不停止现有服务，配置资产通过 `bash scripts/local-ci.sh --check config` 执行。`frontend/test/local-staging-dependencies.spec.mjs` 在 frontend 组件用真实 Vite 验证 CJS 完整但浏览器 ESM 入口或静态子依赖缺失仍拒绝，并检查临时缓存清理。实际结果见 #1083，本条不代表线上发布验收。
+
+`TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。

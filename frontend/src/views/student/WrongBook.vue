@@ -15,32 +15,46 @@
     </div></section>
     </section>
     <div v-if="mobileListOpen" class="mobile-list-heading"><button type="button" class="quiet mobile-back-icon" aria-label="返回错题本" @click="returnToMobileHome">← 错题本</button><strong>{{ currentNotebookLabel }}</strong></div>
-    <section class="book-toolbar" aria-label="筛选错题">
-      <div class="command-bar">
-        <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
+    <section class="book-toolbar" :aria-label="archiveMode ? '整理错题' : '筛选错题'">
+      <div v-if="!archiveMode" class="command-bar">
+        <div class="statuses" role="group" aria-label="订正状态"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting || archiving" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <div class="header-actions">
-          <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" filterable aria-label="选择或搜索错题本" placeholder="选择错题本" no-match-text="没有匹配的错题本" :disabled="submitting" :loading="notebookState === 'loading'" @change="changeNotebook">
-            <el-option label="全部错题" value="" />
+          <el-select ref="notebookPicker" class="notebook-picker" popper-class="wrongbook-picker-menu" :model-value="notebookSelection" :teleported="false" filterable aria-label="选择或搜索错题本" placeholder="全部错题本" no-match-text="没有匹配的错题本" :disabled="submitting || archiving" :loading="notebookState === 'loading'" @change="changeNotebook">
+            <el-option label="全部错题本" value="" />
             <el-option v-for="book in notebookOptions" :key="book.value" :label="book.label" :value="book.value" />
             <el-option v-if="!isPreview" label="未归档" value="unfiled" />
             <template #footer>
               <button v-if="notebookState === 'failed'" type="button" class="quiet" @click="loadNotebooks">目录加载失败，重试</button>
               <button type="button" class="quiet create-notebook-option" data-testid="create-notebook-option" @click="createFromPicker">＋ 新建错题本</button>
+              <ElButton v-if="!isPreview" native-type="button" class="quiet create-notebook-option" data-testid="list-archive-start" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginListArchive">整理错题</ElButton>
             </template>
           </el-select>
           <button v-if="!isPreview" type="button" class="quiet source-history-toggle" :aria-expanded="sourcesOpen" aria-controls="upload-source-list" @click="toggleSources">上传记录</button>
-          <button type="button" class="secondary capture-action upload" :disabled="submitting" @click="openCapture">录入错题</button>
-          <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
+          <button type="button" class="secondary capture-action upload" :disabled="submitting || archiving" @click="openCapture">录入错题</button>
+          <button type="button" class="primary start-correction" :disabled="loadState !== 'ready' || !filteredList.length || submitting || archiving" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
         </div>
       </div>
+    <section v-else class="list-archive" aria-label="将所选题目加入错题本">
+      <strong>已选 {{ archiveIds.length }} 题</strong>
+      <ElSelect v-model="archiveTarget" aria-label="所选题目的目标错题本" placeholder="选择个人错题本" :teleported="false" :disabled="archiving || notebookState !== 'ready'">
+        <ElOption v-for="book in notebooks" :key="book.id" :value="String(book.id)" :label="book.name" />
+      </ElSelect>
+      <ElButton native-type="button" data-testid="list-archive-submit" :disabled="archiving || !archiveIds.length || !archiveTarget" @click="archiveListQuestions()">加入已有错题本</ElButton>
+      <ElButton native-type="button" data-testid="list-archive-create" :disabled="archiving || !archiveIds.length" @click="createForList">新建错题本并加入</ElButton>
+      <ElButton native-type="button" data-testid="list-archive-cancel" :disabled="archiving" @click="resetListArchive">取消选题</ElButton>
+      <p v-if="archiveError" role="alert">{{ archiveError }}</p>
     </section>
+    </section>
+    <p v-if="archiveMessage" class="archive-message" role="status">{{ archiveMessage }}</p>
+    <p v-if="loadState === 'ready' && missingCollectedQuestions" class="page-message" role="alert" data-testid="collection-read-incomplete">本次收录的题目和学科分类尚未核对完整。<ElButton native-type="button" :disabled="submitting || archiving" @click="loadWrongQuestions">重试读取分类</ElButton></p>
     <section v-if="!isPreview && sourcesOpen" id="upload-source-list" class="upload-sources" aria-label="上传记录"><p v-if="sourcesError" role="alert">{{ sourcesError }}<button type="button" class="quiet" @click="loadSources(false)">重试加载</button></p><p v-if="sourcesLoading" role="status">正在读取上传记录…</p><p v-if="!sourcesLoading && !sourcesError && !sources.length">还没有上传组。拍照或上传题图后，可从这里继续核对与学习。</p><button v-for="item in sources" :key="item.id" type="button" class="quiet source-group" @click="openSource(item)"><strong>{{ item.name || '本次上传' }}</strong><span>{{ item.pages.length }} 张图片 · {{ item.candidates.length }} 道题 · 已收录 {{ item.candidates.filter(candidate => candidate.status === 'collected').length }} 道</span><small>{{ item.mode === 'collect' ? '识别题目' : item.mode === 'solve' ? '直接解答' : '解题' }}</small></button><button v-if="sourcesNextOffset !== null" type="button" class="quiet" :disabled="sourcesLoading" @click="loadSources(true)">查看更多上传组</button></section>
     <div v-if="loadState === 'loading'" class="page-message" role="status">正在读取错题…</div>
     <div v-else-if="loadState === 'failed'" class="page-message" role="alert"><h2>错题暂时没有加载出来</h2><p>请检查网络后重试。</p><button type="button" class="primary" @click="loadWrongQuestions">重新加载</button></div>
     <div v-else class="book-workspace" :class="{ 'mobile-detail': mobileDetail && selected, 'browsing': !selected }">
       <aside v-show="!selected" class="question-list" aria-label="错题目录">
-        <div v-if="!filteredList.length" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
-        <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: selectedId === question.id }" :aria-pressed="selectedId === question.id" :disabled="submitting" @click="selectQuestion(question.id, true)">
+        <div v-if="!filteredList.length && !missingCollectedQuestions" class="list-empty"><h3>{{ wrongList.length ? '没有符合条件的题目' : '还没有收录错题' }}</h3><p>{{ wrongList.length ? '试试其他错题本、学科或状态。' : '录入题目后，会显示在这里。' }}</p><button v-if="!wrongList.length || notebookFilter" type="button" class="primary" @click="openCapture">录入错题</button></div>
+        <button v-for="question in filteredList" :key="question.id" type="button" class="question-row" :class="{ selected: archiveMode ? archiveIds.includes(question.id) : selectedId === question.id }" :aria-pressed="archiveMode ? archiveIds.includes(question.id) : selectedId === question.id" :disabled="submitting || archiving" @click="archiveMode ? toggleArchiveQuestion(question.id) : selectQuestion(question.id, true)">
+          <span v-if="archiveMode" class="archive-check">{{ archiveIds.includes(question.id) ? '☑ 已选' : '☐ 选择此题' }}</span>
           <div class="card-meta"><span>{{ question.subject || '未分类' }} · <time>{{ formatDate(question.createdAt) }}</time></span><span class="card-status" :class="{ resolved: question.isResolved }">{{ question.isResolved ? '已订正' : '待订正' }}</span></div>
           <div class="card-preview" :class="{ 'with-image': question.hasSourceImage }">
             <div v-if="question.title.trim() && question.title !== '上传的原题（请查看图片）'" class="card-stem rich-copy" v-html="renderRichMarkdown(question.title)" />
@@ -115,7 +129,7 @@
       </article>
     </div>
   </div>
-  <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false" @created="notebookCreated" />
+  <NotebookCreateDialog :open="createNotebookOpen" @close="createNotebookOpen = false; createArchiveIds = []" @created="notebookCreated" />
   <el-drawer :model-value="!!viewedQuestion" title="错题详情" class="notebook-detail-drawer" size="min(640px, 100vw)" append-to-body :show-close="false" :before-close="closeQuestionDetail">
     <template #header>
       <div v-if="mobileViewport" class="notebook-detail-header" @keydown.esc="closeDetailMore">
@@ -153,7 +167,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElButton, ElMessage, type SelectInstance } from 'element-plus'
+import { ElButton, ElSelect, ElOption, ElMessage, type SelectInstance } from 'element-plus'
 import { Camera, Reading } from '@element-plus/icons-vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
@@ -173,13 +187,17 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'teacher', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: 'manual_single', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
 function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
 type Status = 'pending' | 'resolved' | 'all'
 const route = useRoute()
 const router = useRouter()
 const wrongList = ref<WrongQuestionItem[]>([])
+// These return markers request a read check; only the authenticated list owns
+// the question and subject facts, never the URL or recognition draft.
+const collectedQuestionIds = ref(typeof route.query.collected === 'string' ? route.query.collected.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0) : [])
+const missingCollectedQuestions = computed(() => collectedQuestionIds.value.some(id => !wrongList.value.some(question => question.id === id)))
 const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
 const filterStatus = ref<Status>('pending')
@@ -187,6 +205,29 @@ const notebooks = ref<WrongQuestionNotebook[]>([])
 const notebookState = ref<'loading' | 'ready' | 'failed'>('loading')
 const createNotebookOpen = ref(false)
 const createArchiveQuestionId = ref<number | null>(null)
+const archiveMode = ref(false), archiveIds = ref<number[]>([]), archiveTarget = ref(''), archiving = ref(false), archiveError = ref(''), archiveMessage = ref('')
+const createArchiveIds = ref<number[]>([])
+function resetListArchive() { archiveMode.value = false; archiveIds.value = []; archiveTarget.value = ''; archiveError.value = ''; createArchiveIds.value = [] }
+function beginListArchive() { if (submitting.value || archiving.value) return; notebookPicker.value?.blur(); resetListArchive(); archiveMessage.value = ''; archiveMode.value = true }
+function toggleArchiveQuestion(id: number) { if (archiving.value || createNotebookOpen.value) return; archiveIds.value = archiveIds.value.includes(id) ? archiveIds.value.filter(value => value !== id) : [...archiveIds.value, id] }
+function createForList() { if (archiving.value || !archiveIds.value.length) return; createArchiveQuestionId.value = null; createArchiveIds.value = [...archiveIds.value]; createNotebookOpen.value = true }
+async function archiveListQuestions(ids = [...archiveIds.value]) {
+  const target = Number(archiveTarget.value)
+  if (archiving.value || !ids.length || !notebooks.value.some(book => book.id === target) || ids.some(id => !wrongList.value.some(q => q.id === id))) return
+  const epoch = captureSessionEpoch()
+  archiving.value = true; archiveError.value = ''; archiveMessage.value = ''
+  try {
+    await request.patch(`/student/wrong-question-notebooks/${target}/questions`, { wrongQuestionIds: ids })
+    if (!current(epoch)) return
+    // Only the server-confirmed ownership changes; retain original learning facts.
+    wrongList.value = wrongList.value.map(q => ids.includes(q.id) ? { ...q, notebookId: target } : q)
+    const name = notebooks.value.find(book => book.id === target)?.name || '所选错题本'
+    resetListArchive()
+    await Promise.all([loadWrongQuestions(), loadNotebooks()])
+    if (current(epoch)) archiveMessage.value = `已将 ${ids.length} 题加入“${name}”。${loadState.value === 'failed' || notebookState.value === 'failed' ? '目录暂未同步，请刷新核对。' : ''}`
+  } catch { if (current(epoch)) archiveError.value = '归本结果未确认，所选题目已保留，请重试或刷新核对。' }
+  finally { if (current(epoch)) archiving.value = false }
+}
 const sourcesOpen = ref(false), sourcesLoading = ref(false), sourcesError = ref(''), sources = ref<BatchView[]>([]), sourcesNextOffset = ref<number | null>(null)
 async function toggleSources() { sourcesOpen.value = !sourcesOpen.value; if (sourcesOpen.value && !sources.value.length) await loadSources(false) }
 async function loadSources(more: boolean) { if (sourcesLoading.value || isPreview.value) return; const epoch = captureSessionEpoch(); sourcesLoading.value = true; sourcesError.value = ''; try { const response = await photoStudyApi.sources(more ? sourcesNextOffset.value || 0 : 0); if (!current(epoch)) return; if (!Array.isArray(response.items)) throw new Error('invalid'); sources.value = more ? [...sources.value, ...response.items] : response.items; sourcesNextOffset.value = response.nextOffset } catch { if (current(epoch)) sourcesError.value = '上传组暂时无法读取，请重试。' } finally { sourcesLoading.value = false } }
@@ -228,17 +269,19 @@ async function loadDraft() {
   sources.value = []; sourcesOpen.value = false; sourcesError.value = ''
   }
 }
-function openCreateNotebook() { createArchiveQuestionId.value = null; if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
-function createForQuestion() { if (!viewedQuestion.value || moving.value) return; createArchiveQuestionId.value = viewedQuestion.value.id; createNotebookOpen.value = true }
+function openCreateNotebook() { if (archiving.value) return; createArchiveIds.value = []; createArchiveQuestionId.value = null; if (isPreview.value) emit('login-required'); else createNotebookOpen.value = true }
+function createForQuestion() { if (!viewedQuestion.value || moving.value) return; createArchiveIds.value = []; createArchiveQuestionId.value = viewedQuestion.value.id; createNotebookOpen.value = true }
 async function notebookCreated(book: WrongQuestionNotebook) {
   createNotebookOpen.value = false
   notebooks.value = [...notebooks.value.filter(b => b.id !== book.id), book]
+  if (createArchiveIds.value.length) { const ids = [...createArchiveIds.value]; createArchiveIds.value = []; archiveTarget.value = String(book.id); await archiveListQuestions(ids); return }
   if (createArchiveQuestionId.value && viewedQuestion.value?.id === createArchiveQuestionId.value) { createArchiveQuestionId.value = null; moveTarget.value = String(book.id); await moveQuestion(); return }
   await router.push({query:{...route.query, book:'list', notebook:String(book.id), subject:undefined, status:'all', detail:undefined}})
   void loadNotebooks()
 }
 function createFromPicker() { notebookPicker.value?.blur(); openCreateNotebook() }
 async function changeNotebook(value: string) {
+  if (archiving.value) return
   const subject = value.startsWith('subject:') ? value.slice(8) : undefined
   await router.push({query:{...route.query, book:'list', notebook:subject ? undefined : value || undefined, subject, status:filterStatus.value, detail:undefined}})
 }
@@ -396,8 +439,9 @@ function revealQuestion() {
 }
 function returnToList() { selectQuestion(null) }
 function syncSelection() { selectQuestion(null) }
-function changeStatus(status: Status) { filterStatus.value = status; syncSelection() }
+function changeStatus(status: Status) { if (archiving.value) return; resetListArchive(); archiveMessage.value = ''; filterStatus.value = status; syncSelection() }
 watch(() => [route.query.book, route.query.subject, route.query.status, route.query.notebook], () => {
+  resetListArchive(); archiveMessage.value = ''
   filterSubject.value = typeof route.query.subject === 'string' ? route.query.subject : ''
   filterStatus.value = route.query.status === 'all' ? 'all' : route.query.status === 'resolved' ? 'resolved' : 'pending'
   syncSelection()
@@ -526,6 +570,8 @@ async function askAiAnalysis(question: WrongQuestionItem) {
   }
 }
 const unsubscribe = subscribeSessionEpoch(() => {
+  collectedQuestionIds.value = []
+  resetListArchive(); archiveMessage.value = ''; archiving.value = false
   ++listRun
   ++notebookRun
   notebooks.value = []
@@ -543,6 +589,15 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 </script>
 
 <style scoped>
+.list-archive { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-width:0; }
+.list-archive .el-select { width:240px; max-width:100%; min-width:0; }
+.list-archive :deep(.el-select__wrapper), .list-archive :deep(.el-select-dropdown__item), .list-archive .el-button, [data-testid=list-archive-start] { min-height:44px; }
+.list-archive .el-button { margin-left:0; white-space:normal; height:auto; }
+.list-archive p { flex-basis:100%; margin:0; color:var(--color-danger); }
+.archive-check { color:var(--color-secondary-dark); font-weight:600; }
+.archive-message { color:var(--color-text-primary); }
+.list-archive :deep(.el-select__wrapper.is-focused), .list-archive .el-button:focus-visible { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
+@media(max-width:768px) { .list-archive { gap:8px; padding:12px; } .list-archive .el-select { width:100%; } .list-archive .el-button { flex:1 1 120px; } }
 .capture-history{display:flex;gap:8px;justify-content:flex-start}.upload-sources{display:grid;gap:10px;padding:12px;border:1px solid var(--color-border);border-radius:10px}.source-history-toggle{white-space:nowrap}.upload-sources>div{display:grid;gap:8px}.upload-sources .source-group{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;padding:14px;text-align:left}.source-group span{font-size:14px}.source-group small{color:var(--color-text-secondary)}
 
 .notebook-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
@@ -551,7 +606,6 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-picker :deep(.el-select__wrapper) { min-height:44px; border-radius:var(--radius-button); background:var(--color-bg-card); }
 .notebook-picker :deep(.el-select__placeholder) { color:var(--color-text-primary); }
 .notebook-picker :deep(.el-select__input:focus-visible) { outline:none; }
-.notebook-picker :deep(.el-select__wrapper.is-focused) { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
 :global(.wrongbook-picker-menu) { max-width:calc(100vw - 32px); --el-color-primary:var(--color-secondary-dark); }
 :global(.wrongbook-picker-menu .el-select-dropdown__item) { min-height:44px; display:flex; align-items:center; }
 :global(.wrongbook-picker-menu .el-select-dropdown__item span) { overflow:hidden; text-overflow:ellipsis; }

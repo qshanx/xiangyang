@@ -4,6 +4,11 @@
 
 ## 模块到下游
 
+### #1085 本地 CI 细分与复用
+
+- 路径：源码归属/测试清单 → 规划器 → 覆盖核对 → 前端并集执行 → 阶段缓存 → 干净提交证明。父组件必须覆盖其所有子组，包括尚未登记的新学习浏览器用例；数据库与真实服务仍实际执行。
+- 最小回归：TEST-CI-FOCUSED-001，通过 `bash scripts/local-ci.sh --check config` 验证控制流、失败及复用边界；无需因此启动业务全量。真实业务变更仍按默认入口选组，不能用配置夹具代替产品验收。
+
 ### #1066 独立选择题与选项卡
 
 - 当前调用核对：`rg -n 'photoRecognitionCard|reviewPhotoStudyQuestionWithModel|requireReady|requireVerified|resolveReference' backend/src/student/student-wrong-question-ai-analysis.service.ts backend/src/student/photo-study`；定位结果由识别 owner 保存候选，参考服务与收录服务消费同一题卡，客户端 `PhotoStudy`/`PhotoBatchReview` 按 candidate 显示及提交。
@@ -21,11 +26,11 @@
 
 - `ocr-service/photo-layout.js` → HTTP 提供者 → `backend/src/ocr/ocr.service.ts` → 拍题定位/人工核对；无数据库迁移，旧文本服务与评测试卷地址为受保护项。
 - TEST-PHOTO-OCR-RELEASE-001 覆盖协议、初始化超时、跨栏碎片、发布失败补偿、环境隔离和精确 CI 路径分流。默认 `bash scripts/local-ci.sh` 覆盖自动规划的后端、前端、OCR、配置和文档，不把诊断 `--check` 当发布证明。
-- 发布逻辑测试用隔离文件和 Docker 命令夹具验证切换及回滚；真实 Linux 容器只验证服务能力，未运行生产入口。后续实际分题/人工调整/收录仍需 local-staging 的真实页面验收。
+- 发布逻辑测试用隔离文件和 Docker 命令夹具验证切换及回滚；Linux 组件检查只验证服务能力，不执行生产入口。另获授权的实际发布及版本复核维护在 [#1066](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6372711910)，不替代实际分题/人工调整/收录的真实页面验收。
 
 ### #1066 判断协议、图片传输与收录归档
 
-- 直接消费者经import核对：`wrong-question-card-protocol.ts` → dialogue校验、coaching提交及旧错题题卡；`wrong-question-learning-session.ts` → WrongQuestionCoach、PhotoSessionCoach及新增PhotoStudy捕获队列；PhotoCollectionArchive仅由PhotoStudy消费。
+- 直接消费者经import核对：`wrong-question-card-protocol.ts` → dialogue校验、coaching提交及旧错题题卡；`wrong-question-learning-session.ts` → WrongQuestionCoach、PhotoSessionCoach及新增PhotoStudy捕获队列。2026-10-24 本地增量将个人归本放在WrongBook列表/详情，PhotoStudy不再挂载独立PhotoCollectionArchive；收录成功返回，部分失败/未知结果仍保留回执恢复。未发布状态及真实界面缺口见 #1066。
 - 关联测试点：TEST-WRONG-JUDGMENT-SEMANTICS-001、TEST-PHOTO-UPLOAD-RECOVERY-001、TEST-PHOTO-ARCHIVE-CONTROLS-001。
 - 手机多图收录/刷新门禁另见TEST-CI-MOBILE-REFRESH-001：原生离页确认只在明确刷新期间处理，绑定新导航后GET，不提高8秒/60秒。单文件复验后仍经默认CI执行原完整浏览器清单。
 - 最小检查：backend的 `node --test --require ts-node/register test/wrong-question-dialogue-practice.spec.ts test/wrong-question-card-submission.spec.ts`；frontend的 `node --test --experimental-strip-types test/wrong-question-learning-session.spec.mjs`。真实Chrome串行跑 `photo-image-optimization.browser.integration.spec.mjs`、`wrongbook-subject-archive.browser.integration.spec.mjs` 和受保护 `photo-two-entry.browser.integration.spec.mjs`，同时保留语音相关模块门禁。
@@ -250,3 +255,11 @@ XIANGYANG_ACCEPTANCE_BASE_URL=https://staging.example.com \
 下列命令中的模型管理测试当前缺失；保留原命令作为历史线索，当前专项覆盖尚需重新定位或恢复验证。不得以仍存在的 Chat Port/KB 测试替代缺失的管理端权限与配置覆盖。
 
 `cd backend && node --test --require ts-node/register test/ai-model-management.spec.ts test/chat-completion-port.spec.ts test/student-kb-context-switch.spec.ts`，以及前后端构建。配置测试使用本机合成上游和内存持久化夹具，权限走真实 Guard/Controller；不读取真实环境或提交真实 Key。指令库夹具已恢复原 alias 模式，数据库回归沿用上节命令。
+
+## 构建缓存与 staging（#1083）
+
+关联 `TEST-BUILD-CACHE-001`。调用点为 `scripts/local-ci.sh` 的编译阶段和仅构建入口、`scripts/local-staging.sh`，以及国内全量/仅前端发布脚本。配置回归：`bash scripts/local-ci.sh --check config`；真实产物检查分别使用 `--build backend` / `--build frontend`，重复运行确认缓存命中。部署切换和业务路径仍需对应环境验收，配置夹具不能替代。
+
+### 本地签名构建包发布（#1083）
+
+关联 `TEST-RELEASE-ARTIFACT-001`，入口 `scripts/local-release.sh`，传输 `deploy/scripts/send-domestic-artifact.sh`，接收 `deploy/server-bootstrap/domestic-release.sh` 与国内两种发布脚本。配置范围回归须覆盖本机直接发布不创建附件/不调度 Actions、最新 CI 失败拒绝、包内 CI 证明验签、旧 SHA 构建兼容、新入口能力探测、错误产物拒绝、前端回滚、Linux 依赖与迁移接线保留；生产验收必须使用精确 main SHA、真实 local-ci 状态及获授权的直接发布或 production 工作流，另记录实际耗时。
