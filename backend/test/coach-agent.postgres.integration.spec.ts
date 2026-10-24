@@ -21,6 +21,7 @@ import { TutorAnswerIdentityTransactionParticipant } from '../src/learning-core/
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
 import { AiModelsService } from '../src/ai-models/ai-models.service'
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
+import { SourceCitationService } from '../src/rag/source-citation.service'
 import { LlmService } from '../src/rag/llm.service'
 import { PrismaLearningRoundStreamParticipant } from '../src/learning-core/round/implementation/learning-round-stream-participant'
 import { TutorQualityFeedbackDeletionParticipant } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
@@ -90,7 +91,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
   let model = await db.aiModel.create({ data: { name: modelCode, provider: 'ollama', modelCode, encryptedApiKey: 'synthetic-unused', maxTokensLimit: 2000, allowStudentSelect: 1, connectionStatus: 1 } })
   model = await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { protocolVersion: 1, alias: modelCode, routeRevision: 'a'.repeat(64), configFingerprint: modelAgentFingerprint(model), verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: false, actualModel: modelCode, evidence: syntheticAgentEvidence(modelCode) } } })
   const routing = new ChatGatewayRouting(true, { [`ollama:${modelCode}`]: modelCode })
-  let response: 'card' | 'text' | 'fail' | 'partial-fail' = 'card'
+  let response: 'card' | 'text' | 'fail' | 'partial-fail' | 'search-fail' = 'card'
   let replyText = '一起检查符号。'
   let beforeResponse: (() => Promise<void>) | undefined
   let toolCard = card
@@ -106,6 +107,12 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     calls++; requests.push(request)
     yield { content: '', model: modelCode }
     if (beforeResponse) await beforeResponse()
+    if (response === 'search-fail') {
+      const count = request.messages.filter((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('citation-search-')).length
+      if (count === 2) { yield { content: '先检查第二份资料[S2]。' }; throw new Error('synthetic search interruption') }
+      yield { content: '', toolCallDeltas: [{ index: 0, id: `citation-search-${count}`, function: { name: 'search_learning_material', arguments: JSON.stringify({ query: `检索${count}` }) } }] }
+      yield { content: '', finishReason: 'tool_calls' }; return
+    }
     if (response === 'fail') throw new Error('synthetic upstream interruption')
     if (response === 'partial-fail') { yield { content: '先检查条件。' }; throw new Error('synthetic partial interruption') }
     if (response === 'card') {
@@ -527,6 +534,75 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     const cancelledRows = await read(cancelledFinal.id)
     assert.equal(cancelledRows[1].contentType, 'process_stopped'); assert.equal((cancelledRows[1].agentState as any).status, 'stopped')
     assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: cancelledRows[1].id } }), 0)
+
+    const material = await db.knowledgeBase.create({ data: { name: `引用隔离-${suffix}`, createdById: student.id } })
+    const originals = Object.fromEntries(['conversation', 'filterAccessibleKbIds', 'retrieval', 'sourceCitations', 'aiRouter', 'prepareTeachingInstruction'].map(key => [key, (service as any)[key]]))
+    try {
+      const chunks: any[] = []
+      for (let index = 0; index < 3; index++) {
+        const document = await db.knowledgeDocument.create({ data: { knowledgeBaseId: material.id, fileName: `合成教材${index}.pdf`, fileType: 'pdf', fileSizeBytes: 1, filePath: 'synthetic-unused', fileHash: String(index).repeat(64), uploadedById: student.id, qualityStatus: 1 } })
+        const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
+        chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
+      }
+      let searches = 0, accessible = true
+      ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => accessible ? ids.filter(id => id === material.id) : []
+      ;(service as any).conversation = { prepare: async () => ({ chunks: [chunks[0]], options: { conversationBackground: '' } }) }
+      ;(service as any).retrieval = { retrieve: async () => [chunks[++searches]] }
+      ;(service as any).sourceCitations = new SourceCitationService(db)
+      const cited = await session()
+      await db.chatSession.update({ where: { id: cited.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+      response = 'card'; await send(cited.id, { content: '先保存卡片', agentUiVersion: 1 })
+      const answer = { ...submission, presentationId: ((await read(cited.id))[1].agentState as any).ui.presentations[0].id, requestId: randomUUID() }
+      const retry = { content: '', agentUiVersion: 1, agentSubmission: answer }
+      response = 'search-fail'; await assert.rejects(send(cited.id, retry), /search interruption/)
+      const failed = (await read(cited.id))[3], state: any = failed.agentState
+      assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), chunks.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))
+      assert.deepEqual(state.receipts.flatMap((receipt: any) => receipt.output.sources.map((source: any) => source.citationLabel)), ['S2', 'S3'])
+      assert.equal(searches, 2)
+      response = 'text'; replyText = '再看第三份资料[S3]。'
+      const beforeResume = calls
+      accessible = false; await assert.rejects(send(cited.id, retry), /教材范围已变化/); accessible = true
+      for (const receipts of [state.receipts, []]) {
+        const legacy = { ...state, receipts }; delete legacy.sourceCitations
+        await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: legacy } })
+        await assert.rejects(send(cited.id, retry), /缺少可核验的教材来源/)
+        assert.equal(calls, beforeResume)
+      }
+      await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: state } })
+      const complete = (await send(cited.id, retry)).at(-1)
+      assert.equal(searches, 2, 'resumption reuses saved receipts instead of searching again')
+      assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [`S${index + 1}`, chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
+      assert.equal((await read(cited.id))[3].id, failed.id)
+      assertPublicProjection(complete)
+      t.diagnostic('verified: real PG initial S1 and independent searches S2/S3, full source metadata survives failed submission and same-message retry, no repeated searches, revoked and unidentified legacy sources rejected')
+
+      ;(service as any).conversation = { prepare: async () => ({ chunks: [], options: {} }) }
+      ;(service as any).aiRouter = { parseAttachments: async () => ({ parsed: [], textSections: [] }), buildEnrichedQuestion: (question: string) => question }
+      const proof = model.agentCapability as any
+      for (const configured of [false, true]) {
+        if (configured) (service as any).prepareTeachingInstruction = async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: false, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [] })
+        for (const vision of [false, true]) {
+          await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: { ...proof, vision } } })
+          const image = await session()
+          const imageDto = { content: '看图讨论', agentUiVersion: 1, attachments: [{ type: 'image', url: 'synthetic-unused.png', name: '合成图片' }] }
+          if (configured) {
+            const beforeImage = calls
+            await assert.rejects(send(image.id, imageDto), /先用文字描述/)
+            assert.equal(calls, beforeImage, 'configured teaching retains its text-only contract')
+          } else {
+            await send(image.id, imageDto)
+            assert.equal(!!(await read(image.id))[1].agentState, vision, 'text-only proof must use compatible path for ordinary images')
+            assert.equal(!!requests.at(-1).tools, vision)
+          }
+        }
+      }
+      await db.aiModel.update({ where: { id: model.id }, data: { agentCapability: proof } })
+      t.diagnostic('verified: ordinary image Agent requests require vision evidence, text-only proofs retain non-Agent compatibility, configured teaching rejects attachments without model calls')
+    } finally {
+      for (const [key, value] of Object.entries(originals)) (service as any)[key] = value
+      await db.knowledgeBase.delete({ where: { id: material.id } })
+      response = 'text'; replyText = '一起检查符号。'
+    }
 
     const pending = await session()
     const assistant = await db.chatMessage.create({ data: { sessionId: pending.id, role: 'assistant', sequence: 1, content: '', contentType: 'process_pending', agentState: newCoachAgentState('pg-run') as any } })

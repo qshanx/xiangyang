@@ -241,6 +241,10 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
 })
 
 test('health compatibility and staging status tests use config checks without weakening deployment scope', () => {
+  assert.equal(classify(['scripts/local-ci-build.mjs', 'scripts/test/local-ci-build.spec.mjs']), 'config')
+  assert.equal(classify(['TESTS.md', 'REGRESSION.md']), 'docs')
+  assert.equal(classify(['deploy/scripts/deploy-domestic-frontend.sh']), 'config')
+  assert.equal(classify(['deploy/scripts/new-frontend-release.sh']), 'full')
   assert.equal(classify(['scripts/health-check.sh', 'scripts/health-check.bat', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs']), 'config')
   assert.equal(classify(['scripts/local-staging.sh']), 'partial')
   assert.equal(isCritical('scripts/local-staging.sh'), true)
@@ -596,4 +600,13 @@ test('#984 Grade 9 code evidence registers only the inspected artifact paths', (
   for (const name of ['other.json', 'logs/other.txt', 'visuals/unregistered.png', 'run.mjs']) {
     assert.equal(classify(['docs/acceptance/issue984-grade9-code-evidence/' + name]), 'full')
   }
+})
+
+test('composer spacing screenshots are fixed evidence and do not narrow runtime gates', () => {
+  const prefix = 'docs/verification/coach-composer-spacing/'
+  const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/WrongQuestionCoach.vue']), 'frontend-wrong-coach')
+  for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
 })

@@ -5,13 +5,21 @@
 set -Eeuo pipefail
 
 TARGET="${1:?target is required}"
-DEPLOY_SHA="${2:?deploy SHA is required}"
 SOURCE_DIR=/data/xiangyang-source
 REPOSITORY_SSH_URL=git@github.com:Seekers2001/xiangyang.git
 REPOSITORY_KEY=/root/.ssh/xiangyang-github-read
 
 if [[ "$TARGET" != domestic && "$TARGET" != domestic-frontend ]]; then
   echo "不支持的发布目标: $TARGET" >&2
+  exit 2
+fi
+if [[ "$#" == 2 && "$2" == artifact-protocol ]]; then
+  echo 'xiangyang-artifact-v1'
+  exit 0
+fi
+DEPLOY_SHA="${2:?deploy SHA is required}"
+if [[ "$#" != 2 && ( "$#" != 4 || "${3:-}" != --artifact || ! "${4:-}" =~ ^[0-9a-f]{64}$ ) ]]; then
+  echo '发布仅接受 target SHA [--artifact SHA256]' >&2
   exit 2
 fi
 if [[ ! "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -49,5 +57,17 @@ if [[ "$DEPLOY_SHA" != "$latest_main_sha" ]]; then
   exit 1
 fi
 git -C "$SOURCE_DIR" checkout --detach --force "$DEPLOY_SHA"
+
+unset XIANGYANG_RELEASE_ARTIFACT_FILE
+if [[ "${3:-}" == --artifact ]]; then
+  # stdin is data, never shell. Keep it root-owned and delete it on every exit.
+  artifact_dir="$(mktemp -d /data/xiangyang-artifact.XXXXXX)"
+  trap 'rm -rf "$artifact_dir"' EXIT
+  trap 'exit 1' HUP INT QUIT TERM
+  node "$SOURCE_DIR/scripts/release-artifact.mjs" receive "$4" "$artifact_dir/bundle.xyb.gz"
+  export XIANGYANG_RELEASE_ARTIFACT_FILE="$artifact_dir/bundle.xyb.gz"
+  bash "$SOURCE_DIR/deploy/scripts/deploy-target.sh" "$TARGET" "$DEPLOY_SHA" < /dev/null
+  exit 0
+fi
 
 exec bash "$SOURCE_DIR/deploy/scripts/deploy-target.sh" "$TARGET" "$DEPLOY_SHA"

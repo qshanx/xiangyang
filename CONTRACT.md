@@ -12,6 +12,8 @@
 
 普通教练卡片提交后续答失败/停止时，安全历史投影可返回原 `agentRetry` 提交；页面“继续上次回复”复用同一请求及原消息，只更换执行 runId。已完成卡片提交同键重放读取并返回原 active answerRef，保留原评价入口，不生成新回答身份。保留已存正文、工具结果与卡片，所有迟到写入重验 runId；有后续讨论或成功回答身份时拒绝恢复。能力撤销或教学配置不再支持安全续答时保留原记录并拒绝重生成；恢复本身再次失败也保留页面已有正文/UI。该字段只供本人历史恢复，不公开私有调用凭证。错题自然对话同键恢复也复用原消息和新 runId，已保存等待卡片不再调用模型；原位续写使派生整理从零重建并撤销旧 token，保留原题与图片转写。普通页面在首次出卡后最终事务失败时，仅允许唯一的无数据库 ID assistant 通过已存在的 presentationId/version 匹配权威更新，绑定原消息 ID 并回显收据；歧义不绑定。显式 agentSubmission 的补充原文只作为卡片数据；普通和配置教学组装上下文时均跳过旧 AI_COACH_ANSWER 解析，含有效旧题引用、无效引用或损坏JSON也不能触发批改，失败恢复同样遵守。旧多选、判断、多空练习继续使用既有题卡协议及统一答案校验。
 
+普通 Agent 的初始检索及后续搜索共用本轮唯一来源编号，完整来源身份和元数据与工具收据原子保存到私有 `agentState.sourceCitations`，不增加 HTTP 字段。失败续答先重验当前教材权限，再沿原编号恢复来源，不重复搜索；缺失该快照的旧过程保留内容但拒绝续跑，不能用新检索结果重绑定旧引用。无新增迁移或历史回填；回滚保留读取、有效提交和此恢复检查，不删除来源快照。普通聊天含图 Agent 请求要求图文工具证明，配置教学原有文字限定保持。
+
 存储迁移 [20261022150000](backend/prisma/migrations/20261022150000_coach_agent_state/migration.sql) 仅新增 `chat_messages.agent_state` 和 `ai_models.agent_capability` 可空 JSONB。前者私有调用凭证由现有会话 owner 持有，只公开校验后的 UI/提交；错题复用原 JSON/CAS。后者是配置版本与网关实际路由绑定的能力证据，普通连接成功不能替代。旧数据 null 不重写。
 
 模型管理新增 `POST /ai-models/:id/test-agent` 和 `DELETE /ai-models/:id/agent-capability`，均要求当前 `admin_super` 和 `ai_model:edit`。前者用合成文本与图片验证同一路由的流式工具往返并保存能力证据；后者只撤销证据并审计，使后续请求使用文字兼容路径，不删除卡片、提交或模型连接。已开始的请求沿用现有取消机制。模型管理通过 [ChatModelRoute](backend/src/learning-core/public/v1/chat-model-route.ts) 解析现有别名，路由配置仍由网关适配器持有。

@@ -2471,7 +2471,7 @@ async *streamMessage(
     if (!nativeSingleAnswer && ordinaryConversation && dto.agentUiVersion === 1 && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
       const backup = model?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: model.fallbackModelId } }) : null
-      const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
+      const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup), !!dto.attachments?.some(item => item.type === 'image'))
       if (binding) {
         yield* this.streamAgentReply(session, userId, dto, studentName, gatewayModel, binding,
           buildConversationPrompt(chunks.map(chunk => chunk.content).join('\n\n'), options), llmQuestion, selectedKbIds,
@@ -2604,6 +2604,18 @@ async *streamMessage(
       : newCoachAgentState(runId)
     if (!initial || initial.runId !== runId || initial.status !== 'running') throw new ConflictException('本次回复已结束')
     if (process.resumeContent !== undefined && !sameCoachAgentBinding(initial.binding, binding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请重新发起交流。')
+    if (process.resumeContent !== undefined && !initial.sourceCitations) {
+      throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源，已保存内容保留，请重新发起交流。')
+    }
+    initial.sourceCitations ??= candidateSources
+    if (process.resumeContent !== undefined && initial.sourceCitations.length) {
+      const accessible = await this.filterAccessibleKbIds(userId, kbIds)
+      const documents = await this.prisma.knowledgeDocument.findMany({ where: { knowledgeBaseId: { in: accessible }, qualityStatus: { not: 3 } }, select: { id: true } })
+      const ids = new Set(documents.map(item => item.id))
+      if (!kbIds.length || accessible.length !== kbIds.length || initial.sourceCitations.some(source => !accessible.includes(source.knowledgeBaseId) || !ids.has(source.documentId))) {
+        throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教材范围已变化，已保存内容保留，请重新发起交流。')
+      }
+    }
     initial.binding = binding
     const { routeRevision, actualModel } = binding.primary.capability
     await this.prisma.$transaction(async tx => {
@@ -2632,7 +2644,7 @@ async *streamMessage(
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
-    const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准：' + JSON.stringify(initial.sourceCitations.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) }))) + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
     if (process.resumeContent !== undefined) {
       await owner.assertActive(signal)
@@ -2647,8 +2659,7 @@ async *streamMessage(
       if (!documents.length) return { sources: [] }
       const chunks = await this.retrieval.retrieve(query, accessible, 5, documents.map(item => item.id))
       const sources = await this.sourceCitations.resolve(chunks)
-      candidateSources.push(...sources)
-      return { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })) }
+      return { sources }
     }
     let agentUi = initial.ui
     const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)
@@ -2664,7 +2675,8 @@ async *streamMessage(
         agentUi = publicCoachAgentUi(row.agentState)!
         yield { type: 'agent_ui', agentUi, ...(owner.uiUpdates.length ? { agentUiUpdates: owner.uiUpdates } : {}) }; continue
       }
-      const sources = this.sourceCitations.selectForAnswer(event.content, candidateSources)
+      const saved = await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })
+      const sources = this.sourceCitations.selectForAnswer(event.content, readCoachAgentState(saved.agentState)?.sourceCitations || [])
       const persistence = await this.persistLearningUnitTurn({ sessionId: session.id, userId, expectedSessionKbIds: session.selectedKbIds,
         dto, studentName, assistantContent: event.content, responseSources: sources, evidenceContext, expectedInstructionVersionId, agentCompletion: { runId, waiting: event.waiting, signal } })
       const response = persistence.kind === 'replay' ? persistence.response : undefined

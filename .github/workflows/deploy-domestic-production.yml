@@ -8,7 +8,15 @@ on:
     inputs:
       release_tag:
         description: "已推送的 release-* 标签（用于重新发布同一版本）"
-        required: true
+        required: false
+        type: string
+      commit_sha:
+        description: "本地产物发布的 main 完整 SHA（与 release_tag 二选一）"
+        required: false
+        type: string
+      artifact_digest:
+        description: "可选：本地签名构建包 SHA256，附件位于 build-<SHA>"
+        required: false
         type: string
 
 permissions:
@@ -34,16 +42,23 @@ jobs:
         name: 确认 release 标签指向 main 提交
         env:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          release_tag="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            release_tag="$INPUT_RELEASE_TAG"
-          fi
-          [[ "$release_tag" =~ ^release-[A-Za-z0-9._-]+$ ]]
+          [[ -z "$ARTIFACT_DIGEST" || "$ARTIFACT_DIGEST" =~ ^[0-9a-f]{64}$ ]]
           git fetch --force origin main
-          git fetch --force origin "refs/tags/$release_tag:refs/tags/$release_tag"
-          release_sha="$(git rev-parse "$release_tag^{commit}")"
+          release_tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && -n "$INPUT_COMMIT_SHA" ]]; then
+            [[ -z "$INPUT_RELEASE_TAG" && "$INPUT_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+            release_sha="$INPUT_COMMIT_SHA"
+            release_tag=""
+          else
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then release_tag="$INPUT_RELEASE_TAG"; fi
+            [[ "$release_tag" =~ ^release-[A-Za-z0-9._-]+$ ]]
+            git fetch --force origin "refs/tags/$release_tag:refs/tags/$release_tag"
+            release_sha="$(git rev-parse "$release_tag^{commit}")"
+          fi
           test "$(git rev-parse origin/main)" = "$release_sha"
           bash scripts/require-successful-ci.sh "$release_sha"
           echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
@@ -103,8 +118,18 @@ jobs:
     environment: production
     timeout-minutes: 35
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+      - name: 发布前再次确认最新 local-ci 证明
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
+        run: bash scripts/require-successful-ci.sh "$DEPLOY_SHA"
       - name: 按 Git SHA 发布
         env:
+          ARTIFACT_DIGEST: ${{ inputs.artifact_digest }}
+          GH_TOKEN: ${{ github.token }}
           SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
           HOST: ${{ vars.DOMESTIC_SSH_HOST }}
@@ -116,8 +141,12 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
-          ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
-            "sudo -n /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
+          if [[ -n "$ARTIFACT_DIGEST" ]]; then
+            SSH_IDENTITY_FILE="$HOME/.ssh/domestic_deploy" bash deploy/scripts/send-domestic-artifact.sh domestic "$DEPLOY_SHA" "$ARTIFACT_DIGEST"
+          else
+            ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
+              "sudo -n /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
+          fi
 
   health:
     name: 发布后健康检查

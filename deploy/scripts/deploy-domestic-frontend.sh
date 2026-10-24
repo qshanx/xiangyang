@@ -89,11 +89,16 @@ git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/l
 tar -xf "$archive_file" -C "$release_dir"
 rm -f "$archive_file"
 
-(
-  cd "$release_dir/frontend"
-  npm ci
-  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" npm run build
-)
+if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
+  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
+    node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic-frontend "$release_dir"
+else
+  (
+    cd "$release_dir"
+    VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
+      node "$PROJECT_DIR/scripts/local-ci-build.mjs" frontend "$PROJECT_DIR/.runtime/release-build-cache" --install
+  )
+fi
 test -f "$release_dir/frontend/dist/index.html"
 
 if [[ -e "$frontend_dir/dist" ]]; then
