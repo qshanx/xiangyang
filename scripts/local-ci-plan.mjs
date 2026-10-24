@@ -263,9 +263,23 @@ const issue984TextbookReviewEvidenceFiles = new Set([
   'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-selected.png',
   'docs/acceptance/issue984-textbook-review-evidence/visuals/current-matrix-pixel-mask/triangle-p10-pdf-open.png',
 ])
-// #1074 已发布教材只读预览的五档截图与固定 DOM 记录，只作为验收材料；
+// #1074 版本化预览与 V18 合成路径的五档截图/固定记录，只作为验收材料；
 // 新文件或其他格式仍必须由 CI 规划器显式分类，不能借此放宽范围。
 const issue1074VersionedPreviewEvidenceFiles = new Set([
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-1024.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-1440.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-320.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-390.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/component-activity-430.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-1024.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-1440.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-320.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-390.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-430.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-source-1440.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/knowledge-base-source-320.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/original-text-before-after.png',
+  'docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/results.json',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser-evidence.json',
   'docs/acceptance/issue1074-grade7-math-structured-rag/versioned-preview-browser.tap',
   'docs/acceptance/issue1074-grade7-math-structured-rag/isolated-postgres-http-readback.redacted.json',

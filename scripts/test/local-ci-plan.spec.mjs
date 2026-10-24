@@ -213,6 +213,10 @@ test('#984 textbook review evidence allows only the committed redacted readback 
 test('#1074 versioned preview evidence keeps only its fixed screenshots outside business CI routing', () => {
   const prefix = 'docs/acceptance/issue1074-grade7-math-structured-rag/'
   const evidence = [
+    prefix + 'v18-ui-screenshots/results.json',
+    prefix + 'v18-ui-screenshots/original-text-before-after.png',
+    ...[320, 390, 430, 1024, 1440].flatMap(width => ['component-activity', 'knowledge-base'].map(name => `${prefix}v18-ui-screenshots/${name}-${width}.png`)),
+    ...[320, 1440].map(width => `${prefix}v18-ui-screenshots/knowledge-base-source-${width}.png`),
     prefix + 'versioned-preview-browser-evidence.json',
     prefix + 'versioned-preview-browser.tap',
     prefix + 'isolated-postgres-http-readback.redacted.json',
@@ -223,7 +227,12 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
   ]
   assert.equal(classify(evidence), 'docs')
   assert.equal(classify([...evidence, 'frontend/src/views/admin/KnowledgeBase.vue']), 'frontend')
+  assert.equal(classify([...evidence, 'deploy/scripts/deploy-domestic.sh']), 'partial', 'synthetic evidence does not remove release business gates')
   for (const path of [
+    prefix + 'v18-ui-screenshots/other.png',
+    prefix + 'v18-ui-screenshots/knowledge-base-667.png',
+    prefix + 'v18-ui-screenshots/results.mjs',
+    prefix + 'v18-ui-screenshots/results-copy.json',
     prefix + 'other.json',
     prefix + 'other.tap',
     prefix + 'versioned-preview-screenshots/versioned-preview-667.png',

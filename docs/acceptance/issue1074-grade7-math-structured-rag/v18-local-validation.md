@@ -85,3 +85,9 @@ ok 780 - knowledge-base V18 preview scrolls, opens source PDF, closes and return
 - `frontend/src/components/textbook/TextbookParts.vue`：`d6b7a801e47db26e881bd320052c4e5c29a408bdbd8bf8c53c81a53f4f22df21`
 - `frontend/src/utils/textbookOriginal.ts`：`812a53ec774b27bd0fa1df80b4e724b7d7651bd4c58164e175d70631beaa8648`
 - `frontend/test/structured-textbook-v3-reader.spec.mjs`：`1b762096946015faf7d311038b2298e4ce10db69ae8c37a4886cefe3ca882ffa`
+
+## 最终 CI 规划预检
+
+提交2c24的默认预检因新增14份合成截图/矩阵尚未登记而拒绝未知范围，没有执行全量。修正仅将这14个已复核文件加入既有#1074精确证据清单；相邻未知图、未知JSON/可执行文件保持拒绝，混入知识库代码或发布脚本保持原业务范围。只读规划结果为 backend/config/frontend/ocr 的 partial，未缩小部署所需门禁。该修改再由 config 组件检查，并在最终干净提交正式签证；后续结果以Issue和绑定提交的证明为准。
+- `scripts/local-ci-plan.mjs`：`aab63f0f7bd6465b3b60965f8312bd8d306df3651b53d7b727645401065ec209`
+- `scripts/test/local-ci-plan.spec.mjs`：`d44e23d08bd5ae685acae52611533908a4156d582f0cf60b45ce82fc4cc6b5c2`
