@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -203,20 +203,36 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
   }
 })
 
-test('timeout kills a reviewer that ignores SIGTERM and waits for it to exit', async () => {
+test('timeout kills a reviewer that ignores SIGTERM and waits for it to exit', async t => {
   const root = mkdtempSync(join(tmpdir(), 'review-timeout-'))
   const savedPath = process.env.PATH
   const previousBinary = process.env.PR_REVIEW_CODEX_BIN
+  let timedOut
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   try {
     mkdirSync(join(root, 'bin'))
     const pidFile = join(root, 'pid')
-    writeFileSync(join(root, 'bin/codex'), `#!/bin/bash\ntrap '' TERM\necho $$ > '${pidFile}'\nwhile true; do sleep 1; done\n`, { mode: 0o755 })
+    writeFileSync(join(root, 'bin/codex'), `#!/bin/bash\ntrap '' TERM\necho $$ > '${pidFile}.ready'\n/bin/mv '${pidFile}.ready' '${pidFile}'\nwhile true; do sleep 1; done\n`, { mode: 0o755 })
     process.env.PATH = `${root}/bin:${savedPath}`
     process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
-    await assert.rejects(invokeCodex(root, 'fixture', join(root, 'schema'), join(root, 'out'), join(root, 'log'), 1000), /超时/)
+    timedOut = assert.rejects(invokeCodex(root, 'fixture', join(root, 'schema'), join(root, 'out'), join(root, 'log'), 1000), /超时/)
+    void timedOut.catch(() => {})
+    // Start the timeout assertion after the fixture has installed its TERM trap.
+    const startedBy = Date.now() + 10_000
+    while (!existsSync(pidFile)) {
+      assert.ok(Date.now() < startedBy, 'reviewer fixture did not become ready')
+      await new Promise(resolve => setImmediate(resolve))
+    }
     const pid = Number(readFileSync(pidFile, 'utf8'))
+    t.mock.timers.tick(1000)
+    assert.doesNotThrow(() => process.kill(pid, 0), 'the TERM-ignoring reviewer must survive until forced kill')
+    t.mock.timers.tick(1000)
+    await timedOut
     assert.throws(() => process.kill(pid, 0), error => error.code === 'ESRCH')
   } finally {
+    t.mock.timers.tick(2000)
+    await timedOut?.catch(() => {})
+    t.mock.timers.reset()
     process.env.PATH = savedPath
     if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
     rmSync(root, { recursive: true, force: true })
