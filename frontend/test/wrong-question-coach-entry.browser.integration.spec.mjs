@@ -568,7 +568,7 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
       const selector = 'textarea[aria-label="给教练的消息"]'
-      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await page.waitForFunction(() => document.querySelector('textarea[aria-label="给教练的消息"]')?.placeholder.includes('按住空格'))
       await page.$eval(selector, el => { el.value = '甲'.repeat(3995); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); el.setSelectionRange(3995, 3995) })
       await page.keyboard.down('Space')
       await page.waitForFunction(() => document.querySelector('.voice-recording-feedback[role="status"]')?.textContent.includes('松开空格'))
@@ -603,7 +603,7 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
 test('错题教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
-      await page.waitForFunction(() => document.querySelector('.voice-input-hint')?.textContent.includes('按住空格'))
+      await page.waitForFunction(() => document.querySelector('textarea[aria-label="给教练的消息"]')?.placeholder.includes('按住空格'))
       const hold = await verifyHoldSpace(page, 'textarea[aria-label="给教练的消息"]', received, 'wrong_question', '1')
       assert.equal(requests.length, 0, 'voice draft is never sent automatically')
       await page.click('.composer button[type="submit"]')
