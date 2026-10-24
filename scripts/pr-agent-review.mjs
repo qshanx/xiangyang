@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, lstatSync, realpathSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -251,6 +251,22 @@ function capture(cwd, bodyFile) {
     const current = gitSource(cwd, head, path, true), baseline = gitSource(cwd, base, path, true)
     if (!current.absent || !baseline.absent) { modules.push(current); baselineModules.push(baseline) }
   }
+  // Entries may reuse the root context and point at root contracts instead of a sibling file;
+  // capture the referenced governing documents so both axes see their head and base versions.
+  const governing = new Set(['CONTEXT.md', 'CONTRACT.md', 'ARCHITECTURE.md'])
+  const capturedMaterials = new Set([...modulePaths, ...modulePaths.map(path => path.replace(/AGENTS\.md$/, 'CONTEXT.md'))])
+  for (const module of modules.filter(item => !item.absent && item.path.endsWith('AGENTS.md'))) {
+    for (const link of module.content.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
+      if (!governing.has(link[1].split('/').pop())) continue
+      if (posix.isAbsolute(link[1])) throw new Error(`模块入口引用了无法解析的契约文档：${module.path} -> ${link[1]}`)
+      const resolved = posix.normalize(posix.join(posix.dirname(module.path), link[1]))
+      if (resolved === '..' || resolved.startsWith('../')) throw new Error(`模块入口引用了仓库外的契约文档：${module.path} -> ${link[1]}`)
+      if (capturedMaterials.has(resolved)) continue
+      capturedMaterials.add(resolved)
+      modules.push(gitSource(cwd, head, resolved))
+      baselineModules.push(gitSource(cwd, base, resolved, true))
+    }
+  }
   const changeUnits = captureChangeUnits(cwd, base, head)
   const issues = sources.issues.map(number => ({
     issue: JSON.parse(command('gh', ['issue', 'view', String(number), '--repo', repo, '--json', 'number,title,body,state,updatedAt'], cwd)),
@@ -258,13 +274,17 @@ function capture(cwd, bodyFile) {
   }))
   const requiredStandards = ['docs/agents/spec-contract.md', 'docs/agents/pr-review-lessons.md', 'docs/agents/pr-agent-review.md']
   const standardPaths = ['AGENTS.md', ...requiredStandards, 'design.md']
-  const standards = standardPaths.filter(path => requiredStandards.includes(path) || existsSync(join(cwd, path)))
-    .map(path => ({ path, content: command('git', ['show', `${head}:${path}`], cwd) }))
+  const standards = standardPaths.flatMap(path => {
+    const source = gitSource(cwd, head, path, !requiredStandards.includes(path) && !existsSync(join(cwd, path)))
+    return source.absent ? [] : [source]
+  })
   // A newly introduced lesson book or review method has no base version. Only absence is optional;
-  // malformed refs, unreadable objects and missing base Spec rules must still fail.
-  const baselineStandards = standardPaths.filter(path => path === 'docs/agents/spec-contract.md'
-    || command('git', ['ls-tree', '--name-only', base, '--', path], cwd))
-    .map(path => ({ path, content: command('git', ['show', `${base}:${path}`], cwd) }))
+  // malformed refs, unreadable objects, non-regular files and missing base Spec rules must still fail.
+  const baselineStandards = standardPaths.flatMap(path => {
+    const source = gitSource(cwd, base, path, path !== 'docs/agents/spec-contract.md'
+      && !command('git', ['ls-tree', '--name-only', base, '--', path], cwd))
+    return source.absent ? [] : [source]
+  })
   const requirements = { repo, body, specs, baselineSpecs, issues, standards, baselineStandards, modules, baselineModules, reviewScope, changeUnits, criteria: sources.criteria, runtime, reviewSkill }
   return { identity: { head, tree, base, requirementsHash: digest(JSON.stringify(requirements)), reviewPolicyHash: digest(readFileSync(new URL('./pr-agent-review.mjs', import.meta.url))) }, repo, main, runtime, requirements, diff }
 }

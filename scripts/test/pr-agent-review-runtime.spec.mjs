@@ -427,3 +427,98 @@ test('timeout kills a reviewer that ignores SIGTERM and waits for it to exit', a
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('module entry contract pointers reach both stages and non-regular standards fail closed', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-runtime-contracts-'))
+  const skillRoot = mkdtempSync(join(tmpdir(), 'review-skills-contracts-'))
+  const savedPath = process.env.PATH
+  const previousBinary = process.env.PR_REVIEW_CODEX_BIN
+  const previousComments = process.env.REVIEW_FIXTURE_COMMENTS_FILE
+  const previousModel = process.env.PR_REVIEW_MODEL
+  const previousReasoning = process.env.PR_REVIEW_REASONING
+  try {
+    mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true })
+    mkdirSync(join(root, 'docs/agents/module'), { recursive: true }); mkdirSync(join(root, '.runtime'))
+    const gitBinary = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+    const git = (...args) => execFileSync(gitBinary, args, { cwd: root, stdio: 'pipe' }).toString().trim()
+    git('init'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'Fixture')
+    writeFileSync(join(root, '.gitignore'), '.runtime/\n')
+    git('config', 'core.excludesFile', join(root, 'ignore'))
+    writeFileSync(join(root, 'ignore'), 'bin/\nignore\n')
+    writeFileSync(join(root, 'AGENTS.md'), 'Scoped changes only.\n')
+    const contractPath = 'docs/agents/spec-contract.md', lessonsPath = 'docs/agents/pr-review-lessons.md', methodPath = 'docs/agents/pr-agent-review.md'
+    const modulePath = 'docs/agents/module/AGENTS.md', taskPath = 'docs/specs/task.md'
+    const rootContracts = { 'CONTEXT.md': 'context', 'CONTRACT.md': 'contract', 'ARCHITECTURE.md': 'architecture' }
+    for (const [name, kind] of Object.entries(rootContracts)) writeFileSync(join(root, name), `Baseline ${kind} text.\n`)
+    writeFileSync(join(root, contractPath), 'Baseline contract fixture.\n')
+    writeFileSync(join(root, modulePath), 'Baseline module reads [CONTEXT](../../../CONTEXT.md), [CONTRACT](../../../CONTRACT.md) and [ARCHITECTURE](../../../ARCHITECTURE.md).\n')
+    git('add', '.'); git('commit', '-m', 'baseline'); git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    const task = 'AC-01: fixed public behavior\n```review-scope\n' + JSON.stringify({ moduleEntrypoints: [modulePath], preservedBehaviors: [], noPreservationReason: 'Fixture module has no preserved behavior.' }) + '\n```\n'
+    writeFileSync(join(root, taskPath), task)
+    writeFileSync(join(root, contractPath), 'Current contract fixture.\n')
+    writeFileSync(join(root, lessonsPath), 'Current lessons fixture.\n')
+    writeFileSync(join(root, methodPath), 'Current method fixture.\n')
+    for (const [name, kind] of Object.entries(rootContracts)) writeFileSync(join(root, name), `Current ${kind} text.\n`)
+    writeFileSync(join(root, modulePath), 'Current module reads [CONTEXT](../../../CONTEXT.md), [CONTRACT](../../../CONTRACT.md) and [ARCHITECTURE](../../../ARCHITECTURE.md).\n')
+    git('add', '.'); git('commit', '-m', 'implement fixture')
+    const baseSha = git('rev-parse', 'origin/main')
+    const body = join(skillRoot, 'body.md')
+    writeFileSync(body, '关联 #1012\nSpec: docs/specs/task.md\n验收范围: AC-01\n')
+    const commentsFile = join(root, '.runtime/comments.json')
+    writeFileSync(commentsFile, '[]')
+    const skillPath = 'engineering/pr-review/SKILL.md', verificationPath = 'engineering/pr-review/verification.md'
+    mkdirSync(join(skillRoot, 'engineering/pr-review'), { recursive: true })
+    writeFileSync(join(skillRoot, skillPath), '# Local PR review\nRead [verification](verification.md) first.\n')
+    writeFileSync(join(skillRoot, verificationPath), 'Verify with fixed evidence only.\n')
+    symlinkSync(skillRoot, join(root, '.runtime/pr-review-skills'), 'dir')
+    writeFileSync(join(root, 'bin/gh'), '#!/bin/sh\ncase "$1" in repo) echo fixture/repo;; issue) echo "{\\"number\\":1012,\\"body\\":\\"fixed\\"}";; api) cat "$REVIEW_FIXTURE_COMMENTS_FILE";; *) exit 1;; esac\n', { mode: 0o755 })
+    writeFileSync(join(root, 'bin/codex'), `#!/usr/bin/env node
+const {readFileSync,writeFileSync,appendFileSync}=require('node:fs');
+if(process.argv.includes('--version')){console.log('codex-cli fixture-1');process.exit(0);}
+(async()=>{let input='';for await(const chunk of process.stdin)input+=chunk;
+const identity=JSON.parse(input.match(/身份必须原样回填：(.*)\\n/)[1]);
+const snapshot=process.argv[process.argv.indexOf('-C')+1];
+const material=JSON.parse(readFileSync(snapshot+'/.pr-review-input/requirements.json','utf8'));
+appendFileSync(process.env.REVIEW_MATERIALS_LOG,JSON.stringify({modules:material.modules,baselineModules:material.baselineModules})+'\\n');
+const spec=input.includes('审查轴：Spec。');
+const report={...identity,verdict:'pass',findings:[],criteria:spec?[{id:'AC-01',verdict:'pass',evidence:'fixture public result'}]:[],changes:spec?material.changeUnits.map(unit=>({unitIds:[unit.id],behavior:'Fixture behavior',kind:'direct',acIds:['AC-01'],basis:'Confirmed fixture rule',necessity:'',verdict:'pass',evidence:'Fixture matched the fixed diff'})):[],preservedBehaviors:[],limitations:[]};
+writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(report));})().catch(error=>{process.stderr.write(String((error&&error.message)||error));process.exit(1)});
+`, { mode: 0o755 })
+    process.env.PATH = `${root}/bin:${savedPath}`
+    process.env.PR_REVIEW_CODEX_BIN = join(root, 'bin/codex')
+    process.env.REVIEW_FIXTURE_COMMENTS_FILE = commentsFile
+    process.env.REVIEW_MATERIALS_LOG = join(root, '.runtime', 'materials-log')
+    delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING
+    const receipt = await review(root, body)
+    assert.doesNotThrow(() => verify(root, body, receipt))
+    const requirements = JSON.parse(readFileSync(join(receipt, '../requirements.json'), 'utf8'))
+    for (const [name, kind] of Object.entries(rootContracts)) {
+      assert.equal(requirements.modules.find(item => item.path === name).content, `Current ${kind} text.`)
+      assert.equal(requirements.baselineModules.find(item => item.path === name).content, `Baseline ${kind} text.`)
+    }
+    assert.ok(!requirements.modules.some(item => item.path === 'docs/agents/module/CONTEXT.md'), 'a root-context entry must not invent a sibling CONTEXT')
+    for (const material of readFileSync(process.env.REVIEW_MATERIALS_LOG, 'utf8').trim().split('\n').map(JSON.parse)) {
+      assert.ok(material.modules.some(item => item.path === 'CONTRACT.md') && material.baselineModules.some(item => item.path === 'CONTRACT.md'), 'both reviewers must receive the referenced contracts for head and base')
+    }
+    // A required standard replaced by a Git symlink must stop the review instead of reading link text.
+    rmSync(join(root, lessonsPath)); symlinkSync('outside-target.md', join(root, lessonsPath))
+    git('add', lessonsPath); git('commit', '-m', 'symlink required standard fixture')
+    await assert.rejects(review(root, body), error => error.message.includes('缺少必要的普通跟踪文件') && error.message.includes(lessonsPath))
+    // The same regular-file rule protects the baseline side of the standards.
+    rmSync(join(root, lessonsPath)); writeFileSync(join(root, lessonsPath), 'Current lessons fixture.\n'); git('add', lessonsPath); git('commit', '-m', 'restore lessons fixture')
+    writeFileSync(join(root, 'bin/git'), `#!/usr/bin/env node
+if(process.argv[2]==='ls-tree'&&process.argv[3]==='${baseSha}'&&process.argv.some(argument=>argument==='${methodPath}')){process.stdout.write('120000 blob 0123456789abcdef0123456789abcdef01234567\\t${methodPath}\\n');process.exit(0);}
+require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.argv.slice(2),{stdio:'inherit'});
+`, { mode: 0o755 })
+    try {
+      await assert.rejects(review(root, body), error => error.message.includes('缺少必要的普通跟踪文件') && error.message.includes(methodPath))
+    } finally { rmSync(join(root, 'bin/git')) }
+  } finally {
+    process.env.PATH = savedPath
+    if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
+    if (previousComments === undefined) delete process.env.REVIEW_FIXTURE_COMMENTS_FILE; else process.env.REVIEW_FIXTURE_COMMENTS_FILE = previousComments
+    if (previousModel === undefined) delete process.env.PR_REVIEW_MODEL; else process.env.PR_REVIEW_MODEL = previousModel
+    if (previousReasoning === undefined) delete process.env.PR_REVIEW_REASONING; else process.env.PR_REVIEW_REASONING = previousReasoning
+    rmSync(root, { recursive: true, force: true }); rmSync(skillRoot, { recursive: true, force: true })
+  }
+})

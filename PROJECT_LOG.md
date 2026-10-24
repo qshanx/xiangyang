@@ -1,3 +1,7 @@
+## [2026-10-24] fix | #1078 评审材料捕获入口契约与软链接拒绝
+
+两条 Codex P2：模块入口仅派生同目录 CONTEXT，而课时五步与 AI 教练入口复用根 CONTEXT 并引用根 CONTRACT／ARCHITECTURE，首轮冻结上下文缺这些治理文档；必需标准文件被换成 Git symlink 时 `git show` 只取到链接目标文本，审查不失败关闭。现按入口链接捕获引用的根契约并连同 base 版本进入固定输入（引用越界即停止、按已捕获材料去重），必需标准改经普通跟踪文件校验读取（软链接按缺失拒绝，当前与基线同规则，仅缺失可选）；`docs/agents/pr-agent-review.md` 同步两处约定。运行回归新增入口契约捕获、无同目录 CONTEXT 不虚构、当前侧 symlink 拒绝与基线侧 120000 拒绝，`pr-agent-review` 三套件 13/13 通过。正式部分 CI、双轴复审与 PR 状态随精确提交追加 #1086；本轮不合并、不关闭 Issue。
+
 ## [2026-10-23] verification | #1078 正式审查证据可达性补齐
 
 `6f538f97` 默认 docs 通过，继承脚本相同的 `935c259e` config 285/285。正式 Spec 通过本次 11 项 AC，Standards 无明确违规但因完整 CI 结果及探针原件位于快照外而 not_verified，统一入口停止，未推送或创建新 PR。按 [补证范围](https://github.com/qshanx/xiangyang/issues/1078#issuecomment-6355072829) 将已执行 CI、旧新版遗漏保护 B 的同例探针、两轮真实模型输入/断言/最终输出及仅含工具调用的读取记录归档到 `docs/acceptance/issue1078-pr-review/`，由 TESTS 链接；本机路径脱敏，首轮读序失败和本次未验证回执保留。此为证据可达性修正，不改运行器、规则或已确认范围；新文档提交的默认 CI、双轴复审和 PR 操作状态继续追加 #1078，人工实测与 AC-09 仍待完成。
