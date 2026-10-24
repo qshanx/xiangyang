@@ -4,143 +4,217 @@ import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
 
-async function archiveOptionsSettled(page) {
-  await page.waitForSelector('.archive-actions [role=option]', { visible: true })
-  await page.waitForFunction(() => {
-    const popper = document.querySelector('.archive-actions .el-select__popper')
-    return popper && getComputedStyle(popper).transform === 'none' && ![...popper.classList].some(name => /(?:enter|leave)-(?:active|from|to)$/.test(name)) && popper.getAnimations().every(animation => animation.playState !== 'running')
-  })
-}
-
-test('先无目标本收录，再选已有或新建本归档，失败保留题目并可重试', { skip: !base || !chrome, timeout: 45000 }, async () => {
+test('列表选题在手机和电脑加入已有或新建本，失败保留选择且不改学科和原答', { skip: !base || !chrome, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
-  const books = [{ id: 7, name: '第一次月考', count: 0 }]
-  const candidate = { id: 'candidate-a', revision: 1, selected: true, status: 'ready', regions: [{ pageId: 'page-a', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, wrongQuestionId: null, error: null }
-  const batch = { id: 'archive-batch', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', status: 'draft', acquisitionStatus: 'ended', targetNotebookId: null, pages: [{ id: 'page-a', width: 1, height: 1, order: 0 }], candidates: [candidate] }
-  const writes = [], question = { id: 42, notebookId: null, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' }
-  let collectCount = 0, archiveFails = true, releaseArchiveFailure, classificationFails = true, savedSubject = '数学'
   try {
-    const page = await browser.newPage(); page.setDefaultTimeout(6000)
-    await page.setViewport({ width: 390, height: 844 })
-    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'archive-fixture'); localStorage.setItem('xy-role', 'student') })
+    const page = await browser.newPage(); page.setDefaultTimeout(5000)
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'list-archive-fixture'); localStorage.setItem('xy-role', 'student') })
+    const books = [{ id: 7, name: '第一次月考', count: 0 }]
+    const questions = [41, 42].map(id => ({ id, questionId: id, notebookId: null, subject: id === 41 ? '数学' : null, title: `保留原题${id}`, userAnswer: '原作答', resolved: false, wrongCount: 1, knowledgePoints: [] }))
+    const writes = []; let fail = true
     await page.setRequestInterception(true)
-    page.on('request', request => {
-      const path = new URL(request.url()).pathname
-      if (!path.startsWith('/api/')) return void request.continue()
-      const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      const reply = data => r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
       if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
-      if (path === '/api/student/wrong-questions') {
-        if (classificationFails) { classificationFails = false; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '分类暂不可用' }) }) }
-        return void reply([{ id: 42, subject: savedSubject }])
-      }
+      if (path === '/api/student/wrong-questions') return void reply(questions)
       if (path === '/api/student/wrong-question-notebooks') {
-        if (request.method() === 'POST') { const book = { id: 8, name: JSON.parse(request.postData()).name, count: 0 }; books.push(book); return void reply(book) }
-        return void reply(books)
+        if (r.method() === 'POST') { const book = { id: books.length + 7, name: JSON.parse(r.postData()).name, count: 0 }; books.push(book); return void reply(book) }
+        return void reply(books.map(book => ({ ...book, count: questions.filter(q => q.notebookId === book.id).length })))
       }
       if (/wrong-question-notebooks\/\d+\/questions$/.test(path)) {
-        writes.push({ path, body: JSON.parse(request.postData()) })
-        if (archiveFails) { archiveFails = false; releaseArchiveFailure = () => request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '网络暂时不可用' }) }); return }
-        question.notebookId = Number(path.split('/').at(-2)); return void reply({ success: true })
+        const body = JSON.parse(r.postData()); writes.push(body)
+        if (fail) { fail = false; return void r.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '暂不可用' }) }) }
+        questions.filter(q => body.wrongQuestionIds.includes(q.id)).forEach(q => { q.notebookId = Number(path.split('/').at(-2)) })
+        return void reply({ success: true })
       }
+      return void reply([])
+    })
+    let keyboardEntry = true
+    const assertSinglePickerFocus = async (method) => {
+      const rings = await page.$eval('.notebook-picker .el-select__wrapper', wrapper => {
+        const style = getComputedStyle(wrapper)
+        const inputStyle = getComputedStyle(wrapper.querySelector('input[role=combobox]'))
+        return Number(parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== 'none')
+          + Number(style.boxShadow !== 'none')
+          + Number(parseFloat(inputStyle.outlineWidth) > 0 && inputStyle.outlineStyle !== 'none')
+      })
+      assert.equal(rings, 1, `${method}聚焦选本时只保留一层清晰高亮`)
+    }
+    const enterOrganizer = async (screenshotKey) => {
+      assert.equal(await page.$('.header-actions > [data-testid=list-archive-start]'), null, '正常工具栏只保留选本下拉，不并列选题归本按钮')
+      if (screenshotKey && process.env.CORE_CI_ARTIFACTS) await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/notebook-toolbar-${screenshotKey}.png`, fullPage: true })
+      if (screenshotKey) {
+        await page.focus('.notebook-picker input[role=combobox]')
+        await page.keyboard.down('Shift'); await page.keyboard.press('Tab'); await page.keyboard.up('Shift')
+        await page.keyboard.press('Tab')
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'combobox')
+        await assertSinglePickerFocus('键盘')
+      }
+      await page.click('.notebook-picker input[role=combobox]')
+      await page.waitForSelector('.wrongbook-picker-menu [data-testid=list-archive-start]:not(:disabled)', { visible: true })
+      await page.waitForFunction(() => !document.querySelector('.wrongbook-picker-menu[class*="enter-active"]'))
+      await assertSinglePickerFocus('鼠标展开')
+      assert.match(await page.$eval('[data-testid=list-archive-start]', e => e.textContent), /整理错题/)
+      const bounds = await page.$eval('[data-testid=list-archive-start]', element => { const r = element.getBoundingClientRect(); return { width: r.width, height: r.height } })
+      assert.ok(bounds.width >= 44 && bounds.height >= 44, '整理入口触摸尺寸至少44px')
+      if (screenshotKey && process.env.CORE_CI_ARTIFACTS) await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/notebook-menu-${screenshotKey}.png`, fullPage: true })
+      if (keyboardEntry) {
+        await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'create-notebook-option', '保留既有新建本键盘入口')
+        await page.keyboard.press('Tab')
+        assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), 'list-archive-start', `整理入口可通过Tab到达：${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 250))}`)
+        await page.keyboard.press('Enter'); keyboardEntry = false
+      } else await page.click('[data-testid=list-archive-start]')
+      await page.waitForSelector('.book-toolbar .list-archive', { visible: true })
+      assert.equal(await page.$('.book-toolbar .command-bar'), null, '整理状态替换原工具栏，不叠加两套操作')
+    }
+    for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 430, 390, 320]) {
+      await page.setViewport({ width, height: 900 })
+      await page.goto(`${base}/student/wrong-book?book=list&status=all`)
+      await page.waitForSelector('.question-row', { visible: true })
+      await page.$eval('[data-student-garden]', (root, theme) => { root.dataset.studentStyle = theme }, theme)
+      await enterOrganizer(`${theme}-${width}`)
+      await page.click('.question-row:nth-child(1)'); await page.click('.question-row:nth-child(2)')
+      assert.equal(new URL(page.url()).searchParams.has('detail'), false, '选题不打开详情或开始学习')
+      assert.match(await page.$eval('.list-archive', e => e.textContent), /已选 2 题/)
+      const controls = await page.$$eval('.list-archive .el-select__wrapper, .list-archive > .el-button', elements => elements.map(element => { const r = element.getBoundingClientRect(); return { width: r.width, height: r.height, left: r.left, right: r.right } }))
+      assert.ok(controls.every(r => r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= width), `${theme}/${width}: 归本控件44px且不超出屏幕`)
+      if (process.env.CORE_CI_ARTIFACTS) await page.screenshot({ path: `${process.env.CORE_CI_ARTIFACTS}/list-archive-${theme}-${width}.png`, fullPage: true })
+      await page.waitForSelector('.list-archive input[role=combobox]:not(:disabled)', { visible: true })
+      await page.click('.list-archive input[role=combobox]')
+      await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('.list-archive .el-select__placeholder')?.textContent.includes('第一次月考'))
+      const failedAttempt = fail
+      await page.click('[data-testid=list-archive-submit]')
+      if (failedAttempt) {
+        await page.waitForSelector('.list-archive [role=alert]')
+        assert.match(await page.$eval('.list-archive', e => e.textContent), /已选 2 题/)
+        await page.click('[data-testid=list-archive-submit]')
+      }
+      await page.waitForSelector('.book-toolbar .command-bar', { visible: true })
+      assert.ok(questions.every(q => q.notebookId === 7))
+      await enterOrganizer(); await page.click('.question-row:nth-child(1)')
+      await page.click('[data-testid=list-archive-create]')
+      await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
+      await page.type('[aria-label="错题本名称"]', `月考-${theme}-${width}`)
+      await page.click('[data-testid=create-notebook-submit]')
+      await page.waitForFunction(() => document.querySelector('.list-archive') === null && document.querySelector('.book-toolbar .command-bar') && !document.querySelector('.el-overlay-dialog')?.getBoundingClientRect().height)
+      assert.equal(questions[0].notebookId, books.at(-1).id)
+      assert.equal(questions[1].notebookId, 7)
+      await page.reload(); await page.waitForSelector('.question-row', { visible: true })
+      assert.ok(questions.every(q => q.userAnswer === '原作答'))
+      assert.deepEqual(questions.map(q => q.subject), ['数学', null])
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      await enterOrganizer(); await page.click('.question-row:nth-child(1)')
+      const count = writes.length
+      await page.click('[data-testid=list-archive-cancel]')
+      await page.waitForSelector('.book-toolbar .command-bar', { visible: true })
+      assert.equal(writes.length, count, '取消选题不写归属')
+      await page.click('.question-row:nth-child(1)'); await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+      await page.goto(`${base}/student/wrong-book?book=list&status=all`)
+    }
+    assert.deepEqual(writes[0], { wrongQuestionIds: [41, 42] })
+  } finally { await browser.close() }
+})
+
+test('单题录入确认加入后返回错题本，丢响应回读不重复收录或自动开始学习', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(5000)
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'manual-collect-fixture'); localStorage.setItem('xy-role', 'student') })
+    const candidate = { id: 'manual-c1', revision: 1, selected: true, status: 'ready', wrongQuestionId: null, regions: [{ pageId: 'p1', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '单题原文', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
+    const batch = { id: 'manual-collect', revision: 1, contractVersion: 1, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: null, status: 'draft', acquisitionStatus: 'ended', pages: [{ id: 'p1', order: 0, width: 1, height: 1 }], candidates: [candidate] }
+    let count = 0, loseResponse = false, studyWrites = 0
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      const reply = data => r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path.endsWith('/image')) return void r.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
       if (path.endsWith('/presentation')) { batch.revision++; return void reply(batch) }
-      if (path.endsWith('/verify')) { candidate.verification = JSON.parse(request.postData()).verification; candidate.revision++; batch.revision++; return void reply(batch) }
+      if (path.endsWith('/recognize')) { candidate.status = 'ready'; candidate.revision++; batch.revision++; return void reply(candidate) }
       if (path.endsWith('/collect')) {
-        const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, null)
+        const body = JSON.parse(r.postData())
+        count++; assert.equal(body.targetNotebookId, null)
+        assert.equal(body.expectedBatchRevision, batch.revision)
+        assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }])
+        assert.ok(body.requestId)
+        candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.revision++
+        if (loseResponse) return void r.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '结果未送达' }) })
+        return void reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
+      }
+      if (/\/(conversation|teacher|map|action)$/.test(path)) studyWrites++
+      if (path.endsWith('/manual-collect')) return void reply(batch)
+      return void reply([])
+    })
+    for (const width of [1440, 390]) {
+      candidate.status = 'located'; candidate.wrongQuestionId = null; loseResponse = width === 390
+      await page.setViewport({ width, height: 900 })
+      await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=manual-collect`)
+      await page.waitForSelector('.manual-crop .manual-primary:not(:disabled)'); await page.click('.manual-crop .manual-primary')
+      await page.waitForSelector('.manual-review .review-footer button.primary:not(:disabled)')
+      assert.match(await page.$eval('.manual-review .review-footer button.primary', e => e.textContent), /加入错题本/)
+      await page.click('.manual-review .review-footer button.primary')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(count, width === 1440 ? 1 : 2); assert.equal(studyWrites, 0)
+      await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=manual-collect`)
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(count, width === 1440 ? 1 : 2, '恢复已收录草稿只返回，不重收录')
+    }
+  } finally { await browser.close() }
+})
+
+test('无目标本收录后直接返回错题本，刷新保留后端学科且不再展示归档页', { skip: !base || !chrome, timeout: 45000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(6000)
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'archive-fixture'); localStorage.setItem('xy-role', 'student') })
+    const candidate = { id: 'candidate-a', revision: 1, selected: true, status: 'ready', regions: [{ pageId: 'page-a', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: { title: '计算 1+1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' }, wrongQuestionId: null, error: null }
+    const batch = { id: 'archive-batch', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', status: 'draft', acquisitionStatus: 'ended', targetNotebookId: null, pages: [{ id: 'page-a', width: 1, height: 1, order: 0 }], candidates: [candidate] }
+    let collectCount = 0, savedSubject = '数学'
+    await page.setRequestInterception(true)
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (!path.startsWith('/api/')) return void r.continue()
+      const reply = data => r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+      if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+      if (path === '/api/student/wrong-questions') return void reply([{ id: 42, questionId: 42, notebookId: null, subject: savedSubject, title: '计算 1+1', userAnswer: '3', resolved: false, wrongCount: 1, knowledgePoints: [] }])
+      if (path === '/api/student/wrong-question-notebooks') return void reply([{ id: 7, name: '第一次月考', count: 0 }])
+      if (path.endsWith('/presentation')) { batch.revision++; return void reply(batch) }
+      if (path.endsWith('/verify')) { candidate.verification = JSON.parse(r.postData()).verification; candidate.revision++; batch.revision++; return void reply(batch) }
+      if (path.endsWith('/collect')) {
+        assert.equal(JSON.parse(r.postData()).targetNotebookId, null)
         collectCount++; candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.revision++; batch.status = 'completed'
         return void reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }])
       }
       if (path.endsWith('/archive-batch')) return void reply(batch)
-      if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+      if (path.endsWith('/image')) return void r.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
       return void reply([])
     })
-    await page.goto(`${base}/student/photo-study?mode=collect&batch=archive-batch`)
-    await page.waitForSelector('.collection-primary:not(:disabled)')
-    assert.equal(await page.$('.target-row'), null, '选本不再占用拍题核对步骤')
-    assert.match(await page.$eval('.candidate-subject', e => e.textContent), /数学/)
-    await page.click('.collection-primary')
-    await page.waitForSelector('[aria-label="归档已收录错题"]')
-    await page.waitForSelector('[aria-label="已收录题目的学科分类"] button')
-    assert.match(await page.$eval('.subject-summary', e => e.textContent), /学科分类暂未读取/)
-    await page.click('.subject-summary button')
-    await page.waitForFunction(() => document.querySelector('.subject-summary')?.textContent.includes('数学 · 1 题'))
-    assert.match(await page.$eval('.archive-actions label', e => e.textContent), /个人错题本（可选整理）/)
-    assert.match(await page.$eval('.collection-archive', e => e.textContent), /无需再选择学科/)
-    assert.equal(question.notebookId, null, '尚未归档也已收录')
-    assert.equal(collectCount, 1)
-    assert.ok(await page.$('.archive-actions .el-select'), '归档选择器使用正式 Element Plus 控件')
-    assert.equal(await page.$$eval('.archive-actions > .el-button', buttons => buttons.length), 2, '归档操作使用正式 Element Plus 按钮')
-    for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1440, 390]) {
+      candidate.status = 'ready'; candidate.wrongQuestionId = null; batch.status = 'draft'
       await page.setViewport({ width, height: 900 })
-      await page.$eval('[data-student-garden]', (root, theme) => { root.dataset.studentStyle = theme }, theme)
-      await page.$eval('.collection-archive', element => element.scrollIntoView({ block: 'center' }))
-      const controls = await page.$$eval('.archive-actions .el-select__wrapper, .archive-actions > .el-button', elements => elements.map(element => {
-        const rect = element.getBoundingClientRect(), hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-        return { width: rect.width, height: rect.height, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, visible: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight, hit: !!hit && (hit === element || element.contains(hit)), hitElement: hit?.className }
-      }))
-      assert.ok(controls.every(control => control.width >= 44 && control.height >= 44 && control.visible && control.hit), `${theme}/${width}: controls keep a visible, unobscured 44px hit target ${JSON.stringify({theme,width,controls})}`)
-      assert.equal(await page.$eval('.archive-actions > button:first-of-type', element => element.disabled), true, '未选本时确认按钮仍禁用')
-      await page.focus('[aria-label="收录后选择错题本"]')
-      await page.keyboard.press('ArrowDown')
-      await archiveOptionsSettled(page)
-      const popper = await page.$eval('.archive-actions .el-select__popper', element => ({ theme: element.closest('[data-student-garden]')?.getAttribute('data-student-style'), primary: getComputedStyle(element).getPropertyValue('--el-color-primary').trim(), options: [...element.querySelectorAll('[role=option]')].map(option => { const rect = option.getBoundingClientRect(); return { width: rect.width, height: rect.height, left: rect.left, right: rect.right } }) }))
-      assert.equal(popper.theme, theme, '下拉留在当前学生主题作用域，不依赖body继承')
-      assert.ok(popper.options.every(option => option.height >= 44 && option.width >= 44 && option.left >= 0 && option.right <= width), `下拉选项在双端可点且不溢出 ${JSON.stringify({theme,width,popper})}`)
-      await page.keyboard.press('End'); await page.keyboard.press('Enter')
-      await page.waitForFunction(() => document.querySelector('.archive-actions .el-select__placeholder')?.textContent.includes('第一次月考'))
-      await page.keyboard.press('Tab')
-      assert.equal(await page.$eval('.archive-actions > button:first-of-type', element => element === document.activeElement), true, '键盘选择后Tab进入确认按钮')
-      const focus = await page.$eval('.archive-actions > button:first-of-type', element => { const style = getComputedStyle(element); return { visible: element.matches(':focus-visible'), width: parseFloat(style.outlineWidth), color: style.outlineColor, expected: style.getPropertyValue('--color-focus-ring').trim() } })
-      assert.ok(focus.visible && focus.width >= 2, '键盘主操作有可见焦点')
-      await page.click('.archive-actions .el-select__wrapper')
-      await archiveOptionsSettled(page)
-      await page.waitForSelector('.archive-actions [role=option].is-selected', { visible: true })
-      const selected = await page.$eval('.archive-actions [role=option].is-selected', element => { const probe = document.createElement('i'); probe.style.color = 'var(--el-color-primary)'; element.append(probe); const value = { actual: getComputedStyle(element).color, expected: getComputedStyle(probe).color }; probe.remove(); return value })
-      assert.equal(selected.actual, selected.expected, '选中项跟随当前Element Plus主题强调色')
-      await page.keyboard.press('Home'); await page.keyboard.press('Enter')
-      await page.waitForSelector('.archive-actions .el-select__popper', { hidden: true })
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme}/${width}: 页面无横向溢出`)
+      await page.goto(`${base}/student/photo-study?mode=collect&batch=archive-batch`)
+      await page.waitForSelector('.collection-primary:not(:disabled)')
+      assert.equal(await page.$('.target-row'), null, '收录不要求预先选本')
+      await page.click('.collection-primary')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      await page.waitForSelector('.question-row', { visible: true })
+      assert.equal(await page.$('.collection-archive'), null, '不保留独立归档页面')
+      assert.match(await page.$eval('.question-row', e => e.textContent), /数学/)
+      const count = collectCount
+      await page.reload(); await page.waitForSelector('.question-row', { visible: true })
+      assert.equal(collectCount, count, '刷新不重复收录')
     }
-    assert.equal(writes.length, 0, '选择/键盘/主题验证不提前归档')
-    await page.setViewport({ width: 390, height: 844 })
-    await page.click('.archive-actions .el-select__wrapper')
-    await archiveOptionsSettled(page)
-    await page.keyboard.press('End'); await page.keyboard.press('Enter')
-    await page.waitForFunction(() => document.querySelector('.archive-actions .el-select__placeholder')?.textContent.includes('第一次月考') && document.querySelector('.archive-actions > button:first-of-type')?.disabled === false)
-    await page.waitForSelector('.archive-actions .el-select__popper', { hidden: true })
-    await page.click('.archive-actions button:first-of-type')
-    try {
-      await page.waitForFunction(() => document.querySelector('.archive-actions input[role=combobox]')?.disabled && document.querySelector('.archive-actions .el-select__wrapper')?.classList.contains('is-disabled') && [...document.querySelectorAll('.archive-actions > button')].every(button => button.disabled))
-    } catch (error) {
-      const controls = await page.$eval('.archive-actions', element => ({ inputDisabled: element.querySelector('input[role=combobox]')?.disabled, wrapperClass: element.querySelector('.el-select__wrapper')?.className, buttons: [...element.querySelectorAll(':scope > button')].map(button => ({text:button.textContent,disabled:button.disabled})) }))
-      error.message += ` saving controls ${JSON.stringify({...controls,writes,releaseGateReady:typeof releaseArchiveFailure==='function'})}`
-      throw error
-    }
-    await page.keyboard.press('Enter')
-    assert.equal(writes.length, 1, '保存中键盘不可重入归档')
-    await releaseArchiveFailure()
-    await page.waitForSelector('.collection-archive [role=alert]')
-    assert.match(await page.$eval('.collection-archive [role=alert]', e => e.textContent), /题目已保留在总错题本/)
-    assert.match(await page.$eval('.archive-actions .el-select__placeholder', e => e.textContent), /第一次月考/)
-    await page.click('.archive-actions button:first-of-type')
-    await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入'))
-    assert.equal(question.notebookId, 7)
-    await page.click('.archive-actions button:last-of-type')
-    await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })
-    await page.type('[aria-label="错题本名称"]', '第二次月考')
-    await page.click('[data-testid=create-notebook-submit]')
-    await page.waitForFunction(() => document.querySelector('.collection-archive [role=status]')?.textContent.includes('已归入') && document.querySelector('.archive-actions .el-select__placeholder')?.textContent.includes('第二次月考'))
-    assert.equal(question.notebookId, 8)
-    assert.deepEqual(writes.map(write => write.body), Array.from({ length: 3 }, () => ({ wrongQuestionIds: [42] })), '归档只传归属与既有错题ID')
-    assert.deepEqual(question, { id: 42, notebookId: 8, originalImage: 'page-a', originalAnswer: '3', sessionId: 'retained-session', progress: 'map' })
-    assert.equal(collectCount, 1, '归档重试不重新收录')
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     savedSubject = null
-    await page.reload(); await page.waitForSelector('[aria-label="归档已收录错题"]')
-    await page.waitForFunction(() => document.querySelector('.subject-summary')?.textContent.includes('未分类错题 · 1 题'))
-    assert.doesNotMatch(await page.$eval('.subject-summary', e => e.textContent), /数学/)
-    assert.match(await page.$eval('.collection-result h2', e => e.textContent), /已加入1题/)
-    assert.equal(collectCount, 1)
+    await page.reload(); await page.waitForSelector('.question-row', { visible: true })
+    assert.match(await page.$eval('.question-row', e => e.textContent), /未分类/)
   } finally { await browser.close() }
 })
 
