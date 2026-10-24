@@ -21,6 +21,7 @@ import { TutorAnswerIdentityTransactionParticipant } from '../src/learning-core/
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
 import { AiModelsService } from '../src/ai-models/ai-models.service'
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
+import { ConversationContext } from '../src/rag/conversation-context'
 import { SourceCitationService } from '../src/rag/source-citation.service'
 import { LlmService } from '../src/rag/llm.service'
 import { PrismaLearningRoundStreamParticipant } from '../src/learning-core/round/implementation/learning-round-stream-participant'
@@ -536,7 +537,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.equal(await observer.tutorAnswerIdentity.count({ where: { v1MessageId: cancelledRows[1].id } }), 0)
 
     const material = await db.knowledgeBase.create({ data: { name: `引用隔离-${suffix}`, createdById: student.id } })
-    const originals = Object.fromEntries(['conversation', 'filterAccessibleKbIds', 'retrieval', 'sourceCitations', 'aiRouter', 'prepareTeachingInstruction'].map(key => [key, (service as any)[key]]))
+    const originals = Object.fromEntries(['conversation', 'filterAccessibleKbIds', 'retrieval', 'sourceCitations', 'aiRouter', 'prepareTeachingInstruction', 'embedder'].map(key => [key, (service as any)[key]]))
     try {
       const chunks: any[] = []
       for (let index = 0; index < 3; index++) {
@@ -544,38 +545,55 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
-      let searches = 0, accessible = true
-      ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => accessible ? ids.filter(id => id === material.id) : []
-      ;(service as any).conversation = { prepare: async () => ({ chunks: [chunks[0]], options: { conversationBackground: '' } }) }
-      ;(service as any).retrieval = { retrieve: async () => [chunks[++searches]] }
-      ;(service as any).sourceCitations = new SourceCitationService(db)
-      const cited = await session()
-      await db.chatSession.update({ where: { id: cited.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
-      response = 'card'; await send(cited.id, { content: '先保存卡片', agentUiVersion: 1 })
-      const answer = { ...submission, presentationId: ((await read(cited.id))[1].agentState as any).ui.presentations[0].id, requestId: randomUUID() }
-      const retry = { content: '', agentUiVersion: 1, agentSubmission: answer }
-      response = 'search-fail'; await assert.rejects(send(cited.id, retry), /search interruption/)
-      const failed = (await read(cited.id))[3], state: any = failed.agentState
-      assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), chunks.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))
-      assert.deepEqual(state.receipts.flatMap((receipt: any) => receipt.output.sources.map((source: any) => source.citationLabel)), ['S2', 'S3'])
-      assert.equal(searches, 2)
-      response = 'text'; replyText = '再看第三份资料[S3]。'
-      const beforeResume = calls
-      accessible = false; await assert.rejects(send(cited.id, retry), /教材范围已变化/); accessible = true
-      for (const receipts of [state.receipts, []]) {
-        const legacy = { ...state, receipts }; delete legacy.sourceCitations
-        await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: legacy } })
-        await assert.rejects(send(cited.id, retry), /缺少可核验的教材来源/)
+      for (const configured of [false, true]) {
+        let searches = 0, initialReads = 0, initialDown = false, accessible = true
+        const initialContext = async () => {
+          initialReads++
+          if (initialDown) throw new Error('synthetic initial retrieval unavailable')
+          return [chunks[0]]
+        }
+        ;(service as any).filterAccessibleKbIds = async (_userId: number, ids: number[]) => accessible ? ids.filter(id => id === material.id) : []
+        ;(service as any).conversation = new ConversationContext(db, { readConversationContext: async () => ({ chunks: await initialContext(), background: chunks[0].content }) } as any)
+        ;(service as any).retrieval = { retrieve: async (query: string) => query.startsWith('检索') ? [chunks[++searches]] : initialContext() }
+        ;(service as any).embedder = { areKnowledgeBasesReady: async () => true }
+        ;(service as any).sourceCitations = new SourceCitationService(db)
+        ;(service as any).prepareTeachingInstruction = configured ? async () => ({ resolution: { kind: 'selected', instruction: { requiresKnowledgeBase: true, systemPrompt: '自然讨论' } }, model: { id: model.id, modelAlias: modelCode, maxTokens: 2000 }, kbIds: [material.id] }) : originals.prepareTeachingInstruction
+        const cited = await session()
+        await db.chatSession.update({ where: { id: cited.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
+        response = 'card'; await send(cited.id, { content: '先保存卡片', agentUiVersion: 1 })
+        const answer = { ...submission, presentationId: ((await read(cited.id))[1].agentState as any).ui.presentations[0].id, requestId: randomUUID() }
+        const retry = { content: '', agentUiVersion: 1, agentSubmission: answer }
+        response = 'search-fail'; await assert.rejects(send(cited.id, retry), /search interruption/)
+        const failed = (await read(cited.id))[3], state: any = failed.agentState
+        assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), chunks.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))
+        assert.deepEqual(state.receipts.flatMap((receipt: any) => receipt.output.sources.map((source: any) => source.citationLabel)), ['S2', 'S3'])
+        assert.equal(searches, 2)
+        response = 'text'; replyText = '再看第三份资料[S3]。'
+        const beforeResume = calls, readsBeforeResume = initialReads
+        assert.equal(initialReads, 2, 'initial retrieval ran once for each original turn')
+        initialDown = true
+        accessible = false; await assert.rejects(send(cited.id, retry), /教材范围已变化/); accessible = true
+        for (const receipts of [state.receipts, []]) {
+          const legacy = { ...state, receipts }; delete legacy.sourceCitations
+          await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: legacy } })
+          await assert.rejects(send(cited.id, retry), /缺少可核验的教材来源/)
+          assert.equal(calls, beforeResume)
+        }
+        const missingContext = { ...state }; delete missingContext.materialContext
+        await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: missingContext } })
+        await assert.rejects(send(cited.id, retry), /缺少可核验的教材来源或原上下文/)
         assert.equal(calls, beforeResume)
+        await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: state } })
+        const complete = (await send(cited.id, retry)).at(-1)
+        assert.equal(searches, 2, 'resumption reuses saved receipts instead of searching again')
+        assert.equal(initialReads, readsBeforeResume, `configured=${configured}: resume skips unavailable initial retrieval`)
+        assert.ok(requests.at(-1).messages[0].content.startsWith(state.materialContext.system), 'resume retains the exact saved initial material context')
+        assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [`S${index + 1}`, chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
+        assert.equal((await read(cited.id))[3].id, failed.id)
+        assertPublicProjection(complete)
+        t.diagnostic(`verified: configured=${configured} real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, no repeated initial/tool searches, revoked and unidentified legacy sources rejected`)
       }
-      await db.chatMessage.update({ where: { id: failed.id }, data: { agentState: state } })
-      const complete = (await send(cited.id, retry)).at(-1)
-      assert.equal(searches, 2, 'resumption reuses saved receipts instead of searching again')
-      assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [`S${index + 1}`, chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
-      assert.equal((await read(cited.id))[3].id, failed.id)
-      assertPublicProjection(complete)
-      t.diagnostic('verified: real PG initial S1 and independent searches S2/S3, full source metadata survives failed submission and same-message retry, no repeated searches, revoked and unidentified legacy sources rejected')
-
+      ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction
       ;(service as any).conversation = { prepare: async () => ({ chunks: [], options: {} }) }
       ;(service as any).aiRouter = { parseAttachments: async () => ({ parsed: [], textSections: [] }), buildEnrichedQuestion: (question: string) => question }
       const proof = model.agentCapability as any

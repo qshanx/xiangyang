@@ -468,7 +468,7 @@ export class StudentService {
       if (dto.attachments?.length) throw new StudentMessageStreamError('COACH_TEXT_REQUIRED', '本次学习请先用文字描述问题或粘贴要学习的单词。')
       const instruction = resolution.instruction
       let chunks: ChunkResult[] = []
-      if (instruction.requiresKnowledgeBase) {
+      if (instruction.requiresKnowledgeBase && dto[processTurn]?.resumeContent === undefined) {
         const stillAccessible = await this.filterAccessibleKbIds(userId, kbIds)
         if (!kbIds.length || stillAccessible.length !== kbIds.length || !(await this.embedder.areKnowledgeBasesReady(kbIds))) {
           throw new StudentMessageStreamError('COACH_MATERIAL_UNAVAILABLE', '当前教材暂不可用，请选择已就绪的教材后重试。')
@@ -2417,7 +2417,7 @@ async *streamMessage(
 
     const ordinaryConversation = !dto.contentScope && !dto.learningMode && !dto.taskRef
     const conversationTurn = await this.conversation.prepare({
-      sessionId, knowledgeBaseIds: selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
+      sessionId, knowledgeBaseIds: dto[processTurn]?.resumeContent !== undefined ? [] : selectedKbIds, question: dto.content, ordinary: ordinaryConversation,
       agentSubmission: dto.agentSubmission,
       hasCurrentImages: dto.attachments?.some(att => att.type === 'image'),
       excludeMessageId: dto[processTurn]?.userMessageId,
@@ -2428,7 +2428,7 @@ async *streamMessage(
     let chunks: ChunkResult[] = conversationTurn.chunks
     let candidateSources: SourceCitation[] = []
     let indexNotReady = false
-    if (selectedKbIds.length > 0 && !ordinaryConversation) {
+    if (dto[processTurn]?.resumeContent === undefined && selectedKbIds.length > 0 && !ordinaryConversation) {
       indexNotReady = !(await this.embedder.areKnowledgeBasesReady(selectedKbIds))
       if (!indexNotReady) {
         // ─── 拦截 FAIL 文档 ───
@@ -2604,15 +2604,19 @@ async *streamMessage(
       : newCoachAgentState(runId)
     if (!initial || initial.runId !== runId || initial.status !== 'running') throw new ConflictException('本次回复已结束')
     if (process.resumeContent !== undefined && !sameCoachAgentBinding(initial.binding, binding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请重新发起交流。')
-    if (process.resumeContent !== undefined && !initial.sourceCitations) {
-      throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源，已保存内容保留，请重新发起交流。')
+    if (process.resumeContent !== undefined && (!initial.sourceCitations || !initial.materialContext)) {
+      throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '旧回复缺少可核验的教材来源或原上下文，已保存内容保留，请重新发起交流。')
     }
     initial.sourceCitations ??= candidateSources
-    if (process.resumeContent !== undefined && initial.sourceCitations.length) {
-      const accessible = await this.filterAccessibleKbIds(userId, kbIds)
-      const documents = await this.prisma.knowledgeDocument.findMany({ where: { knowledgeBaseId: { in: accessible }, qualityStatus: { not: 3 } }, select: { id: true } })
+    initial.materialContext ??= { system, knowledgeBaseIds: kbIds, selectedKbIds: session.selectedKbIds }
+    if (process.resumeContent !== undefined) {
+      const original = initial.materialContext
+      const accessible = await this.filterAccessibleKbIds(userId, original.knowledgeBaseIds)
+      const documents = initial.sourceCitations.length ? await this.prisma.knowledgeDocument.findMany({ where: { knowledgeBaseId: { in: accessible }, qualityStatus: { not: 3 } }, select: { id: true } }) : []
       const ids = new Set(documents.map(item => item.id))
-      if (!kbIds.length || accessible.length !== kbIds.length || initial.sourceCitations.some(source => !accessible.includes(source.knowledgeBaseId) || !ids.has(source.documentId))) {
+      if (original.selectedKbIds !== session.selectedKbIds || accessible.length !== original.knowledgeBaseIds.length
+        || kbIds.length !== original.knowledgeBaseIds.length || kbIds.some(id => !original.knowledgeBaseIds.includes(id))
+        || initial.sourceCitations.some(source => !accessible.includes(source.knowledgeBaseId) || !ids.has(source.documentId))) {
         throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教材范围已变化，已保存内容保留，请重新发起交流。')
       }
     }
@@ -2644,7 +2648,7 @@ async *streamMessage(
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
-    const messages: ChatCompletionMessage[] = [{ role: 'system', content: system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准：' + JSON.stringify(initial.sourceCitations.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) }))) + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准：' + JSON.stringify(initial.sourceCitations.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) }))) + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
     if (process.resumeContent !== undefined) {
       await owner.assertActive(signal)
