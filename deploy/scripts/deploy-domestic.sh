@@ -140,7 +140,8 @@ rollback_grade7_math_recaps_candidate() {
 
 rollback() {
   local exit_code=$?
-  trap - ERR
+  trap - ERR EXIT
+  (( exit_code != 0 )) || return 0
   rollback_grade7_math_recaps_candidate
   rollback_grade7_math_triangle_candidate
   if [[ -f "$rag_maintenance_marker" ]]; then
@@ -182,7 +183,7 @@ rollback() {
   fi
   exit "$exit_code"
 }
-trap rollback ERR
+trap rollback ERR EXIT
 
 release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
 mkdir -p "$release_dir" "$backup_dir"
@@ -903,7 +904,7 @@ fi
 )
 
 rm -f "$rag_maintenance_marker"
-trap - ERR
+trap - ERR EXIT
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
 fi

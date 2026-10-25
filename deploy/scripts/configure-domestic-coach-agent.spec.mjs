@@ -34,7 +34,8 @@ test('the deployed DeepSeek route, non-thinking mode and both business entrances
 test('reject identity drift, new fallback, unapproved endpoint, bad key and route conflicts before writing', () => {
   for (const change of [{ name: 'another-model' }, { provider: 'qwen' }, { modelCode: 'another-model' },
     { isActive: 0 }, { isDefault: 0 }, { capability: 'transcription' }, { fallbackModelId: 7 },
-    { apiEndpoint: 'https://example.com/chat' }]) {
+    { apiEndpoint: 'https://example.com/chat' }, { apiEndpoint: 'https://api.deepseek.com/chat/completions' },
+    { apiEndpoint: '' }, { apiEndpoint: null }]) {
     assert.throws(() => configuration({ ...model, ...change }, key, {}))
   }
   assert.throws(() => configuration(model, 'invalid\nkey', {}))
@@ -50,7 +51,7 @@ function fixture(t, configuredModel = model) {
   writeFileSync(join(backend, 'package.json'), '{}')
   writeFileSync(join(backend, 'node_modules/dotenv/index.js'), `exports.parse = text => Object.fromEntries(text.split(/\\n/).filter(l => l.includes('=')).map(l => [l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1)]));`)
   writeFileSync(join(backend, 'node_modules/@prisma/client/index.js'), `exports.PrismaClient = class { aiModel = { findMany: async query => {
-    if (query.where.name !== 'deepseek-direct' || query.where.provider !== 'deepseek' || query.where.modelCode !== 'deepseek-flash' || query.where.fallbackModelId !== null || query.where.isDefault !== 1 || !query.select.encryptedApiKey) throw Error('scope');
+    if (query.where.name !== 'deepseek-direct' || query.where.provider !== 'deepseek' || query.where.modelCode !== 'deepseek-flash' || query.where.fallbackModelId !== null || query.where.apiEndpoint !== '${model.apiEndpoint}' || query.where.isDefault !== 1 || !query.select.encryptedApiKey) throw Error('scope');
     return [${JSON.stringify(configuredModel)}]; } }; async $disconnect() {} };`)
   writeFileSync(join(backend, 'dist/common/crypto.util.js'), `exports.decrypt = () => '${key}';`)
   writeFileSync(join(backend, '.env'), 'DATABASE_URL=synthetic-only\nENCRYPTION_KEY=synthetic-only\nOTHER_SETTING=keep\nSTUDENT_V1_SSE_AI_GATEWAY_ENABLED=false\n')
@@ -98,7 +99,7 @@ test('actual release rollback restores both private configurations and the old g
   writeFileSync(join(root, 'project/deploy/targets/domestic-ai-gateway.env'), 'DEPLOY_PATH="$ROOT/gateway"\n')
   writeFileSync(join(root, 'project/deploy/scripts/ai-gateway-release-lib.sh'), 'start_gateway() { printf "%s" "$1" > "$ROOT/restarted"; }; verify_gateway() { test "$(cat "$shared_env")" = old-gateway; }\n')
   const release = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
-  const rollback = release.match(/rollback\(\) \{[\s\S]*?\n\}\ntrap rollback ERR/)[0].replace('\ntrap rollback ERR', '')
+  const rollback = release.match(/rollback\(\) \{[\s\S]*?\n\}\ntrap rollback ERR(?: EXIT)?/)[0]
   const command = `
     set -eu
     ROOT="$1"; export ROOT
@@ -111,10 +112,14 @@ test('actual release rollback restores both private configurations and the old g
     # The production script targets GNU mv; macOS fixtures use the same file move.
     mv() { if [ "$1" = -Tf ]; then shift; command mv -f "$@"; else command mv "$@"; fi; }
     ${rollback}
-    set +e
-    (exit 9)
-    rollback
+    exit 9
   `
+  // Reproduce the previous entry behavior with the exact same exit path and
+  // assertions: ERR alone does not catch an explicit exit; EXIT must restore it.
+  const previous = spawnSync('bash', ['-c', command.replace('trap rollback ERR EXIT', 'trap rollback ERR'), 'fixture', root], { encoding: 'utf8' })
+  assert.equal(previous.status, 9)
+  assert.equal(readFileSync(join(root, 'backend/.env'), 'utf8'), 'new-backend')
+  assert.equal(readFileSync(join(root, 'gateway/.env'), 'utf8'), 'new-gateway')
   const result = spawnSync('bash', ['-c', command, 'fixture', root], { encoding: 'utf8' })
   assert.equal(result.status, 9, result.stderr)
   assert.equal(readFileSync(join(root, 'backend/.env'), 'utf8'), 'old-backend')

@@ -14,8 +14,8 @@ function configuration(model, apiKey, backend) {
   if (!model || model.name !== 'deepseek-direct' || model.provider !== 'deepseek'
       || model.modelCode !== 'deepseek-flash' || model.isDefault !== 1 || model.isActive !== 1
       || model.capability !== 'chat' || model.fallbackModelId != null) throw new Error('model_changed')
-  const endpoint = model.apiEndpoint || 'https://api.deepseek.com/v1/chat/completions'
-  if (!['https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/chat/completions'].includes(endpoint)) throw new Error('endpoint_changed')
+  const endpoint = model.apiEndpoint
+  if (endpoint !== 'https://api.deepseek.com/v1/chat/completions') throw new Error('endpoint_changed')
   if (typeof apiKey !== 'string' || !/^[A-Za-z0-9._-]{16,512}$/.test(apiKey)) throw new Error('credential_invalid')
   const aliases = JSON.parse(backend.AI_GATEWAY_MODEL_ALIASES || '{}')
   if (!aliases || Array.isArray(aliases) || typeof aliases !== 'object') throw new Error('invalid_aliases')
@@ -64,7 +64,7 @@ async function main() {
   try {
     const models = await prisma.aiModel.findMany({
       where: { name: 'deepseek-direct', provider: 'deepseek', modelCode: 'deepseek-flash', fallbackModelId: null,
-        isDefault: 1, isActive: 1, capability: 'chat' },
+        apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', isDefault: 1, isActive: 1, capability: 'chat' },
       select: { id: true, name: true, provider: true, modelCode: true, isDefault: true, isActive: true,
         capability: true, fallbackModelId: true, apiEndpoint: true, encryptedApiKey: true },
     })
