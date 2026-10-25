@@ -339,7 +339,7 @@ V18 的 `xiangyang.textbook-local-review/v3` 与 `xiangyang.textbook-question-ca
 
 版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）；旧 artifact 表继续是 legacy 兼容 owner，直到后续 B2 全入口切流与 generation-1 apply 票完成。#107-A 的私有 seam 不解除 #108/#109 的 B2 依赖。B1 的回填脚本只接受人工 policy manifest，默认 `--dry-run` 以 document ID 稳定分页、读取并核验 legacy source/artifact 后输出脱敏候选/失败报告；本二进制拒绝 `--apply`。没有新增前端或课程内容 binding，不能以旧 outline/section 数字 ID 作为 versioned 教材的长期 binding 身份。
 
-七上数学 V18 的管理浏览与 RAG 章节定位共用 OutlineService，从 current-ready structured manifest 与 source-block 页关系只读投影，管理入口先核验当前角色和 grant，不要求把不可变版本回填到 legacy 或版本 outline 表；目录保留原稳定引用，四栏目仍复用同版内容预览。新学习的 RAG 快照仅对 KB63 的同源 document522/v3 加入现有固定 PDF 切流，排除该库旧 Markdown，失效失败关闭；其他教材及历史来源读取保持原规则。图表编号与章节码分开识别。普通教练持久化适配仅将正整数来源ID组成正式contentRefs；确定性定位的临时负数chunk不伪造实体，原对话来源仍保留，Evidence核心校验不放宽。
+七上数学 V18 的管理浏览与 RAG 章节定位共用 OutlineService，从 current-ready structured manifest 与 source-block 页关系只读投影，有本节sourceOnly原栏目时以其页域定位入口，无此来源才回退全部来源页；前置知识依据保持真实原页。管理入口先核验当前角色和 grant，不要求把不可变版本回填到 legacy 或版本 outline 表；目录保留原稳定引用，四栏目仍复用同版内容预览。新学习的 RAG 快照仅对 KB63 的同源 document522/v3 加入现有固定 PDF 切流，排除该库旧 Markdown，失效失败关闭；其他教材及历史来源读取保持原规则。图表编号与章节码分开识别。普通教练持久化适配仅将正整数来源ID组成正式contentRefs；确定性定位的临时负数chunk不伪造实体，原对话来源仍保留，Evidence核心校验不放宽。
 
 ### 课程学习旅程读侧
 
@@ -547,4 +547,3 @@ V2 正常整页单题在同一次视觉请求完成页内定位与题面转录�
 
 整页识题服务在调用现有官方模型前，仅将大于 256 KiB 的不透明 PNG 转为同尺寸 quality=90、4:4:4 JPEG 推理副本；副本更小时采用，转换失败回退原图。该副本只存在于当前调用内，不改变持久原图、原图哈希、题框坐标、源题/参考任务状态或前端契约。小 PNG、透明 PNG 与 JPEG 原样发送。编码耗时计入原 attempt。模型、提示词、后台参考与完整答案收录门槛不变；十图服务器对照与正式集成证据分别记录，不以体积下降替代时延验收。
 
-#1074 native只读目录起页按本节sourceOnly原栏目页优先，无原栏目才回退知识点依据页；同一OutlineService同时供管理浏览和RAG章节定位消费，不能把跨节前置定义当作课节起页，ready原文/知识点出处均不改写。
