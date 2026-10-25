@@ -149,17 +149,16 @@
       <button v-else type="button" class="quiet notebook-detail-back mobile-back-icon" aria-label="关闭错题详情" @click="closeQuestionDetail">← 错题本</button>
     </template>
     <section v-if="viewedQuestion" aria-label="查看错题" class="notebook-question-detail">
-      <p>{{ viewedQuestion.subject || '未分类' }} · {{ knowledgePointLabel(viewedQuestion) }}</p>
-      <p v-if="viewedQuestion.coachingCompletedAt" class="coaching-summary">本次辅导已结束</p>
+      <p class="detail-meta"><span class="subject">{{ viewedQuestion.subject || '未分类' }}<template v-if="!viewedQuestion.knowledgePoints.length && viewedQuestion.sourceLessonTitle"> · {{ viewedQuestion.sourceLessonTitle }}</template></span><small v-if="viewedQuestion.coachingCompletedAt">本次辅导已结束</small></p>
       <p v-if="!mobileViewport" data-testid="question-notebook">{{ notebooks.find(b => b.id === viewedQuestion?.notebookId)?.name || '未归档' }}</p>
       <div v-if="!mobileViewport || !viewedQuestion.hasSourceImage || viewedQuestion.title !== '上传的原题（请查看图片）'" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.title)" />
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
-      <WrongQuestionSourceImage v-if="viewedQuestion.hasSourceImage" :wrong-question-id="viewedQuestion.id" :has-source-image="true" />
-      <WrongQuestionKnowledgeTags v-if="!isPreview" :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" />
-      <details class="desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
-      <component :is="mobileViewport ? 'section' : 'details'" :class="mobileViewport ? 'notebook-analysis' : 'desktop-analysis'" aria-label="答案解析"><h2 v-if="mobileViewport">答案解析</h2><summary v-else>答案与解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></component>
-      <details v-if="!mobileViewport"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton><p v-if="moveError" role="alert">{{ moveError }}</p></details>
+      <details v-if="viewedQuestion.hasSourceImage" class="detail-fold source-image-fold"><summary>原题图片<WrongQuestionThumbnail class="fold-thumb" :wrong-question-id="viewedQuestion.id" /></summary><WrongQuestionSourceImage :wrong-question-id="viewedQuestion.id" :has-source-image="true" /></details>
+      <details v-if="!isPreview" class="detail-fold knowledge-fold"><summary>知识点<span class="fold-status" :class="'status-' + viewedQuestion.knowledgePointStatus">{{ knowledgePointStatusLabel(viewedQuestion) }}</span><span v-if="viewedQuestion.knowledgePoints.length" class="fold-tags">{{ viewedQuestion.knowledgePoints.slice(0, 2).join(' · ') }}{{ viewedQuestion.knowledgePoints.length > 2 ? '…' : '' }}</span></summary><WrongQuestionKnowledgeTags :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" /></details>
+      <details class="detail-fold desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
+      <details class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer || '暂无答案')" /><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis || '暂无解析')" /></details>
+      <details v-if="!mobileViewport" class="detail-fold"><summary data-testid="move-question-menu">移动到其他本</summary><label>目标错题本<select v-model="moveTarget" aria-label="移入错题本" :disabled="moving"><option value="">请选择</option><option v-for="book in notebooks" :key="book.id" :value="String(book.id)">{{ book.name }}</option></select></label><button type="button" class="quiet" data-testid="move-question-submit" :disabled="moving || !moveTarget" @click="moveQuestion">{{ moving ? '移动中…' : '移动' }}</button><ElButton native-type="button" class="quiet create-question-notebook" :disabled="moving" @click="createForQuestion">新建错题本并归档</ElButton><p v-if="moveError" role="alert">{{ moveError }}</p></details>
       <button v-if="!mobileViewport" type="button" class="primary" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button>
     </section>
     <template v-if="mobileViewport" #footer><button v-if="viewedQuestion" type="button" class="primary notebook-learn" data-testid="learn-question" @click="learnViewedQuestion">{{ viewedQuestion.coachingStarted ? '继续学习' : '跟 AI 教练学习' }}</button></template>
@@ -395,11 +394,8 @@ function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
-function knowledgePointLabel(question: WrongQuestionItem) {
-  if (question.knowledgePoints.length) return question.knowledgePointStatus === 'pending'
-    ? `${question.knowledgePoints.join(' · ')} · 待确认`
-    : question.knowledgePoints.join(' · ')
-  return question.sourceLessonTitle || '知识点待补充'
+function knowledgePointStatusLabel(question: WrongQuestionItem) {
+  return question.knowledgePointStatus === 'matched' ? '已关联' : question.knowledgePointStatus === 'pending' ? '待确认' : '待补充'
 }
 function resetReview() {
   ++aiRun
@@ -622,9 +618,29 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-detail-more { position:absolute; top:100%; right:0; z-index:5; width:min(260px,calc(100vw - 32px)); box-sizing:border-box; padding:16px; text-align:left; border:1px solid var(--color-border); border-radius:12px; background:var(--color-bg-card,#fff); box-shadow:0 8px 24px rgb(0 0 0 / 12%); font-size:16px; }
 .notebook-detail-more select { display:block; width:100%; min-height:44px; margin:8px 0; font:inherit; }
 .notebook-detail-more button { min-height:44px; }
-.notebook-analysis { border-top:1px solid var(--color-border); padding-top:16px; }
-.notebook-analysis h2 { margin:0 0 12px; font-size:18px; }
-.notebook-learn { width:100%; min-height:48px; border-radius:12px; }
+.notebook-learn { width:100%; min-height:50px; border-radius:14px; }
+/* 折叠区：原题图片 / 知识点 / 答案解析 默认收起，保持详情首屏轻量 */
+.detail-fold { border:1px solid var(--color-border); border-radius:14px; background:var(--color-bg-card,#fff); overflow:hidden; transition:border-color .16s ease; }
+.detail-fold[open] { border-color:color-mix(in srgb, var(--color-secondary) 40%, var(--color-border)); }
+.detail-fold > summary { display:flex; align-items:center; gap:10px; min-height:56px; padding:10px 16px; font-size:15px; font-weight:600; cursor:pointer; list-style:none; }
+.detail-fold > summary::-webkit-details-marker { display:none; }
+.detail-fold > summary::after { content:''; margin-left:auto; flex:0 0 auto; width:8px; height:8px; border-right:2px solid var(--color-text-secondary); border-bottom:2px solid var(--color-text-secondary); transform:rotate(45deg); translate:0 -2px; transition:transform .18s ease, translate .18s ease; }
+.detail-fold[open] > summary::after { transform:rotate(225deg); translate:0 2px; }
+@media(hover:hover) { .detail-fold > summary:hover { background:color-mix(in srgb, var(--color-secondary-bg) 36%, transparent); } }
+.detail-fold > summary:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:-3px; }
+.detail-fold[open] > summary { border-bottom:1px solid color-mix(in srgb, var(--color-border) 55%, transparent); }
+.detail-fold > :not(summary) { margin:14px 16px 16px; }
+.source-image-fold > summary .fold-thumb { flex:0 0 auto; width:96px; height:60px; overflow:hidden; border:1px solid color-mix(in srgb, var(--color-border) 70%, transparent); border-radius:10px; background:var(--color-secondary-bg); }
+.source-image-fold > summary .fold-thumb :deep(img) { width:100%; height:100%; max-height:none; object-fit:cover; }
+.source-image-fold > summary .fold-thumb :deep(> span) { display:block; padding:4px; font-size:11px; }
+.fold-status { flex:0 0 auto; padding:2px 9px; border-radius:999px; background:var(--color-secondary-bg); color:var(--color-secondary-dark); font-size:12px; font-weight:400; line-height:1.6; }
+.fold-status.status-pending { background:#fff0d6; color:#956117; }
+.fold-status.status-missing { background:#edf0ea; color:#73806d; }
+.fold-tags { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--color-text-secondary); font-size:13px; font-weight:400; }
+.detail-meta { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 2px; color:var(--color-text-secondary); font-size:13px; }
+.detail-meta .subject { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--color-text-primary); }
+.detail-meta small { flex:0 0 auto; display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; background:var(--color-secondary-bg); color:var(--color-secondary-dark); font-size:12px; }
+.detail-meta small::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--color-success,#527436); }
 @media(max-width:768px) {
   :global(.notebook-detail-drawer .el-drawer__header) { padding:8px 16px; margin-bottom:0; border-bottom:1px solid var(--color-border); overflow:visible; }
   :global(.notebook-detail-drawer .el-drawer__body) { padding:16px; min-height:0; }
@@ -639,9 +655,9 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
   .notebook-detail-header .notebook-more { font-size:24px; }
   .notebook-learn { background:var(--color-mobile-notebook-soft) !important; color:var(--color-mobile-notebook-action) !important; border:0; box-shadow:none; }
 }
-.notebook-question-detail { display:grid; gap:16px; color:var(--color-text-primary); font-size:16px; line-height:1.7; overflow-wrap:anywhere; padding-bottom:env(safe-area-inset-bottom); }
+.notebook-question-detail { display:grid; gap:14px; color:var(--color-text-primary); font-size:16px; line-height:1.75; overflow-wrap:anywhere; padding-bottom:env(safe-area-inset-bottom); }
 .notebook-question-detail p { margin:0; }
-.notebook-question-detail summary { min-height:44px; cursor:pointer; }
+.notebook-question-detail summary { cursor:pointer; }
 .notebook-question-detail button { min-height:44px; }
 .create-question-notebook.el-button { height:auto; min-height:44px; max-width:100%; margin-left:0; white-space:normal; text-align:left; transition-property:background-color,border-color,color; }
 .create-question-notebook.el-button:focus-visible { outline:3px solid var(--color-focus-ring); outline-offset:3px; }
