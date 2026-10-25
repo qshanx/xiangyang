@@ -7,7 +7,7 @@ function controller(reader: any) {
   return new KnowledgeAdminController({} as any, reader)
 }
 
-const request = { user: { id: 17, permissions: ['knowledge_base:view'] } }
+const request = { user: { id: 17, activeRole: 'admin_super', permissions: ['knowledge_base:view'] } }
 
 test('version HTTP endpoints pass only normalized request context and never calculate a diff in the controller', async () => {
   const calls: any[] = []
@@ -23,9 +23,9 @@ test('version HTTP endpoints pass only normalized request context and never calc
   await sut.compareDocumentVersions('9', 'document-version:9:2', 'document-version:9:1', request)
 
   assert.deepEqual(calls, [
-    ['versions', { actorId: 'user:17', documentId: 9, cursor: 'opaque', limit: 20 }],
-    ['outline', { actorId: 'user:17', documentId: 9, versionRef: 'document-version:9:2', cursor: undefined, limit: 2 }],
-    ['compare', { actorId: 'user:17', documentId: 9, leftVersionRef: 'document-version:9:2', rightVersionRef: 'document-version:9:1' }],
+    ['versions', { actorId: 'user:17', activeRole: 'admin_super', documentId: 9, cursor: 'opaque', limit: 20 }],
+    ['outline', { actorId: 'user:17', activeRole: 'admin_super', documentId: 9, versionRef: 'document-version:9:2', cursor: undefined, limit: 2 }],
+    ['compare', { actorId: 'user:17', activeRole: 'admin_super', documentId: 9, leftVersionRef: 'document-version:9:2', rightVersionRef: 'document-version:9:1' }],
   ])
 })
 
@@ -47,4 +47,5 @@ test('version HTTP endpoints fail malformed route/query values before reader acc
 test('version HTTP endpoints require the existing authenticated admin context', async () => {
   const sut = controller({ listVersions: async () => ({ items: [], nextCursor: null }) })
   assert.throws(() => sut.listDocumentVersions('9', undefined, '20', { user: { id: 0 } }), ForbiddenException)
+  assert.throws(() => sut.listDocumentVersions('9', undefined, '20', { user: { id: 17, permissions: ['knowledge_base:view'] } }), ForbiddenException)
 })

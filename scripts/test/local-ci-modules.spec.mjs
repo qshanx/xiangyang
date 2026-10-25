@@ -62,6 +62,7 @@ test('textbook changes select a nonempty textbook suite while shared services re
   assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
   assert.ok(tests.includes('test/grade7-upper-english-review-candidate.spec.ts'))
   assert.ok(tests.includes('test/grade7-upper-english-review-reconciliation.spec.ts'))
+  assert.ok(tests.includes('test/grade7-math-structured-rag-http.postgres.integration.spec.ts'))
   assert.ok(!tests.includes('test/rag-schema-cutover.postgres.integration.spec.ts'))
   const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {
     input: JSON.stringify({ scope: 'partial', components: required }), encoding: 'utf8',

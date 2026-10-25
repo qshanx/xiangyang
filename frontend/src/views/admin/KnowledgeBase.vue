@@ -346,7 +346,7 @@
             <span class="pv-meta-badge file-type">{{ (previewFileInfo.fileType || '').toUpperCase() }}</span>
             <span class="pv-meta-badge" :class="previewFileInfo.chunkStatus === 2 ? 'status-ok' : 'status-err'">{{ ['未处理','处理中','已完成','失败'][previewFileInfo.chunkStatus] }}</span>
             <span class="pv-meta-dot">·</span>
-            <span class="pv-meta-text">{{ (previewText || rawText || '').length.toLocaleString() }} 字</span>
+            <span class="pv-meta-text">{{ (previewStructuredTextbook ? rawText : (previewText || rawText || '')).length.toLocaleString() }} 字</span>
             <span class="pv-meta-dot">·</span>
             <span class="pv-meta-text">{{ previewTotalChunks }} 个片段</span>
             <span class="pv-meta-dot">·</span>
@@ -370,11 +370,12 @@
           </template>
         </div>
         <div class="pv-toolbar-right">
-          <el-input v-if="!previewEditing" v-model="previewSearchKeyword" placeholder="搜索" size="small" clearable style="width:140px" @input="onPreviewSearch" prefix-icon="Search" />
-          <span v-if="previewSearchMatches > 0" class="pv-search-count">共 {{ previewSearchMatches }} 处</span>
-          <el-button v-if="!previewEditing" size="small" @click="copyPreviewText">{{ previewCopied ? '✅' : '📋' }}</el-button>
+          <el-input v-if="!previewEditing && !(previewStructuredTextbook && previewShowFormatted)" v-model="previewSearchKeyword" placeholder="搜索" size="small" clearable style="width:140px" @input="onPreviewSearch" prefix-icon="Search" />
+          <span v-if="previewSearchMatches > 0 && !(previewStructuredTextbook && previewShowFormatted)" class="pv-search-count">共 {{ previewSearchMatches }} 处</span>
+          <el-button v-if="!previewEditing && !(previewStructuredTextbook && previewShowFormatted)" size="small" @click="copyPreviewText">{{ previewCopied ? '✅' : '📋' }}</el-button>
           <el-button v-if="previewDataSource === 'preview'" size="small" type="primary" @click="confirmUpload" :loading="uploadConfirmLoading">💾 保存到知识库</el-button>
           <span v-if="previewEditing" class="pv-edit-hint">编辑后保存将重新生成片段和向量</span>
+          <span v-else-if="previewStructuredTextbook" class="pv-edit-hint">知识点与题卡仍待人工复核</span>
           <span v-else-if="isVersionedPreview" class="pv-edit-hint">该教材为已发布版本；请通过新的审核导入生成下一版本</span>
         </div>
       </div>
@@ -386,7 +387,8 @@
           <!-- 浏览模式 -->
           <template v-else>
             <!-- ★ 阅读预览模式（教材阅读器排版） -->
-            <div v-if="previewShowFormatted" class="pv-reader">
+            <StructuredTextbookReader v-if="previewShowFormatted && previewStructuredTextbook" :textbook="previewStructuredTextbook" :contents="previewStructuredContents" @source-page="openStructuredSourcePage" />
+            <div v-else-if="previewShowFormatted" class="pv-reader">
               <div v-if="previewText || (previewBlocks && previewBlocks.length)" class="pv-reader-inner">
                 <div v-for="(para, i) in previewParagraphs" :key="i" class="pv-block" :class="blockTypeClass(para)">
                   <!-- 搜索高亮模式 -->
@@ -407,6 +409,12 @@
           <div v-if="!previewText && !rawText && !previewLoading && !previewEditing" class="pv-empty">暂无预览内容</div>
         </template>
       </div>
+    </el-dialog>
+
+    <el-dialog v-model="structuredSourceVisible" :title="`原书 PDF 第 ${readerPage} 页`" width="90vw" top="3vh" append-to-body destroy-on-close @closed="closeOutlinePreview">
+      <div v-if="readerLoading" class="reader-state">正在载入教材原页...</div>
+      <iframe v-else-if="readerFrameUrl" :key="readerFrameUrl" :src="readerFrameUrl" class="reader-frame" :title="`原书 PDF 第 ${readerPage} 页`" />
+      <div v-else class="reader-state">教材原页暂未载入，请关闭后重试。</div>
     </el-dialog>
 
         <!-- Create/Edit dialog -->
@@ -498,12 +506,16 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/api/request'
+import StructuredTextbookReader from '@/components/textbook/StructuredTextbookReader.vue'
 
 const view = ref('list')
 const activeTab = ref('info')
 const previewVisible = ref(false)
+const structuredSourceVisible = ref(false)
 const previewTitle = ref('')
 const previewText = ref('')
+const previewStructuredTextbook = ref<any>(null)
+const previewStructuredContents = ref<any[]>([])
 const previewLoading = ref(false)
 const fileInputRef = ref<any>(null)
 const uploadPreviewFile = ref<File | null>(null)
@@ -990,6 +1002,12 @@ async function openOutlinePage(document: any, pageNumber: number) {
   }
 }
 
+async function openStructuredSourcePage(pageNumber: number) {
+  if (!previewFileInfo.value?.id) return
+  structuredSourceVisible.value = true
+  await openOutlinePage(previewFileInfo.value, pageNumber)
+}
+
 function openReaderInNewWindow() {
   if (!readerFrameUrl.value) return
   window.open(readerFrameUrl.value, '_blank', 'noopener,noreferrer')
@@ -1146,6 +1164,8 @@ async function previewFile(row: any) {
   if (!row || !row.id) return
   previewTitle.value = row.fileName || '文档预览'
   previewText.value = ''
+  previewStructuredTextbook.value = null
+  previewStructuredContents.value = []
   rawText.value = ''
   previewLoading.value = true
   previewVisible.value = true
@@ -1160,6 +1180,8 @@ async function previewFile(row: any) {
     previewText.value = data.previewText || data.plainText || data.message || '无内容'
     rawText.value = data.plainText || ''
     previewBlocks.value = data.blocks || []
+    previewStructuredTextbook.value = data.structuredTextbook || null
+    previewStructuredContents.value = data.contents || []
     if (data.fileInfo) previewFileInfo.value = data.fileInfo
     previewDataSource.value = data.source || '-'
     previewTotalChunks.value = data.totalChunks ?? data.totalRows ?? 0
@@ -1212,6 +1234,8 @@ async function onFileSelected(e: any) {
     uploadPreviewToken.value = data.previewToken || ''
     uploadPreviewResult.value = data
     if (data.previewable && data.previewText) {
+      previewStructuredTextbook.value = null
+      previewStructuredContents.value = []
       previewTitle.value = data.fileName || file.name
       previewText.value = data.previewText
       previewBlocks.value = data.blocks || []
@@ -1250,10 +1274,16 @@ async function confirmUpload() {
 }
 
 function closePreview() {
+  if (structuredSourceVisible.value) {
+    structuredSourceVisible.value = false
+    closeOutlinePreview()
+  }
   previewVisible.value = false
   previewText.value = ''
   rawText.value = ''
   previewBlocks.value = []
+  previewStructuredTextbook.value = null
+  previewStructuredContents.value = []
   previewSearchKeyword.value = ''
   previewSearchMatches.value = 0
   previewEditing.value = false

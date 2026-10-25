@@ -1639,13 +1639,17 @@ export class KnowledgeAdminService {
     return { message: entries.length >= 3 ? '大纲生成完成' : '章节数不足', documentId: docId, outlineCount: entries.length }
   }
 
-  async getDocumentFile(docId: number) {
+  async getDocumentFile(docId: number, actorId?: number, activeRole?: string) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: docId },
       select: { id: true, fileName: true, fileType: true, filePath: true, fileHash: true, currentReadyVersionId: true },
     })
     if (!document) throw new NotFoundException('文档不存在')
-    if (DocumentVersionWriteCutover.isEnabled()) {
+    if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader || typeof activeRole !== 'string' || !activeRole) {
+      throw new ForbiddenException('无权读取该知识库的文档版本')
+    }
+    await this.documentVersionReader.authorizeDocument(document.id, `user:${actorId}`, activeRole)
+    if (document.currentReadyVersionId || DocumentVersionWriteCutover.isEnabled()) {
       const [reservation, version] = await Promise.all([
         this.prisma.documentVersionSourceReservation.findUnique({
           where: { documentId: document.id },
@@ -1672,7 +1676,7 @@ export class KnowledgeAdminService {
   }
 
   /** 获取文档解析后的文本内容（用于预览） */
-  async getDocumentContent(docId: number, format?: string, actorId?: number) {
+  async getDocumentContent(docId: number, format?: string, actorId?: number, activeRole?: string) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId },
       select: { id: true, fileName: true, fileType: true, chunkStatus: true, totalChunks: true, failureReason: true, currentReadyVersionId: true },
     })
@@ -1685,13 +1689,16 @@ export class KnowledgeAdminService {
     if (doc.currentReadyVersionId) {
       const version = await this.prisma.knowledgeDocumentVersion.findFirst({
         where: { id: doc.currentReadyVersionId, documentId: doc.id, status: 'ready' },
-        select: { id: true, versionRef: true },
+        select: { id: true, versionRef: true, artifactManifest: true },
       })
       if (!version) throw new ConflictException('versioned_document_content_not_ready')
-      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader) {
+      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader || typeof activeRole !== 'string' || !activeRole) {
         throw new ForbiddenException('无权读取该知识库的文档版本')
       }
-      await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`)
+      await this.documentVersionReader.authorizeDocument(doc.id, `user:${actorId}`, activeRole)
+      const manifest = version.artifactManifest as Record<string, any> | null
+      const structuredTextbook = manifest?.structuredTextbook?.schemaVersion === 'xiangyang.structured-textbook-rag/v3'
+        ? manifest.structuredTextbook : undefined
 
       const [blocks, contents, actualChunkCount] = await Promise.all([
         this.prisma.documentVersionBlock.findMany({
@@ -1712,11 +1719,23 @@ export class KnowledgeAdminService {
         chunkStatus: doc.chunkStatus, failureReason: doc.failureReason,
         versionRef: version.versionRef,
       }
+      let textbookSourceText: string | undefined
+      if (structuredTextbook) {
+        const pages = new Map<number, string>()
+        for (const row of contents) {
+          if (['PAGE', 'TEXTBOOK_SOURCE_PAGE'].includes(row.contentType) && (row.metadata as any)?.sourceOnly === true && row.pageNumber) {
+            pages.set(row.pageNumber, (pages.get(row.pageNumber) || '') + row.content)
+          }
+        }
+        if (!pages.size) throw new ConflictException('structured_textbook_source_pages_missing')
+        textbookSourceText = [...pages.entries()].sort(([left], [right]) => left - right).map(([page, text]) => `[第${page}页]\n${text}`).join('\n\n')
+      }
       if (blocks.length > 0) {
         const previewText = this.blockifyService.generatePreviewText(blocks as any)
         const rawText = blocks.map(block => block.content).join('\n')
         return {
           source: 'version_blocks',
+          ...(structuredTextbook ? { structuredTextbook } : {}),
           totalBlocks: blocks.length,
           totalRows: contents.length,
           totalChunks: actualChunkCount,
@@ -1739,7 +1758,7 @@ export class KnowledgeAdminService {
           // pages, pending knowledge points and immutable question cards.
           // Without this, a ready generation is only partially auditable.
           contents,
-          plainText: rawText,
+          plainText: textbookSourceText ?? rawText,
           previewText,
         }
       }
@@ -1751,11 +1770,12 @@ export class KnowledgeAdminService {
         }).join('\n')
         return {
           source: 'version_document_content',
+          ...(structuredTextbook ? { structuredTextbook } : {}),
           totalRows: contents.length,
           totalChunks: actualChunkCount,
           fileInfo,
           contents,
-          plainText: rawText,
+          plainText: textbookSourceText ?? rawText,
           previewText: this.parser.generatePreviewFromContents(contents as any, doc.fileName),
         }
       }
