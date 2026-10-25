@@ -810,3 +810,516 @@ ok 65 - 多个关键概念共同命中优先于通用词重复出现
 # todo 0
 # duration_ms 7613.527166
 ```
+
+## 最终代码同提交真实 HTTP 复验
+
+干净8f646861a8d5b0655b6f14e84f72723205da7c77，普通文件名语法修复后再次执行既有Nest/临时PG教材用例1/1，零跳过。同版图页、共页、授权拒绝及ready内容不变仍通过；不代正式默认CI。
+
+### review-native-http-8f64.log
+
+SHA256：`92646e20232cf3ccd21759b59b2cb067608a7ddcda5f0258e74e2e42d1ce6657`。
+
+```text
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 1252.600125
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14472.485208
+```
+
+### review-native-http-8f64.json
+
+SHA256：`b118eceb864fdab325a46df586c59b31119d2124ebe724c71fca198e94821dc9`。
+
+```json
+{
+  "evidenceSchema": "xiangyang.issue1074.isolated-http-readback/v1",
+  "nativeV18": {
+    "directoryProjection": {
+      "documentId": 2,
+      "documentKind": "generic",
+      "status": 200,
+      "versionRef": "document-version:2:1",
+      "chapters": 1,
+      "chapterLabel": "第一章",
+      "chapterTitle": "图形初步",
+      "sections": 2,
+      "sourcePages": [
+        1,
+        2
+      ],
+      "sourcePageEnds": [
+        2,
+        2
+      ],
+      "versionOutlineRows": 0,
+      "activeGrantStatus": 200,
+      "inactiveGrantStatus": 403
+    },
+    "figureLocation": {
+      "chunkId": 8,
+      "documentId": 2,
+      "documentVersionId": 8,
+      "documentVersionRef": "document-version:2:1",
+      "fileHash": "0096ecd70647d9bd8de6c209aaa9ff92a89312373d6d57fd1bb0e58bbd452882",
+      "pageStart": 1,
+      "pageEnd": 1,
+      "readyContentsUnchanged": true
+    },
+    "versionRef": "document-version:1:7",
+    "counts": {
+      "figures": 1,
+      "lessons": 2,
+      "sourcePages": 2,
+      "sourceBlocks": 4,
+      "lessonModules": 8,
+      "questionCards": 2,
+      "knowledgePoints": 1
+    },
+    "contents": 17,
+    "chunks": 1,
+    "exactReadback": true,
+    "canonicalDefinitionAndSolutionSpaces": true,
+    "crossLesson": {
+      "questionLesson": "native:l2",
+      "pointRef": "native:k1",
+      "pointLesson": "native:l1"
+    },
+    "unauthorizedStatus": 403,
+    "unauthorizedFileStatus": 403,
+    "writeDisabledPublishedFileExact": true,
+    "activeRole": {
+      "inactiveRoleGrantDenied": true,
+      "currentRoleGrantReadsSamePdf": true,
+      "inactiveSuperDenied": true,
+      "unownedRoleDenied": true,
+      "currentSuperReadsSamePdf": true
+    },
+    "legacyFile": {
+      "authorizedStatus": 200,
+      "unauthorizedStatus": 403,
+      "bytesEqual": true
+    },
+    "authorizedFileSha256": "0096ecd70647d9bd8de6c209aaa9ff92a89312373d6d57fd1bb0e58bbd452882",
+    "replayedSameVersion": true
+  },
+  "commit": "8f646861a8d5b0655b6f14e84f72723205da7c77",
+  "environment": {
+    "database": "isolated local PostgreSQL only",
+    "service": "Nest HTTP fixture with deterministic vector and quality gates",
+    "sourcePdf": "synthetic two-page fixture"
+  },
+  "sourceBundle": {
+    "status": 201,
+    "bundleRef": "curriculum-source-bundle:e945ca73-1386-4739-8a1e-8112e3849515"
+  },
+  "verifiedImport": {
+    "accepted": {
+      "httpStatus": 201,
+      "documentId": 1,
+      "importStatus": "building"
+    },
+    "readyVersion": {
+      "versionRef": "document-version:1:1",
+      "generation": 1,
+      "status": "ready"
+    },
+    "successfulReplay": {
+      "httpStatus": 201,
+      "status": "ready",
+      "versionRef": "document-version:1:1",
+      "reused": true
+    },
+    "historicalReplay": {
+      "httpStatus": 201,
+      "status": "ready",
+      "versionRef": "document-version:1:1",
+      "reused": true,
+      "currentVersionRef": "document-version:1:2"
+    },
+    "reads": {
+      "versions": {
+        "status": 200,
+        "count": 1,
+        "versionRef": "document-version:1:1"
+      },
+      "outline": {
+        "status": 200,
+        "chapter": "图形初步",
+        "section": "图形的全等"
+      },
+      "content": {
+        "status": 200,
+        "source": "version_blocks",
+        "totalRows": 9,
+        "totalChunks": 1,
+        "contentTypes": [
+          "PAGE",
+          "TEXTBOOK_KNOWLEDGE_POINT",
+          "TEXTBOOK_LESSON_MODULE",
+          "TEXTBOOK_QUESTION_CARD",
+          "TEXTBOOK_SOURCE_BLOCK"
+        ],
+        "questionAnswerKey": null,
+        "immutableLegacySaveStatus": 409,
+        "legacyRowsBeforeAndAfter": [
+          0,
+          0,
+          0
+        ]
+      },
+      "globallyPermittedOutsiderStatus": 403,
+      "unauthenticatedVersionReadStatus": 403
+    },
+    "database": {
+      "contents": 9,
+      "ragEligibleBlocks": 2,
+      "chunks": 1,
+      "chunkHasQuestionCard": false,
+      "stableEntities": {
+        "contents": [
+          {
+            "contentRef": "document-content-version:document-version:1:1:0",
+            "contentType": "PAGE",
+            "pageNumber": 1,
+            "structuredKind": null,
+            "textbookBlockKey": null,
+            "textbookRef": null,
+            "chapterRef": null,
+            "lessonRef": null,
+            "knowledgePointKeys": [],
+            "sourceBlockRefs": [],
+            "figureRefs": [],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:1",
+            "contentType": "PAGE",
+            "pageNumber": 2,
+            "structuredKind": null,
+            "textbookBlockKey": null,
+            "textbookRef": null,
+            "chapterRef": null,
+            "lessonRef": null,
+            "knowledgePointKeys": [],
+            "sourceBlockRefs": [],
+            "figureRefs": [],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:2",
+            "contentType": "TEXTBOOK_SOURCE_BLOCK",
+            "pageNumber": 1,
+            "structuredKind": "source_block",
+            "textbookBlockKey": "source-block:1",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [],
+            "figureRefs": [
+              "figure:1"
+            ],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:3",
+            "contentType": "TEXTBOOK_KNOWLEDGE_POINT",
+            "pageNumber": 1,
+            "structuredKind": "knowledge_point",
+            "textbookBlockKey": "knowledge-point:knowledge-point:1",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [
+              "source-block:1"
+            ],
+            "figureRefs": [
+              "figure:1"
+            ],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:4",
+            "contentType": "TEXTBOOK_QUESTION_CARD",
+            "pageNumber": 1,
+            "structuredKind": "question_card",
+            "textbookBlockKey": "question-card:question:1",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [
+              "source-block:1"
+            ],
+            "figureRefs": [
+              "figure:1"
+            ],
+            "questionRef": "question:1",
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:5",
+            "contentType": "TEXTBOOK_LESSON_MODULE",
+            "pageNumber": 1,
+            "structuredKind": "lesson_module",
+            "textbookBlockKey": "lesson-module:lesson:1:module:knowledge",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [],
+            "figureRefs": [],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:6",
+            "contentType": "TEXTBOOK_LESSON_MODULE",
+            "pageNumber": 1,
+            "structuredKind": "lesson_module",
+            "textbookBlockKey": "lesson-module:lesson:1:module:thinking_exchange",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [],
+            "sourceBlockRefs": [],
+            "figureRefs": [],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:7",
+            "contentType": "TEXTBOOK_LESSON_MODULE",
+            "pageNumber": 1,
+            "structuredKind": "lesson_module",
+            "textbookBlockKey": "lesson-module:lesson:1:module:worked_example",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [],
+            "sourceBlockRefs": [],
+            "figureRefs": [],
+            "questionRef": null,
+            "answerKey": null
+          },
+          {
+            "contentRef": "document-content-version:document-version:1:1:8",
+            "contentType": "TEXTBOOK_LESSON_MODULE",
+            "pageNumber": 1,
+            "structuredKind": "lesson_module",
+            "textbookBlockKey": "lesson-module:lesson:1:module:practice",
+            "textbookRef": "grade7-math-upper-http-fixture",
+            "chapterRef": "chapter:1",
+            "lessonRef": "lesson:1",
+            "knowledgePointKeys": [],
+            "sourceBlockRefs": [],
+            "figureRefs": [],
+            "questionRef": null,
+            "answerKey": null
+          }
+        ],
+        "blocks": [
+          {
+            "blockRef": "document-block-version:document-version:1:1:2",
+            "blockIndex": 2,
+            "ragEligible": true,
+            "structuredKind": "source_block",
+            "textbookBlockKey": "source-block:1",
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [],
+            "figureRefs": [
+              "figure:1"
+            ],
+            "questionRef": null
+          },
+          {
+            "blockRef": "document-block-version:document-version:1:1:3",
+            "blockIndex": 3,
+            "ragEligible": true,
+            "structuredKind": "knowledge_point",
+            "textbookBlockKey": "knowledge-point:knowledge-point:1",
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [
+              "source-block:1"
+            ],
+            "figureRefs": [
+              "figure:1"
+            ],
+            "questionRef": null
+          }
+        ],
+        "chunks": [
+          {
+            "chunkRef": "document-chunk-version:document-version:1:1:0",
+            "chunkIndex": 0,
+            "textbookBlockKeys": [
+              "source-block:1",
+              "knowledge-point:knowledge-point:1"
+            ],
+            "knowledgePointKeys": [
+              "knowledge-point:1"
+            ],
+            "sourceBlockRefs": [
+              "source-block:1"
+            ],
+            "figureRefs": [
+              "figure:1"
+            ],
+            "structuredKinds": [
+              "source_block",
+              "knowledge_point"
+            ],
+            "questionRefs": []
+          }
+        ]
+      },
+      "lessonModules": [
+        {
+          "contentRef": "document-content-version:document-version:1:1:5",
+          "lessonModuleRole": "knowledge",
+          "ragEligible": false,
+          "nodes": [
+            {
+              "nodeRef": "lesson:1:module:knowledge:node:1",
+              "order": 1,
+              "kind": "knowledge_point",
+              "entityRef": "knowledge-point:1",
+              "sourceBlockRefs": [
+                "source-block:1"
+              ],
+              "figureRefs": [
+                "figure:1"
+              ],
+              "contentRole": null
+            }
+          ]
+        },
+        {
+          "contentRef": "document-content-version:document-version:1:1:6",
+          "lessonModuleRole": "thinking_exchange",
+          "ragEligible": false,
+          "nodes": []
+        },
+        {
+          "contentRef": "document-content-version:document-version:1:1:7",
+          "lessonModuleRole": "worked_example",
+          "ragEligible": false,
+          "nodes": []
+        },
+        {
+          "contentRef": "document-content-version:document-version:1:1:8",
+          "lessonModuleRole": "practice",
+          "ragEligible": false,
+          "nodes": [
+            {
+              "nodeRef": "lesson:1:module:practice:node:1",
+              "order": 1,
+              "kind": "question_card",
+              "entityRef": "question:1",
+              "sourceBlockRefs": [
+                "source-block:1"
+              ],
+              "figureRefs": [
+                "figure:1"
+              ],
+              "contentRole": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "recovery": {
+    "figureRevision": {
+      "versionRef": "document-version:1:2",
+      "generation": 2,
+      "status": "ready"
+    },
+    "failedRevision": {
+      "versionRef": "document-version:1:3",
+      "generation": 3,
+      "status": "failed",
+      "receiptId": 3
+    },
+    "retriedRevision": {
+      "versionRef": "document-version:1:4",
+      "generation": 4,
+      "status": "ready",
+      "receiptId": 3
+    },
+    "interruptedRevision": {
+      "versionRef": "document-version:1:5",
+      "generation": 5,
+      "status": "failed",
+      "failureCode": "receipt_lease_expired",
+      "receiptId": 4
+    },
+    "resumedRevision": {
+      "versionRef": "document-version:1:6",
+      "generation": 6,
+      "status": "ready",
+      "receiptId": 4
+    }
+  }
+}
+```
+
+## 同一复核页面的九年级兼容检查
+
+现有完整Grade9受控浏览器回归1/1、零跳过，覆盖其既有五宽只读/复核及来源入口，不因七上新版选择值改变旧教材行为。测试源码SHA256：`756d9414a7bd877884bf250cc5706ef4fa4d0de73d7a0c3f3d8f1c2bd3af8315`。未修改该回归的判据。
+
+```text
+TAP version 13
+# Port 5173 is in use, trying another one...
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# Subtest: Grade 9 reviewable textbook entry and ordinary body warning stay usable at release widths
+ok 1 - Grade 9 reviewable textbook entry and ordinary body warning stay usable at release widths
+  ---
+  duration_ms: 25555.730291
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 25650.7115
+```
