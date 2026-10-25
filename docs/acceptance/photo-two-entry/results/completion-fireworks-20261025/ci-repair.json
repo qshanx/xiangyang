@@ -1,0 +1,23 @@
+{
+  "sourceCommit": "405eb66fe6bb9fc760fd3f4f795ee707c4a1096e",
+  "failedCi": "20261025-094048-8551",
+  "exitCode": 143,
+  "cancelReason": "Own CI stopped after actual frontend failure; browser not passed. Other worktrees untouched.",
+  "failure": {
+    "test": "正式组件合同：双主题、答案事件、完成反馈路由与桌面手机布局",
+    "actual": "rgb(229, 169, 49) hover",
+    "expected": "rgb(243, 181, 68) normal",
+    "minimalBefore": {
+      "pass": 0,
+      "fail": 1,
+      "skip": 0
+    },
+    "minimalAfter": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0
+    }
+  },
+  "repair": "Reset mouse outside feedback button and await normal-state CSS transition. Product UI and color expectations unchanged.",
+  "formalCi": "Pending at this evidence snapshot; final run will be recorded separately."
+}

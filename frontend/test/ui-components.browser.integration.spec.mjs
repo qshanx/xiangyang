@@ -215,6 +215,12 @@ async function openFeedback(page, kind) {
   await page.click(`[data-feedback="${kind}"]`)
   await page.waitForSelector('.growth-feedback-card')
   await page.waitForFunction(() => document.querySelector('.growth-feedback-card').getAnimations().every(animation => animation.playState !== 'running'))
+  // 后续核对普通状态；打开弹窗的指针可能恰好落在主按钮上。
+  await page.mouse.move(0, 0)
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.gf-btn-primary')
+    return button && !button.matches(':hover') && button.getAnimations().every(animation => animation.playState !== 'running')
+  })
 }
 
 async function assertSemanticStyle(page, selector, properties) {

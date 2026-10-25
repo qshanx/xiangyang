@@ -1,0 +1,84 @@
+{
+  "sourceCommit": "2147e5b142ef860844c0354976201744669d575b",
+  "mainBase": "efab26d208d069c5f980fe693deb98001b44f543",
+  "report": ".runtime/local-ci/20261025-095658-67327",
+  "command": "PHOTO_COACH_ENTRY_BROWSER=1 WRONGBOOK_ORGANIZER_BROWSER=1 bash scripts/local-ci.sh --partial backend-student-learning,frontend --reason '#1066 两秒烟花：前端增量及实际完成HTTP/隔离PG回归；未运行全量CI'",
+  "exitCode": 0,
+  "summary": "PASS repository-safety (8s)\nPASS install-backend (0s)\nPASS install-frontend (0s)\nPASS prisma (2s)\nPASS photo-study-migration (34s)\nPASS backend-student-learning (161s)\nPASS backend-build (1s)\nPASS install-frontend (0s)\nPASS frontend (279s)\nPASS frontend-build (0s)\nPASS browser (868s)\n",
+  "results": {
+    "backend": {
+      "collected": 868,
+      "passed": 847,
+      "skipped": 21,
+      "failed": 0
+    },
+    "frontend": {
+      "collected": 1178,
+      "passed": 746,
+      "skipped": 432,
+      "failed": 0
+    },
+    "strictBrowser": {
+      "collected": 423,
+      "passed": 423,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "stages": {
+    "frontend": {
+      "phase": "frontend",
+      "elapsedMs": 278662,
+      "result": "executed",
+      "cacheDecision": "no-record",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    },
+    "browser": {
+      "phase": "browser",
+      "elapsedMs": 867532,
+      "result": "executed",
+      "cacheDecision": "no-record",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    }
+  },
+  "sourceSha256": {
+    "frontend/src/views/student/components/coaching-completion-fireworks.ts": "f6e239c89d422eed0fe7115c177a49746a944933656b6c7b2d62785c666d4668",
+    "frontend/src/views/student/WrongQuestionCoach.vue": "e6db134ac05b422532dca24d47b3cb8a49d6e395b1cea726cc721d656b0f9f59",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "89f05dfdb4b3ae2bbe5ad276f13b1a985eebb8d71e086340e8ce6e1c677c726a",
+    "frontend/src/views/prototype/UiComponentsPreview.vue": "2c4a0918f1054486fdb8b73d2acffb00f26bd9a3fb0f818a31e81fa3fe06a073",
+    "frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs": "a89f621791d39206236a0e9986346b3fcc1277fc384d99ee083cb35d0611883c",
+    "frontend/test/ui-components.browser.integration.spec.mjs": "814025e825062f862d9e1296c821aa6a277008bc3d6b531e01bd2aa7578fd177"
+  },
+  "actualHttpPg": {
+    "records": 14,
+    "rebuiltHttpPrisma": true,
+    "extraReadJudgments": 0,
+    "images": [
+      {
+        "path": "images/http-pg-english-reason-repair-1440-completed.png",
+        "sha256": "2b5895f5bcaa10d42a9f2e742a139ed7195f88a2294b066bee2927e7925b5174"
+      },
+      {
+        "path": "images/http-pg-english-reason-repair-390-completed.png",
+        "sha256": "4d6c3702436381d1fc4edd6c3cb82a58babaa123d2e41e22ae7bfa0598abbf7d"
+      },
+      {
+        "path": "images/http-pg-english-reason-repair-390-unclear-completed.png",
+        "sha256": "ab2ed13cebf2c7acee5c39b10e742cbe89f39698277f5633b671662dde8f2674"
+      },
+      {
+        "path": "images/http-pg-english-reason-repair-1440-unclear-completed.png",
+        "sha256": "5c65a63ff64b0d249a9a6d535acc035cd4c3201c5ae9ed8933e2675448277a49"
+      }
+    ]
+  },
+  "limits": [
+    "Affected partial CI, not full project CI.",
+    "Synthetic accounts/fixtures and controlled model responses; no production account, provider ASR, or real model quality claim.",
+    "A later evidence-only commit will need default CI verification; it does not represent re-running business tests."
+  ]
+}

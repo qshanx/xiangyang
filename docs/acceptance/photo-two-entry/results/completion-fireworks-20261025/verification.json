@@ -1,0 +1,148 @@
+{
+  "baseSha": "7ab47767339db687ddd31bcaca5d1d51793b690d",
+  "scope": "AC-1103; two-second completion fireworks only",
+  "sourceSha256": {
+    "frontend/src/views/student/components/coaching-completion-fireworks.ts": "f6e239c89d422eed0fe7115c177a49746a944933656b6c7b2d62785c666d4668",
+    "frontend/src/views/student/WrongQuestionCoach.vue": "e6db134ac05b422532dca24d47b3cb8a49d6e395b1cea726cc721d656b0f9f59",
+    "frontend/src/views/student/PhotoSessionCoach.vue": "89f05dfdb4b3ae2bbe5ad276f13b1a985eebb8d71e086340e8ce6e1c677c726a",
+    "frontend/src/views/prototype/UiComponentsPreview.vue": "2c4a0918f1054486fdb8b73d2acffb00f26bd9a3fb0f818a31e81fa3fe06a073",
+    "frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs": "a89f621791d39206236a0e9986346b3fcc1277fc384d99ee083cb35d0611883c"
+  },
+  "targeted": {
+    "command": "CHROME_EXECUTABLE_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' CORE_CI_ARTIFACTS=... node --experimental-strip-types --test --test-name-pattern='成功后两秒烟花' frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs",
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "matrix": {
+      "adapters": [
+        "photo",
+        "natural"
+      ],
+      "themes": [
+        "garden",
+        "smart-blue"
+      ],
+      "widths": [
+        320,
+        390,
+        430,
+        1024,
+        1440
+      ]
+    },
+    "checks": [
+      "503 no celebration",
+      "HTTP200 without saved completion no celebration",
+      "same command after refresh and missing-receipt retry",
+      "canvas has drawn pixels",
+      "2000ms cleanup observed within1800–3000ms",
+      "non-blocking aria-hidden canvas",
+      "encouragement/reminder survives fireworks",
+      "refresh/re-entry no replay",
+      "reduced-motion no fireworks",
+      "cancelled return no success feedback; subsequent return no repeat write"
+    ]
+  },
+  "baseline": {
+    "source": "exported7ab47767frontend; same final test and helper supplied, but both old completion callers do not import/call helper",
+    "sameTestSha256": "a89f621791d39206236a0e9986346b3fcc1277fc384d99ee083cb35d0611883c",
+    "passed": 0,
+    "failed": 4,
+    "skipped": 0,
+    "failure": "Waiting for selector .coaching-completion-fireworks failed",
+    "limitation": "Each test stops at first garden/blue320px target failure; not independent failures across all widths."
+  },
+  "history": [
+    "Early resize cleanup stopped fireworks in30–56ms; fixed to redraw onresize, unchanged lifetime assertion passed. Earliest raw output remains in chat tool history, not this artifact.",
+    "Added missing receipt case first clicked photo sync-progress rather than complete-again; photo2/4 failed. Corrected driver to actual completion action, all4 passed.",
+    "Own initial CI20261025-093005-83465 intentionally cancelled143 before completing frontend while new boundary checks were finalized. Not counted as success; other worktrees untouched.",
+    "Evidence stored under the existing photo-two-entry acceptance root for both coaching entries; no CI classifier or scope policy changed."
+  ],
+  "images": [
+    {
+      "path": "images/completion-fireworks-natural-garden-1024.png",
+      "sha256": "124cddc2131b10adae61140360c7f7d234ead342307873dce87ceddb5ceea358"
+    },
+    {
+      "path": "images/completion-fireworks-natural-garden-1440.png",
+      "sha256": "240f3a82ebd65fedba2601017bb157ee7c99236b9882cd600467c3425e3c9e79"
+    },
+    {
+      "path": "images/completion-fireworks-natural-garden-320.png",
+      "sha256": "c95e806222f56dee93394959d867d52321cc8bc123c61264fe04937949b0ee30"
+    },
+    {
+      "path": "images/completion-fireworks-natural-garden-390.png",
+      "sha256": "ff9307259fb0c5d4babd92a722ae2d99e770a6bf8bd8bfe0036fe560ff2d34c1"
+    },
+    {
+      "path": "images/completion-fireworks-natural-garden-430.png",
+      "sha256": "6b73a1393934940b95e2983e91f2939a62e0f37f47300dc20ee852d44606d278"
+    },
+    {
+      "path": "images/completion-fireworks-natural-smart-blue-1024.png",
+      "sha256": "a9ce049dc1d0a40f001d7eb2a5c756d088b5b503693a6bc90b644068ceecbf64"
+    },
+    {
+      "path": "images/completion-fireworks-natural-smart-blue-1440.png",
+      "sha256": "1ff7da770966c68dd74d2627cc8ce4a988ea0496c6632805993bac21b77e978a"
+    },
+    {
+      "path": "images/completion-fireworks-natural-smart-blue-320.png",
+      "sha256": "a4dd33250b69db4cc7af29f341b22593105f5040d6fc48c8d73906838366dfb2"
+    },
+    {
+      "path": "images/completion-fireworks-natural-smart-blue-390.png",
+      "sha256": "0b07cd733bb7220d9e106434f546e08d35c4c5444e648c294932e64192cea03f"
+    },
+    {
+      "path": "images/completion-fireworks-natural-smart-blue-430.png",
+      "sha256": "5bf71678a16ea4d787f477b1add2aac137bc56ff637aa71ce6cc90dca34d9115"
+    },
+    {
+      "path": "images/completion-fireworks-photo-garden-1024.png",
+      "sha256": "d79b0a32a4d328e805268266ebb63769c29981208f523aa40977f4bd6703e1e1"
+    },
+    {
+      "path": "images/completion-fireworks-photo-garden-1440.png",
+      "sha256": "04143454e7bc10a4a8ea39bc28050559bbe5c3d4d8014a7700a2906d26a04f96"
+    },
+    {
+      "path": "images/completion-fireworks-photo-garden-320.png",
+      "sha256": "d0e8a305d084e69262e96b13334255f791f738d572f1d791cfdbd58e44569c90"
+    },
+    {
+      "path": "images/completion-fireworks-photo-garden-390.png",
+      "sha256": "5edab2e4a05e35732041997eda48625f6dcd2d4856a519fd8130d053a4f7388f"
+    },
+    {
+      "path": "images/completion-fireworks-photo-garden-430.png",
+      "sha256": "a5f950191b69aa6818ab7a469268482ac1698ab65f60b88c4af644e0cfd996f1"
+    },
+    {
+      "path": "images/completion-fireworks-photo-smart-blue-1024.png",
+      "sha256": "7f309af1dab0e2821dda5433d981f9343170d11db61cf494ca1e6cad47fa2708"
+    },
+    {
+      "path": "images/completion-fireworks-photo-smart-blue-1440.png",
+      "sha256": "721cc29529e802fe50dbeda150f8e3e70459a6629a9cefe7e19e41140870c615"
+    },
+    {
+      "path": "images/completion-fireworks-photo-smart-blue-320.png",
+      "sha256": "422ae1fc201455bb549c9f7908228c506709f6ad22016b01abcd46f552430980"
+    },
+    {
+      "path": "images/completion-fireworks-photo-smart-blue-390.png",
+      "sha256": "fcaae390c1e97f77b5781b31d50f8e85909df669d123aad150488e84fbe9524e"
+    },
+    {
+      "path": "images/completion-fireworks-photo-smart-blue-430.png",
+      "sha256": "25ec327b7781bb4ed035a6e3a9f2132ff183b9bb00b15b0314f7cfa76148591b"
+    }
+  ],
+  "limits": [
+    "All browser contexts and HTTP responses synthetic; no production student content.",
+    "User confirmed local visual preview; authenticated full environment and production fireworks acceptance not yet performed.",
+    "Backend/API/schema/mastery semantics unchanged. Formal affected CI pending at this source-evidence snapshot."
+  ]
+}

@@ -22,3 +22,22 @@ test('V18 server readback compares full contents and graph metadata, allowing JS
   assert.throws(() => checkV18Readback(expected, [rows[0], rows[0]], expected.artifactMetadata), /CONTENT_SET_MISMATCH/)
   assert.throws(() => checkV18Readback(expected, rows, { structuredTextbook: { figures: [] } }), /MANIFEST_READBACK_MISMATCH/)
 })
+
+test('V18 readback accepts the Prisma JSON coordinate roundtrip but rejects changed geometry, hashes and counts', () => {
+  const expected: any = { contents: [{ type: 'TEXTBOOK_SOURCE_BLOCK', content: '合成正文', metadata: { textbookBlockKey: 'source:1' } }], artifactMetadata: { structuredTextbook: { counts: { figures: 1 }, figures: [{ figureRef: 'figure:1', normalizedLTRB: [.1, .1, .5, .34500000000000003], imageDataUrl: 'verified-image', deliveryImageSha256: 'a'.repeat(64) }] } } }
+  const rows = [{ contentType: 'TEXTBOOK_SOURCE_BLOCK', content: '合成正文', metadata: { textbookBlockKey: 'source:1' } }]
+  const original = JSON.stringify(expected)
+  const manifest = JSON.parse(JSON.stringify(expected.artifactMetadata))
+  manifest.structuredTextbook.figures[0].normalizedLTRB[3] = .345
+  assert.doesNotThrow(() => checkV18Readback(expected, rows, manifest))
+  assert.equal(JSON.stringify(expected), original, 'readback must not mutate the verified package')
+  const changedGeometry = structuredClone(manifest)
+  changedGeometry.structuredTextbook.figures[0].normalizedLTRB[3] += 1e-8
+  assert.throws(() => checkV18Readback(expected, rows, changedGeometry), /MANIFEST_READBACK_MISMATCH/)
+  const changedHash = structuredClone(manifest)
+  changedHash.structuredTextbook.figures[0].deliveryImageSha256 = 'b'.repeat(64)
+  assert.throws(() => checkV18Readback(expected, rows, changedHash), /MANIFEST_READBACK_MISMATCH/)
+  const changedCount = structuredClone(manifest)
+  changedCount.structuredTextbook.counts.figures = 2
+  assert.throws(() => checkV18Readback(expected, rows, changedCount), /MANIFEST_READBACK_MISMATCH/)
+})
