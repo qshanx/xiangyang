@@ -77,6 +77,7 @@ test('题卡两端显示真实知识点，手机两列桌面自适应，点题�
     await page.waitForFunction(() => document.querySelector('[aria-label="查看错题"] img'))
     assert.ok(imageRequests.some(path => path.endsWith('/source-image')), '打开详情仍能查看清晰原图')
     assert.ok(await page.$('[data-testid=learn-question]'), '详情仍保留原来的学习入口')
+    assert.equal(await page.$('.notebook-analysis'), null, '无答案与解析的题不渲染解析折叠行')
     await page.click('.knowledge-fold > summary')
     await page.waitForSelector('.knowledge-fold[open]', { visible: true })
     await page.waitForSelector('[data-testid=edit-knowledge-tags]', { visible: true })
@@ -203,7 +204,7 @@ test('手机新建本保留失败输入，刷新后按本查看，点题先详�
         assert.deepEqual(JSON.parse(r.postData()).wrongQuestionIds, [12])
         questionBookId = 2; books[0].count = 0; books[1].count = 1; data = books[1]
       }
-      if (path === '/api/student/wrong-questions') data = [{id:12,questionId:12,notebookId:questionBookId,subject:'数学',title:'计算 2 + 3',resolved:false,wrongCount:1}]
+      if (path === '/api/student/wrong-questions') data = [{id:12,questionId:12,notebookId:questionBookId,subject:'数学',title:'计算 2 + 3',correctAnswer:'5',analysis:'先算加法：2 + 3 = 5。',resolved:false,wrongCount:1}]
       void r.respond({status:200,contentType:'application/json',body:JSON.stringify({code:200,data})})
     })
     await page.goto(`${base}/student/wrong-book`)
