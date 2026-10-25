@@ -1,0 +1,6 @@
+{
+  "encoding": "utf-8",
+  "sha256": "309812eb4f9520e801e5269fa4bf1836fe70902bf9d44b82de0a4188adf1d7aa",
+  "uncompressedBytes": 1450,
+  "rawText": "TAP version 13\n# Port 5173 is in use, trying another one...\n# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.\n# More info: https://sass-lang.com/d/legacy-js-api\n# Subtest: photo garden 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\nok 1 - photo garden 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\n  ---\n  duration_ms: 16489.526958\n  type: 'test'\n  ...\n# Subtest: photo smart-blue 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\nok 2 - photo smart-blue 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\n  ---\n  duration_ms: 14076.5475\n  type: 'test'\n  ...\n# Subtest: natural garden 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\nok 3 - natural garden 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\n  ---\n  duration_ms: 14495.078083\n  type: 'test'\n  ...\n# Subtest: natural smart-blue 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\nok 4 - natural smart-blue 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复\n  ---\n  duration_ms: 14264.676833\n  type: 'test'\n  ...\n1..4\n# tests 4\n# suites 0\n# pass 4\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 67399.023833\n"
+}

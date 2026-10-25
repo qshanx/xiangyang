@@ -1,0 +1,6 @@
+{
+  "encoding": "utf-8",
+  "sha256": "d7e74b328845956b05f86c6223511d48332e9946f34beff9317949541ddca15a",
+  "uncompressedBytes": 134,
+  "rawText": "CACHE MISS frontend (environment-changed)\nnpm notice run xiangyang-frontend@1.0.0 test:ci\nnpm notice run node scripts/run-ci-tests.js\n"
+}

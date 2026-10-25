@@ -1,0 +1,6 @@
+{
+  "encoding": "utf-8",
+  "sha256": "d838a174eed9c32e0375b4250680a16324e323a600542f72e44cab024a8a5089",
+  "uncompressedBytes": 534,
+  "rawText": "{\"scope\":\"frontend\",\"components\":[\"frontend\"],\"base\":\"7ab47767339db687ddd31bcaca5d1d51793b690d\",\"source\":\"local\",\"files\":[\"docs/specs/2026-10-12-错题辅导收尾与完成本题-Spec.md\",\"frontend/src/components/README.md\",\"frontend/src/views/prototype/UiComponentsPreview.vue\",\"frontend/src/views/student/PhotoSessionCoach.vue\",\"frontend/src/views/student/WrongQuestionCoach.vue\",\"frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs\",\"frontend/src/views/student/components/coaching-completion-fireworks.ts\"]}\n"
+}

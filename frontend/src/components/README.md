@@ -203,6 +203,8 @@ const busy = ref(false)
 
 ## GrowthFeedback：完成反馈
 
+错题辅导仍使用原有非阻塞文字提示，不接入课时的 GrowthFeedback 弹层。`WrongQuestionCoach.vue` 与 `PhotoSessionCoach.vue` 在服务端确认本次完成并返回成功后调用局部 `views/student/components/coaching-completion-fireworks.ts`，播放两秒无声音、不拦截操作的烟花；减少动态效果时保留文字而不播放。失败、刷新和重入不触发。开发专用 `/prototype/ui-components#growth-title` 提供“预览两秒完成烟花”，仅展示效果，不提交学习记录。
+
 源码：[GrowthFeedback.vue](GrowthFeedback.vue)、[learning-completion-feedback.ts](../modules/learning-completion-feedback.ts)。生产当前仅 `LessonReading.vue` 以 `taskType='lesson'` 消费；practice 为现有展示合同，暂无生产接入。
 
 | API | 合同 |

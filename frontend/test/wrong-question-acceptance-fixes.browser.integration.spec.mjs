@@ -13,7 +13,7 @@ before(async () => {
   const { createServer } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue')
   const { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-acceptance-fixes-')
-  const source = `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/assets/styles/index.scss';import {useStudentStyleTheme} from '/src/modules/student-style-theme.ts';import Book from '/src/views/student/WrongBook.vue';import Photo from '/src/views/student/PhotoSessionCoach.vue';import Natural from '/src/views/student/WrongQuestionCoach.vue';const {studentStyleTheme}=useStudentStyleTheme();const router=createRouter({history:createWebHistory(),routes:[{path:'/student/wrong-book',component:Book},{path:'/student/photo-coach',component:Photo,props:{sessionId:'english-fill'}},{path:'/student/ai-teacher/wrong-question/:id',component:Natural}]});const app=createApp({render:()=>h('main',{'data-student-garden':'','data-student-style':studentStyleTheme.value},[h(RouterView)])});app.use(createPinia());app.use(ElementPlus);app.use(router);router.isReady().then(()=>app.mount('#app'));`
+  const source = `import {createApp,h} from 'vue';import {createPinia} from 'pinia';import {createRouter,createWebHistory,RouterView} from 'vue-router';import ElementPlus from 'element-plus';import 'element-plus/dist/index.css';import '/src/assets/styles/index.scss';import {useStudentStyleTheme} from '/src/modules/student-style-theme.ts';import Book from '/src/views/student/WrongBook.vue';import Photo from '/src/views/student/PhotoSessionCoach.vue';import Natural from '/src/views/student/WrongQuestionCoach.vue';const {studentStyleTheme}=useStudentStyleTheme();const router=createRouter({history:createWebHistory(),routes:[{path:'/student/wrong-book',component:Book},{path:'/student/photo-coach',component:Photo,props:{sessionId:'english-fill'}},{path:'/student/ai-teacher/wrong-question/:id',component:Natural}]});router.beforeEach(to=>to.path==='/student/wrong-book'&&window.__blockCompletionReturn?false:undefined);const app=createApp({render:()=>h('main',{'data-student-garden':'','data-student-style':studentStyleTheme.value},[h(RouterView)])});app.use(createPinia());app.use(ElementPlus);app.use(router);router.isReady().then(()=>app.mount('#app'));`
   server = await createServer({ root, configFile: false, envDir: cacheDir, cacheDir, resolve: { alias: { '@': root + '/src' } }, plugins: [vue(), {
     name: 'acceptance-fixes-fixture',
     configureServer(s) { s.middlewares.use((req, res, next) => { if (!req.url?.startsWith('/student/')) return next(); res.setHeader('Content-Type', 'text/html'); res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/@id/virtual:acceptance-fixes"></script>') }) },
@@ -367,17 +367,18 @@ test('拍题旧开放题拒绝纯空白，保留非空答案原字节', { skip: 
   }
 })
 
-for (const adapter of ['photo', 'natural']) test(`${adapter} 完成失败不鼓励，确认后鼓励和注意事项随返回保留，重入不重复`, { skip: !chrome, timeout: 45000 }, async () => {
-  for (const width of [390, 1440]) {
+for (const adapter of ['photo', 'natural']) for (const theme of ['garden', 'smart-blue']) test(`${adapter} ${theme} 完成失败不庆祝，成功后两秒烟花与鼓励随返回保留，重入不重复`, { skip: !chrome, timeout: 45000 }, async () => {
+  for (const width of [320, 390, 430, 1024, 1440]) {
     const state = adapter === 'photo'
       ? { sessionId: 'english-fill', wrongQuestionId: null, version: 1, phase: 'practice', canComplete: true, question: { title: '英语原题', hasSourceImage: false }, messages: [] }
       : { wrongQuestionId: 1, question: { title: '英语原题', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'natural-english', revision: 1, stage: 'practice', canComplete: true, drafts: {}, messages: [], collection: { status: 'idle', through: 0 } } }
-    const commands = []; let fail = true
+    const commands = []; let fail = true, missingCompletion = true
     await withPage(width, async (r, path, reply) => {
       if (path.endsWith('/coaching')) { await reply(state); return true }
       if (path.endsWith('/action')) {
         const body = JSON.parse(r.postData()); commands.push(body)
         if (fail) { fail = false; await reply({ message: '完成状态未保存' }, 503); return true }
+        if (missingCompletion) { missingCompletion = false; await reply(state); return true }
         const progress = adapter === 'photo' ? state : state.conversation
         progress.completion = { completedAt: '2026-10-24T00:00:00.000Z' }
         await reply(state); return true
@@ -390,11 +391,33 @@ for (const adapter of ['photo', 'natural']) test(`${adapter} 完成失败不鼓�
       await page.goto(url); await page.waitForSelector(button, { visible: true }); await page.click(button)
       await page.waitForFunction(() => document.body.textContent.includes('完成状态未保存'))
       assert.equal(await page.$('.el-message--success'), null)
+      assert.equal(await page.$('.coaching-completion-fireworks'), null, '保存失败不能播放烟花')
       await page.reload(); await page.waitForSelector(button, { visible: true })
+      await page.evaluate(() => {
+        window.fireworkTiming = []
+        new MutationObserver(records => { for (const record of records) for (const key of ['addedNodes', 'removedNodes']) {
+          for (const node of record[key]) if (node.nodeType === 1 && node.matches('.coaching-completion-fireworks')) window.fireworkTiming.push(performance.now())
+        } }).observe(document.body, { childList: true })
+      })
       if (adapter === 'photo') await page.click('.learning-panel > .error button:first-child')
       else await page.click(button)
+      await page.waitForFunction(() => document.body.textContent.includes('完成状态尚未确认'))
+      assert.equal(await page.$('.coaching-completion-fireworks'), null, 'HTTP成功但没有保存完成回执时不能庆祝')
+      assert.equal(await page.$('.el-message--success'), null)
+      await page.click(button)
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      await page.waitForSelector('.coaching-completion-fireworks')
+      const fireworks = await page.$eval('.coaching-completion-fireworks', el => {
+        const style = getComputedStyle(el), rect = el.getBoundingClientRect()
+        return { hidden: el.getAttribute('aria-hidden'), pointerEvents: style.pointerEvents,
+          fits: rect.width === innerWidth && rect.height === innerHeight }
+      })
+      assert.equal(fireworks.hidden, 'true'); assert.equal(fireworks.pointerEvents, 'none'); assert.equal(fireworks.fits, true)
+      // Wait for actual painted sparks rather than accepting an empty overlay.
+      await page.waitForFunction(() => { const el = document.querySelector('.coaching-completion-fireworks'); return el && el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some((v, i) => i % 4 === 3 && v > 0) })
+      await screenshot(page, `completion-fireworks-${adapter}-${theme}-${width}`)
       assert.deepEqual(commands[1], commands[0], '完成失败刷新后复用同一提交身份')
+      assert.deepEqual(commands[2], commands[0], '未确认完成时重试仍复用原提交')
       await page.waitForSelector('.el-message--success')
       await page.waitForFunction(() => { const node = document.querySelector('.el-message--success'), rect = node?.getBoundingClientRect(); return rect && rect.top >= 0 && rect.bottom <= innerHeight && getComputedStyle(node).opacity === '1' })
       const feedback = await page.$eval('.el-message--success', el => el.textContent)
@@ -417,10 +440,33 @@ for (const adapter of ['photo', 'natural']) test(`${adapter} 完成失败不鼓�
       assert.ok(contrast >= 4.5, `鼓励与提醒必须可读，文字对比度 ${contrast}`)
       assert.equal(new URL(page.url()).searchParams.get('notebook'), '1')
       await screenshot(page, `completion-${adapter}-${width}`)
-      await page.reload(); assert.equal(await page.$('.el-message--success'), null)
+      await page.waitForFunction(() => !document.querySelector('.coaching-completion-fireworks'), { timeout: 3000 })
+      const lifetime = await page.evaluate(() => window.fireworkTiming[1] - window.fireworkTiming[0])
+      assert.ok(lifetime >= 1800 && lifetime < 3000, `烟花应播放约两秒，实际${lifetime}ms`)
+      assert.ok(await page.$('.el-message--success'), '两秒烟花结束后鼓励话术仍保留')
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      await page.reload(); assert.equal(await page.$('.el-message--success'), null); assert.equal(await page.$('.coaching-completion-fireworks'), null)
       await page.goto(url); await page.waitForSelector(button, { visible: true }); await page.click(button)
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
-      assert.equal(await page.$('.el-message--success'), null); assert.equal(commands.length, 2)
-    })
+      assert.equal(await page.$('.el-message--success'), null); assert.equal(await page.$('.coaching-completion-fireworks'), null); assert.equal(commands.length, 3)
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+      await page.evaluate(async () => { const { showCoachingCompletionFireworks } = await import('/src/views/student/components/coaching-completion-fireworks.ts'); showCoachingCompletionFireworks() })
+      assert.equal(await page.$('.coaching-completion-fireworks'), null, '减少动态效果时不播放烟花')
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
+      delete (adapter === 'photo' ? state : state.conversation).completion
+      await page.goto(url); await page.waitForSelector(button, { visible: true })
+      await page.evaluate(() => { window.__blockCompletionReturn = true })
+      await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/action')), page.click(button)])
+      await page.waitForFunction(() => { const selector = location.pathname.includes('/photo-coach') ? '.learning-controls .stage-next' : innerWidth < 500 ? '.mobile-stage-continue button' : '.stage-continue button'; return !document.querySelector(selector)?.disabled })
+      assert.equal(commands.length, 4)
+      assert.notEqual(await page.evaluate(() => location.pathname), '/student/wrong-book')
+      assert.equal(await page.$('.coaching-completion-fireworks'), null, '完成保存但返回取消时不能播放烟花')
+      assert.equal(await page.$('.el-message--success'), null)
+      await page.evaluate(() => { window.__blockCompletionReturn = false })
+      await page.click(button); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(commands.length, 4, '已保存完成再次返回不能重发完成请求')
+      assert.equal(await page.$('.coaching-completion-fireworks'), null, '补做返回不重播完成烟花')
+
+    }, theme)
   }
 })
