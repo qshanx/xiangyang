@@ -248,3 +248,15 @@ test('native同页小节保留原栏目末页，图号从当前清单定位而�
   structured.figures.pop()
   assert.deepEqual({ structured, sources, chunks }, before)
 })
+
+test('学生自然问三角形是什么时优先返回原定义，不能让较长的其他章节排到前面', async () => {
+  const pdf = grade7Pdf()
+  const chunks = [
+    { id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '由不在同一直线上的三条线段首尾顺次相接所组成的图形叫作三角形（triangle）。', metadata: { sectionCode: '1-1', pageStart: 9, pageEnd: 9 } },
+    { id: 72, chunkIndex: 1, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '三角形有什么角？刚开始学习需要分清这个图形，有点不清楚的可以先看例子。全等三角形是完全重合的三角形。', metadata: { sectionCode: '3-2', pageStart: 89, pageEnd: 89 } },
+  ]
+  const prisma: any = { knowledgeDocument: { findMany: async () => [pdf] }, knowledgeChunk: { findMany: async () => [] }, documentVersionChunk: { findMany: async () => chunks } }
+  const service = new RetrievalService(prisma, { isLexicalMode: () => true } as any, {} as any)
+  assert.equal((await service.retrieve('三角形是什么？我刚开始学，有点分不清。', [63]))[0].pageStart, 9)
+  assert.equal((await service.retrieve('三角形是什么？\n追问：有点分不清这个图形，可以看例子吗？', [63]))[0].pageStart, 89, '不能用上一轮定义问题覆盖当前追问')
+})

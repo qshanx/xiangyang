@@ -734,7 +734,15 @@ export class RetrievalService {
       ? scored.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
       : []
     let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scored
-    ranked.sort((a, b) => b.score - a.score)
+    // 学生的“X是什么”应先给出本版原定义，不能被较长片段中的聊天用语稀释。
+    const latestQuestion = structureQuestion.split('\n追问：').at(-1) || structureQuestion
+    const concept = latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问|请解释|解释一下)?([\u3400-\u9fffA-Za-z]{2,24})(?:是什么|的定义)/)?.[1]
+      || latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问)?什么是([\u3400-\u9fffA-Za-z]{2,24})(?=[，,。！？!?]|$)/)?.[1]
+    const definition = concept ? new RegExp(`(?:叫作|叫做|称为|称作)${concept}(?=[（(，,。；;]|$)`) : null
+    const hasDefinition = (result: ChunkResult) => Boolean(definition
+      && snapshot?.get(result.documentId)?.parserVersion === 'codex-structured-textbook-rag/v3'
+      && definition.test(result.content.replace(/\s/g, '')))
+    ranked.sort((a, b) => Number(hasDefinition(b.result)) - Number(hasDefinition(a.result)) || b.score - a.score)
 
     // 用户明确给出 5-2 / 8-3 / 3.1 等章节码时，只保留已绑定到该章节的正文。
     // 这能抵抗 OCR 把课文标题识别错、而通用词反而把其他页面抬到 TopK 的情况。

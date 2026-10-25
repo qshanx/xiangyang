@@ -1274,3 +1274,20 @@ ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads 
   "worktreeState": "targeted diagnostics before clean commit; not a formal release proof"
 }
 ```
+
+## 学生自然问法的定义排序
+
+正式网页会话1023实际选中当前七上数学，以“三角形是什么？我刚开始学，有点分不清”开始并自然追问。回复定义正确但原定义p9未排入其来源首项；最小实际服务同例旧排名89、新排名9。仅在当前v3既有候选中，将“X是什么/什么是X”对应“叫作/称为X”的精确定义优先；不新增来源、不改分块或向量、不改变其他解析器，最新追问不沿用历史定义。定向39/39，正式CI另附。真实模型自造等面积例子曾算错，学生指出后正确承认并用底4高2修正；此错误和恢复保留，不能宣称本轮生产语义零错。
+
+```json
+{
+  "tests": 39,
+  "pass": 39,
+  "fail": 0,
+  "skip": 0,
+  "sourceSha256": "1099d746b124021ac505fd088867ac0449f1f7cb148266697b99f68999ed2d1f",
+  "testSha256": "c8559088c4fe2ac8da8f7a9d726c8c2b501ab6217db484bab9eb7ca72dfd1267",
+  "redLogSha256": "e3508609a72ddbec82edffc387478746e96b556d2a04f8c01a0f3fcc9fb37ea5",
+  "greenLogSha256": "d50d756b0616e028d26de1473bcca78f1f05680404c3f462bf5932678030bbcb"
+}
+```
