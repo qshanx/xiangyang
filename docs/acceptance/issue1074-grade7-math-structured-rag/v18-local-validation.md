@@ -177,3 +177,108 @@ ok 781 - knowledge-base V18 preview scrolls, opens source PDF, closes and return
 - `backend/test/textbook-v18-release-import.spec.ts`：`015071e883df31081965f6790a401a8b5bd7b6077e87c84fffbda51ea9c807fb`
 
 - `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts`：`5acdbe63a86b1f4dbf8fa82103a2cb781cc4a6308a77d91a935b728a5df3e7b6`
+
+### 本轮原始红绿输出（路径脱敏）
+
+以下直接摘录同两用例及各轮汇总，只有本机绝对路径前缀替换为 `<task-worktree>`；原始完整日志继续保留。83d8bb07 的正式 CI 尚在共用队列、未执行时因本节补证取消，没有计为通过。
+
+旧比较器原始日志 SHA256：`a7f83b580689fd9fca5d28acdd15a20d2da2e6b7058015ccc81630492dfa4303`
+
+```text
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+not ok 108 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 623.038166
+  type: 'test'
+  location: '<task-worktree>/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts:206:22'
+  failureType: 'testCodeFailure'
+  error: 'GRADE7_V18_MANIFEST_READBACK_MISMATCH'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    fail (<task-worktree>/backend/src/knowledge-admin/grade7-math-v18-release-import.cli.ts:23:44)
+    checkV18Readback (<task-worktree>/backend/src/knowledge-admin/grade7-math-v18-release-import.cli.ts:42:108)
+    TestContext.<anonymous> (<task-worktree>/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts:601:21)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: V18 readback accepts the Prisma JSON coordinate roundtrip but rejects changed geometry, hashes and counts
+not ok 440 - V18 readback accepts the Prisma JSON coordinate roundtrip but rejects changed geometry, hashes and counts
+  ---
+  duration_ms: 0.866584
+  type: 'test'
+  location: '<task-worktree>/backend/test/textbook-v18-release-import.spec.ts:26:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    Got unwanted exception.
+    Actual message: "GRADE7_V18_MANIFEST_READBACK_MISMATCH"
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  actual:
+  error: 'GRADE7_V18_MANIFEST_READBACK_MISMATCH'
+  stack: |-
+    fail (<task-worktree>/backend/src/knowledge-admin/grade7-math-v18-release-import.cli.ts:23:44)
+    checkV18Readback (<task-worktree>/backend/src/knowledge-admin/grade7-math-v18-release-import.cli.ts:42:108)
+    <task-worktree>/backend/test/textbook-v18-release-import.spec.ts:32:45
+    getActual (node:assert:609:5)
+    Function.doesNotThrow (node:assert:777:32)
+    TestContext.<anonymous> (<task-worktree>/backend/test/textbook-v18-release-import.spec.ts:32:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  operator: 'doesNotThrow'
+  stack: |-
+    TestContext.<anonymous> (<task-worktree>/backend/test/textbook-v18-release-import.spec.ts:32:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..480
+# tests 480
+# suites 0
+# pass 444
+# fail 2
+# cancelled 0
+# skipped 34
+# todo 0
+# duration_ms 55183.47075
+```
+
+修复比较器原始日志 SHA256：`ea2bafb83b900d3afcc0ec85951e642a626784c7a0ea591a5f1f85943c9ade31`
+
+```text
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 108 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 752.421042
+  type: 'test'
+  ...
+# Subtest: V18 readback accepts the Prisma JSON coordinate roundtrip but rejects changed geometry, hashes and counts
+ok 440 - V18 readback accepts the Prisma JSON coordinate roundtrip but rejects changed geometry, hashes and counts
+  ---
+  duration_ms: 0.25275
+  type: 'test'
+  ...
+1..480
+# tests 480
+# suites 0
+# pass 446
+# fail 0
+# cancelled 0
+# skipped 34
+# todo 0
+# duration_ms 55119.907833
+```
+
+旧比较器来自已合并61ee791c，源码 SHA256：`26d3ee2d50142a3013ed89ba2dac3f5dd86c35b450a10e9963037da1fc7a1e30`；新比较器来自83d8bb07，上方三份本轮源码指纹保持，测试文件在红绿两轮相同。
+
+实际整册同一 Prisma model 往返后的原始输出（未接触生产库）：
+
+```json
+{"checkV18ReadbackPassed":true,"contentsChecked":1980,"differences":70,"maxCoordinateDelta":5.551115123125783e-17,"allDifferencesOnlyMachineCoordinates":true}
+```
