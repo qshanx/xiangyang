@@ -77,6 +77,8 @@ test('题卡两端显示真实知识点，手机两列桌面自适应，点题�
     await page.waitForFunction(() => document.querySelector('[aria-label="查看错题"] img'))
     assert.ok(imageRequests.some(path => path.endsWith('/source-image')), '打开详情仍能查看清晰原图')
     assert.ok(await page.$('[data-testid=learn-question]'), '详情仍保留原来的学习入口')
+    await page.click('.knowledge-fold > summary')
+    await page.waitForSelector('.knowledge-fold[open]', { visible: true })
     await page.waitForSelector('[data-testid=edit-knowledge-tags]', { visible: true })
     await page.waitForFunction(() => document.querySelector('[data-testid=edit-knowledge-tags]')?.disabled === false)
     await page.click('[data-testid=edit-knowledge-tags]')
@@ -254,7 +256,7 @@ test('手机新建本保留失败输入，刷新后按本查看，点题先详�
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 无横向溢出`)
       assert.equal(await page.$eval('[data-testid="learn-question"]', e => e.getBoundingClientRect().height >= 44), true)
       assert.equal(await page.$eval('[data-testid="learn-question"]', e => !!e.closest('.el-drawer__footer')), width <= 768)
-      if (width > 768) assert.equal(await page.$eval('.desktop-analysis', e => e.open), false)
+      assert.equal(await page.$eval('.notebook-analysis', e => e.open), false, '答案解析默认收起')
     }
     await page.setViewport({width:390,height:844})
     await page.waitForFunction(() => {const r = document.querySelector('.notebook-detail-drawer').getBoundingClientRect(); return r.left >= -1 && r.left <= 1 && r.right <= innerWidth + 1})
