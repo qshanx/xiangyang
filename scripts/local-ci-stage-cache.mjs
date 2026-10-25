@@ -85,7 +85,7 @@ function snapshot(root, phase, command, env) {
   for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {
     if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   }
-  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, env, encoding: 'utf8' }).split('\0').filter(Boolean)
   const files = [...new Set(gitFiles.filter(file => !excluded.test(file) && (configuration || !generatedEvidence.test(file))))].sort()
   // Bind the actual served bundle as well as its source. A build is still required.
   if (browser) {
@@ -156,6 +156,12 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   if (unitPhases.has(phase) || browserPhases.has(phase)) {
     env = { ...env }
     for (const name of backendOnly) delete env[name]
+  }
+  if (phase === 'configuration') {
+    // Temporary repositories must not inherit mutable default host Git config.
+    // Explicit caller overrides still disable caching in snapshot().
+    env = { ...env, GIT_CONFIG_GLOBAL: env.GIT_CONFIG_GLOBAL || '/dev/null',
+      GIT_CONFIG_SYSTEM: env.GIT_CONFIG_SYSTEM || '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
   }
   const root = realpathSync(cwd), directory = join(root, '.runtime/local-ci/stage-cache')
   const recordPath = join(directory, `${phase}.json`), logPath = join(directory, `${phase}.log`)

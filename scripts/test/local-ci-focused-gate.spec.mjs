@@ -318,6 +318,42 @@ fi
   })
 })
 
+test('configuration isolates mutable default Git configuration while preserving reuse and fresh commits', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const home = join(f.root, '.runtime/synthetic-home')
+  const env = { HOME: home, GIT_CONFIG_GLOBAL: undefined, GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+  f.put('.runtime/synthetic-home/.gitconfig', '# synthetic default config\n')
+  f.put('scripts/local-ci-config.sh', 'if [[ "${1:-}" == --postgres || "${1:-}" == --archive ]]; then exit 0; fi\nnode .runtime/git-check.cjs\n')
+  f.put('.runtime/git-check.cjs', `
+const fs = require('node:fs'), cp = require('node:child_process'), path = require('node:path')
+const root = fs.mkdtempSync(path.join('.runtime/', 'git-check-'))
+const git = (...args) => cp.execFileSync('git', args, {cwd:root, stdio:'pipe'})
+git('init','-q'); git('config','user.name','CI fixture'); git('config','user.email','fixture@example.invalid')
+fs.writeFileSync(path.join(root,'file'),'synthetic commit')
+git('add','.'); git('commit','-qm','configuration check')
+fs.rmSync(root,{recursive:true,force:true})
+fs.appendFileSync('.runtime/events.jsonl', JSON.stringify({phase:'config',components:['config']})+'\\n')
+process.stdout.write(${JSON.stringify(tap)})
+`)
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed git fixture')
+  f.put('.runtime/synthetic-home/.gitconfig', '[commit]\n gpgsign = true\n[gpg]\n program = /usr/bin/false\n')
+  const reused = f.gateWithEnv(env)
+  f.assertPass(reused)
+  const report = reused.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.result, 'reused'); assert.equal(execution.cacheDecision, 'hit')
+  f.assertPass(f.gate('--verify'))
+  // Force the actual same temporary Git commit: an old cached success alone
+  // would hide the changed host configuration's signing failure.
+  const fresh = f.gateWithEnv(env, '--check', 'config')
+  f.assertPass(fresh)
+  assert.equal(f.events().filter(event => event.phase === 'config').length, 2)
+  evidence('configuration-default-git-isolation', f.events(), {
+    result:'reused', cacheDecision:'hit', freshTemporaryCommitPassed:true, diagnosticProofAbsent:!f.success(),
+  })
+})
+
 test('an external BASH_ENV changed at the same path cannot hide a configuration failure', t => {
   const f = fixture(t, [], { commitChange: false })
   const file = join(f.root, '.runtime/external-startup.sh')
