@@ -39,7 +39,7 @@
 
 ### #1066 判断协议、图片传输与收录归档
 
-- 直接消费者经import核对：`wrong-question-card-protocol.ts` → dialogue校验、coaching提交及旧错题题卡；`wrong-question-learning-session.ts` → WrongQuestionCoach、PhotoSessionCoach及新增PhotoStudy捕获队列；PhotoCollectionArchive仅由PhotoStudy消费。
+- 直接消费者经import核对：`wrong-question-card-protocol.ts` → dialogue校验、coaching提交及旧错题题卡；`wrong-question-learning-session.ts` → WrongQuestionCoach、PhotoSessionCoach及新增PhotoStudy捕获队列。2026-10-24 本地增量将个人归本放在WrongBook列表/详情，PhotoStudy不再挂载独立PhotoCollectionArchive；收录成功返回，部分失败/未知结果仍保留回执恢复。未发布状态及真实界面缺口见 #1066。
 - 关联测试点：TEST-WRONG-JUDGMENT-SEMANTICS-001、TEST-PHOTO-UPLOAD-RECOVERY-001、TEST-PHOTO-ARCHIVE-CONTROLS-001。
 - 手机多图收录/刷新门禁另见TEST-CI-MOBILE-REFRESH-001：原生离页确认只在明确刷新期间处理，绑定新导航后GET，不提高8秒/60秒。单文件复验后仍经默认CI执行原完整浏览器清单。
 - 最小检查：backend的 `node --test --require ts-node/register test/wrong-question-dialogue-practice.spec.ts test/wrong-question-card-submission.spec.ts`；frontend的 `node --test --experimental-strip-types test/wrong-question-learning-session.spec.mjs`。真实Chrome串行跑 `photo-image-optimization.browser.integration.spec.mjs`、`wrongbook-subject-archive.browser.integration.spec.mjs` 和受保护 `photo-two-entry.browser.integration.spec.mjs`，同时保留语音相关模块门禁。

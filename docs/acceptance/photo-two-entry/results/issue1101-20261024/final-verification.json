@@ -1,0 +1,125 @@
+{
+  "runtimeCommit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+  "completionEvidenceTestCommit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+  "runtimeFingerprint": "1a35ba15da11a6afa6ba0aa21964e76934ad012757763540cc8bd410e8add4bd",
+  "realTestFingerprint": "0ee2834f5cdae37fdbefe71f4198b6b948b73e9a9a26de0f79211c4aa1435ed8",
+  "runs": [
+    {
+      "sourceCommit": "1905108d77671592db39387ac750a6340a267c95",
+      "run": "20261025-003042-53868",
+      "status": "failed during confirmed host sleep; not waived"
+    },
+    {
+      "sourceCommit": "1905108d77671592db39387ac750a6340a267c95",
+      "run": "20261025-013833-69779",
+      "status": "passed after temporary sleep prevention, unchanged source/timeouts/tests",
+      "backend": {
+        "tests": 868,
+        "passed": 847,
+        "skipped": 21,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "frontend": {
+        "tests": 310,
+        "passed": 310,
+        "skipped": 0
+      },
+      "browser": {
+        "tests": 383,
+        "passed": 383,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "sourceCommit": "ffcc8935d723cd817e0a632e621126be89787ba1",
+      "run": "20261025-015053-91155",
+      "status": "default planned backend-student-learning passed after test-only stronger toast visibility/wording assertions; runtime and frontend tests unchanged",
+      "backend": {
+        "tests": 868,
+        "passed": 847,
+        "skipped": 21,
+        "failed": 0,
+        "cancelled": 0
+      }
+    },
+    {
+      "sourceCommit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+      "run": "20261025-024701-83842",
+      "status": "passed actual current-source incorrect/unclear and readonly-feedback correction; exact scope/counters in latestRun"
+    }
+  ],
+  "freshRealHttpPg": {
+    "selectedRecordGroups": 14,
+    "rebuiltHttpPrisma": true,
+    "extraReadJudgments": 0
+  },
+  "notRun": [
+    "Full CI (not authorized)",
+    "Production request assessment/Tom-She original round verification",
+    "Actual model quality and real ASR/manual microphone acceptance",
+    "Repair-version human acceptance"
+  ],
+  "scope": "AC-1101 incremental fix only; parent AC-03/04/05 not marked delivered",
+  "dualThemeRun": {
+    "commit": "42b5a1fad43d5da7b82af1cf734b7fdf3f38097d",
+    "run": "20261025-021439-32843",
+    "scope": "default frontend-student-learning",
+    "frontend": {
+      "tests": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0
+    },
+    "browser": {
+      "tests": 383,
+      "passed": 383,
+      "failed": 0,
+      "skipped": 0
+    },
+    "execution": {
+      "phase": "student-learning-browser",
+      "elapsedMs": 516666,
+      "result": "executed",
+      "cacheDecision": "environment-changed",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    },
+    "runtimeSha256": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+    "testSha256": "c320de2e73aadb5a8b21a7385f9ec8cf8304736c744039377b8a6f5135c37a4a"
+  },
+  "latestRun": {
+    "commit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+    "run": "20261025-024701-83842",
+    "scope": "default partial backend-student-learning + frontend-student-learning",
+    "backend": {
+      "tests": 868,
+      "passed": 847,
+      "failed": 0,
+      "skipped": 21
+    },
+    "frontend": {
+      "tests": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0
+    },
+    "browser": {
+      "tests": 383,
+      "passed": 383,
+      "failed": 0,
+      "skipped": 0
+    },
+    "execution": {
+      "phase": "student-learning-browser",
+      "elapsedMs": 514749,
+      "result": "executed",
+      "cacheDecision": "no-record",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    }
+  }
+}

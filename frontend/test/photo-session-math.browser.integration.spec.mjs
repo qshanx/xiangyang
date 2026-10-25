@@ -548,21 +548,21 @@ for (const scenario of [
  const { page } = fixture
  try {
   await page.waitForSelector('.question-card > button.primary')
-  assert.equal(await page.$('.question-card input'), null, '开放题使用现有文字/语音输入，不伪造填空题卡')
+  assert.equal(await page.$('.question-card input'), null, '开放题保留自由过程输入，不伪造结构化填空协议')
   assert.equal(await page.$eval('.question-card > button.primary', button => button.disabled), true)
-  await page.type('textarea', '这一步可以再解释一下吗？'); await page.click('.input-row button[type=submit]')
-  await page.waitForFunction(() => document.querySelector('textarea')?.value === '')
+  await page.type('[aria-label="给教练的消息"]', '这一步可以再解释一下吗？'); await page.click('.input-row button[type=submit]')
+  await page.waitForFunction(() => document.querySelector('[aria-label="给教练的消息"]')?.value === '')
   assert.equal(fixture.actionRequests[0].body.action, 'dialogue_chat')
   assert.equal(fixture.snapshot().dialoguePractice.rounds[0].responses.length, 0)
   assert.equal(await page.$eval('.stage-next', button => button.disabled), true)
-  await page.$eval('textarea', input => { input.value = '字'.repeat(4001); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  await page.$eval('.question-card [aria-label="题卡答案"]', input => { input.value = '字'.repeat(4001); input.dispatchEvent(new Event('input', { bubbles: true })) })
   assert.equal(await page.$eval('.question-card > button.primary', button => button.disabled), true, '超长开放作答保留输入但不可提交')
-  await page.$eval('textarea', (input, answer) => { input.value = answer; input.dispatchEvent(new Event('input', { bubbles: true })) }, scenario.answer)
+  await page.$eval('.question-card [aria-label="题卡答案"]', (input, answer) => { input.value = answer; input.dispatchEvent(new Event('input', { bubbles: true })) }, scenario.answer)
   await page.reload(); await page.waitForSelector('.question-card > button.primary:not(:disabled)')
-  assert.equal(await page.$eval('textarea', input => input.value), scenario.answer)
+  assert.equal(await page.$eval('.question-card [aria-label="题卡答案"]', input => input.value), scenario.answer)
   await page.click('.question-card > button.primary')
   await page.waitForFunction(() => document.querySelector('.learning-panel > .error')?.textContent.includes('合成作答请求尚未确认'))
-  assert.equal(await page.$eval('textarea', input => input.value), scenario.answer)
+  assert.equal(await page.$eval('.question-card [aria-label="题卡答案"]', input => input.value), scenario.answer)
   assert.equal(await page.$eval('.stage-next', button => button.disabled), true)
   await page.reload(); await page.waitForSelector('.learning-panel > .error')
   assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('question-learning-intent-owner')).actor), '41:student', '刷新重试仍是同一合成学生')
@@ -584,14 +584,15 @@ test('拍题开放题历史版本只读，不允许显式提交或完成', { ski
  const fixture = await openMapFixture(browser, { historicalVersion: true, phase: 'practice', canComplete: true, dialoguePractice: { status: 'active', rounds: [{ id: 'old-open', prompt: '历史开放题', options: [], multiple: false, closed: false, responses: [] }] } })
  try {
   await fixture.page.waitForSelector('.question-card > button.primary')
-  assert.equal(await fixture.page.$eval('textarea', input => input.readOnly), true)
+  assert.equal(await fixture.page.$eval('[aria-label="给教练的消息"]', input => input.readOnly), true)
+  assert.equal(await fixture.page.$eval('.question-card [aria-label="题卡答案"]', input => input.disabled), true)
   assert.equal(await fixture.page.$eval('.question-card > button.primary', button => button.disabled), true)
   assert.equal(await fixture.page.$eval('.stage-next', button => button.disabled), true)
   assert.equal(fixture.actionRequests.length, 0)
  } finally { await fixture.close() }
 }))
 
-test('拍题开放题语音仅回填草稿，显式提交才绑定当前题并获得完成资格', { skip: !base || !chrome, timeout: 30000 }, () => withVoiceReceiver(({ setupVoice, received }) => mapBrowser(async browser => {
+test('拍题开放题语音仅回填讨论草稿，填入题卡后显式提交才获得完成资格', { skip: !base || !chrome, timeout: 30000 }, () => withVoiceReceiver(({ setupVoice, received }) => mapBrowser(async browser => {
  const fixture = await openMapFixture(browser, { phase: 'practice', canComplete: false, dialoguePractice: { status: 'active', rounds: [{ id: 'spoken-open', prompt: '用自己的话说明理由。', options: [], multiple: false, closed: false, responses: [] }] } }, { setupVoice, expectedAnswer: '音频已接收' })
  try {
   const { page } = fixture
@@ -599,8 +600,10 @@ test('拍题开放题语音仅回填草稿，显式提交才绑定当前题并�
   const button = await page.$eval('textarea[aria-label="给教练的消息"]', element => { const bounds = element.getBoundingClientRect(); return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } })
   await page.mouse.move(button.x, button.y); await page.mouse.down(); await page.waitForSelector('.voice-recording-feedback')
   assert.equal(await page.$eval('.question-card > button.primary', button => button.disabled), true)
-  await page.mouse.up(); await page.waitForFunction(() => document.querySelector('textarea')?.value === '音频已接收')
+  await page.mouse.up(); await page.waitForFunction(() => document.querySelector('[aria-label="给教练的消息"]')?.value === '音频已接收')
   assert.equal(received.length, 1); assert.equal(fixture.actionRequests.length, 0)
+  assert.equal(await page.$eval('.question-card > button.primary', button => button.disabled), true, '语音讨论草稿不会自动成为批改答案')
+  await page.type('.question-card [aria-label="题卡答案"]', '音频已接收')
   await page.click('.question-card > button.primary'); await page.waitForSelector('.stage-next:not(:disabled)')
   assert.equal(fixture.actionRequests[0].body.action, 'dialogue_answer'); assert.equal(fixture.actionRequests[0].body.questionId, 'spoken-open')
  } finally { await fixture.close() }
@@ -675,7 +678,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 4
   } finally { await fixture.close() }
  }))
 }
-test('拍题单空公共回退不绕过待发送图片，卡内Enter与提交按钮使用同一门禁', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
+test('拍题单空不再从讨论草稿回退，卡内Enter与提交按钮使用同一门禁', { skip: !base || !chrome, timeout: 30000 }, () => mapBrowser(async browser => {
  const round = { id: 'public-image-blank', prompt: '填写分解结果。', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
  const fixture = await openMapFixture(browser, { phase: 'practice', dialoguePractice: { status: 'active', rounds: [round] } }, { actorId: 41 })
  const { page } = fixture
@@ -691,12 +694,14 @@ test('拍题单空公共回退不绕过待发送图片，卡内Enter与提交按
   assert.deepEqual(fixture.actionRequests, [], 'Enter不得将独立图片说明当作无图作答发送')
   assert.ok(await page.$('.coaching-image-draft img'))
   await page.click('.coaching-image-draft button')
+  assert.equal(await page.$eval('.question-card > button.primary', el => el.disabled), true, '移除图片也不能把讨论草稿变成作答')
+  await page.type('[aria-label="题卡答案"]', '(x-3)^2')
   await page.waitForSelector('.question-card > button.primary:not(:disabled)')
   await page.focus('[aria-label="题卡答案"]'); await page.keyboard.press('Enter')
   await page.waitForSelector('.stage-next:not(:disabled)')
   assert.equal(fixture.actionRequests.length, 1)
   assert.equal(fixture.actionRequests[0].body.action, 'dialogue_answer')
   assert.equal(fixture.actionRequests[0].body.message, '(x-3)^2')
-  assert.equal(await page.$eval('[aria-label="给教练的消息"]', el => el.value), '')
+  assert.equal(await page.$eval('[aria-label="给教练的消息"]', el => el.value), '(x-3)^2', '相同文字的讨论草稿仍独立保留')
  } finally { await fixture.close() }
 }))

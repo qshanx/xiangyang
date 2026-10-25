@@ -11,7 +11,7 @@ test('recognition preserves fixed subjects and makes ambiguous or missing labels
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let subject: unknown
-  ;(service as any).requests.complete = async () => JSON.stringify({ title: '原题面', type: 'short_answer', subject, options: [], correctAnswer: '参考', userAnswer: '', recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank' } })
+  ;(service as any).photoRequests.complete = async () => JSON.stringify({ title: '原题面', type: 'short_answer', subject, options: [], correctAnswer: '参考', userAnswer: '', recognitionEvidence: { complete: true, missing: [], answerStatus: 'blank' } })
   for (const [input, expected] of [['数学', '数学'], ['英语', '英语'], [' 语文 ', '语文'], ['生物', '生物'], ['地理', '地理'], [null, null], [undefined, null], ['', null], ['unknown', null], ['可能是数学', null], ['语文或英语', null], ['第一次月考', null], [{ name: '数学' }, null]]) {
     subject = input
     const card = await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-only') })

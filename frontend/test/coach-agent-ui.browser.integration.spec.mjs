@@ -16,7 +16,7 @@ const makeUi = () => ({ version: 1, presentations: [
   { id: 'diagram', version: 1, status: 'active', afterTextOffset: beforeOffset, layout: 'stack', submissions: [], blocks: [{ id: 'flow', type: 'flow', title: '先理解，再验证', nodes: [{ id: 'a', label: '观察题目中的条件' }, { id: 'b', label: '找出条件与目标的关系' }, { id: 'c', label: '尝试计算并检查答案' }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }] }] },
   { id: 'steps', version: 1, status: 'active', afterTextOffset: beforeOffset, layout: 'stack', submissions: [], blocks: [{ id: 'steps-block', type: 'steps', title: '学习中的四个动作', items: [{ title: '观察', description: '先看已知条件。' }, { title: '分析', description: '尝试解释条件之间的关系。' }, { title: '计算', description: '写出每一步推导。' }, { title: '验证', description: '把答案带回题目检查。' }] }] },
   { id: 'math', version: 1, status: 'active', afterTextOffset: middleOffset, layout: 'stack', submissions: [], blocks: [{ id: 'geometry', type: 'math', title: '直角三角形的关系', format: 'geometry', source: geometry }, { id: 'coordinates', type: 'math', title: '从坐标观察图形', format: 'math-diagram', source: mathDiagram }] },
-  { id: 'question', version: 1, status: 'active', afterTextOffset: middleOffset, layout: 'stack', submissions: [], blocks: [{ id: 'toString', type: 'choice', purpose: 'diagnostic', prompt: '现在最想先弄明白哪一处？', options: ['读懂条件', '选择公式', '计算过程', '理解图形', '其他情况'].map((label, i) => ({ id: `stable-${i}`, label })), allowNotes: true }] },
+  { id: 'question', version: 1, status: 'active', afterTextOffset: middleOffset, layout: 'stack', submissions: [], blocks: [{ id: 'toString', type: 'choice', purpose: 'diagnostic', prompt: '现在最想先弄明白哪一处？', options: ['A 读懂条件', 'B. 选择公式', '**C** 计算过程', 'D + 1 = 2', '其他情况'].map((label, i) => ({ id: `stable-${i}`, label })), allowNotes: true }] },
   { id: 'fill', version: 1, status: 'active', afterTextOffset: middleOffset, layout: 'stack', submissions: [], blocks: [{ id: 'fill-block', type: 'fill_blank', purpose: 'practice', prompt: '写下这一步得到的两个数', fields: [{ id: 'left', label: '第一个数' }, { id: 'right', label: '第二个数' }] }] },
 ] })
 const initialText = initialTextParts.join('')
@@ -118,6 +118,9 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       assert.equal(await page.$$eval(`${choice} input[type="radio"]`, elements => elements.length), 5)
       assert.equal(await page.$$eval('[data-presentation-id="steps"] .agent-steps li', elements => elements.length), 4)
       await assertMixedRendering(page)
+      const labels = await page.$$eval(`${choice} .coach-options label`, elements => elements.map(element => element.innerText.replace(/\s+/g, ' ').trim()))
+      assert.deepEqual(labels, ['A 读懂条件', 'B. 选择公式', 'C 计算过程', 'D + 1 = 2', 'E 其他情况'], 'model numbering appears once and formula text is unchanged')
+      assert.equal(await page.$$eval(`${choice} .coach-options label > strong`, elements => elements.length), 1, 'only the unprefixed option needs an automatic label')
       await page.waitForFunction(() => document.querySelectorAll('.flow-connectors > path').length === 2)
       assert.ok(await page.$eval('[data-presentation-id="diagram"]', element => element.scrollWidth <= element.clientWidth + 1))
       for (const selector of ['.agent-presentation', '.agent-block', '.coach-agent-content']) assert.ok(await page.$$eval(selector, elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1)), `${surface} ${width} ${selector} does not overflow`)

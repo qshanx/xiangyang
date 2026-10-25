@@ -1,0 +1,198 @@
+{
+  "issue": 1066,
+  "sourceCommit": "1eefe11e19673dca148397b724f75a94cf505e6b",
+  "environment": "fresh headless Chrome / actual Vue SFC / synthetic API and storage; no real login or model",
+  "widths": [
+    320,
+    390,
+    430,
+    1024,
+    1440
+  ],
+  "themes": [
+    "garden",
+    "smart-blue"
+  ],
+  "results": {
+    "garden": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 52778.749875
+    },
+    "smartBlue": {
+      "passed": 14,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 52506.160625
+    }
+  },
+  "sourceFiles": [
+    {
+      "path": "frontend/src/assets/styles/global.scss",
+      "sha256": "967d9257a3c2fc54a7828289f507ac75aa3eae761011bdf8954f5d38b8f6242c"
+    },
+    {
+      "path": "frontend/src/views/student/WrongQuestionCoach.vue",
+      "sha256": "31865c4d6ae7ed6810178fa2f65f624b6bc2eeb8d35e351f9e05f1beca26937a"
+    },
+    {
+      "path": "frontend/src/views/student/PhotoSessionCoach.vue",
+      "sha256": "15b9c5443bf0720c10c49642a8a1fab1dc6944e6de7700fcc92021837890495f"
+    },
+    {
+      "path": "frontend/src/views/student/WrongBook.vue",
+      "sha256": "024153010621acc87ec593ff2f110d906d3d98fb372f2c761cfb436383de63d6"
+    },
+    {
+      "path": "frontend/src/components/student/CoachOpenAnswer.vue",
+      "sha256": "ec0ccae0b991a5e77ceb248a908423f6ddf72f29ee595e75100557217049ce01"
+    },
+    {
+      "path": "frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs",
+      "sha256": "3c3ac796860eb656074d31ee3bff5e1e223d4ed0d4af78407530f5348c87c702"
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/english-input-320-open-are.png",
+      "bytes": 61008,
+      "sha256": "8a91c1b6b614c71952ac65c081775a88359c4b2f3ceadaf5e9280fae51723e4c"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-natural-320.png",
+      "bytes": 27157,
+      "sha256": "b08edd7c167e8e430f541f8a485cde9dbe1d7b65262e1d163f05674f1a69deb4"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/english-input-390-open-are.png",
+      "bytes": 62930,
+      "sha256": "8bce3a962aa120252a4245bec0f002a0e7e0065e956c3cc3456631d76061b2d4"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-natural-390.png",
+      "bytes": 29056,
+      "sha256": "cbef3755c97b75699b7656a6a599837a2b635896bd85436733171a40b5ab904c"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/english-input-430-open-are.png",
+      "bytes": 63602,
+      "sha256": "eeb656aaa75dccdfb1a6f4e6bbf7f6c810d6c9fdc74e007cfe4225d0d942f5a0"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-natural-430.png",
+      "bytes": 28464,
+      "sha256": "1517104b0c1c5d39e189d4f6496a126d68668f3a763b46e908c7f37a5cdfcfbe"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/english-input-1024-open-are.png",
+      "bytes": 96361,
+      "sha256": "6b26431359a443455b8782cd785f1809ea48eb8f90ebafc1b3fbbeac83f9c669"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-natural-1024.png",
+      "bytes": 34672,
+      "sha256": "cdb8a3c0b10158fd928d6a3f332e589a8d41ab7616267d9cc667f63846bd19d6"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/english-input-1440-open-are.png",
+      "bytes": 99758,
+      "sha256": "d9ed6755ebd9efdf072e62d5fc11dc858c998cf615af943bb84a0d68912a22d2"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-natural-1440.png",
+      "bytes": 39538,
+      "sha256": "0f7f96240e348c9bcb2886c0d686bdf735fcce7786230204124f14a47a5bba30"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-photo-390.png",
+      "bytes": 28681,
+      "sha256": "afbdf263fbddad285d5099d2a036fd44e992a612b7759c6e053b9009bfdcdf31"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/classification-390.png",
+      "bytes": 13040,
+      "sha256": "d3919ae16367e537ab9b88faf0e88bf7468107c1e51c51be872001d1289d01e1"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/completion-photo-1440.png",
+      "bytes": 39538,
+      "sha256": "0f7f96240e348c9bcb2886c0d686bdf735fcce7786230204124f14a47a5bba30"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/garden/classification-1440.png",
+      "bytes": 22920,
+      "sha256": "adac1bce84fdc1386afd32d286428ffc288f7b5607bf33b9c63c6f6a648b23b9"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/english-input-320-open-are.png",
+      "bytes": 60887,
+      "sha256": "9ab4d7a8e9f528c2e73bee5bef1382f180bd80f52e8163a40aed78b19649ddd7"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-natural-320.png",
+      "bytes": 27068,
+      "sha256": "1cf68ec7d4a7c88c9fa4667762228fb53ea006459a91ed58d12628eeb18b72a4"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/english-input-390-open-are.png",
+      "bytes": 62771,
+      "sha256": "80f6990ddc9fc954b6ba1ab870648fddfcf5286a25b1451580f8a62a713d5040"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-natural-390.png",
+      "bytes": 28854,
+      "sha256": "cf1e0654174fa8d0e21b490f5b39759dba3f578956c8460633661756473d55c0"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/english-input-430-open-are.png",
+      "bytes": 63510,
+      "sha256": "3c862ba80be1018f7c511ce11f20e5712cd386a6c16e3766930e9435ab42f501"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-natural-430.png",
+      "bytes": 28334,
+      "sha256": "ef13ce1453ecda221a28773e99a9066cc0d2e383a5ca9439a9c3b64f580034d9"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/english-input-1024-open-are.png",
+      "bytes": 96164,
+      "sha256": "43f5473f87be0bb7737ee902317a4acdd7cd5784878b9cb71928381e54fad0e9"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-natural-1024.png",
+      "bytes": 36025,
+      "sha256": "c00a196ae34590decc9c8bdc0ba4804e73ea61f5a15e32f7b70590340e6e51e6"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/english-input-1440-open-are.png",
+      "bytes": 99577,
+      "sha256": "ad6fca2d5e00e33e4304ea571d98278bf45bf925f33b6dd5ecbc176b716ec5c9"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-natural-1440.png",
+      "bytes": 40046,
+      "sha256": "e75a5cd7869689876c4ebf0ff7a517506497e9a46c6ed2955f875dde61ab5ba5"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-photo-390.png",
+      "bytes": 28854,
+      "sha256": "cf1e0654174fa8d0e21b490f5b39759dba3f578956c8460633661756473d55c0"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/classification-390.png",
+      "bytes": 13109,
+      "sha256": "0b3e4073df51a6202aba1cff2e2de8438ca551ba372be853e7c7be11ddd66472"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/completion-photo-1440.png",
+      "bytes": 40473,
+      "sha256": "c66c58d9d643c96b999eed9e5729c3257b4e5f448af00eaaf5d19e32793defe4"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/smart-blue/classification-1440.png",
+      "bytes": 23388,
+      "sha256": "f12148aa5062906656237f29d9487667d61994b7419ecf6df1c6ac2ae9d545d8"
+    }
+  ]
+}

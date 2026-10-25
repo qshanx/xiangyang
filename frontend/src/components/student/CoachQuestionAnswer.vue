@@ -9,13 +9,14 @@
     </div>
     <label v-if="question.requireReason" class="reason-field"><span>说明理由</span><ElInput type="textarea" :model-value="parts.reason" aria-label="题卡理由" :rows="2" maxlength="1000" :disabled="disabled" @update:model-value="setReason($event)" /></label>
     <p v-if="isAiCoachAnswerTooLong(question, modelValue || '')" role="alert">题卡答案过长，请缩短答案，详细过程可以在对话框补充。已填内容会保留。</p>
+    <p v-else-if="!disabled && !isAiCoachAnswerComplete(question, modelValue || '')" role="status">{{ parts.values.some(value => !value.trim()) ? '请先在题卡内填写答案或选择选项。' : '请补充理由，再提交答案。' }}</p>
   </div>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ElInput } from 'element-plus'
 import CoachAnswerOptions from './CoachAnswerOptions.vue'
-import { aiCoachAnswerParts, encodeAiCoachAnswer, isAiCoachAnswerTooLong, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
+import { aiCoachAnswerParts, encodeAiCoachAnswer, isAiCoachAnswerTooLong, isAiCoachAnswerComplete, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 const props = defineProps<{ question: AiCoachQuestion; modelValue?: string; disabled?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>()
 const parts = computed(() => aiCoachAnswerParts(props.question, props.modelValue || ''))

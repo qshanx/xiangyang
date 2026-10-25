@@ -3,7 +3,7 @@
     <legend>{{ legend || (judgment ? '判断题 · 选择正确或错误' : multiple ? '多选题 · 可选择多个选项' : '单选题 · 选择一个选项') }}</legend>
     <label v-for="option in options" :key="option.label" :class="{ selected: selected(option.label) }">
       <input :type="multiple ? 'checkbox' : 'radio'" :name="groupName" :checked="selected(option.label)" :value="option.label" @change="choose(option.label)" />
-      <strong v-if="!judgment">{{ option.label }}</strong><span v-html="renderOption(option.content)" />
+      <strong v-if="!judgment && !contentHasLabel(option)">{{ option.label }}</strong><span v-html="renderOption(option.content)" />
     </label>
   </fieldset>
 </template>
@@ -11,7 +11,11 @@
 import { useId } from 'vue'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 const groupName = useId()
-const props = defineProps<{ modelValue?: string; options: Array<{ label: string; content: string }>; multiple?: boolean; judgment?: boolean; disabled?: boolean; legend?: string; allowImages?: boolean }>()
+const props = defineProps<{ modelValue?: string; options: Array<{ label: string; content: string }>; multiple?: boolean; judgment?: boolean; disabled?: boolean; legend?: string; allowImages?: boolean; preferContentLabel?: boolean }>()
+// Keep the model's text intact; suppress only our extra marker when it already supplies one.
+const contentHasLabel = (option: { label: string; content: string }) => props.preferContentLabel === true
+  && /^[A-H]$/.test(option.label)
+  && new RegExp(`^\\s*(?:\\*\\*|__)?(?:[（(]${option.label}[)）]|${option.label}(?=\\s|[.．、:：)）]|\\*\\*|__|$))`, 'i').test(option.content)
 const renderOption = (content: string) => props.allowImages === false ? renderRichMarkdown(content).replace(/<img\b[^>]*>/gi, '') : renderRichMarkdown(content)
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const selected = (label: string) => (props.modelValue || '').split(',').includes(label)

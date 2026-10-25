@@ -5,7 +5,7 @@
       <template v-if="block.type === 'choice' || block.type === 'fill_blank'">
         <div class="agent-prompt rich-copy" v-html="renderUiText(block.prompt)" />
         <form @submit.prevent="submitBlock(block)">
-          <CoachAnswerOptions v-if="block.type === 'choice'" :legend="block.purpose === 'diagnostic' ? '选择最符合你的情况的一项' : undefined" :allow-images="false" :options="choiceOptions(block)" :model-value="choiceLabel(block)" :disabled="locked(block.id)" @update:model-value="choose(block, $event)" />
+          <CoachAnswerOptions v-if="block.type === 'choice'" :legend="block.purpose === 'diagnostic' ? '选择最符合你的情况的一项' : undefined" :allow-images="false" prefer-content-label :options="choiceOptions(block)" :model-value="choiceLabel(block)" :disabled="locked(block.id)" @update:model-value="choose(block, $event)" />
           <div v-else class="agent-fields"><label v-for="field in block.fields" :key="field.id"><span>{{ field.label }}</span><el-input :model-value="draft(block.id).values?.[field.id] || ''" :aria-label="field.label" :disabled="locked(block.id)" maxlength="2000" @update:model-value="update(block.id, { values: { ...draft(block.id).values, [field.id]: String($event) } })" /></label></div>
           <label v-if="block.allowNotes" class="agent-notes"><span>补充说明（可选）</span><el-input type="textarea" :rows="2" :model-value="draft(block.id).notes || ''" aria-label="补充说明（可选）" :disabled="locked(block.id)" maxlength="2000" placeholder="也可以补充你的想法" @update:model-value="update(block.id, { notes: String($event) })" /></label>
           <p v-if="receipt(block.id)" class="agent-saved" role="status">已保存{{ block.purpose === 'diagnostic' ? '你的选择与补充' : '本次回答' }}。</p>

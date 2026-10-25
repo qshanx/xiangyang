@@ -1,6 +1,6 @@
 # 自动独立 PR 审查
 
-关联 #1012、#1044。正式入口为 `bash scripts/verified-pr.sh create "标题" 正文文件`；入口在审查和推送前预检签发环境，合并需阿磊独立授权，使用同入口 `merge 编号`。
+关联 #1012、#1044、#1078。正式入口为 `bash scripts/verified-pr.sh create "标题" 正文文件`；入口在审查和推送前预检签发环境，合并需阿磊独立授权，使用同入口 `merge 编号`。
 
 可在正式 CI 前执行 `node scripts/pr-agent-review.mjs run /absolute/path/pr-body.md`，提前解决审查问题；该只读命令仍要求干净的已提交树，不能替代 CI 或发布入口。
 
@@ -17,6 +17,10 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 正式入口核对已提交、干净代码树、local-ci 证明和签发环境。没有可复用结果时，以现有 Codex 登录态运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
 
 完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
+
+[PR 工程错题本](pr-review-lessons.md) 是两轴审查固定加载的经验输入。审查员读取当前版本及 base 版本，按每条的触发条件记录适用性、证据或不适用理由；已转正规则同时核对其正式规范主源，不能只看错题本摘要。当前正式增量是 [回归行为证据](spec-contract.md#regression-behavior-evidence)：适用的必需行为缺少验证时，不能给出依赖它的通过结论。候选仅提供复核线索，其本身不新增阻断；发现既有标准、已批准 Spec 违规或实际缺陷仍按原门槛报告。Done right 用于复用正确方法，不充当本次执行证据，也不计入 Seen。
+
+错题本的当前文本及 base 文本都进入固定需求快照和 `requirementsHash`，与其他标准共同绑定凭据；首次引入时 base 无该条目，以固定 base 和基线清单缺项表示，不伪造历史内容。审核器脚本变化仍通过 `reviewPolicyHash` 使旧凭据失效。删除、改写经验输入或正式规范后不能沿用旧通过结论；base 规则用于发现本 PR 自行削弱门槛，不能忽略已确认的规则替代关系。仍复用现有 Standards／Spec 两个进程、快照和回执，不增加第三条审查流水。
 
 审核 CLI 与 Desktop 的模型和推理级别可能不同。2026-10-02 本机 PATH 中 CLI 0.147.0 继承 Desktop 的 `gpt-6.1-sol` / `ultra` 后，实际审查进程失败；原日志保留，失败不能视为通过。旧 CLI 显式使用 `gpt-5.5` / `high` 的最小只读 JSON 探测成功，该记录不代表默认配置或正式审查通过。同一登录态使用已安装 Desktop 中 CLI 0.159.2，以 `gpt-6.1-sol` / `high` 运行最小只读 JSON 探测成功，因此入口以此模型与推理级别为明确默认值。
 

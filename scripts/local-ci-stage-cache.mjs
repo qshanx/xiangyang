@@ -1,5 +1,5 @@
 // Local execution results only. Commit-bound CI proofs remain owned by local-ci.sh.
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, release } from 'node:os'
@@ -13,9 +13,38 @@ const excluded = /(^|\/)(?:\.env(?:\.|$)|node_modules(?:\/|$)|dist(?:\/|$)|uploa
 // Frontend tests can opt into private files, persistent Vite state or extra tools.
 // Their path alone is not an input identity; never inspect private data to cache it.
 const externalInputs = new Set(['TEXTBOOK_PREVIEW_MANIFEST', 'ANIMATION_MANIFEST', 'PHOTO_STUDY_BROWSER_IMAGE', 'TEST_CENTER_BROWSER_FIXTURE', 'VITE_CACHE_DIR', 'FFMPEG_PATH', 'VOICE_GLOW_VIDEO'])
-const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN'])
+// Codex assigns a new call ID to each terminal invocation; it is not a test input.
+// Keep all other environment entries in the fingerprint, including unknown ones.
+const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN'])
+// These controls are consumed only by backend PostgreSQL tests. Remove them
+// from both the frontend child and its identity, never from the caller's env.
+const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER', 'ISSUE1074_EVIDENCE_PATH', 'ISSUE1074_EVIDENCE_COMMIT']
 const digest = value => createHash('sha256').update(value).digest('hex')
 const readJson = file => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
+
+function environmentFingerprint(root, environment) {
+  const directory = join(root, '.runtime/local-ci/stage-cache')
+  mkdirSync(directory, { recursive: true })
+  const file = join(directory, 'environment-hmac-key')
+  try { writeFileSync(file, randomBytes(32), { flag: 'wx', mode: 0o600 }) }
+  catch (error) { if (error.code !== 'EEXIST') throw error }
+  const key = readFileSync(file)
+  if (key.length !== 32) throw Error('Invalid diagnostic key')
+  // Per-worktree HMAC prevents reports becoming a dictionary of raw/guessable values.
+  return { version: 1, keyId: digest(key), entries: Object.fromEntries(environment.map(([name, value]) =>
+    [name, createHmac('sha256', key).update(JSON.stringify([name, value])).digest('hex')])) }
+}
+
+function environmentChanges(previous, current) {
+  const valid = value => value?.version === 1 && value.entries && !Array.isArray(value.entries)
+    && typeof value.entries === 'object' && Object.values(value.entries).every(hash => /^[a-f0-9]{64}$/.test(hash))
+  if (!valid(previous) || !valid(current) || previous.keyId !== current.keyId) return { available: false, reason: 'missing-history' }
+  const before = previous.entries, after = current.entries
+  return { available: true,
+    added: Object.keys(after).filter(name => !Object.hasOwn(before, name)).sort(),
+    removed: Object.keys(before).filter(name => !Object.hasOwn(after, name)).sort(),
+    changed: Object.keys(after).filter(name => Object.hasOwn(before, name) && before[name] !== after[name]).sort() }
+}
 
 function filesBelow(root, directory) {
   if (!existsSync(join(root, directory))) return []
@@ -28,18 +57,18 @@ function filesBelow(root, directory) {
 function snapshot(root, phase, command, env) {
   const browser = browserPhases.has(phase)
   const expected = browser ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser'] : ['npm', '--prefix', 'frontend', 'run', 'test:ci']
-  if ((!browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)) return null
+  if ((!browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)) return { disabled: 'unsupported-command' }
   // These optional modes use state outside the deterministic frontend fixture.
   if (Object.entries(env).some(([key, value]) => value
     && (externalInputs.has(key) || /(?:_ACCEPTANCE|_REAL_SERVICE)$|DATABASE_URL$|(?:TEST|ACCEPTANCE|BROWSER).*_(?:URL|BASE)$|^CORE_CI_INTEGRATION_URL$/.test(key))
-    && !(key === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable'))) return null
+    && !(key === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable'))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
-  if (readdirSync(join(root, 'frontend')).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return null
+  if (readdirSync(join(root, 'frontend')).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...roots], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
   const files = [...new Set(gitFiles.filter(file => !excluded.test(file)))].sort()
   // Bind the actual served bundle as well as its source. A build is still required.
   if (browser) {
-    if (!existsSync(join(root, 'frontend/dist/index.html'))) return null
+    if (!existsSync(join(root, 'frontend/dist/index.html'))) return { disabled: 'missing-build-output' }
     files.push(...filesBelow(root, 'frontend/dist').sort())
   }
   const hash = createHash('sha256'), observations = []
@@ -47,25 +76,25 @@ function snapshot(root, phase, command, env) {
     const path = join(root, file)
     if (!existsSync(path)) { hash.update(JSON.stringify([file, 'missing'])); continue }
     const stat = lstatSync(path)
-    if (!stat.isFile() || realpathSync(path) !== path) return null
+    if (!stat.isFile() || realpathSync(path) !== path) return { disabled: 'unsupported-file' }
     observations.push([file, stat.ino, stat.mtimeMs, stat.ctimeMs])
     hash.update(JSON.stringify([file, stat.mode & 0o777, stat.size]))
     hash.update(readFileSync(path))
   }
   const installed = join(root, 'frontend/node_modules/.package-lock.json')
-  if (!existsSync(installed)) return null
+  if (!existsSync(installed)) return { disabled: 'missing-install-lock' }
   hash.update(readFileSync(installed))
   const installedStat = lstatSync(installed)
   observations.push(['installed-lock', installedStat.ino, installedStat.mtimeMs, installedStat.ctimeMs])
   const chromePath = env.CHROME_EXECUTABLE_PATH
-  if (browser && !chromePath) return null
+  if (browser && !chromePath) return { disabled: 'missing-browser' }
   const runtime = [process.version, process.execPath, process.platform, process.arch, hostname(), release(),
     execFileSync('npm', ['--version'], { cwd: root, env, encoding: 'utf8' }).trim(),
     chromePath ? execFileSync(chromePath, ['--version'], { cwd: root, env, encoding: 'utf8' }).trim() : null]
-  // Only this digest is stored; environment values never enter reports or records.
+  // Raw environment values never enter reports or records.
   const environment = Object.entries(env).filter(([key]) => !transient.has(key)).sort(([a], [b]) => a.localeCompare(b))
   hash.update(JSON.stringify({ version: 1, root, phase, command, runtime, environment }))
-  return { key: hash.digest('hex'), observed: digest(JSON.stringify(observations)) }
+  return { key: hash.digest('hex'), observed: digest(JSON.stringify(observations)), environmentKey: digest(JSON.stringify(environment)), environmentFingerprint: environmentFingerprint(root, environment) }
 }
 
 function successfulLog(output, browser) {
@@ -81,30 +110,50 @@ function successfulLog(output, browser) {
 
 export async function runStage(phase, command, { cwd = process.cwd(), env = process.env, stdout = process.stdout, stderr = process.stderr } = {}) {
   if (!/^[a-z][a-z0-9-]*$/.test(phase) || !command.length) throw Error('Use phase -- command [arguments]')
+  if (unitPhases.has(phase) || browserPhases.has(phase)) {
+    env = { ...env }
+    for (const name of backendOnly) delete env[name]
+  }
   const root = realpathSync(cwd), directory = join(root, '.runtime/local-ci/stage-cache')
   const recordPath = join(directory, `${phase}.json`), logPath = join(directory, `${phase}.log`)
   const invalidate = () => { rmSync(recordPath, { force: true }); rmSync(logPath, { force: true }) }
-  const capture = () => { try { return snapshot(root, phase, command, env) } catch { return null } }
+  const capture = () => { try { return snapshot(root, phase, command, env) } catch { return { disabled: 'fingerprint-error' } } }
   const started = Date.now(), before = capture(), key = before?.key
   const unchanged = () => { const after = capture(); return after?.key === key && after?.observed === before?.observed }
+  let diagnostic = {}
   const report = details => {
     if (!env.LOCAL_CI_REPORT) return
     const target = resolve(root, env.LOCAL_CI_REPORT)
     if (!target.startsWith(join(root, '.runtime/local-ci') + '/')) return
     mkdirSync(target, { recursive: true })
-    writeFileSync(join(target, `${phase}-execution.json`), JSON.stringify({ phase, elapsedMs: Date.now() - started, ...details }, null, 2) + '\n')
+    writeFileSync(join(target, `${phase}-execution.json`), JSON.stringify({ phase, elapsedMs: Date.now() - started, environmentFingerprint: before.environmentFingerprint, ...diagnostic, ...details }, null, 2) + '\n')
   }
-  const previous = env.LOCAL_CI_FORCE_RUN === '1' ? null : readJson(recordPath)
+  const forced = env.LOCAL_CI_FORCE_RUN === '1'
+  const previous = forced ? null : readJson(recordPath)
+  let cacheDecision = before.disabled || (forced ? 'forced-execution' : existsSync(recordPath) ? 'invalid-record' : 'no-record')
+  if (!before.disabled && previous) {
+    if (previous.version !== 1 || previous.state !== 'success' || previous.exitCode !== 0 || previous.phase !== phase || previous.root !== root) cacheDecision = 'invalid-record'
+    else if (previous.key !== key) cacheDecision = previous.environmentKey && previous.environmentKey !== before.environmentKey ? 'environment-changed' : 'inputs-changed'
+    else cacheDecision = existsSync(logPath) ? 'invalid-log' : 'missing-log'
+  }
   if (key && previous?.version === 1 && previous.key === key && previous.state === 'success'
     && previous.exitCode === 0 && previous.phase === phase && previous.root === root && existsSync(logPath)) {
     const output = readFileSync(logPath, 'utf8')
-    if (digest(output) === previous.logHash && successfulLog(output, browserPhases.has(phase)) && unchanged()) {
-      stdout.write(`REUSE ${phase}（原始阶段日志：${previous.sourceLog || logPath}；执行时间：${previous.completedAt}）\n`)
-      stdout.write(output)
-      report({ result: 'reused', sourceLog: previous.sourceLog || logPath, originalCompletedAt: previous.completedAt, originalElapsedMs: previous.elapsedMs })
-      return 0
+    if (digest(output) === previous.logHash && successfulLog(output, browserPhases.has(phase))) {
+      if (unchanged()) {
+        stdout.write(`REUSE ${phase}（原始阶段日志：${previous.sourceLog || logPath}；执行时间：${previous.completedAt}）\n`)
+        stdout.write(output)
+        report({ result: 'reused', cacheDecision: 'hit', sourceLog: previous.sourceLog || logPath, originalCompletedAt: previous.completedAt, originalElapsedMs: previous.elapsedMs })
+        return 0
+      }
+      cacheDecision = 'inputs-unstable'
     }
   }
+  if (cacheDecision === 'environment-changed') diagnostic = {
+    environmentChanges: environmentChanges(previous.environmentFingerprint, before.environmentFingerprint),
+    environmentSourceLog: previous.sourceLog, environmentCompletedAt: previous.completedAt,
+  }
+  stdout.write(`CACHE MISS ${phase} (${cacheDecision})\n`)
   // Removing the old record before spawning also handles an uncatchable SIGKILL.
   invalidate()
   let cancelled = false, child, output = '', overflow = false
@@ -132,7 +181,8 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
     })
     if (cancelled && status === 0) status = 143
     const stable = key && unchanged()
-    if (status === 0 && before && !stable) {
+    const rejectedInput = status === 0 && key && !stable
+    if (rejectedInput) {
       stderr.write('阶段执行期间输入发生变化，拒绝将不稳定结果计为通过。\n')
       status = 1
     }
@@ -140,12 +190,14 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
       mkdirSync(directory, { recursive: true })
       writeFileSync(logPath, output)
       const sourceLog = env.LOCAL_CI_REPORT ? resolve(root, env.LOCAL_CI_REPORT, `${phase}.log`) : logPath
-      const record = { version: 1, root, phase, key, state: 'success', exitCode: 0, logHash: digest(output), sourceLog, completedAt: new Date().toISOString(), elapsedMs: Date.now() - started }
+      const record = { version: 1, root, phase, key, environmentKey: before.environmentKey, environmentFingerprint: before.environmentFingerprint, state: 'success', exitCode: 0, logHash: digest(output), sourceLog, completedAt: new Date().toISOString(), elapsedMs: Date.now() - started }
       const temporary = `${recordPath}.${process.pid}.tmp`
       writeFileSync(temporary, JSON.stringify(record))
       renameSync(temporary, recordPath)
     }
-    report({ result: status === 0 ? 'executed' : 'failed', exitCode: status, cached: existsSync(recordPath) })
+    const cached = existsSync(recordPath)
+    const cacheWriteReason = before.disabled || (rejectedInput ? 'inputs-unstable' : status !== 0 ? 'stage-failed' : overflow ? 'log-overflow' : cached ? 'stored' : 'incomplete-log')
+    report({ result: status === 0 ? 'executed' : 'failed', cacheDecision, exitCode: status, cached, cacheWriteReason })
     return status
   } finally {
     for (const [signal, handler] of signalHandlers) process.removeListener(signal, handler)

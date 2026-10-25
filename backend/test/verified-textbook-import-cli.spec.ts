@@ -13,3 +13,9 @@ test('compiled textbook importer rejects an invalid target document ID', () => {
     assert.throws(() => parseVerifiedTextbookImportArguments(['--knowledge-base-id=56', '--source=book.pdf', '--manifest=manifest.json', `--target-document-id=${targetDocumentId}`]), /target-document-id/)
   }
 })
+
+test('compiled importer requires paired structured inputs', () => {
+  const base = ['--knowledge-base-id=63', '--source=book.pdf', '--manifest=manifest.json']
+  assert.throws(() => parseVerifiedTextbookImportArguments([...base, '--book-package=book.json']), /必须成对/)
+  assert.equal(parseVerifiedTextbookImportArguments([...base, '--book-package=book.json', '--question-cards=cards.json']).questionCards, 'cards.json')
+})

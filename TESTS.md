@@ -8,6 +8,7 @@
 - 并发：同 SHA 双工作区共享临时目录，以阶段 ready/release 信号控制两队列交错；晚发生的配置失败必须保留撤证，完整范围实跑后恢复。同提交锁取消后释放，不同提交仍保留独立队列；`CI_EVIDENCE` 输出实际并集、执行/复用和恢复结果供 Issue 原始证据留档。
 - 共享用例归属：`photo-image-optimization.browser.integration.spec.mjs` 同时保护拍题图片和普通错题辅导附件失败/刷新/身份恢复，两个细组都须选中，组件选择回归固定该要求。
 - 跨页与公共解析：拍题双入口同时覆盖错题本，分本目录同时覆盖辅导返回；`aiCoachQuestion.ts` 走父学习范围，保留普通消息、地图、朗读、课程回退的解析保护，答题控件本体仍使用细组。
+- 实际调用环境：独立 CLI 与入口夹具每次改变 `CODEX_TOOL_CALL_ID`，相同测试输入仍复用；四个后端专用验收/证据变量从前端子进程及指纹中隔离，后端原环境保持。其他前端有效环境变化必须实跑；逐项HMAC诊断区分新增、移除、改变及缺历史，执行记录不输出环境值。独占的 `WrongQuestionCoach.css` 使用辅导细组，共享/未知 CSS 继续扩大并保留语音保护。
 
 ## TEST-COACH-SINGLE-VOICE-ENTRY-001
 
@@ -111,8 +112,13 @@
 
 ### TEST-PHOTO-ARCHIVE-CONTROLS-001
 
-- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`，原归档失败/重试/创建/刷新/状态保护断言保留，增加正式基础控件、双主题五宽、44px、焦点、键盘和禁用检查。
-- 层级/状态：真实页面浏览器+受控HTTP；原native组件缺少el-select先红，动画中间态及程序click未关闭浮层的驱动失败保留。改用实际键盘End/Enter选择、等待选中值及浮层关闭后，最新build原文件2/2、零跳过通过（13528ms）。6秒等待、45秒用例时限及布局阈值不变，等待真实过渡完成而非加sleep；真实API联调及最终CI另验。
+- #1066/#1101 验收缺陷回归：`frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs`，由前端标准 runner 发现；真实 Vue/Chrome 控件与存储、合成 HTTP/批改响应。覆盖同名学科/个人本筛选、英语原题新旧题卡的作答与讨论隔离、故障恢复，以及两个错题辅导入口完成后鼓励/注意事项的成功和失败边界；另在garden/smart-blue双主题、五档宽度保护答案字符正确但理由未通过时的整体反馈、同题补正、复用题卡ID的消息隔离与完成资格未同步时不在前端解锁。仅需 Chrome 的隔离组件测试，不连接本地真人账号、生产或真实模型；运行结果见 Issue，不替代部署后的人工验收。
+- 同一英语原题的真实纵向接线：`backend/test/photo-coach-entry.browser.postgres.integration.spec.ts`，随独立PG模块运行并显式启用`PHOTO_COACH_ENTRY_BROWSER=1`。实际Vue/Nest/JWT/Prisma与模型HTTP确定性替身覆盖两端新旧题卡的are/is、必填理由、讨论不判分、503/刷新原请求恢复、旧is/was历史与pending are、独立草稿和私有收据唯一性；包含incorrect/unclear收据刷新后在同题补正、新作答与失败重试身份区分、实际完成返回列表及鼓励提示，重建HTTP服务、Prisma及前端代理后再刷新读回。不是生产账号或真实供应商教学质量验收；纯空白禁提交负例另由上述组件浏览器回归保护。
+- #1101 合成样本的手机/电脑补正与完成截图、HTTP/PG 回读及源码指纹：[固定证据](docs/acceptance/photo-two-entry/results/issue1101-20261024/manifest.json)。实际运行结果与发布版本继续记在 Issue，不代表线上人工验收。
+
+- 真实持久化资产：`backend/test/wrongbook-organizer.browser.postgres.integration.spec.ts`，由 `backend-student-learning` 门禁在临时 loopback PostgreSQL 上发现，须显式设置 `WRONGBOOK_ORGANIZER_BROWSER=1` 激活Chrome/Vite路径；无浏览器的常规后端检查不隐式启动。使用合成学生、真实 Vue/Chrome→JWT/Nest/Prisma，覆盖单题收录自动返回、1440/390px列表加入已有本/新建本、刷新后的归属和学科回读、原题学习字段不变；仅AI供应商确定化，不操作真人账号或生产。结果以对应提交原始回执为准，不是人工验收。
+- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`。2026-10-24 按确认的列表归本流程增量覆盖手机/电脑下拉“整理错题”入口及键盘、原工具栏切换/恢复、列表直接选题、已有/新建本加入、失败重试、取消不写入、刷新和原题字段保护；合成身份的双主题五宽及44px/不溢出检查，不修改真实账号主题。收录成功改为直接返回错题本，不再要求独立归档页；未知学科保留未分类。
+- 层级/状态：真实页面浏览器+受控HTTP，最终本轮执行结果见 #1066；新用例存在不代表已通过。同文件覆盖从单题裁框确认到收录返回、成功响应丢失后的权威回读和恢复已收录草稿不自动启动学习。历史归档组件原native缺el-select红绿及13528ms的2/2结果仅对应旧流程，不作为列表新路径证明；旧独立手工直进教练样例不作为当前收录路径证明。既有题卡详情归本用例仍保留；真实后端与Computer Use验收单列，不以受控HTTP替代。
 
 ## #28 PeriodicLearningSummary 自动化
 
@@ -495,3 +501,9 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 `TEST-BUILD-CACHE-001`：`scripts/test/local-ci-build.spec.mjs` 覆盖输入失效（含前端消费的学习报告与 Agent 公共契约新增/修改/删除）、输出恢复、损坏缓存、失败/并发/构建中变化拒绝、前后端发布接线；`scripts/local-ci-contract.test.mjs` 保护仅构建不签发或替换 CI 证明；`scripts/test/local-staging.spec.mjs` 保护元数据完整但模块入口缺失（含从真实 MCP 运行时导入提取的逐个服务端子路径）、空依赖及编译失败均不停止现有服务，配置资产通过 `bash scripts/local-ci.sh --check config` 执行。`frontend/test/local-staging-dependencies.spec.mjs` 在 frontend 组件用真实 Vite 验证 CJS 完整但浏览器 ESM 入口或静态子依赖缺失仍拒绝，并检查临时缓存清理。实际结果见 #1083，本条不代表线上发布验收。
 
 `TEST-RELEASE-ARTIFACT-001`：`scripts/test/local-ci-release-artifact.spec.mjs` 覆盖签名包生成/校验、版本/配置及签名 CI 证明绑定、文件路径/摘要/大小/过期拒绝、stdin 中断、本机直传不写 GitHub 与可选 GitHub→SSH 模拟传输、前端部署与 HTTP 失败回滚、全量发布保留 Linux 依赖但跳过编译。由 `bash scripts/local-ci.sh --check config` 执行；临时密钥、模拟传输和合成发布目录不构成真实线上验收。
+
+## 七上数学 V18 原生结构（#1074）
+
+`backend/test/structured-textbook-package-v3.spec.ts` 覆盖 Unicode 来源跨度、无图号裁图、跨节知识点、嵌套分问、前置材料、原解分离及篡改拒绝；`grade7-math-structured-rag-http.postgres.integration.spec.ts` 在真实 Nest HTTP 与隔离 PostgreSQL 中覆盖 native-v3 版本、完整内容/图片/栏目读回、原页文本、跨课时知识点真实持久化、内容/原书文件grant拒绝、有grant PDF字节一致、历史文件兼容、多角色当前身份/切换/越权拒绝、定义与原解空白来源重建、写入关闭时已ready原件读取和同包重放。`textbook-v18-release-import.spec.ts` 保护限定输入哈希及逐项读回，实际生产操作仍须部署后留证。
+
+前端 `structured-textbook-v3-reader.spec.mjs` 操作真实组件和知识库页面，核对四栏、三级分问、递归材料、原解折叠、JSON 导出和可见原页 PDF 弹窗，并检查 1440/390/320 宽度；`textbook-original.spec.mjs` 保护填空横线、数学符号与转义。浏览器夹具不连接生产；JSON 导出捕获生成文件内容，PDF 从本机 HTTP 夹具读取，不将它们写作生产 PDF 或 AI 教练验收。统一经 `bash scripts/local-ci.sh` 及对应组件诊断入口执行，不新增独立部署或全量测试入口。

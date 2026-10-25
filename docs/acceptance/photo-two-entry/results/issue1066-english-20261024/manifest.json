@@ -1,0 +1,268 @@
+{
+  "issue": 1066,
+  "source": {
+    "headAtRun": "7304854be5b5a1042b6ee1b96acb8782f3ae4452",
+    "dirtyAtRun": true,
+    "fingerprints": {
+      "frontend/src/views/student/PhotoSessionCoach.vue": "fd69dae5ca4bf969fad6b4cb505fea19c2e5a89b4d00bd0a6da67b1e499c877c",
+      "frontend/src/views/student/WrongQuestionCoach.vue": "31865c4d6ae7ed6810178fa2f65f624b6bc2eeb8d35e351f9e05f1beca26937a",
+      "backend/test/photo-coach-entry.browser.postgres.integration.spec.ts": "6180b55a3b15a8504949973cf1e42999dfe141f32bb004dbd6a693eb616d98f4"
+    }
+  },
+  "sample": "用 be 动词的正确形式填空，并说明理由：\n\nMy brother and I ___ in the same school.",
+  "environment": "actual Vue/Nest/JWT/Prisma, temporary loopback PostgreSQL; only external model HTTP is deterministic; saved existing-question fixtures, no production accounts or OCR",
+  "results": {
+    "records": [
+      {
+        "kind": "photo",
+        "width": 390,
+        "structured": true,
+        "value": "is",
+        "id": 1,
+        "sessionId": "ec49afa5-066b-42ed-9a94-1a61d0c0666f",
+        "path": "photo-study/sessions/ec49afa5-066b-42ed-9a94-1a61d0c0666f/coaching",
+        "requestId": "af231ba8-efd5-48e3-8174-c5c367e54e1a",
+        "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"is\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+        "verdict": "incorrect",
+        "attempts": 1,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 390,
+        "structured": true,
+        "value": "are",
+        "id": 2,
+        "sessionId": "52ead6fa-e2a5-493a-a66b-57517905b40e",
+        "path": "photo-study/sessions/52ead6fa-e2a5-493a-a66b-57517905b40e/coaching",
+        "requestId": "a9ad31e3-e049-4900-affb-cd69b88119ae",
+        "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"are\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+        "verdict": "correct",
+        "attempts": 2,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 390,
+        "structured": false,
+        "value": "is",
+        "id": 3,
+        "sessionId": "1b7777e3-2f0e-47cd-8a18-6a8fa83adea0",
+        "path": "photo-study/sessions/1b7777e3-2f0e-47cd-8a18-6a8fa83adea0/coaching",
+        "requestId": "dfd0bff2-7a15-4c95-85ff-97ca7f3fed55",
+        "answer": "is；My brother and I 相当于 we，是复数主语，所以用 are。",
+        "verdict": "incorrect",
+        "attempts": 1,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 390,
+        "structured": false,
+        "value": "are",
+        "id": 4,
+        "sessionId": "4bc32eac-df52-47cf-a39d-9bbe9533a759",
+        "path": "photo-study/sessions/4bc32eac-df52-47cf-a39d-9bbe9533a759/coaching",
+        "requestId": "4d1f0434-ae24-40c7-9c51-a24f3732c746",
+        "answer": "are；My brother and I 相当于 we，是复数主语，所以用 are。",
+        "verdict": "correct",
+        "attempts": 2,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 1440,
+        "structured": true,
+        "value": "is",
+        "id": 5,
+        "sessionId": "565101be-5615-4eb9-8f0c-ef93e38992de",
+        "path": "photo-study/sessions/565101be-5615-4eb9-8f0c-ef93e38992de/coaching",
+        "requestId": "cb298bdb-336b-44a0-b7bf-1d51534bfb1e",
+        "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"is\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+        "verdict": "incorrect",
+        "attempts": 1,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 1440,
+        "structured": true,
+        "value": "are",
+        "id": 6,
+        "sessionId": "9489192e-e972-4d40-a22a-b803c9701e07",
+        "path": "photo-study/sessions/9489192e-e972-4d40-a22a-b803c9701e07/coaching",
+        "requestId": "9c89bb8c-4694-463d-b816-fc268b89f743",
+        "answer": "{\"answers\":[{\"id\":\"be\",\"value\":\"are\"}],\"reason\":\"My brother and I 相当于 we，是复数主语，所以用 are。\"}",
+        "verdict": "correct",
+        "attempts": 2,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 1440,
+        "structured": false,
+        "value": "is",
+        "id": 7,
+        "sessionId": "25ad324c-8ddc-48b9-9a8a-ffe8bd39cd60",
+        "path": "photo-study/sessions/25ad324c-8ddc-48b9-9a8a-ffe8bd39cd60/coaching",
+        "requestId": "1a66e3c7-ab30-4940-a99c-9c1b255c8421",
+        "answer": "is；My brother and I 相当于 we，是复数主语，所以用 are。",
+        "verdict": "incorrect",
+        "attempts": 1,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "photo",
+        "width": 1440,
+        "structured": false,
+        "value": "are",
+        "id": 8,
+        "sessionId": "d351c9a4-1cf5-4e3b-b85b-92b862fe423c",
+        "path": "photo-study/sessions/d351c9a4-1cf5-4e3b-b85b-92b862fe423c/coaching",
+        "requestId": "18ddfabf-cd8a-4b62-95d1-e4e407e8c35a",
+        "answer": "are；My brother and I 相当于 we，是复数主语，所以用 are。",
+        "verdict": "correct",
+        "attempts": 2,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "natural",
+        "width": 390,
+        "id": 9,
+        "path": "wrong-questions/9/coaching",
+        "requestId": "english-natural-390-correct",
+        "answer": "are，因为并列主语相当于 we。",
+        "verdict": "correct",
+        "historicalWrongAnswers": [
+          "is",
+          "was"
+        ],
+        "uiAttempts": 1,
+        "feedbackVisible": true
+      },
+      {
+        "kind": "natural",
+        "width": 1440,
+        "id": 10,
+        "path": "wrong-questions/10/coaching",
+        "requestId": "english-natural-1440-correct",
+        "answer": "are，因为并列主语相当于 we。",
+        "verdict": "correct",
+        "historicalWrongAnswers": [
+          "is",
+          "was"
+        ],
+        "uiAttempts": 1,
+        "feedbackVisible": true
+      }
+    ],
+    "rebuiltHttpPrisma": true,
+    "extraReadJudgments": 0
+  },
+  "screenshots": [
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-1440-false-are.png",
+      "bytes": 128551,
+      "sha256": "db2bbae0cf7ce59f02c0eb941c34d12c95273ec3d714b7f7002ff485902b98ce"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-1440-false-is.png",
+      "bytes": 132357,
+      "sha256": "167d682dca3c3da96a3dfbf8e457b6fc0731958991177f188687e149c46856aa"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-1440-true-are.png",
+      "bytes": 115000,
+      "sha256": "ffa2974fee4cbcb5092b5df62798fc61b92fe6d85174d6448c8218daa4cd0aa5"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-1440-true-is.png",
+      "bytes": 118438,
+      "sha256": "0363a746797e37adfc7af8ba36fc8ecbdcc911fdb4923fab752b7630476ef44e"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-390-false-are.png",
+      "bytes": 72013,
+      "sha256": "ee76e92913fb41d668a0f780fa3e697f1dff2bcd4e9465d56253660599bdef22"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-390-false-is.png",
+      "bytes": 75924,
+      "sha256": "e8bcf2f15515cd165ef4dbe5498193961ffea457c4ca9b4931df56c5722561bf"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-390-true-are.png",
+      "bytes": 68037,
+      "sha256": "938ccd81c1d4d8fef139fec8eb6250fbfec4a333ba347b7095e2961f48ae9aa8"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-390-true-is.png",
+      "bytes": 71532,
+      "sha256": "4c92b05cf67c878373ac6239d6eb865156165244a32aa693011cd46e311cfaff"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-natural-1440.png",
+      "bytes": 125240,
+      "sha256": "c94387c8398353276837536f62c0fab45611169200d028e429540304af4861f6"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/real/english-natural-390.png",
+      "bytes": 63894,
+      "sha256": "6dae3d51824a680f58fed9eaddae25083272dbe8793026f1715f1fd408c5f7db"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/garden/blank-open-390.png",
+      "bytes": 53546,
+      "sha256": "cf5077f9b5f1859ff76fed683fcf60c45154f0ee990c6494534a2cc6c5d44fc2"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/garden/blank-open-1440.png",
+      "bytes": 81201,
+      "sha256": "2fd80b5a6eb1f559cb5795bcc96f8c03ceaad379b6578725090164f7d6082fb8"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/smart-blue/blank-open-390.png",
+      "bytes": 53513,
+      "sha256": "6601c365ea413127e2f4256c7f06f91cc3d3c40fe7021c331906c73836da885a"
+    },
+    {
+      "path": "docs/acceptance/photo-two-entry/results/issue1066-english-20261024/smart-blue/blank-open-1440.png",
+      "bytes": 81183,
+      "sha256": "9ee595e5eab88edcf53fcd5ad598977863f3ef759cb2f3e451b235d26b8c0d8a"
+    }
+  ],
+  "limits": [
+    "not real-provider grading quality",
+    "not production/physical-phone/manual acceptance"
+  ],
+  "originalVisualEvidence": "docs/acceptance/photo-two-entry/results/issue1066-controls-20261024/manifest.json",
+  "currentThemeMatrix": {
+    "widths": [
+      320,
+      390,
+      430,
+      1024,
+      1440
+    ],
+    "garden": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 38769.168917
+    },
+    "smartBlue": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "durationMs": 32997.185625
+    },
+    "note": "same component fixture with five widths, theme parameter, actual selection clicks and computed overflow/theme/touch checks; synthetic API, separate from real HTTP/PG English results",
+    "uiFingerprints": {
+      "frontend/src/assets/styles/global.scss": "967d9257a3c2fc54a7828289f507ac75aa3eae761011bdf8954f5d38b8f6242c",
+      "frontend/src/views/student/PhotoSessionCoach.vue": "fd69dae5ca4bf969fad6b4cb505fea19c2e5a89b4d00bd0a6da67b1e499c877c",
+      "frontend/src/views/student/WrongQuestionCoach.vue": "31865c4d6ae7ed6810178fa2f65f624b6bc2eeb8d35e351f9e05f1beca26937a",
+      "frontend/src/views/student/WrongBook.vue": "024153010621acc87ec593ff2f110d906d3d98fb372f2c761cfb436383de63d6",
+      "frontend/src/components/student/CoachOpenAnswer.vue": "ec0ccae0b991a5e77ceb248a908423f6ddf72f29ee595e75100557217049ce01"
+    }
+  }
+}

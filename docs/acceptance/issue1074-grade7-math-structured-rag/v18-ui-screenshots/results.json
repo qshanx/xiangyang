@@ -1,0 +1,116 @@
+{
+  "component": [
+    {
+      "width": 320,
+      "modules": 4,
+      "nestedContext": true,
+      "originalComplete": true,
+      "spacesPreserved": true,
+      "imageZoomedAndReturned": true,
+      "definitionAndSolutionSpacesPreserved": true,
+      "navigationReturned": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "modules": 4,
+      "nestedContext": true,
+      "originalComplete": true,
+      "spacesPreserved": true,
+      "imageZoomedAndReturned": true,
+      "definitionAndSolutionSpacesPreserved": true,
+      "navigationReturned": true,
+      "overflow": false
+    },
+    {
+      "width": 430,
+      "modules": 4,
+      "nestedContext": true,
+      "originalComplete": true,
+      "spacesPreserved": true,
+      "imageZoomedAndReturned": true,
+      "definitionAndSolutionSpacesPreserved": true,
+      "navigationReturned": true,
+      "overflow": false
+    },
+    {
+      "width": 1024,
+      "modules": 4,
+      "nestedContext": true,
+      "originalComplete": true,
+      "spacesPreserved": true,
+      "imageZoomedAndReturned": true,
+      "definitionAndSolutionSpacesPreserved": true,
+      "navigationReturned": true,
+      "overflow": false
+    },
+    {
+      "width": 1440,
+      "modules": 4,
+      "nestedContext": true,
+      "originalComplete": true,
+      "spacesPreserved": true,
+      "imageZoomedAndReturned": true,
+      "definitionAndSolutionSpacesPreserved": true,
+      "navigationReturned": true,
+      "overflow": false
+    }
+  ],
+  "knowledge-base": [
+    {
+      "width": 320,
+      "scrolled": true,
+      "closeUncovered": true,
+      "pdfPage": 1,
+      "returnedToList": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "scrolled": true,
+      "closeUncovered": true,
+      "pdfPage": 1,
+      "returnedToList": true,
+      "overflow": false
+    },
+    {
+      "width": 430,
+      "scrolled": true,
+      "closeUncovered": true,
+      "pdfPage": 1,
+      "returnedToList": true,
+      "overflow": false
+    },
+    {
+      "width": 1024,
+      "scrolled": true,
+      "closeUncovered": true,
+      "pdfPage": 1,
+      "returnedToList": true,
+      "overflow": false
+    },
+    {
+      "width": 1440,
+      "scrolled": true,
+      "closeUncovered": true,
+      "pdfPage": 1,
+      "returnedToList": true,
+      "overflow": false
+    }
+  ],
+  "originalTextContrast": [
+    {
+      "fourSpacesVisible": false,
+      "hasOriginalPrefix": false,
+      "text": "修复前（6d9c3224）\n合成缺陷对照（非教材）\n原书\n填写（ ）并说明。\n第一问正文。\n导出本题 JSON",
+      "view": "before"
+    },
+    {
+      "fourSpacesVisible": true,
+      "hasOriginalPrefix": true,
+      "text": "修复后\n合成缺陷对照（非教材）\n原书\n遗漏前导标记。\n填写（    ）并说明。\n（1）第一问正文。\n导出本题 JSON",
+      "view": "after"
+    }
+  ],
+  "environment": "Synthetic HTTP/UI fixtures; not production login or textbook content acceptance"
+}

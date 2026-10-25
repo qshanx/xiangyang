@@ -18,7 +18,7 @@ test('explicit collection followed by protected merge and automatic recognition 
    if (!path.startsWith('/api/')) return request.continue()
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-   if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学' }])
+   if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学', count: 0 }])
    if (path.endsWith('/batches') && request.method() === 'POST') { creates++; return reply({ ...batch, id: 'unexpected-new-batch', status: 'draft', pages: [], candidates: [] }) }
    if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply(batch) }
    if (path.endsWith('/locate')) { batch.candidates.push({ id: 'new-page-candidate', revision: 1, status: 'located', selected: true, wrongQuestionId: null, sessionId: null, regions: [{ pageId: 'p2', rect: { x: 0, y: 0, width: 1, height: 1 } }], card: null }); batch.revision++; return reply(batch) }
@@ -47,7 +47,11 @@ test('explicit collection followed by protected merge and automatic recognition 
   async function dispatchUpload(kind) { await page.evaluate((png, kind) => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'new.png', { type: 'image/png' })); const root = document.querySelector('.photo-study'); if (kind === 'input') { const input = root.querySelector('input[type=file]'); if (!input) return; input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })) } else if (kind === 'drop') root.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true })); else root.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true })) }, png, kind) }
   await page.goto(`${base}/student/photo-study?batch=protected-batch`); await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle'); await page.waitForSelector('.structure-choices'); await page.waitForSelector('.review-footer button.primary')
   assert.equal(verifications, 0, 'restoring recognized results does not silently confirm them')
-  await page.click('.review-footer button.primary'); await page.waitForFunction(() => document.querySelectorAll('.candidate-top > label input:disabled').length === 2 && !document.querySelector('.structure-choices input')?.disabled)
+  await page.click('.review-footer button.primary'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  await page.goto(`${base}/student/photo-study?batch=protected-batch`)
+  await page.waitForSelector('.collection-view:not(:disabled)'); await page.click('.collection-view')
+  await page.waitForSelector('.correction-toggle'); await page.click('.correction-toggle'); await page.waitForSelector('.advanced-toggle'); await page.click('.advanced-toggle')
+  await page.waitForFunction(() => document.querySelectorAll('.candidate-top > label input:disabled').length === 2 && !document.querySelector('.structure-choices input')?.disabled)
   assert.equal(verifications, 2, 'the explicit collection action confirms both current question revisions')
   assert.equal(await page.$$eval('.review-footer button', buttons => buttons.find(button => button.textContent === '继续补拍').disabled), true, 'completed batches cannot resume collection')
   assert.equal(await page.$('.upload-target'), null, 'review does not duplicate the capture form')
@@ -55,7 +59,7 @@ test('explicit collection followed by protected merge and automatic recognition 
   for (const kind of ['input', 'drop', 'paste']) await dispatchUpload(kind)
   await new Promise(resolve => setTimeout(resolve, 250))
   assert.equal(creates, 0); assert.equal(uploads, 0); assert.equal(page.url(), completedRoute); assert.equal(batch.id, 'protected-batch'); assert.equal(batch.pages.length, 1)
-  assert.equal(await page.$('[aria-label="离开拍题"]'), null, 'collect completion must not initiate an automatic leave while the upload workspace remains active')
+  assert.equal(await page.$('[aria-label="离开拍题"]'), null, 'explicitly reopening the saved upload cannot initiate another automatic leave')
   await page.click('.structure-choices label:first-child input'); await page.click('.structure-choices label:last-child input'); await page.click('[data-testid=merge-photo-questions]')
   await page.waitForSelector('[aria-label="确认纠正识别"]'); await page.click('[aria-label="确认纠正识别"] button:last-of-type')
   await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 1)

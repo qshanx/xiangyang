@@ -62,6 +62,7 @@ test('textbook changes select a nonempty textbook suite while shared services re
   assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
   assert.ok(tests.includes('test/grade7-upper-english-review-candidate.spec.ts'))
   assert.ok(tests.includes('test/grade7-upper-english-review-reconciliation.spec.ts'))
+  assert.ok(tests.includes('test/grade7-math-structured-rag-http.postgres.integration.spec.ts'))
   assert.ok(!tests.includes('test/rag-schema-cutover.postgres.integration.spec.ts'))
   const select = (required, selected) => spawnSync(process.execPath, ['scripts/local-ci-coverage.mjs', 'select', selected, 'fixture'], {
     input: JSON.stringify({ scope: 'partial', components: required }), encoding: 'utf8',
@@ -88,7 +89,7 @@ test('photo and wrongbook changes select their business chain, not whole compone
 })
 
 test('photo and wrongbook UI changes always retain the voice browser regression gate', () => {
-  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/WrongQuestionCoach.vue', 'frontend/src/views/student/PhotoStudy.vue', 'frontend/src/views/student/PhotoSessionCoach.vue']) {
+  for (const file of ['frontend/src/views/student/WrongBook.vue', 'frontend/src/views/student/WrongQuestionCoach.vue', 'frontend/src/views/student/WrongQuestionCoach.css', 'frontend/src/views/student/PhotoStudy.vue', 'frontend/src/views/student/PhotoSessionCoach.vue']) {
     const component = moduleComponent(file)
     assert.ok(componentCovers('frontend-student-learning', component), file)
     assert.ok(moduleTests(component).includes('test/wrong-question-coach-entry.browser.integration.spec.mjs'), `${file} must run recording, transcription and manual-send browser cases`)
@@ -131,6 +132,7 @@ test('only reviewed source and test ownership narrows a frontend gate', () => {
     'frontend/src/views/student/PhotoStudy.vue': 'frontend-photo-study',
     'frontend/src/views/student/PhotoSessionCoach.vue': 'frontend-photo-study',
     'frontend/src/views/student/WrongQuestionCoach.vue': 'frontend-wrong-coach',
+    'frontend/src/views/student/WrongQuestionCoach.css': 'frontend-wrong-coach',
     'frontend/src/utils/wrongCoachPresentation.ts': 'frontend-wrong-coach',
     'frontend/src/utils/aiCoachQuestion.ts': 'frontend-student-learning',
     'frontend/src/components/student/CoachQuestionAnswer.vue': 'frontend-question-card',
@@ -150,7 +152,9 @@ test('only reviewed source and test ownership narrows a frontend gate', () => {
   for (const name of ['photo-image-optimization', 'ai-coach-formula-layout', 'wrong-question-stream', 'wrongbook-read-aloud', 'lesson-five-step-guided']) {
     assert.ok(parserBrowser.includes(`test/${name}.browser.integration.spec.mjs`), `shared parser consumer: ${name}`)
   }
-  for (const file of ['frontend/src/router/index.ts', 'frontend/src/modules/auth-session.ts', 'frontend/src/utils/richMarkdown.ts', 'frontend/src/style.css', 'frontend/src/components/NewSharedHelper.vue']) assert.equal(moduleComponent(file), null, file)
+  for (const file of ['frontend/src/router/index.ts', 'frontend/src/modules/auth-session.ts', 'frontend/src/utils/richMarkdown.ts', 'frontend/src/style.css', 'frontend/src/views/student/NewShared.css', 'frontend/src/components/NewSharedHelper.vue']) assert.equal(moduleComponent(file), null, file)
+  assert.equal(classify(['frontend/src/views/student/WrongQuestionCoach.css']), 'frontend-wrong-coach')
+  assert.equal(classify(['frontend/src/views/student/WrongQuestionCoach.css', 'frontend/src/style.css']), 'frontend')
   assert.equal(classify(['frontend/src/views/student/WrongBook.vue', 'frontend/src/components/NewSharedHelper.vue']), 'frontend')
   assert.deepEqual(normalizeComponents(['frontend-wrongbook', 'frontend']), ['frontend'])
 })

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+
+// Successful collection returns immediately. Reopen the saved batch explicitly
+// only to retain the existing recovery/remaining-candidate assertions below.
+async function reopenCollectedBatch(page, batchId) {
+ await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+ assert.equal(await page.$('[aria-label="归档已收录错题"]'), null)
+ await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`, { waitUntil: 'domcontentloaded' })
+}
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const fixture = new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)
 const image = readFileSync(fixture), png = image.toString('base64')
@@ -247,6 +256,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
     }
     assert.equal(manifests.length, 0); assert.deepEqual(checks, [], 'switching, editing and selection do not collect or confirm any question')
     trace('collect'); await clickVisible('.collection-primary')
+    await reopenCollectedBatch(page,batch.id)
     await page.waitForFunction(() => document.querySelector('.collection-result')?.textContent.replace(/\s/g, '').includes('已加入5题'))
     assert.deepEqual(checks, candidates.map(item => item.id)); assert.equal(manifests.length, 1)
     assert.equal(new Set(manifests[0].candidates.map(item => item.id)).size, 5); assert.equal(new Set(receipts.map(item => item.wrongQuestionId)).size, 5)
@@ -286,8 +296,8 @@ test('new WrongBook capture enters manual collection before and after choosing a
       if (chooseNotebook) {
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-        await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height && option.textContent.includes('数学')).length === 2)
-        await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
+        const personalOption = await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].find(option => option.getBoundingClientRect().height && option.textContent.trim() === '数学（个人本）'))
+        await personalOption.asElement().click(); await personalOption.dispose()
         await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
         assert.match(await page.$eval('.notebook-picker', node => node.textContent), /数学/)
       }
@@ -374,8 +384,9 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
   async function assertReceipt() {
    await page.waitForFunction(() => document.querySelector('.collection-result[aria-label="收录结果"]')?.textContent.replace(/\s/g, '').includes('已加入1题') && document.querySelector('.collection-result-actions button:first-child')?.disabled === false)
    assert.equal(await page.$('.candidate-list,.collection-primary,.capture-intent'), null); assert.equal(await page.$eval('.collection-result-actions button:first-child', button => button.textContent.trim()), '查看错题本')
-   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), chooseNotebook ? '7' : null); assert.equal(batch.candidates[0].wrongQuestionId, 42); assert.equal(batch.targetNotebookId, target); assert.ok(await page.$('[aria-label="归档已收录错题"]')); assert.deepEqual(handlerErrors, [])
+   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(batch.candidates[0].wrongQuestionId, 42); assert.equal(batch.targetNotebookId, target); assert.equal(await page.$('[aria-label="归档已收录错题"]'), null); assert.deepEqual(handlerErrors, [])
   }
+  await reopenCollectedBatch(page, batch.id)
   await assertReceipt(); assert.equal(manifests.length, 1); assert.deepEqual(calls.slice(-2), ['verify', 'collect'])
   const refreshDialogs = [], acceptRefresh = dialog => { refreshDialogs.push(dialog.type()); void dialog.accept() }
   page.on('dialog', acceptRefresh)
@@ -577,7 +588,7 @@ test('single uploaded question recognizes automatically and enters the independe
   assert.equal(await page.$('.photo-session-coach'), null, 'returning to review closes the independent learning page')
   assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher'], 'returning to review cannot infer another confirmation or learning request')
   const uploads=page.waitForResponse(response=>response.request().method()==='POST'&&response.url().endsWith('/pages'))
-  const chooser=page.waitForFileChooser();await page.click('.capture-toolbar > button:last-child');await (await chooser).accept([fixture.pathname]);await uploads
+  const chooser=page.waitForFileChooser();await page.click('.capture-toolbar > button:last-child');await (await chooser).accept([fileURLToPath(fixture)]);await uploads
   await page.waitForFunction(()=>document.querySelectorAll('.capture-thumbnails button').length===2&&!document.querySelector('.capture-toolbar > button:last-child')?.disabled)
   assert.equal(batch.pages.length,2);assert.deepEqual(calls,['upload','locate','end','recognize','verify','teacher','resume','upload','locate'],'adding an empty page cannot resume or reconfirm the previous learned question')
   assert.equal(await page.$('.learning-map'),null,'an empty newly uploaded page does not show the old session')
@@ -735,8 +746,8 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`aut
   await page.waitForSelector(mobile ? '.photo-camera' : '.capture-toolbar > button:not(:disabled)')
   if (mobile) {
    assert.equal(await page.$('.camera-next'), null, 'camera only captures; business actions stay below the crop')
-   const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fixture.pathname])
-  } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fixture.pathname]) }
+   const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fileURLToPath(fixture)])
+  } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fileURLToPath(fixture)]) }
   if (initialCount === 1) {
    await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !document.querySelector('.region-box.active')?.disabled)
    assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2)
@@ -956,7 +967,7 @@ for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of revi
    return
   }
   if (mode === 'teacher') { await assertIndependentLearning(page, sessionId, batch.id, candidate.id); assert.deepEqual(calls, ['patch', 'recognize', 'verify', 'teacher'], 'one final click saves and rechecks the edit before verification and learning'); assert.equal(candidate.wrongQuestionId, null) }
-  else { assert.equal((await collectedResponse).status(), 200); await page.waitForFunction(() => document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes('已加入1题')); assert.deepEqual(calls, ['patch', 'recognize', 'verify', 'collect'], 'one final click saves and rechecks the edit before verification and the collection manifest'); assert.equal(candidate.wrongQuestionId, 42) }
+  else { assert.equal((await collectedResponse).status(), 200); await page.waitForFunction(() => location.pathname === '/student/wrong-book'); assert.deepEqual(calls, ['patch', 'recognize', 'verify', 'collect'], 'one final click saves and rechecks the edit before verification and the collection manifest'); assert.equal(candidate.wrongQuestionId, 42) }
  } finally { await browser.close() }
 })
 
@@ -1043,6 +1054,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
    assert.ok(candidates.every(item => item.verification === null && item.wrongQuestionId === null))
   } else {
    const selectedIds = outcome === 'second-unselected' ? ['dirty-c1'] : ['dirty-c1', 'dirty-c2']
+   await reopenCollectedBatch(page,batch.id)
    await page.waitForFunction(count => document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes(`已加入${count}题`), {}, selectedIds.length)
    assert.deepEqual(calls, [...prefix, 'patch:dirty-c1', 'patch:dirty-c2', ...selectedIds.map(id => `recognize:${id}`), ...selectedIds.map(id => `verify:${id}`), 'collect'], 'the single final click saves every draft serially, then rechecks and confirms only the original selection')
    if (outcome === 'second-unselected') { assert.equal(candidates[1].card.title, editedTitles[1]); assert.equal(candidates[1].status, 'located'); assert.equal(candidates[1].verification, null); assert.equal(candidates[1].wrongQuestionId, null) }
@@ -1131,13 +1143,14 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   assert.deepEqual(calls,hasUnselected?['select:compact-c3:false']:[],'selection and inherited notebook cannot imply verification or collection')
   checkpoint='collect-click';await screenshot('review');await page.mouse.click(primary.x+primary.width/2,primary.y+primary.height/2)
   checkpoint='collect-receipt'
+  if(outcome!=='partial'&&outcome!=='read-failed')await reopenCollectedBatch(page,batch.id)
   await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed')
   const firstIds=hasUnselected?['compact-c1','compact-c2','compact-c4']:candidates.map(item=>item.id)
   assert.deepEqual(calls.slice(-(firstIds.length+1)),[...firstIds.map(id=>`verify:${id}`),`collect:${firstIds.join(',')}`]);assert.equal(manifests.length,1)
   if(hasUnselected){assert.equal(candidates[2].status,'ready');assert.equal(candidates[2].verification,null)}
   if(outcome==='partial'){assert.match(await page.$eval('.collection-result [role=alert]',node=>node.textContent),/1题未加入/);assert.equal(candidates[1].wrongQuestionId,null);assert.equal(candidates[1].status,'ready')}
   await screenshot(outcome==='read-failed'?'read-failed':'receipt')
-  if(outcome==='read-failed'){checkpoint='retry-read';readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await page.waitForSelector('.collection-retry-read',{hidden:true});await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
+  if(outcome==='read-failed'){checkpoint='retry-read';readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await reopenCollectedBatch(page,batch.id);await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
   if(hasUnselected){
    const refreshDialogs=[],acceptRefresh=dialog=>{refreshDialogs.push(dialog.type());void dialog.accept()}
    page.on('dialog',acceptRefresh)
@@ -1154,7 +1167,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
    if(pausedBudget){assert.ok(await page.$('.capture-intent'));assert.ok(await page.$('[aria-label="识别已暂停"]'));assert.deepEqual(batch.modelBudget,pausedBudget,'continuing review restores budget guidance without resetting its authority')}
    if(hasUnselected){assert.equal(remaining.selected,false,'continuing preserves the explicitly unselected remaining question');assert.equal(await page.$eval('.collection-primary',button=>button.disabled),true);checkpoint='reselect-wheel';const selected=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().endsWith(`/candidates/${remaining.id}`));const checkbox=await wheelTo('.candidate-top input');checkpoint='reselect-click';await page.mouse.click(checkbox.x+checkbox.width/2,checkbox.y+checkbox.height/2);checkpoint='reselect-response';await selected}
    else{assert.equal(remaining.selected,true);assert.equal(remaining.wrongQuestionId,null);assert.match(await page.$eval('.candidate-card [role=alert]',node=>node.textContent),/第2题收录失败/)}
-   await page.waitForSelector('.collection-primary:not(:disabled)');await screenshot('remaining');const final=await wheelTo('.collection-primary');await page.mouse.click(final.x+final.width/2,final.y+final.height/2);await assertReceipt(4,0)
+   await page.waitForSelector('.collection-primary:not(:disabled)');await screenshot('remaining');const final=await wheelTo('.collection-primary');await page.mouse.click(final.x+final.width/2,final.y+final.height/2);await reopenCollectedBatch(page,batch.id);await assertReceipt(4,0)
    assert.equal(manifests.length,2);assert.ok(manifests[1].candidates.some(item=>item.id===remaining.id),'the failed or unselected question survives until its successful retry')
    if(hasUnselected)assert.deepEqual(manifests[1].candidates.map(item=>item.id),[remaining.id],'only the explicitly reselected remaining question is newly collected')
   }
@@ -1248,6 +1261,7 @@ for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, 
   const busyTop = await scrollTop(); await page.mouse.move(size.width - 20, Math.min(size.height - 40, 300)); await page.mouse.wheel({ deltaY: -400 }); await new Promise(resolve => setTimeout(resolve, 150))
   assert.ok(await scrollTop() < busyTop, 'collection disables commands while keeping page scrolling available')
   await wheelTo('.review-footer button.primary'); await releaseCollection()
+  await reopenCollectedBatch(page,batch.id)
   await page.waitForFunction(() => document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes('已加入4题'))
   assert.equal(await page.$('.candidate-list,.collection-primary,.collection-continue'),null,'all four successful receipts replace review with a completed result')
   const resultButton = await wheelTo('.collection-result-actions button:first-child');assert.equal(await page.$eval('.collection-result-actions button:first-child',node=>node.textContent.trim()),'查看错题本')
@@ -1402,6 +1416,7 @@ test('photo wait state: recognition success followed by batch-read failure retri
   assert.equal(state.calls.filter(call => call === 'recognize').length, 1, 'retry cannot pay for or execute another recognition')
   const canonicalRevision = state.batch.revision
   await page.click('.review-footer button.primary')
+  await reopenCollectedBatch(page,state.batch.id)
   await page.waitForFunction(() => document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes('已加入1题'))
   assert.equal(state.calls.filter(call=>call==='collect').length,1,'after canonical read the final action verifies then collects')
   assert.equal(state.verifyBodies.length, 1)
@@ -1519,6 +1534,7 @@ for(const outcome of ['unknown','conflict']) test(`final collection verification
    await page.waitForFunction(()=>![...document.querySelectorAll('button')].some(button=>button.textContent==='载入最新版本并重新核对')&&!document.querySelector('.review-footer button.primary')?.disabled)
   }
   await page.click('.review-footer button.primary')
+  await reopenCollectedBatch(page,batch.id)
   await page.waitForFunction(()=>document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes('已加入2题'))
 
   assert.deepEqual(handlerErrors,[]);assert.deepEqual(checks.map(check=>check.id),['receipt-c1','receipt-c1','receipt-c2']);assert.equal(collections.length,1)

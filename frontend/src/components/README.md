@@ -79,7 +79,7 @@ onMounted(insight.refresh)
 
 | API | 合同 |
 | --- | --- |
-| props | `options: Array<{ label: string; content: string }>` 必需；`modelValue?: string`、`multiple?: boolean`、`judgment?: boolean`、`disabled?: boolean` |
+| props | `options: Array<{ label: string; content: string }>` 必需；`modelValue?: string`、`multiple?: boolean`、`judgment?: boolean`、`disabled?: boolean`；`preferContentLabel?: boolean` 默认关闭，工具卡开启后仅在正文已有对应字母标记时隐藏自动编号，不删除正文 |
 | events | `update:modelValue(value: string)` |
 | slots | 无 |
 | 值格式 | 单选是标签；多选用逗号连接标签，始终按 `options` 顺序输出 |
@@ -134,7 +134,21 @@ const busy = ref(false)
 | events / slots | `update:modelValue(value: string)`、`submit()`；无 slot |
 | 值格式 | 沿用 `aiCoachQuestion.ts` 的编码/解码；多空和理由不拼成选项标签，历史输入保持可恢复 |
 
-最低保证：单选、多选、正确/错误判断和逐空输入；按题目要求显示理由。选择复用 CoachAnswerOptions，填空 Enter 仅发提交意图。受保护行为：组件不发请求、不判分、不创建收据；页面校验完整性、当前题身份及忙/历史禁用条件后才提交。不规则开放题由页面对话显式作答，不凭下划线猜造空位。主题：文字、面板、边框、选中和焦点消费现有语义变量，无固定配色例外。验证：四类输入、理由、多空恢复、禁用不更新、超长保留提示、Enter防重入及双主题/双端；真实作答保存与重试在对应消费者单独验证。
+最低保证：单选、多选、正确/错误判断和逐空输入；按题目要求显示理由。选择复用 CoachAnswerOptions，填空 Enter 仅发提交意图。受保护行为：组件不发请求、不判分、不创建收据；页面校验完整性、当前题身份及忙/历史禁用条件后才提交。可靠绑定的开放题使用下节独立作答区，不凭下划线猜造空位；底部“问教练”仅讨论。主题：文字、面板、边框、选中和焦点消费现有语义变量，无固定配色例外。验证：四类输入、理由、多空恢复、禁用不更新、超长保留提示、Enter防重入及双主题/双端；真实作答保存与重试在对应消费者单独验证。
+
+## CoachOpenAnswer：开放题独立作答区
+
+源码：[student/CoachOpenAnswer.vue](student/CoachOpenAnswer.vue)。生产消费者：`PhotoSessionCoach.vue`、`WrongQuestionCoach.vue`；普通 `AiTeacher.vue` 未接入，不扩大覆盖声明。确认来源：#1066 的题卡作答与底部讨论分离规则。
+
+| API | 合同 |
+| --- | --- |
+| props | `modelValue?: string`、`disabled?: boolean`、`maxlength?: number`（默认2000；拍题会话传4000） |
+| events / slots | `update:modelValue(value: string)`；无 slot、无提交事件 |
+| 基础控件 | Element Plus `ElInput type="textarea"`，标签“答案与解题过程”、可访问名称“题卡答案” |
+
+最低保证：原开放题/原出题消息可靠绑定后才展示独立输入；已填与空输入分别提示下一步；保留文字、长度上限、禁用和主题焦点。组件只呈现受控值，不猜题型、不判分、不发请求、不新建学习状态。页面的唯一“提交答案”动作继续负责当前题身份、阶段、忙/历史禁用、图片、pending请求与收据；底部“问教练”及语音回填属于独立讨论草稿，不能自动解锁完成。失败、刷新及旧待提交请求按原身份恢复到本题，不能串入另一题或讨论草稿。
+
+主题与验证：输入沿用现有 `--el-*` 映射，无固定配色例外；覆盖空/已填/禁用、两消费者、garden/smart-blue与手机/电脑、显式提交及讨论隔离、503/刷新/同request重试。真实后端持久化按消费者另验；合成批改通过不是实际模型效果或人工验收。
 
 ## LearningMapSteps：学习地图阅读方式
 
@@ -289,3 +303,9 @@ node --experimental-strip-types --test test/ui-components.browser.integration.sp
 | 真实后端路径 | 整套环境经 `scripts/local-staging.sh`，真实账号与已保存题目/消息/课时 | 正确请求、结果与恢复记录；只对实际覆盖的题卡、转写、朗读、课时等路径报告通过 |
 
 每项修改在 Issue 按三层分别追加证据、版本和未覆盖范围；不把 Mock/预览、源码断言、构建或健康页称为功能验收。本轮样式收口不授予关闭 Issue、合并或部署权限，继续遵守现有门禁。
+
+## 教材学习册：知识库管理预览局部组件
+
+`textbook/StructuredTextbookReader.vue` 只消费既有授权文档响应中的同代 `textbook` 与 `contents`，按章节及知识点、思考交流、例题原解、练习复习四栏呈现；`source-page(pageNumber)` 交给 KnowledgeBase 页面已有 PDF 读取器处理。`TextbookQuestion.vue` 与递归 `TextbookParts.vue` 仅由阅读器内部使用，保留题干、各级分问、选项、真实题图、知识点关系及前置材料；前置材料不自动带出原解，原解单独折叠。
+
+原书转录经 `textbookOriginal.ts` 按原字符安全呈现，保留填空连续空格、横线和数学符号；结构片段未覆盖原文时按完整 originalText 呈现，保留前导语与原编号而不重复分问；AI 文章沿用 `richMarkdown`。同一物理页拆出的栏目片段按顺序还原为一个原页对照。组件不请求数据、不写审核或评分，不把本地预览作为线上教材验收；图像缩放复用 Element Plus。验证入口为 `structured-textbook-v3-reader.spec.mjs`、`textbook-original.spec.mjs` 及现有知识库授权/PDF 读取回归。

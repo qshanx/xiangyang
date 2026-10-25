@@ -20,7 +20,7 @@ test('document preview reads current ready version blocks and never falls back t
   let versionBlockQuery: any
   const prisma: any = {
     knowledgeDocument: { findUnique: async () => versionedDocument() },
-    knowledgeDocumentVersion: { findFirst: async () => ({ id: 91, versionRef: 'document-version:63:2' }) },
+    knowledgeDocumentVersion: { findFirst: async () => ({ id: 91, versionRef: 'document-version:63:2', artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', revision: 'v18', figures: [{ figureRef: 'same-version-figure' }] } } }) },
     documentVersionBlock: { findMany: async (query: any) => {
       versionBlockQuery = query
       return [{
@@ -43,13 +43,15 @@ test('document preview reads current ready version blocks and never falls back t
     { authorizeDocument: async () => undefined } as any,
   )
 
-  const result: any = await service.getDocumentContent(63, undefined, 7)
+  const result: any = await service.getDocumentContent(63, undefined, 7, 'admin_super')
 
   assert.equal(result.source, 'version_blocks')
   assert.equal(result.fileInfo.versionRef, 'document-version:63:2')
+  assert.equal(result.structuredTextbook.revision, 'v18')
+  assert.equal(result.structuredTextbook.figures[0].figureRef, 'same-version-figure')
   assert.equal(result.totalChunks, 1)
     assert.equal(result.totalRows, 2)
-  assert.equal(result.plainText, '第 9 页教材原文')
+  assert.equal(result.plainText, '[第9页]\n第 9 页完整原书内容')
   assert.equal(versionBlockQuery.take, 5000)
     assert.deepEqual(result.blocks[0].source, { sourcePageRefs: ['source-page:009'] })
     assert.equal(result.contents[0].contentRef, 'content:63:source-page:009')

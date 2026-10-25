@@ -4,6 +4,16 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+// New submissions always use card fields. Preserve upgrade coverage by restoring
+// a real legacy pending envelope, rather than re-enabling composer-as-answer UI.
+async function restoreLegacyComposerIntent(page) {
+ await page.evaluate(() => {
+  const key=Object.keys(sessionStorage).find(key=>key.endsWith(':pending')&&key.startsWith('photo-coach-draft:'))
+  const pending=JSON.parse(sessionStorage.getItem(key));pending.preserveComposer=false
+  sessionStorage.setItem(key,JSON.stringify(pending));sessionStorage.setItem(key.replace(/:pending$/,':cards'),'{}')
+ })
+ await page.reload();await page.waitForFunction(()=>document.querySelector('.learning-panel > .error')?.textContent.includes('上次请求尚未确认'))
+}
 test('拍题来源错题：选择和填写题卡按题保存、提交、重载，聊天草稿独立保留', { skip: !base || !chrome, timeout: 60000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -110,10 +120,11 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
   const clickText = text => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text); if (!button) throw Error('Missing button: ' + text); button.click() }, text)
   await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
   await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
-  if (fromCard) await page.type('.question-card input[aria-label="题卡答案"]', '8')
+  await page.type('.question-card input[aria-label="题卡答案"]', '8')
   await page.type('textarea[aria-label="给教练的消息"]', fromCard ? '我还想问中间项的符号' : '8')
   await page.$eval('.question-card button.primary', button => button.click())
   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('重试原请求')) && ![...document.querySelectorAll('button')].find(button => button.textContent.trim() === '重试原请求')?.disabled)
+  if (!fromCard) await restoreLegacyComposerIntent(page)
   await clickText('重试原请求')
   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
   assert.equal(submissions.length, 2); assert.equal(submissions[0].requestId, submissions[1].requestId)
@@ -129,11 +140,11 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
   if (!closed) {
    assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]', el => el.value), '', '刷新不能恢复已提交的待补答旧值')
    await page.$eval('textarea[aria-label="给教练的消息"]', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
-   await page.type('textarea[aria-label="给教练的消息"]', '9')
+   await page.type('.question-card input[aria-label="题卡答案"]', '9')
    await page.$eval('.question-card button.primary', button => button.click())
    await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('已作答') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
    assert.equal(submissions.length, 3)
-   assert.equal(submissions[2].message, '9', '公共输入框的新补答不能被卡内旧答案覆盖')
+   assert.equal(submissions[2].message, '9', '新补答只从题卡读取，不回退到讨论框')
    assert.notEqual(submissions[2].requestId, submissions[0].requestId)
   }
  } finally { await browser.close() }
@@ -194,11 +205,12 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
   const clickText = text => page.evaluate(text => { const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === text); if (!button) throw Error('Missing button: ' + text); button.click() }, text)
   await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
   await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
-  if (fromCard) await page.type('.question-card input[aria-label="题卡答案"]', '8')
+  await page.type('.question-card input[aria-label="题卡答案"]', '8')
   const composerDraft = fromCard ? '我还想问中间项的符号' : '8'
   await page.type('textarea[aria-label="给教练的消息"]', composerDraft)
   await page.$eval('.question-card button.primary', button => button.click())
   await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('重试原请求')) && ![...document.querySelectorAll('button')].find(button => button.textContent.trim() === '重试原请求')?.disabled)
+  if (!fromCard) await restoreLegacyComposerIntent(page)
   await clickText('暂停')
   if (outcome === 'race') {
    await page.waitForFunction(() => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes('状态已更新')))
@@ -225,8 +237,9 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
   assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), expectedComposer, '恢复后刷新仍保留独立聊天草稿')
   if (['assessed', 'race'].includes(outcome)) {
    await page.$eval('textarea[aria-label="给教练的消息"]', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
-   await page.type('textarea[aria-label="给教练的消息"]', '9')
+   await page.type('.question-card input[aria-label="题卡答案"]', '9')
   }
+  else if (!fromCard) await page.type('.question-card input[aria-label="题卡答案"]', '8')
   await page.$eval('.question-card button.primary', button => button.click())
   await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('已作答') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
   assert.equal(submissions.length, outcome === 'race' ? 6 : 4); assert.equal(submissions.at(-2).action, 'dialogue_resume')
@@ -236,7 +249,7 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
  } finally { await browser.close() }
 })
 
-for (const fromCard of [true, false]) test(`main integration: unassessed safe discussion preserves ${fromCard ? 'card and independent composer' : 'public answer'} through refresh`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const fromCard of [true, false]) test(`main integration: unassessed card preserves ${fromCard ? 'nonempty' : 'empty'} discussion draft through refresh`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
@@ -269,14 +282,14 @@ for (const fromCard of [true, false]) test(`main integration: unassessed safe di
   })
   await page.goto(`${base}/student/ai-teacher/wrong-question/1055`)
   await page.waitForSelector('.question-card input[aria-label="题卡答案"]')
-  if (fromCard) await page.type('.question-card input[aria-label="题卡答案"]', '8')
-  await page.type('textarea[aria-label="给教练的消息"]', fromCard ? '独立聊天草稿' : '8')
+  await page.type('.question-card input[aria-label="题卡答案"]', '8')
+  if (fromCard) await page.type('textarea[aria-label="给教练的消息"]', '独立聊天草稿')
   await page.click('.question-card button.primary')
   await page.waitForFunction(() => document.querySelector('[role="log"]')?.textContent.includes('暂时无法可靠核对') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
   assert.equal(round.responses.length, 0, '安全讨论成功响应不代表已评估')
   await page.reload(); await page.waitForSelector('.question-card input[aria-label="题卡答案"]:not(:disabled)')
-  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), fromCard ? '独立聊天草稿' : '8')
-  assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]', el => el.value), fromCard ? '8' : '')
+  assert.equal(await page.$eval('textarea[aria-label="给教练的消息"]', el => el.value), fromCard ? '独立聊天草稿' : '')
+  assert.equal(await page.$eval('.question-card input[aria-label="题卡答案"]', el => el.value), '8')
   await page.click('.question-card button.primary')
   await page.waitForFunction(() => document.querySelector('.question-card')?.textContent.includes('已作答') && !document.querySelector('textarea[aria-label="给教练的消息"]')?.readOnly)
   assert.equal(submissions.length, 2); assert.equal(submissions[1].message, '8'); assert.notEqual(submissions[0].requestId, submissions[1].requestId)

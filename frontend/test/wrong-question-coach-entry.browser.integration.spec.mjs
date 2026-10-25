@@ -14,8 +14,8 @@ async function withIntentHost(source, run) {
  const {createServer}=await import('vite'),{default:vue}=await import('@vitejs/plugin-vue'),{default:puppeteer}=await import('puppeteer-core')
  const {fileURLToPath}=await import('node:url'),{mkdtemp}=await import('node:fs/promises'),{tmpdir}=await import('node:os')
  const root=fileURLToPath(new URL('..',import.meta.url)),cacheDir=await mkdtemp(tmpdir()+'/xiangyang-intent-')
- const server=await createServer({root,cacheDir,configFile:false,optimizeDeps:{include:['element-plus']},resolve:{alias:{'@':root+'/src'}},plugins:[vue(),{
-  name:'intent-storage-regression',configureServer(server){server.middlewares.use((req,res,next)=>{if(!req.url?.startsWith('/__intent'))return next();res.setHeader('Content-Type','text/html');res.end('<div id="app"></div><script type="module" src="/@id/virtual:intent"></script>')})},
+ const server=await createServer({root,cacheDir,envDir:cacheDir,configFile:false,optimizeDeps:{include:['element-plus']},resolve:{alias:{'@':root+'/src'}},plugins:[vue(),{
+  name:'intent-storage-regression',configureServer(server){server.middlewares.use((req,res,next)=>{if(!req.url?.startsWith('/__intent'))return next();res.setHeader('Content-Type','text/html');res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div><script type="module" src="/@id/virtual:intent"></script>')})},
   resolveId(id){if(id==='virtual:intent')return '\0virtual:intent'},load(id){if(id==='\0virtual:intent')return source},
  }],server:{host:'127.0.0.1',port:0}})
  let browser
@@ -96,15 +96,16 @@ test('拍题评分安全回退保留开放原答与多空编码，刷新后可�
    try{
     await page.goto(url);await page.waitForSelector('[aria-label="练习题卡"]')
     if(structured){await page.type('[aria-label="题卡第1空"]','are');await page.type('[aria-label="题卡第2空"]','is');await page.type('[aria-label="题卡理由"]','复数主语用are')}
-    else await page.type('[aria-label="给教练的消息"]','先算乘除，再做减法，保留我自己的证明。')
+    else await page.type('.question-card [aria-label="题卡答案"]','先算乘除，再做减法，保留我自己的证明。')
     await page.click('.question-card > .primary');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('无法可靠核对'))
     const assertDraft=async()=>{
      if(structured){assert.equal(await page.$eval('[aria-label="题卡第1空"]',el=>el.value),'are');assert.equal(await page.$eval('[aria-label="题卡第2空"]',el=>el.value),'is');assert.equal(await page.$eval('[aria-label="题卡理由"]',el=>el.value),'复数主语用are');assert.equal(await page.$eval('[aria-label="给教练的消息"]',el=>el.value),'')}
-     else assert.equal(await page.$eval('[aria-label="给教练的消息"]',el=>el.value),'先算乘除，再做减法，保留我自己的证明。')
+     else assert.equal(await page.$eval('.question-card [aria-label="题卡答案"]',el=>el.value),'先算乘除，再做减法，保留我自己的证明。')
      assert.equal(await page.$eval('.stage-next',el=>el.disabled),true);assert.equal(snapshot.canComplete,false);assert.deepEqual(snapshot.dialoguePractice.rounds[0].responses,[])
     }
     await assertDraft();await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[aria-label="练习题卡"]');await assertDraft()
-    if(structured){assert.deepEqual(JSON.parse(actions[0].message),{answers:[{id:'first',value:'are'},{id:'second',value:'is'}],reason:'复数主语用are'});await page.type('[aria-label="给教练的消息"]','请讨论我的思路')}
+    if(structured)assert.deepEqual(JSON.parse(actions[0].message),{answers:[{id:'first',value:'are'},{id:'second',value:'is'}],reason:'复数主语用are'})
+    await page.type('[aria-label="给教练的消息"]','请讨论我的思路')
     await page.click('.input-row button[type=submit]');await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('我们继续讨论'))
     await page.$$eval('.practice-actions button',buttons=>buttons.find(button=>button.textContent==='再练一道').click());await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('新题'))
     assert.deepEqual(actions.map(body=>body.action),['dialogue_answer','dialogue_chat','dialogue_adjust']);assert.equal(snapshot.canComplete,false)
@@ -224,7 +225,7 @@ for (const type of ['single_choice', 'fill_blank']) {
       await page.reload(); await page.waitForSelector(card)
       assert.equal(await value(),type==='single_choice'?true:'42')
       assert.equal(await page.$eval(`${card} button`,e=>e.disabled),true)
-      assert.match(await page.$eval(card,e=>e.textContent),/已作答/)
+      assert.match(await page.$eval(card,e=>e.textContent),/本次作答已通过/)
       assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/AI_COACH_QUESTION|AI_COACH_ANSWER/)
       assert.equal(requests.length,1)
       assert.match(requests[0].requestId,/^[0-9a-f-]{36}$/i)
@@ -248,23 +249,23 @@ test('错题本的带图变式同时显示平行四边形图示和可作答题�
   })
 })
 
-test('完整解答题按正文展示，可通过对话作答并刷新恢复', {skip, timeout:25000}, async () => {
+test('完整解答题保留正文与题图，通过独立作答区提交并刷新恢复', {skip, timeout:25000}, async () => {
   const question={id:'proof-1',type:'short_answer',stem:'已知 $AB=AC$，求证三角形 ABC 的两个底角相等。',answer:'不应展示的参考答案',rubric:'不应展示的评分依据'}
   const content='请完成证明。\n\n```geometry\nA=point(0,3)\nB=point(-2,0)\nC=point(2,0)\nAB=line(A,B)\nAC=line(A,C)\nBC=line(B,C)\n```\n'+`[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]`
   await withConversation(content, async (page, requests) => {
     await page.waitForSelector('.conversation .geometry-diagram img')
     await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('两个底角相等'))
-    assert.equal(await page.$(card),null)
+    assert.ok(await page.$(card))
     assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/题卡暂未生成完整|重新生成题卡|AI_COACH_QUESTION|参考答案|评分依据/)
     assert.ok(await page.$('.message.assistant .katex'))
     await page.setViewport({width:390,height:844})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     const answer='作顶角平分线 AD，由边角边证明两个三角形全等，所以两个底角相等。'
-    await page.type('textarea[aria-label="给教练的消息"]',answer)
-    await page.click('.input-row button.primary')
+    await page.type('.question-card [aria-label="题卡答案"]',answer)
+    await page.click('.question-card button.primary')
     await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
     assert.equal(requests.length,1)
-    assert.equal(requests[0].message,answer)
+    assert.equal(JSON.parse(requests[0].message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1]).answer,answer)
     await page.reload()
     await page.waitForSelector('.conversation .geometry-diagram img')
     await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
@@ -296,7 +297,7 @@ test('损坏的题卡不会泄露协议或阻断继续对话', {skip,timeout:200
     assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/not-json|AI_COACH_QUESTION|重新生成题卡/)
     assert.ok((await page.$$eval('.conversation button',buttons=>buttons.map(button=>button.textContent))).includes('换一道练习'))
     await page.type('textarea[aria-label="给教练的消息"]','给我一个提示')
-    for(const button of await page.$$('button'))if(await button.evaluate(e=>e.textContent.trim()==='发送'))await button.click()
+    await page.click('.input-row button[type=submit]')
     await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
   })
 })
@@ -691,7 +692,7 @@ for(const failure of ['before','after'])for(const draft of ['', '还没发出的
   assert.equal(await page.$eval(selector,e=>e.value),draft,'reload preserves only the student text draft')
   assert.equal(await page.$eval(`${card} input[value=A]`,e=>e.checked),true)
   assert.equal(submissions().length,0,'accepted or failed replies do not confirm an answer without a durable receipt')
-  assert.doesNotMatch(await page.$eval(card,element=>element.textContent),/已作答/)
+  assert.doesNotMatch(await page.$eval(card,element=>element.textContent),/已作答|本次作答已通过/)
   if(failure==='after')await page.click('.incomplete button')
   else await page.click(`${card} button.primary`)
   await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
@@ -743,8 +744,8 @@ test('错题辅导六处新增语义控件复用正式ElButton并保持双端主
    await page.evaluate(theme=>localStorage.setItem('xy-student-style-theme',theme),theme);await page.reload();await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
    for(const width of [320,390,430,1024,1440]){
    await page.setViewport({width,height:900})
-   await inspect(page,'[data-testid="discard-unrestorable-image"]');await inspect(page,'.composer > .secondary');await inspect(page,'.stage-continue button');await inspect(page,'.mobile-stage-continue button')
-   assert.equal(await page.$eval('.composer > .secondary',node=>node.disabled),true,'缺失附件仍阻止开放作答')
+   await inspect(page,'[data-testid="discard-unrestorable-image"]');await inspect(page,'.question-card .learning-action-button');await inspect(page,'.stage-continue button');await inspect(page,'.mobile-stage-continue button')
+   assert.equal(await page.$eval('.question-card .learning-action-button',node=>node.disabled),true,'缺失附件仍阻止开放作答')
    }
   }
   await page.click('[data-testid="discard-unrestorable-image"]');assert.deepEqual(requests,[],'放弃附件不顺带提交文字')
@@ -777,7 +778,7 @@ for(const type of ['multiple_choice','true_false','fill_blank'])for(const draft 
   assert.deepEqual(JSON.parse(JSON.parse(original.message.match(/\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/)[1]).answer),expected)
   await assertInputs();assert.equal(submissions().length,0)
   await page.reload();await page.waitForSelector(card);await assertInputs()
-  assert.doesNotMatch(await page.$eval(card,node=>node.textContent),/已作答/)
+  assert.doesNotMatch(await page.$eval(card,node=>node.textContent),/已作答|本次作答已通过/)
   await page.click(`${card} button.primary`);await page.waitForFunction(()=>document.querySelector('.conversation')?.textContent.includes('作答已收到'))
   await page.waitForFunction(selector=>document.querySelector(selector)?.disabled,{},`${card} button.primary`)
   assert.equal(requests.length,2);assert.equal(requests[1].requestId,original.requestId);assert.equal(requests[1].message,original.message)
