@@ -645,7 +645,7 @@ test('native V18 review is visible separately from the old course and reads the 
     requests.push({ method: req.method, path, authorized: req.headers.authorization === 'Bearer native-review-synthetic', activeRole: 'admin_authorized' })
     if (path === '/api/knowledge-admin') return reply(res, { list: [], total: 0 })
     if (path === '/api/auth/me') return reply(res, { activeRole: 'admin_authorized', availableRoles: ['admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] })
-    if (path === '/api/courses-admin/textbook-reviews') return reply(res, { page: 1, pageSize: 20, total: 1, hasMore: false, items: [oldBook] })
+    if (path === '/api/courses-admin/textbook-reviews') return reply(res, { page: 1, pageSize: 20, total: 1, hasMore: false, items: [oldBook, { ...oldBook, courseId: 80, courseName: '合成八年级英语', gradeId: 8, gradeName: '八年级', subjectId: 3, subjectName: '英语', chapters: [] }, { ...oldBook, courseId: 81, courseName: '合成七年级英语', subjectId: 3, subjectName: '英语', chapters: [] }] })
     if (path === '/api/knowledge-admin/63') return deny === 'metadata' ? reply(res, {}, 403) : reply(res, kb)
     if (path === '/api/knowledge-admin/documents/522/content') {
       if (deny === 'content') return reply(res, {}, 403)
@@ -692,7 +692,13 @@ test('native V18 review is visible separately from the old course and reads the 
       assert.match(await page.$eval('.native-version-summary', node => node.textContent), /8 个目录分组.*38 个单元.*86 个 AI 知识点/)
       assert.match(await page.$eval('.native-version-head', node => node.textContent), /结构化新版.*待人工复核.*不评分/)
       assert.equal(await page.$('.review'), null)
-      await page.select('#review-grade', '6'); await page.select('#review-subject', '2')
+      await page.select('#review-grade', '8')
+      assert.equal(await page.$eval('#review-book', element => element.value), 'course:80', '切换年级必须移出不匹配的新版')
+      assert.equal(await page.$('.native-version-review'), null)
+      await page.select('#review-grade', '6'); await page.select('#review-subject', '3')
+      assert.equal(await page.$eval('#review-book', element => element.value), 'course:81', '切换学科必须移出数学新版')
+      assert.equal(await page.$('.native-version-review'), null)
+      await page.select('#review-subject', '2')
       await page.waitForSelector('.native-version-review .knowledge')
       assert.equal(await page.$eval('#review-book', element => element.value), 'document:522')
       await page.$eval('.structured-reader main', node => node.scrollIntoView({ block: 'start' }))
@@ -731,54 +737,59 @@ test('native V18 review is visible separately from the old course and reads the 
       await page.reload(); await page.waitForSelector('.native-version-review .knowledge')
       checks.push({ width, selected, groups: 8, lessons: 38, knowledgePoints: 86, fourModules: true, originalDefinitionAndPageText: true, imageOpenAndReturn: true, jsonExport: true, lastLessonAndReturn: true, readonly: true, deepLinkRestored: true, noOverflow: true, versionRef: 'document-version:522:1' })
     }
-    await open('?reviewCourse=62&reviewPoint=6201')
-    await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
-    assert.equal(await page.$eval('#review-book', element => element.value), 'course:62')
-    assert.equal(await page.$$('.tree .point-button').then(nodes => nodes.length), 35)
-    assert.equal(await page.$('.native-version-review'), null)
-    await page.reload(); await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
-    assert.equal(new URL(page.url()).searchParams.get('reviewCourse'), '62')
-    delayContent = true
-    const delayedBookStarted = new Promise(resolve => { signalDelayedContent = resolve })
-    await page.select('#review-book', 'document:522')
-    await delayedBookStarted
-    await page.select('#review-book', 'course:62')
-    await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
-    pending.splice(0).forEach(release => release()); delayContent = false
-    assert.equal(await page.$('.native-version-review'), null)
-    deny = 'content'; await page.select('#review-book', 'document:522')
-    await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('HTTP 403'))
-    assert.equal(await page.$('.structured-reader'), null); assert.equal(await page.$('.review'), null)
-    deny = ''; contentVersion = 'document-version:522:2'
-    await page.locator('.native-version-head .el-button').click()
-    await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('教材版本已变化'))
-    assert.equal(await page.$('.structured-reader'), null)
-    contentVersion = 'document-version:522:1'; deny = 'metadata'
-    await page.locator('.native-version-head .el-button').click()
-    await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('HTTP 403'))
-    assert.equal(await page.$eval('#review-book', element => element.value), 'document:522')
-    deny = ''; delayContent = true
-    const delayedIdentityStarted = new Promise(resolve => { signalDelayedContent = resolve })
-    await page.locator('.native-version-head .el-button').click()
-    await delayedIdentityStarted
-    await page.evaluate(async () => { (await import('/src/modules/auth-session.ts')).invalidateSessionEpoch() })
-    pending.splice(0).forEach(release => release()); delayContent = false
-    await page.waitForFunction(() => document.body.innerText.includes('身份已变化'))
-    assert.equal(await page.$('.structured-reader'), null)
-    delayContent = true
-    const delayedUnmountStarted = new Promise(resolve => { signalDelayedContent = resolve })
-    await open('?reviewDocument=522')
-    await delayedUnmountStarted
-    await page.evaluate(async () => { const { default: router } = await import('/src/router/index.ts'); await router.push('/teacher/knowledge-base') })
-    pending.splice(0).forEach(release => release()); delayContent = false
-    await page.waitForFunction(() => location.pathname === '/teacher/knowledge-base')
-    assert.equal(await page.$('.native-version-review'), null)
+    const recoveryChecks = []
+    for (const width of widths) {
+      await page.setViewport({ width, height: 900 })
+      await open('?reviewCourse=62&reviewPoint=6201')
+      await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
+      assert.equal(await page.$eval('#review-book', element => element.value), 'course:62')
+      assert.equal(await page.$$('.tree .point-button').then(nodes => nodes.length), 35)
+      assert.equal(await page.$('.native-version-review'), null)
+      await page.reload(); await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
+      assert.equal(new URL(page.url()).searchParams.get('reviewCourse'), '62')
+      delayContent = true
+      const delayedBookStarted = new Promise(resolve => { signalDelayedContent = resolve })
+      await page.select('#review-book', 'document:522')
+      await delayedBookStarted
+      await page.select('#review-book', 'course:62')
+      await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
+      pending.splice(0).forEach(release => release()); delayContent = false
+      assert.equal(await page.$('.native-version-review'), null)
+      deny = 'content'; await page.select('#review-book', 'document:522')
+      await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('HTTP 403'))
+      assert.equal(await page.$('.structured-reader'), null); assert.equal(await page.$('.review'), null)
+      deny = ''; contentVersion = 'document-version:522:2'
+      await page.locator('.native-version-head .el-button').click()
+      await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('教材版本已变化'))
+      assert.equal(await page.$('.structured-reader'), null)
+      contentVersion = 'document-version:522:1'; deny = 'metadata'
+      await page.locator('.native-version-head .el-button').click()
+      await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('HTTP 403'))
+      assert.equal(await page.$eval('#review-book', element => element.value), 'document:522')
+      deny = ''; delayContent = true
+      const delayedIdentityStarted = new Promise(resolve => { signalDelayedContent = resolve })
+      await page.locator('.native-version-head .el-button').click()
+      await delayedIdentityStarted
+      await page.evaluate(async () => { (await import('/src/modules/auth-session.ts')).invalidateSessionEpoch() })
+      pending.splice(0).forEach(release => release()); delayContent = false
+      await page.waitForFunction(() => document.body.innerText.includes('身份已变化'))
+      assert.equal(await page.$('.structured-reader'), null)
+      delayContent = true
+      const delayedUnmountStarted = new Promise(resolve => { signalDelayedContent = resolve })
+      await open('?reviewDocument=522')
+      await delayedUnmountStarted
+      await page.evaluate(async () => { const { default: router } = await import('/src/router/index.ts'); await router.push('/teacher/knowledge-base') })
+      pending.splice(0).forEach(release => release()); delayContent = false
+      await page.waitForFunction(() => location.pathname === '/teacher/knowledge-base')
+      assert.equal(await page.$('.native-version-review'), null)
+      recoveryChecks.push({ width, legacyCourseDeepLinkPreserved: true, metadata403FailsClosed: true, content403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true })
+    }
     assert.equal(requests.some(request => request.method !== 'GET'), false)
     assert.equal(requests.some(request => request.path.includes('/student/')), false)
     assert.equal(requests.some(request => request.path.includes('/file')), false)
     assert.ok(requests.filter(request => request.path === '/api/knowledge-admin/63' || request.path.includes('/documents/522/')).every(request => request.authorized))
     assert.deepEqual(errors, [])
     const sourceFiles = ['src/views/admin/TextbookKnowledgeReview.vue', 'src/views/admin/structured-textbook-review.ts', 'src/components/textbook/StructuredTextbookReader.vue', 'src/components/textbook/TextbookQuestion.vue']
-    await writeFile(new URL('results.json', evidenceDir), JSON.stringify({ generatedAt: new Date().toISOString(), syntheticOnly: true, checks, legacyCourseDeepLinkPreserved: true, sourcePDFUnavailableExplicit: true, content403FailsClosed: true, metadata403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true, requests, screenshots, sourceSha256: Object.fromEntries(sourceFiles.map(file => [file, createHash('sha256').update(readFileSync(new URL(`../${file}`, import.meta.url))).digest('hex')])) }, null, 2))
+    await writeFile(new URL('results.json', evidenceDir), JSON.stringify({ generatedAt: new Date().toISOString(), syntheticOnly: true, checks, recoveryChecks, legacyCourseDeepLinkPreserved: true, sourcePDFUnavailableExplicit: true, content403FailsClosed: true, metadata403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true, requests, screenshots, sourceSha256: Object.fromEntries(sourceFiles.map(file => [file, createHash('sha256').update(readFileSync(new URL(`../${file}`, import.meta.url))).digest('hex')])) }, null, 2))
   } finally { pending.splice(0).forEach(release => release()); await browser?.close(); await server.close(); await rm(cacheDir, { recursive: true, force: true }) }
 })

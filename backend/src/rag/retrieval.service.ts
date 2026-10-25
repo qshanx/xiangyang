@@ -475,7 +475,7 @@ export class RetrievalService {
     }
 
     if (!scope) {
-      const figure = await this.buildFigureLocationResult(structureQuestion, documentIds || [], snapshot)
+      const figure = await this.buildFigureLocationResult(structureQuestion, knowledgeBaseIds, documentIds || [], snapshot)
       if (figure) return [figure]
     }
 
@@ -1447,15 +1447,16 @@ export class RetrievalService {
   }
 
   /** 仅定位当前结构包已声明的图号；不将题卡、描述或图像像素加入通用 RAG。 */
-  private async buildFigureLocationResult(question: string, documentIds: number[], snapshot?: RetrievalSnapshot): Promise<ChunkResult | null> {
+  private async buildFigureLocationResult(question: string, knowledgeBaseIds: number[], documentIds: number[], snapshot?: RetrievalSnapshot): Promise<ChunkResult | null> {
     const latest = question.split('\n追问：').at(-1) || question
     const reference = latest.match(/(?:图|figure|fig\.?)\s*(\d+(?:[-.－．]\d+){1,3})(?![\d.])/i)
     if (!reference || !snapshot) return null
+    const focusedDocumentIds = await this.selectDocumentsForContentReference(documentIds, knowledgeBaseIds, latest)
     const normalize = (value: string) => value.replace(/^(?:图|figure|fig\.?)\s*/i, '').replace(/[．.－]/g, '-').replace(/\s/g, '')
     const number = normalize(reference[0])
     const matches: Array<{ documentId: number; versionId: number; page: number; caption: string }> = []
     for (const [documentId, selection] of snapshot) {
-      if (!documentIds.includes(documentId) || !selection.versionId || selection.parserVersion !== 'codex-structured-textbook-rag/v3') continue
+      if (!focusedDocumentIds.includes(documentId) || !selection.versionId || selection.parserVersion !== 'codex-structured-textbook-rag/v3') continue
       const version = await this.prisma.knowledgeDocumentVersion.findFirst({
         where: { id: selection.versionId, documentId, status: 'ready' }, select: { artifactManifest: true },
       })

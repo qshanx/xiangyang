@@ -260,3 +260,36 @@ test('学生自然问三角形是什么时优先返回原定义，不能让较�
   assert.equal((await service.retrieve('三角形是什么？我刚开始学，有点分不清。', [63]))[0].pageStart, 9)
   assert.equal((await service.retrieve('三角形是什么？\n追问：有点分不清这个图形，可以看例子吗？', [63]))[0].pageStart, 89, '不能用上一轮定义问题覆盖当前追问')
 })
+
+test('图号定位遵循点名教材，不能用另一册的同号图替代', async () => {
+  const first = grade7Pdf()
+  const second = { ...grade7Pdf(), id: 523, knowledgeBaseId: 64, fileName: '八年级上册数学.pdf', fileHash: 'b'.repeat(64), currentReadyVersionId: 28,
+    currentReadyVersion: { ...first.currentReadyVersion, id: 28, sourceFileHash: 'b'.repeat(64), sourceFileNameSnapshot: '八年级上册数学.pdf' } }
+  const documents = [first, second]
+  const chunks = documents.map((document, i) => ({ id: 71 + i, chunkIndex: 0, documentVersionId: document.currentReadyVersionId, documentVersion: { documentId: document.id }, content: `图形的全等定义：能够完全重合的两个图形称为全等图形。${document.fileName}`, metadata: { pageStart: i ? 88 : 24, pageEnd: i ? 88 : 24 } }))
+  const figurePages = new Map([[27, 24], [28, 88]])
+  const manifests = new Map(documents.map(document => [document.currentReadyVersionId, { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', figures: [{ caption: '图1-23', physicalPageNumber: figurePages.get(document.currentReadyVersionId) }] } }]))
+  manifests.get(28)!.structuredTextbook.figures = []
+  const prisma: any = {
+    knowledgeDocument: { findMany: async ({ where }: any) => documents.filter(document => !where.id?.in || where.id.in.includes(document.id)) },
+    knowledgeDocumentVersion: { findFirst: async ({ where }: any) => ({ artifactManifest: manifests.get(where.id) }) },
+    documentVersionChunk: { findMany: async ({ where }: any) => chunks.filter(chunk => (!where.documentVersionId?.in || where.documentVersionId.in.includes(chunk.documentVersionId)) && (!where.documentVersion?.document?.id?.in || where.documentVersion.document.id.in.includes(chunk.documentVersion.documentId))) },
+    knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, {} as any)
+  // Synthetic already-resolved ready snapshot explicitly opts both books into
+  // versioned reads; production's per-book cutover policy remains unchanged.
+  const snapshot = new Map(documents.map(document => [document.id, { versionId: document.currentReadyVersionId, embeddingGenerationId: 31, fileName: document.fileName, fileType: 'pdf', fileHash: document.fileHash, knowledgeBaseId: document.knowledgeBaseId, chunkCount: 1, parserVersion: 'codex-structured-textbook-rag/v3' }]))
+  const retrieve = (question: string) => service.retrieve(question, [63, 64], 5, undefined, undefined, snapshot)
+  const result = await retrieve('请解释《八年级上册数学.pdf》图1-23的全等图形定义')
+  assert.ok(result.length > 0)
+  assert.ok(result.every(row => row.documentId === 523), '点名八上时不能借用七上的唯一同号图')
+  manifests.get(28)!.structuredTextbook.figures = [{ caption: '图1-23', physicalPageNumber: 88 }]
+  const located = await retrieve('《八年级上册数学.pdf》图1-23在哪页？')
+  assert.equal(located[0].documentId, 523)
+  assert.equal(located[0].documentVersionId, 28)
+  assert.equal(located[0].pageStart, 88)
+  assert.equal(located[0].retrievalKind, 'figure_location')
+  const ambiguous = await retrieve('图1-23在哪页？')
+  assert.ok(ambiguous.every(row => row.retrievalKind !== 'figure_location'), '未点名且两册同号不伪造唯一位置')
+})

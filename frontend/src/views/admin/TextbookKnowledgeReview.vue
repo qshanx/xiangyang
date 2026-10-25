@@ -301,7 +301,7 @@ const filteredStructuredBook = computed(() => structuredBook.value
   && (selectedSubjectId.value === null || structuredBook.value.subjectId === selectedSubjectId.value) ? structuredBook.value : null)
 const reviewEntries = computed(() => [
   ...(filteredStructuredBook.value ? [{ key: `document:${structuredReviewSource.documentId}`, title: `${filteredStructuredBook.value.title} · 结构化新版` }]
-    : isStructuredDocument.value ? [{ key: `document:${structuredReviewSource.documentId}`, title: '结构化新版教材（暂不可读取）' }] : []),
+    : isStructuredDocument.value && !structuredBook.value ? [{ key: `document:${structuredReviewSource.documentId}`, title: '结构化新版教材（暂不可读取）' }] : []),
   ...filteredBooks.value.map(book => ({ key: `course:${book.courseId}`, title: `${book.textbookName}（${book.courseName}） · 原课程记录` })),
 ])
 const selectedBook = computed(() => filteredBooks.value.find(book => book.courseId === selectedCourseId.value) ?? null)
@@ -550,7 +550,8 @@ function restoreReviewSelection() {
   const subjectId = routePositiveId('reviewSubject')
   selectedSubjectId.value = subjectId !== null && subjectOptions.value.some(subject => subject.id === subjectId) ? subjectId : null
   const courseId = routePositiveId('reviewCourse')
-  if (route.query[structuredReviewQueryKey] === String(structuredReviewSource.documentId)
+  if ((route.query[structuredReviewQueryKey] === String(structuredReviewSource.documentId)
+      && (!structuredBook.value || filteredStructuredBook.value))
     || (courseId === null && filteredStructuredBook.value)) {
     selectedBookKey.value = `document:${structuredReviewSource.documentId}`
     chooseBook()
@@ -658,7 +659,7 @@ function clearStructuredDocument() {
 
 async function loadStructuredDocument() {
   clearStructuredDocument()
-  const book = structuredBook.value
+  const book = filteredStructuredBook.value
   if (!isStructuredDocument.value || !book) return
   const requestId = ++structuredRequestId, epoch = captureSessionEpoch()
   const controller = new AbortController()
