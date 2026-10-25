@@ -39,7 +39,19 @@ export function checkV18Readback(expected: Awaited<ReturnType<typeof readStructu
     if (!row || row.contentType !== content.type || row.content !== content.content || (row.pageNumber ?? null) !== (content.pageNumber ?? null)
       || canonical(row.metadata) !== canonical(JSON.parse(JSON.stringify(content.metadata)))) fail('CONTENT_READBACK_MISMATCH')
   }
-  if (canonical(manifest?.structuredTextbook) !== canonical(expected.artifactMetadata.structuredTextbook)) fail('MANIFEST_READBACK_MISMATCH')
+  const expectedManifest = expected.artifactMetadata.structuredTextbook
+  const persistedManifest = { ...expectedManifest, figures: expectedManifest.figures.map((figure, index) => {
+    const box = figure.normalizedLTRB
+    const actualBox = manifest?.structuredTextbook?.figures?.[index]?.normalizedLTRB
+    // Prisma's JSON parameter serialization can remove a floating-point tail.
+    // Only page-normalized crop coordinates allow this subpixel machine error.
+    if (!Array.isArray(box) || box.length !== 4 || !Array.isArray(actualBox) || actualBox.length !== 4) return figure
+    const sameCrop = box.every((value, coordinate) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
+      && typeof actualBox[coordinate] === 'number' && Number.isFinite(actualBox[coordinate]) && actualBox[coordinate] >= 0 && actualBox[coordinate] <= 1
+      && Math.abs(value - actualBox[coordinate]) <= Number.EPSILON)
+    return sameCrop ? { ...figure, normalizedLTRB: actualBox } : figure
+  }) }
+  if (canonical(manifest?.structuredTextbook) !== canonical(persistedManifest)) fail('MANIFEST_READBACK_MISMATCH')
 }
 
 async function main() {

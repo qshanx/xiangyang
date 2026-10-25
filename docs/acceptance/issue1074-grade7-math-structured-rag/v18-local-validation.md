@@ -130,7 +130,7 @@ ok 781 - knowledge-base V18 preview scrolls, opens source PDF, closes and return
 
 以上数据库检查为本机隔离 PostgreSQL、真实 Nest HTTP 与确定性向量/质量夹具，不表示生产模型或向量完成。生产写入、线上登录页面、真实 AI 教练调用及人工核准仍待相应真实证据；不关闭 Issue。
 
-## 最终受测源码 SHA256
+## 2026-10-24 49e4874b 受测源码 SHA256（历史）
 
 以下指纹对应最后的修复及专项诊断，历史失败不使用这些新指纹。
 
@@ -157,3 +157,23 @@ ok 781 - knowledge-base V18 preview scrolls, opens source PDF, closes and return
 提交2c24的默认预检因新增14份合成截图/矩阵尚未登记而拒绝未知范围，没有执行全量。修正仅将这14个已复核文件加入既有#1074精确证据清单；相邻未知图、未知JSON/可执行文件保持拒绝，混入知识库代码或发布脚本保持原业务范围。只读规划结果为 backend/config/frontend/ocr 的 partial，未缩小部署所需门禁。后续仅追加两张已复核合成放大图、一个脱敏像素报告及一个本次原生V3读回的精确路径，不开放整个目录。配置诊断 `20261024-223205-43891` 已通过（68秒），相邻未知文件仍阻断，部署仍为四组件partial；最终干净提交再正式签证。后续结果以Issue和绑定提交的证明为准。
 - `scripts/local-ci-plan.mjs`：`0fb9e715355ea02de6f36968ada80d6f4a8c3e77f7c8063ca35302202b863f2a`
 - `scripts/test/local-ci-plan.spec.mjs`：`6c372156454e78e277aefd00e822610fa5d7b8e2f414be565cb56c687ec61253`
+
+## 2026-10-25 生产 JSON 坐标读回修复
+
+61ee791c 首次发布在内容行比对通过后报 `GRADE7_V18_MANIFEST_READBACK_MISMATCH`，应用文件已回滚，生产数据库未自动恢复；公开健康与数据库连接恢复。没有将失败当成功，也没有重复识别或修改固定包。
+
+同一整册结构清单在本机临时回环 PostgreSQL 经实际 Prisma model JSONB update/find 往返，70 处仅为 `figures/*/normalizedLTRB/*` 的机器尾差，如 `0.34500000000000003 → 0.345`；直接 SQL 字符串 JSONB 往返无差异。原始探针与差异列表保存在忽略的 `.runtime/v18-manifest-jsonb-model-probe.log`、`.runtime/v18-manifest-jsonb-probe.json`，不提交教材清单或图片。
+
+旧比较器真实失败：`20261025-095322-43809/backend-textbook.log`，480项、444通过、2失败、34跳过；失败为真实 Nest HTTP/隔离 PostgreSQL 读回及同值坐标单元用例，均报 `GRADE7_V18_MANIFEST_READBACK_MISMATCH`。新增 HTTP 夹具先断言输入 `.34500000000000003`、Prisma 实际读回 `.345` 再执行同一个生产比较器，不把环境/类型错误当复现。
+
+修复只在四个有限且在 [0,1] 内的裁区坐标容许 `Number.EPSILON` 尾差；不改原包、已存元数据或原图。其余全文、哈希、计数、关联及结构严格核对；额外负例改变裁区 `1e-8`、图片哈希和计数均须拒绝。比较器不得修改输入。修复后的正式结果以关联 Issue 与绑定提交证明为准；当前尚不宣称生产恢复成功。
+
+修复后诊断 `20261025-095539-56157`：480项、446通过、34条件跳过、0失败（59秒），后端构建9秒；真实HTTP及Prisma JSONB往返用例通过，几何/哈希/计数负例和不修改输入断言通过。随后对实际整册固定包经同一Prisma model与临时PostgreSQL往返，生产比较器严格检查1980条规范内容和完整清单通过；70处差异均为裁区机器尾差，最大5.551115123125783e-17。原始结果位于 `.runtime/v18-manifest-jsonb-full-green.log`，未改写教材或生产数据。
+
+本轮修复受测源码（与上方49e4874b历史证据分开）：
+
+- `backend/src/knowledge-admin/grade7-math-v18-release-import.cli.ts`：`6832302e2c9216707bc204648830f9b30514df2a6f90b5ac964703e457231f62`
+
+- `backend/test/textbook-v18-release-import.spec.ts`：`015071e883df31081965f6790a401a8b5bd7b6077e87c84fffbda51ea9c807fb`
+
+- `backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts`：`5acdbe63a86b1f4dbf8fa82103a2cb781cc4a6308a77d91a935b728a5df3e7b6`
