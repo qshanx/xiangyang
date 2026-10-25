@@ -77,7 +77,7 @@
   "scripts/test/core-learning-runner.spec.mjs": "e95e711d5825ab0745543e3793e9d16db80cdc6709b6635def4266042b670976",
   "scripts/test/local-ci-plan.spec.mjs": "76abdfae00990717a21cf09b6b9e41439e3ae3644a658de16b9e0b5063145169",
   "scripts/test/local-ci-serial.spec.mjs": "0cecf9b6959fa781a3a52ae3ee6a0a434b38eeea5e338330458ab6b0819e8ffe",
-  "scripts/test/pr-agent-review-runtime.spec.mjs": "4cce4b421ba91e5edc5e560cbb88a5ff219e2711fc3981f67687fa543e1f66e4"
+  "scripts/test/pr-agent-review-runtime.spec.mjs": "c22b2e5a420b8d4c7d5909e4efb7f4b1bacef004481ce2f6c4a66a278bee2342"
 }
 ```
 
@@ -1075,4 +1075,121 @@ ok 222 - five independent choice questions keep their own option cards 1440 gard
   type: 'test'
   ...
 Core learning browser: FAIL — {"name":"browser","status":1,"signal":null,"error":"spawnSync /Users/daoer/.hermes/node/bin/node ETIMEDOUT","tests":null,"passed":null,"failed":null,"skipped":null,"cancelled":null,"todo":null,"success":false}
+```
+
+## e2fb31be正式CI与夹具修正
+
+自动部分backend/config/frontend/gateway；.runtime/local-ci/20261025-135205-42273。后端2997通过/103原有条件跳过，附加38/38；前端746通过/447原有条件跳过；严格Chrome浏览器438/438、0跳过/取消，使用本轮预览51821，960秒。网关通过。整轮因configuration夹具失败而FAIL，未签发成功。下列失败保留，产品与浏览器用例时限未改。原500ms启动时机夹具在整组未稳定触发；改为合法JSON评审器退出、同组受控子进程仍存活，清理被拒绝必须阻断，避免等待启动的竞态。新夹具仍只清理本次进程组；候选正式CI需重新核对。
+
+### 自动部分CI失败汇总
+
+来源：.runtime/local-ci/20261025-135205-42273/summary.txt；SHA256：7de343b0f2588093db46bf0aed71a8fc2c4fe5187486e8cba7d645bc99814828。完整输出。
+
+```text
+PASS repository-safety (10s)
+PASS install-backend (0s)
+PASS install-frontend (0s)
+PASS install-services-pi-report (0s)
+PASS pi-report (1s)
+PASS prisma (3s)
+PASS photo-study-migration (39s)
+PASS backend (511s)
+PASS test-center-postgres (6s)
+PASS rag-tests (2s)
+PASS rag-cases (0s)
+PASS backend-build (13s)
+PASS install-backend (0s)
+FAIL configuration (73s)
+PASS install-frontend (0s)
+PASS frontend (313s)
+PASS frontend-build (0s)
+PASS browser (960s)
+PASS gateway (3s)
+```
+
+### 原启动时机夹具整组失败
+
+来源：.runtime/local-ci/20261025-135205-42273/configuration.log；SHA256：cb3349b43872b7ddcd021a9229accd8986beb4446fedbdd024e5a787f03b8db9。节选。
+
+```text
+# Subtest: EPERM for a live review process group still blocks instead of accepting a result
+not ok 28 - EPERM for a live review process group still blocks instead of accepting a result
+  ---
+  duration_ms: 2526.230959
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/pr-agent-review-runtime.spec.mjs:24:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    an alive process group must not be treated as already reaped:
+
+    undefined !== 7
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 7
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/pr-agent-review-runtime.spec.mjs:39:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+```
+
+### 确定性进程清理新夹具3项
+
+来源：.runtime/asr-ci-review-stable-green.tap；SHA256：aa2134b6a04210434e69cc11d47d0a476e05229ad261c4297d5d5279fda51039。完整输出。
+
+```text
+TAP version 13
+# Subtest: reaped review groups may report EPERM without discarding the completed result
+ok 1 - reaped review groups may report EPERM without discarding the completed result
+  ---
+  duration_ms: 397.601375
+  type: 'test'
+  ...
+# Subtest: EPERM for a live review process group still blocks instead of accepting a result
+ok 2 - EPERM for a live review process group still blocks instead of accepting a result
+  ---
+  duration_ms: 539.826959
+  type: 'test'
+  ...
+# Subtest: timeout kills a reviewer that ignores SIGTERM and waits for it to exit
+ok 3 - timeout kills a reviewer that ignores SIGTERM and waits for it to exit
+  ---
+  duration_ms: 2007.138416
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2995.304375
+```
+
+### 严格浏览器438项成功汇总
+
+来源：artifacts/core-learning/browser.json；SHA256：92ea1529ba512c9141cd8ef724d844a1a734dc566d5502bb5f3189577017a13a。完整输出。
+
+```text
+{
+  "name": "browser",
+  "status": 0,
+  "signal": null,
+  "tests": 438,
+  "passed": 438,
+  "failed": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "todo": 0,
+  "success": true
+}
 ```
