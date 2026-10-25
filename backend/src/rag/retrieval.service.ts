@@ -1113,7 +1113,7 @@ export class RetrievalService {
   }
 
   private explicitDocumentReferences(question: string): string[] {
-    return [...String(question || '').matchAll(/《([^\n》]{2,200})》|([^《》\n，,。！？!?；;]{2,200}\.pdf)(?![A-Za-z0-9])/gi)]
+    return [...String(question || '').matchAll(/《([^\n》]{2,200})》|([^《》\n，,。！？!?；;]{2,200}?\.pdf)(?![A-Za-z0-9])/gi)]
       .map(match => String(match[1] || match[2] || '').trim())
       .filter(Boolean)
   }

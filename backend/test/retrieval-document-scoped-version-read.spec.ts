@@ -331,6 +331,11 @@ test('历史选中教材不能放行本轮未选PDF的图号续问', async () =>
   assert.equal(changed.chunks[0].retrievalKind, 'figure_location')
   const mixed = await service.retrieve('比较《七年级上册数学.pdf》和《九年级上册数学.pdf》的图1-23', [63])
   assert.match(mixed[0].content, /不包含《九年级/)
+  for (const question of ['比较七年级上册数学.pdf和九年级上册数学.pdf的图1-23', '比较九年级上册数学.pdf和七年级上册数学.pdf的图1-23', '比较《七年级上册数学.pdf》和九年级上册数学.pdf的图1-23', '比较七年级上册数学.pdf和《九年级上册数学.pdf》的图1-23']) {
+    const result = await service.retrieve(question, [63])
+    assert.equal(result[0].chunkId, -97, question)
+    assert.match(result[0].content, /不包含《.*九年级/)
+  }
   const selected = await service.readConversationContext('为什么《七年级上册数学.pdf》的图1-23这样画？', [63], history)
   assert.equal(selected.chunks[0].retrievalKind, 'figure_location')
   assert.equal(selected.chunks[0].pageStart, 24)
