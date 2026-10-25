@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname, release } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const unitPhases = new Set(['frontend', 'frontend-student-learning'])
@@ -22,6 +22,10 @@ const transient = new Set(['_', 'SHLVL', 'OLDPWD', 'CODEX_TOOL_CALL_ID', 'LOCAL_
 // These controls are consumed only by backend PostgreSQL tests. Remove them
 // from both the frontend child and its identity, never from the caller's env.
 const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER', 'ISSUE1074_EVIDENCE_PATH', 'ISSUE1074_EVIDENCE_COMMIT']
+// Host control paths are not external test fixtures. Keep their values bound
+// in the environment identity; do not disable caching just for their presence.
+const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
+  'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_MCP_NODE_PATH', 'CODEX_TECTONIC_PATH'])
 const digest = value => createHash('sha256').update(value).digest('hex')
 const readJson = file => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
 
@@ -59,16 +63,24 @@ function filesBelow(root, directory) {
 
 function snapshot(root, phase, command, env) {
   const browser = browserPhases.has(phase)
-  const expected = browser ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser'] : ['npm', '--prefix', 'frontend', 'run', 'test:ci']
-  if ((!browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)) return { disabled: 'unsupported-command' }
+  const configuration = phase === 'configuration'
+  const expected = configuration ? ['bash', 'scripts/local-ci-config.sh']
+    : browser ? ['bash', 'scripts/run-core-learning-browser.sh', 'browser'] : ['npm', '--prefix', 'frontend', 'run', 'test:ci']
+  if ((!configuration && !browser && !unitPhases.has(phase)) || JSON.stringify(command) !== JSON.stringify(expected)) return { disabled: 'unsupported-command' }
   // These optional modes use state outside the deterministic frontend fixture.
   if (Object.entries(env).some(([key, value]) => value
     && (externalInputs.has(key) || /(?:_ACCEPTANCE|_REAL_SERVICE)$|DATABASE_URL$|(?:TEST|ACCEPTANCE|BROWSER).*_(?:URL|BASE)$|^CORE_CI_INTEGRATION_URL$/.test(key))
     && !(key === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable'))) return { disabled: 'external-input' }
+  if (configuration && Object.entries(env).some(([name, value]) => value && value !== '/dev/null'
+    && name !== 'DATABASE_URL' // The unavailable CI sentinel is handled above.
+    && /_(?:PATH|FILE|DIR|MANIFEST|URL|BASE)$/.test(name)
+    && !hostControlPaths.has(name))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
-  if (readdirSync(join(root, 'frontend')).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
-  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...roots], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
-  const files = [...new Set(gitFiles.filter(file => !excluded.test(file) && !generatedEvidence.test(file)))].sort()
+  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {
+    if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
+  }
+  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const files = [...new Set(gitFiles.filter(file => !excluded.test(file) && (configuration || !generatedEvidence.test(file))))].sort()
   // Bind the actual served bundle as well as its source. A build is still required.
   if (browser) {
     if (!existsSync(join(root, 'frontend/dist/index.html'))) return { disabled: 'missing-build-output' }
@@ -84,11 +96,33 @@ function snapshot(root, phase, command, env) {
     hash.update(JSON.stringify([file, stat.mode & 0o777, stat.size]))
     hash.update(readFileSync(path))
   }
-  const installed = join(root, 'frontend/node_modules/.package-lock.json')
+  const installed = join(root, configuration ? 'backend/node_modules/.package-lock.json' : 'frontend/node_modules/.package-lock.json')
   if (!existsSync(installed)) return { disabled: 'missing-install-lock' }
   hash.update(readFileSync(installed))
   const installedStat = lstatSync(installed)
   observations.push(['installed-lock', installedStat.ino, installedStat.mtimeMs, installedStat.ctimeMs])
+  if (configuration) {
+    for (const directory of ['frontend', 'ocr-service', 'services/pi-report']) {
+      const path = join(root, directory, 'node_modules/.package-lock.json')
+      hash.update(JSON.stringify([directory, existsSync(path)]))
+      if (existsSync(path)) {
+        hash.update(readFileSync(path))
+        const stat = lstatSync(path)
+        observations.push([directory, stat.ino, stat.mtimeMs, stat.ctimeMs])
+      }
+    }
+    // Config checks use host tools as well as Node; an in-place tool upgrade
+    // must not inherit a diagnostic result just because PATH stayed the same.
+    for (const tool of ['bash', 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb']) {
+      const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => existsSync(path))
+      if (!path) return { disabled: 'missing-config-tool' }
+      const resolved = realpathSync(path), stat = lstatSync(resolved)
+      if (!stat.isFile()) return { disabled: 'unsupported-file' }
+      hash.update(JSON.stringify([tool, resolved, stat.mode & 0o777]))
+      hash.update(readFileSync(resolved))
+      observations.push([tool, stat.ino, stat.mtimeMs, stat.ctimeMs])
+    }
+  }
   const chromePath = env.CHROME_EXECUTABLE_PATH
   if (browser && !chromePath) return { disabled: 'missing-browser' }
   const runtime = [process.version, process.execPath, process.platform, process.arch, hostname(), release(),

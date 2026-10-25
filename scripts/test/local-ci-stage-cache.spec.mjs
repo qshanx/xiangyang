@@ -177,6 +177,38 @@ test('force execution exposes failures, removes old success and rejects damaged 
   } finally { f.cleanup() }
 })
 
+test('configuration reuse binds repository-wide inputs, backend locks, tools and backend environment', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    const command = ['bash', 'scripts/local-ci-config.sh']
+    const run = extra => f.run({ LOCAL_CI_REPORT: '.runtime/local-ci/config-inputs',
+      CODEX_APP_TOOLS_PIPE_PATH: '/synthetic/host-control',
+      DATABASE_URL: 'postgresql://codex@127.0.0.1:1/local_ci_unavailable', ...extra }, 'configuration', command)
+    assert.equal((await run({ LOCAL_CI_FORCE_RUN: '1' })).status, 0)
+    assert.match((await run()).output, /^REUSE /)
+    for (const file of ['AGENTS.md', 'backend/prisma/schema.prisma', 'unknown-config.json',
+      'backend/node_modules/.package-lock.json']) {
+      const before = f.count()
+      f.put(file, 'changed configuration input')
+      assert.match((await run()).output, /CACHE MISS .* \(inputs-changed\)/)
+      assert.equal(f.count(), before + 1, file)
+    }
+    f.put('bin/npm', readFileSync(join(f.root, 'bin/npm'), 'utf8') + '// changed tool bytes\n')
+    assert.match((await run()).output, /CACHE MISS .* \(inputs-changed\)/)
+    assert.match((await run({ PHOTO_COACH_ENTRY_BROWSER: '1' })).output, /CACHE MISS .* \(environment-changed\)/)
+    assert.match((await run({ CODEX_APP_TOOLS_PIPE_PATH: '/synthetic/other-control' })).output, /CACHE MISS .* \(environment-changed\)/)
+    assert.match((await run({ ISSUE1074_EVIDENCE_PATH: '/synthetic/private-input' })).output, /CACHE MISS .* \(external-input\)/)
+    assert.equal(existsSync(f.record('configuration')), false)
+    await run()
+    f.put('.runtime/local-ci/stage-cache/configuration.log', tap + 'corrupted')
+    assert.match((await run()).output, /CACHE MISS .* \(invalid-log\)/)
+    f.put('backend/.env', 'PRIVATE_SYNTHETIC_INPUT=never-read')
+    assert.match((await run()).output, /CACHE MISS .* \(local-env-file\)/)
+  } finally { f.cleanup() }
+})
+
 test('input changes during execution, even restored bytes, fail the stage and never create reusable success', async () => {
   const f = fixture()
   try {

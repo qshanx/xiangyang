@@ -50,7 +50,7 @@ function fixture(t, components, { commitChange = true } = {}) {
   }
   put('scripts/local-ci-env.sh', 'if [[ -f .runtime/fail-env ]]; then echo "synthetic prerequisite failure" >&2; exit 1; fi\nexport PATH="$PWD/bin:$PATH"\nexport CHROME_EXECUTABLE_PATH="$PWD/bin/chrome"\n')
   put('scripts/repository-safety-check.sh', 'exit 0\n')
-  put('scripts/local-ci-config.sh', 'node scripts/fixture-config.cjs\n')
+  put('scripts/local-ci-config.sh', 'if [[ "${1:-}" == --postgres ]]; then exit 0; fi\nnode scripts/fixture-config.cjs\n')
   put('scripts/fixture-config.cjs', `
 const { appendFileSync, existsSync } = require('node:fs')
 appendFileSync('.runtime/events.jsonl', JSON.stringify({ phase: 'config', components: ['config'] }) + '\\n')
@@ -240,6 +240,70 @@ test('a browser failure blocks the default gate and a later dirty pass still can
   assert.equal(f.events().filter(event => event.phase === 'browser').length, 2)
   assert.equal(f.success(), false)
   assert.notEqual(f.gate('--verify').status, 0)
+})
+
+test('configuration diagnostic evidence survives commit but never bypasses clean proof, coverage or failed recovery', t => {
+  const f = fixture(t, [], { commitChange: false })
+  f.put('scripts/local-ci-config.sh', `if [[ "\${1:-}" == --postgres ]]; then
+node - <<'NODE'
+const fs = require('node:fs')
+fs.appendFileSync('.runtime/events.jsonl', JSON.stringify({phase:'config-pg', components:['config']})+'\\n')
+if(fs.existsSync('.runtime/fail-config-pg')) process.exit(8)
+process.stdout.write(${JSON.stringify(tap)})
+NODE
+else
+  node scripts/fixture-config.cjs
+fi
+`)
+  f.assertPass(f.gate('--check', 'config'))
+  assert.equal(f.success(), false, 'diagnostics never issue a commit proof')
+  const count = () => f.events().filter(event => event.phase === 'config').length
+  assert.equal(count(), 1)
+  f.git('add', '.'); f.git('commit', '-qm', 'commit the diagnosed configuration bytes')
+  const finalized = f.gate()
+  f.assertPass(finalized)
+  assert.equal(count(), 1, 'committing unchanged bytes must not execute config again')
+  assert.equal(f.events().filter(event => event.phase === 'config-pg').length, 2, 'PostgreSQL checks must execute even on a configuration hit')
+  assert.equal(f.success(), true)
+  f.assertPass(f.gate('--verify'))
+  const report = finalized.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.result, 'reused'); assert.equal(execution.cacheDecision, 'hit')
+  assert.ok(execution.sourceLog); assert.ok(execution.originalCompletedAt)
+  assert.equal(typeof execution.originalElapsedMs, 'number')
+
+  f.put('.runtime/fail-config-pg', 'fail\n')
+  assert.notEqual(f.gate('--partial', 'config', '--reason', 'check uncached postgres').status, 0)
+  assert.equal(count(), 1, 'configuration can hit while PostgreSQL fails independently')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  rmSync(join(f.root, '.runtime/fail-config-pg'))
+  f.assertPass(f.gate())
+  assert.equal(count(), 2, 'PostgreSQL failure recovery still forces configuration execution')
+
+  f.put('frontend/src/unknown-shared.ts', 'export const value = 1\n')
+  assert.notEqual(f.gate('--partial', 'config', '--reason', 'cannot omit frontend').status, 0)
+  assert.equal(count(), 2, 'coverage rejection happens before reuse')
+  rmSync(join(f.root, 'frontend/src/unknown-shared.ts'))
+  f.put('.runtime/fail-config', 'fail\n')
+  const failed = f.gate('--check', 'config')
+  assert.notEqual(failed.status, 0)
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  assert.equal(existsSync(join(f.root, '.runtime/local-ci/stage-cache/configuration.json')), false)
+  assert.notEqual(f.gate().status, 0, 'default recovery must expose the same failure')
+  assert.equal(count(), 4)
+  rmSync(join(f.root, '.runtime/fail-config'))
+  f.assertPass(f.gate())
+  assert.equal(count(), 5, 'revoked proof recovery must execute config')
+  f.assertPass(f.gate('--verify'))
+  evidence('configuration-diagnostic-commit-reuse', f.events(), {
+    result: execution.result, cacheDecision: execution.cacheDecision,
+    diagnosticExecuted: 1, executionsAfterCommit: 1, executionsAfterFailureRecovery: count(),
+    sourceLog: execution.sourceLog, originalElapsedMs: execution.originalElapsedMs,
+    elapsedMs: execution.elapsedMs, cleanProofVerified: true, omittedCoverageRejected: true,
+    postgresAlwaysExecuted: true, postgresFailureRevokedProof: true,
+  })
 })
 
 test('shared revocation invalidates another worktree stamp and cached stages at the same SHA', t => {
