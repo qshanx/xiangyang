@@ -637,6 +637,11 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     genericTargetKbId = genericKb.id
     await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: genericKb.id, grantType: 'user', grantId: user.id, permissionLevel: 'manage', createdById: user.id } })
     const genericForm = nativeForm()
+    const genericBook = structuredClone(nativeBook)
+    genericBook.structure.chapters[0].lessons[1].knowledgePoints.push({
+      ...nativePoint, knowledgePointRef: 'generic:prerequisite', lessonRef: 'native:l2', name: '前置定义的应用', figureRefs: [],
+    })
+    genericForm.set('bookPackage', new Blob([JSON.stringify(genericBook)], { type: 'application/json' }), 'bookPackage.json')
     genericForm.set('source', new Blob([sourcePdf], { type: 'application/pdf' }), 'native-generic.pdf')
     const genericAccepted = await json(await fetch(`${api}/knowledge-admin/${genericKb.id}/documents/verified-import`, { method: 'POST', headers, body: genericForm }))
     assert.equal(genericAccepted.status, 201, JSON.stringify(genericAccepted.body))
@@ -644,6 +649,9 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(genericVersion.documentKind, 'generic')
     assert.equal(genericVersion.status, 'ready')
     assert.equal(await prisma.documentOutlineVersion.count({ where: { documentVersionId: genericVersion.id } }), 0)
+    const genericSources = await prisma.documentVersionContent.findMany({ where: { documentVersionId: genericVersion.id }, orderBy: { sortOrder: 'asc' } })
+    assert.ok(genericSources.some(row => row.pageNumber === 1 && (row.metadata as any)?.lessonRef === 'native:l2' && (row.metadata as any)?.ragEligible === true))
+    assert.ok(genericSources.some(row => row.pageNumber === 2 && (row.metadata as any)?.lessonRef === 'native:l2' && (row.metadata as any)?.sourceOnly === true))
     const genericDirectoryUrl = `${api}/knowledge-admin/${genericKb.id}`
     const genericDirectory = await json(await fetch(genericDirectoryUrl, { headers }))
     assert.equal(genericDirectory.status, 200)
@@ -653,6 +661,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const directoryMeaning = (rows: any[]) => rows.map(row => ({ chapterLabel: row.chapterLabel, chapterTitle: row.chapterTitle,
       pageStart: row.pageStart, pageEnd: row.pageEnd, sections: row.sections.map((section: any) => [section.sectionCode, section.sectionTitle, section.pageNumber]) }))
     assert.deepEqual(directoryMeaning(genericDocument.outlines), directoryMeaning(projectedDocument.outlines))
+    assert.deepEqual(await prisma.documentVersionContent.findMany({ where: { documentVersionId: genericVersion.id }, orderBy: { sortOrder: 'asc' } }), genericSources, '目录读取保持前置定义及所有ready内容不变')
     const nativeChunks = await prisma.documentVersionChunk.findMany({ where: { documentVersionId: nativeVersion.id } })
     assert(nativeChunks.length > 0)
     assert(nativeChunks.every(row => !((row.metadata as any)?.structuredKinds || []).some((kind: string) => ['question_card', 'lesson_module'].includes(kind))))

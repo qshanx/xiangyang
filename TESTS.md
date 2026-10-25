@@ -514,3 +514,5 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 #1074 目录HTTP覆盖带教材catalog的textbook版本与无catalog的generic版本；后者经业务HTTP自然生成空outline表，再验证同代只读投影和角色/grant。测试启动复用main.ts的BigInt序列化语义，不删除ready目录行造夹具。
 
 - #1074 补正：`learning-evidence-ask.spec.ts` 在 ISSUE1074 隔离数据库启用真实消息/Evidence/outbox事务读回；`structured-textbook-v3-reader.spec.mjs` 的完整管理页面逐宽操作四栏目。当前源码指纹与30张合成PNG见 `docs/acceptance/issue1074-grade7-math-structured-rag/review-correction-20261025.md`。
+
+- #1074 目录起页：实际OutlineService/RetrievalService验证早页前置定义保留但章节定位使用本节原栏目；真实Nest/隔离PostgreSQL经业务导入自然创建跨节引用，再核对目录与全部ready内容不变。

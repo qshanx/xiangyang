@@ -171,3 +171,47 @@ test('已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生�
     else process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS = previousIds
   }
 })
+
+test('native目录起页使用本节原栏目，前置知识仍可引用原来的页码', async () => {
+  const pdf = grade7Pdf()
+  const chapters = [
+    { title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-4', sectionCode: '1-4', title: '利用三角形全等测距离' }, { lessonRef: 'lesson:1-5', sectionCode: '1-5', title: '特殊化' }] },
+    { title: '第三章 勾股定理', lessons: [{ lessonRef: 'lesson:3-3', sectionCode: '3-3', title: '勾股定理的应用举例' }] },
+    { title: '第四章 实数', lessons: [{ lessonRef: 'lesson:4-1', sectionCode: '4-1', title: '无理数' }] },
+  ]
+  const sources = [
+    { pageNumber: 24, metadata: { lessonRef: 'lesson:1-4', sourcePages: [24], ragEligible: true } },
+    { pageNumber: 40, metadata: { lessonRef: 'lesson:1-4', sourcePages: [40, 41, 42], sourceOnly: true } },
+    { pageNumber: 43, metadata: { lessonRef: 'lesson:1-5', sourcePages: [43], sourceOnly: true } },
+    { pageNumber: 85, metadata: { lessonRef: 'lesson:3-3', sourcePages: [85], ragEligible: true } },
+    { pageNumber: 92, metadata: { lessonRef: 'lesson:3-3', sourcePages: [92, 93], sourceOnly: true } },
+    { pageNumber: 103, metadata: { lessonRef: 'lesson:4-1', sourcePages: [103], ragEligible: true } },
+  ]
+  const originalSources = structuredClone(sources)
+  const chunks = [
+    { id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '全等三角形的对应边相等，对应角相等。', metadata: { sectionCode: '1-4', sectionPath: '利用三角形全等测距离', pageStart: 24, pageEnd: 24 } },
+    { id: 72, chunkIndex: 1, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '利用三角形全等测距离的本节正文。', metadata: { sectionCode: '1-4', sectionPath: '利用三角形全等测距离', pageStart: 40, pageEnd: 42 } },
+  ]
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '七上数学' }) },
+    knowledgeDocument: { findMany: async () => [pdf] },
+    documentOutlineVersion: { findMany: async () => [] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters } } }) },
+    documentVersionContent: { findMany: async () => sources },
+    documentVersionChunk: { findMany: async () => chunks },
+    knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const outline = new OutlineService(prisma)
+  const rows = await outline.getOutline(522, 27)
+  assert.deepEqual(rows.map(row => row.sections.map(section => section.pageNumber)), [[40, 43], [92], [103]])
+  assert.equal(rows[0].pageStart, 40)
+  assert.equal(rows[1].pageStart, 92)
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, outline)
+  const located = await service.retrieve('教材1-4的原文在哪页', [63])
+  assert.equal(located[0].pageStart, 40)
+  assert.equal(located[0].pageEnd, 42)
+  assert.equal(located[0].documentVersionId, 27)
+  const prerequisite = await service.retrieve('全等三角形的对应边相等，对应角相等', [63], 1)
+  assert.equal(prerequisite[0].pageStart, 24, '前置知识依据保留真正原页，不能迁移或伪造引用')
+  assert.deepEqual(sources, originalSources, '只读投影不得改写任何ready来源元数据')
+})
