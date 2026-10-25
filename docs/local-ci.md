@@ -179,7 +179,7 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 配置中的真实 PostgreSQL 上传/回滚集成用例由同一入口拆为 `configuration-postgres`，始终实跑且不进入缓存；内部通过 `local-ci-config.sh --postgres` 选择。即使 `configuration` 命中，它失败也会阻断/撤销正式证明。数据库、迁移及真实业务验收不因配置复用而跳过。
 
-消费当前提交树的前端发布归档检查单列为 `configuration-archive`，内部使用 `local-ci-config.sh --archive`，每次核对实际 HEAD，不缓存。脏诊断检查的旧 HEAD 不可代替提交后的归档验证。`BASH_ENV`/`ENV`、Node/Python 加载参数、ts-node的PROJECT/CWD/COMPILER/COMPILER_OPTIONS、证书/动态库及 Git 外部配置等外部文件入口也禁用配置复用，不读取文件内容；配置子进程和指纹枚举将默认用户/系统 Git 和用户 npm 配置隔离到 `/dev/null`，默认全局 npm 配置使用保留的不存在路径（该处一旦出现文件即禁用缓存），Git测试夹具清理环境后及Python hook的Git元数据查询也保留系统隔离，不继承本机默认签名、hooks 或 npm script-shell；不能仅绑定路径字符串。
+消费当前提交树的前端发布归档检查单列为 `configuration-archive`，内部使用 `local-ci-config.sh --archive`，每次核对实际 HEAD，不缓存。脏诊断检查的旧 HEAD 不可代替提交后的归档验证。`BASH_ENV`/`ENV`、Node/Python 加载参数、ts-node的PROJECT/CWD/COMPILER/COMPILER_OPTIONS、证书/动态库及 Git 外部配置等外部文件入口也禁用配置复用，不读取文件内容；配置子进程将默认用户/系统 Git 和用户 npm 配置隔离到 `/dev/null`，默认全局 npm 配置使用保留的不存在路径（该处一旦出现文件即禁用缓存），Git测试夹具清理环境后及Python hook的Git元数据查询也保留系统隔离，不继承本机默认签名、hooks 或 npm script-shell；不能仅绑定路径字符串。
 
 配置的 Git 子进程及清理环境的消费者禁用系统属性并固定空的用户 attributes，不改调用方工作区忽略规则；指纹枚举保留调用方 Git ignore，避免读取全局忽略的私有文件。实际 shasum 的 Perl 模块注入变量 PERL5OPT/PERL5LIB/PERLLIB 存在时禁用缓存。
 
