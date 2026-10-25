@@ -73,6 +73,8 @@
 
       <section class="preview-section" data-example="growth" aria-labelledby="growth-title">
         <h2 id="growth-title">完成反馈</h2>
+        <p class="preview-note">烟花为本地视觉预览，不保存学习记录；正式辅导仅在完成成功并返回后播放。</p>
+        <el-button data-testid="coaching-fireworks-preview" @click="previewCoachingCompletion">预览两秒完成烟花</el-button>
         <p class="preview-note">课时、练习和无有效计数是组件合同示例。练习展示不代表练习业务已正式接入；按钮保留真实路由行为。</p>
         <div class="preview-controls">
           <el-button data-feedback="lesson" @click="openFeedback('lesson')">课时完成</el-button>
@@ -100,6 +102,9 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { showCoachingCompletionFireworks } from '@/views/student/components/coaching-completion-fireworks'
+import { questionLearningCompletionMessage } from '@/modules/wrong-question-learning-session'
 import 'katex/dist/katex.min.css'
 import PageHeader from '@/components/PageHeader.vue'
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
@@ -113,6 +118,11 @@ import { useStudentStyleTheme } from '@/modules/student-style-theme'
 import { summarizeLearningInsight, type LearningInsightViewState } from '@/modules/learning-insight'
 
 const { studentStyleTheme, studentStyleThemes, setStudentStyleTheme } = useStudentStyleTheme()
+function previewCoachingCompletion() {
+  ElMessage({ message: questionLearningCompletionMessage, type: 'success', duration: 7000, showClose: true,
+    customClass: 'coaching-completion-feedback', appendTo: document.querySelector<HTMLElement>('[data-student-garden]') || document.body })
+  showCoachingCompletionFireworks()
+}
 const inputValue = ref('')
 const singleAnswer = ref('')
 const secondAnswer = ref('')
