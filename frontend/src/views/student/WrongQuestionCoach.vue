@@ -244,7 +244,7 @@ function composerDraft(value:string){
  return parseAiCoachAnswer(value)?'':value
 }
 function apply(value:any){
- const unsavedUser=pendingSend?chat.value.messages.find(m=>m.role==='user'&&m.id==='local-'+pendingSend!.requestId):undefined
+ const unsavedUser=pendingSend&&snapshot.value?chat.value.messages.find(m=>m.role==='user'&&m.id==='local-'+pendingSend!.requestId):undefined
  const unsavedReply=unsavedUser?chat.value.messages.find(m=>m.role==='assistant'&&m.replyTo===unsavedUser.id&&(m.status==='failed'||m.status==='stopped')):undefined
  const accepted=session.accept((value.data||value) as Snapshot)
  if(!accepted)return
