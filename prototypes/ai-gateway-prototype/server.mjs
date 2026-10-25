@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 
 const host = process.env.HOST || '127.0.0.1'
@@ -10,6 +10,7 @@ const maxBodyBytes = 14 * 1024 * 1024
 const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS, 'AI_GATEWAY_TIMEOUT_MS', 65_000)
 const speechTimeoutMs = readTimeout(process.env.AI_GATEWAY_TTS_TIMEOUT_MS, 'AI_GATEWAY_TTS_TIMEOUT_MS', 25_000)
 const chatBackend = readChatBackend()
+const gatewayBootRevision = randomUUID()
 const modelRoutes = loadModelRoutes()
 const embeddingRoutes = loadEmbeddingRoutes()
 const speechRoutes = loadSpeechRoutes()
@@ -237,12 +238,16 @@ function loadModelRoutes() {
     if (definition.fallbackAlias !== undefined && typeof definition.fallbackAlias !== 'string') {
       throw new Error(`Model route ${alias} has an invalid fallbackAlias`)
     }
+    if (definition.disableThinking !== undefined && typeof definition.disableThinking !== 'boolean') {
+      throw new Error(`Model route ${alias} has an invalid disableThinking`)
+    }
     routes.set(alias, {
       alias,
       model,
       endpoint,
       providerKey,
       fallbackAlias: definition.fallbackAlias,
+      disableThinking: definition.disableThinking,
     })
   }
 
@@ -470,7 +475,20 @@ function resolveTranscriptionRoute(body) {
 
 function sanitizeRequestBody(body, route) {
   const { apiKey, api_key, providerKey, provider_key, authorization, ...sanitized } = body
-  return { ...sanitized, model: route.model }
+  return { ...sanitized, model: route.model, ...(route.disableThinking ? { thinking: { type: 'disabled' } } : {}) }
+}
+
+function hasToolContext(body) {
+  return body.tools !== undefined
+    || (Array.isArray(body.messages) && body.messages.some(message => message?.role === 'tool' || message?.tool_calls?.length))
+}
+
+function chatRouteRevision(route) {
+  // Opaque: provider credentials and endpoint never leave the gateway. Restart invalidates
+  // evidence for externally managed routing too (e.g. LiteLLM configuration reloads).
+  return createHmac('sha256', gatewaySecret).update(JSON.stringify({ protocol: 1, boot: gatewayBootRevision,
+    backend: chatBackend, alias: route.alias, model: route.model, endpoint: route.endpoint,
+    credential: route.providerKey, fallbackAlias: route.fallbackAlias, disableThinking: route.disableThinking })).digest('hex')
 }
 
 function embeddingRequestBody(body, route) {
@@ -506,9 +524,10 @@ async function discardResponseBody(upstream) {
   }
 }
 
-async function requestUpstream(route, body, signal) {
+async function requestUpstream(route, body, signal, pinned = false) {
   const visitedAliases = new Set()
   let activeRoute = route
+  const allowFallback = !hasToolContext(body) && !pinned
 
   while (activeRoute && !visitedAliases.has(activeRoute.alias)) {
     visitedAliases.add(activeRoute.alias)
@@ -527,7 +546,7 @@ async function requestUpstream(route, body, signal) {
       if (error?.name === 'AbortError') {
         throw new GatewayError('upstream_timeout', 504, 'Upstream request timed out')
       }
-      if (activeRoute.fallbackAlias) {
+      if (allowFallback && activeRoute.fallbackAlias) {
         activeRoute = modelRoutes.routes.get(activeRoute.fallbackAlias)
         continue
       }
@@ -535,7 +554,7 @@ async function requestUpstream(route, body, signal) {
     }
 
     if (upstream.ok) return upstream
-    if (isRetryableUpstreamStatus(upstream.status) && activeRoute.fallbackAlias) {
+    if (allowFallback && isRetryableUpstreamStatus(upstream.status) && activeRoute.fallbackAlias) {
       await discardResponseBody(upstream)
       activeRoute = modelRoutes.routes.get(activeRoute.fallbackAlias)
       continue
@@ -1057,13 +1076,22 @@ const server = createServer(async (request, response) => {
 
     streamRequested = body.stream === true
     const route = resolveRoute(body)
-    const upstream = await requestUpstream(route, body, controller.signal)
+    const routeRevision = chatRouteRevision(route)
+    const expectedRevision = request.headers['x-ai-expected-route-revision']
+    if (chatBackend !== 'direct' && (hasToolContext(body) || expectedRevision !== undefined)) {
+      throw new GatewayError('agent_route_unavailable', 503, 'Agent requires a verified direct route; proxy routing is not enabled for Agent requests')
+    }
+    if (expectedRevision !== undefined && expectedRevision !== routeRevision) {
+      throw new GatewayError('route_revision_mismatch', 409, 'Model route changed; verify capabilities again')
+    }
+    const upstream = await requestUpstream(route, body, controller.signal, expectedRevision !== undefined)
 
     status = upstream.status
     response.writeHead(status, {
       'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no',
+      'X-AI-Route-Revision': routeRevision,
     })
 
     if (!upstream.body) {

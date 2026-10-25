@@ -10,6 +10,7 @@
 | 私人学习项目、会话教材与学习要求 | [学习项目发布记录入口](../../specs/ai-coach-learning-projects-release-candidate.md)、CONTRACT 的“学生私人学习项目”及 [ARCHITECTURE](../../../ARCHITECTURE.md) 的同名段落；历史验收只证明对应版本 |
 | 教学指令或模型配置 | 指令接口见 [TeachingInstructions](../../../backend/src/prompt-admin/public.ts)，模型管理页面见 [AiModelManage.vue](../../../frontend/src/views/admin/AiModelManage.vue)；实现、兼容和启用条件读 ARCHITECTURE 的 AI 模型配置与 PromptAdmin 段落。旧地图所列两份配置说明在本工作区缺失，不据其标题推断行为或自动重建 |
 | 讲解格式、共享题卡 | [#1066 总 Spec](../../specs/2026-10-12-错题学习体验优化-总Spec.md) 及 [结构化讲解 Spec](../../specs/2026-10-12-AI教练结构化讲解-Spec.md)；这是已确认增量的要求，不代表完成上线。题卡历史行为见 [#597 合同](../../wrongbook-conversation/ACCEPTANCE.md) 的题卡补充 |
+| 自主工具与互动 UI | [#1082 Agent Spec](../../specs/2026-10-22-ai-coach-agent.md)、[唯一公开协议](../../../backend/src/learning-core/public/v1/coach-agent-ui.ts)；模型能力验证、执行凭证与页面恢复共同构成准入，不以卡片展示证明工具或真实模型已验收 |
 | 错题或课程的专属流程 | 分别先读 [错题本入口](../wrong-question-book/AGENTS.md) 或 [课程五步入口](../lesson-five-step/AGENTS.md)；本入口只补公共教练能力的约束，词汇辅导等其他专属场景不能据此迁入普通聊天 |
 
 ## 状态与接口

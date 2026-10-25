@@ -41,7 +41,7 @@ test('real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and r
     assert.equal(source.headers.get('content-type'), 'image/png')
     const send = async text => {
       await page.type('textarea[aria-label="给教练的消息"]', text)
-      await button('.input-row button', '发送')
+      await page.click('.input-row button[type="submit"]')
     }
     await send('断流测试，请保留我的问题')
     await page.waitForSelector('.incomplete')

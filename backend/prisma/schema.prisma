@@ -1862,6 +1862,7 @@ model AiModel {
   sortOrder        Int       @default(0) @map("sort_order")
   connectionStatus Int       @default(0) @map("connection_status") // 0=未测试 1=连接成功 2=连接失败
   lastTestedAt     DateTime? @map("last_tested_at")
+  agentCapability  Json?     @map("agent_capability") // Verified gateway tool protocol; private configuration evidence
 
   // Phase24-D.2.1: 高级配置
   usageTag           String?  @map("usage_tag") @db.VarChar(50)
@@ -2134,6 +2135,7 @@ model ChatMessage {
   content      String   @db.Text
   attachments  Json? // Phase26: 附件列表 [{ type, url, fileName, mimeType, size }]
   sources      Json? // RAG 来源快照，保证历史消息中的引用可持续打开
+  agentState   Json?    @map("agent_state") // Private tool receipts; public readers expose only validated agentUi
   contentType  String?  @map("content_type") @db.VarChar(20)
   inputTokens  Int?     @map("input_tokens")
   outputTokens Int?     @map("output_tokens")

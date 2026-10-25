@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
@@ -101,6 +101,51 @@ test('browser core gate includes vocabulary and lesson animation learner journey
   assert.ok(suites.browser.includes('test/vocabulary-coach.browser.integration.spec.mjs'))
   assert.ok(suites.browser.includes('test/lesson-animation.browser.integration.spec.mjs'))
   assert.ok(suites.postgres.includes('test/vocabulary-learning.postgres.integration.spec.ts'))
+  assert.ok(suites['browser-postgres'].includes('test/coach-agent-owner.browser.integration.spec.mjs'))
+  assert.ok(!suites.browser.includes('test/coach-agent-owner.browser.integration.spec.mjs'))
+})
+
+test('prepared PostgreSQL browser mode creates isolated schemas without rerunning component suites', () => {
+  const root = mkdtempSync(join(tmpdir(), 'core-postgres-browser-'))
+  const put = (path, text) => writeFileSync(join(root, path), text, { mode: 0o755 })
+  try {
+    for (const directory of ['scripts', 'backend', 'bin']) mkdirSync(join(root, directory), { recursive: true })
+    put('scripts/run-core-learning-ci.sh', readFileSync(new URL('../run-core-learning-ci.sh', import.meta.url)))
+    const log = join(root, 'commands.log')
+    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; esac\n')
+    for (const command of ['npm', 'initdb', 'pg_ctl', 'createdb']) {
+      put(`bin/${command}`, `#!/bin/sh\nprintf '${command}:%s\\n' "$*" >> "$CORE_FIXTURE_LOG"\n`)
+    }
+    put('bin/npx', '#!/bin/sh\nprintf "schema:%s %s\\n" "$DATABASE_URL" "$*" >> "$CORE_FIXTURE_LOG"\n[ "${FAIL_SCHEMA:-}" != 1 ]\n')
+    put('scripts/run-core-learning-browser.sh', '#!/bin/sh\nprintf "browser:%s agent-db:%s\\n" "$*" "$COACH_AGENT_BROWSER_DATABASE_URL" >> "$CORE_FIXTURE_LOG"\n[ "${FAIL_BROWSER:-}" != 1 ]\n')
+    const run = (mode, extra = {}) => childProcess.spawnSync('bash', ['scripts/run-core-learning-ci.sh', mode], {
+      cwd: root, env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, CORE_FIXTURE_LOG: log, ...extra }, encoding: 'utf8', timeout: 30_000,
+    })
+    let result = run('--prepared-browser-postgres')
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const browserOnly = readFileSync(log, 'utf8')
+    assert.match(browserOnly, /createdb:.* coach_agent_browser/)
+    assert.match(browserOnly, /schema:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/coach_agent_browser prisma db push --skip-generate/)
+    assert.match(browserOnly, /browser:browser-postgres agent-db:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/coach_agent_browser/)
+    assert.doesNotMatch(browserOnly, /npm:|node:--test|run-core-learning-tests\.mjs|browser:browser agent-db:/)
+    assert.match(browserOnly, /pg_ctl:.*-m fast -w stop/)
+    put('commands.log', '')
+    result = run('--prepared')
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const complete = readFileSync(log, 'utf8')
+    for (const suite of ['backend', 'frontend', 'postgres']) assert.ok(complete.includes(`node:scripts/run-core-learning-tests.mjs ${suite}\n`))
+    assert.match(complete, /node:--test scripts\/test\/core-learning-/)
+    assert.match(complete, /browser:browser agent-db:/)
+    assert.match(complete, /browser:browser-postgres agent-db:/)
+    for (const failure of ['FAIL_SCHEMA', 'FAIL_BROWSER']) {
+      put('commands.log', '')
+      result = run('--prepared-browser-postgres', { [failure]: '1' })
+      assert.notEqual(result.status, 0, `${failure} must block`)
+      const failed = readFileSync(log, 'utf8')
+      assert.match(failed, /pg_ctl:.*-m fast -w stop/)
+      if (failure === 'FAIL_SCHEMA') assert.doesNotMatch(failed, /browser:browser-postgres/)
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
 test('a child that exits without TAP cannot report success', () => {
