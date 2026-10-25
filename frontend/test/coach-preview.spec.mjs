@@ -5,10 +5,10 @@ import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b }); return {promise,resolve,reject} }
 const attachment = (name='A',type='txt') => ({kind:'attachment',attachment:{fileName:name,type,url:`/${name}`,size:1,mimeType:'text/plain'}})
 const source = (fileType='docx') => ({kind:'source',source:{documentName:'B',documentRef:'document:2',chunkRef:'chunk:3',revisionRef:`sha256:${'a'.repeat(64)}`,documentVersionId:19,fileType,pageStart:7}})
-function fixture(t) {
+function fixture(t, useFileUrl = false) {
  const calls=[], windows=[], revoked=[]
  const load=(kind,args)=>{const d=deferred();calls.push({kind,args,...d});return d.promise}
- const module=createCoachPreview({attachment:(...a)=>load('attachment',a),materials:{preview:(...a)=>load('preview',a),file:(...a)=>load('file',a)},browser:{open:()=>{const w={closed:false,url:'',close(){this.closed=true},navigate(url){this.url=url}};windows.push(w);return w},createURL:()=> 'blob:test',revokeURL:url=>revoked.push(url)}})
+ const module=createCoachPreview({attachment:(...a)=>load('attachment',a),materials:{preview:(...a)=>load('preview',a),file:(...a)=>load('file',a),...(useFileUrl?{fileUrl:(...a)=>load('fileUrl',a)}:{})},browser:{open:()=>{const w={closed:false,url:'',close(){this.closed=true},navigate(url){this.url=url}};windows.push(w);return w},createURL:()=> 'blob:test',revokeURL:url=>revoked.push(url)}})
  t.after(module.dispose);return {module,calls,windows,revoked}
 }
 test('close A then open B: stale result neither overwrites B nor ends its loading',async t=>{
@@ -44,4 +44,62 @@ test('opening an image cancels text work; attachment PDF retains direct URL beha
 
 test('PDF object URL expires once after ten minutes',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});const {module:m,calls,revoked}=fixture(t);const p=m.open(source('pdf'));calls[0].resolve(new Blob(['pdf']));await p;t.mock.timers.tick(600000);assert.deepEqual(revoked,['blob:test']);m.dispose();assert.deepEqual(revoked,['blob:test'])
+})
+
+
+test('PDF来源先预留弹窗再请求短期URL，直接导航同版页码而不下载整册Blob', async t => {
+  const {module:m,calls,windows,revoked}=fixture(t,true)
+  const p=m.open(source('pdf'))
+  assert.equal(windows.length,1)
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].kind,'fileUrl')
+  assert.equal(calls[0].args[0],'document:2')
+  assert.equal(calls[0].args[1],`sha256:${'a'.repeat(64)}`)
+  assert.equal(calls[0].args[2].aborted,false)
+  assert.equal(calls[0].args[3],19)
+  calls[0].resolve('/api/student/source-files/2?ticket=synthetic')
+  await p
+  assert.equal(windows[0].url,'/api/student/source-files/2?ticket=synthetic#page=7')
+  assert.equal(m.state.value.status,'ready')
+  m.dispose()
+  assert.deepEqual(revoked,[], '短期URL不创建或撤销BlobURL')
+})
+
+for(const event of ['close','identity','dispose'])test(`${event} isolates late PDF source URLs`,async t=>{
+  const {module:m,calls,windows,revoked}=fixture(t,true)
+  const p=m.open(source('pdf'))
+  if(event==='identity')invalidateSessionEpoch();else m[event]()
+  assert.equal(calls[0].args[2].aborted,true)
+  calls[0].resolve('/api/student/source-files/2?ticket=late-synthetic')
+  await p
+  assert.equal(windows[0].closed,true)
+  assert.equal(windows[0].url,'')
+  assert.equal(m.state.value.kind,'closed')
+  assert.deepEqual(revoked,[])
+})
+
+test('URL授权失败不退回整册下载；关闭失败弹窗后重开取得新链接并恢复',async t=>{
+  const {module:m,calls,windows}=fixture(t,true)
+  const first=m.open(source('pdf'))
+  calls[0].reject({response:{status:403}})
+  await first
+  assert.equal(m.state.value.status,'failed')
+  assert.match(m.state.value.content,/权限/)
+  assert.equal(windows[0].closed,true)
+  const second=m.open(source('pdf'))
+  assert.deepEqual(calls.map(c=>c.kind),['fileUrl','fileUrl'])
+  calls[1].resolve('/api/student/source-files/2?ticket=fresh-synthetic')
+  await second
+  assert.equal(windows[1].url,'/api/student/source-files/2?ticket=fresh-synthetic#page=7')
+  assert.equal(m.state.value.status,'ready')
+})
+
+test('blocked source popup does not request a URL or download a Blob',async()=>{
+  let calls=0
+  const m=createCoachPreview({attachment:async()=>({}),materials:{file:()=>{++calls;throw Error('must not call')},fileUrl:()=>{++calls;throw Error('must not call')},preview:async()=>({})},browser:{open:()=>null,createURL:()=>'',revokeURL(){}}})
+  await m.open(source('pdf'))
+  assert.equal(calls,0)
+  assert.equal(m.state.value.status,'failed')
+  assert.match(m.state.value.content,/新窗口/)
+  m.dispose()
 })

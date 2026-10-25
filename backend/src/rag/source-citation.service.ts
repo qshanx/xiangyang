@@ -152,7 +152,7 @@ export class SourceCitationService {
       let pageEnd = blockPages.length > 0
         ? Math.max(...blockPages)
         : (metadataPageEnd || pageStart)
-      if (result.retrievalKind === 'section_location' && result.pageStart) {
+      if ((result.retrievalKind === 'section_location' || result.retrievalKind === 'figure_location') && result.pageStart) {
         pageStart = result.pageStart
         pageEnd = Math.max(result.pageStart, result.pageEnd || result.pageStart)
       }

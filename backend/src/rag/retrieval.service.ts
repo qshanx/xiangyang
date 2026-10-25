@@ -18,7 +18,7 @@ export interface ChunkResult {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
-  retrievalKind?: 'section_location'
+  retrievalKind?: 'section_location' | 'figure_location'
 }
 
 /** Internal constraint produced by ContentSupply from a stable learner scope. */
@@ -474,6 +474,11 @@ export class RetrievalService {
       return [missingDocumentResult]
     }
 
+    if (!scope) {
+      const figure = await this.buildFigureLocationResult(structureQuestion, knowledgeBaseIds, documentIds || [], snapshot)
+      if (figure) return [figure]
+    }
+
     const requestedBridgingUnit = structureQuestion.match(/\bbridging\s+unit\s*(\d{1,2})\b/iu)?.[1]
     const requestedChapter = requestedBridgingUnit
       ? `BRIDGING UNIT ${requestedBridgingUnit}`
@@ -729,7 +734,15 @@ export class RetrievalService {
       ? scored.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
       : []
     let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scored
-    ranked.sort((a, b) => b.score - a.score)
+    // 学生的“X是什么”应先给出本版原定义，不能被较长片段中的聊天用语稀释。
+    const latestQuestion = structureQuestion.split('\n追问：').at(-1) || structureQuestion
+    const concept = latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问|请解释|解释一下)?([\u3400-\u9fffA-Za-z]{2,24})(?:是什么|的定义)/)?.[1]
+      || latestQuestion.match(/(?:^|[，,。！？!?])\s*(?:请问)?什么是([\u3400-\u9fffA-Za-z]{2,24})(?=[，,。！？!?]|$)/)?.[1]
+    const definition = concept ? new RegExp(`(?:叫作|叫做|称为|称作)${concept}(?=[（(，,。；;]|$)`) : null
+    const hasDefinition = (result: ChunkResult) => Boolean(definition
+      && snapshot?.get(result.documentId)?.parserVersion === 'codex-structured-textbook-rag/v3'
+      && definition.test(result.content.replace(/\s/g, '')))
+    ranked.sort((a, b) => Number(hasDefinition(b.result)) - Number(hasDefinition(a.result)) || b.score - a.score)
 
     // 用户明确给出 5-2 / 8-3 / 3.1 等章节码时，只保留已绑定到该章节的正文。
     // 这能抵抗 OCR 把课文标题识别错、而通用词反而把其他页面抬到 TopK 的情况。
@@ -1099,14 +1112,20 @@ export class RetrievalService {
     }
   }
 
+  private explicitDocumentReferences(question: string): string[] {
+    return [...String(question || '').matchAll(/《([^\n》]{2,200})》|([^《》\n，,。！？!?；;]{2,200}?\.pdf)(?![A-Za-z0-9])/gi)]
+      .map(match => String(match[1] || match[2] || '').trim())
+      .filter(Boolean)
+  }
+
   private async selectDocumentsForContentReference(
     documentIds: number[],
     knowledgeBaseIds: number[],
     question: string,
   ): Promise<number[]> {
     if (documentIds.length === 1) return documentIds
-    const fileReferences = [...String(question || '').matchAll(/《([^\n》]{2,200})》/g)]
-      .map(match => this.normalizeDocumentReference(match[1]))
+    const fileReferences = this.explicitDocumentReferences(question)
+      .map(reference => this.normalizeDocumentReference(reference))
       .filter(Boolean)
     const requestedVolume = question.includes('下册') ? '下册' : question.includes('上册') ? '上册' : null
     if (fileReferences.length === 0 && !requestedVolume) return documentIds
@@ -1150,9 +1169,11 @@ export class RetrievalService {
     knowledgeBaseIds: number[],
     documentIds: number[],
   ): Promise<ChunkResult | null> {
-    const references = [...String(question || '').matchAll(/《([^\n》]{2,200})》/g)]
-      .map(match => String(match[1] || '').trim())
+    const latestQuestion = question.split('\n追问：').at(-1) || question
+    const latestReferences = this.explicitDocumentReferences(latestQuestion)
       .filter(reference => /\.pdf$/i.test(reference) || /【教材】/.test(reference))
+    const references = latestReferences.length > 0 ? latestReferences
+      : this.explicitDocumentReferences(question).filter(reference => /\.pdf$/i.test(reference) || /【教材】/.test(reference))
     if (references.length === 0) return null
 
     const documents = await this.prisma.knowledgeDocument.findMany({
@@ -1161,18 +1182,16 @@ export class RetrievalService {
         : { knowledgeBaseId: { in: knowledgeBaseIds }, qualityStatus: { not: 3 } },
       select: { id: true, fileName: true },
     })
-    const matched = documents.some(document => {
+    const missingReference = references.find(reference => !documents.some(document => {
       const fileName = this.normalizeDocumentReference(document.fileName)
-      return references.some(reference => {
-        const normalizedReference = this.normalizeDocumentReference(reference)
-        return fileName === normalizedReference
-          || fileName.includes(normalizedReference)
-          || normalizedReference.includes(fileName)
-      })
-    })
-    if (matched) return null
+      const normalizedReference = this.normalizeDocumentReference(reference)
+      return fileName === normalizedReference
+        || fileName.includes(normalizedReference)
+        || normalizedReference.includes(fileName)
+    }))
+    if (!missingReference) return null
 
-    const requested = references[0]
+    const requested = missingReference
       .replace(/^【教材】/, '')
       .replace(/\.pdf$/i, '')
     return {
@@ -1350,7 +1369,9 @@ export class RetrievalService {
               sectionCode: section.sectionCode
                 || (sectionCodeMatches ? requestedSectionCodeCandidate!.normalized : ''),
               pageStart: section.pageNumber!,
-              pageEnd: Number.isInteger(nextSection?.pageNumber)
+              pageEnd: Number.isInteger(section.pageEnd) && section.pageEnd! >= section.pageNumber!
+                ? section.pageEnd
+                : Number.isInteger(nextSection?.pageNumber)
                 ? Math.max(section.pageNumber!, nextSection.pageNumber! - 1)
                 : Number.isInteger(chapter.pageEnd) && chapter.pageEnd! >= section.pageNumber!
                   ? chapter.pageEnd
@@ -1429,6 +1450,46 @@ export class RetrievalService {
       pageEnd: candidate.pageEnd || candidate.pageStart,
       retrievalKind: 'section_location',
     }]
+  }
+
+  /** 仅定位当前结构包已声明的图号；不将题卡、描述或图像像素加入通用 RAG。 */
+  private async buildFigureLocationResult(question: string, knowledgeBaseIds: number[], documentIds: number[], snapshot?: RetrievalSnapshot): Promise<ChunkResult | null> {
+    const latest = question.split('\n追问：').at(-1) || question
+    const reference = latest.match(/(?:图|figure|fig\.?)\s*(\d+(?:[-.－．]\d+){1,3})(?![\d.])/i)
+    if (!reference || !snapshot) return null
+    const focusedDocumentIds = await this.selectDocumentsForContentReference(documentIds, knowledgeBaseIds, latest)
+    const normalize = (value: string) => value.replace(/^(?:图|figure|fig\.?)\s*/i, '').replace(/[．.－]/g, '-').replace(/\s/g, '')
+    const number = normalize(reference[0])
+    const matches: Array<{ documentId: number; versionId: number; page: number; caption: string }> = []
+    for (const [documentId, selection] of snapshot) {
+      if (!focusedDocumentIds.includes(documentId) || !selection.versionId || selection.parserVersion !== 'codex-structured-textbook-rag/v3') continue
+      const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { id: selection.versionId, documentId, status: 'ready' }, select: { artifactManifest: true },
+      })
+      const structured = (version?.artifactManifest as Record<string, any> | null)?.structuredTextbook
+      if (structured?.schemaVersion !== 'xiangyang.structured-textbook-rag/v3' || !Array.isArray(structured.figures)) continue
+      for (const figure of structured.figures) {
+        if (typeof figure.caption !== 'string' || normalize(figure.caption) !== number
+          || !Number.isSafeInteger(figure.physicalPageNumber) || figure.physicalPageNumber < 1) continue
+        matches.push({ documentId, versionId: selection.versionId, page: figure.physicalPageNumber, caption: figure.caption })
+      }
+    }
+    if (matches.length !== 1) return null
+    const match = matches[0]
+    const chunks = await this.readyVersionChunks({ id: match.documentId }, snapshot)
+    const chunk = chunks.find(row => row.documentId === match.documentId && row.documentVersionId === match.versionId
+      && (Array.isArray(row.metadata?.sourcePages)
+        ? row.metadata.sourcePages.includes(match.page)
+        : row.metadata?.pageStart === match.page && (row.metadata?.pageEnd || row.metadata?.pageStart) === match.page))
+    if (!chunk) return null
+    const selection = snapshot.get(match.documentId)!
+    return {
+      chunkId: chunk.id, documentId: match.documentId, documentVersionId: match.versionId,
+      fileName: selection.fileName, knowledgeBaseId: selection.knowledgeBaseId, score: 999997,
+      ...this.readChunkStructureMetadata(chunk.metadata), pageStart: match.page, pageEnd: match.page,
+      retrievalKind: 'figure_location',
+      content: `【教材图号定位】${match.caption}，PDF 物理第 ${match.page} 页。仅从本版清单核验图号及页码；本轮未传递图像像素，不能声称看过原图或仅据图号逐组判断。\n相关正文节选：\n${chunk.content}`,
+    }
   }
 
   /**

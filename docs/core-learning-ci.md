@@ -47,6 +47,10 @@ bash scripts/run-core-learning-browser.sh browser
 
 ## 失败与证据
 
+历史阶段：2026-10-13 经阿磊在 #1066 明确授权，`browser` 整组外层 watchdog 为 18 分钟；其他 suite 的原外层上限和显式 `timeout` 覆盖不变。此计时仅限制串行组总耗时，不修改单个用例的超时、断言、测试清单或并发。计时合同回归见 [TEST-CI-BROWSER-WATCHDOG-001](../TESTS.md#test-ci-browser-watchdog-001)；完整浏览器结果仍须独立记录，不以合同单测替代。
+
+2026-10-25 #1074 的35文件串行组在已输出到具名ok422后被18分钟整组watchdog截断（ETIMEDOUT，整组结果未完成），该任务当时将外层有界预算调整为30分钟。此为依据本轮真实失败作出的执行参数修复，不将其表述成阿磊对30分钟数值的单独确认；本次预算修复不改变其他suite、显式timeout、测试清单和每项断言；主干#877另将受控HTTP浏览器文件调为最多两个隔离进程，当前统一规则见下段。仍须整组正常退出且全部具名用例通过，计时契约通过不能替代真实浏览器通过。
+
 2026-10-25 经阿磊在 [#1082](https://github.com/qshanx/xiangyang/issues/1082#issuecomment-6396075104) 明确授权，`browser` 整组外层 watchdog 由18分钟调整为30分钟；其他 suite 的原外层上限和显式 `timeout` 覆盖不变。此次时限调整不修改单个用例的超时、断言、测试清单或并发；当前调度沿用下段 #877 的独立变更。计时合同回归见 [TEST-CI-BROWSER-WATCHDOG-001](../TESTS.md#test-ci-browser-watchdog-001)；完整浏览器结果仍须独立记录，不以合同单测替代。
 
 2026-10-25 #877：受控HTTP `browser` 文件固定最多两个独立Node测试进程并行，每个文件保持自己的浏览器与HTTP夹具；`browser-postgres` 仍串行以保护数据库夹具。组件阶段继续串行，所有具名用例和各单例原时限不变；整组上限沿用上段 #1082 的30分钟。`core-learning-runner.spec.mjs` 实际启动独立子进程、临时HTTP和目录，验证重叠/最大并发、隔离及单项失败阻断；数据库调度使用排他临时资源，并故意注入错误并发验证会失败。这些调度夹具不是真实Chrome或PostgreSQL业务验收，完整浏览器结果仍由默认CI另记。

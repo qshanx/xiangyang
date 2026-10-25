@@ -25,6 +25,8 @@ export interface OutlineEntry {
     sectionTitle: string
     sectionCode?: string
     pageNumber?: number
+    /** 原栏目明确覆盖的末页，可与下一小节共用同一物理页。 */
+    pageEnd?: number
   }>
   pageStart?: number
   pageEnd?: number
@@ -1200,12 +1202,20 @@ export class OutlineService {
           select: { pageNumber: true, metadata: true }, orderBy: { sortOrder: 'asc' },
         })
         const pages = new Map<string, number[]>()
+        const primaryPages = new Map<string, number[]>()
         for (const source of sources) {
           const metadata = source.metadata as Record<string, any> | null
           if (typeof metadata?.lessonRef !== 'string') continue
           const numbers = [source.pageNumber, ...(Array.isArray(metadata.sourcePages) ? metadata.sourcePages : [])]
             .filter((page): page is number => Number.isSafeInteger(page) && page > 0)
           pages.set(metadata.lessonRef, [...(pages.get(metadata.lessonRef) || []), ...numbers])
+          if (metadata.sourceOnly === true) {
+            primaryPages.set(metadata.lessonRef, [...(primaryPages.get(metadata.lessonRef) || []), ...numbers])
+          }
+        }
+        // 原栏目定位本节；知识点可能引用其他课节的前置定义，仍保留其真实原页。
+        for (const [lessonRef, numbers] of primaryPages) {
+          if (numbers.length) pages.set(lessonRef, numbers)
         }
         return structured.chapters.map((chapter: any, index: number): OutlineEntry => {
           const heading = String(chapter.title).match(/^(第[一二三四五六七八九十百零〇\d]+(?:章|单元))\s*(.*)$/)
@@ -1218,7 +1228,8 @@ export class OutlineService {
           return { chapterNo: index + 1, chapterLabel: heading?.[1] || chapter.title, chapterTitle: heading?.[2] || '', confidence: 'high',
             pageStart: start, pageEnd: end, chunkStartIndex: indices[0], chunkEndIndex: indices.at(-1),
             sections: chapter.lessons.map((lesson: any) => ({ sectionNo: lesson.sectionCode, sectionCode: lesson.sectionCode, sectionTitle: lesson.title,
-              pageNumber: pages.get(lesson.lessonRef)?.length ? Math.min(...pages.get(lesson.lessonRef)!) : undefined })) }
+              pageNumber: pages.get(lesson.lessonRef)?.length ? Math.min(...pages.get(lesson.lessonRef)!) : undefined,
+              pageEnd: pages.get(lesson.lessonRef)?.length ? Math.max(...pages.get(lesson.lessonRef)!) : undefined })) }
         })
       }
     }

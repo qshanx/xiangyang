@@ -11,7 +11,7 @@ const empty = (): State => ({ kind: 'closed', status: 'ready', title: '', conten
 /** Owns preview identity and resources across attachment and citation readers. */
 export function createCoachPreview(input: {
   attachment(url: string, signal: AbortSignal): Promise<unknown>
-  materials: Pick<LearningMaterialsHttpAdapter, 'preview' | 'file'>
+  materials: Pick<LearningMaterialsHttpAdapter, 'preview' | 'file' | 'fileUrl'>
   browser: { open(): PreviewWindow | null; createURL(blob: Blob): string; revokeURL(url: string): void }
 }) {
   const state = ref<State>(empty())
@@ -52,11 +52,15 @@ export function createCoachPreview(input: {
         pendingWindow = viewer
         let url = attachment?.url
         if (source) {
-          const blob = await input.materials.file(source.documentRef, source.revisionRef, next.signal, source.documentVersionId)
-          if (!current()) return
-          url = input.browser.createURL(blob)
-          const objectURL = url
-          urls.set(objectURL, setTimeout(() => revoke(objectURL), 10 * 60 * 1000))
+          if (input.materials.fileUrl) {
+            url = await input.materials.fileUrl(source.documentRef, source.revisionRef, next.signal, source.documentVersionId)
+          } else {
+            const blob = await input.materials.file(source.documentRef, source.revisionRef, next.signal, source.documentVersionId)
+            if (!current()) return
+            url = input.browser.createURL(blob)
+            const objectURL = url
+            urls.set(objectURL, setTimeout(() => revoke(objectURL), 10 * 60 * 1000))
+          }
           if (source.pageStart) url += `#page=${source.pageStart}`
         }
         if (!current()) return

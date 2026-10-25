@@ -229,6 +229,7 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
     prefix + 'v18-ui-screenshots/original-text-before-after.png',
     ...[320, 390, 430, 1024, 1440].flatMap(width => ['component-activity', 'knowledge-base'].map(name => `${prefix}v18-ui-screenshots/${name}-${width}.png`)),
     ...[320, 1440].map(width => `${prefix}v18-ui-screenshots/knowledge-base-source-${width}.png`),
+    ...[320, 390, 430, 1024, 1440].flatMap(width => ['coach-source-before', 'coach-source-open', 'coach-source-return', 'review-native-knowledge', 'review-native-thinking', 'review-native-practice'].map(name => `${prefix}v18-ui-screenshots/${name}-${width}.png`)),
     prefix + 'versioned-preview-browser-evidence.json',
     prefix + 'versioned-preview-browser.tap',
     prefix + 'isolated-postgres-http-readback.redacted.json',
@@ -243,6 +244,8 @@ test('#1074 versioned preview evidence keeps only its fixed screenshots outside 
   for (const path of [
     prefix + 'v18-ui-screenshots/other.png',
     prefix + 'v18-ui-screenshots/knowledge-base-667.png',
+    prefix + 'v18-ui-screenshots/coach-source-open-667.png',
+    prefix + 'v18-ui-screenshots/review-native-knowledge-390-copy.png',
     prefix + 'v18-ui-screenshots/results.mjs',
     prefix + 'v18-ui-screenshots/results-copy.json',
     prefix + 'other.json',

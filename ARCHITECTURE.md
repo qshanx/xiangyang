@@ -363,7 +363,7 @@ V18 的 `xiangyang.textbook-local-review/v3` 与 `xiangyang.textbook-question-ca
 
 版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）；旧 artifact 表继续是 legacy 兼容 owner，直到后续 B2 全入口切流与 generation-1 apply 票完成。#107-A 的私有 seam 不解除 #108/#109 的 B2 依赖。B1 的回填脚本只接受人工 policy manifest，默认 `--dry-run` 以 document ID 稳定分页、读取并核验 legacy source/artifact 后输出脱敏候选/失败报告；本二进制拒绝 `--apply`。没有新增前端或课程内容 binding，不能以旧 outline/section 数字 ID 作为 versioned 教材的长期 binding 身份。
 
-七上数学 V18 的管理浏览与 RAG 章节定位共用 OutlineService，从 current-ready structured manifest 与 source-block 页关系只读投影，管理入口先核验当前角色和 grant，不要求把不可变版本回填到 legacy 或版本 outline 表；目录保留原稳定引用，四栏目仍复用同版内容预览。新学习的 RAG 快照仅对 KB63 的同源 document522/v3 加入现有固定 PDF 切流，排除该库旧 Markdown，失效失败关闭；其他教材及历史来源读取保持原规则。图表编号与章节码分开识别。普通教练持久化适配仅将正整数来源ID组成正式contentRefs；确定性定位的临时负数chunk不伪造实体，原对话来源仍保留，Evidence核心校验不放宽。
+七上数学 V18 的管理浏览与 RAG 章节定位共用 OutlineService，从 current-ready structured manifest 与 source-block 页关系只读投影，有本节sourceOnly原栏目时以其页域定位入口，无此来源才回退全部来源页；前置知识依据保持真实原页；原栏目末页保留同页小节接续，不按下节起页减一截断。当前v3的唯一图号只读清单定位物理页，挂接同版覆盖该页的真实chunk并明确未传像素，不引入题卡或图描述；来源解析保留该准确页。管理入口先核验当前角色和 grant，不要求把不可变版本回填到 legacy 或版本 outline 表；目录保留原稳定引用，四栏目仍复用同版内容预览。新学习的 RAG 快照仅对 KB63 的同源 document522/v3 加入现有固定 PDF 切流，排除该库旧 Markdown，失效失败关闭；其他教材及历史来源读取保持原规则。图表编号与章节码分开识别；当前v3的自然定义问法在既有候选中优先精确原定义，历史问法不覆盖本轮追问，其他解析器保持排名。普通教练来源预览复用既有同版短期文件ticket按需导航原页，前端严格校验本次文档相对同源URL，不先下载整本Blob，不缓存或记录票据；取消、身份变化与晚响应不导航，无新能力调用者保留旧Blob兼容。普通教练持久化适配仅将正整数来源ID组成正式contentRefs；确定性定位的临时负数chunk不伪造实体，原对话来源仍保留，Evidence核心校验不放宽。
 
 ### 课程学习旅程读侧
 
@@ -570,6 +570,8 @@ V2 正常整页单题在同一次视觉请求完成页内定位与题面转录�
 ### 拍题模型输入副本（#1038，2026-10-09，本地候选）
 
 整页识题服务在调用现有官方模型前，仅将大于 256 KiB 的不透明 PNG 转为同尺寸 quality=90、4:4:4 JPEG 推理副本；副本更小时采用，转换失败回退原图。该副本只存在于当前调用内，不改变持久原图、原图哈希、题框坐标、源题/参考任务状态或前端契约。小 PNG、透明 PNG 与 JPEG 原样发送。编码耗时计入原 attempt。模型、提示词、后台参考与完整答案收录门槛不变；十图服务器对照与正式集成证据分别记录，不以体积下降替代时延验收。
+
+教材复核入口补齐（#1074）：TextbookKnowledgeReview 将明确登记的结构化文档 KB63/document522 与旧 course/KP 记录分开选择；前者只消费现有 KnowledgeAdmin 元数据与同版内容，复用 StructuredTextbookReader，无新写入和后端端点。旧课程深链、绑定和审批状态维持原所有权。文档版本不符或授权失效拒绝展示；教师原 PDF 短链能力未提供，此入口仅提示原页位置和限制。
 
 ## 语音输入失败边界（#877，2026-10-25，本地修复）
 
