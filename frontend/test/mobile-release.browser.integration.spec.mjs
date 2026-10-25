@@ -130,7 +130,9 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     await page.keyboard.press('Enter')
     await page.click('.question-row')
     await page.waitForSelector('[data-testid="learn-question"]', {visible:true})
-    assert.ok(await page.$eval('[aria-label="答案解析"]', e => e.getBoundingClientRect().height > 0), '解析直接显示，不需要展开')
+    await page.click('.notebook-analysis > summary')
+    await page.waitForSelector('.notebook-analysis[open]')
+    assert.ok(await page.$eval('.notebook-analysis[open] .rich-copy', e => e.getBoundingClientRect().height > 0), '解析收进折叠，点开后完整显示')
     assert.equal(await page.$$eval('.notebook-question-detail details', es => es.some(e => e.textContent.includes('原作答') && e.getBoundingClientRect().height > 0)), false)
     for (const width of [320, 390]) {
       await page.setViewport({ width, height: 640 })
@@ -140,7 +142,8 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
       assert.ok(await page.$eval('.notebook-analysis', e => e.getBoundingClientRect().bottom <= document.querySelector('[data-testid="learn-question"]').getBoundingClientRect().top), '解析末尾不被学习按钮遮挡')
       await page.$eval('.notebook-detail-drawer .el-drawer__body', e => { e.scrollTop = 0 })
     }
-    await page.waitForSelector('[aria-label="放大查看原图"]')
+    await page.click('.source-image-fold > summary')
+    await page.waitForSelector('[aria-label="放大查看原图"]', { visible: true })
     await page.click('[aria-label="放大查看原图"]')
     await page.waitForSelector('[aria-label="查看错题原图"][open]')
     await page.click('[aria-label="查看错题原图"] button')

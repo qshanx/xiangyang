@@ -80,6 +80,7 @@ function snapshot(root, phase, command, env) {
     && (configurationExternal.has(name) || name.startsWith('BASH_FUNC_')
       || /^GIT_CONFIG_(?:GLOBAL|SYSTEM|COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(name)
       || /_(?:PATH|FILE|DIR|MANIFEST|URL|BASE)$/.test(name))
+    && !(name === 'NPM_CONFIG_GLOBALCONFIG' && value === join(root, '.runtime/local-ci/stage-cache/npm-global-unset') && !existsSync(value))
     && !hostControlPaths.has(name))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
   for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {
@@ -158,10 +159,14 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
     for (const name of backendOnly) delete env[name]
   }
   if (phase === 'configuration') {
-    // Temporary repositories must not inherit mutable default host Git config.
+    // Configuration commands must not inherit mutable default host Git/npm config.
     // Explicit caller overrides still disable caching in snapshot().
     env = { ...env, GIT_CONFIG_GLOBAL: env.GIT_CONFIG_GLOBAL || '/dev/null',
-      GIT_CONFIG_SYSTEM: env.GIT_CONFIG_SYSTEM || '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+      GIT_CONFIG_SYSTEM: env.GIT_CONFIG_SYSTEM || '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+      NPM_CONFIG_USERCONFIG: env.NPM_CONFIG_USERCONFIG || '/dev/null',
+      // npm rejects loading the same file as both user and global config.
+      // Reserve an absent local path; snapshot rejects it if a file appears.
+      NPM_CONFIG_GLOBALCONFIG: env.NPM_CONFIG_GLOBALCONFIG || join(realpathSync(cwd), '.runtime/local-ci/stage-cache/npm-global-unset') }
   }
   const root = realpathSync(cwd), directory = join(root, '.runtime/local-ci/stage-cache')
   const recordPath = join(directory, `${phase}.json`), logPath = join(directory, `${phase}.log`)

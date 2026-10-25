@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 
 const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !key.startsWith('GIT_') && !key.startsWith('LOCAL_CI_') && key !== 'NODE_TEST_CONTEXT'))
+  !key.startsWith('GIT_') && !key.startsWith('LOCAL_CI_') && !['NODE_TEST_CONTEXT', 'NPM_CONFIG_USERCONFIG', 'NPM_CONFIG_GLOBALCONFIG'].includes(key)))
 const suites = JSON.parse(readFileSync(new URL('../local-ci-frontend-suites.json', import.meta.url), 'utf8'))
 const core = JSON.parse(readFileSync(new URL('../core-learning-suites.json', import.meta.url), 'utf8'))
 const groups = ['frontend-photo-study', 'frontend-question-card', 'frontend-wrong-coach', 'frontend-wrongbook']
@@ -36,7 +36,7 @@ function fixture(t, components, { commitChange = true } = {}) {
   const run = (command, args, extra = {}) => spawnSync(command, args, {
     cwd: root, encoding: 'utf8', timeout: 30000,
     env: { ...fixtureEnv, CODEX_TOOL_CALL_ID: `fixture-call-${++callId}`, PATH: `${join(root, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: root, ...extra },
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: root, ...extra },
   })
   const git = (...args) => {
     const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args])
@@ -354,6 +354,36 @@ process.stdout.write(${JSON.stringify(tap)})
   })
 })
 
+test('configuration isolates default npm configuration from actual npm test execution', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const npm = fixtureEnv.PATH.split(':').map(directory => join(directory, 'npm')).find(existsSync)
+  assert.ok(npm)
+  const home = join(f.root, '.runtime/npm-home')
+  const env = { HOME: home, NODE_DISABLE_COMPILE_CACHE: '1', NPM_CONFIG_USERCONFIG: undefined, NPM_CONFIG_GLOBALCONFIG: undefined,
+    npm_config_userconfig: undefined, npm_config_globalconfig: undefined }
+  f.put('.runtime/npm-home/.npmrc', '# synthetic default npm config\n')
+  f.put('.runtime/npm-project/package.json', JSON.stringify({scripts:{test:'node -e "process.exit(0)"'}}))
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+"${npm}" --prefix .runtime/npm-project test
+node scripts/fixture-config.cjs
+`)
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  f.git('add', '.'); f.git('commit', '-qm','commit npm fixture')
+  f.put('.runtime/npm-home/.npmrc', 'script-shell=/usr/bin/false\n')
+  const control = f.run(npm,['--prefix','.runtime/npm-project','test'],env)
+  assert.notEqual(control.status,0,'the unisolated actual npm must expose the synthetic default config failure: '+control.stdout+control.stderr)
+  const reused = f.gateWithEnv(env)
+  f.assertPass(reused)
+  const report = reused.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root,report[1],'configuration-execution.json')))
+  assert.equal(execution.result,'reused'); assert.equal(execution.cacheDecision,'hit')
+  f.assertPass(f.gate('--verify'))
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  assert.equal(f.events().filter(event=>event.phase==='config').length,2)
+  evidence('configuration-default-npm-isolation',f.events(),{result:'reused',cacheDecision:'hit',freshNpmTestPassed:true})
+})
+
 test('an external BASH_ENV changed at the same path cannot hide a configuration failure', t => {
   const f = fixture(t, [], { commitChange: false })
   const file = join(f.root, '.runtime/external-startup.sh')
@@ -381,7 +411,7 @@ test('shared revocation invalidates another worktree stamp and cached stages at 
   const gate = (...args) => spawnSync('bash', ['scripts/local-ci.sh', ...args], {
     cwd: other, encoding: 'utf8', timeout: 30000,
     env: { ...fixtureEnv, PATH: `${join(other, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: other },
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: other },
   })
   const events = () => readFileSync(join(other, '.runtime/events.jsonl'), 'utf8')
     .trim().split('\n').map(line => JSON.parse(line))
@@ -454,7 +484,7 @@ test('a later configuration failure cannot be overwritten by an in-flight busine
   t.after(() => rmSync(other, { recursive: true, force: true }))
   f.git('worktree', 'add', '--detach', other, 'HEAD')
   const peerEnv = { ...fixtureEnv, PATH: `${join(other, 'bin')}:${fixtureEnv.PATH}`,
-    GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: f.root }
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: f.root }
   const peerGate = (...args) => spawnSync('bash', ['scripts/local-ci.sh', ...args], {
     cwd: other, encoding: 'utf8', timeout: 30000, env: peerEnv,
   })
@@ -467,7 +497,7 @@ test('a later configuration failure cannot be overwritten by an in-flight busine
   const running = spawn('bash', ['scripts/local-ci.sh'], {
     cwd: f.root, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...fixtureEnv, PATH: `${join(f.root, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: f.root },
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: f.root },
   })
   let stdout = '', stderr = ''
   running.stdout.on('data', chunk => { stdout += chunk })

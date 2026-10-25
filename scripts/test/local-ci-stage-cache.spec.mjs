@@ -204,6 +204,10 @@ test('configuration reuse binds repository-wide inputs, backend locks, tools and
     await run()
     f.put('.runtime/local-ci/stage-cache/configuration.log', tap + 'corrupted')
     assert.match((await run()).output, /CACHE MISS .* \(invalid-log\)/)
+    f.put('.runtime/local-ci/stage-cache/npm-global-unset', 'synthetic unexpected configuration')
+    assert.match((await run()).output, /CACHE MISS .* \(external-input\)/)
+    assert.equal(existsSync(f.record('configuration')), false)
+    rmSync(join(f.root, '.runtime/local-ci/stage-cache/npm-global-unset'))
     f.put('backend/.env', 'PRIVATE_SYNTHETIC_INPUT=never-read')
     assert.match((await run()).output, /CACHE MISS .* \(local-env-file\)/)
   } finally { f.cleanup() }
