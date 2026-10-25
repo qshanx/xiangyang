@@ -9,10 +9,17 @@ state=.runtime/local-ci
 mkdir -p "$state"
 clean() { [[ -z "$(git status --porcelain --untracked-files=normal)" ]]; }
 sha=$(git rev-parse HEAD)
+verify_proof() {
+  if [[ "${LOCAL_CI_SERIALIZED:-}" == "$PPID" ]]; then
+    node scripts/local-ci-coverage.mjs verify
+  else
+    LOCAL_CI_SCOPE=config LOCAL_CI_COMPONENTS=config node scripts/local-ci-serial.mjs bash scripts/local-ci.sh --verify
+  fi
+}
 if [[ "${1:-}" == --verify ]]; then
   clean || { echo 'CI 证明无效：请先提交或整理工作区改动。' >&2; exit 1; }
   [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] || { echo '该提交没有本地 CI 通过记录，请运行 bash scripts/local-ci.sh。' >&2; exit 1; }
-  node scripts/local-ci-coverage.mjs verify
+  verify_proof
   exit 0
 fi
 build_only=false
@@ -38,7 +45,7 @@ elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) 
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
-if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && node scripts/local-ci-coverage.mjs verify; then
+if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && verify_proof; then
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi
@@ -177,6 +184,13 @@ frontend_checks() {
   step frontend node scripts/local-ci-stage-cache.mjs frontend -- npm --prefix frontend run test:ci || true
   if step frontend-build node scripts/local-ci-build.mjs frontend; then frontend_browser_prepared=true; else return 1; fi
 }
+configuration_checks() {
+  local result=0
+  step configuration node scripts/local-ci-stage-cache.mjs configuration -- bash scripts/local-ci-config.sh || result=1
+  step configuration-archive bash scripts/local-ci-config.sh --archive || result=1
+  step configuration-postgres bash scripts/local-ci-config.sh --postgres || result=1
+  return "$result"
+}
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
   if [[ "$owner" == frontend ]]; then
@@ -221,7 +235,7 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   config)
     install_package backend
-    step configuration bash scripts/local-ci-config.sh || true
+    configuration_checks || true
     ;;
   frontend)
     if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi
@@ -262,7 +276,7 @@ case "$LOCAL_CI_SCOPE" in
     IFS=',' read -r -a components <<< "$LOCAL_CI_COMPONENTS"
     for component in "${components[@]}"; do
       case "$component" in
-        config) install_package backend; step configuration bash scripts/local-ci-config.sh || true ;;
+        config) install_package backend; configuration_checks || true ;;
         frontend) if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi ;;
         coach-prompts)
           install_package backend
@@ -284,7 +298,7 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   full)
     backend_checks
-    step configuration bash scripts/local-ci-config.sh || true
+    configuration_checks || true
     if frontend_checks; then step core-learning bash scripts/run-core-learning-ci.sh --prepared || true; fi
     install_package ocr-service
     step ocr npm --prefix ocr-service test || true
@@ -309,5 +323,5 @@ if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]
   printf '%s %s\n' "$sha" "$(node --version)" > "$state/success"
   echo "CI 通过：${sha}。可推送后登记本地 CI 状态。"
 else
-  echo '检查通过，但工作区有未提交改动或测试期间发生变化；未签发提交通过记录。提交后再运行入口；输入未变化的有效前端阶段可复用。'
+  echo '检查通过，但工作区有未提交改动或测试期间发生变化；未签发提交通过记录。提交后再运行入口；输入未变化的有效配置/前端阶段可复用。'
 fi

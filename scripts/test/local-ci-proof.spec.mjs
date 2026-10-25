@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, release } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
@@ -10,7 +10,7 @@ test('a database migration without a verified baseline plans backend partial CI'
   const temp = mkdtempSync(join(tmpdir(), 'ci-migration-plan-'))
   const root = join(temp, 'repo'), bin = join(temp, 'bin')
   const run = (command, args) => spawnSync(command, args, {
-    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', PATH: `${bin}:${env.PATH}` },
+    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', PATH: `${bin}:${env.PATH}` },
   })
   const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
   try {
@@ -35,10 +35,21 @@ test('a database migration without a verified baseline plans backend partial CI'
 test('reuse full local evidence across worktrees and equal trees without remote status', () => {
   const temp = mkdtempSync(join(tmpdir(), 'ci-proof-test-'))
   const root = join(temp, 'repo'), sibling = join(temp, 'tested'), bin = join(temp, 'bin')
+  const metadata = join(temp, 'machine.json'), preload = join(temp, 'machine.cjs')
+  const machine = (hostname, uuid = '11111111-1111-4111-8111-111111111111') =>
+    writeFileSync(metadata, JSON.stringify({ hostname, uuid }))
+  machine('synthetic-before')
+  writeFileSync(preload, `const fs=require('node:fs'),os=require('node:os'),cp=require('node:child_process');
+const read=fs.readFileSync,exec=cp.execFileSync,meta=()=>JSON.parse(read(${JSON.stringify(metadata)},'utf8'));
+os.hostname=()=>meta().hostname;
+cp.execFileSync=(cmd,...args)=>cmd==='/usr/sbin/ioreg'?'"IOPlatformUUID" = "'+meta().uuid+'"':exec(cmd,...args);
+fs.readFileSync=(p,...args)=>p==='/etc/machine-id'?meta().uuid.replaceAll('-',''):read(p,...args);
+require('node:module').syncBuiltinESMExports();
+`)
   for (const path of [root, bin, join(root, 'scripts'), join(root, 'frontend/src'), join(root, 'backend/src/auth')]) mkdirSync(path, { recursive: true })
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const run = (command, args, cwd = root, extraEnv = {}) => {
-    const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', PATH: `${bin}:${env.PATH}`, ...extraEnv } })
+    const result = spawnSync(command, command === process.execPath ? ['--require', preload, ...args] : args, { cwd, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', PATH: `${bin}:${env.PATH}`, ...extraEnv } })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     return result.stdout.trim()
   }
@@ -91,16 +102,48 @@ test('reuse full local evidence across worktrees and equal trees without remote 
     mkdirSync(join(sibling, '.runtime/local-ci'), { recursive: true })
     writeFileSync(join(sibling, '.runtime/local-ci/success'), `${baseline} ${process.version}\n`)
     writeFileSync(join(sibling, '.runtime/local-ci/scope'), 'full\n')
+    run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'], sibling, { LOCAL_CI_SCOPE: 'full' })
+    const baselinePath = join(root, '.git/local-ci-proofs', `${baseline}.json`)
+    const context = JSON.parse(readFileSync(baselinePath)).environment
+    rmSync(baselinePath) // Remove only this fixture's setup tombstone before importing its stamp.
+    const coveragePath = join(sibling, '.runtime/local-ci/coverage.json')
+    const coverage = { sha: baseline, tree: git('rev-parse', `${baseline}^{tree}`), node: process.version,
+      scope: 'full', components: ['full'], base: null, environment: context }
+    writeFileSync(coveragePath, JSON.stringify(coverage))
     git('commit', '--allow-empty', '-qm', 'rebased identical code')
     result = plan()
     assert.equal(result.scope, 'docs')
     assert.equal(result.base, baseline)
     assert.equal(result.source, 'local')
+    const accepted = JSON.parse(readFileSync(baselinePath))
+    const available = () => JSON.parse(run(process.execPath, ['--input-type=module', '-e',
+      'import {localProofs} from "./scripts/local-ci-proof.mjs"; console.log(JSON.stringify(localProofs().map(p=>p.sha)))']))
+    assert.ok(available().includes(baseline), 'the exact positive receipt is selected before changing its format')
+    for (const legacy of [context.replace(/^v[23]\|/, 'v2|'),
+      [process.version, process.platform, process.arch, 'synthetic-before', release()].join('|')]) {
+      writeFileSync(baselinePath, JSON.stringify({ ...accepted, environment: legacy }))
+      writeFileSync(coveragePath, JSON.stringify({ ...coverage, environment: legacy }))
+      assert.equal(available().includes(baseline), false, 'the selected legacy receipt is rejected by its actual consumer')
+      assert.notEqual(plan().source, 'local')
+      assert.equal(JSON.parse(readFileSync(baselinePath)).environment, legacy)
+      writeFileSync(baselinePath, JSON.stringify(accepted))
+      writeFileSync(coveragePath, JSON.stringify(coverage))
+      assert.ok(available().includes(baseline))
+    }
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'selected-legacy-proof-rejected',
+      positiveReceiptSelected: true, legacyV2Rejected: true, hostnameFormatRejected: true }))
     git('worktree', 'remove', '--force', sibling)
+    machine('synthetic-after')
     writeFileSync(join(root, 'frontend/src/page.vue'), 'new\n')
     result = plan()
     assert.equal(result.scope, 'frontend', 'removing a tested worktree must not erase its evidence')
     assert.deepEqual(result.files, ['frontend/src/page.vue'])
+    machine('synthetic-after', '22222222-2222-4222-8222-222222222222')
+    assert.equal(plan().baselineVerified, false, 'a different machine cannot inherit the local baseline')
+    machine('synthetic-after')
+    assert.equal(plan().scope, 'frontend', 'renaming the same machine keeps the verified baseline')
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'proof-stable-machine-identity',
+      renamedBaselinePreserved: true, otherMachineRejected: true }))
     run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'])
     result = plan()
     assert.equal(result.scope, 'frontend', 'a cancelled full run cannot trigger another full run')
@@ -155,6 +198,26 @@ test('reuse full local evidence across worktrees and equal trees without remote 
     assert.equal(plan().baselineVerified, false)
     writeFileSync(proofPath, JSON.stringify({ ...proof, state: 'revoked' }))
     assert.equal(plan().baselineVerified, false, 'invalid receipts never become trusted baselines')
+    const current = git('rev-parse', 'HEAD'), currentPath = join(root, '.git/local-ci-proofs', `${current}.json`)
+    writeFileSync(join(root, '.runtime/local-ci/success'), `${current} ${process.version}\n`)
+    writeFileSync(join(root, '.runtime/local-ci/scope'), 'full\n')
+    run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'], root, { LOCAL_CI_SCOPE: 'full' })
+    const currentContext = JSON.parse(readFileSync(currentPath)).environment
+    writeFileSync(join(root, '.runtime/local-ci/coverage.json'), JSON.stringify({ sha: current,
+      tree: git('rev-parse', 'HEAD^{tree}'), node: process.version, scope: 'full',
+      components: ['full'], base: null, environment: currentContext }))
+    run(process.execPath, ['scripts/local-ci-proof.mjs', 'record'])
+    const saved = readFileSync(currentPath, 'utf8')
+    assert.equal(JSON.parse(saved).state, 'success')
+    machine('synthetic-after', 'unavailable')
+    const unavailable = spawnSync(process.execPath, ['--require', preload, 'scripts/local-ci-proof.mjs', 'record'], {
+      cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null' },
+    })
+    assert.notEqual(unavailable.status, 0)
+    assert.equal(readFileSync(currentPath, 'utf8'), saved, 'missing identity cannot replace a passing receipt')
+    assert.doesNotMatch(unavailable.stderr, /11111111|22222222/)
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'proof-missing-machine-identity',
+      recordRejected: true, previousReceiptUnchanged: true }))
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
 
@@ -162,7 +225,7 @@ test('task branch uses its local main ancestor without rechecking older migratio
   const temp = mkdtempSync(join(tmpdir(), 'ci-task-base-'))
   const root = join(temp, 'repo'), bin = join(temp, 'bin')
   const run = (command, args) => spawnSync(command, args, {
-    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', PATH: `${bin}:${env.PATH}` },
+    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', PATH: `${bin}:${env.PATH}` },
   })
   const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
   try {

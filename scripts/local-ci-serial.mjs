@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
+const verifyOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--verify')
 const scope = process.env.LOCAL_CI_SCOPE || 'full'
 const components = (process.env.LOCAL_CI_COMPONENTS || scope).split(',')
 const configurationOnly = ['config', 'docs', 'partial'].includes(scope)
@@ -66,7 +67,7 @@ async function acquire(lock) {
   }
 }
 try {
-  await acquire(lock)
+  if (!verifyOnly) await acquire(lock)
   if (!stopping && process.argv[3] === 'scripts/local-ci.sh') {
     lockedHead = git('rev-parse', 'HEAD')
     await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
@@ -92,11 +93,11 @@ try {
     for (let i = 0; i < 30 && alive(-child.pid); i++) await delay(100)
     if (alive(-child.pid)) {
       ownsLock = false // Fail closed: never admit another CI over live descendants.
-      throw Error(`CI 子进程未退出，保留锁 ${lock}`)
+      throw Error(`CI 子进程未退出，保留锁 ${heldLocks.join(', ')}`)
     }
     childReaped = true
     if (stopping && process.exitCode === 0) process.exitCode = 143
-    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build')) {
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build') && !verifyOnly) {
       execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
     }
   }
