@@ -9,7 +9,13 @@ import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/cha
 import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
-test('V1 LearningUnit Ask atomically writes one traceable evidence and replays the response', async () => {
+for (const temporaryLocation of [false, true]) {
+test(`V1 LearningUnit Ask atomically writes and replays evidence${temporaryLocation ? ' with temporary RAG location citations' : ''}`, async () => {
+  const citationSources: any[] = temporaryLocation ? [
+    { knowledgeBaseId: 63, documentId: 522, chunkId: -522, snippet: '确定性教材定位' },
+    { knowledgeBaseId: 63, documentId: 522, chunkId: -98, snippet: '未找到可核验图形，不猜图' },
+    { knowledgeBaseId: 63, documentId: 522, chunkId: 72, snippet: '实际正文块' },
+  ] : []
   let insideTransaction = false
   let transactionCount = 0
   let messageId = 0
@@ -111,7 +117,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
     } as any,
     {} as any,
     {} as any,
-    { selectForAnswer: () => [] } as any,
+    { selectForAnswer: () => citationSources } as any,
   )
   ;(service as any).getMessages = async () => messageRows.map(row => ({ sequence: row.sequence }))
   const learningUnit = new LegacyTutorLearningUnit(
@@ -171,6 +177,8 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
   assert.equal(outboxRows.length, 2)
   assert.equal(evidenceRows[0].behaviorType, 'tutor_answered')
   assert.equal(evidenceRows[0].sourceRef, 'student-v1:41')
+  assert.deepEqual(evidenceRows[0].contentRefs, temporaryLocation ? ['knowledge-base:63', 'document:522', 'chunk:72'] : [])
+  assert.deepEqual(messageRows[1].sources, citationSources, '对话定位来源保持，不能伪造正文chunk身份')
   assert.deepEqual(evidenceRows[0].evidence.refs, [
     'student-v1-message:1',
     'student-v1-message:2',
@@ -179,6 +187,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
   assert.deepEqual(completed.outcome.evidenceRefs, ['learning-evidence:2'])
   assert.deepEqual(replay, outcome)
 })
+}
 
 test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response', async () => {
   let insideTransaction = false
