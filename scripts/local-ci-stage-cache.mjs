@@ -26,6 +26,10 @@ const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER',
 // in the environment identity; do not disable caching just for their presence.
 const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
   'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_MCP_NODE_PATH', 'CODEX_TECTONIC_PATH'])
+const configurationExternal = new Set(['BASH_ENV', 'ENV', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
+  'NPM_CONFIG_USERCONFIG', 'npm_config_userconfig', 'NPM_CONFIG_GLOBALCONFIG', 'npm_config_globalconfig',
+  'PYTHONPATH', 'PYTHONHOME', 'PYTHONUSERBASE', 'VIRTUAL_ENV', 'OPENSSL_CONF', 'OPENSSL_MODULES',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'REQUESTS_CA_BUNDLE', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES'])
 const digest = value => createHash('sha256').update(value).digest('hex')
 const readJson = file => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } }
 
@@ -73,7 +77,9 @@ function snapshot(root, phase, command, env) {
     && !(key === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable'))) return { disabled: 'external-input' }
   if (configuration && Object.entries(env).some(([name, value]) => value && value !== '/dev/null'
     && name !== 'DATABASE_URL' // The unavailable CI sentinel is handled above.
-    && /_(?:PATH|FILE|DIR|MANIFEST|URL|BASE)$/.test(name)
+    && (configurationExternal.has(name) || name.startsWith('BASH_FUNC_')
+      || /^GIT_CONFIG_(?:GLOBAL|SYSTEM|COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(name)
+      || /_(?:PATH|FILE|DIR|MANIFEST|URL|BASE)$/.test(name))
     && !hostControlPaths.has(name))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
   for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {

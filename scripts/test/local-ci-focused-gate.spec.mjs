@@ -50,7 +50,7 @@ function fixture(t, components, { commitChange = true } = {}) {
   }
   put('scripts/local-ci-env.sh', 'if [[ -f .runtime/fail-env ]]; then echo "synthetic prerequisite failure" >&2; exit 1; fi\nexport PATH="$PWD/bin:$PATH"\nexport CHROME_EXECUTABLE_PATH="$PWD/bin/chrome"\n')
   put('scripts/repository-safety-check.sh', 'exit 0\n')
-  put('scripts/local-ci-config.sh', 'if [[ "${1:-}" == --postgres ]]; then exit 0; fi\nnode scripts/fixture-config.cjs\n')
+  put('scripts/local-ci-config.sh', 'if [[ "${1:-}" == --postgres || "${1:-}" == --archive ]]; then exit 0; fi\nnode scripts/fixture-config.cjs\n')
   put('scripts/fixture-config.cjs', `
 const { appendFileSync, existsSync } = require('node:fs')
 appendFileSync('.runtime/events.jsonl', JSON.stringify({ phase: 'config', components: ['config'] }) + '\\n')
@@ -244,7 +244,14 @@ test('a browser failure blocks the default gate and a later dirty pass still can
 
 test('configuration diagnostic evidence survives commit but never bypasses clean proof, coverage or failed recovery', t => {
   const f = fixture(t, [], { commitChange: false })
-  f.put('scripts/local-ci-config.sh', `if [[ "\${1:-}" == --postgres ]]; then
+  f.put('scripts/local-ci-config.sh', `if [[ "\${1:-}" == --archive ]]; then
+node - <<'NODE'
+const fs = require('node:fs'), cp = require('node:child_process')
+fs.appendFileSync('.runtime/archive-trees', cp.execFileSync('git',['rev-parse','HEAD^{tree}']))
+if(fs.existsSync('.runtime/fail-config-archive')) process.exit(7)
+process.stdout.write(${JSON.stringify(tap)})
+NODE
+elif [[ "\${1:-}" == --postgres ]]; then
 node - <<'NODE'
 const fs = require('node:fs')
 fs.appendFileSync('.runtime/events.jsonl', JSON.stringify({phase:'config-pg', components:['config']})+'\\n')
@@ -263,6 +270,10 @@ fi
   const finalized = f.gate()
   f.assertPass(finalized)
   assert.equal(count(), 1, 'committing unchanged bytes must not execute config again')
+  assert.ok(existsSync(join(f.root, '.runtime/archive-trees')), 'HEAD archive checks must execute even when configuration is reused')
+  const archiveTrees = readFileSync(join(f.root, '.runtime/archive-trees'), 'utf8').trim().split('\n')
+  assert.equal(archiveTrees.length, 2, 'HEAD archive checks must execute both before and after commit')
+  assert.notEqual(archiveTrees[0], archiveTrees[1], 'the formal archive check must consume the newly committed tree')
   assert.equal(f.events().filter(event => event.phase === 'config-pg').length, 2, 'PostgreSQL checks must execute even on a configuration hit')
   assert.equal(f.success(), true)
   f.assertPass(f.gate('--verify'))
@@ -303,7 +314,25 @@ fi
     sourceLog: execution.sourceLog, originalElapsedMs: execution.originalElapsedMs,
     elapsedMs: execution.elapsedMs, cleanProofVerified: true, omittedCoverageRejected: true,
     postgresAlwaysExecuted: true, postgresFailureRevokedProof: true,
+    archiveTreesRechecked: archiveTrees.length,
   })
+})
+
+test('an external BASH_ENV changed at the same path cannot hide a configuration failure', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const file = join(f.root, '.runtime/external-startup.sh')
+  f.put('scripts/local-ci-config.sh', 'if [[ "${1:-}" == --postgres || "${1:-}" == --archive ]]; then exit 0; fi\nnode scripts/fixture-config.cjs\n# changed config\n')
+  f.put('.runtime/external-startup.sh', '# synthetic external startup\n')
+  f.assertPass(f.gateWithEnv({ BASH_ENV: file }, '--check', 'config'))
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed bytes with external startup')
+  f.put('.runtime/external-startup.sh', 'node() { if [[ "${1:-}" == scripts/fixture-config.cjs ]]; then echo synthetic-startup-failure >&2; return 13; fi; command node "$@"; }\n')
+  const result = f.gateWithEnv({ BASH_ENV: file })
+  assert.notEqual(result.status, 0, 'changed external startup content must not be hidden by a cache hit\n' + result.stdout + result.stderr)
+  assert.match(result.stdout, /external-input/)
+  assert.match(result.stdout, /synthetic-startup-failure/)
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('configuration-external-startup', f.events(), { exitCode: result.status, commitProofAbsent: !f.success(), cacheDisabled: true })
 })
 
 test('shared revocation invalidates another worktree stamp and cached stages at the same SHA', t => {

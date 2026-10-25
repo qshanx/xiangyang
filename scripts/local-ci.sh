@@ -178,6 +178,7 @@ frontend_checks() {
 configuration_checks() {
   local result=0
   step configuration node scripts/local-ci-stage-cache.mjs configuration -- bash scripts/local-ci-config.sh || result=1
+  step configuration-archive bash scripts/local-ci-config.sh --archive || result=1
   step configuration-postgres bash scripts/local-ci-config.sh --postgres || result=1
   return "$result"
 }

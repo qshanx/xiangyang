@@ -7,6 +7,7 @@
 - 结果边界：已知生成验收报告/raw JSON/截图的新增、归档后修改和删除不增加 unit/browser 子进程调用；真实 manifest、图片夹具、未知 results 输入与脚本的新增/修改/删除仍失效，具体输出位置见 `docs/local-ci.md`。
 - 配置诊断衔接：完整成功的 dirty `--check config` 不签证；提交相同内容后默认入口复用 configuration 执行并核对干净提交证明。全仓输入/安装锁/工具/后端环境变化、外部输入、本地环境文件、损坏日志、漏组及失败撤证恢复均有失效或阻断断言。
 - 配置中的 PostgreSQL 集成独立为 configuration-postgres，每次实跑；入口夹具证明 configuration hit 时PG仍执行、PG失败不能签证，原真实PG用例仍由同一本地配置入口收集。
+- HEAD归档测试独立为configuration-archive，每次实际读取提交树；夹具对照诊断前后不同归档tree，BASH_ENV同路径内容变化的真实Bash反例必须阻断证明。
 - 执行：`bash scripts/local-ci.sh --check config`。真实 CLI、规划与证明流程配合合成重命令夹具；这是 CI 控制流验证，不是学生端浏览器、真实数据库或模型专项验收。
 - 并发：同 SHA 双工作区共享临时目录，以阶段 ready/release 信号控制两队列交错；晚发生的配置失败必须保留撤证，完整范围实跑后恢复。同提交锁取消后释放，不同提交仍保留独立队列；`CI_EVIDENCE` 输出实际并集、执行/复用和恢复结果供 Issue 原始证据留档。
 - 共享用例归属：`photo-image-optimization.browser.integration.spec.mjs` 同时保护拍题图片和普通错题辅导附件失败/刷新/身份恢复，两个细组都须选中，组件选择回归固定该要求。

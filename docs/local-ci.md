@@ -179,6 +179,8 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 配置中的真实 PostgreSQL 上传/回滚集成用例由同一入口拆为 `configuration-postgres`，始终实跑且不进入缓存；内部通过 `local-ci-config.sh --postgres` 选择。即使 `configuration` 命中，它失败也会阻断/撤销正式证明。数据库、迁移及真实业务验收不因配置复用而跳过。
 
+消费当前提交树的前端发布归档检查单列为 `configuration-archive`，内部使用 `local-ci-config.sh --archive`，每次核对实际 HEAD，不缓存。脏诊断检查的旧 HEAD 不可代替提交后的归档验证。`BASH_ENV`/`ENV`、Node/Python 加载参数、证书/动态库及 Git 外部配置等隐式文件入口也禁用配置复用，不读取文件内容；不能仅绑定路径字符串。
+
 配置指纹保守绑定整个仓库的已跟踪及非忽略文件（排除私有区、依赖和构建目录），不沿用前端较窄根目录或生成证据排除；另绑定后端安装锁、其他已安装组件的安装锁及 Node/npm/主机环境和所用 Bash/Git/Python/PostgreSQL 等工具字节。未知内容变化仍失效。发现本地环境文件或外部路径/文件/目录输入时禁用配置复用，不读取这些私有输入。失败/取消/损坏日志、执行中输入变化与共享证明撤销恢复继续实跑；安全检查、队列及提交覆盖门禁没有跳过。
 
 `docs/acceptance/photo-two-entry/results/<run>/` 下已知生成输出不参与阶段缓存：`final-ci.json`、`http-pg-result.json`、`review-correction.json`、`verification.json`、`raw/*.json` 和 `images/*.{png,jpg,jpeg,webp}`（均为该层直接文件）。新增、归档、改写或删除这些报告/截图不改变测试输入。真实 `manifest.json`、根 `images/` 夹具、验收脚本及未识别的 results 文件仍绑定；不可将测试输入放入这些生成输出位置，新增测试消费者时须同时核对缓存边界。该排除不改变选组、构建缓存、外部输入禁用或失败/取消撤证。
