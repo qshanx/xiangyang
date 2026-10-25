@@ -1884,3 +1884,118 @@ ok 25 - 图表编号不会给同号无关小节加章节分，实际召回图所
 812e0b37446ff13d488f6fd75529679047d352cd32dfbd4b3718e0973b307cbf  frontend/src/views/admin/KnowledgeBase.vue
 e1cca3125c02e6cc624ce913ad97477889bf908b35eb21839dccc844685bd148  frontend/test/structured-textbook-v3-reader.spec.mjs
 ```
+
+## 新目录HTTP的真实执行：两类版本及生产序列化
+
+93f939fd正式部分CI在真实HTTP用例失败：夹具带textbookId，正常版本有1行目录，而本次误断言为0；已停止本任务确定失败的整轮（exit143），不算通过。只修夹具：保留textbook版本正常目录回归；另建无教材目录关联的合成目标，经正式文件导入HTTP合法发布generic ready版本，确实0行目录，再GET详情核对只读投影和当前角色授权。没有删除或改写ready artifacts制造空表。
+
+新GET还暴露夹具启动未安装main.ts既有BigInt JSON行为，实际服务日志为Do not know how to serialize a BigInt；在Express测试启动层使用等价json replacer，不改生产业务或核心验证。下列是同一个失败用例的最小诊断，真实Nest＋隔离PostgreSQL，非发布证明。
+
+### directory-http-kind-red.log
+
+```text
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+not ok 499 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 711.50625
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts:207:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts:618:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+```
+
+### http-targeted-debug.log
+
+```text
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# [Nest] 40800  - 10/25/2026, 12:59:42 PM   ERROR [KnowledgeAdminController] 教材 RAG 编译失败：已审核教材候选未通过: VERSIONED_PIPELINE_FAILED
+# [Nest] 40800  - 10/25/2026, 12:59:42 PM   ERROR [KnowledgeAdminController] 教材 RAG 编译失败：issue1074_fixture_interrupted_after_artifacts
+# [Nest] 40800  - 10/25/2026, 12:59:42 PM   ERROR [ExceptionsHandler] Do not know how to serialize a BigInt
+# TypeError: Do not know how to serialize a BigInt
+#     at JSON.stringify (<anonymous>)
+#     at stringify (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/express/lib/response.js:1160:12)
+#     at ServerResponse.json (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/express/lib/response.js:271:14)
+#     at ExpressAdapter.reply (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/@nestjs/platform-express/adapters/express-adapter.js:62:62)
+#     at RouterResponseController.apply (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/@nestjs/core/router/router-response-controller.js:15:36)
+#     at /Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/@nestjs/core/router/router-execution-context.js:176:48
+#     at async /Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/@nestjs/core/router/router-execution-context.js:47:13
+#     at async /Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/@nestjs/core/router/router-proxy.js:9:17
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+not ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 1119.69725
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts:207:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    500 !== 200
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 200
+  actual: 500
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts:622:12)
+    processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 14486.476542
+
+CI 被新增失败阻断（1 项）：
+- isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+```
+
+### http-targeted-green.log
+
+```text
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 1297.240291
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9841.118458
+```
+
+实际回读：[production-reader-directory-http-20261025.json](production-reader-directory-http-20261025.json)。记录含本次修改前基线、明确的未提交夹具修改及逐文件SHA256；最后提交保持这些已测字节，正式CI仍需另跑并绑定干净HEAD。generic版本0目录表、1章2节、物理页1/2、当前角色grant200/无授权403已执行通过；正常textbook目录路径也保留。旧c70088f8回执不用于证明此次新增接口。
