@@ -64,9 +64,9 @@
 
 - 状态：已覆盖；用途：回归保护、规则保护；层级：单元、集成。
 - 来源：[#1066 整组时限授权](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6143861876)，成功标准由 Issue 维护。
-- 资产/节点：`scripts/test/core-learning-runner.spec.mjs` 的 `18-minute whole-suite watchdog` 与 `whole-suite watchdog still rejects unfinished runs`；执行组为本地 CI configuration。
+- 资产/节点：`scripts/test/core-learning-runner.spec.mjs` 的 `30-minute whole-suite watchdog` 与 `whole-suite watchdog still rejects unfinished runs`；执行组为本地 CI configuration。
 - 输入/边界：计时参数通过受控 spawn seam 核对；临时 Node 子进程真实执行三个串行延时用例，分别完整结束、被整组截断或单项超时。没有启动业务服务或模拟业务结果。
-- 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。先红 1 失败/1 通过；仅修改 browser 外层默认值后整文件 12/12、零跳过通过。
+- 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。历史18分钟阶段先红 1 失败/1 通过，随后整文件12/12零跳过；2026-10-25 #1074 的30分钟合同保留旧默认值目标红例（1080000≠1800000），修正后13/13、零跳过。实际完整浏览器另行验收，不由该合同单测推导。
 - 未验证边界：计时合同通过不代表完整浏览器或新提交 CI 已通过，实际统一门禁结果以 #1066 为准。
 
 ### TEST-CI-DOC-SCOPE-001
