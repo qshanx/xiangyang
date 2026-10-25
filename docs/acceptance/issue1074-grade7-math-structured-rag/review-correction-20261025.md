@@ -1015,3 +1015,211 @@ ok 37 - photo compact composer screenshots are fixed evidence and preserve runti
 # duration_ms 2742.944708
 
 ```
+
+## 90301150：回滚必须证明到达唯一失败注入点
+
+9f115070独立审查确认页面/截图通过，但指出裸assert.rejects无法排除提前发生的其他异常。现在匹配唯一LearningCoreError消息与代码，记录注入次数恰好1，并在真实事务内重新查询三类已写记录，再在事务外查回滚及同键恢复。仅增强测试，不改业务逻辑；页面与目录HTTP源码未变，不重复无变化的浏览器运行。正式CI仍待完成。
+
+```json
+{
+  "head": "90301150d77b7b0a14b0c0a1980f45e959d90fc7",
+  "workingTreeClean": true,
+  "testSha256": "f941fdb1c6ae2b1a2fbe022a1a75a73ee155499b2201fc1b781d2cda2b6abeb1",
+  "assertedInjectedException": {
+    "code": "dependency_unavailable",
+    "message": "issue1074-injected-after-real-evidence-and-outbox-writes"
+  },
+  "injectedFailures": 1,
+  "insideTransactionBeforeThrow": {
+    "messages": 6,
+    "facts": 3,
+    "outbox": 3
+  },
+  "outsideAfterRollback": {
+    "messages": 4,
+    "facts": 2,
+    "outbox": 2
+  },
+  "afterSameKeyRecovery": {
+    "messages": 6,
+    "facts": 3,
+    "outbox": 3
+  },
+  "results": {
+    "pass": 4,
+    "fail": 0,
+    "skip": 0
+  }
+}
+```
+
+```text
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 1 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmLatencyMs=1
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] totalLatencyMs=1
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_request_started elapsedMs=0 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=first_content elapsedMs=0 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_complete elapsedMs=0 chars=8 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessageStream] 完成: 8 字符
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_request_started elapsedMs=0 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=first_content elapsedMs=0 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_complete elapsedMs=0 chars=8 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessageStream] 完成: 8 字符
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] totalLatencyMs=1
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [sendMessage] ========================
+# Subtest: V1 LearningUnit Ask atomically writes and replays evidence
+ok 1 - V1 LearningUnit Ask atomically writes and replays evidence
+  ---
+  duration_ms: 7.517208
+  type: 'test'
+  ...
+# Subtest: V1 LearningUnit Ask atomically writes and replays evidence with temporary RAG location citations
+ok 2 - V1 LearningUnit Ask atomically writes and replays evidence with temporary RAG location citations
+  ---
+  duration_ms: 2.254416
+  type: 'test'
+  ...
+# Subtest: concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response
+ok 3 - concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response
+  ---
+  duration_ms: 4.298292
+  type: 'test'
+  ...
+# [Nest] 52654  - 10/25/2026, 1:52:21 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=1 raw_selectedKbIds=[] subject=数学 grade=
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] sessionId=1 userId=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedModelId=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedModelName=null
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] modelCode=synthetic
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] responseLength=6
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] totalLatencyMs=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=1 mode=stream stage=model_request_started elapsedMs=0 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=1 mode=stream stage=first_content elapsedMs=0 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=1 mode=stream stage=model_complete elapsedMs=0 chars=6 route=direct
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessageStream] 完成: 6 字符
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=1 raw_selectedKbIds=[] subject=数学 grade=
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] sessionId=1 userId=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedModelId=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedModelName=null
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] modelCode=synthetic
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] responseLength=6
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=1 raw_selectedKbIds=[] subject=数学 grade=
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] sessionId=1 userId=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedModelId=1
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedModelName=null
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] modelCode=synthetic
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] responseLength=6
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 52654  - 10/25/2026, 1:52:22 PM     LOG [StudentService] [sendMessage] ========================
+# Subtest: temporary textbook citations complete, replay and recover atomically in real PostgreSQL
+ok 4 - temporary textbook citations complete, replay and recover atomically in real PostgreSQL
+  ---
+  duration_ms: 116.994667
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3836.899833
+
+```
