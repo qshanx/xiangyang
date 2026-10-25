@@ -33,10 +33,10 @@ function fixture(t, components, { commitChange = true } = {}) {
     writeFileSync(join(root, path), content, { mode: 0o755 })
   }
   let callId = 0
-  const run = (command, args) => spawnSync(command, args, {
+  const run = (command, args, extra = {}) => spawnSync(command, args, {
     cwd: root, encoding: 'utf8', timeout: 30000,
     env: { ...fixtureEnv, CODEX_TOOL_CALL_ID: `fixture-call-${++callId}`, PATH: `${join(root, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: root },
+      GIT_CONFIG_GLOBAL: '/dev/null', TMPDIR: root, ...extra },
   })
   const git = (...args) => {
     const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args])
@@ -121,6 +121,7 @@ if (phase === 'install') {
   const events = () => existsSync(join(root, '.runtime/events.jsonl'))
     ? readFileSync(join(root, '.runtime/events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   const gate = (...args) => run('bash', ['scripts/local-ci.sh', ...args])
+  const gateWithEnv = (extra, ...args) => run('bash', ['scripts/local-ci.sh', ...args], extra)
   const assertPass = result => assert.equal(result.status, 0, result.stdout + result.stderr)
   const plan = () => {
     const result = gate('--plan')
@@ -133,7 +134,7 @@ if (phase === 'install') {
     return JSON.parse(result.stdout)
   }
   const success = () => existsSync(join(root, '.runtime/local-ci/success'))
-  return { root, put, run, git, gate, events, assertPass, plan, selectedFiles, success }
+  return { root, put, run, git, gate, gateWithEnv, events, assertPass, plan, selectedFiles, success }
 }
 
 test('focused groups use one union run and manual selection cannot omit a required group', t => {
@@ -169,7 +170,7 @@ test('focused groups use one union run and manual selection cannot omit a requir
 test('unchanged dirty-to-committed stages reuse evidence while diagnostics force execution', t => {
   const f = fixture(t, ['frontend-wrongbook'], { commitChange: false })
   const requiredComponents = f.plan().components
-  f.assertPass(f.gate())
+  f.assertPass(f.gateWithEnv({ PHOTO_COACH_ENTRY_BROWSER: '1', WRONGBOOK_ORGANIZER_BROWSER: '1', ISSUE1074_EVIDENCE_PATH: '/synthetic/evidence.json', ISSUE1074_EVIDENCE_COMMIT: 'synthetic-commit' }))
   assert.equal(f.success(), false, 'a dirty run may cache execution but cannot certify HEAD')
   f.git('add', '.')
   f.git('commit', '-qm', 'commit the already checked bytes')
