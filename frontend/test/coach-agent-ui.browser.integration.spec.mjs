@@ -78,6 +78,7 @@ async function openFixture(browser, surface, width, theme = 'garden') {
   const route = surface === 'ordinary' ? '/student/ai-teacher?session=7' : '/student/ai-teacher/wrong-question/7'
   await page.goto(`${process.env.TEST_BASE_URL}${route}`)
   await page.waitForSelector('[data-presentation-id="question"] input[type="radio"]')
+  await page.waitForFunction(() => !document.querySelector('[data-presentation-id="question"] fieldset').disabled)
   return { page, requests, errors, failOnce() { failNext = true }, supersede() { replaceNext = true } }
 }
 
@@ -124,7 +125,8 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       await page.waitForFunction(() => document.querySelectorAll('.flow-connectors > path').length === 2)
       assert.ok(await page.$eval('[data-presentation-id="diagram"]', element => element.scrollWidth <= element.clientWidth + 1))
       for (const selector of ['.agent-presentation', '.agent-block', '.coach-agent-content']) assert.ok(await page.$$eval(selector, elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1)), `${surface} ${width} ${selector} does not overflow`)
-      await page.click(`${choice} .coach-options label:nth-of-type(5)`)
+      await page.locator(`${choice} .coach-options label:nth-of-type(5)`).click()
+      assert.equal(await page.$eval(`${choice} input:checked`, element => element.value), 'E')
       await page.type(`${choice} textarea`, '我想先解释我的理解')
       assert.equal(requests.length, 0, 'selection alone is not submission')
       await page.reload()
@@ -148,7 +150,8 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       const choice = '[data-presentation-id="question"]'
       await assertMixedRendering(page)
       for (const selector of ['.agent-presentation', '.agent-block', '.coach-agent-content']) assert.ok(await page.$$eval(selector, elements => elements.every(element => element.scrollWidth <= element.clientWidth + 1)), `${surface} ${width} smart-blue ${selector} does not overflow`)
-      await page.click(`${choice} .coach-options label:nth-of-type(2)`)
+      await page.locator(`${choice} .coach-options label:nth-of-type(2)`).click()
+      assert.equal(await page.$eval(`${choice} input:checked`, element => element.value), 'B')
       assert.equal(await page.$eval('[data-student-style]', element => element.dataset.studentStyle), 'smart-blue')
       assert.ok(await page.$eval(`${choice} .coach-options label.selected`, element => {
         const style = getComputedStyle(element)
@@ -172,7 +175,7 @@ test('Cross-message replacement disables the old draft and keeps the new card su
     for (const surface of ['ordinary', 'wrong']) {
       const fixture = await openFixture(browser, surface, 390), { page, requests, errors } = fixture
       const oldCard = '[data-presentation-id="question"]', newCard = '[data-presentation-id="replacement-question"]'
-      await page.click(`${oldCard} .coach-options label:nth-of-type(5)`)
+      await page.locator(`${oldCard} .coach-options label:nth-of-type(5)`).click()
       await page.type(`${oldCard} textarea`, '旧卡里还没提交的想法')
       fixture.supersede()
       await page.type(surface === 'ordinary' ? '.chat-input' : '[aria-label="给教练的消息"]', '换一个角度问我')
@@ -188,7 +191,7 @@ test('Cross-message replacement disables the old draft and keeps the new card su
       assert.equal(requests.length, 1, 'superseded draft cannot issue a submission')
       assert.equal(await page.$(`${newCard} input:checked`), null)
       assert.equal(await page.$eval(`${newCard} textarea`, element => element.value), '')
-      await page.click(`${newCard} .coach-options label:nth-of-type(2)`)
+      await page.locator(`${newCard} .coach-options label:nth-of-type(2)`).click()
       await page.type(`${newCard} textarea`, '新卡里的补充')
       await page.reload()
       await page.waitForSelector(`${newCard} input:checked`)
@@ -197,7 +200,7 @@ test('Cross-message replacement disables the old draft and keeps the new card su
       assert.equal(await page.$eval(`${oldCard} input:checked`, element => element.value), 'E')
       assert.equal(await page.$eval(`${oldCard} textarea`, element => element.value), '旧卡里还没提交的想法')
       assert.equal(await page.$eval(`${oldCard} fieldset`, element => element.disabled), true)
-      await page.click(`${newCard} .agent-submit`)
+      await page.locator(`${newCard} .agent-submit`).click()
       await page.waitForSelector(`${newCard} .agent-saved`)
       assert.equal(requests.length, 2)
       assert.equal(requests[1].agentSubmission.presentationId, 'replacement-question')
@@ -217,7 +220,8 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
     for (const surface of ['ordinary', 'wrong']) {
       const fixture = await openFixture(browser, surface, 390), { page, requests, errors } = fixture
       const choice = '[data-presentation-id="question"]'
-      await page.click(`${choice} .coach-options label:nth-of-type(5)`)
+      await page.locator(`${choice} .coach-options label:nth-of-type(5)`).click()
+      assert.equal(await page.$eval(`${choice} input:checked`, element => element.value), 'E')
       await page.type(`${choice} textarea`, '我想先解释我的理解')
       const composer = surface === 'ordinary' ? '.chat-input' : '[aria-label="给教练的消息"]'
       await page.type(composer, '我先用自己的话解释')
@@ -227,11 +231,11 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
       assert.equal(requests[0].agentSubmission, undefined)
       await page.waitForFunction(selector => !document.querySelector(selector).disabled, {}, `${choice} .agent-submit`)
       fixture.failOnce()
-      await page.click(`${choice} .agent-submit`)
+      await page.locator(`${choice} .agent-submit`).click()
       await page.waitForSelector(`${choice} .agent-error`)
       assert.equal(await page.$eval(`${choice} textarea`, element => element.value), '我想先解释我的理解')
       assert.equal(await page.$eval(composer, element => element.value), '', 'failed card submissions do not become free-text drafts')
-      await page.click(`${choice} .agent-submit`)
+      await page.locator(`${choice} .agent-submit`).click()
       await page.waitForSelector(`${choice} .agent-saved`)
       assert.equal(requests.length, 3)
       assert.deepEqual(requests[1].agentSubmission, requests[2].agentSubmission)
@@ -248,7 +252,8 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
       await page.reload()
       await page.waitForSelector(`${fill} [aria-label="第一个数"]`)
       assert.equal(await page.$eval(`${fill} [aria-label="第一个数"]`, element => element.value), '12')
-      await page.click(`${fill} .agent-submit`)
+      assert.equal(await page.$eval(`${fill} [aria-label="第二个数"]`, element => element.value), '24')
+      await page.locator(`${fill} .agent-submit`).click()
       await page.waitForSelector(`${fill} .agent-saved`)
       assert.deepEqual(requests[3].agentSubmission.values, { left: '12', right: '24' })
       assert.equal(requests[3].agentSubmission.blockId, 'fill-block')
