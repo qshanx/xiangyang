@@ -10,6 +10,9 @@ import sys
 
 def run(args, cwd):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    # Metadata discovery must not depend on mutable host Git configuration.
+    env.update(GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null',
+               GIT_CONFIG_NOSYSTEM='1')
     return subprocess.check_output(args, cwd=cwd, env=env, text=True,
                                    stderr=subprocess.DEVNULL, timeout=8).strip()
 

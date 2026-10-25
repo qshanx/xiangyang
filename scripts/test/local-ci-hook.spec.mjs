@@ -16,8 +16,8 @@ test('Codex hook blocks full CI before execution across worktrees', () => {
   copyFileSync(new URL('../local-ci-frontend-suites.json', import.meta.url), join(repo, 'scripts/local-ci-frontend-suites.json'))
   const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, stdio: 'pipe' })
   const plan = scope => writeFileSync(join(repo, 'scripts/local-ci-plan.mjs'), `console.log(JSON.stringify({scope:${JSON.stringify(scope)}}))`)
-  const check = (command, cwd = repo, extra = {}) => {
-    const output = execFileSync('python3', [hook], { input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command, ...extra } }), encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
+  const check = (command, cwd = repo, extra = {}, environment = {}) => {
+    const output = execFileSync('python3', [hook], { input: JSON.stringify({ tool_name: 'Bash', cwd, tool_input: { command, ...extra } }), encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...environment } })
     return output ? JSON.parse(output).hookSpecificOutput.permissionDecision : 'pass'
   }
   try {
@@ -35,6 +35,17 @@ test('Codex hook blocks full CI before execution across worktrees', () => {
       'bash scripts/local-ci.sh --plan && bash scripts/local-ci.sh --full --reason test',
       "zsh -lc 'bash scripts/local-ci.sh --full --reason test'",
     ]) assert.equal(check(command), 'deny', command)
+    const home = join(root, 'synthetic-home')
+    mkdirSync(home)
+    const environment = { HOME: home, GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+    writeFileSync(join(home, '.gitconfig'), '# synthetic default Git configuration\n')
+    assert.equal(check('bash scripts/local-ci.sh --full --reason test', repo, {}, environment), 'deny')
+    writeFileSync(join(home, '.gitconfig'), '[synthetic invalid config\n')
+    assert.equal(check('bash scripts/local-ci.sh --full --reason test', repo, {}, environment), 'deny',
+      'invalid default host Git config cannot make the actual Python guard fail open')
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'configuration-python-hook-git-isolation',
+      actualPythonHook: true, changedDefaultGitConfig: true, decision: 'deny' }))
     assert.equal(check('bash scripts/local-ci.sh', sibling), 'deny')
     assert.equal(check(`cd '${repo}' && bash scripts/local-ci.sh`, root), 'deny')
     assert.equal(check(`bash '${repo}/scripts/local-ci.sh'`, root), 'deny')

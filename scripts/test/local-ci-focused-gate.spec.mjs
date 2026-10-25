@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { spawn, spawnSync } from 'node:child_process'
 
 const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
@@ -283,18 +284,33 @@ fi
   assert.ok(execution.sourceLog); assert.ok(execution.originalCompletedAt)
   assert.equal(typeof execution.originalElapsedMs, 'number')
 
+  f.put('.runtime/fail-config-archive', 'fail\n')
+  const archiveFailed = f.gate('--partial', 'config', '--reason', 'check uncached HEAD archive')
+  assert.notEqual(archiveFailed.status, 0)
+  assert.match(archiveFailed.stdout, /FAIL configuration-archive/)
+  const archiveReport = archiveFailed.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const archiveExecution = JSON.parse(readFileSync(join(f.root, archiveReport[1], 'configuration-execution.json')))
+  assert.equal(archiveExecution.result, 'reused'); assert.equal(archiveExecution.cacheDecision, 'hit')
+  assert.equal(count(), 1, 'configuration can hit while the actual HEAD archive fails independently')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  rmSync(join(f.root, '.runtime/fail-config-archive'))
+  f.assertPass(f.gate())
+  assert.equal(count(), 2, 'archive failure recovery still forces configuration execution')
+  f.assertPass(f.gate('--verify'))
+
   f.put('.runtime/fail-config-pg', 'fail\n')
   assert.notEqual(f.gate('--partial', 'config', '--reason', 'check uncached postgres').status, 0)
-  assert.equal(count(), 1, 'configuration can hit while PostgreSQL fails independently')
+  assert.equal(count(), 2, 'configuration can hit while PostgreSQL fails independently')
   assert.equal(f.success(), false)
   assert.notEqual(f.gate('--verify').status, 0)
   rmSync(join(f.root, '.runtime/fail-config-pg'))
   f.assertPass(f.gate())
-  assert.equal(count(), 2, 'PostgreSQL failure recovery still forces configuration execution')
+  assert.equal(count(), 3, 'PostgreSQL failure recovery still forces configuration execution')
 
   f.put('frontend/src/unknown-shared.ts', 'export const value = 1\n')
   assert.notEqual(f.gate('--partial', 'config', '--reason', 'cannot omit frontend').status, 0)
-  assert.equal(count(), 2, 'coverage rejection happens before reuse')
+  assert.equal(count(), 3, 'coverage rejection happens before reuse')
   rmSync(join(f.root, 'frontend/src/unknown-shared.ts'))
   f.put('.runtime/fail-config', 'fail\n')
   const failed = f.gate('--check', 'config')
@@ -303,10 +319,10 @@ fi
   assert.notEqual(f.gate('--verify').status, 0)
   assert.equal(existsSync(join(f.root, '.runtime/local-ci/stage-cache/configuration.json')), false)
   assert.notEqual(f.gate().status, 0, 'default recovery must expose the same failure')
-  assert.equal(count(), 4)
+  assert.equal(count(), 5)
   rmSync(join(f.root, '.runtime/fail-config'))
   f.assertPass(f.gate())
-  assert.equal(count(), 5, 'revoked proof recovery must execute config')
+  assert.equal(count(), 6, 'revoked proof recovery must execute config')
   f.assertPass(f.gate('--verify'))
   evidence('configuration-diagnostic-commit-reuse', f.events(), {
     result: execution.result, cacheDecision: execution.cacheDecision,
@@ -314,7 +330,8 @@ fi
     sourceLog: execution.sourceLog, originalElapsedMs: execution.originalElapsedMs,
     elapsedMs: execution.elapsedMs, cleanProofVerified: true, omittedCoverageRejected: true,
     postgresAlwaysExecuted: true, postgresFailureRevokedProof: true,
-    archiveTreesRechecked: archiveTrees.length,
+    archiveTreesRechecked: archiveTrees.length, archiveFailureCacheDecision: archiveExecution.cacheDecision,
+    archiveFailureRevokedProof: true, archiveFailureRecoveryVerified: true,
   })
 })
 
@@ -386,7 +403,7 @@ node scripts/fixture-config.cjs
 
 test('an external TS_NODE_PROJECT changed at the same path cannot hide an actual ts-node failure', t => {
   const f = fixture(t, [], { commitChange: false })
-  const register = realpathSync(new URL('../../backend/node_modules/ts-node/register/index.js', import.meta.url).pathname)
+  const register = realpathSync(fileURLToPath(new URL('../../backend/node_modules/ts-node/register/index.js', import.meta.url)))
   const project = join(f.root, '.runtime/external-tsconfig.json')
   f.put('.runtime/external-tsconfig.json', '{"compilerOptions":{"module":"commonjs"}}\n')
   f.put('scripts/local-ci-config.sh', `set -e
