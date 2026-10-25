@@ -64,6 +64,10 @@ test('planner verifies the complete working tree diff against the real baseline'
   const root = mkdtempSync(join(tmpdir(), 'read-aloud-plan-'))
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
+  env.GIT_CONFIG_SYSTEM = '/dev/null'
+  env.GIT_CONFIG_NOSYSTEM = '1'
+  env.GIT_ATTR_NOSYSTEM = '1'
+  env.XDG_CONFIG_HOME = '/dev/null'
   const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, env, encoding: 'utf8' }).trim()
   const moduleUrl = new URL('../local-ci-plan.mjs', import.meta.url).href
   const plan = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { changes } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(changes('HEAD', 'fixture')))`], { cwd: root, env, encoding: 'utf8' }))
@@ -449,6 +453,10 @@ test('planner validates prompt changes against Git, including untracked and dele
   const root = mkdtempSync(join(tmpdir(), 'diagram-plan-'))
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
+  env.GIT_CONFIG_SYSTEM = '/dev/null'
+  env.GIT_CONFIG_NOSYSTEM = '1'
+  env.GIT_ATTR_NOSYSTEM = '1'
+  env.XDG_CONFIG_HOME = '/dev/null'
   const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd:root, env, encoding:'utf8' }).trim()
   const moduleUrl = new URL('../local-ci-plan.mjs', import.meta.url).href
   const plan = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `import { changes } from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(changes('HEAD', 'fixture')))`], {cwd:root, env, encoding:'utf8'}))
@@ -501,6 +509,10 @@ test('#911 exact reviewed before/after trees select partial and reject drift or 
   const root = mkdtempSync(join(tmpdir(), 'manual911-plan-'))
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
+  env.GIT_CONFIG_SYSTEM = '/dev/null'
+  env.GIT_CONFIG_NOSYSTEM = '1'
+  env.GIT_ATTR_NOSYSTEM = '1'
+  env.XDG_CONFIG_HOME = '/dev/null'
   const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, env, encoding: 'utf8' }).trim()
   const files = ['backend/prisma/schema.prisma', 'backend/prisma/migrations/20260927000000_manual_photo_collection/migration.sql', 'backend/scripts/test-photo-study-postgres.sh', 'design.md']
   const before = '07e93fa492796c2c9206341f4b909b9dac4379a5'

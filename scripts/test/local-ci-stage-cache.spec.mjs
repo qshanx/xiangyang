@@ -1,8 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import os from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { runStage } from '../local-ci-stage-cache.mjs'
@@ -38,7 +40,8 @@ else console.log(${JSON.stringify(tap)});
   for (const binary of ['npm', 'bash', 'chrome']) { put(`bin/${binary}`, entry); execFileSync('chmod', ['+x', join(root, 'bin', binary)]) }
   git('init', '-q'); git('config', 'user.name', 'CI Fixture'); git('config', 'user.email', 'ci-fixture@example.invalid')
   git('add', '.'); git('commit', '-qm', 'fixture')
-  const env = { PATH: `${root}/bin:${process.env.PATH}`, LOCAL_CI_STRICT: '1', CHROME_EXECUTABLE_PATH: join(root, 'bin/chrome') }
+  const env = { PATH: `${root}/bin:${process.env.PATH}`, LOCAL_CI_STRICT: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', CHROME_EXECUTABLE_PATH: join(root, 'bin/chrome') }
   const run = async (extra = {}, phase = 'frontend-student-learning', command = unit) => {
     let output = ''
     const stream = { write(value) { output += value.toString() } }
@@ -174,6 +177,118 @@ test('force execution exposes failures, removes old success and rejects damaged 
     const incomplete = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/incomplete/frontend-student-learning-execution.json')))
     assert.equal(incomplete.cacheWriteReason, 'incomplete-log')
     assert.equal(existsSync(f.record()), false)
+  } finally { f.cleanup() }
+})
+
+test('hostname drift during execution does not masquerade as changed source input', async t => {
+  const f = fixture()
+  let calls = 0
+  t.mock.method(os, 'hostname', () => `synthetic-network-name-${++calls}`)
+  syncBuiltinESMExports()
+  try {
+    const result = await f.run()
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'hostname-drift-during-stage', status: result.status,
+      hostnameReads: calls, output: result.output }))
+    assert.equal(result.status, 0, result.output)
+    assert.match((await f.run()).output, /^REUSE /)
+    assert.equal(f.count(), 1)
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); f.cleanup() }
+})
+
+test('independent CLI calls bind stable machine identity instead of network hostname', () => {
+  const f = fixture()
+  const metadata = join(f.root, '.runtime/machine.json'), preload = join(f.root, '.runtime/machine.cjs')
+  f.put('.runtime/machine.cjs', `const fs=require('node:fs'),os=require('node:os'),cp=require('node:child_process');
+const read=fs.readFileSync,exec=cp.execFileSync,meta=()=>JSON.parse(read(${JSON.stringify(metadata)},'utf8'));
+os.hostname=()=>meta().hostname;
+cp.execFileSync=(cmd,...args)=>cmd==='/usr/sbin/ioreg'?'"IOPlatformUUID" = "'+meta().uuid+'"':exec(cmd,...args);
+fs.readFileSync=(p,...args)=>p==='/etc/machine-id'?meta().uuid.replaceAll('-',''):read(p,...args);
+require('node:module').syncBuiltinESMExports();
+`)
+  const write = (hostname, uuid) => writeFileSync(metadata, JSON.stringify({ hostname, uuid }))
+  const run = name => {
+    const report = `.runtime/local-ci/machine-${name}`
+    execFileSync(process.execPath, ['--require', preload, script, 'frontend-student-learning', '--', ...unit], {
+      cwd: f.root, env: { ...f.env, LOCAL_CI_REPORT: report }, stdio: 'pipe',
+    })
+    return JSON.parse(readFileSync(join(f.root, report, 'frontend-student-learning-execution.json')))
+  }
+  try {
+    const first = '11111111-1111-4111-8111-111111111111', second = '22222222-2222-4222-8222-222222222222'
+    write('synthetic-before', first)
+    assert.equal(run('first').cacheWriteReason, 'stored')
+    write('synthetic-after', first)
+    const renamed = run('renamed')
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'stable-machine-hostname-rename',
+      result: renamed.result, cacheDecision: renamed.cacheDecision, actualExecutions: f.count() }))
+    assert.equal(renamed.result, 'reused'); assert.equal(renamed.cacheDecision, 'hit'); assert.equal(f.count(), 1)
+    write('synthetic-after', second)
+    assert.equal(run('other-machine').result, 'executed'); assert.equal(f.count(), 2)
+    write('synthetic-after', 'unavailable')
+    const unavailable = run('unavailable')
+    assert.equal(unavailable.result, 'executed'); assert.equal(unavailable.cacheWriteReason, 'fingerprint-error')
+    assert.equal(existsSync(f.record()), false)
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'stable-machine-boundary',
+      otherMachineExecuted: true, unavailableIdentityUncached: true, actualExecutions: f.count() }))
+  } finally { f.cleanup() }
+})
+
+test('configuration reuse binds repository-wide inputs, backend locks, tools and backend environment', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    const command = ['bash', 'scripts/local-ci-config.sh']
+    const run = extra => f.run({ LOCAL_CI_REPORT: '.runtime/local-ci/config-inputs',
+      CODEX_APP_TOOLS_PIPE_PATH: '/synthetic/host-control',
+      DATABASE_URL: 'postgresql://codex@127.0.0.1:1/local_ci_unavailable', ...extra }, 'configuration', command)
+    assert.equal((await run({ LOCAL_CI_FORCE_RUN: '1' })).status, 0)
+    assert.match((await run()).output, /^REUSE /)
+    for (const file of ['AGENTS.md', 'backend/prisma/schema.prisma', 'unknown-config.json',
+      'backend/node_modules/.package-lock.json']) {
+      const before = f.count()
+      f.put(file, 'changed configuration input')
+      assert.match((await run()).output, /CACHE MISS .* \(inputs-changed\)/)
+      assert.equal(f.count(), before + 1, file)
+    }
+    f.put('bin/npm', readFileSync(join(f.root, 'bin/npm'), 'utf8') + '// changed tool bytes\n')
+    assert.match((await run()).output, /CACHE MISS .* \(inputs-changed\)/)
+    assert.match((await run({ PHOTO_COACH_ENTRY_BROWSER: '1' })).output, /CACHE MISS .* \(environment-changed\)/)
+    assert.match((await run({ CODEX_APP_TOOLS_PIPE_PATH: '/synthetic/other-control' })).output, /CACHE MISS .* \(environment-changed\)/)
+    assert.match((await run({ ISSUE1074_EVIDENCE_PATH: '/synthetic/private-input' })).output, /CACHE MISS .* \(external-input\)/)
+    assert.equal(existsSync(f.record('configuration')), false)
+    for (const name of ['TS_NODE_PROJECT', 'TS_NODE_CWD', 'TS_NODE_COMPILER', 'TS_NODE_COMPILER_OPTIONS', 'PERL5OPT', 'PERL5LIB', 'PERLLIB']) {
+      assert.match((await run({ [name]: '/synthetic/external-ts-node-input' })).output, /CACHE MISS .* \(external-input\)/)
+      assert.equal(existsSync(f.record('configuration')), false)
+    }
+    await run()
+    f.put('.runtime/local-ci/stage-cache/configuration.log', tap + 'corrupted')
+    assert.match((await run()).output, /CACHE MISS .* \(invalid-log\)/)
+    f.put('.runtime/local-ci/stage-cache/npm-global-unset', 'synthetic unexpected configuration')
+    assert.match((await run()).output, /CACHE MISS .* \(external-input\)/)
+    assert.equal(existsSync(f.record('configuration')), false)
+    rmSync(join(f.root, '.runtime/local-ci/stage-cache/npm-global-unset'))
+    f.put('backend/.env', 'PRIVATE_SYNTHETIC_INPUT=never-read')
+    assert.match((await run()).output, /CACHE MISS .* \(local-env-file\)/)
+  } finally { f.cleanup() }
+})
+
+test('configuration source selection preserves caller global ignores without reading ignored private links', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    const home = join(f.root, '.runtime/caller-home')
+    const ignore = join(f.root, '.runtime/caller-ignore')
+    f.put('.runtime/caller-home/.gitconfig', '[core]\n excludesFile = ' + JSON.stringify(ignore) + '\n')
+    f.put('.runtime/caller-ignore', 'globally-private\n')
+    f.put('.runtime/private-target', 'synthetic private input never opened')
+    symlinkSync(join(f.root, '.runtime/private-target'), join(f.root, 'globally-private'))
+    const run = () => f.run({ HOME: home, GIT_CONFIG_GLOBAL: undefined, GIT_CONFIG_PARAMETERS: undefined },
+      'configuration', ['bash', 'scripts/local-ci-config.sh'])
+    assert.equal((await run()).status, 0)
+    assert.match((await run()).output, /^REUSE /)
+    assert.equal(f.count(), 1, 'caller-ignored private links must not enter source enumeration')
   } finally { f.cleanup() }
 })
 

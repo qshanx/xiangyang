@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -10,6 +10,10 @@ test('shared hook verifies the pushing worktree and reuses its partial proof', (
   const root = join(temp, 'main'), sibling = join(temp, 'task'), remote = join(temp, 'remote.git')
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
+  env.GIT_CONFIG_SYSTEM = '/dev/null'
+  env.GIT_CONFIG_NOSYSTEM = '1'
+  env.GIT_ATTR_NOSYSTEM = '1'
+  env.XDG_CONFIG_HOME = '/dev/null'
   const run = (cmd, args, cwd = root, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env, ...extra })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   try {
@@ -45,6 +49,10 @@ test('pre-push stops before unverified full CI and only starts an eligible parti
   const marker = join(temp, 'ci-runs')
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
+  env.GIT_CONFIG_SYSTEM = '/dev/null'
+  env.GIT_CONFIG_NOSYSTEM = '1'
+  env.GIT_ATTR_NOSYSTEM = '1'
+  env.XDG_CONFIG_HOME = '/dev/null'
   const run = (cmd, args, cwd = root, extra = {}) => spawnSync(cmd, args, { cwd, encoding: 'utf8', env, ...extra })
   const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
   try {
@@ -70,14 +78,14 @@ esac
     assert.notEqual(push('full').status, 0)
     assert.notEqual(push('full', true).status, 0)
     assert.notEqual(push('backend', true).status, 0)
-    assert.equal(run('test', ['-e', marker]).status, 1, 'full must not start CI')
+    assert.equal(existsSync(marker), false, 'full must not start CI')
     mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
     writeFileSync(join(root, '.runtime/local-ci/automatic-paused'), 'user paused')
     assert.equal(push('full').status, 0, 'shared pause applies in linked worktree')
-    assert.equal(run('test', ['-e', marker]).status, 1, 'pause must not start CI')
+    assert.equal(existsSync(marker), false, 'pause must not start CI')
     rmSync(join(root, '.runtime/local-ci/automatic-paused'))
     const partial = push('backend')
     assert.equal(partial.status, 0, partial.stdout + partial.stderr)
-    assert.equal(run('test', ['-e', marker]).status, 0, 'partial starts CI')
+    assert.equal(existsSync(marker), true, 'partial starts CI')
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
