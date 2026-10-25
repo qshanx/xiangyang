@@ -552,7 +552,7 @@ function restoreReviewSelection() {
   const courseId = routePositiveId('reviewCourse')
   if ((route.query[structuredReviewQueryKey] === String(structuredReviewSource.documentId)
       && (!structuredBook.value || filteredStructuredBook.value))
-    || (courseId === null && filteredStructuredBook.value)) {
+    || (courseId === null && (!structuredBook.value || filteredStructuredBook.value))) {
     selectedBookKey.value = `document:${structuredReviewSource.documentId}`
     chooseBook()
     return
@@ -574,7 +574,13 @@ function restoreReviewSelection() {
 function retainReviewSelection() {
   if (selectedGradeId.value !== null && !reviewFacets.value.some(book => book.gradeId === selectedGradeId.value)) selectedGradeId.value = null
   if (selectedSubjectId.value !== null && !subjectOptions.value.some(subject => subject.id === selectedSubjectId.value)) selectedSubjectId.value = null
-  if (isStructuredDocument.value) { void loadStructuredDocument(); return }
+  if (isStructuredDocument.value) {
+    if (structuredBook.value && !filteredStructuredBook.value) {
+      selectedBookKey.value = reviewEntries.value[0]?.key || ''
+      chooseBook()
+    } else void loadStructuredDocument()
+    return
+  }
   if (!filteredBooks.value.some(book => book.courseId === selectedCourseId.value)) {
     selectedCourseId.value = filteredBooks.value[0]?.courseId ?? null
     selectPoint(pointOrder.value[0] ?? null)

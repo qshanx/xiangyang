@@ -1478,7 +1478,9 @@ export class RetrievalService {
     const match = matches[0]
     const chunks = await this.readyVersionChunks({ id: match.documentId }, snapshot)
     const chunk = chunks.find(row => row.documentId === match.documentId && row.documentVersionId === match.versionId
-      && row.metadata?.pageStart <= match.page && (row.metadata?.pageEnd || row.metadata?.pageStart) >= match.page)
+      && (Array.isArray(row.metadata?.sourcePages)
+        ? row.metadata.sourcePages.includes(match.page)
+        : row.metadata?.pageStart === match.page && (row.metadata?.pageEnd || row.metadata?.pageStart) === match.page))
     if (!chunk) return null
     const selection = snapshot.get(match.documentId)!
     return {

@@ -525,7 +525,11 @@ test('browser reads every book page and full body, then confirms the current sou
       return request.continue()
     })
     await teacherPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
-    await teacherPage.waitForFunction(() => Boolean(document.querySelector('.review-read-only, .notice.error')), { timeout: 5000 })
+    await teacherPage.waitForFunction(() => document.querySelector('#review-book') && !document.querySelector('#review-book').disabled)
+    assert.equal(await teacherPage.$eval('#review-book', element => element.value), 'document:522', '新版未授权时保持默认新版并提示错误')
+    assert.match(await teacherPage.$eval('.native-version-review [role="alert"]', element => element.textContent), /HTTP 403/)
+    await teacherPage.select('#review-book', 'course:1')
+    await teacherPage.waitForSelector('.review-read-only', { timeout: 5000 })
     assert.equal(await teacherPage.$('.review-read-only') !== null, true, `教师只读页面未加载：${await teacherPage.$eval('.textbook-review', el => el.textContent)}`)
     assert.equal(await teacherPage.$('a[href="/teacher/textbook-knowledge-review"]') !== null, true, '具备读取权限的教师应看到教材复核入口')
     assert.equal(await teacherPage.$('#review-note'), null, '教师只读页不得显示旧知识点审批备注')
@@ -646,7 +650,7 @@ test('native V18 review is visible separately from the old course and reads the 
     if (path === '/api/knowledge-admin') return reply(res, { list: [], total: 0 })
     if (path === '/api/auth/me') return reply(res, { activeRole: 'admin_authorized', availableRoles: ['admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] })
     if (path === '/api/courses-admin/textbook-reviews') return reply(res, { page: 1, pageSize: 20, total: 1, hasMore: false, items: [oldBook, { ...oldBook, courseId: 80, courseName: '合成八年级英语', gradeId: 8, gradeName: '八年级', subjectId: 3, subjectName: '英语', chapters: [] }, { ...oldBook, courseId: 81, courseName: '合成七年级英语', subjectId: 3, subjectName: '英语', chapters: [] }] })
-    if (path === '/api/knowledge-admin/63') return deny === 'metadata' ? reply(res, {}, 403) : reply(res, kb)
+    if (path === '/api/knowledge-admin/63') return deny.startsWith('metadata') ? reply(res, {}, deny === 'metadata500' ? 500 : 403) : reply(res, kb)
     if (path === '/api/knowledge-admin/documents/522/content') {
       if (deny === 'content') return reply(res, {}, 403)
       const data = { source: 'version_blocks', fileInfo: { id: 522, versionRef: contentVersion }, structuredTextbook: fixture.textbook, contents: fixture.contents }
@@ -740,6 +744,30 @@ test('native V18 review is visible separately from the old course and reads the 
     const recoveryChecks = []
     for (const width of widths) {
       await page.setViewport({ width, height: 900 })
+      for (const failure of ['metadata', 'metadata500']) for (const query of ['', '?reviewGrade=6&reviewSubject=2']) {
+        deny = failure
+        const requestStart = requests.length
+        await open(query)
+        await page.waitForFunction(() => document.querySelector('#review-book') && !document.querySelector('#review-book').disabled)
+        assert.equal(await page.$eval('#review-book', element => element.value), 'document:522', '首次新版读取失败不能选择旧教材')
+        await page.waitForFunction(() => document.querySelector('.native-version-review [role="alert"]')?.textContent.includes('结构化新版'))
+        assert.equal(await page.$('.reading'), null)
+        assert.equal(new URL(page.url()).searchParams.get('reviewDocument'), '522')
+        assert.ok(!requests.slice(requestStart).some(request => /textbook-reviews\/points\//.test(request.path)), '首次失败不能读取旧知识点')
+        deny = ''
+        await page.locator('.native-version-head .el-button').click()
+        await page.waitForSelector('.native-version-review .knowledge')
+        assert.equal(await page.$eval('#review-book', element => element.value), 'document:522', '重试成功保留默认新版')
+        assert.ok(!requests.slice(requestStart).some(request => /textbook-reviews\/points\//.test(request.path)))
+      }
+      deny = 'metadata'
+      await open('?reviewGrade=8&reviewSubject=3')
+      await page.waitForFunction(() => document.querySelector('#review-book') && !document.querySelector('#review-book').disabled)
+      assert.equal(await page.$eval('#review-book', element => element.value), 'document:522', '元数据未知时保持错误，不推断筛选归属')
+      deny = ''
+      await page.locator('.native-version-head .el-button').click()
+      await page.waitForFunction(() => document.querySelector('#review-book')?.value === 'course:80')
+      assert.equal(await page.$('.native-version-review'), null, '重读成功后按服务器元数据尊重已选筛选')
       await open('?reviewCourse=62&reviewPoint=6201')
       await page.waitForFunction(() => document.querySelector('.reading')?.textContent.includes('旧课程记录正文'))
       assert.equal(await page.$eval('#review-book', element => element.value), 'course:62')
@@ -782,7 +810,7 @@ test('native V18 review is visible separately from the old course and reads the 
       pending.splice(0).forEach(release => release()); delayContent = false
       await page.waitForFunction(() => location.pathname === '/teacher/knowledge-base')
       assert.equal(await page.$('.native-version-review'), null)
-      recoveryChecks.push({ width, legacyCourseDeepLinkPreserved: true, metadata403FailsClosed: true, content403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true })
+      recoveryChecks.push({ width, initialMetadata403Recovery: true, initialMetadata500Recovery: true, filteredInitialRecovery: true, metadataRecoveryHonorsFilters: true, noLegacyFallbackOnInitialFailure: true, legacyCourseDeepLinkPreserved: true, metadata403FailsClosed: true, content403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true })
     }
     assert.equal(requests.some(request => request.method !== 'GET'), false)
     assert.equal(requests.some(request => request.path.includes('/student/')), false)

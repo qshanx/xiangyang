@@ -222,7 +222,7 @@ test('native同页小节保留原栏目末页，图号从当前清单定位而�
   const chapters = [{ title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-2', sectionCode: '1-2', title: '图形的全等' }, { lessonRef: 'lesson:1-3', sectionCode: '1-3', title: '全等的条件' }] }]
   const structured = { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters, figures: [{ caption: '图1-23', figureRef: 'fixture:f1', physicalPageNumber: 24, description: '不得把题卡或描述加入普通RAG', dataUrl: 'data:image/webp;base64,PRIVATE' }] }
   const sources = [{ pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23,24,25,26], sourceOnly: true } }, { pageNumber: 26, metadata: { lessonRef: 'lesson:1-3', sourcePages: [26,27], sourceOnly: true } }]
-  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形称为全等图形。', metadata: { sectionCode: '1-2', sectionPath: '图形的全等', pageStart: 23, pageEnd: 25 } }]
+  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形称为全等图形。', metadata: { sectionCode: '1-2', sectionPath: '图形的全等', pageStart: 23, pageEnd: 25, sourcePages: [23, 24, 25] } }]
   const prisma: any = {
     knowledgeDocument: { findMany: async () => [pdf] }, documentOutlineVersion: { findMany: async () => [] },
     knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: structured } }) },
@@ -246,6 +246,19 @@ test('native同页小节保留原栏目末页，图号从当前清单定位而�
   const ambiguous = await service.retrieve('图1-23在第几页？', [63])
   assert.ok(ambiguous.every(row => row.retrievalKind !== 'figure_location'), '同图号不唯一不能假报准确定位')
   structured.figures.pop()
+  chunks[0].metadata.sourcePages = [23, 25]
+  const gap = await service.retrieve('图1-23在哪页？', [63])
+  assert.ok(gap.every(row => row.retrievalKind !== 'figure_location'), '范围中的空缺页不是chunk实际正文页')
+  chunks[0].metadata.sourcePages = []
+  const empty = await service.retrieve('图1-23在哪页？', [63])
+  assert.ok(empty.every(row => row.retrievalKind !== 'figure_location'), '空的明确来源集合不能回退范围')
+  delete (chunks[0].metadata as any).sourcePages
+  const unknown = await service.retrieve('图1-23在哪页？', [63])
+  assert.ok(unknown.every(row => row.retrievalKind !== 'figure_location'), '多页范围缺精确来源时不能伪造图页')
+  chunks[0].metadata.sourcePages = [23, 24, 25]
+  const restored = await service.retrieve('图1-23在哪页？', [63])
+  assert.equal(restored[0].retrievalKind, 'figure_location')
+  assert.equal(restored[0].pageStart, 24)
   assert.deepEqual({ structured, sources, chunks }, before)
 })
 
