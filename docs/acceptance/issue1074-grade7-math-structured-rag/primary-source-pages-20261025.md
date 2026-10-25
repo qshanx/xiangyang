@@ -1233,3 +1233,44 @@ ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads 
 ```
 
 早期私有工具的相对路径/模块查找错误不计产品红例。真实业务红例均明确到达错误页码断言。旧源码HTTP运行只暂换本任务源文件，finally已逐字节恢复；未创建/修改ready元数据。
+
+
+## 同页接续与图号定位补正
+
+真实生产8组请求均收到done且保存完成，但语义核对仍有失败：1-2定位23–25截掉同页26的练习；图1-23未能报出清单已声明的24页；第一章复现早页目录问题。协议完成不代表AC-08通过。已取消本任务仍在排队的3673 CI，未中断其他任务，不将其计为成功。
+
+同例实际OutlineService/RetrievalService红例7通过1失败，精确为25!==26；保留原栏目pageEnd后，不依赖下一节起页减一。v3图号只读当前manifest的唯一caption/physicalPageNumber，仅附定位与未传像素说明，使用同版覆盖该页的真实chunk；不复制图描述、题卡或图片。SourceCitation对图号定位保留准确页而不是合并chunk的全页范围。歧义图号不返回伪造定位，其他解析器不新增图定位行为。
+
+本轮定向实际服务38/38，真实HTTP/隔离PostgreSQL1/1。HTTP夹具经正常导入构建native版本，sourceOnly原解与下节共用第2页；actual RetrievalService + SourceCitationService从落库清单取图1-1精确第1页（底层chunk跨两页），versionRef/sourceHash保持，全部ready contents深比较不变。初次HTTP尝试因沙箱EPERM未启动；随后测试类型可空错误修正为undefined，均不记通过。未运行全量；正式CI证明随后另补。
+
+源码及原始证据摘要：
+
+```json
+{
+  "sourceSha256": {
+    "backend/src/outline/outline.service.ts": "18022a6839120791999be2572d2f1f7223478aa94bee82b985c10ff2175e6805",
+    "backend/src/rag/retrieval.service.ts": "fa4a5346910901da6bf3f45f039cc621cc4548c1ea5021ffab807fc65f973be5",
+    "backend/src/rag/source-citation.service.ts": "94ef6246bfef538916b11a0c63b5f0f1b0a1198cce188b70a2f9d0f785c11316",
+    "backend/test/retrieval-document-scoped-version-read.spec.ts": "32d21ee20b0055a144544b5fe0a225fe7cb292ddfe8433c69c702e2de2fcdbc3",
+    "backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts": "74985e8ca398a06b84a1137fd7a66408957adbfd29e5c6068a488bd401e562e2"
+  },
+  "privateLogSha256": {
+    "figure-overlap-red.log": "c30ee235c70ae3e0cefd763bf5b103eeb562083e225150db7f48edef808a4605",
+    "figure-overlap-green-typed.log": "c1494e8b19b030de4a2032ae8e0567cb77548ae447e0f0839628b57191e567e0",
+    "figure-overlap-http-green.log": "63ec54dd06c2616589445330dd408833d6ebb61dcdc719cc1d6c54dc5afc20f9"
+  },
+  "unit": {
+    "tests": 38,
+    "pass": 38,
+    "fail": 0,
+    "skip": 0
+  },
+  "realHttpPostgres": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "skip": 0
+  },
+  "worktreeState": "targeted diagnostics before clean commit; not a formal release proof"
+}
+```

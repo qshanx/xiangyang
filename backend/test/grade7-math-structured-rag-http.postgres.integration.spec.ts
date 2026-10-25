@@ -29,6 +29,8 @@ import { OcrService } from '../src/ocr/ocr.service'
 import { TUTOR_QUALITY_FEEDBACK } from '../src/learning-core/public/v1'
 import { BlockifyService } from '../src/blockify/blockify.service'
 import { EmbeddingService } from '../src/rag/embedding.service'
+import { RetrievalService } from '../src/rag/retrieval.service'
+import { SourceCitationService } from '../src/rag/source-citation.service'
 import { DocumentVersionQualityReviewService } from '../src/knowledge-admin/document-version-quality-review.service'
 import { readStructuredTextbookPackageV3 } from '../src/knowledge-admin/structured-textbook-package-v3'
 import { checkV18Readback } from '../src/knowledge-admin/grade7-math-v18-release-import.cli'
@@ -581,7 +583,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const nativeCard = { questionRef: 'native:q1', lessonRef: 'native:l1', role: 'exercise', sourceColumn: '思考与练习', stem: pages[0], parts: [], options: [], sourceSpans: [fullSpan(1)], figureRefs: ['native:f1'], knowledgePointRefs: ['native:k1'], mappingRationale: '比较全等图形。', reviewState: 'pending_human_review', answerKey: null, scoring: { mode: 'unscored', answerKey: null }, sourceSolution: { text: pages[1].replace(/ {4}/g, ''), sourceSpans: [fullSpan(2)], figureRefs: [] } }
     const nativeCards = { schemaVersion: 'xiangyang.textbook-question-cards/local-v3', sourceSha256: sourceHash, cards: [nativeCard, { ...nativeCard, questionRef: 'native:q2', lessonRef: 'native:l2', role: 'activity', stem: '', parts: [{ partRef: 'native:p1', text: pages[1], subparts: [{ partRef: 'native:p2', text: pages[1] }] }], sourceSpans: [fullSpan(2)], figureRefs: [], sourceSolution: null, contextQuestionRefs: ['native:q1'] }] }
     const nativeBook = { schemaVersion: 'xiangyang.textbook-local-review/v3', sourceSha256: sourceHash, revision: 'native-v18-fixture', textbook: { textbookRef: 'native:book', sourceSha256: sourceHash, physicalPageCount: 2 }, limits: payload.bookPackage.limits,
-      sourceCatalog: { sourcePages: payload.bookPackage.sourceCatalog.sourcePages, figures: [{ figureRef: 'native:f1', physicalPageNumber: 1, normalizedLTRB: [.1, .1, .5, .34500000000000003], ownerQuestionRefs: ['native:q1'], knowledgePointRefs: ['native:k1'] }] },
+      sourceCatalog: { sourcePages: payload.bookPackage.sourceCatalog.sourcePages, figures: [{ figureRef: 'native:f1', caption: '图1-1', physicalPageNumber: 1, normalizedLTRB: [.1, .1, .5, .34500000000000003], ownerQuestionRefs: ['native:q1'], knowledgePointRefs: ['native:k1'] }] },
       structure: { chapters: [{ chapterRef: 'native:c1', title: '第一章 图形初步', lessons: [{ lessonRef: 'native:l1', sectionCode: '1-1', title: '图形的全等', sourcePageRefs: ['source-page:001'], knowledgePoints: [nativePoint], questionRefs: ['native:q1'] }, { lessonRef: 'native:l2', sectionCode: '1-2', title: '跨节回顾', sourcePageRefs: ['source-page:002'], knowledgePoints: [], questionRefs: ['native:q2'] }] }] },
       deliveryAssets: [{ figureRef: 'native:f1', dataUrl: 'data:image/webp;base64,' + image.toString('base64'), sha256: sha256(image), originalPngSha256: 'b'.repeat(64), encoding: 'lossless_webp' }] }
     const nativeManifest = { ...payload.manifest, outline: payload.manifest.outline.map(chapter => ({ ...chapter, sections: [...chapter.sections, { sectionNo: '2', sectionCode: '1-2', sectionTitle: '跨节回顾', pageNumber: 2 }] })), source: { ...payload.manifest.source, edition: 'native-v18-fixture' } }
@@ -661,6 +663,23 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const directoryMeaning = (rows: any[]) => rows.map(row => ({ chapterLabel: row.chapterLabel, chapterTitle: row.chapterTitle,
       pageStart: row.pageStart, pageEnd: row.pageEnd, sections: row.sections.map((section: any) => [section.sectionCode, section.sectionTitle, section.pageNumber]) }))
     assert.deepEqual(directoryMeaning(genericDocument.outlines), directoryMeaning(projectedDocument.outlines))
+    assert.equal(genericDocument.outlines[0].sections[0].pageEnd, 2, '本节原解与下节共用第2页，不截成第1页')
+    const retrieval = new RetrievalService(prisma, { isLexicalMode: () => true } as any, new OutlineService(prisma))
+    const figureResults = await retrieval.retrieve('图1-1所在本册PDF物理页？是否实际看到了原图？', [genericKb.id], 5, [genericVersion.documentId], undefined, new Map([[genericVersion.documentId, {
+      versionId: genericVersion.id, embeddingGenerationId: null, fileName: genericVersion.sourceFileNameSnapshot,
+      fileType: 'pdf', fileHash: sourceHash, knowledgeBaseId: genericKb.id, chunkCount: 1, parserVersion: genericVersion.parserVersion || undefined,
+    }]]))
+    assert.equal(figureResults[0].retrievalKind, 'figure_location')
+    assert.equal(figureResults[0].pageStart, 1)
+    assert.equal(figureResults[0].pageEnd, 1)
+    assert.match(figureResults[0].content, /未传递图像像素/)
+    assert.doesNotMatch(figureResults[0].content, /data:image/)
+    const [figureCitation] = await new SourceCitationService(prisma).resolve(figureResults)
+    assert.equal(figureCitation.documentVersionRef, genericVersion.versionRef)
+    assert.equal(figureCitation.fileHash, sourceHash)
+    assert.equal(figureCitation.pageStart, 1)
+    assert.equal(figureCitation.pageEnd, 1, '图号来源不能扩成其合并chunk的两页范围')
+
     assert.deepEqual(await prisma.documentVersionContent.findMany({ where: { documentVersionId: genericVersion.id }, orderBy: { sortOrder: 'asc' } }), genericSources, '目录读取保持前置定义及所有ready内容不变')
     const nativeChunks = await prisma.documentVersionChunk.findMany({ where: { documentVersionId: nativeVersion.id } })
     assert(nativeChunks.length > 0)

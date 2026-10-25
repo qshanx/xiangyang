@@ -25,6 +25,8 @@ export interface OutlineEntry {
     sectionTitle: string
     sectionCode?: string
     pageNumber?: number
+    /** 原栏目明确覆盖的末页，可与下一小节共用同一物理页。 */
+    pageEnd?: number
   }>
   pageStart?: number
   pageEnd?: number
@@ -1226,7 +1228,8 @@ export class OutlineService {
           return { chapterNo: index + 1, chapterLabel: heading?.[1] || chapter.title, chapterTitle: heading?.[2] || '', confidence: 'high',
             pageStart: start, pageEnd: end, chunkStartIndex: indices[0], chunkEndIndex: indices.at(-1),
             sections: chapter.lessons.map((lesson: any) => ({ sectionNo: lesson.sectionCode, sectionCode: lesson.sectionCode, sectionTitle: lesson.title,
-              pageNumber: pages.get(lesson.lessonRef)?.length ? Math.min(...pages.get(lesson.lessonRef)!) : undefined })) }
+              pageNumber: pages.get(lesson.lessonRef)?.length ? Math.min(...pages.get(lesson.lessonRef)!) : undefined,
+              pageEnd: pages.get(lesson.lessonRef)?.length ? Math.max(...pages.get(lesson.lessonRef)!) : undefined })) }
         })
       }
     }

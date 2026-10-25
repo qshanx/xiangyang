@@ -18,7 +18,7 @@ export interface ChunkResult {
   sectionCode?: string
   pageStart?: number
   pageEnd?: number
-  retrievalKind?: 'section_location'
+  retrievalKind?: 'section_location' | 'figure_location'
 }
 
 /** Internal constraint produced by ContentSupply from a stable learner scope. */
@@ -472,6 +472,11 @@ export class RetrievalService {
     if (missingDocumentResult) {
       this.logger.warn(`[RAG_DOCUMENT_SCOPE] requested PDF is outside selected knowledge base: ${missingDocumentResult.fileName}`)
       return [missingDocumentResult]
+    }
+
+    if (!scope) {
+      const figure = await this.buildFigureLocationResult(structureQuestion, documentIds || [], snapshot)
+      if (figure) return [figure]
     }
 
     const requestedBridgingUnit = structureQuestion.match(/\bbridging\s+unit\s*(\d{1,2})\b/iu)?.[1]
@@ -1350,7 +1355,9 @@ export class RetrievalService {
               sectionCode: section.sectionCode
                 || (sectionCodeMatches ? requestedSectionCodeCandidate!.normalized : ''),
               pageStart: section.pageNumber!,
-              pageEnd: Number.isInteger(nextSection?.pageNumber)
+              pageEnd: Number.isInteger(section.pageEnd) && section.pageEnd! >= section.pageNumber!
+                ? section.pageEnd
+                : Number.isInteger(nextSection?.pageNumber)
                 ? Math.max(section.pageNumber!, nextSection.pageNumber! - 1)
                 : Number.isInteger(chapter.pageEnd) && chapter.pageEnd! >= section.pageNumber!
                   ? chapter.pageEnd
@@ -1429,6 +1436,43 @@ export class RetrievalService {
       pageEnd: candidate.pageEnd || candidate.pageStart,
       retrievalKind: 'section_location',
     }]
+  }
+
+  /** 仅定位当前结构包已声明的图号；不将题卡、描述或图像像素加入通用 RAG。 */
+  private async buildFigureLocationResult(question: string, documentIds: number[], snapshot?: RetrievalSnapshot): Promise<ChunkResult | null> {
+    const latest = question.split('\n追问：').at(-1) || question
+    const reference = latest.match(/(?:图|figure|fig\.?)\s*(\d+(?:[-.－．]\d+){1,3})(?![\d.])/i)
+    if (!reference || !snapshot) return null
+    const normalize = (value: string) => value.replace(/^(?:图|figure|fig\.?)\s*/i, '').replace(/[．.－]/g, '-').replace(/\s/g, '')
+    const number = normalize(reference[0])
+    const matches: Array<{ documentId: number; versionId: number; page: number; caption: string }> = []
+    for (const [documentId, selection] of snapshot) {
+      if (!documentIds.includes(documentId) || !selection.versionId || selection.parserVersion !== 'codex-structured-textbook-rag/v3') continue
+      const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { id: selection.versionId, documentId, status: 'ready' }, select: { artifactManifest: true },
+      })
+      const structured = (version?.artifactManifest as Record<string, any> | null)?.structuredTextbook
+      if (structured?.schemaVersion !== 'xiangyang.structured-textbook-rag/v3' || !Array.isArray(structured.figures)) continue
+      for (const figure of structured.figures) {
+        if (typeof figure.caption !== 'string' || normalize(figure.caption) !== number
+          || !Number.isSafeInteger(figure.physicalPageNumber) || figure.physicalPageNumber < 1) continue
+        matches.push({ documentId, versionId: selection.versionId, page: figure.physicalPageNumber, caption: figure.caption })
+      }
+    }
+    if (matches.length !== 1) return null
+    const match = matches[0]
+    const chunks = await this.readyVersionChunks({ id: match.documentId }, snapshot)
+    const chunk = chunks.find(row => row.documentId === match.documentId && row.documentVersionId === match.versionId
+      && row.metadata?.pageStart <= match.page && (row.metadata?.pageEnd || row.metadata?.pageStart) >= match.page)
+    if (!chunk) return null
+    const selection = snapshot.get(match.documentId)!
+    return {
+      chunkId: chunk.id, documentId: match.documentId, documentVersionId: match.versionId,
+      fileName: selection.fileName, knowledgeBaseId: selection.knowledgeBaseId, score: 999997,
+      ...this.readChunkStructureMetadata(chunk.metadata), pageStart: match.page, pageEnd: match.page,
+      retrievalKind: 'figure_location',
+      content: `【教材图号定位】${match.caption}，PDF 物理第 ${match.page} 页。仅从本版清单核验图号及页码；本轮未传递图像像素，不能声称看过原图或仅据图号逐组判断。\n相关正文节选：\n${chunk.content}`,
+    }
   }
 
   /**

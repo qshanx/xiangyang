@@ -515,4 +515,4 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 - #1074 补正：`learning-evidence-ask.spec.ts` 在 ISSUE1074 隔离数据库启用真实消息/Evidence/outbox事务读回；`structured-textbook-v3-reader.spec.mjs` 的完整管理页面逐宽操作四栏目。当前源码指纹与30张合成PNG见 `docs/acceptance/issue1074-grade7-math-structured-rag/review-correction-20261025.md`。
 
-- #1074 目录起页：实际OutlineService/RetrievalService验证早页前置定义保留但章节定位使用本节原栏目；真实Nest/隔离PostgreSQL经业务导入自然创建跨节引用，再核对目录与全部ready内容不变。
+- #1074 目录起页：实际OutlineService/RetrievalService验证早页前置定义保留但章节定位使用本节原栏目；真实Nest/隔离PostgreSQL经业务导入自然创建跨节引用，再核对目录与全部ready内容不变。同页接续保留原栏目末页；同版图清单定位及实际SourceCitation解析保证准确页，图号歧义不伪造定位，不把图片或题卡文本送入通用RAG。
