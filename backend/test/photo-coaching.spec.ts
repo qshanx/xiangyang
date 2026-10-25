@@ -349,7 +349,7 @@ test('地图流取消不落库，同请求上下文可重新生成', async () =>
   assert.equal((await f.common.coaching(8, target)).learningMap?.content, '完整讲解')
 })
 
-test('每条拍题教学模型入口拒绝非官方地址和网关；修复也使用已核验快照', async () => {
+test('每条拍题教学模型入口拒绝非官方地址；教练网关不改变已核验拍题快照', async () => {
   process.env.ENCRYPTION_KEY ||= 'photo-coaching-test-key-32-characters'
   const destination = 'https://api.deepseek.com/v1/chat/completions'
   const model = { id: 9, provider: 'deepseek', modelCode: 'deepseek-flash', apiEndpoint: destination, isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('synthetic-test-key') }
@@ -372,12 +372,15 @@ test('每条拍题教学模型入口拒绝非官方地址和网关；修复也�
     () => service.readCoachingImage({ mimeType: 'image/png', data: Buffer.from('synthetic') }, {}, true),
     () => service.dialoguePracticeTurn({ message: '练习', practice: { status: 'active', target: '', rounds: [] }, intent: 'start_practice' }, true),
   ]
-  for (const forbidden of ['custom', 'gateway']) {
-    model.apiEndpoint = forbidden === 'custom' ? 'https://unapproved.example/chat/completions' : destination
-    route = forbidden === 'gateway' ? 'unapproved-alias' : null
+  for (const gatewayAlias of [null, 'coach-alias']) {
+    model.apiEndpoint = 'https://unapproved.example/chat/completions'
+    route = gatewayAlias
     for (const method of methods) await assert.rejects(method(), /官方接口/)
   }
   assert.equal(urls.length, 2); assert.equal(llmCalls, 0); assert.equal(gatewayCalls, 0)
+  model.apiEndpoint = destination; route = 'coach-alias'
+  assert.equal((await service.discussLearning(discussion, true)).reply, '请解释这个关系。')
+  assert.deepEqual(urls, [destination, destination, destination]); assert.equal(gatewayCalls, 0); assert.equal(llmCalls, 0)
   route = null
   assert.equal((await service.discussLearning(discussion)).reply, 'legacy')
   assert.equal(llmCalls, 1)

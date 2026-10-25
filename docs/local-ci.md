@@ -36,6 +36,8 @@ bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
 bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
 bash scripts/local-ci.sh --check frontend-wrongbook # 错题本细组；强制实跑
 bash scripts/local-ci.sh --check read-aloud # 朗读服务、缓存、HTTP 契约及后端构建
+bash scripts/local-ci.sh --check browser-postgres # 构建两端并定向运行真实业务/隔离数据库浏览器诊断
+bash scripts/local-ci.sh --check coach-agent # Agent 专项、构建与真实业务 PG 浏览器诊断，不签发证明
 ```
 
 还支持 `docs`、`ocr`、`coach-prompts`。显式选择仅用于诊断，不代表系统已证明其他组件不受影响。单一失败用例优先直接运行对应测试；直接启动测试不经过下面的排队器，不能同时启动多个大型套件。
@@ -73,6 +75,8 @@ bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例�
 严格浏览器预览默认使用独立端口（`CORE_CI_PREVIEW_PORT`可显式指定），只采用本轮进程宣布就绪的URL；显式端口被占用即停止，不能用既有HTTP响应替代启动成功。PG浏览器同样等待自身fixture就绪。启动先清空旧就绪日志，结束只回收本轮启动的进程；不改其他任务实例或业务用例时限。
 
 后端使用随机端口、仅监听 127.0.0.1 的临时 PostgreSQL。退出后停止并删除测试数据库，不接入业务库。与原 CI 一样，缺少专用验收环境的集成测试仍可能跳过；依赖本地教材的 10 个验收文件不属于代码 CI。核心学习阶段复用已安装依赖与构建，运行 AI 教练/错题本完整专项回归（含受控 HTTP 浏览器及真实 Nest + 隔离 PostgreSQL 浏览器链路），不依赖线上站点。核心用例不允许缺环境跳过；详细矩阵见 [核心回归说明](core-learning-ci.md)。
+
+跨前后端的部分 CI 在后端（`backend` 或 `backend-student-learning`）与前端均成功构建后，追加现有 `browser-postgres` 集合；内部 `--prepared-browser-postgres` 模式只准备隔离数据库并复用构建，不重复跑普通浏览器及核心单元集合。Agent 页面专项使用独立 `coach_agent_browser` 数据库，只有身份与上游模型是合成夹具，实际 Controller/业务 owner/持久化路径仍执行。该阶段失败同样阻断部分 CI 证明；不扩大为未经授权的全量 CI。 `coach-agent-owner.browser.integration.spec.mjs` 登记为独立服务用例，不放入普通预览浏览器组；修改该资产同时选择前后端学习组件，仍经实际隔离 PostgreSQL 门禁执行。
 
 工作区未提交时可检查，但不会生成可推送的通过记录。提交后的干净工作区通过所选范围的全部检查，才生成绑定 HEAD SHA 与 Node 版本的 `.runtime/local-ci/success`。提交变化须重新运行入口核对；输入未变化的有效前端阶段可复用，不因仅提交已测字节而重跑。没有有效记录时 pre-push 先读取计划：明确的非全量范围自动运行 CI；全量、范围不明或计划失败时停止推送，不在推送命令内启动整套 CI。确需全量时先独立运行并取得有效证明，再推送。删除远端分支无需测试。一次只能推送当前已测提交，其他提交需检出后分别验证。
 

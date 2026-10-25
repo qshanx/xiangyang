@@ -1,5 +1,6 @@
-import { IsString, IsOptional, IsInt, Min, MinLength, MaxLength, IsArray, ValidateNested, IsIn } from 'class-validator'
+import { IsString, IsOptional, IsInt, Min, MinLength, MaxLength, IsArray, ValidateNested, IsIn, IsObject } from 'class-validator'
 import { Type } from 'class-transformer'
+import type { CoachUiSubmission } from '../../learning-core/public/v1/coach-agent-ui'
 
 export class CreateChatSessionDto {
   @IsOptional() @IsInt() @Min(1)
@@ -56,6 +57,12 @@ export class AttachmentDto {
 }
 
 export class SendMessageDto {
+  @IsOptional() @IsIn([1])
+  agentUiVersion?: 1
+
+  @IsOptional() @IsObject()
+  agentSubmission?: CoachUiSubmission
+
   @IsString()
   content!: string
 

@@ -74,6 +74,8 @@ test('#1101 补交失败后改回已判错答案仍禁止重复，恢复补交�
       await page.$eval(reason, field => field.select()); await page.type(reason, newReason)
       await page.click(submit); await page.waitForSelector('.incomplete')
       await page.waitForFunction(() => !document.querySelector('.thinking'))
+      await page.click('.error-bar button'); await page.waitForFunction(() => !document.querySelector('.error-bar'))
+      assert.ok(await page.$('.incomplete'), '同步记录仍应保留尚未被服务端接受的本地重试入口')
       await page.$eval(reason, field => field.select()); await page.type(reason, oldReason)
       assert.equal(await page.$eval(submit, button => button.disabled), true, '待重试补交B不能放开已经保存的原答案A')
       await page.click(submit); await page.evaluate(() => new Promise(requestAnimationFrame)); assert.equal(requests.length, 1)

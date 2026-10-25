@@ -47,6 +47,7 @@
     "test/coach-session-list-mutations.spec.mjs"
   ],
   "browser": [
+    "test/coach-agent-ui.browser.integration.spec.mjs",
     "test/ai-coach-formula-layout.browser.integration.spec.mjs",
     "test/mobile-release.browser.integration.spec.mjs",
     "test/wrongbook-notebooks.browser.integration.spec.mjs",
@@ -86,6 +87,7 @@
     "test/vocabulary-learning.postgres.integration.spec.ts"
   ],
   "browser-postgres": [
+    "test/coach-agent-owner.browser.integration.spec.mjs",
     "test/integration/core-learning.browser-postgres.spec.mjs"
   ]
 }

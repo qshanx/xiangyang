@@ -1,8 +1,9 @@
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
+import { decodeCoachAgentUi, type CoachAgentUi } from './coach-agent-ui.ts'
 
 export type StreamLatency = { traceId: string; stage: string; messageKind: string; outcome: 'success' | 'failed' | 'cancelled' | 'timeout'; prepareMs: number | null; headersMs: number | null; acceptedMs: number | null; firstContentMs: number | null; elapsedMs: number }
 
-type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string } }
+type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string } } | { event: 'agent_ui'; value: { agentUi: CoachAgentUi; agentUiUpdates?: unknown } }
 export class WrongQuestionStreamError extends Error {
   readonly kind: 'cancelled' | 'timeout' | 'protocol' | 'server'
   readonly status?: number
@@ -98,13 +99,19 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
           const lines = frame.split(/\r?\n/)
           const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim()
           const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /, '')).join('\n')
-          if (!data || !['accepted', 'delta', 'done', 'error'].includes(event || '')) continue
+          if (!data || !['accepted', 'delta', 'agent_ui', 'done', 'error'].includes(event || '')) continue
           check()
           let value: any
           try { value = JSON.parse(data) } catch { throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol') }
           if (!value || typeof value !== 'object') throw new WrongQuestionStreamError('回复格式不完整，请同步记录后重试。', 'protocol')
           if (event === 'error') throw new WrongQuestionStreamError(value.message || '回复暂未完成', 'server', value.status)
           if (event === 'done') { metric.outcome = 'success'; return value }
+          if (event === 'agent_ui') {
+            const agentUi = decodeCoachAgentUi(value.agentUi)
+            if (!agentUi) throw new WrongQuestionStreamError('互动内容暂时无法读取，请同步记录后重试。', 'protocol')
+            metric.firstContentMs ??= elapsed()
+            onProgress({ event, value: { agentUi, ...(value.agentUiUpdates ? { agentUiUpdates: value.agentUiUpdates } : {}) } })
+          }
           if (event === 'accepted') {
             if (!value.conversation || typeof value.conversation !== 'object') throw new WrongQuestionStreamError('学习记录不完整', 'protocol')
             metric.acceptedMs ??= elapsed()

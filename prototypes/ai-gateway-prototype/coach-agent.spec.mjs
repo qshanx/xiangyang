@@ -1,0 +1,101 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+async function listen(server) { await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); return server.address().port }
+async function stop(server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
+
+async function startGateway(t, environment) {
+  const reservation = createServer(); const port = await listen(reservation); await stop(reservation)
+  const processHandle = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+    // Never inherit real env files, credentials, proxies or student data.
+    env: { HOST: '127.0.0.1', PORT: String(port), GATEWAY_SECRET: 'synthetic-gateway-secret', ...environment },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(() => { processHandle.kill('SIGTERM') })
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('synthetic gateway startup timed out')), 5000)
+    processHandle.once('exit', code => { clearTimeout(timeout); reject(new Error(`gateway exited ${code}`)) })
+    processHandle.stdout.on('data', bytes => { if (String(bytes).includes('"event":"ready"')) { clearTimeout(timeout); resolve() } })
+  })
+  return (body, revision) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: {
+    Authorization: 'Bearer synthetic-gateway-secret', 'Content-Type': 'application/json', ...(revision ? { 'X-AI-Expected-Route-Revision': revision } : {}),
+  }, body: JSON.stringify({ model: 'coach', stream: true, ...body }) })
+}
+
+test('gateway pins Agent route, preserves tool SSE and prevents fallback after tools/history', async t => {
+  let primaryStatus = 200, primaryCalls = 0, fallbackCalls = 0, captured
+  const primary = createServer(async (request, response) => {
+    primaryCalls++; let body = ''; for await (const chunk of request) body += chunk; captured = JSON.parse(body)
+    response.writeHead(primaryStatus, { 'Content-Type': 'text/event-stream' })
+    if (primaryStatus !== 200) return response.end('synthetic failure')
+    response.end('data: {"model":"synthetic-v1","choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"echo","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n')
+  })
+  const fallback = createServer((_request, response) => { fallbackCalls++; response.end('{"choices":[{"message":{"content":"fallback"}}]}') })
+  const primaryPort = await listen(primary), fallbackPort = await listen(fallback)
+  t.after(async () => { await Promise.all([stop(primary), stop(fallback)]) })
+  const send = await startGateway(t, { PRIMARY_KEY: 'synthetic-primary', FALLBACK_KEY: 'synthetic-fallback',
+      PRIMARY_URL: `http://127.0.0.1:${primaryPort}`, FALLBACK_URL: `http://127.0.0.1:${fallbackPort}`,
+      AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic-v1', endpointEnv: 'PRIMARY_URL', apiKeyEnv: 'PRIMARY_KEY', fallbackAlias: 'backup' }, backup: { model: 'synthetic-v2', endpointEnv: 'FALLBACK_URL', apiKeyEnv: 'FALLBACK_KEY' } }),
+  })
+  const tools = [{ type: 'function', function: { name: 'echo', description: 'synthetic', parameters: { type: 'object' } } }]
+  const first = await send({ messages: [{ role: 'user', content: 'synthetic' }], tools })
+  assert.equal(first.status, 200)
+  const revision = first.headers.get('x-ai-route-revision'); assert.match(revision, /^[a-f0-9]{64}$/)
+  assert.match(await first.text(), /tool_calls/); assert.deepEqual(captured.tools, tools)
+  const before = primaryCalls
+  const stale = await send({ tools, messages: [] }, 'f'.repeat(64)); assert.equal(stale.status, 409); assert.equal(primaryCalls, before)
+  primaryStatus = 500
+  for (const body of [{ tools, messages: [] }, { messages: [{ role: 'tool', tool_call_id: 'c1', content: '{}' }] }, { messages: [{ role: 'assistant', content: '', tool_calls: [{ id: 'c1' }] }] }]) {
+    const response = await send(body); assert.equal(response.status, 502); await response.text()
+  }
+  const pinned = await send({ messages: [{ role: 'user', content: 'synthetic vision probe' }] }, revision)
+  assert.equal(pinned.status, 502); await pinned.text(); assert.equal(fallbackCalls, 0)
+  const legacy = await send({ messages: [{ role: 'user', content: 'legacy' }] }); assert.equal(legacy.status, 200); await legacy.text()
+  assert.equal(fallbackCalls, 1)
+})
+
+test('direct route explicitly disables provider thinking while defaults preserve the request', async t => {
+  let captured
+  const upstream = createServer(async (request, response) => {
+    let body = ''; for await (const chunk of request) body += chunk; captured = JSON.parse(body)
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    response.end('data: {"model":"synthetic-v1","choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n')
+  })
+  const port = await listen(upstream); t.after(() => stop(upstream))
+  const env = disableThinking => ({ PROVIDER_KEY: 'synthetic-key', PROVIDER_URL: `http://127.0.0.1:${port}`,
+    AI_GATEWAY_MODEL_ROUTES: JSON.stringify({ coach: { model: 'synthetic-v1', endpointEnv: 'PROVIDER_URL', apiKeyEnv: 'PROVIDER_KEY', ...(disableThinking !== undefined ? { disableThinking } : {}) } }) })
+  for (const value of [undefined, false, true]) {
+    const send = await startGateway(t, env(value))
+    const response = await send({ messages: [{ role: 'user', content: 'synthetic' }], thinking: { type: 'enabled' }, tool_choice: 'required', tools: [{ type: 'function', function: { name: 'echo', parameters: { type: 'object' } } }] })
+    assert.equal(response.status, 200); await response.text()
+    assert.deepEqual(captured.thinking, { type: value === true ? 'disabled' : 'enabled' })
+    assert.equal(captured.tool_choice, 'required')
+  }
+  await assert.rejects(startGateway(t, env('true')), /gateway exited/)
+})
+
+test('unverified proxy routes reject Agent probes and histories before upstream, preserving ordinary chat', async t => {
+  let upstreamCalls = 0
+  const upstream = createServer((_request, response) => { upstreamCalls++; response.setHeader('Content-Type', 'application/json'); response.end('{"choices":[{"message":{"content":"ordinary chat"}}]}') })
+  const upstreamPort = await listen(upstream); t.after(() => stop(upstream))
+  const send = await startGateway(t, { AI_GATEWAY_CHAT_BACKEND: 'litellm', LITELLM_GATEWAY_URL: `http://127.0.0.1:${upstreamPort}`,
+    LITELLM_SERVICE_KEY: 'synthetic-proxy-key', AI_GATEWAY_LITELLM_CHAT_ALIASES: '["coach"]' })
+  const bodies = [
+    { tools: [{ type: 'function', function: { name: 'agent_probe_echo', parameters: {} } }], messages: [{ role: 'user', content: 'synthetic probe' }] },
+    { tools: [], messages: [] },
+    { messages: [{ role: 'assistant', content: '', tool_calls: [{ id: 'c1' }] }] },
+    { messages: [{ role: 'tool', tool_call_id: 'c1', content: '{}' }] },
+  ]
+  for (const body of bodies) {
+    const response = await send(body)
+    assert.equal(response.status, 503); assert.equal((await response.json()).error.code, 'agent_route_unavailable')
+  }
+  const pinned = await send({ messages: [{ role: 'user', content: 'synthetic pinned probe' }] }, 'a'.repeat(64))
+  assert.equal(pinned.status, 503); assert.equal((await pinned.json()).error.code, 'agent_route_unavailable')
+  assert.equal(upstreamCalls, 0)
+  const ordinary = await send({ messages: [{ role: 'user', content: 'hello' }] })
+  assert.equal(ordinary.status, 200); assert.match(await ordinary.text(), /ordinary chat/); assert.equal(upstreamCalls, 1)
+})

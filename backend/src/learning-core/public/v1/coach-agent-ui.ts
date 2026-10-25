@@ -1,0 +1,155 @@
+/** Portable wire contract shared by the business owner and Vue. No runtime service imports. */
+export const COACH_AGENT_UI_VERSION = 1 as const
+export type CoachUiBlock =
+  | { id: string; type: 'choice'; purpose: 'diagnostic' | 'practice'; prompt: string; options: Array<{ id: string; label: string }>; allowNotes?: boolean }
+  | { id: string; type: 'fill_blank'; purpose: 'diagnostic' | 'practice'; prompt: string; fields: Array<{ id: string; label: string }>; allowNotes?: boolean }
+  | { id: string; type: 'flow'; title: string; nodes: Array<{ id: string; label: string }>; edges: Array<{ from: string; to: string; label?: string }> }
+  | { id: string; type: 'steps'; title: string; items: Array<{ title: string; description: string }> }
+  | { id: string; type: 'math'; title: string; format: 'geometry' | 'math-diagram'; source: string }
+
+export type CoachUiInput = { layout: 'stack' | 'grid'; blocks: CoachUiBlock[]; replaces?: string }
+export type CoachUiSubmission = {
+  presentationId: string; blockId: string; version: 1; requestId: string
+  optionId?: string; values?: Record<string, string>; notes?: string
+}
+export type CoachUiReceipt = CoachUiSubmission & { savedAt: string }
+export type CoachUiPresentation = CoachUiInput & {
+  id: string; version: 1; afterTextOffset: number; status: 'active' | 'superseded'
+  submissions: CoachUiReceipt[]
+}
+export type CoachAgentUi = { version: 1; presentations: CoachUiPresentation[] }
+export type CoachAgentUiUpdate = { messageId: number | string; agentUi: CoachAgentUi }
+
+type Schema = Record<string, any>
+const text = (maxLength = 2000): Schema => ({ type: 'string', minLength: 1, maxLength })
+const id: Schema = { ...text(100), pattern: '^(?!(?:__proto__|constructor|prototype)$)[A-Za-z0-9_.:-]+$' }
+const object = (properties: Record<string, Schema>, required = Object.keys(properties)): Schema => ({ type: 'object', properties, required, additionalProperties: false })
+const array = (items: Schema, minItems: number, maxItems: number): Schema => ({ type: 'array', items, minItems, maxItems })
+const literal = (value: string | number): Schema => ({ const: value })
+const purpose: Schema = { enum: ['diagnostic', 'practice'] }
+const labelled = object({ id, label: text(500) })
+const blockSchema: Schema = { anyOf: [
+  object({ id, type: literal('choice'), purpose, prompt: text(), options: array(labelled, 2, 8), allowNotes: { type: 'boolean' } }, ['id', 'type', 'purpose', 'prompt', 'options']),
+  object({ id, type: literal('fill_blank'), purpose, prompt: text(), fields: array(labelled, 1, 8), allowNotes: { type: 'boolean' } }, ['id', 'type', 'purpose', 'prompt', 'fields']),
+  object({ id, type: literal('flow'), title: text(200), nodes: array(labelled, 1, 12), edges: array(object({ from: id, to: id, label: text(100) }, ['from', 'to']), 0, 24) }),
+  object({ id, type: literal('steps'), title: text(200), items: array(object({ title: text(200), description: text() }), 1, 12) }),
+  object({ id, type: literal('math'), title: text(200), format: { enum: ['geometry', 'math-diagram'] }, source: text(8000) }),
+] }
+
+/** Standard JSON Schema; the model tool parameters and both wire decoders consume this definition. */
+export const coachUiInputSchema: Schema = {
+  $schema: 'http://json-schema.org/draft-07/schema#',
+  ...object({ layout: { enum: ['stack', 'grid'] }, blocks: array(blockSchema, 1, 8), replaces: id }, ['layout', 'blocks']),
+}
+export const coachUiSubmissionSchema: Schema = object({
+  presentationId: id, blockId: id, version: literal(1), requestId: id,
+  optionId: id, values: { type: 'object', maxProperties: 8, propertyNames: id, additionalProperties: text(2000) }, notes: { type: 'string', maxLength: 2000 },
+}, ['presentationId', 'blockId', 'version', 'requestId'])
+const receiptSchema = object({ ...coachUiSubmissionSchema.properties, savedAt: text(50) }, [...coachUiSubmissionSchema.required, 'savedAt'])
+export const coachAgentUiSchema: Schema = {
+  $schema: 'http://json-schema.org/draft-07/schema#',
+  ...object({ version: literal(1), presentations: array(object({
+    ...coachUiInputSchema.properties, id, version: literal(1), afterTextOffset: { type: 'integer', minimum: 0, maximum: 200000 },
+    status: { enum: ['active', 'superseded'] }, submissions: array(receiptSchema, 0, 8),
+  }, ['layout', 'blocks', 'id', 'version', 'afterTextOffset', 'status', 'submissions']), 0, 16) }),
+}
+
+/** Additive fields on the existing send command; the legacy DTO still owns other fields. */
+export const coachAgentRequestExtensionSchema: Schema = object({
+  agentUiVersion: literal(1), agentSubmission: coachUiSubmissionSchema,
+}, ['agentUiVersion'])
+export const coachAgentUiUpdateSchema: Schema = object({
+  messageId: { anyOf: [{ type: 'integer', minimum: 1 }, id] }, agentUi: coachAgentUiSchema,
+})
+export const coachAgentUiEventSchema: Schema = object({
+  agentUi: coachAgentUiSchema, agentUiUpdates: array(coachAgentUiUpdateSchema, 0, 16),
+}, ['agentUi'])
+
+/** Evaluates only the JSON Schema keywords used above; schemas never come from the client. */
+function matches(schema: Schema, value: unknown, depth = 0): boolean {
+  if (depth > 24) return false
+  if ('const' in schema && value !== schema.const) return false
+  if (schema.enum && !schema.enum.includes(value)) return false
+  if (schema.anyOf && !schema.anyOf.some((child: Schema) => matches(child, value, depth + 1))) return false
+  if (schema.type === 'string') {
+    if (typeof value !== 'string' || value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? Infinity)) return false
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) return false
+  }
+  if (schema.type === 'boolean' && typeof value !== 'boolean') return false
+  if (schema.type === 'integer' && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity))) return false
+  if (schema.type === 'array') {
+    if (!Array.isArray(value) || value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)) return false
+    if (!value.every(item => matches(schema.items, item, depth + 1))) return false
+  }
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const row = value as Record<string, unknown>, keys = Object.keys(row)
+    if (keys.length > (schema.maxProperties ?? Infinity) || (schema.required || []).some((key: string) => !Object.prototype.hasOwnProperty.call(row, key))) return false
+    for (const key of keys) {
+      if (['__proto__', 'constructor', 'prototype'].includes(key)) return false
+      if (schema.propertyNames && !matches(schema.propertyNames, key, depth + 1)) return false
+      const child = schema.properties && Object.prototype.hasOwnProperty.call(schema.properties, key) ? schema.properties[key] : undefined
+      if (child ? !matches(child, row[key], depth + 1) : schema.additionalProperties === false) return false
+      if (!child && typeof schema.additionalProperties === 'object' && !matches(schema.additionalProperties, row[key], depth + 1)) return false
+    }
+  }
+  return true
+}
+
+function unique(values: string[]): boolean { return new Set(values).size === values.length }
+export function decodeCoachUiInput(value: unknown): CoachUiInput | null {
+  if (!matches(coachUiInputSchema, value)) return null
+  const input = value as CoachUiInput
+  if (!unique(input.blocks.map(block => block.id))) return null
+  for (const block of input.blocks) {
+    if (block.type === 'choice' && !unique(block.options.map(option => option.id))) return null
+    if (block.type === 'fill_blank' && !unique(block.fields.map(field => field.id))) return null
+    if (block.type === 'flow' && (!unique(block.nodes.map(node => node.id)) || block.edges.some(edge => !block.nodes.some(node => node.id === edge.from) || !block.nodes.some(node => node.id === edge.to)))) return null
+  }
+  return input
+}
+export function decodeCoachUiSubmission(value: unknown): CoachUiSubmission | null {
+  return matches(coachUiSubmissionSchema, value) ? value as CoachUiSubmission : null
+}
+export function decodeCoachAgentUi(value: unknown): CoachAgentUi | null {
+  if (!matches(coachAgentUiSchema, value)) return null
+  const ui = value as CoachAgentUi
+  if (!unique(ui.presentations.map(item => item.id))) return null
+  for (const item of ui.presentations) {
+    if (!decodeCoachUiInput({ layout: item.layout, blocks: item.blocks, ...(item.replaces ? { replaces: item.replaces } : {}) })) return null
+    if (!unique(item.submissions.map(receipt => receipt.blockId))) return null
+    if (item.submissions.some(receipt => receipt.presentationId !== item.id || receipt.version !== item.version || !validateCoachUiSubmission(item, receipt, true))) return null
+  }
+  return ui
+}
+
+/** Checks an answer against the stored card, never the client-supplied question/labels. */
+export function validateCoachUiSubmission(presentation: CoachUiPresentation, value: CoachUiSubmission, reading = false): boolean {
+  if (!reading && (presentation.status !== 'active' || presentation.submissions.some(receipt => receipt.blockId === value.blockId))) return false
+  if (value.presentationId !== presentation.id || value.version !== presentation.version) return false
+  const block = presentation.blocks.find(item => item.id === value.blockId)
+  if (!block || (block.type !== 'choice' && block.type !== 'fill_blank') || (!block.allowNotes && value.notes)) return false
+  if (block.type === 'choice') return !value.values && block.options.some(option => option.id === value.optionId)
+  return !value.optionId && !!value.values && Object.keys(value.values).length === block.fields.length && block.fields.every(field => typeof value.values?.[field.id] === 'string' && !!value.values[field.id].trim())
+}
+
+// Neutralize Markdown image openers in text projections; raw cards and receipts stay unchanged.
+const coachUiMarkdownText = (value: string): string => value.replace(/!\[/g, '&#33;[')
+
+export function coachUiAnswerText(presentation: CoachUiPresentation, value: CoachUiSubmission): string {
+  const block = presentation.blocks.find(item => item.id === value.blockId)
+  if (!block || (block.type !== 'choice' && block.type !== 'fill_blank')) return ''
+  const answer = block.type === 'choice' ? block.options.find(option => option.id === value.optionId)?.label : block.fields.map(field => `${field.label}：${value.values?.[field.id] || ''}`).join('；')
+  return coachUiMarkdownText(`${block.prompt}\n我的回答：${answer || ''}${value.notes ? `\n补充：${value.notes}` : ''}`)
+}
+
+/** For clients without the versioned renderer. Text never activates model-authored images. */
+export function coachUiText(input: CoachUiInput): string {
+  return coachUiMarkdownText(input.blocks.map(block => {
+    if (block.type === 'choice') return `${block.prompt}\n${block.options.map(option => `• ${option.label}`).join('\n')}`
+    if (block.type === 'fill_blank') return `${block.prompt}\n${block.fields.map(field => `${field.label}：____`).join('\n')}`
+    if (block.type === 'steps') return `${block.title}\n${block.items.map((item, index) => `${index + 1}. ${item.title}：${item.description}`).join('\n')}`
+    if (block.type === 'flow') return `${block.title}\n${block.nodes.map(node => node.label).join('；')}\n${block.edges.map(edge => `${block.nodes.find(node => node.id === edge.from)?.label} → ${block.nodes.find(node => node.id === edge.to)?.label}${edge.label ? `（${edge.label}）` : ''}`).join('\n')}`
+    return `${block.title}（图形请使用新版页面查看）`
+  }).join('\n\n'))
+}

@@ -56,6 +56,21 @@ test('a future or incomplete assistant message is not a usable source card',asyn
   }
 })
 
+test('native multiple-choice, judgment and multi-blank answers retain the full saved card and answer',async()=>{
+  const cases = [
+    {type:'multiple_choice',options:[{label:'A',text:'2'},{label:'B',text:'4'},{label:'C',text:'3'}],answer:'A,B',invalid:'A,Z'},
+    {type:'true_false',answer:'正确',invalid:'A'},
+    {type:'fill_blank',blanks:[{id:'x'},{id:'y'}],requireReason:true,answer:JSON.stringify({answers:[{id:'x',value:'2'},{id:'y',value:'4'}],reason:'都是偶数'}),invalid:JSON.stringify({answers:[{id:'x',value:'2'}],reason:'遗漏一空'})},
+  ]
+  for(const {answer,invalid,...card} of cases){
+    const question={id:'linear-1',stem:'完成题目',...card}
+    const prisma:any={chatMessage:{findFirst:async()=>({...original,content:'[AI_COACH_QUESTION]'+JSON.stringify(question)+'[/AI_COACH_QUESTION]'})}}
+    const result=await resolveCoachAnswer(prisma,{sessionId:7,question:submission({questionType:card.type,answer}),beforeSequence:4})
+    assert.deepEqual(result?.question,question); assert.equal(result?.studentAnswer,answer)
+    await assert.rejects(resolveCoachAnswer(prisma,{sessionId:7,question:submission({questionType:card.type,answer:invalid}),beforeSequence:4}))
+  }
+})
+
 test('legacy duplicate question IDs outside recent history are never guessed',async()=>{
   let calls=0
   const prisma:any={chatMessage:{findMany:async()=>++calls===1?[original]:[original,{...original,id:41,sequence:1}],findFirst:async()=>null}}

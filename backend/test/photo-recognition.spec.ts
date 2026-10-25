@@ -126,9 +126,9 @@ test('photo location sends synthetic image only to approved official endpoints',
   }
 })
 
-test('photo location rejects an unapproved gateway before any image dispatch', async () => {
+test('photo location rejects an unapproved destination even with the coach gateway enabled', async () => {
   const synthetic = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer()
-  const model = { id: 1, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key') }
+  const model = { id: 1, provider: 'deepseek', modelCode: 'deepseek-flash', isActive: 1, allowStudentSelect: 1, connectionStatus: 1, encryptedApiKey: encrypt('private-valid-test-key'), apiEndpoint: 'https://unapproved.invalid/chat/completions' }
   let calls = 0
   const routing = new ChatGatewayRouting(true, { 'deepseek:deepseek-flash': 'vision-gateway' })
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] } } as any,
@@ -167,7 +167,7 @@ test('photo recognition uses one complete card protocol with evidence in the dis
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let calls = 0
-  ;(service as any).requests.complete = async ({ messages, purpose }: any) => {
+  ;(service as any).photoRequests.complete = async ({ messages, purpose }: any) => {
     calls++
     assert.equal(purpose, 'recognition')
     assert.equal(messages[1].content[1].type, 'image_url')
@@ -203,7 +203,7 @@ test('incomplete option labels retain knowledge metadata without producing a com
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let calls = 0
-  ;(service as any).requests.complete = async () => {
+  ;(service as any).photoRequests.complete = async () => {
     calls++
     return JSON.stringify({ ...completePhotoCard, type: 'single_choice', knowledgePoints: ['整数加法'], options: [{ key: 'A', text: '2' }, { key: 'B', text: '3' }] })
   }
@@ -220,7 +220,7 @@ test('missing labels cannot hide repeated readable labels before photo card pars
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let calls = 0
-  ;(service as any).requests.complete = async () => {
+  ;(service as any).photoRequests.complete = async () => {
     calls++
     return JSON.stringify({ ...completePhotoCard, type: 'single_choice', options: [{ label: 'A', content: '2' }, { key: 'B', text: '3' }, { label: ' a ', content: '4' }] })
   }
@@ -236,7 +236,7 @@ test('page intake recognizes a confirmed single question in one official model c
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let calls = 0
   let response: any = { kind: 'single', questionCount: 1, question: completePhotoCard }
-  ;(service as any).requests.complete = async ({ messages }: any) => { calls++; assert.match(messages[0].content, /多道独立题/); return JSON.stringify(response) }
+  ;(service as any).photoRequests.complete = async ({ messages }: any) => { calls++; assert.match(messages[0].content, /多道独立题/); return JSON.stringify(response) }
   const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
   assert.equal(result.length, 1)
   assert.deepEqual(result[0].rect, { x: 0, y: 0, width: 640, height: 480 })
@@ -262,7 +262,7 @@ test('page intake returns multiple regions without inventing a single card or an
   let calls = 0
   let response: any = { kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: 1000, pageHeight: 650,
     questions: [{ rect: { x: 0, y: 0, width: 1000, height: 400 }, materialRects: [] }, { rect: { x: 0, y: 500, width: 1000, height: 500 }, materialRects: [] }] }
-  ;(service as any).requests.complete = async () => { calls++; return JSON.stringify(response) }
+  ;(service as any).photoRequests.complete = async () => { calls++; return JSON.stringify(response) }
   const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: image }, undefined, true)
   assert.equal(result.length, 2)
   assert.equal(result[0].recognizedCard, undefined)
@@ -285,7 +285,7 @@ for (const [name, response, complete] of [
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async (_sql: unknown, operation: string) => { operations.push(operation); return 1 } } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let calls = 0
-  ;(service as any).requests.complete = async () => { calls++; return response }
+  ;(service as any).photoRequests.complete = async () => { calls++; return response }
   const result = await service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
   assert.equal(result.userAnswer, '2')
   assert.equal(result.correctAnswer, '2')
@@ -303,7 +303,7 @@ test('photo cards reject persisted control characters instead of corrupting math
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let response: any = completePhotoCard
-  ;(service as any).requests.complete = async () => JSON.stringify(response)
+  ;(service as any).photoRequests.complete = async () => JSON.stringify(response)
   const read = () => service.recognizePhotoStudyQuestionImage({ mimeType: 'image/png', data: Buffer.from('synthetic-protocol-image') })
   for (const field of ['title', 'userAnswer', 'correctAnswer']) {
     response = { ...completePhotoCard, [field]: '图中点' + String.fromCharCode(0) + 'C' }
@@ -322,7 +322,7 @@ async function intakeImageRequest(data: Buffer, mimeType = 'image/png', regions 
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [model] }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, ChatGatewayRouting.disabled())
   let sent = ''
-  ;(service as any).requests.complete = async ({ messages }: any) => {
+  ;(service as any).photoRequests.complete = async ({ messages }: any) => {
     sent = messages[1].content[1].image_url.url
     return regions ? JSON.stringify({ kind: 'regions', coordinateSpace: 'normalized_1000', pageWidth: metadata.width, pageHeight: metadata.height,
       questions: [{ rect: { x: 100, y: 200, width: 500, height: 600 }, materialRects: [] }] })

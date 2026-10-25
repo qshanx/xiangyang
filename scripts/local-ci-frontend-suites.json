@@ -9,6 +9,7 @@
     "vocabulary-coach-ordered.browser.integration.spec.mjs"
   ],
   "standaloneBrowser": [
+    "coach-agent-owner.browser.integration.spec.mjs",
     "ai-coach-presentation.browser.integration.spec.mjs",
     "photo-camera-live.browser.integration.spec.mjs",
     "photo-study-camera.browser.integration.spec.mjs",

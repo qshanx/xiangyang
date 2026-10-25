@@ -1,3 +1,5 @@
+import { decodeCoachAgentUi, type CoachAgentUi } from './coach-agent-ui.ts'
+
 type TurnRequest = {
   headers: Readonly<Record<string, string>>
   signal: AbortSignal
@@ -12,6 +14,8 @@ export type ChatTurnResult = {
   answerRef?: unknown
   goalSuggestion?: unknown
   debug?: unknown
+  agentUi?: CoachAgentUi
+  agentUiUpdates?: unknown
 }
 
 export class ChatTurnTimeoutError extends Error {
@@ -21,10 +25,12 @@ export class ChatTurnTimeoutError extends Error {
 /** One user turn keeps its identity across streaming and recovery. */
 export async function sendChatTurn(input: {
   requestId?: string
+  timeoutMs?: number
   signal: AbortSignal
   stream(request: TurnRequest): Promise<Pick<Response, 'ok' | 'status' | 'body'>>
   fallback?(request: TurnRequest): Promise<ChatTurnResult>
   onText(content: string): void
+  onAgentUi?(value: CoachAgentUi, updates?: unknown): void
   onFallback(): void
 }): Promise<ChatTurnResult> {
   const key = input.requestId || globalThis.crypto?.randomUUID?.()
@@ -50,12 +56,12 @@ export async function sendChatTurn(input: {
   })
   const run = async () => {
     controller.signal.throwIfAborted()
-    deadline(75000)
+    deadline(input.timeoutMs ?? 75000)
     try {
       const response = await input.stream(request)
       controller.signal.throwIfAborted()
       if (!response.ok || !response.body) throw new Error(`SSE unavailable: ${response.status}`)
-      return await readTurnStream(response.body, controller.signal, input.onText)
+      return await readTurnStream(response.body, controller.signal, input.onText, input.onAgentUi)
     } catch (error) {
       controller.signal.throwIfAborted()
       if (!input.fallback) throw error
@@ -77,7 +83,7 @@ export async function sendChatTurn(input: {
 }
 
 async function readTurnStream(
-  body: ReadableStream<Uint8Array>, signal: AbortSignal, onText: (content: string) => void,
+  body: ReadableStream<Uint8Array>, signal: AbortSignal, onText: (content: string) => void, onAgentUi?: (value: CoachAgentUi, updates?: unknown) => void,
 ): Promise<ChatTurnResult> {
   const reader = body.getReader()
   const cancel = () => { void reader.cancel().catch(() => undefined) }
@@ -85,6 +91,7 @@ async function readTurnStream(
   const decoder = new TextDecoder()
   let buffer = ''
   let content = ''
+  let agentUi: CoachAgentUi | undefined
   try {
     while (true) {
       signal.throwIfAborted()
@@ -106,7 +113,17 @@ async function readTurnStream(
         const payload = JSON.parse(data.join('\n'))
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('无效回答事件')
         if (event === 'error') throw new Error('回答流失败')
-        if (event === 'done') return { ...payload, content }
+        if (event === 'agent_ui') {
+          const decoded = decodeCoachAgentUi(payload.agentUi)
+          if (!decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
+          agentUi = decoded
+          onAgentUi?.(decoded, payload.agentUiUpdates)
+        }
+        if (event === 'done') {
+          const decoded = payload.agentUi === undefined ? agentUi : decodeCoachAgentUi(payload.agentUi)
+          if (payload.agentUi !== undefined && !decoded) throw new Error('互动内容暂时无法读取，请同步记录后重试')
+          return { ...payload, content, ...(decoded ? { agentUi: decoded } : {}) }
+        }
         if (event === 'message' && typeof payload.t === 'string') {
           content += payload.t
           onText(content)

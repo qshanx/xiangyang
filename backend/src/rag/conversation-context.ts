@@ -3,6 +3,8 @@ import type { PrismaClient } from '@prisma/client'
 import type { RetrievalService, ChunkResult } from './retrieval.service'
 import type { AnswerOptions } from './llm.service'
 import { resolveCoachAnswer, formatCoachAnswer } from './ai-coach-answer-context'
+import { coachAgentCardContext } from '../student/coach-agent-state'
+import { coachUiText, decodeCoachAgentUi, type CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 
 type History = NonNullable<AnswerOptions['historyMessages']>
 export type CoachImageRecognition = { version: 1; text: string }
@@ -26,6 +28,8 @@ type TurnInput = {
   knowledgeBaseIds: number[]
   question: string
   ordinary: boolean
+  /** Explicit UI receipt notes are data, never a legacy exercise command. */
+  agentSubmission?: boolean | CoachUiSubmission
   /** Derived by StudentService from this request's successfully parsed original images. */
   hasCurrentImages?: boolean
   learningRequirements?: string | null
@@ -72,14 +76,21 @@ export class ConversationContext {
         select: { role: true, sources: true, attachments: true },
       }) : Promise.resolve([]),
     ])
-    const boundAnswer = await resolveCoachAnswer(this.prisma, input)
+    const submitted = typeof input.agentSubmission === 'object' && input.agentSubmission ? input.agentSubmission : undefined
+    const cardSource = submitted ? await this.prisma.chatMessage.findFirst({ where: { sessionId: input.sessionId, role: 'assistant', ...boundary,
+      agentState: { path: ['ui', 'presentations'], array_contains: [{ id: submitted.presentationId }] } } }) : null
+    const cardContext = submitted ? coachAgentCardContext(cardSource, submitted.presentationId) : undefined
+    const boundAnswer = input.agentSubmission ? undefined : await resolveCoachAnswer(this.prisma, input)
     const history: History = []
     let remaining = 6000
     for (const row of rows) {
+      if (cardSource && row.id === cardSource.id) continue
       let content = row.content || ''
       if (row.role === 'assistant') {
         // Only strip legacy assistant metadata; user wording and caveats are conversation evidence.
         content = content.split(/\n━━━ 引用来源/)[0].split('{"llmCalled"')[0].trim()
+        const ui = decodeCoachAgentUi((row.agentState as any)?.ui)
+        if (ui?.presentations.length) content += '\n' + ui.presentations.map(coachUiText).join('\n')
       }
       if (!content.trim() && row.role === 'user' && Array.isArray(row.attachments) && row.attachments.length) {
         content = '[上传了附件]'
@@ -91,6 +102,7 @@ export class ConversationContext {
       remaining -= clipped.length
       if (remaining < 100) break
     }
+    if (cardContext) history.unshift({ role: 'user', contextKind: 'coach-ui', content: cardContext })
     const imageRow = imageRows[0]
     const image = imageRow ? getCoachImageRecognition(imageRow) : undefined
     if (image) {

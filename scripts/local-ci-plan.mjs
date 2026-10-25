@@ -14,7 +14,7 @@ const ciFiles = new Set([
   'scripts/wrongbook-eval/teaching-replay-cli.mjs', 'scripts/wrongbook-eval/teaching-replay-cli.test.mjs',
   'scripts/wrongbook-eval/teaching-cases.json',
   'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging-provenance.spec.mjs',
-  'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/core-learning-suites.json',
+  'scripts/local-ci-modules.mjs', 'scripts/run-core-learning-tests.mjs', 'scripts/run-core-learning-ci.sh', 'scripts/core-learning-suites.json',
   'scripts/local-ci-stage-cache.mjs', 'scripts/local-ci-frontend-suites.json',
   'scripts/test/core-learning-runner.spec.mjs',
   'backend/scripts/run-ci-tests.js', 'frontend/scripts/run-ci-tests.js',
@@ -337,6 +337,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'docs/acceptance/photo-two-entry/generate_samples.py' || /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/sample-snapshot-v1-before-bias-removal\/generate_samples\.py$/.test(file)) return ['config']
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1066-synthetic-evidence\/(?:(?:structured-output|structured-content-review|long-geometry)\.json|(?:long-full-map-(?:1440|390)|long-last-step-390|long-source-diagram-1440)\.png)$/.test(file)) return []
+  if (/^docs\/acceptance\/issue1082-local-agent\/(?:ordinary-choice-390|wrong-flow-390|ordinary-saved|wrong-saved)\.png$/.test(file)) return []
   if (/^docs\/acceptance\/english-ordered-vocabulary-visuals-20261006\/(?:(?:manifest|recovery-(?:fixed|merged)-(?:manifest|result|before-learning-facts|after-learning-facts))\.json|(?:student-(?:baseline|invalid|continued|recovery-(?:fixed|merged))-(?:320|390|430|1024|1440)-(?:garden|smart-blue)|admin-search-(?:320|390|430|1024|1440))\.png)$/.test(file)) return []
   if (issue984TextbookReviewEvidenceFiles.has(file) || issue1074VersionedPreviewEvidenceFiles.has(file) || photoPracticeEvidenceFiles.has(file)) return []
   if (/^docs\/acceptance\/issue984-grade9-content-tabs\/visuals\/(?:mock|masked)-tabs-(?:320|390|430|1024|1440)(?:-scrolled|-source)?\.png$/.test(file)) return []
@@ -370,6 +371,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
   if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
   if (/^tests\/e2e\/(?:README\.md|PRODUCTION-ACCEPTANCE\.md|\.gitignore|(?:helpers|evals|fixtures|specs|reports)\/[^/]+|(?:run|playwright\.config)\.mjs)$/.test(file)) return ['config']
+  if (file === 'frontend/test/coach-agent-owner.browser.integration.spec.mjs') return ['backend-student-learning', 'frontend-student-learning']
   const businessModule = moduleComponent(file)
   if (businessModule) return [businessModule]
   if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']
@@ -378,7 +380,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
   if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
-  if (/^prototypes\/ai-gateway-prototype\/(server|verify|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
+  if (/^prototypes\/ai-gateway-prototype\/(server|verify|coach-agent\.spec|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
   return null
 }
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set(), integrationComponents = new Map()) {

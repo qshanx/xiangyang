@@ -62,6 +62,13 @@ export ISSUE694_DATABASE_URL="$regression_url"
 export NOTEBOOK_TEST_DATABASE_URL="$regression_url"
 export AI_METRICS_TEST_DATABASE_URL="$regression_url"
 export VOCABULARY_LEARNING_TEST_DATABASE_URL="$regression_url"
+# Agent persistence uses a dedicated synthetic database so concurrent legacy
+# conversation tests cannot erase its ownership/idempotency fixtures.
+selected_coach_agent=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/coach-agent.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_coach_agent" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression coach_agent_test
+  export COACH_AGENT_TEST_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/coach_agent_test"
+fi
 # #1074 exercises its authenticated Nest HTTP import/read/recovery path against
 # a separate current-schema database, rather than sharing fixture state with
 # the broad regression suite.
