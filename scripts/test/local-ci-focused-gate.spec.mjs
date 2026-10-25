@@ -384,6 +384,34 @@ node scripts/fixture-config.cjs
   evidence('configuration-default-npm-isolation',f.events(),{result:'reused',cacheDecision:'hit',freshNpmTestPassed:true})
 })
 
+test('an external TS_NODE_PROJECT changed at the same path cannot hide an actual ts-node failure', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const register = realpathSync(new URL('../../backend/node_modules/ts-node/register/index.js', import.meta.url).pathname)
+  const project = join(f.root, '.runtime/external-tsconfig.json')
+  f.put('.runtime/external-tsconfig.json', '{"compilerOptions":{"module":"commonjs"}}\n')
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+node --require "${register}" -e 'void 0'
+node scripts/fixture-config.cjs
+`)
+  const env = { TS_NODE_PROJECT: project, NODE_DISABLE_COMPILE_CACHE: '1', DISABLE_V8_COMPILE_CACHE: '1' }
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  assert.equal(f.success(), false)
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed ts-node configuration')
+  f.put('.runtime/external-tsconfig.json', '{ synthetic invalid tsconfig }\n')
+  const result = f.gateWithEnv(env)
+  assert.notEqual(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, /TSError|error TS/)
+  const report = result.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.cacheDecision, 'external-input')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('configuration-external-ts-node', f.events(), {
+    actualRegisterFailure: true, cacheDisabled: true, commitProofAbsent: true,
+  })
+})
+
 test('an external BASH_ENV changed at the same path cannot hide a configuration failure', t => {
   const f = fixture(t, [], { commitChange: false })
   const file = join(f.root, '.runtime/external-startup.sh')

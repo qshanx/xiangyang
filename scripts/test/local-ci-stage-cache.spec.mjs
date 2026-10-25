@@ -201,6 +201,10 @@ test('configuration reuse binds repository-wide inputs, backend locks, tools and
     assert.match((await run({ CODEX_APP_TOOLS_PIPE_PATH: '/synthetic/other-control' })).output, /CACHE MISS .* \(environment-changed\)/)
     assert.match((await run({ ISSUE1074_EVIDENCE_PATH: '/synthetic/private-input' })).output, /CACHE MISS .* \(external-input\)/)
     assert.equal(existsSync(f.record('configuration')), false)
+    for (const name of ['TS_NODE_PROJECT', 'TS_NODE_CWD', 'TS_NODE_COMPILER', 'TS_NODE_COMPILER_OPTIONS']) {
+      assert.match((await run({ [name]: '/synthetic/external-ts-node-input' })).output, /CACHE MISS .* \(external-input\)/)
+      assert.equal(existsSync(f.record('configuration')), false)
+    }
     await run()
     f.put('.runtime/local-ci/stage-cache/configuration.log', tap + 'corrupted')
     assert.match((await run()).output, /CACHE MISS .* \(invalid-log\)/)
