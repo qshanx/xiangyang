@@ -263,6 +263,7 @@ test('学生自然问三角形是什么时优先返回原定义，不能让较�
 
 test('图号定位遵循点名教材，不能用另一册的同号图替代', async () => {
   const first = grade7Pdf()
+  first.fileName = first.currentReadyVersion.sourceFileNameSnapshot = '七年级上册数学.pdf'
   const second = { ...grade7Pdf(), id: 523, knowledgeBaseId: 64, fileName: '八年级上册数学.pdf', fileHash: 'b'.repeat(64), currentReadyVersionId: 28,
     currentReadyVersion: { ...first.currentReadyVersion, id: 28, sourceFileHash: 'b'.repeat(64), sourceFileNameSnapshot: '八年级上册数学.pdf' } }
   const documents = [first, second]
@@ -281,15 +282,23 @@ test('图号定位遵循点名教材，不能用另一册的同号图替代', as
   // versioned reads; production's per-book cutover policy remains unchanged.
   const snapshot = new Map(documents.map(document => [document.id, { versionId: document.currentReadyVersionId, embeddingGenerationId: 31, fileName: document.fileName, fileType: 'pdf', fileHash: document.fileHash, knowledgeBaseId: document.knowledgeBaseId, chunkCount: 1, parserVersion: 'codex-structured-textbook-rag/v3' }]))
   const retrieve = (question: string) => service.retrieve(question, [63, 64], 5, undefined, undefined, snapshot)
-  const result = await retrieve('请解释《八年级上册数学.pdf》图1-23的全等图形定义')
-  assert.ok(result.length > 0)
-  assert.ok(result.every(row => row.documentId === 523), '点名八上时不能借用七上的唯一同号图')
+  for (const question of ['请解释《八年级上册数学.pdf》图1-23的全等图形定义', '八年级上册数学.pdf 的图1-23和全等图形定义', '请在八年级上册数学.pdf中解释图1-23的全等图形定义']) {
+    const result = await retrieve(question)
+    assert.ok(result.length > 0)
+    assert.ok(result.every(row => row.documentId === 523), `点名八上时不能借用七上的唯一同号图：${question}`)
+  }
   manifests.get(28)!.structuredTextbook.figures = [{ caption: '图1-23', physicalPageNumber: 88 }]
-  const located = await retrieve('《八年级上册数学.pdf》图1-23在哪页？')
-  assert.equal(located[0].documentId, 523)
-  assert.equal(located[0].documentVersionId, 28)
-  assert.equal(located[0].pageStart, 88)
-  assert.equal(located[0].retrievalKind, 'figure_location')
+  for (const question of ['《八年级上册数学.pdf》图1-23在哪页？', '八年级上册数学.pdf 的图1-23在哪页？']) {
+    const located = await retrieve(question)
+    assert.equal(located[0].documentId, 523)
+    assert.equal(located[0].documentVersionId, 28)
+    assert.equal(located[0].pageStart, 88)
+    assert.equal(located[0].retrievalKind, 'figure_location')
+  }
   const ambiguous = await retrieve('图1-23在哪页？')
   assert.ok(ambiguous.every(row => row.retrievalKind !== 'figure_location'), '未点名且两册同号不伪造唯一位置')
+  manifests.get(28)!.structuredTextbook.figures = []
+  const missing = await retrieve('九年级上册数学.pdf 的图1-23在哪页？')
+  assert.match(missing[0].content, /不包含/)
+  assert.notEqual(missing[0].retrievalKind, 'figure_location')
 })

@@ -1112,14 +1112,20 @@ export class RetrievalService {
     }
   }
 
+  private explicitDocumentReferences(question: string): string[] {
+    return [...String(question || '').matchAll(/《([^\n》]{2,200})》|([^《》\n，,。！？!?；;]{2,200}\.pdf)(?![A-Za-z0-9])/gi)]
+      .map(match => String(match[1] || match[2] || '').trim())
+      .filter(Boolean)
+  }
+
   private async selectDocumentsForContentReference(
     documentIds: number[],
     knowledgeBaseIds: number[],
     question: string,
   ): Promise<number[]> {
     if (documentIds.length === 1) return documentIds
-    const fileReferences = [...String(question || '').matchAll(/《([^\n》]{2,200})》/g)]
-      .map(match => this.normalizeDocumentReference(match[1]))
+    const fileReferences = this.explicitDocumentReferences(question)
+      .map(reference => this.normalizeDocumentReference(reference))
       .filter(Boolean)
     const requestedVolume = question.includes('下册') ? '下册' : question.includes('上册') ? '上册' : null
     if (fileReferences.length === 0 && !requestedVolume) return documentIds
@@ -1163,8 +1169,7 @@ export class RetrievalService {
     knowledgeBaseIds: number[],
     documentIds: number[],
   ): Promise<ChunkResult | null> {
-    const references = [...String(question || '').matchAll(/《([^\n》]{2,200})》/g)]
-      .map(match => String(match[1] || '').trim())
+    const references = this.explicitDocumentReferences(question)
       .filter(reference => /\.pdf$/i.test(reference) || /【教材】/.test(reference))
     if (references.length === 0) return null
 
