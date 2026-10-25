@@ -243,7 +243,18 @@ function composerDraft(value:string){
  // draft. Their visible display can differ from compound wire encoding.
  return parseAiCoachAnswer(value)?'':value
 }
-function apply(value:any){const accepted=session.accept((value.data||value) as Snapshot);if(accepted){snapshot.value=accepted;const savedAnswers=[pendingSend?.message||'',...chat.value.messages.filter(m=>m.role==='user').reverse().map(m=>m.content)];for(const content of savedAnswers){const previous=parseAiCoachAnswer(content);if(previous?.questionType!=='open'||!previous.questionMessageId||Object.prototype.hasOwnProperty.call(cardAnswers.value,previous.questionMessageId))continue;const target=chat.value.messages.find(m=>m.id===previous.questionMessageId&&m.role==='assistant');if(target&&parseAiCoachOpenTask(target.content)?.id===previous.questionId)cardAnswers.value[previous.questionMessageId]=previous.answer==='我的作答见图片'?'':previous.answer}}}
+function apply(value:any){
+ const unsavedUser=pendingSend?chat.value.messages.find(m=>m.role==='user'&&m.id==='local-'+pendingSend!.requestId):undefined
+ const unsavedReply=unsavedUser?chat.value.messages.find(m=>m.role==='assistant'&&m.replyTo===unsavedUser.id&&(m.status==='failed'||m.status==='stopped')):undefined
+ const accepted=session.accept((value.data||value) as Snapshot)
+ if(!accepted)return
+ snapshot.value=accepted
+ // Readback may precede server acceptance. Retain this pending local retry
+ // across both manual refresh and polling until a durable request replaces it.
+ if(unsavedUser&&unsavedReply&&!chat.value.messages.some(m=>m.role==='user'&&m.requestId===unsavedUser.requestId))chat.value.messages.push(unsavedUser,unsavedReply)
+ const savedAnswers=[pendingSend?.message||'',...chat.value.messages.filter(m=>m.role==='user').reverse().map(m=>m.content)]
+ for(const content of savedAnswers){const previous=parseAiCoachAnswer(content);if(previous?.questionType!=='open'||!previous.questionMessageId||Object.prototype.hasOwnProperty.call(cardAnswers.value,previous.questionMessageId))continue;const target=chat.value.messages.find(m=>m.id===previous.questionMessageId&&m.role==='assistant');if(target&&parseAiCoachOpenTask(target.content)?.id===previous.questionId)cardAnswers.value[previous.questionMessageId]=previous.answer==='我的作答见图片'?'':previous.answer}
+}
 async function prepareMapDiagram(){
  if(!canPrepareMapDiagram.value||drawingMapDiagram.value||busy.value)return
  drawingMapDiagram.value=true;error.value=''
@@ -344,14 +355,11 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
    if(event==='agent_ui'){applyCoachAgentUpdates(chat.value.messages,value.agentUiUpdates);const message=chat.value.messages.find(m=>m.id===assistantId);if(message){message.agentUi=value.agentUi;hasReply.value=true}}
    void scroll()
   },async complete(completed){apply(completed);if(!agentSubmission)keepPending(null);if(includeImage){await session.clearIntent();clearImage()}},async failed(e){
-   const message=chat.value.messages.find(m=>m.id===assistantId),unsavedUser=!accepted?chat.value.messages.find(m=>m.id===userId):undefined,ticket=session.capture()
+   const message=chat.value.messages.find(m=>m.id===assistantId)
    if(message)message.status='failed'
    error.value=/NetworkError|Failed to fetch|Load failed|fetch resource/i.test(e.message||'')?'网络连接中断，当前作答已保留，请同步记录后重试。':e.message||'回复未完成，请重试'
    if(!accepted&&!replay&&!agentSubmission)input.value=composerDraft(retainedDraft||(parseAiCoachAnswer(text)?'':text))
    await load(true,true)
-   // A pre-acceptance failure has no server message yet. Keep its local retry
-   // projection unless readback found the durable request or identity changed.
-   if(unsavedUser&&message&&snapshot.value&&session.current(ticket)&&!chat.value.messages.some(m=>m.role==='user'&&m.requestId===requestId))chat.value.messages.push(unsavedUser,message)
   },async settled(){busy.value=false;await scroll()}})
 }
 async function restoreAttachment(){
