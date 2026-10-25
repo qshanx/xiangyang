@@ -88,6 +88,7 @@ import VoiceInputAvailability from '@/components/VoiceInputAvailability.vue'
 import { splitAiCoachMessage, findAiCoachSubmission, buildAiCoachAnswerMessage, parseAiCoachAnswer, parseAiCoachOpenTask, isAiCoachAnswerComplete } from '@/utils/aiCoachQuestion'
 import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import WrongQuestionLearningHistory from './components/WrongQuestionLearningHistory.vue'
+import { showCoachingCompletionFireworks } from './components/coaching-completion-fireworks'
 import WrongQuestionGeometryDiagram from './components/WrongQuestionGeometryDiagram.vue'
 import type { GeometryDiagram } from '@/modules/wrong-question-geometry'
 import { preparePhotoUpload } from '@/modules/photo-upload-image'
@@ -259,7 +260,7 @@ async function completeQuestion(){
  if(chat.value.completion){await router.push(bookReturnPath());return}
  if(!chat.value.canComplete){error.value='先完成并答对一道变式题';return}
  remember();controlling.value=true;error.value=''
- await session.perform(signal=>request.post(base+'/action',session.completionCommand(),{signal}),{async complete(value){apply(value);if(!chat.value.completion)throw new Error('完成状态尚未确认，请同步记录后重试。');session.clearCompletion();await router.push(bookReturnPath());ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body})},failed(e){if([400,409].includes(e?.response?.status))session.clearCompletion();error.value=e?.response?.data?.message||e?.message||'完成状态未保存，请重试。'},settled(){controlling.value=false}})
+ await session.perform(signal=>request.post(base+'/action',session.completionCommand(),{signal}),{async complete(value){apply(value);if(!chat.value.completion)throw new Error('完成状态尚未确认，请同步记录后重试。');session.clearCompletion();if(await router.push(bookReturnPath())||router.currentRoute.value.path!=='/student/wrong-book')return;ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body});showCoachingCompletionFireworks()},failed(e){if([400,409].includes(e?.response?.status))session.clearCompletion();error.value=e?.response?.data?.message||e?.message||'完成状态未保存，请重试。'},settled(){controlling.value=false}})
 }
 async function finish(){remember();abort();if(await control('end'))await router.push(bookReturnPath())}
 async function back(){if(snapshot.value)await finish();else await router.push(bookReturnPath())}
