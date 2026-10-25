@@ -922,9 +922,9 @@ export class StudentService {
         let evidenceRefs: string[] = []
         if (evidenceContext?.record) {
           const contentRefs = [...new Set(responseSources.flatMap(source => [
-            source.knowledgeBaseId ? `knowledge-base:${source.knowledgeBaseId}` : '',
-            source.documentId ? `document:${source.documentId}` : '',
-            source.chunkId ? `chunk:${source.chunkId}` : '',
+            Number.isSafeInteger(source.knowledgeBaseId) && source.knowledgeBaseId! > 0 ? `knowledge-base:${source.knowledgeBaseId}` : '',
+            Number.isSafeInteger(source.documentId) && source.documentId! > 0 ? `document:${source.documentId}` : '',
+            Number.isSafeInteger(source.chunkId) && source.chunkId! > 0 ? `chunk:${source.chunkId}` : '',
           ]).filter(Boolean))]
           const receipt = await evidenceContext.record(tx, [{
             idempotencyKey: evidenceContext.idempotencyKey,

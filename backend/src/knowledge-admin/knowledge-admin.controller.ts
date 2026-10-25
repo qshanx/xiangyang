@@ -177,7 +177,7 @@ export class KnowledgeAdminController {
   }
 
   @Get(':id') @Permission('knowledge_base:view')
-  findOne(@Param('id', ParseIntPipe) id: number) { return this.service.findOne(id) }
+  findOne(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.service.findOne(id, req.user?.id, req.user?.activeRole) }
 
   @Post() @Permission('knowledge_base:create')
   create(@Body() dto: CreateKnowledgeBaseDto, @Req() req: any) {
