@@ -56,7 +56,9 @@
 }
 ```
 
-## 候选运行源码和测试SHA256
+## 当前候选运行源码和测试SHA256
+
+此表用于当前候选定位；历史输出仍归属于各节所记版本与原始日志，不能因表更新而冒称旧轮已运行当前源码。
 
 ```json
 {
@@ -71,11 +73,12 @@
   "frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs": "eebb1d06f038af2fceaa6fa9ff0e28a6457551a28a221470cf6762866a8b1bc4",
   "prototypes/ai-gateway-prototype/server.mjs": "0a3d155265f3427638541280fe63a81db78d2f52981ef17a4edf8ddce7f557c5",
   "prototypes/ai-gateway-prototype/transcription.spec.mjs": "a53a9db7d5a99fe0e9c653500b7faa9a21a5e0647348990bde0804b8b730efc0",
-  "scripts/local-ci-plan.mjs": "24d02b6784ee398ca4134033e68e95776112644baafa3de250b32c2804b798b9",
+  "scripts/local-ci-plan.mjs": "38abe3f4a5ad4988c3bd390cfd4abb7428fc7f54d26de78e756bd3dff8b7943f",
   "scripts/pr-agent-review.mjs": "34886994961a88e695378f76425b6e7fb4307a12f7e5b1a74167fc2a7ca54961",
+  "scripts/run-core-learning-tests.mjs": "daaffa6c6cb935de6f334c0d502a23f589ccbeabb3f41a26b3bc411e9e7b99b3",
   "scripts/run-core-learning-browser.sh": "74eda9c76341fce4bd21df244a038d5d49d09f62d3f5addc03adb5fd29b6922a",
-  "scripts/test/core-learning-runner.spec.mjs": "e95e711d5825ab0745543e3793e9d16db80cdc6709b6635def4266042b670976",
-  "scripts/test/local-ci-plan.spec.mjs": "76abdfae00990717a21cf09b6b9e41439e3ae3644a658de16b9e0b5063145169",
+  "scripts/test/core-learning-runner.spec.mjs": "1c541c47d6de40913d33338f694b774365280b4e34cfe7d68c14ec9bfa16ed83",
+  "scripts/test/local-ci-plan.spec.mjs": "02b107087763b6e224b4be092618d7e79260ce10fe8370b06f2ab9d043965694",
   "scripts/test/local-ci-serial.spec.mjs": "0cecf9b6959fa781a3a52ae3ee6a0a434b38eeea5e338330458ab6b0819e8ffe",
   "scripts/test/pr-agent-review-runtime.spec.mjs": "c22b2e5a420b8d4c7d5909e4efb7f4b1bacef004481ce2f6c4a66a278bee2342"
 }
@@ -1192,4 +1195,256 @@ ok 3 - timeout kills a reviewer that ignores SIGTERM and waits for it to exit
   "todo": 0,
   "success": true
 }
+```
+
+## 受控浏览器有界调度（#877）
+
+先前完整438项在960秒通过，但后续串行轮仅428项就达到1072秒并触发18分钟门禁；未完成末尾10项独立补测全部通过。最新4262f670轮属于SIGTERM/143取消而非新的浏览器失败结果；旧artifacts不能复用。失败和取消均保留，未签发成功。
+
+本修正仅把受控HTTP文件调度固定为最多2个独立Node/Chrome任务；数据库浏览器仍1，组件阶段仍串行，测试清单、所有具名用例必须通过、单例时限与18分钟整组上限保持。独立子进程/临时HTTP证明各自响应与目录隔离、实际最大2以及任一失败阻断；数据库调度用排他资源并在临时副本故意改为错误并发，必须EEXIST失败。这是调度合同验证，未模拟或替代真实Chrome/数据库业务验收，完整默认CI仍须执行当前版本。
+
+### 同一调度合同旧串行红例
+
+来源：.runtime/asr-browser-concurrency-red.tap；SHA256：2361a9cad157cf162ce8c7c1350ed6f09c8b70c2983fc6f70db9b0618f0f79c2。完整输出，仅去除行尾空格。
+
+```text
+TAP version 13
+# Subtest: controlled browser files overlap with a maximum of two isolated workers and still block failure
+not ok 1 - controlled browser files overlap with a maximum of two isolated workers and still block failure
+  ---
+  duration_ms: 3492.537458
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/core-learning-runner.spec.mjs:158:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    TAP version 13
+    # Subtest: isolated HTTP worker 0
+    not ok 1 - isolated HTTP worker 0
+      ---
+      duration_ms: 3015.036375
+      type: 'test'
+      location: '/private/var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/core-module-browser-SmaevZ/frontend/test/ai-coach-parallel-a.browser.integration.spec.mjs:5:1'
+      failureType: 'testCodeFailure'
+      error: 'two independent browser files must be scheduled together'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///private/var/folders/lm/sf5wbsqs0sbg59stsmx0f5180000gn/T/core-module-browser-SmaevZ/frontend/test/ai-coach-parallel-a.browser.integration.spec.mjs:14:11)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    # Subtest: isolated HTTP worker 1
+    ok 2 - isolated HTTP worker 1
+      ---
+      duration_ms: 98.424292
+      type: 'test'
+      ...
+    # Subtest: isolated HTTP worker 2
+    ok 3 - isolated HTTP worker 2
+      ---
+      duration_ms: 96.667458
+      type: 'test'
+      ...
+    # Subtest: mobile-release.browser.integration.spec.mjs
+    ok 4 - mobile-release.browser.integration.spec.mjs
+      ---
+      duration_ms: 0.850584
+      type: 'test'
+      ...
+    1..4
+    # tests 4
+    # suites 0
+    # pass 3
+    # fail 1
+    # cancelled 0
+    # skipped 0
+    # todo 0
+    # duration_ms 3416.556083
+    Core learning browser: FAIL — {"name":"browser","status":1,"signal":null,"tests":4,"passed":3,"failed":1,"skipped":0,"cancelled":0,"todo":0,"success":false}
+
+
+    1 !== 0
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/core-learning-runner.spec.mjs:182:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: database browser files remain serialized
+ok 2 - database browser files remain serialized
+  ---
+  duration_ms: 1803.09375
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 1
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5364.921083
+```
+
+### 有界调度与数据库排他绿例
+
+来源：.runtime/asr-browser-concurrency-green.tap；SHA256：85a852a464e10214e01d4bef27cb6df4d691ca7b5d4e06cb37cd7fac0b7dc97e。完整输出，仅去除行尾空格。
+
+```text
+TAP version 13
+# Subtest: controlled browser files overlap with a maximum of two isolated workers and still block failure
+ok 1 - controlled browser files overlap with a maximum of two isolated workers and still block failure
+  ---
+  duration_ms: 694.909667
+  type: 'test'
+  ...
+# Subtest: database browser files remain serialized
+ok 2 - database browser files remain serialized
+  ---
+  duration_ms: 1795.834792
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2562.398833
+```
+
+### 完整运行器回归18项
+
+来源：.runtime/asr-browser-runner-complete-green.tap；SHA256：0112deaf7e2d17b52c9aa1c95f025e351a84852d0c0d267b78181c604c48314f。完整输出，仅去除行尾空格。
+
+```text
+TAP version 13
+# Subtest: browser refuses an occupied foreign server before running tests
+ok 1 - browser refuses an occupied foreign server before running tests
+  ---
+  duration_ms: 2039.106708
+  type: 'test'
+  ...
+# Subtest: browser-postgres refuses an occupied foreign server before running tests
+ok 2 - browser-postgres refuses an occupied foreign server before running tests
+  ---
+  duration_ms: 2032.585458
+  type: 'test'
+  ...
+# Subtest: preview defaults to an independent port and passes its own ready URL to tests
+ok 3 - preview defaults to an independent port and passes its own ready URL to tests
+  ---
+  duration_ms: 1041.814916
+  type: 'test'
+  ...
+# Subtest: browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines
+ok 4 - browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines
+  ---
+  duration_ms: 1.949083
+  type: 'test'
+  ...
+# Subtest: whole-suite watchdog still rejects unfinished runs and cannot waive a per-test timeout
+ok 5 - whole-suite watchdog still rejects unfinished runs and cannot waive a per-test timeout
+  ---
+  duration_ms: 790.911209
+  type: 'test'
+  ...
+# Subtest: browser core gate includes vocabulary and lesson animation learner journeys
+ok 6 - browser core gate includes vocabulary and lesson animation learner journeys
+  ---
+  duration_ms: 3.216708
+  type: 'test'
+  ...
+# Subtest: a child that exits without TAP cannot report success
+ok 7 - a child that exits without TAP cannot report success
+  ---
+  duration_ms: 45.824083
+  type: 'test'
+  ...
+# Subtest: strict core gate: passing behavior
+ok 8 - strict core gate: passing behavior
+  ---
+  duration_ms: 69.75125
+  type: 'test'
+  ...
+# Subtest: strict core gate: broken behavior
+ok 9 - strict core gate: broken behavior
+  ---
+  duration_ms: 89.072791
+  type: 'test'
+  ...
+# Subtest: strict core gate: skipped environment
+ok 10 - strict core gate: skipped environment
+  ---
+  duration_ms: 99.374041
+  type: 'test'
+  ...
+# Subtest: strict core gate: empty suite
+ok 11 - strict core gate: empty suite
+  ---
+  duration_ms: 72.646958
+  type: 'test'
+  ...
+# Subtest: strict core gate: syntax error
+ok 12 - strict core gate: syntax error
+  ---
+  duration_ms: 64.968333
+  type: 'test'
+  ...
+# Subtest: strict core gate: exit without TAP
+ok 13 - strict core gate: exit without TAP
+  ---
+  duration_ms: 67.012
+  type: 'test'
+  ...
+# Subtest: strict core gate: todo
+ok 14 - strict core gate: todo
+  ---
+  duration_ms: 72.050417
+  type: 'test'
+  ...
+# Subtest: controlled browser files overlap with a maximum of two isolated workers and still block failure
+ok 15 - controlled browser files overlap with a maximum of two isolated workers and still block failure
+  ---
+  duration_ms: 585.835625
+  type: 'test'
+  ...
+# Subtest: database browser files remain serialized
+ok 16 - database browser files remain serialized
+  ---
+  duration_ms: 1760.39875
+  type: 'test'
+  ...
+# Subtest: parent and whole frontend discover browser cases while standalone environments stay excluded
+ok 17 - parent and whole frontend discover browser cases while standalone environments stay excluded
+  ---
+  duration_ms: 387.352625
+  type: 'test'
+  ...
+# Subtest: focused browser groups run their union with protected and newly discovered cases
+ok 18 - focused browser groups run their union with protected and newly discovered cases
+  ---
+  duration_ms: 721.734125
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9997.797416
 ```

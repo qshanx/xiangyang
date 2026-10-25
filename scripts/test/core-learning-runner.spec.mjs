@@ -147,13 +147,70 @@ async function moduleBrowserFixture(t) {
     `import test from 'node:test'; test(${JSON.stringify(file)}, () => { ${body} });\n`)
   put('mobile-release.browser.integration.spec.mjs')
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('LOCAL_CI_')))
-  const run = selection => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], {
+  const run = (selection, suite = 'browser') => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', suite], {
     cwd: root, env: { ...env, ...selection, CORE_CI_ARTIFACTS: join(root, 'artifacts') },
     encoding: 'utf8', timeout: 30000,
   })
   const files = () => JSON.parse(readFileSync(join(root, 'artifacts/browser-files.json'), 'utf8'))
-  return { suites, put, run, files }
+  return { root, suites, put, run, files }
 }
+
+test('controlled browser files overlap with a maximum of two isolated workers and still block failure', async t => {
+  const f = await moduleBrowserFixture(t)
+  const events = join(f.root, 'events.jsonl')
+  const names = ['a', 'b', 'c'].map(label => `ai-coach-parallel-${label}.browser.integration.spec.mjs`)
+  for (const [index, name] of names.entries()) writeFileSync(join(f.root, 'frontend/test', name), `
+import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'node:http';
+import {appendFileSync,readFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+test('isolated HTTP worker ${index}',{timeout:10000},async()=>{
+ const directory=mkdtempSync(join(tmpdir(),'core-browser-worker-'));
+ const server=createServer((_req,res)=>res.end('${index}'));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const record=event=>appendFileSync(${JSON.stringify(events)},JSON.stringify({event,pid:process.pid,directory})+'\\n');
+ record('start');
+ try{
+  if(${index}<2){const deadline=Date.now()+3000;
+   while(readFileSync(${JSON.stringify(events)},'utf8').split('\\n').filter(line=>line.includes('"event":"start"')).length<2&&Date.now()<deadline)await delay(10);
+   assert.ok(readFileSync(${JSON.stringify(events)},'utf8').split('\\n').filter(line=>line.includes('"event":"start"')).length>=2,'two independent browser files must be scheduled together');
+  }
+  assert.equal(await (await fetch('http://127.0.0.1:'+server.address().port)).text(),'${index}');
+  await delay(80);
+ }finally{record('end');await new Promise(resolve=>server.close(resolve));rmSync(directory,{recursive:true,force:true})}
+});`)
+  const result = f.run({})
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const recorded = readFileSync(events, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  let active = 0, maximum = 0
+  for (const row of recorded) { active += row.event === 'start' ? 1 : -1; maximum = Math.max(maximum, active) }
+  assert.equal(maximum, 2)
+  assert.equal(active, 0)
+  assert.equal(new Set(recorded.map(row => row.pid)).size, 3)
+  assert.equal(new Set(recorded.map(row => row.directory)).size, 3)
+  f.put(names[0], "throw Error('concurrent browser failure must block')")
+  const failed = f.run({})
+  assert.notEqual(failed.status, 0)
+  assert.match(failed.stdout, /concurrent browser failure must block/)
+})
+
+test('database browser files remain serialized', async t => {
+  const f = await moduleBrowserFixture(t)
+  const lock = join(f.root, 'database-owner')
+  const names = ['pg-a.mjs', 'pg-b.mjs']
+  for (const name of names) writeFileSync(join(f.root, 'frontend/test', name), `
+import test from 'node:test';import {openSync,closeSync,unlinkSync} from 'node:fs';
+test('exclusive database fixture ${name}',()=>{const fd=openSync(${JSON.stringify(lock)},'wx');
+try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500)}finally{closeSync(fd);unlinkSync(${JSON.stringify(lock)})}});`)
+  writeFileSync(join(f.root, 'scripts/core-learning-suites.json'), JSON.stringify({ 'browser-postgres': names.map(name => 'test/' + name) }))
+  const result = f.run({}, 'browser-postgres')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /# tests 2\n/)
+  const runner = join(f.root, 'scripts/run-core-learning-tests.mjs')
+  writeFileSync(runner, readFileSync(runner, 'utf8').replace(/const concurrency = [^\n]+/, 'const concurrency = 2'))
+  const conflicting = f.run({}, 'browser-postgres')
+  assert.notEqual(conflicting.status, 0)
+  assert.match(conflicting.stdout, /EEXIST/)
+})
 
 test('parent and whole frontend discover browser cases while standalone environments stay excluded', async t => {
   const f = await moduleBrowserFixture(t)

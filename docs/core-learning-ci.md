@@ -47,7 +47,9 @@ bash scripts/run-core-learning-browser.sh browser
 
 ## 失败与证据
 
-2026-10-13 经阿磊在 #1066 明确授权，`browser` 整组外层 watchdog 为 18 分钟；其他 suite 的原外层上限和显式 `timeout` 覆盖不变。此计时仅限制串行组总耗时，不修改单个用例的超时、断言、测试清单或并发。计时合同回归见 [TEST-CI-BROWSER-WATCHDOG-001](../TESTS.md#test-ci-browser-watchdog-001)；完整浏览器结果仍须独立记录，不以合同单测替代。
+2026-10-13 经阿磊在 #1066 明确授权，`browser` 整组外层 watchdog 为 18 分钟；其他 suite 的原外层上限和显式 `timeout` 覆盖不变。2026-10-13这次调整仅改变当时串行组的总耗时上限，没有修改单例超时、断言、清单或当时的并发；当前调度见下段。计时合同回归见 [TEST-CI-BROWSER-WATCHDOG-001](../TESTS.md#test-ci-browser-watchdog-001)；完整浏览器结果仍须独立记录，不以合同单测替代。
+
+2026-10-25 #877：受控HTTP `browser` 文件固定最多两个独立Node测试进程并行，每个文件保持自己的浏览器与HTTP夹具；`browser-postgres` 仍串行以保护数据库夹具。组件阶段继续串行，所有具名用例、各单例原时限与18分钟整组上限不变。`core-learning-runner.spec.mjs` 实际启动独立子进程、临时HTTP和目录，验证重叠/最大并发、隔离及单项失败阻断；数据库调度使用排他临时资源，并故意注入错误并发验证会失败。这些调度夹具不是真实Chrome或PostgreSQL业务验收，完整浏览器结果仍由默认CI另记。
 
 严格入口必须同时满足：进程正常退出、存在具名用例、全部通过、没有 skipped/todo/cancelled。即使没有 TAP 输出、只有空文件、语法错误或缺环境，也返回非零。入口自身包含故意失败、空文件与跳过等负向测试。另在临时源码副本中把身份 `isCurrent` 判断改为恒 true：新增的旧响应隔离测试失败，核心门禁返回非零；正式工作区未保留故障注入。
 
