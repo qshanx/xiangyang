@@ -14,7 +14,8 @@ test('Volcengine transcription protocol, business failure and legacy compatibili
     received = { headers: req.headers, raw: Buffer.concat(chunks).toString() }
     if (mode === 'slow') { res.on('close', () => { upstreamClosed = true }); return }
     if (req.url === '/legacy') { res.end(JSON.stringify({ text: '兼容结果' })); return }
-    res.setHeader('X-Api-Status-Code', mode === 'ok' ? '20000000' : '45000030')
+    if (mode === 'unavailable') res.statusCode = 503
+    res.setHeader('X-Api-Status-Code', mode === 'ok' ? '20000000' : mode === 'silence' || mode === 'unavailable' ? '20000003' : mode === 'empty' ? '45000002' : '45000030')
     res.end(JSON.stringify({ result: { text: '二分之一等于四分之二' } }))
   }).listen(0, '127.0.0.1')
   await once(upstream, 'listening')
@@ -55,6 +56,15 @@ test('Volcengine transcription protocol, business failure and legacy compatibili
   mode = 'denied'
   response = await call('doubao-asr')
   assert.equal(response.status, 502, 'HTTP 200 with provider failure must not return text')
+  for (const noSpeech of ['silence', 'empty']) {
+    mode = noSpeech
+    response = await call('doubao-asr')
+    assert.equal(response.status, 422, 'silence and empty audio are input failures, not an unavailable service')
+    assert.equal((await response.json()).error.code, 'no_speech')
+  }
+  mode = 'unavailable'
+  response = await call('doubao-asr')
+  assert.equal(response.status, 502, 'a provider HTTP failure must not be disguised as no speech')
   mode = 'ok'
   response = await call('legacy')
   assert.deepEqual(await response.json(), { text: '兼容结果' })
@@ -72,4 +82,7 @@ test('Volcengine transcription protocol, business failure and legacy compatibili
   for (let i = 0; i < 20 && !upstreamClosed; i++) await new Promise(r => setTimeout(r, 10))
   assert.equal(upstreamClosed, true, 'client cancellation must stop the provider request')
   assert.equal(logs.includes('test-provider'), false)
+  assert.match(logs, /"transcriptionBusinessCode":"20000003"/)
+  assert.match(logs, /"transcriptionHttpStatus":200/)
+  assert.equal(logs.includes('二分之一'), false, 'transcription text must not enter telemetry')
 })

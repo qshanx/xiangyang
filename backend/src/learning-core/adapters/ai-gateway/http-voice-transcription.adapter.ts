@@ -40,6 +40,13 @@ export class HttpVoiceTranscriptionAdapter implements VoiceTranscriptionPort {
       throw new VoiceTranscriptionError('upstream_unavailable', '语音识别暂时不可用，请稍后重试')
     }
     if (!response.ok) {
+      if (response.status === 422) {
+        let body: any
+        try { body = await response.json() } catch {}
+        if (body?.error?.code === 'no_speech') {
+          throw new VoiceTranscriptionError('no_speech', '没有识别到人声，请检查麦克风，按住说话后再松开重试。')
+        }
+      }
       throw new VoiceTranscriptionError(response.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', '语音识别暂时不可用，请稍后重试')
     }
     let body: any

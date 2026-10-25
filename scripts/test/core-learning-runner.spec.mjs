@@ -6,6 +6,56 @@ import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
+import { createServer } from 'node:http'
+import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
+
+for (const suite of ['browser', 'browser-postgres']) test(`${suite} refuses an occupied foreign server before running tests`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'core-preview-owner-'))
+  let requests = 0
+  const foreign = createServer((_req, res) => { requests++; res.end('foreign application') })
+  await new Promise(resolve => foreign.listen(0, '127.0.0.1', resolve))
+  t.after(async () => { await new Promise(resolve => foreign.close(resolve)); rmSync(root, { recursive: true, force: true }) })
+  for (const directory of ['scripts', 'frontend/dist', 'backend', 'bin', 'artifacts']) mkdirSync(join(root, directory), { recursive: true })
+  copyFileSync(new URL('../run-core-learning-browser.sh', import.meta.url), join(root, 'scripts/run-core-learning-browser.sh'))
+  writeFileSync(join(root, 'frontend/dist/index.html'), 'candidate application')
+  const marker = join(root, 'tests-started')
+  writeFileSync(join(root, 'bin/node'), `#!/bin/sh\ncase "$*" in\n *vite.js*|*wrong-question-conversation-server.ts*) echo 'Port already in use' >&2; sleep 1; exit 1;;\n *run-core-learning-tests.mjs*) touch '${marker}'; exit 0;;\n *) exec '${process.execPath}' "$@";;\nesac\n`, { mode: 0o755 })
+  const port = String(foreign.address().port)
+  writeFileSync(join(root, 'artifacts/preview.log'), `Local: http://127.0.0.1:${port}/\n`)
+  writeFileSync(join(root, 'artifacts/integration-server.log'), `Synthetic automation only ready on ${port}\n`)
+  const child = childProcess.spawn('bash', ['scripts/run-core-learning-browser.sh', suite], { cwd: root,
+    env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CHROME_EXECUTABLE_PATH: process.execPath,
+      CORE_CI_ARTIFACTS: join(root, 'artifacts'), CORE_CI_PREVIEW_PORT: port, CORE_CI_PORT: port,
+      WRONG_QUESTION_ACCEPTANCE_DATABASE_URL: 'postgresql://synthetic.invalid/not-used' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''; child.stdout.on('data', data => { output += data }); child.stderr.on('data', data => { output += data })
+  const code = await new Promise(resolve => child.once('exit', resolve))
+  assert.notEqual(code, 0, `an unrelated application cannot satisfy server readiness: ${output}`)
+  assert.equal(existsSync(marker), false, 'browser tests must not execute against a foreign instance')
+  assert.equal(requests, 0, 'do not probe the foreign application while our server failed to bind')
+})
+
+test('preview defaults to an independent port and passes its own ready URL to tests', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'core-preview-ready-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const directory of ['scripts', 'frontend/dist', 'bin']) mkdirSync(join(root, directory), { recursive: true })
+  copyFileSync(new URL('../run-core-learning-browser.sh', import.meta.url), join(root, 'scripts/run-core-learning-browser.sh'))
+  writeFileSync(join(root, 'frontend/dist/index.html'), 'candidate')
+  writeFileSync(join(root, 'server.mjs'), `import {createServer} from 'node:http';import {writeFileSync} from 'node:fs';
+const port=Number(process.argv[process.argv.indexOf('--port')+1]);writeFileSync(${JSON.stringify(join(root, 'requested-port'))},String(port));
+const server=createServer((req,res)=>{writeFileSync(${JSON.stringify(join(root, 'request-path'))},req.url);res.end('candidate')});
+server.listen(port,'127.0.0.1',()=>console.log('Local: http://127.0.0.1:'+server.address().port+'/'));`)
+  writeFileSync(join(root, 'bin/node'), `#!/bin/sh\ncase "$*" in\n *vite.js*) exec '${process.execPath}' '${root}/server.mjs' "$@";;\n *run-core-learning-tests.mjs*) printf '%s' "$TEST_BASE_URL" > '${root}/tested-url';;\n *) exit 1;;\nesac\n`, { mode: 0o755 })
+  const env = { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CHROME_EXECUTABLE_PATH: process.execPath, CORE_CI_ARTIFACTS: join(root, 'artifacts') }
+  delete env.CORE_CI_PREVIEW_PORT
+  const child = childProcess.spawn('bash', ['scripts/run-core-learning-browser.sh', 'browser'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''; child.stdout.on('data', data => { output += data }); child.stderr.on('data', data => { output += data })
+  assert.equal(await new Promise(resolve => child.once('exit', resolve)), 0, output)
+  assert.equal(readFileSync(join(root, 'requested-port'), 'utf8'), '0')
+  assert.equal(readFileSync(join(root, 'request-path'), 'utf8'), '/student/ai-teacher')
+  const url = readFileSync(join(root, 'tested-url'), 'utf8')
+  assert.ok(Number(new URL(url).port) > 0)
+  assert.ok(readFileSync(join(root, 'artifacts/preview.log'), 'utf8').includes(url))
+})
 
 test('browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines', t => {
   const timeouts = []

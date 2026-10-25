@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 
 // A real HTTP receiver: do not replace MediaRecorder, FormData or Axios with mocks.
 // Only ASR itself is a fixed response; this verifies transport and draft ownership.
-export async function withVoiceReceiver(verify, { text = '音频已接收' } = {}) {
+export async function withVoiceReceiver(verify, { text = '音频已接收', noSpeechOnce = false } = {}) {
   const received = []
   const server = createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
@@ -17,6 +17,11 @@ export async function withVoiceReceiver(verify, { text = '音频已接收' } = {
       assert.ok(audio?.size > 0)
       assert.match(audio.type, /^audio\//)
       received.push({ surface: form.get('surface'), contextId: form.get('contextId'), size: audio.size })
+      if (noSpeechOnce && received.length === 1) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ code: 400, errorCode: 'no_speech', message: '没有识别到人声，请检查麦克风，按住说话后再松开重试。', data: null }))
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ text }))
     } catch (error) {
       received.push({ error: error.message })
@@ -36,6 +41,32 @@ export async function withVoiceReceiver(verify, { text = '音频已接收' } = {
 }
 
 export const voiceBrowserArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']
+
+export async function verifyNoSpeechRecovery(page, selector, received, sendCount, sendButton) {
+  await page.waitForFunction(s => document.querySelector(s)?.placeholder.includes('按住空格'), {}, selector)
+  await page.type(selector, '保留的草稿')
+  const record = async () => {
+    await page.focus(selector)
+    await page.keyboard.down('Space')
+    await page.waitForSelector('.voice-recording-feedback')
+    await page.keyboard.up('Space')
+  }
+  await record()
+  await page.waitForFunction(() => document.body.textContent.includes('没有识别到人声，请检查麦克风'))
+  assert.equal(received.length, 1)
+  assert.equal(await page.$eval(selector, el => el.value), '保留的草稿')
+  assert.equal(await page.$eval(selector, el => el.readOnly), false)
+  assert.equal(await page.$('.voice-recording-feedback'), null)
+  assert.equal(sendCount(), 0, 'failed recognition cannot send a chat or answer')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await record()
+  await page.waitForFunction(s => document.querySelector(s)?.value === '保留的草稿音频已接收', {}, selector)
+  assert.equal(received.length, 2)
+  assert.equal(sendCount(), 0, 'successful retry still requires manual send')
+  await page.click(sendButton)
+  await page.waitForFunction(s => document.querySelector(s)?.value === '', {}, selector)
+  assert.equal(sendCount(), 1)
+}
 
 export async function verifyHoldSpace(page, selector, received, surface, contextId) {
   const value = () => page.$eval(selector, el => el.value)

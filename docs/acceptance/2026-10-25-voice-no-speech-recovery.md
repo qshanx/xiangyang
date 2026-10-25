@@ -1,0 +1,743 @@
+# #877 无语音恢复与CI来源修复证据
+
+最小对照基线：44c018da6e9bdf7a0e4ea9cba2f313cb0233b21a；提交前已继续集成174dbf859866db91814254cfe542da59346aa7c9的独立CI缓存修复，未改变这些语音运行源码与反例。本文件记录本地候选的最小回归与规范化真实诊断；最终提交、自动部分CI、独立审查及发布回执统一见 [Issue #877](https://github.com/qshanx/xiangyang/issues/877)。本记录不是发布许可或真人麦克风验收。
+
+## 边界与首次失败
+
+上轮部分CI在67198122加未提交语音候选上失败，完整原始记录保留于忽略目录 .runtime/local-ci/20261025-114612-58753；不得静默改写为通过。严格浏览器预览日志实际是Port 4173 already in use，却因启动竞态探测了另一应用。故没有按外部应用的agentUiVersion或图像差异更改产品、历史查询断言或手机原图断言。#1101三项在自身源码的原时限下复核通过。
+
+语音首轮定向14通过/1取消，20秒时限不变的单项复核通过，最终整组15/15、0跳过/取消。首轮完整证据仍在 .runtime/asr-browser-targeted-first；未以一次复跑覆盖首次失败。15项所用前端运行源码、相关测试与HTTP夹具在对齐本基线后字节保持一致；后续正式CI仍须执行当前提交所需检查，不能借此签发证明。
+
+## 真实提供商诊断（既有生产版本，非候选已上线）
+
+四次仅使用非学生合成音频，无重试；正常WAV及WebM可通，静音明确返回20000003。原照片没有保存该次上游码/音频，未还原唯一根因，不能据此认定欠费或余额正常。未修改生产配置。
+
+```json
+{
+  "date": "2026-10-25",
+  "probes": [
+    {
+      "sample": "synthetic-spoken-wav",
+      "route": "existing-provider",
+      "requestId": "dcfbef06-334c-411e-b259-53b943ce2618",
+      "httpStatus": 200,
+      "businessCode": "20000000",
+      "hasTranscript": true,
+      "elapsedMs": 813
+    },
+    {
+      "sample": "synthetic-spoken-webm",
+      "route": "existing-gateway",
+      "requestId": "1034c79f-93f4-4d05-bf1c-60b9304f99d8",
+      "httpStatus": 200,
+      "hasTranscript": true,
+      "elapsedMs": 592
+    },
+    {
+      "sample": "synthetic-silence-webm-1.2s",
+      "route": "existing-gateway",
+      "requestId": "e8a78f01-cb40-4f87-9f42-5e69c10a0f04",
+      "httpStatus": 502,
+      "errorCode": "upstream_rejected",
+      "hasTranscript": false,
+      "elapsedMs": 396
+    },
+    {
+      "sample": "synthetic-silence-webm-1.2s",
+      "route": "existing-provider",
+      "requestId": "64c48f96-87b4-4957-9980-12619a154d00",
+      "httpStatus": 200,
+      "businessCode": "20000003",
+      "hasTranscript": false,
+      "elapsedMs": 269
+    }
+  ],
+  "conclusion": "Current spoken recognition works; silence is reproducibly misclassified as service unavailable. The specific photographed failure remains unattributed."
+}
+```
+
+## 候选运行源码和测试SHA256
+
+```json
+{
+  "backend/src/learning-core/adapters/ai-gateway/http-voice-transcription.adapter.ts": "e78934932261ab2e6f3f634beedaef46d4761c1dfd5321896108c4e66201bb9e",
+  "backend/src/learning-core/ports/voice-transcription.port.ts": "40275e4fa0093a52d86b1c17a411523f86181a6dcccb1f8711a30f3c75d165fc",
+  "backend/src/student/student-voice-input.service.ts": "26117389f45df19010f887b96731093f44b14ec66ff23944d8df6e39d6a8efb5",
+  "backend/test/http-voice-transcription.adapter.spec.ts": "f4a623f535b2b48b388f002964c5625fafad4e5cdbc044913b30fb9cf9127b53",
+  "backend/test/student-voice-input.controller.spec.ts": "579ec4f4e0dd760384f23ee361cceb526f563adbda01887b2f7b6114bc174293",
+  "backend/test/student-voice-input.service.spec.ts": "a7e1748d7d5d691da8718093cae13278d9fc613815b7e458e2712ec45e7139d4",
+  "frontend/test/ai-coach-flow.browser.integration.spec.mjs": "475c1dfc6943fe924356253aa44a86f9740968d6d3091d7cb15a482ff197a315",
+  "frontend/test/helpers/voice-input-browser.mjs": "732549de42f34b1405fd31e2c62fdc5a7b208b4b6199afb208c7c9a3435e7f55",
+  "frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs": "eebb1d06f038af2fceaa6fa9ff0e28a6457551a28a221470cf6762866a8b1bc4",
+  "prototypes/ai-gateway-prototype/server.mjs": "0a3d155265f3427638541280fe63a81db78d2f52981ef17a4edf8ddce7f557c5",
+  "prototypes/ai-gateway-prototype/transcription.spec.mjs": "a53a9db7d5a99fe0e9c653500b7faa9a21a5e0647348990bde0804b8b730efc0",
+  "scripts/local-ci-plan.mjs": "24d02b6784ee398ca4134033e68e95776112644baafa3de250b32c2804b798b9",
+  "scripts/pr-agent-review.mjs": "34886994961a88e695378f76425b6e7fb4307a12f7e5b1a74167fc2a7ca54961",
+  "scripts/run-core-learning-browser.sh": "74eda9c76341fce4bd21df244a038d5d49d09f62d3f5addc03adb5fd29b6922a",
+  "scripts/test/core-learning-runner.spec.mjs": "e95e711d5825ab0745543e3793e9d16db80cdc6709b6635def4266042b670976",
+  "scripts/test/local-ci-plan.spec.mjs": "76abdfae00990717a21cf09b6b9e41439e3ae3644a658de16b9e0b5063145169",
+  "scripts/test/local-ci-serial.spec.mjs": "0cecf9b6959fa781a3a52ae3ee6a0a434b38eeea5e338330458ab6b0819e8ffe",
+  "scripts/test/pr-agent-review-runtime.spec.mjs": "39807b323ea32e42ded137988f74a50da87ffa6940d9dfc05473835f853f4fbf"
+}
+```
+
+## 最小回归原始输出
+
+以下每段完整展示对应探针输出，仅去除行尾空格以满足仓库格式检查；来源SHA256仍对应未改动的原始日志文件，原始文件保留在所列路径。公开HTTP、浏览器与上下文/提供商受控响应不等于生产账号、真实JWT、业务数据库或麦克风验收。临时快照和测试资源均隔离，不回退真实工作树。正式CI入口仍是bash scripts/local-ci.sh；18分钟整组与原单例时限未放宽。
+
+### 公开HTTP同例旧红（503≠400）
+
+来源：.runtime/asr-public-http-red.tap；SHA256：cadd8269b25c6e7b8179c96a1668b59889849f74ca28ecbb271fa06b2cd27af9。
+
+```text
+TAP version 13
+# === FULL ERROR STACK === ServiceUnavailableException: 语音识别暂时不可用，请稍后重试
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-public-http-baseline/backend/src/student/student-voice-input.service.ts:84:59)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-public-http-baseline/backend/src/student/student-voice-input.controller.ts:35:14)
+# Subtest: public multipart voice input serializes no-speech safely and accepts a new recording on all surfaces
+not ok 1 - public multipart voice input serializes no-speech safely and accepts a new recording on all surfaces
+  ---
+  duration_ms: 31.648625
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-public-http-baseline/backend/test/student-voice-input.controller.spec.ts:12:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    503 !== 400
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 400
+  actual: 503
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-public-http-baseline/backend/test/student-voice-input.controller.spec.ts:40:14)
+    processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1089.219542
+```
+
+### 公开HTTP三宿主新绿
+
+来源：.runtime/asr-public-http-green.tap；SHA256：8e31e3d0b4b017a0797db9f5fee0fea348f97eef29e0213857e63b183e60034e。
+
+```text
+TAP version 13
+# === FULL ERROR STACK === BadRequestException: 没有识别到人声，请检查麦克风，按住说话后再松开重试。
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.service.ts:85:15)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.controller.ts:35:14)
+# === FULL ERROR STACK === BadRequestException: 没有识别到人声，请检查麦克风，按住说话后再松开重试。
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.service.ts:85:15)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.controller.ts:35:14)
+# === FULL ERROR STACK === BadRequestException: 没有识别到人声，请检查麦克风，按住说话后再松开重试。
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.service.ts:85:15)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.controller.ts:35:14)
+# Subtest: public multipart voice input serializes no-speech safely and accepts a new recording on all surfaces
+ok 1 - public multipart voice input serializes no-speech safely and accepts a new recording on all surfaces
+  ---
+  duration_ms: 82.666833
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1475.185542
+```
+
+### 语音后端完整相关19项
+
+来源：.runtime/asr-related-backend-final.tap；SHA256：6e083bff5ebf92f2a83d76ba0c1753d71116ad902a8d6a6b49de62d1423994ef。
+
+```text
+TAP version 13
+# Subtest: explicit no-speech input failures are actionable without exposing gateway messages
+ok 1 - explicit no-speech input failures are actionable without exposing gateway messages
+  ---
+  duration_ms: 2.235042
+  type: 'test'
+  ...
+# Subtest: gateway health only accepts configured transcription aliases
+ok 2 - gateway health only accepts configured transcription aliases
+  ---
+  duration_ms: 0.2665
+  type: 'test'
+  ...
+# Subtest: unavailable gateway health hides the transcription entry point
+ok 3 - unavailable gateway health hides the transcription entry point
+  ---
+  duration_ms: 0.098583
+  type: 'test'
+  ...
+# === FULL ERROR STACK === BadRequestException: 没有识别到人声，请检查麦克风，按住说话后再松开重试。
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.service.ts:85:15)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.controller.ts:35:14)
+# === FULL ERROR STACK === BadRequestException: 没有识别到人声，请检查麦克风，按住说话后再松开重试。
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.service.ts:85:15)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.controller.ts:35:14)
+# === FULL ERROR STACK === BadRequestException: 没有识别到人声，请检查麦克风，按住说话后再松开重试。
+#     at StudentVoiceInputService.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.service.ts:85:15)
+#     at processTicksAndRejections (node:internal/process/task_queues:103:5)
+#     at async StudentVoiceInputController.transcribe (/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/backend/src/student/student-voice-input.controller.ts:35:14)
+# Subtest: public multipart voice input serializes no-speech safely and accepts a new recording on all surfaces
+ok 4 - public multipart voice input serializes no-speech safely and accepts a new recording on all surfaces
+  ---
+  duration_ms: 52.591666
+  type: 'test'
+  ...
+# Subtest: closing the HTTP response after upload aborts the upstream transcription signal
+ok 5 - closing the HTTP response after upload aborts the upstream transcription signal
+  ---
+  duration_ms: 0.197041
+  type: 'test'
+  ...
+# Subtest: no speech is a retryable input failure and releases the active recording on every surface
+ok 6 - no speech is a retryable input failure and releases the active recording on every surface
+  ---
+  duration_ms: 1.997583
+  type: 'test'
+  ...
+# Subtest: student voice input transcribes only an owned coach session and does not persist the audio
+ok 7 - student voice input transcribes only an owned coach session and does not persist the audio
+  ---
+  duration_ms: 0.337125
+  type: 'test'
+  ...
+# Subtest: student voice input blocks a user outside the temporary test list before checking any learning record
+ok 8 - student voice input blocks a user outside the temporary test list before checking any learning record
+  ---
+  duration_ms: 0.250125
+  type: 'test'
+  ...
+# Subtest: student voice input refuses an unowned wrong question
+ok 9 - student voice input refuses an unowned wrong question
+  ---
+  duration_ms: 0.29275
+  type: 'test'
+  ...
+# Subtest: student voice input remains closed when the temporary test list is missing or empty
+ok 10 - student voice input remains closed when the temporary test list is missing or empty
+  ---
+  duration_ms: 0.749041
+  type: 'test'
+  ...
+# Subtest: an active database model remains unavailable until its gateway alias is healthy
+ok 11 - an active database model remains unavailable until its gateway alias is healthy
+  ---
+  duration_ms: 0.591
+  type: 'test'
+  ...
+# Subtest: explicit all-student rollout retains the shutdown, model, quota and ownership gates
+ok 12 - explicit all-student rollout retains the shutdown, model, quota and ownership gates
+  ---
+  duration_ms: 0.487833
+  type: 'test'
+  ...
+# Subtest: client cancellation is forwarded to the active upstream transcription request
+ok 13 - client cancellation is forwarded to the active upstream transcription request
+  ---
+  duration_ms: 0.593333
+  type: 'test'
+  ...
+# Subtest: a student cannot run two transcription requests at the same time
+ok 14 - a student cannot run two transcription requests at the same time
+  ---
+  duration_ms: 0.323208
+  type: 'test'
+  ...
+# Subtest: daily limit is reserved atomically before sending audio upstream
+ok 15 - daily limit is reserved atomically before sending audio upstream
+  ---
+  duration_ms: 0.255459
+  type: 'test'
+  ...
+# Subtest: shared active-task storage blocks a second server instance for the same student
+ok 16 - shared active-task storage blocks a second server instance for the same student
+  ---
+  duration_ms: 0.204042
+  type: 'test'
+  ...
+# Subtest: disabling the active transcription model aborts an in-flight upstream request
+ok 17 - disabling the active transcription model aborts an in-flight upstream request
+  ---
+  duration_ms: 651.753375
+  type: 'test'
+  ...
+# Subtest: cancellation while the gateway health check waits never reserves capacity or starts transcription
+ok 18 - cancellation while the gateway health check waits never reserves capacity or starts transcription
+  ---
+  duration_ms: 1.251833
+  type: 'test'
+  ...
+# Subtest: photo voice uses the owned active session before collection and rejects unowned history
+ok 19 - photo voice uses the owned active session before collection and rejects unowned history
+  ---
+  duration_ms: 0.521292
+  type: 'test'
+  ...
+1..19
+# tests 19
+# suites 0
+# pass 19
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2001.720834
+```
+
+### 最终端口占用/旧日志反例对照旧启动脚本
+
+来源：.runtime/asr-ci-preview-owner-final-red.tap；SHA256：e42242cd861f1633962d2d387f3af00dbf10f38389c6bb7fe03c7bcd9059ddcd。
+
+```text
+TAP version 13
+# Subtest: browser refuses an occupied foreign server before running tests
+not ok 1 - browser refuses an occupied foreign server before running tests
+  ---
+  duration_ms: 1244.81725
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-preview-baseline/scripts/test/core-learning-runner.spec.mjs:12:54'
+  failureType: 'testCodeFailure'
+  error: 'an unrelated application cannot satisfy server readiness: '
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 0
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-preview-baseline/scripts/test/core-learning-runner.spec.mjs:32:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: browser-postgres refuses an occupied foreign server before running tests
+not ok 2 - browser-postgres refuses an occupied foreign server before running tests
+  ---
+  duration_ms: 374.53475
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-preview-baseline/scripts/test/core-learning-runner.spec.mjs:12:54'
+  failureType: 'testCodeFailure'
+  error: 'an unrelated application cannot satisfy server readiness: '
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 0
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/.runtime/asr-preview-baseline/scripts/test/core-learning-runner.spec.mjs:32:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 0
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1689.177042
+```
+
+### 端口来源三项新绿
+
+来源：.runtime/asr-ci-preview-owner-final-green.tap；SHA256：c4a872020ae7616dbdfb170870757ec8e8aa20983af6c4c6d6f2cea97c3191e7。
+
+```text
+TAP version 13
+# Subtest: browser refuses an occupied foreign server before running tests
+ok 1 - browser refuses an occupied foreign server before running tests
+  ---
+  duration_ms: 2038.144375
+  type: 'test'
+  ...
+# Subtest: browser-postgres refuses an occupied foreign server before running tests
+ok 2 - browser-postgres refuses an occupied foreign server before running tests
+  ---
+  duration_ms: 2050.024
+  type: 'test'
+  ...
+# Subtest: preview defaults to an independent port and passes its own ready URL to tests
+ok 3 - preview defaults to an independent port and passes its own ready URL to tests
+  ---
+  duration_ms: 1056.0885
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5206.7105
+```
+
+### 已回收评审组EPERM旧红
+
+来源：.runtime/asr-ci-review-reaped-red.tap；SHA256：18aa5c53f1d114663d8c7fbd0e549e7235bbbe954aade2e26aa36eb251989884。
+
+```text
+TAP version 13
+# Subtest: reaped review groups may report EPERM without discarding the completed result
+not ok 1 - reaped review groups may report EPERM without discarding the completed result
+  ---
+  duration_ms: 503.514333
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/pr-agent-review-runtime.spec.mjs:9:1'
+  failureType: 'uncaughtException'
+  error: 'reaped group'
+  code: 'EPERM'
+  stack: |-
+    process.kill (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/pr-agent-review-runtime.spec.mjs:16:64)
+    signalGroup (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/pr-agent-review.mjs:174:34)
+    ChildProcess.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/pr-agent-review.mjs:193:7)
+    ChildProcess.emit (node:events:519:28)
+    maybeClose (node:internal/child_process:1101:16)
+    ChildProcess._handle.onexit (node:internal/child_process:304:5)
+  ...
+# Error: Test "reaped review groups may report EPERM without discarding the completed result" at scripts/test/pr-agent-review-runtime.spec.mjs:9:1 generated asynchronous activity after the test ended. This activity created the error "Error: reaped group" and would have caused the test to fail, but instead triggered an uncaughtException event.
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4045.015
+```
+
+### EPERM及仍存活超时清理新绿
+
+来源：.runtime/asr-ci-review-reaped-green.tap；SHA256：3c9cd9f71d7f3018e41da7e8781b216e36182fa8c0f7f196e0dbc197bfc811d9。
+
+```text
+TAP version 13
+# Subtest: reaped review groups may report EPERM without discarding the completed result
+ok 1 - reaped review groups may report EPERM without discarding the completed result
+  ---
+  duration_ms: 372.148417
+  type: 'test'
+  ...
+# Subtest: timeout kills a reviewer that ignores SIGTERM and waits for it to exit
+ok 2 - timeout kills a reviewer that ignores SIGTERM and waits for it to exit
+  ---
+  duration_ms: 2005.492291
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2416.009625
+```
+
+### 串行后代清理和锁交接新绿
+
+来源：.runtime/asr-ci-serial-green.tap；SHA256：c1d0b6d93a941b2b3a9a93981f0c65f21a889ea5c129e98bb60c6f008ba36500。
+
+```text
+TAP version 13
+# Subtest: cancellation reaps a descendant that ignores TERM before releasing the lock
+ok 1 - cancellation reaps a descendant that ignores TERM before releasing the lock
+  ---
+  duration_ms: 2421.461583
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2456.431875
+```
+
+### 旧#1101三个用例原断言复核
+
+来源：.runtime/asr-ci-repair-1101-red.tap；SHA256：eaea0d42d7c2d3880d30c433a0216b190af9158bcc13ee62f167955d1283a383。
+
+```text
+TAP version 13
+# Port 5173 is in use, trying another one...
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# Subtest: \#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求
+ok 1 - \#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求
+  ---
+  duration_ms: 5216.378125
+  type: 'test'
+  ...
+# Subtest: \#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成
+ok 2 - \#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成
+  ---
+  duration_ms: 21354.7445
+  type: 'test'
+  ...
+# Subtest: \#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过
+ok 3 - \#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过
+  ---
+  duration_ms: 21789.788333
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 52029.490833
+```
+
+### 当前构建的历史/手机原图原断言复核
+
+来源：.runtime/asr-ci-repair-browser/tests.tap；SHA256：6c137fc3c7fabaca815a1b57ec2cc1463934bbdd0af29a9f9678fad908d7c8e5。
+
+```text
+TAP version 13
+# Subtest: 历史模块按最近页打开，更早页失败可重试且不重复消息或跳动阅读位置
+ok 1 - 历史模块按最近页打开，更早页失败可重试且不重复消息或跳动阅读位置
+  ---
+  duration_ms: 1513.704334
+  type: 'test'
+  ...
+# Subtest: 手机错题首屏拍照、状态、学科分本，进入列表后点题学习
+ok 2 - 手机错题首屏拍照、状态、学科分本，进入列表后点题学习
+  ---
+  duration_ms: 3110.8035
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4899.986875
+```
+
+### 三宿主五宽语音恢复最终15项
+
+来源：.runtime/asr-browser-targeted/tests.tap；SHA256：fc9dc0cde0db3782577783368f2aabac147de10d1788f1f4eb5cf490cf4d767d。
+
+```text
+TAP version 13
+# Subtest: AI 教练无语音提示保留草稿并可重录 320
+ok 1 - AI 教练无语音提示保留草稿并可重录 320
+  ---
+  duration_ms: 3092.225834
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 390
+ok 2 - AI 教练无语音提示保留草稿并可重录 390
+  ---
+  duration_ms: 2529.735917
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 430
+ok 3 - AI 教练无语音提示保留草稿并可重录 430
+  ---
+  duration_ms: 2395.745333
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 1024
+ok 4 - AI 教练无语音提示保留草稿并可重录 1024
+  ---
+  duration_ms: 2401.356208
+  type: 'test'
+  ...
+# Subtest: AI 教练无语音提示保留草稿并可重录 1440
+ok 5 - AI 教练无语音提示保留草稿并可重录 1440
+  ---
+  duration_ms: 2635.45975
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 320
+ok 6 - 错题辅导无语音提示保留草稿并可重录 320
+  ---
+  duration_ms: 2591.26425
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 390
+ok 7 - 错题辅导无语音提示保留草稿并可重录 390
+  ---
+  duration_ms: 2530.892541
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 430
+ok 8 - 错题辅导无语音提示保留草稿并可重录 430
+  ---
+  duration_ms: 2430.02525
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 1024
+ok 9 - 错题辅导无语音提示保留草稿并可重录 1024
+  ---
+  duration_ms: 2285.244542
+  type: 'test'
+  ...
+# Subtest: 错题辅导无语音提示保留草稿并可重录 1440
+ok 10 - 错题辅导无语音提示保留草稿并可重录 1440
+  ---
+  duration_ms: 2250.129042
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 320
+ok 11 - 拍题辅导无语音提示保留草稿并可重录 320
+  ---
+  duration_ms: 2463.672167
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 390
+ok 12 - 拍题辅导无语音提示保留草稿并可重录 390
+  ---
+  duration_ms: 2286.516708
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 430
+ok 13 - 拍题辅导无语音提示保留草稿并可重录 430
+  ---
+  duration_ms: 2410.955375
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 1024
+ok 14 - 拍题辅导无语音提示保留草稿并可重录 1024
+  ---
+  duration_ms: 2223.044708
+  type: 'test'
+  ...
+# Subtest: 拍题辅导无语音提示保留草稿并可重录 1440
+ok 15 - 拍题辅导无语音提示保留草稿并可重录 1440
+  ---
+  duration_ms: 2709.256917
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 37595.212541
+```
+
+### 真实Vite CLI自身独立端口启动（非业务验收）
+
+来源：.runtime/asr-real-preview-startup.log；SHA256：baf8a185a54bc43c0f8bf5558f34c912d1beda9611d8443efded9fe33d9c9f72。
+
+```text
+  ➜  Local:   http://127.0.0.1:54873/
+```
+
+### CI精确文件分流旧红
+
+来源：.runtime/asr-ci-browser-plan-red.tap；SHA256：3064f05337b7148b8021f585a9c54cd0d53a25602f6387d03e98624add761c34。
+
+```text
+TAP version 13
+# Subtest: the browser server runner covers config and both consumers without accepting unknown neighbors
+not ok 1 - the browser server runner covers config and both consumers without accepting unknown neighbors
+  ---
+  duration_ms: 2.122917
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/local-ci-plan.spec.mjs:287:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    'full' !== 'partial'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'partial'
+  actual: 'full'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/local-ci-plan.spec.mjs:288:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 53.613083
+```
+
+### CI精确文件分流新绿
+
+来源：.runtime/asr-ci-browser-plan-green.tap；SHA256：b15b4a9755a932316c5c77fe46f52179f848b52926a52368c623e904a1e98031。
+
+```text
+TAP version 13
+# Subtest: the transcription contract already executed by gateway npm test belongs to gateway
+ok 1 - the transcription contract already executed by gateway npm test belongs to gateway
+  ---
+  duration_ms: 2.233834
+  type: 'test'
+  ...
+# Subtest: the browser server runner covers config and both consumers without accepting unknown neighbors
+ok 2 - the browser server runner covers config and both consumers without accepting unknown neighbors
+  ---
+  duration_ms: 0.196167
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 43.087792
+```
+
+## 待执行 / 不适用
+
+- 正式部分CI、独立Standards/Spec审查、main精确SHA发布及健康回执以Issue最新记录为准，本文件不预记通过。
+- 真实麦克风由阿磊部署后验收；不代写/accept，不关闭Issue。
+- 没有Schema、数据迁移或前端产品源码变更；真实数据库恢复不属于这次无语音错误映射。服务角色/所有权/配额/取消保护沿用相关回归，不把合成身份HTTP测试写成真实账号鉴权验收。

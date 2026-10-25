@@ -279,6 +279,15 @@ test('report storage runtime config is critical; named database runners execute 
 test('isolated component changes select the component gate', () => {
   for (const [file, scope] of [['frontend/src/views/admin/Tokens.vue', 'frontend'], ['backend/src/tokens/tokens.service.ts', 'backend'], ['backend/scripts/audit-textbook-review-coverage.ts', 'backend'], ['ocr-service/server.js', 'ocr'], ['prototypes/ai-gateway-prototype/server.mjs', 'gateway']]) assert.equal(classify([file]), scope)
 })
+
+test('the transcription contract already executed by gateway npm test belongs to gateway', () => {
+  assert.equal(classify(['prototypes/ai-gateway-prototype/transcription.spec.mjs']), 'gateway')
+  assert.equal(classify(['prototypes/ai-gateway-prototype/unreviewed.spec.mjs']), 'full')
+})
+test('the browser server runner covers config and both consumers without accepting unknown neighbors', () => {
+  assert.equal(classify(['scripts/run-core-learning-browser.sh']), 'partial')
+  assert.equal(classify(['scripts/run-core-learning-unknown.sh']), 'full')
+})
 test('photo OCR implementation and packaging have explicit gates without accepting adjacent unknown files', () => {
   for (const file of ['ocr-service/photo-layout.js', 'ocr-service/photo-layout.schema.json', 'ocr-service/Dockerfile']) assert.equal(classify([file]), 'ocr', file)
   assert.equal(classify(['backend/scripts/ocr-page-images.swift']), 'partial')

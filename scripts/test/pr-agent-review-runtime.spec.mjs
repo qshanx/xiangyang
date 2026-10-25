@@ -6,6 +6,21 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { review, verify, invokeCodex } from '../pr-agent-review.mjs'
 
+test('reaped review groups may report EPERM without discarding the completed result', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-reaped-group-'))
+  const kill = process.kill
+  try {
+    const binary = join(root, 'reviewer'), output = join(root, 'out')
+    writeFileSync(binary, `#!/bin/sh\nprintf '{"checked":true}' > '${output}'\n`, { mode: 0o755 })
+    process.kill = ((pid, signal) => {
+      if (pid < 0 && signal === 'SIGKILL') throw Object.assign(new Error('reaped group'), { code: 'EPERM' })
+      return kill(pid, signal)
+    })
+    assert.deepEqual(await invokeCodex(root, 'fixture', join(root, 'schema'), output, join(root, 'log'), 3000,
+      { binary, model: 'synthetic', reasoningEffort: 'high' }), { checked: true })
+  } finally { process.kill = kill; rmSync(root, { recursive: true, force: true }) }
+})
+
 test('fresh CLI reviewers are automatic, failure blocks, and changed Issue invalidates receipt', async () => {
   const root = mkdtempSync(join(tmpdir(), 'review-runtime-'))
   const savedPath = process.env.PATH

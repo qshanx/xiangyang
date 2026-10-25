@@ -341,6 +341,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
 
   if (/^docs\/acceptance\/photo-study-latency\/[^/]+\.png$/.test(file)) return []
   if (/^(docs\/.*\.md|README\.md|AGENTS\.md|CLAUDE\.md|CLAUDE_MAP\.md|PROJECT_STATUS\.md|ARCHITECTURE\.md|CONTEXT\.md|CONTRACT\.md|PROJECT_LOG\.md|TESTS\.md|REGRESSION\.md)$/.test(file)) return []
+  if (file === 'scripts/run-core-learning-browser.sh') return ['backend', 'config', 'frontend']
   if (ciFiles.has(file) || file === '.github/local-ci-trusted-signers.json' || /^scripts\/test\/local-ci-.*\.spec\.mjs$/.test(file) || file.startsWith('.githooks/') || /^\.github\/(workflows\/[^/]+\.yml|actions\/[^/]+\/action\.yml)$/.test(file)) return ['config']
   if (diagramOnlyFiles.has(file) || coachPromptFiles.has(file)) return ['coach-prompts']
   if (readAloudTests.has(file) || (file === readAloudService && readAloudVersionOnly)) return ['read-aloud']
@@ -375,7 +376,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (file === 'backend/scripts/ocr-page-images.swift') return ['backend', 'ocr']
   if (/^ocr-service\/(Dockerfile|photo-layout\.js|photo-layout\.schema\.json)$/.test(file)) return ['ocr']
   if (/^ocr-service\/(server\.js|test\/)/.test(file)) return ['ocr']
-  if (/^prototypes\/ai-gateway-prototype\/(server|verify)\.mjs$/.test(file)) return ['gateway']
+  if (/^prototypes\/ai-gateway-prototype\/(server|verify|transcription\.spec)\.mjs$/.test(file)) return ['gateway']
   return null
 }
 export function classify(files, readAloudVersionOnly = false, diagramOnlyFiles = new Set(), integrationComponents = new Map()) {

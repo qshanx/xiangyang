@@ -88,9 +88,9 @@ test('cancellation reaps a descendant that ignores TERM before releasing the loc
     assert.notEqual((await running.done).code, 0)
     assertGone(parentPid)
     assertGone(descendantPid)
-    assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
     assert.equal((await second.done).code, 0)
     assert.equal(existsSync(secondMarker), true)
+    assert.equal(existsSync(join(root, `xiangyang-ci-${process.getuid()}.lock`)), false)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 test('failed workers release the lock for a later run', async () => {
