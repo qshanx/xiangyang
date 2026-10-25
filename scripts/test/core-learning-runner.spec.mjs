@@ -7,7 +7,7 @@ import { runTests } from '../run-core-learning-tests.mjs'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 
-test('browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines', t => {
+test('browser has a 30-minute whole-suite watchdog without changing other suites or explicit deadlines', t => {
   const timeouts = []
   const stub = t.mock.method(childProcess, 'spawnSync', (_command, _args, options) => {
     timeouts.push(options.timeout)
@@ -18,7 +18,7 @@ test('browser has an 18-minute whole-suite watchdog without changing other suite
     for (const options of [{ name: 'browser' }, { name: 'backend' }, { name: 'browser-postgres' }, {}, { name: 'browser', timeout: 123 }]) {
       assert.equal(runTests([], options).success, true)
     }
-    assert.deepEqual(timeouts, [18 * 60_000, 720_000, 720_000, 720_000, 123])
+    assert.deepEqual(timeouts, [30 * 60_000, 720_000, 720_000, 720_000, 123])
   } finally {
     stub.mock.restore()
     syncBuiltinESMExports()
