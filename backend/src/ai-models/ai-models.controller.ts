@@ -1,5 +1,5 @@
 import { AiCallStatisticsService, assertStatisticsAccess } from './ai-call-statistics.service'
-import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query, Header } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query, Header, BadRequestException } from '@nestjs/common'
 import { AiModelsService } from './ai-models.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
@@ -77,5 +77,16 @@ export class AiModelsController {
   @Post(':id/test') @Permission('ai_model:view') @ActiveRole('admin_super')
   testConnection(@Param('id', ParseIntPipe) id: number) {
     return this.service.testConnection(id)
+  }
+
+  @Post(':id/test-agent') @Permission('ai_model:edit') @ActiveRole('admin_super')
+  testAgentCapability(@Param('id', ParseIntPipe) id: number, @Body() body: { vision?: boolean }, @Req() req: any) {
+    if (!body || Object.keys(body).some(key => key !== 'vision') || (body.vision !== undefined && typeof body.vision !== 'boolean')) throw new BadRequestException('核验参数无效')
+    return this.service.testAgentCapability(id, body.vision === true, req.user.id, req.ip || '127.0.0.1')
+  }
+
+  @Delete(':id/agent-capability') @Permission('ai_model:edit') @ActiveRole('admin_super')
+  revokeAgentCapability(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.revokeAgentCapability(id, req.user.id, req.ip || '127.0.0.1')
   }
 }

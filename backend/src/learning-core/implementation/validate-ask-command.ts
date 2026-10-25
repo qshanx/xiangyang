@@ -1,8 +1,13 @@
 import { LearningCoreError } from '../public/v1'
 import type { AskLearningCommand } from '../public/v1'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
+import { decodeCoachUiSubmission } from '../public/v1/coach-agent-ui'
 
 export function validateAskCommand(command: AskLearningCommand): void {
+  if ((command.agentUiVersion !== undefined && command.agentUiVersion !== 1)
+    || (command.agentSubmission !== undefined && (command.agentUiVersion !== 1 || !decodeCoachUiSubmission(command.agentSubmission)))) {
+    throw new LearningCoreError('invalid_command', '互动卡片协议无效')
+  }
   if (command.actor.role !== 'student') {
     throw new LearningCoreError('forbidden', '只有学生可以执行学习问答')
   }

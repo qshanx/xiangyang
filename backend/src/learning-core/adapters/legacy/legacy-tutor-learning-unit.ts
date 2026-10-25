@@ -19,6 +19,9 @@ import { normalizeLearningCoreError } from '../../implementation/normalize-learn
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import { validateDependencyRef, validateDependencyRefs } from '../../implementation/validate-learning-ref-result'
+import type { CoachAgentUi, CoachAgentUiUpdate, CoachUiSubmission } from '../../public/v1/coach-agent-ui'
+
+type AgentRequest = { agentUiVersion?: 1; agentSubmission?: CoachUiSubmission }
 
 type LegacySource = {
   citationLabel: string
@@ -44,7 +47,7 @@ type LegacyV1Tutor = {
   sendMessage(
     sessionId: number,
     userId: number,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; taskRef?: string; learningMode?: 'socratic_guidance'; learningTarget?: string },
+    dto: AgentRequest & { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; taskRef?: string; learningMode?: 'socratic_guidance'; learningTarget?: string },
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<LegacyV1Response>
@@ -53,13 +56,16 @@ type LegacyV1Tutor = {
     sessionId: number,
     userId: number,
     studentName: string | undefined,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; learningMode?: 'socratic_guidance'; learningTarget?: string },
+    dto: AgentRequest & { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; learningMode?: 'socratic_guidance'; learningTarget?: string },
     evidenceContext?: LearningUnitEvidenceContext,
     signal?: AbortSignal,
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
+    | { type: 'agent_ui'; agentUi: CoachAgentUi; agentUiUpdates?: CoachAgentUiUpdate[] }
     | {
         type: 'completed'
+        agentUi?: CoachAgentUi
+        agentUiUpdates?: CoachAgentUiUpdate[]
         content: string
         sources: LegacySource[]
         stateVersion: number
@@ -92,6 +98,7 @@ type LegacyV2Tutor = {
 }
 
 type LegacyV2Message = {
+  agentUi?: CoachAgentUi
   id: number
   sessionId: number
   role: string
@@ -139,6 +146,8 @@ export class LegacyTutorLearningUnit {
         userId,
         {
           content: command.content,
+          ...(command.agentUiVersion ? { agentUiVersion: command.agentUiVersion } : {}),
+          ...(command.agentSubmission ? { agentSubmission: command.agentSubmission } : {}),
           ...(command.attachments ? { attachments: command.attachments } : {}),
           ...(command.knowledgeBaseRefs
             ? {
@@ -244,6 +253,8 @@ export class LegacyTutorLearningUnit {
         command.studentName,
         {
           content: command.content,
+          ...(command.agentUiVersion ? { agentUiVersion: command.agentUiVersion } : {}),
+          ...(command.agentSubmission ? { agentSubmission: command.agentSubmission } : {}),
           ...(command.attachments ? { attachments: command.attachments } : {}),
           ...(command.knowledgeBaseRefs
             ? {
@@ -260,7 +271,7 @@ export class LegacyTutorLearningUnit {
         this.toEvidenceContext(command),
         options?.signal,
       )) {
-        if (event.type === 'text_delta') {
+        if (event.type === 'text_delta' || event.type === 'agent_ui') {
           yield event
           continue
         }
@@ -284,7 +295,8 @@ export class LegacyTutorLearningUnit {
             : {}),
         }
         attachLegacyV1Response(outcome, this.withLegacyAnswerRef(
-          { content: event.content, sources: event.sources, attachments: event.assistantMessage?.attachments },
+          { content: event.content, sources: event.sources, attachments: event.assistantMessage?.attachments,
+            ...(event.agentUi ? { agentUi: event.agentUi } : {}), ...(event.agentUiUpdates ? { agentUiUpdates: event.agentUiUpdates } : {}) },
           outcome.messages?.tutor.answerRef,
         ))
         yield { type: 'completed', outcome }
@@ -390,6 +402,7 @@ export class LegacyTutorLearningUnit {
       conversationRef,
       role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
       content: message.content,
+      ...(message.agentUi ? { agentUi: message.agentUi } : {}),
       sequence: message.sequence,
       occurredAt: new Date(message.createdAt).toISOString(),
       ...(message.answerRef ? { answerRef: message.answerRef } : {}),

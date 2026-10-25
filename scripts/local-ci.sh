@@ -25,7 +25,7 @@ if [[ "${1:-}" == --build ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -97,6 +97,8 @@ printf '%s\n' "$plan" > "$report/plan.json"
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
+backend_browser_prepared=false
+frontend_browser_prepared=false
 frontend_modules_checked=false
 export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
 if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true ]]; then export LOCAL_CI_FORCE_RUN=1; fi
@@ -168,12 +170,12 @@ backend_checks() {
   step test-center-postgres bash backend/scripts/test-test-center-postgres.sh || true
   step rag-tests npm --prefix backend run test:rag-quality || true
   step rag-cases bash -c 'cd backend && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json' || true
-  step backend-build node scripts/local-ci-build.mjs backend || true
+  if step backend-build node scripts/local-ci-build.mjs backend; then backend_browser_prepared=true; fi
 }
 frontend_checks() {
   install_package frontend
   step frontend node scripts/local-ci-stage-cache.mjs frontend -- npm --prefix frontend run test:ci || true
-  step frontend-build node scripts/local-ci-build.mjs frontend
+  if step frontend-build node scripts/local-ci-build.mjs frontend; then frontend_browser_prepared=true; else return 1; fi
 }
 module_checks() {
   local component="$1" owner="${1%%-*}" selection
@@ -196,10 +198,11 @@ module_checks() {
     step prisma npm --prefix backend run prisma:generate || exit 1
     if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
-    step backend-build node scripts/local-ci-build.mjs backend || true
+    if step backend-build node scripts/local-ci-build.mjs backend && [[ "$component" == backend-student-learning ]]; then backend_browser_prepared=true; fi
   else
     step "$component" node scripts/local-ci-stage-cache.mjs frontend-student-learning -- npm --prefix frontend run test:ci || true
     if step frontend-build node scripts/local-ci-build.mjs frontend; then
+      frontend_browser_prepared=true
       step student-learning-browser node scripts/local-ci-stage-cache.mjs student-learning-browser -- bash scripts/run-core-learning-browser.sh browser || true
     fi
   fi
@@ -232,6 +235,27 @@ case "$LOCAL_CI_SCOPE" in
   read-aloud) read_aloud_checks ;;
   backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card) module_checks "$LOCAL_CI_SCOPE" ;;
   backend) backend_checks ;;
+  browser-postgres)
+    install_package backend
+    install_package frontend
+    step prisma npm --prefix backend run prisma:generate
+    step backend-build npm --prefix backend run build
+    step frontend-build npm --prefix frontend run build
+    step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
+    ;;
+  coach-agent)
+    install_package backend
+    install_package frontend
+    step prisma npm --prefix backend run prisma:generate
+    export LOCAL_CI_TEST_FILES='["test/coach-agent-runner.spec.ts","test/coach-agent-ui-contract.spec.ts","test/coach-agent-owner.spec.ts","test/coach-agent.postgres.integration.spec.ts","test/coach-answer-binding.spec.ts"]'
+    step coach-agent-backend bash backend/scripts/test-with-isolated-postgres.sh --ci
+    export LOCAL_CI_TEST_FILES='["test/coach-agent-ui.spec.mjs"]'
+    step coach-agent-frontend npm --prefix frontend run test:ci
+    unset LOCAL_CI_TEST_FILES
+    step backend-build npm --prefix backend run build
+    step frontend-build npm --prefix frontend run build
+    step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
+    ;;
   ocr) install_package ocr-service; step ocr npm --prefix ocr-service test || true ;;
   gateway) step gateway npm --prefix prototypes/ai-gateway-prototype test || true ;;
   partial)
@@ -254,6 +278,9 @@ case "$LOCAL_CI_SCOPE" in
         *) echo "未知部分检查范围，拒绝执行" >&2; exit 1 ;;
       esac
     done
+    if [[ "$backend_browser_prepared" == true && "$frontend_browser_prepared" == true ]]; then
+      step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres || true
+    fi
     ;;
   full)
     backend_checks

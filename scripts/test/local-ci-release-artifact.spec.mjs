@@ -190,6 +190,7 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
     put(f.root, '.gitignore', '**/dist/\n.runtime/\n')
     put(f.root, 'frontend/package.json', '{}')
     put(f.root, 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'export interface Report {}')
+    put(f.root, 'backend/src/learning-core/public/v1/coach-agent-ui.ts', 'export const protocolVersion = 1')
     for (const file of ['scripts/release-artifact.mjs', 'scripts/local-ci-attestation.mjs']) put(f.root, file, readFileSync(join(project, file)))
     put(f.root, '.github/local-ci-trusted-signers.json', JSON.stringify(registry))
     put(f.root, 'deploy/scripts/deploy-domestic-frontend.sh', readFileSync(join(project, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8').replace('/data/xiangyang-source', f.root))
@@ -319,6 +320,7 @@ test('local entry prepares, deploys directly without GitHub writes, and supports
     put(f.root, 'frontend/package.json', '{}')
     put(f.root, 'deploy/targets/domestic-production.env', 'VITE_AI_LEARNING_ROUND_SURFACE=true\n')
     put(f.root, 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'export interface Report {}')
+    put(f.root, 'backend/src/learning-core/public/v1/coach-agent-ui.ts', 'export const protocolVersion = 1')
     put(f.root, 'scripts/local-ci.sh', `#!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."

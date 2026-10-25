@@ -362,7 +362,10 @@
               </div>
             </div>
             <template v-else>
-              <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
+              <CoachAgentContent v-if="msg.role === 'assistant' && decodeCoachAgentUi(msg.agentUi)?.presentations.length" :content="msg.content || ''" :agent-ui="msg.agentUi" :conversation="`chat:${currentSessionId}`" :disabled="isLoading || voiceInputState !== 'idle' || sessionHistoryState !== 'ready'" :submit="submitAgentAnswer">
+                <template #text="{ text }"><div class="msg-text" :data-coach-trace-id="msg.traceId" v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: !msg.streaming && !msg.contentType?.startsWith('process_') }" @mouseup="captureReplySelection($event, i)" @keyup="captureReplySelection($event, i)" v-html="renderMarkdown(splitAiCoachMessage(text).markdown, msg.streaming)" /></template>
+              </CoachAgentContent>
+              <div class="msg-text loading-text" v-else-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div
                 v-else
                 v-read-aloud="{ message: msg, blocks: readAloudBlocksFor(msg), failed: readAloudBlocksFailedFor(msg), enabled: msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_') }"
@@ -428,7 +431,7 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ !msg.id ? '回答未完成，请刷新查看保存结果；可重新提问重试。' : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }}</p>
+            <p v-if="msg.role === 'assistant' && msg.contentType?.startsWith('process_')" class="process-status" role="status">{{ msg.agentRetry ? '你的回答已保存，教练回复尚未完成。' : !msg.id ? '回答未完成，请刷新查看保存结果；可重新提问重试。' : msg.contentType === 'process_stopped' ? '已停止 · 已保存现有内容' : msg.contentType === 'process_failed' ? '回答失败 · 已保存现有内容，请重新提问重试' : '回答未完成 · 已保存现有内容，可重新提问' }} <el-button v-if="msg.agentRetry && msg === messages.at(-1)" class="agent-resume" :disabled="isLoading || sessionHistoryState !== 'ready'" @click="retryAgentAnswer(msg)">继续上次回复</el-button></p>
             <div v-if="msg.role === 'assistant' && !msg.streaming && !msg.contentType?.startsWith('process_')" class="answer-actions">
             <button v-if="!hasLearningRoundContext" class="quote-reply-button" type="button" :disabled="isLoading || coachSession.olderHistoryState.value === 'loading'" title="选中回答里的文字，再点此处追问" @mousedown.prevent @click="quoteReply(i)">{{replySelection?.index === i ? '解释选中内容' : '引用追问'}}</button>
             <div v-if="msg.answerRef" class="answer-feedback" aria-label="回答反馈">
@@ -717,6 +720,8 @@ import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
 import CoachQuestionAnswer from '@/components/student/CoachQuestionAnswer.vue'
+import CoachAgentContent from '@/components/student/CoachAgentContent.vue'
+import { decodeCoachAgentUi, decodeCoachUiSubmission, applyCoachAgentUpdates, coachUiAnswerText, type CoachUiSubmission } from '@/modules/coach-agent-ui'
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
@@ -1364,7 +1369,7 @@ const coachSession = createCoachSession({
   remove: id => deleteChatSession(id),
   clear: async () => { const res: any = await clearAllChatSessions(); return res.data || res },
   messages: async (id, page) => {
-    const response = await getChatMessages(id, page)
+    const response = await getChatMessages(id, { ...page, agentUiVersion: 1 })
     const data = response.data
     const decode = (items: any[]) => items.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
     return Array.isArray(data) ? decode(data) : { ...data, items: decode(data.items) }
@@ -2424,7 +2429,18 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-async function sendMessage(edited?: { content: string; attachments: any[] }) {
+async function submitAgentAnswer(submission: CoachUiSubmission) {
+  const presentation = messages.value.flatMap(message => decodeCoachAgentUi(message.agentUi)?.presentations || []).find(item => item.id === submission.presentationId)
+  if (!presentation) return
+  await sendMessage({ content: coachUiAnswerText(presentation, submission), attachments: [], agentSubmission: submission })
+}
+
+async function retryAgentAnswer(message: Record<string, any>) {
+  const submission = decodeCoachUiSubmission(message.agentRetry)
+  if (submission) await sendMessage({ content: '我的回答已通过卡片提交。', attachments: [], agentSubmission: submission, retryMessage: message })
+}
+
+async function sendMessage(edited?: { content: string; attachments: any[]; agentSubmission?: CoachUiSubmission; retryMessage?: Record<string, any> }) {
   if (voiceInputState.value !== 'idle') return
   if (isVocabularyDemoPreview) { ElMessage.info('这是现有教练页面的前端预览，请点击背单词体验卡片。'); return }
   if (sessionHistoryState.value !== 'ready' || isUploading.value || isLoading.value) return
@@ -2437,7 +2453,7 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   const sendAttachments = edited?.attachments ?? pendingAttachments.value
   const hasAttachments = sendAttachments.length > 0
   if (!sendContent && !hasAttachments) return
-  const traceId = crypto.randomUUID()
+  const traceId = edited?.agentSubmission?.requestId || crypto.randomUUID()
   const latency = createCoachLatency(traceId, 'ordinary')
   const latencyEpoch = captureSessionEpoch()
   if (!currentSessionId.value) {
@@ -2466,17 +2482,19 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     : undefined
   const sendingMessages = messages.value
 
-  sendingMessages.push({ role: 'user', content, attachments })
+  if (!edited?.retryMessage) sendingMessages.push({ role: 'user', content, attachments })
   scrollToBottom(true)
   isLoading.value = true
 
-  const assistantMessage = reactive<Record<string, unknown>>({
+  const assistantMessage = edited?.retryMessage || reactive<Record<string, unknown>>({
     role: 'assistant',
     traceId,
     content: sendingKbIds.length > 0 ? '正在检索教材并生成回答…' : '正在生成回答…',
     streaming: true,
   })
-  sendingMessages.push(assistantMessage)
+  assistantMessage.streaming = true
+  delete assistantMessage.contentType
+  if (!edited?.retryMessage) sendingMessages.push(assistantMessage)
   scrollToBottom(true)
   const operation = goalSuggestionResource.begin()
   const isCurrentOperation = () => goalSuggestionResource.isCurrent(operation)
@@ -2502,15 +2520,19 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
   }
 
   const body = {
-    content, attachments, kbIds: sendingKbIds,
+    content: edited?.agentSubmission ? '我的回答已通过卡片提交。' : content, attachments, kbIds: sendingKbIds,
+    ...(!learningMode ? { agentUiVersion: 1 } : {}),
+    ...(edited?.agentSubmission ? { agentUiVersion: 1, agentSubmission: edited.agentSubmission } : {}),
     ...(learningMode ? { learningMode } : {}),
     ...(learningTarget ? { learningTarget } : {}),
   }
-  let fullContent = ''
+  const savedContent = edited?.retryMessage ? String(assistantMessage.content || '') : ''
+  let fullContent = '', receivedText = false
   let latencyOutcome: CoachLatency['outcome'] = 'failed'
   try {
     const msg = await sendChatTurn({
       requestId: traceId,
+      ...(!learningMode ? { timeoutMs: 105000 } : {}),
       signal: operation.signal,
       stream: async ({ headers, signal }) => {
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/student/chat-sessions/${sendingSessionId}/messages/stream`, {
@@ -2527,9 +2549,18 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
       } : undefined,
       onText: text => {
         if (!isCurrentOperation()) return
+        receivedText = true
         fullContent = text
         assistantMessage.content = text
         markFirstContent(text)
+        scrollToBottom(false)
+      },
+      onAgentUi: (agentUi, updates) => {
+        if (!isCurrentOperation()) return
+        applyCoachAgentUpdates(sendingMessages, updates)
+        if (!edited?.retryMessage || agentUi.presentations.length) assistantMessage.agentUi = agentUi
+        if (!edited?.retryMessage || receivedText) assistantMessage.content = fullContent
+        markFirstContent('互动内容')
         scrollToBottom(false)
       },
       onFallback: () => {
@@ -2539,6 +2570,9 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
     })
     if (!isCurrentOperation()) { latencyOutcome = 'cancelled'; return }
     assistantMessage.content = msg.content
+    delete assistantMessage.agentRetry
+    if (msg.agentUi) assistantMessage.agentUi = msg.agentUi
+    applyCoachAgentUpdates(sendingMessages, msg.agentUiUpdates)
     markFirstContent(msg.content)
     if (Array.isArray(msg.attachments)) assistantMessage.attachments = msg.attachments.map(decodeReportAttachment).filter(Boolean)
     assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
@@ -2564,8 +2598,9 @@ async function sendMessage(edited?: { content: string; attachments: any[] }) {
       assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
         ? errorData.message : '抱歉，暂时无法回复，请稍后再试。'
     } else {
-      assistantMessage.content = fullContent
+      assistantMessage.content = receivedText ? fullContent : savedContent
       assistantMessage.contentType = operation.signal.aborted ? 'process_stopped' : 'process_failed'
+      if (edited?.agentSubmission && sendingMessages.some(message => decodeCoachAgentUi(message.agentUi)?.presentations.some(card => card.submissions.some(receipt => receipt.requestId === edited.agentSubmission!.requestId)))) assistantMessage.agentRetry = edited.agentSubmission
     }
     scrollToBottom(false)
   } finally {

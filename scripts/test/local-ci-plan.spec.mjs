@@ -20,7 +20,15 @@ test('only the registered textbook tab visual evidence is documentation', () => 
 })
 
 test('core learning runner and its regression tests belong to config CI', () => {
-  assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
+  assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/run-core-learning-ci.sh', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
+})
+
+test('Agent synthetic visual evidence is limited to the reviewed screenshot paths', () => {
+  for (const name of ['ordinary-choice-390', 'wrong-flow-390', 'ordinary-saved', 'wrong-saved']) {
+    assert.equal(classify([`docs/acceptance/issue1082-local-agent/${name}.png`]), 'docs')
+  }
+  assert.equal(classify(['docs/acceptance/issue1082-local-agent/unreviewed.png']), 'full')
+  assert.equal(classify(['docs/acceptance/issue1082-local-agent/run.mjs']), 'full')
 })
 
 test('quality tools stay in config while runtime and unknown changes retain their actual scope', () => {

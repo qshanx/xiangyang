@@ -15,7 +15,7 @@ function fixture(respond: (count: number) => unknown = count => count === 1 ? so
   const prisma = { aiModel: { findMany: async ({ where }: any) => Object.entries(where).every(([key, value]) => model[key] === value) ? [model] : [], findUnique: async () => model }, $executeRaw: async () => 1 }
   const service = new StudentWrongQuestionAiAnalysisService(prisma as any, {} as any, {} as any, ChatGatewayRouting.disabled(), undefined, undefined, ocr)
   const requests: any[] = []
-  ;(service as any).requests.complete = async (request: any) => { requests.push(request); const result = respond(requests.length); return typeof result === 'string' ? result : JSON.stringify(result) }
+  ;(service as any).photoRequests.complete = async (request: any) => { requests.push(request); const result = respond(requests.length); return typeof result === 'string' ? result : JSON.stringify(result) }
   return { service, requests, replace: (next: any) => { model = next } }
 }
 

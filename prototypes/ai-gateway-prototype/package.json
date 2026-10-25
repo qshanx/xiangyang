@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node verify.mjs && node --test transcription.spec.mjs",
+    "test": "node verify.mjs && node --test transcription.spec.mjs coach-agent.spec.mjs",
     "test:litellm-container": "node scripts/verify-litellm-container.mjs"
   }
 }

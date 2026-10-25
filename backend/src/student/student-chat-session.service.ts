@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto } from './dto/chat-session.dto'
+import { publicCoachAgentMessage } from './coach-agent-state'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { TEACHING_INSTRUCTIONS, type TeachingInstructions } from '../prompt-admin/public'
 import { LEARNING_ROUND_STREAM_PARTICIPANT, type LearningRoundStreamParticipant } from '../learning-core/round/implementation/learning-round-stream-participant'
@@ -162,7 +163,8 @@ export class StudentChatSessionService {
   async listMessages(sessionId: number, userId: number) {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) throw new NotFoundException('对话不存在')
-    return this.prisma.chatMessage.findMany({ where: { sessionId }, orderBy: { sequence: 'asc' } })
+    const rows = await this.prisma.chatMessage.findMany({ where: { sessionId }, orderBy: { sequence: 'asc' } })
+    return rows.map(row => publicCoachAgentMessage(row))
   }
 
   private requireFeedbackDeletionParticipant(): TutorQualityFeedbackDeletionParticipant {

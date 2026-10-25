@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import type { LearningProjects } from '../public/v1/learning-projects'
 import type { ContentCatalog } from '../content/public/v1/content-catalog.interface'
+import { decodeCoachAgentUi, decodeCoachUiSubmission } from '../public/v1/coach-agent-ui'
 import { LearningCoreError } from '../public/v1/errors'
 import type {
   CloseTutorConversationCommand,
@@ -76,6 +77,7 @@ type TutorConversationContextRow = TutorConversationRow & {
 }
 
 type TutorConversationMessageRow = {
+  agentState?: unknown
   id: number
   role: string
   content: string
@@ -644,10 +646,14 @@ export class TutorConversationHandler {
       || !this.optionalCount(row.inputTokens) || !this.optionalCount(row.outputTokens) || !this.optionalCount(row.latencyMs)) {
       throw new LearningCoreError('invalid_state', '会话消息状态无效')
     }
+    const retry = row.role === 'assistant' && ['process_failed', 'process_stopped'].includes(row.contentType || '')
+      ? decodeCoachUiSubmission((row.agentState as any)?.submission) : null
     const message = {
       messageRef: `student-v1-message:${row.id}`,
       role: row.role,
       content: row.content,
+      ...(decodeCoachAgentUi((row.agentState as any)?.ui) ? { agentUi: decodeCoachAgentUi((row.agentState as any).ui)! } : {}),
+      ...(retry ? { agentRetry: retry } : {}),
       attachments: row.attachments,
       sources: row.sources,
       contentType: row.contentType,

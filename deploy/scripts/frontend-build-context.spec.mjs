@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process'
 
 const source = resolve('.')
 const contract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
+const agentContract = 'backend/src/learning-core/public/v1/coach-agent-ui.ts'
 const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
   .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
     || line.startsWith('tar -xf "$archive_file" ')
@@ -49,22 +50,24 @@ function missingExternalImports(staged) {
 
 test('a frontend-only release archive reproduces the missing public type dependency', t => {
   const staged = stageArchive(t, 'archive_file="$release_dir/.frontend-source.tar"\ngit -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend > "$archive_file"\ntar -xf "$archive_file" -C "$release_dir"')
-  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3)])
+  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3), agentContract])
 })
 
 test('the actual frontend release archive resolves external imports without backend runtime or private inputs', t => {
   assert.deepEqual(archiveLines, [
-    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts > "$archive_file"',
+    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts > "$archive_file"',
     'tar -xf "$archive_file" -C "$release_dir"',
     'rm -f "$archive_file"',
   ], 'Update staging if the deployment archive command changes shape')
   const staged = stageArchive(t, `archive_file="$release_dir/.frontend-source.tar"\n${archiveLines.join('\n')}`)
   assert.deepEqual(missingExternalImports(staged), [])
   const backendFiles = filesBelow(join(staged, 'backend')).map(file => relative(staged, file))
-  assert.deepEqual(backendFiles, [contract])
-  const expected = spawnSync('git', ['-C', source, 'show', `HEAD:${contract}`], { encoding: 'utf8' })
-  assert.equal(expected.status, 0, expected.stdout + expected.stderr)
-  assert.equal(readFileSync(join(staged, contract), 'utf8'), expected.stdout, 'Use the contract from the deployed commit')
+  assert.deepEqual(backendFiles.sort(), [contract, agentContract])
+  for (const publicContract of [contract, agentContract]) {
+    const expected = spawnSync('git', ['-C', source, 'show', `HEAD:${publicContract}`], { encoding: 'utf8' })
+    assert.equal(expected.status, 0, expected.stdout + expected.stderr)
+    assert.equal(readFileSync(join(staged, publicContract), 'utf8'), expected.stdout, 'Use contracts from the deployed commit')
+  }
   assert.ok(filesBelow(staged).every(file => {
     const path = relative(staged, file)
     return path === 'frontend/.env.example' || !/(?:^|\/)\.env(?:\.[^/]+)?$|\.(?:sql|sqlite|db)$/.test(path)

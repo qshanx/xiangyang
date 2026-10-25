@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
+import { coachAgentText } from './coach-agent-state'
 
 // Recognition staging must not be exposed by the public /uploads static handler.
 const uploadDir = mkdtempSync(join(tmpdir(), 'xiangyang-wrong-question-intake-'))
@@ -124,7 +125,13 @@ export class StudentUploadedWrongQuestionController {
 
   @Get('wrong-questions/:id/coaching')
   @Header('Cache-Control', 'private, no-store')
-  coaching(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.uploads.coaching(req.user.id, id) }
+  async coaching(@Param('id', ParseIntPipe) id: number, @Req() req: any) { return this.coachAgentProjection(await this.uploads.coaching(req.user.id, id), req.query?.agentUiVersion === '1' ? 1 : undefined) }
+
+  private coachAgentProjection(value: any, version?: number) {
+    if (!value?.conversation || version === 1) return value
+    return { ...value, conversation: { ...value.conversation, messages: value.conversation.messages.map(({ agentUi, ...message }: any) => ({ ...message,
+      content: agentUi ? coachAgentText(message.content, agentUi) : message.content })) } }
+  }
 
   @Get('wrong-questions/:id/coaching/history')
   @Header('Cache-Control', 'private, no-store')
@@ -187,7 +194,7 @@ export class StudentUploadedWrongQuestionController {
 
   @Post('wrong-questions/:id/coaching/action')
   @Header('Cache-Control', 'private, no-store')
-  action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: unknown) { return this.uploads.learningAction(req.user.id, id, body) }
+  async action(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Body() body: any) { return this.coachAgentProjection(await this.uploads.learningAction(req.user.id, id, body), body?.agentUiVersion) }
 
   @Post('wrong-questions/:id/coaching/latency')
   @Header('Cache-Control', 'private, no-store')
@@ -213,9 +220,10 @@ export class StudentUploadedWrongQuestionController {
       const result = await this.uploads.learningAction(req.user.id, id, body, {
         signal: cancellation.signal, observation,
         onDelta: content => writeEvent(res, 'delta', { content }),
-        onAccepted: conversation => writeEvent(res, 'accepted', { conversation }),
+        onAccepted: conversation => writeEvent(res, 'accepted', this.coachAgentProjection({ conversation }, body.agentUiVersion)),
+        onAgentUi: (agentUi, agentUiUpdates) => writeEvent(res, 'agent_ui', { agentUi, ...(agentUiUpdates ? { agentUiUpdates } : {}) }),
       })
-      if (!cancellation.signal.aborted) { outcome = observation.context.replyStatus === 'failed' ? 'failed' : observation.context.replyStatus === 'stopped' ? 'cancelled' : 'success'; writeEvent(res, 'done', result) }
+      if (!cancellation.signal.aborted) { outcome = observation.context.replyStatus === 'failed' ? 'failed' : observation.context.replyStatus === 'stopped' ? 'cancelled' : 'success'; writeEvent(res, 'done', this.coachAgentProjection(result, body.agentUiVersion)) }
     } catch (error) {
       if (!cancellation.signal.aborted) writeEvent(res, 'error', { message: safeLearningMapMessage(error), status: error instanceof HttpException ? error.getStatus() : 503 })
     } finally {

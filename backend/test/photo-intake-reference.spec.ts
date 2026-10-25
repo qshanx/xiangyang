@@ -16,7 +16,7 @@ function fixture(models: any[] = [glm, flash], respond: (request: any, count: nu
   const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async ({ where }: any) => models.filter(model => Object.entries(where).every(([key, value]) => model[key] === value)) }, $executeRaw: async () => 1 } as any,
     {} as any, {} as any, routing)
   const requests: any[] = []
-  ;(service as any).requests.complete = async (request: any) => { requests.push(request); const value = await respond(request, requests.length); return typeof value === 'string' ? value : JSON.stringify(value) }
+  ;(service as any).photoRequests.complete = async (request: any) => { requests.push(request); const value = await respond(request, requests.length); return typeof value === 'string' ? value : JSON.stringify(value) }
   return { service, requests }
 }
 
@@ -77,11 +77,13 @@ test('an unapproved Flash destination is rejected before source dispatch', async
   assert.equal(requests.length, 0)
 })
 
-test('V2 does not bypass an enabled gateway destination restriction', async () => {
+test('V2 keeps source and reference on the official channel while the coach gateway is enabled', async () => {
   const routing = new ChatGatewayRouting(true, { 'zhipu:glm-5.3-flash': 'vision-gateway', 'deepseek:deepseek-flash': 'flash-gateway' })
   const { service, requests } = fixture([glm, flash], undefined, routing)
-  await assert.rejects(service.recognizePhotoStudyQuestionImage(image, undefined, true), /官方接口/)
-  assert.equal(requests.length, 0)
+  const card = await service.recognizePhotoStudyQuestionImage(image, undefined, true)
+  assert.equal(card.correctAnswer, reference.correctAnswer)
+  assert.equal(requests.length, 2)
+  assert.ok(requests.every(request => request.model.provider === 'deepseek' && request.model.modelCode === 'deepseek-flash'))
 })
 
 test('incomplete source keeps its evidence and cannot carry hallucinated references', async () => {
