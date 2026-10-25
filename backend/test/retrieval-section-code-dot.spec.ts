@@ -92,7 +92,7 @@ test('普通小数不触发章节定位意图', () => {
 
 test('图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节', () => {
   const { service } = createHarness([mathDocument])
-  for (const question of ['图1-23是什么', '图 1-23 的原文来源在哪页', '表1-23是什么', 'Figure 1-23 是什么']) {
+  for (const question of ['图1-23是什么', '图 1-23 的原文来源在哪页', '表1-23是什么', 'Figure 1-23 是什么', '图1.2的原文在哪页', '表 3.1 的正文在哪页', 'Figure 3.1 的原文', 'Fig. 3.1 的内容', 'Table 3.1 的内容']) {
     assert.equal(service.isDeterministicSectionLocationRequest(question), false, question)
   }
   assert.equal(service.isDeterministicSectionLocationRequest('教材 3-1 的原文里图1-23是什么'), true)
@@ -193,9 +193,12 @@ test('不存在对应小节的点分隔码（3.9）对照失败时回退语义�
 
 
 test('图表编号不会给同号无关小节加章节分，实际召回图所在小节', async () => {
-  const chunks = [{ id: 555, documentId: 901, content: '图1-2展示全等图形。', metadata: { sectionCode: '3-1' }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } },
-    { id: 556, documentId: 901, content: '无关内容。', metadata: { sectionCode: '1-2' }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } }]
-  const { service } = createHarness([mathDocument], chunks)
-  const result = await service.retrieve('图1-2展示什么图形', [fixtureKnowledgeBaseId], 1, [901])
-  assert.equal(result[0].chunkId, 555)
+  for (const figureCode of ['1-2', '1.2', '3.1']) {
+    const chunks = [{ id: 555, documentId: 901, content: `图${figureCode}展示全等图形。`, metadata: { sectionCode: '3-2' }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } },
+      { id: 556, documentId: 901, content: '无关内容。', metadata: { sectionCode: figureCode.replace(/\./g, '-') }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } }]
+    const { service } = createHarness([mathDocument], chunks)
+    const result = await service.retrieve(`图${figureCode}的原文在哪页`, [fixtureKnowledgeBaseId], 1, [901])
+    assert.equal(result[0].chunkId, 555, figureCode)
+    assert.notEqual(result[0].retrievalKind, 'section_location', figureCode)
+  }
 })

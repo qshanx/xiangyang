@@ -47,6 +47,7 @@ type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 const SECTION_CODE_DASH_PATTERN = /\b\d+(?:-\d+){1,3}\b/g
 /** 点分隔章节码形态：3.1 / 3.1.2；须同时有章节语境与 outline 确认。 */
 const SECTION_CODE_DOT_PATTERN = /(?<![\d.])\d+(?:\.\d+){1,3}(?![\d.])/g
+const FIGURE_NUMBER_PREFIX = /(?:图|表|figure|fig\.?|table)\s*$/i
 
 type ExplicitSectionCode = {
   /** 问题原文中的形态（3-1 或 3.1） */
@@ -62,7 +63,7 @@ function extractExplicitSectionCode(question: string): ExplicitSectionCode | nul
   const text = String(question || '')
   for (const match of text.matchAll(SECTION_CODE_DASH_PATTERN)) {
     const before = text.slice(0, match.index).trimEnd()
-    if (/(?:图|表|figure|fig\.?|table)\s*$/i.test(before)) continue
+    if (FIGURE_NUMBER_PREFIX.test(before)) continue
     return { raw: match[0], normalized: match[0], dotted: false }
   }
   const latestQuestion = text.includes('\n追问：')
@@ -71,6 +72,7 @@ function extractExplicitSectionCode(question: string): ExplicitSectionCode | nul
   for (const match of latestQuestion.matchAll(SECTION_CODE_DOT_PATTERN)) {
     const before = latestQuestion.slice(0, match.index).trimEnd()
     const after = latestQuestion.slice(match.index! + match[0].length).trimStart()
+    if (FIGURE_NUMBER_PREFIX.test(before)) continue
     // 紧随单位、运算符或数值操作的数字仍是数量，即使同句也提到教材。
     if (/^(?:[+−\-×÷*/=<>≤≥%％]|毫米|厘米|千米|米|毫升|升|千克|公斤|克|秒|分钟|小时|倍|元|度|个|\b(?:mm|cm|km|m|ml|l|kg|g|s)\b|保留|四舍五入|取整|加上|减去|乘以|除以)/i.test(after)) continue
     if (/(?:把|将|小数|数值|数字)\s*$/.test(before)) continue

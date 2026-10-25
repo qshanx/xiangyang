@@ -8,6 +8,8 @@ import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/le
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
 import { LearningCoreError } from '../src/learning-core/public/v1'
+import { PrismaClient } from '@prisma/client'
+import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 
 for (const temporaryLocation of [false, true]) {
 test(`V1 LearningUnit Ask atomically writes and replays evidence${temporaryLocation ? ' with temporary RAG location citations' : ''}`, async () => {
@@ -339,4 +341,74 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
   assert.deepEqual(concurrentReplay, outcome)
   assert.deepEqual(replay, outcome)
   assert.match(outcome.answer.content, /你好/)
+})
+
+const textbookEvidenceDatabaseUrl = process.env.ISSUE1074_DATABASE_URL
+
+test('temporary textbook citations complete, replay and recover atomically in real PostgreSQL', { skip: !textbookEvidenceDatabaseUrl, timeout: 30000 }, async () => {
+  const parsed = new URL(textbookEvidenceDatabaseUrl!)
+  assert.equal(parsed.hostname, '127.0.0.1')
+  assert.equal(parsed.pathname, '/issue1074_structured_rag')
+  const db = new PrismaClient({ datasources: { db: { url: textbookEvidenceDatabaseUrl } } })
+  const sources: any[] = [
+    { knowledgeBaseId: 63, documentId: 522, chunkId: -98, snippet: '合成定位标记' },
+    { knowledgeBaseId: 63, documentId: 522, chunkId: 72, snippet: '合成正文引用' },
+  ]
+  try {
+    const student = await db.user.create({ data: { username: `textbook-evidence-${process.pid}-${Date.now()}`, password: 'synthetic-only', name: '合成教材引用学生' } })
+    const model = await db.aiModel.create({ data: { name: '合成教材引用模型', provider: 'test', modelCode: 'synthetic', encryptedApiKey: '', maxTokensLimit: 100, connectionStatus: 1, allowStudentSelect: 1, isDefault: 1 } })
+    const session = await db.chatSession.create({ data: { userId: student.id, subject: '数学', selectedKbIds: '[]', selectedModelId: model.id } })
+    const adapter = new PrismaLearningEvidenceAdapter(db as any)
+    let rejectAfterWrite = false, modelCalls = 0
+    const service = new StudentService(db, {} as any, {
+      answerWithModel: async () => { modelCalls++; return { content: '合成完整回答', sources: [] } },
+      answerWithModelStream: async () => { modelCalls++; return { stream: (async function* () { yield '合成完整回答' })() } },
+    } as any, {} as any, {} as any, { selectForAnswer: () => sources } as any,
+    undefined, undefined, new StudentChatSessionService(db, {} as any))
+    const unit = new LegacyTutorLearningUnit(service, {} as any, adapter, transaction => {
+      const bound = adapter.inTransaction(transaction)
+      return { record: async (facts: any, context: any) => {
+        const receipt = await bound.record(facts, context)
+        if (rejectAfterWrite) throw new Error('synthetic failure after real evidence and outbox writes')
+        return receipt
+      } } as any
+    })
+    const command: any = {
+      type: 'ask', actor: { actorId: `student:${student.id}`, role: 'student' },
+      context: { requestId: 'textbook-real-pg', idempotencyKey: `textbook-real-pg-${session.id}`, correlationId: `textbook-real-pg-${session.id}`, occurredAt: new Date().toISOString() },
+      conversationRef: `student-v1:${session.id}`, content: '教材定位合成问题',
+    }
+    const messageRows = () => db.chatMessage.findMany({ where: { sessionId: session.id }, orderBy: { sequence: 'asc' } })
+    const evidenceRows = () => db.learningEvidenceRecord.findMany({ where: { learnerId: student.id }, orderBy: { id: 'asc' } })
+    const outboxRows = () => db.learningEventOutbox.findMany({ where: { correlationId: command.context.correlationId }, orderBy: { id: 'asc' } })
+    const completed = await unit.execute(command)
+    const saved = await messageRows(), facts = await evidenceRows()
+    assert.equal(saved.length, 2)
+    assert.deepEqual(saved[1].sources, sources)
+    assert.deepEqual(facts[0].contentRefs, ['knowledge-base:63', 'document:522', 'chunk:72'])
+    assert.equal((await outboxRows()).length, 1)
+    assert.deepEqual(await unit.execute(command), completed)
+    assert.equal(modelCalls, 1)
+    assert.equal((await messageRows()).length, 2)
+    const streamCommand = { ...command, context: { ...command.context, idempotencyKey: `${command.context.idempotencyKey}-stream` } }
+    const events: any[] = []
+    for await (const event of unit.stream(streamCommand)) events.push(event)
+    const streamCompleted = events.find(event => event.type === 'completed')
+    assert.ok(streamCompleted)
+    assert.deepEqual(await unit.execute(streamCommand), streamCompleted.outcome)
+    assert.equal((await evidenceRows()).length, 2)
+    assert.equal((await outboxRows()).length, 2)
+    assert.equal((await messageRows()).length, 4)
+    const failing = { ...command, context: { ...command.context, idempotencyKey: `${command.context.idempotencyKey}-failure` } }
+    rejectAfterWrite = true
+    await assert.rejects(() => unit.execute(failing))
+    assert.equal((await messageRows()).length, 4, 'real transaction rolls back both message inserts')
+    assert.equal((await evidenceRows()).length, 2, 'real evidence insert rolls back')
+    assert.equal((await outboxRows()).length, 2, 'real outbox insert rolls back')
+    rejectAfterWrite = false
+    await unit.execute(failing)
+    assert.equal((await messageRows()).length, 6)
+    assert.equal((await evidenceRows()).length, 3)
+    assert.equal((await outboxRows()).length, 3)
+  } finally { await db.$disconnect() }
 })
