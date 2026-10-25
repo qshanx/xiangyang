@@ -1,4 +1,4 @@
-import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace } from './helpers/voice-input-browser.mjs'
+import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -872,6 +872,16 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
   })
 })
 
+
+for (const width of [320, 390, 430, 1024, 1440]) test(`AI 教练无语音提示保留草稿并可重录 ${width}`, { skip: skipReason, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    const requests = []
+    await withMockedCoach({ setupVoice, requests, messages: [] }, async page => {
+      await page.setViewport({ width, height: 900 })
+      await verifyNoSpeechRecovery(page, '.chat-input', received, () => requests.filter(r => r.path.endsWith('/messages/stream')).length, '.send-btn')
+    })
+  }, { noSpeechOnce: true })
+})
 
 test('AI 教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip: skipReason, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {

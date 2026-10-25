@@ -2,6 +2,32 @@ import { afterEach, test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { StudentVoiceInputService } from '../src/student/student-voice-input.service'
+import { VoiceTranscriptionError } from '../src/learning-core/ports/voice-transcription.port'
+
+test('no speech is a retryable input failure and releases the active recording on every surface', async () => {
+  enableVoiceTest()
+  const photoSessionId = '00000000-0000-4000-8000-000000000031'
+  for (const surface of ['ai_coach', 'wrong_question', 'photo_session'] as const) {
+    let noSpeech = true
+    const service = new StudentVoiceInputService({
+      chatSession: { findFirst: async () => ({ id: 31 }) },
+      wrongQuestion: { findFirst: async () => ({ id: 31 }) },
+      photoStudySession: { findFirst: async () => ({ id: photoSessionId }) },
+      aiModel: { findFirst: async () => ({ modelCode: 'doubao-asr', timeoutMs: 5_000 }) },
+    }, { transcribe: async () => {
+      if (noSpeech) throw new VoiceTranscriptionError('no_speech', '没有识别到人声，请检查麦克风后重新录音')
+      return { text: '重新录音成功' }
+    } })
+    const input = { surface, contextId: surface === 'photo_session' ? photoSessionId : 31, file: audioFile() }
+    await assert.rejects(() => service.transcribe(7, input), (error: any) => {
+      assert.equal(error.getStatus(), 400)
+      assert.equal(error.getResponse().code, 'no_speech')
+      return true
+    })
+    noSpeech = false
+    assert.deepEqual(await service.transcribe(7, input), { text: '重新录音成功' })
+  }
+})
 
 const originalEnabled = process.env.STUDENT_VOICE_INPUT_TEST_ENABLED
 const originalUsers = process.env.STUDENT_VOICE_INPUT_TEST_USER_IDS

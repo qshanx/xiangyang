@@ -70,6 +70,10 @@ bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例�
 
 报告位于被 Git 忽略的 `.runtime/local-ci/<时间>-<进程号>/`，每个阶段独立日志，`summary.txt` 汇总结果和阶段耗时；前端阶段的 `*-execution.json` 区分实际执行、复用及原始日志来源，复用日志标记 `REUSE`。失败继续收集其他可运行阶段，最终返回非零。Chrome 自动发现 macOS Chrome，也可以指定 `CHROME_EXECUTABLE_PATH`。
 
+组件阶段串行执行；受控HTTP浏览器文件固定最多两个独立测试进程并行，数据库浏览器文件仍串行。清单、全部通过规则、单例时限和18分钟整组上限保持，调度合同与真实浏览器结果分别验证，见[核心回归说明](core-learning-ci.md)。
+
+严格浏览器预览默认使用独立端口（`CORE_CI_PREVIEW_PORT`可显式指定），只采用本轮进程宣布就绪的URL；显式端口被占用即停止，不能用既有HTTP响应替代启动成功。PG浏览器同样等待自身fixture就绪。启动先清空旧就绪日志，结束只回收本轮启动的进程；不改其他任务实例或业务用例时限。
+
 后端使用随机端口、仅监听 127.0.0.1 的临时 PostgreSQL。退出后停止并删除测试数据库，不接入业务库。与原 CI 一样，缺少专用验收环境的集成测试仍可能跳过；依赖本地教材的 10 个验收文件不属于代码 CI。核心学习阶段复用已安装依赖与构建，运行 AI 教练/错题本完整专项回归（含受控 HTTP 浏览器及真实 Nest + 隔离 PostgreSQL 浏览器链路），不依赖线上站点。核心用例不允许缺环境跳过；详细矩阵见 [核心回归说明](core-learning-ci.md)。
 
 跨前后端的部分 CI 在后端（`backend` 或 `backend-student-learning`）与前端均成功构建后，追加现有 `browser-postgres` 集合；内部 `--prepared-browser-postgres` 模式只准备隔离数据库并复用构建，不重复跑普通浏览器及核心单元集合。Agent 页面专项使用独立 `coach_agent_browser` 数据库，只有身份与上游模型是合成夹具，实际 Controller/业务 owner/持久化路径仍执行。该阶段失败同样阻断部分 CI 证明；不扩大为未经授权的全量 CI。 `coach-agent-owner.browser.integration.spec.mjs` 登记为独立服务用例，不放入普通预览浏览器组；修改该资产同时选择前后端学习组件，仍经实际隔离 PostgreSQL 门禁执行。

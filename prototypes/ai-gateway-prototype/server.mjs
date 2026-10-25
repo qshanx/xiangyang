@@ -893,7 +893,14 @@ async function requestTranscriptionUpstream(route, body, signal, telemetry) {
     if (error?.name === 'AbortError') throw new GatewayError('upstream_timeout', 504, 'Upstream transcription request timed out')
     throw new GatewayError('upstream_unavailable', 502, 'Upstream transcription service is unavailable')
   }
-  if (!upstream.ok || (volcengine && upstream.headers.get('x-api-status-code') !== '20000000')) {
+  const businessCode = volcengine ? upstream.headers.get('x-api-status-code') : null
+  telemetry.transcriptionHttpStatus = upstream.status
+  if (businessCode) telemetry.transcriptionBusinessCode = /^\d{8}$/.test(businessCode) ? businessCode : 'unknown'
+  if (volcengine && upstream.ok && ['20000003', '45000002'].includes(businessCode)) {
+    await discardResponseBody(upstream)
+    throw new GatewayError('no_speech', 422, 'No speech was detected in the recording')
+  }
+  if (!upstream.ok || (volcengine && businessCode !== '20000000')) {
     await discardResponseBody(upstream)
     throw new GatewayError(upstream.status >= 500 ? 'upstream_unavailable' : 'upstream_rejected', 502, 'Upstream transcription service rejected the request')
   }
@@ -963,6 +970,8 @@ const server = createServer(async (request, response) => {
       ...(telemetry.speechChunks ? { speechChunks: telemetry.speechChunks } : {}),
       ...(telemetry.failedStage ? { failedStage: telemetry.failedStage } : {}),
       ...(Object.keys(telemetry.stageDurations).length ? { stageDurations: telemetry.stageDurations } : {}),
+      ...(telemetry.transcriptionHttpStatus ? { transcriptionHttpStatus: telemetry.transcriptionHttpStatus } : {}),
+      ...(telemetry.transcriptionBusinessCode ? { transcriptionBusinessCode: telemetry.transcriptionBusinessCode } : {}),
     }))
   }
 
