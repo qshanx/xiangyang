@@ -359,7 +359,8 @@ test('temporary textbook citations complete, replay and recover atomically in re
     const model = await db.aiModel.create({ data: { name: '合成教材引用模型', provider: 'test', modelCode: 'synthetic', encryptedApiKey: '', maxTokensLimit: 100, connectionStatus: 1, allowStudentSelect: 1, isDefault: 1 } })
     const session = await db.chatSession.create({ data: { userId: student.id, subject: '数学', selectedKbIds: '[]', selectedModelId: model.id } })
     const adapter = new PrismaLearningEvidenceAdapter(db as any)
-    let rejectAfterWrite = false, modelCalls = 0
+    let rejectAfterWrite = false, modelCalls = 0, injectedFailures = 0
+    let failureWindow: { messages: number; facts: number; outbox: number } | undefined
     const service = new StudentService(db, {} as any, {
       answerWithModel: async () => { modelCalls++; return { content: '合成完整回答', sources: [] } },
       answerWithModelStream: async () => { modelCalls++; return { stream: (async function* () { yield '合成完整回答' })() } },
@@ -369,7 +370,16 @@ test('temporary textbook citations complete, replay and recover atomically in re
       const bound = adapter.inTransaction(transaction)
       return { record: async (facts: any, context: any) => {
         const receipt = await bound.record(facts, context)
-        if (rejectAfterWrite) throw new Error('synthetic failure after real evidence and outbox writes')
+        if (rejectAfterWrite) {
+          const tx = transaction as PrismaClient
+          failureWindow = {
+            messages: await tx.chatMessage.count({ where: { sessionId: session.id } }),
+            facts: await tx.learningEvidenceRecord.count({ where: { learnerId: student.id } }),
+            outbox: await tx.learningEventOutbox.count({ where: { correlationId: `textbook-real-pg-${session.id}` } }),
+          }
+          injectedFailures++
+          throw new Error('issue1074-injected-after-real-evidence-and-outbox-writes')
+        }
         return receipt
       } } as any
     })
@@ -401,7 +411,10 @@ test('temporary textbook citations complete, replay and recover atomically in re
     assert.equal((await messageRows()).length, 4)
     const failing = { ...command, context: { ...command.context, idempotencyKey: `${command.context.idempotencyKey}-failure` } }
     rejectAfterWrite = true
-    await assert.rejects(() => unit.execute(failing))
+    await assert.rejects(() => unit.execute(failing), (error: unknown) => error instanceof LearningCoreError
+      && error.code === 'dependency_unavailable' && error.message === 'issue1074-injected-after-real-evidence-and-outbox-writes')
+    assert.equal(injectedFailures, 1)
+    assert.deepEqual(failureWindow, { messages: 6, facts: 3, outbox: 3 }, 'all three real writes reached the failure window before rollback')
     assert.equal((await messageRows()).length, 4, 'real transaction rolls back both message inserts')
     assert.equal((await evidenceRows()).length, 2, 'real evidence insert rolls back')
     assert.equal((await outboxRows()).length, 2, 'real outbox insert rolls back')
