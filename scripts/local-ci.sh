@@ -9,10 +9,17 @@ state=.runtime/local-ci
 mkdir -p "$state"
 clean() { [[ -z "$(git status --porcelain --untracked-files=normal)" ]]; }
 sha=$(git rev-parse HEAD)
+verify_proof() {
+  if [[ "${LOCAL_CI_SERIALIZED:-}" == "$PPID" ]]; then
+    node scripts/local-ci-coverage.mjs verify
+  else
+    LOCAL_CI_SCOPE=config LOCAL_CI_COMPONENTS=config node scripts/local-ci-serial.mjs bash scripts/local-ci.sh --verify
+  fi
+}
 if [[ "${1:-}" == --verify ]]; then
   clean || { echo 'CI 证明无效：请先提交或整理工作区改动。' >&2; exit 1; }
   [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] || { echo '该提交没有本地 CI 通过记录，请运行 bash scripts/local-ci.sh。' >&2; exit 1; }
-  node scripts/local-ci-coverage.mjs verify
+  verify_proof
   exit 0
 fi
 build_only=false
@@ -38,7 +45,7 @@ elif [[ "$build_only" == false && "$#" != 0 && !( "$#" == 1 && "$1" == --plan ) 
   exit 2
 fi
 # A verified clean commit needs no second test run. --full explicitly forces a rerun.
-if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && node scripts/local-ci-coverage.mjs verify; then
+if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success")" == "$sha $(node --version)" ]] && verify_proof; then
   echo "复用当前提交的 CI 通过记录：$sha"
   exit 0
 fi

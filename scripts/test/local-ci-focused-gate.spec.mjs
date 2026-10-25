@@ -142,13 +142,18 @@ function machineControl(f) {
   const metadata = join(f.root, '.runtime/gate-machine.json'), preload = join(f.root, '.runtime/gate-machine.cjs')
   f.put('.runtime/gate-machine.cjs', `const fs=require('node:fs'),os=require('node:os'),cp=require('node:child_process');
 const read=fs.readFileSync,exec=cp.execFileSync,meta=()=>JSON.parse(read(${JSON.stringify(metadata)},'utf8'));
+const identity=()=>{if(process.env.SYNTHETIC_IDENTITY_HOLD==='1'){
+fs.writeFileSync(${JSON.stringify(metadata + '.ready')},'ready');const signal=new Int32Array(new SharedArrayBuffer(4)),deadline=Date.now()+20000;
+while(!fs.existsSync(${JSON.stringify(metadata + '.release')})&&Date.now()<deadline)Atomics.wait(signal,0,0,20);
+if(!fs.existsSync(${JSON.stringify(metadata + '.release')}))throw Error('synthetic identity release timeout');return 'unavailable';}return meta().uuid;};
 os.hostname=()=>meta().hostname;
-cp.execFileSync=(cmd,...args)=>cmd==='/usr/sbin/ioreg'?'"IOPlatformUUID" = "'+meta().uuid+'"':exec(cmd,...args);
-fs.readFileSync=(p,...args)=>p==='/etc/machine-id'?meta().uuid.replaceAll('-',''):read(p,...args);
+cp.execFileSync=(cmd,...args)=>cmd==='/usr/sbin/ioreg'?'"IOPlatformUUID" = "'+identity()+'"':exec(cmd,...args);
+fs.readFileSync=(p,...args)=>p==='/etc/machine-id'?identity().replaceAll('-',''):read(p,...args);
 require('node:module').syncBuiltinESMExports();
 `)
   f.put('.runtime/machine-tools/node', `#!/bin/sh\nexec "${process.execPath}" --require "${preload}" "$@"\n`)
   return { env: { PATH: `${join(f.root, '.runtime/machine-tools')}:${join(f.root, 'bin')}:${fixtureEnv.PATH}`, NODE_DISABLE_COMPILE_CACHE: '1', NODE_OPTIONS: `--require ${preload}` },
+    ready: metadata + '.ready', release: () => writeFileSync(metadata + '.release', 'release'),
     write: (hostname, uuid) => writeFileSync(metadata, JSON.stringify({ hostname, uuid })) }
 }
 
@@ -915,5 +920,72 @@ test('a later configuration failure cannot be overwritten by an in-flight busine
     }
     if (peerRunning && peerRunning.exitCode === null && peerRunning.signalCode === null) peerRunning.kill('SIGTERM')
     await Promise.all([completion, peerCompletion])
+  }
+})
+
+for (const mode of ['verify', 'default']) test(`concurrent ${mode} identity failure preserves the later configuration failure`, async t => {
+  const f = fixture(t, ['frontend-wrongbook']), machine = machineControl(f)
+  machine.write('synthetic-machine', '11111111-1111-4111-8111-111111111111')
+  f.assertPass(f.gateWithEnv(machine.env))
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'xiangyang-identity-peer-')))
+  t.after(() => rmSync(other, { recursive: true, force: true }))
+  f.git('worktree', 'add', '--detach', other, 'HEAD')
+  mkdirSync(join(other, '.runtime'), { recursive: true })
+  writeFileSync(join(other, '.runtime/fail-config'), 'fail\n')
+  const commonEnv = { ...fixtureEnv, ...machine.env, TMPDIR: f.root,
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null' }
+  const start = (root, args, env) => {
+    const child = spawn('bash', ['scripts/local-ci.sh', ...args], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = '', stderr = '', observed
+    const ordering = new Promise(resolve => { observed = resolve })
+    child.stdout.on('data', chunk => { stdout += chunk; if (/等待[^\n]*CI/.test(stdout)) observed('queued') })
+    child.stderr.on('data', chunk => { stderr += chunk })
+    const done = new Promise(resolve => {
+      const timer = setTimeout(() => child.kill('SIGTERM'), 30000)
+      child.once('error', error => { clearTimeout(timer); observed('completed'); resolve({ status: null, stdout, stderr: stderr + error.message }) })
+      child.once('close', status => { clearTimeout(timer); observed('completed'); resolve({ status, stdout, stderr }) })
+    })
+    return { child, done, ordering }
+  }
+  const a = start(f.root, mode === 'verify' ? ['--verify'] : [], { ...commonEnv, SYNTHETIC_IDENTITY_HOLD: '1' })
+  let b
+  try {
+    await new Promise((resolve, reject) => {
+      let watcher, timer
+      const finish = error => { watcher?.close(); clearTimeout(timer); error ? reject(error) : resolve() }
+      const check = () => { if (existsSync(machine.ready)) finish() }
+      watcher = watch(dirname(machine.ready), check)
+      timer = setTimeout(() => finish(Error('identity ready latch timeout')), 20000)
+      a.done.then(result => { if (!existsSync(machine.ready)) finish(Error(result.stdout + result.stderr)) })
+      check()
+    })
+    b = start(other, ['--check', 'config'], { ...commonEnv,
+      PATH: `${join(f.root, '.runtime/machine-tools')}:${join(other, 'bin')}:${fixtureEnv.PATH}` })
+    const ordering = await b.ordering
+    machine.release()
+    const [identity, configuration] = await Promise.all([a.done, b.done])
+    assert.notEqual(identity.status, 0, identity.stdout + identity.stderr)
+    assert.notEqual(configuration.status, 0, configuration.stdout + configuration.stderr)
+    assert.match(configuration.stdout, /synthetic configuration failure/)
+    const path = join(f.root, '.git/local-ci-proofs', f.git('rev-parse', 'HEAD') + '.json')
+    const revoked = JSON.parse(readFileSync(path))
+    evidence('identity-failure-concurrency-' + mode, f.events(), { ordering,
+      identityExit: identity.status, configurationExit: configuration.status, state: revoked.state, components: revoked.components })
+    assert.equal(revoked.state, 'revoked')
+    assert.ok(revoked.components.includes('config'), 'identity failure must not erase the peer configuration failure')
+    assert.ok(revoked.components.includes('frontend-wrongbook'))
+    assert.notEqual(f.gateWithEnv(machine.env, '--verify').status, 0)
+    const before = f.events().length, recovered = f.gateWithEnv(machine.env)
+    f.assertPass(recovered)
+    const executed = f.events().slice(before).map(event => event.phase)
+    for (const phase of ['config', 'unit', 'browser']) assert.ok(executed.includes(phase), phase + ' must actually recover')
+    const proof = JSON.parse(readFileSync(path))
+    assert.deepEqual(proof.components, ['config', 'frontend-wrongbook'])
+    f.assertPass(f.gateWithEnv(machine.env, '--verify'))
+    evidence('identity-failure-concurrency-recovered-' + mode, f.events(), { executed, state: proof.state, components: proof.components })
+  } finally {
+    machine.release()
+    for (const running of [a, b]) if (running && running.child.exitCode === null && running.child.signalCode === null) running.child.kill('SIGTERM')
+    await Promise.all([a.done, b?.done])
   }
 })
