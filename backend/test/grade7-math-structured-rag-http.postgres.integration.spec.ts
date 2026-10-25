@@ -12,6 +12,7 @@ const AdmZip = require('adm-zip')
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { KnowledgeAdminController } from '../src/knowledge-admin/knowledge-admin.controller'
 import { KnowledgeAdminService } from '../src/knowledge-admin/knowledge-admin.service'
+import { OutlineService } from '../src/outline/outline.service'
 import { PermissionGuard } from '../src/auth/guards/permission.guard'
 import { CurriculumSourceBundleService } from '../src/knowledge-admin/curriculum-source-bundle.service'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
@@ -170,7 +171,7 @@ async function eventually<T>(operation: () => Promise<T | undefined>, message: s
         {} as DocumentParserService,
         blockify,
         {} as any,
-        {} as any,
+        new OutlineService(prisma),
         {} as DocumentImportService,
         reader, cutover, storage,
       ),
@@ -223,6 +224,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
   let outsiderId: number | undefined
   let sourceKbId: number | undefined
   let targetKbId: number | undefined
+  let genericTargetKbId: number | undefined
   try {
     for (const directory of ['incoming', 'staging', 'source']) await mkdir(join(root, directory), { recursive: true })
     process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = 'enabled'
@@ -250,6 +252,9 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: targetKb.id, grantType: 'user', grantId: user.id, permissionLevel: 'manage', createdById: user.id } })
 
     app = await NestFactory.create(StructuredRagHttpModule, { logger: false, abortOnError: false })
+    // Match main.ts JSON serialization without mutating the test process's
+    // global BigInt prototype; the detail DTO includes totalSizeBytes.
+    app.getHttpAdapter().getInstance().set('json replacer', (_key: string, value: unknown) => typeof value === 'bigint' ? Number(value) : value)
     app.use((req: any, _res: any, next: () => void) => {
       const activeRole = req.headers['x-test-active-role'] || (req.headers['x-test-role'] === 'admin_super' ? 'admin_super' : 'teacher')
       req.user = {
@@ -614,6 +619,40 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(nativePreview.body.structuredTextbook.counts.questionCards, 2)
     assert.equal(nativePreview.body.plainText, pages.map((text, i) => `[第${i + 1}页]\n${text}`).join('\n\n'))
     assert.deepEqual(nativePreview.body.contents.find((row: any) => row.metadata?.questionCard?.questionRef === 'native:q2').metadata.questionCard.contextQuestionRefs, ['native:q1'])
+    assert.equal(await prisma.documentOutlineVersion.count({ where: { documentVersionId: nativeVersion.id } }), 1)
+    const directoryUrl = `${api}/knowledge-admin/${targetKb.id}`
+    const nativeDirectory = await json(await fetch(directoryUrl, { headers }))
+    assert.equal(nativeDirectory.status, 200)
+    const projectedDocument = nativeDirectory.body.documents.find((row: any) => row.id === documentId)
+    assert.equal(projectedDocument.versionRef, nativeVersion.versionRef)
+    assert.equal(projectedDocument.structuredTextbookAvailable, true)
+    assert.equal(projectedDocument.outlines.length, 1)
+    assert.equal(projectedDocument.outlines[0].chapterLabel, '第一章')
+    assert.equal(projectedDocument.outlines[0].chapterTitle, '图形初步')
+    assert.deepEqual(projectedDocument.outlines[0].sections.map((row: any) => [row.sectionCode, row.pageNumber]), [['1-1', 1], ['1-2', 2]])
+    // Production KB63 has no textbook catalog binding: its normal compiler
+    // publishes a generic version with no outline rows. Reproduce that via
+    // the business HTTP import, never by deleting immutable ready artifacts.
+    const genericKb = await prisma.knowledgeBase.create({ data: { name: `issue1074-generic-${suffix}`, createdById: user.id, gradeId: grade.id, subjectId: subject.id } })
+    genericTargetKbId = genericKb.id
+    await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: genericKb.id, grantType: 'user', grantId: user.id, permissionLevel: 'manage', createdById: user.id } })
+    const genericForm = nativeForm()
+    genericForm.set('source', new Blob([sourcePdf], { type: 'application/pdf' }), 'native-generic.pdf')
+    const genericAccepted = await json(await fetch(`${api}/knowledge-admin/${genericKb.id}/documents/verified-import`, { method: 'POST', headers, body: genericForm }))
+    assert.equal(genericAccepted.status, 201, JSON.stringify(genericAccepted.body))
+    const genericVersion = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: genericAccepted.body.versionRef } })
+    assert.equal(genericVersion.documentKind, 'generic')
+    assert.equal(genericVersion.status, 'ready')
+    assert.equal(await prisma.documentOutlineVersion.count({ where: { documentVersionId: genericVersion.id } }), 0)
+    const genericDirectoryUrl = `${api}/knowledge-admin/${genericKb.id}`
+    const genericDirectory = await json(await fetch(genericDirectoryUrl, { headers }))
+    assert.equal(genericDirectory.status, 200)
+    const genericDocument = genericDirectory.body.documents.find((row: any) => row.id === genericVersion.documentId)
+    assert.equal(genericDocument.versionRef, genericVersion.versionRef)
+    assert.equal(genericDocument.structuredTextbookAvailable, true)
+    const directoryMeaning = (rows: any[]) => rows.map(row => ({ chapterLabel: row.chapterLabel, chapterTitle: row.chapterTitle,
+      pageStart: row.pageStart, pageEnd: row.pageEnd, sections: row.sections.map((section: any) => [section.sectionCode, section.sectionTitle, section.pageNumber]) }))
+    assert.deepEqual(directoryMeaning(genericDocument.outlines), directoryMeaning(projectedDocument.outlines))
     const nativeChunks = await prisma.documentVersionChunk.findMany({ where: { documentVersionId: nativeVersion.id } })
     assert(nativeChunks.length > 0)
     assert(nativeChunks.every(row => !((row.metadata as any)?.structuredKinds || []).some((kind: string) => ['question_card', 'lesson_module'].includes(kind))))
@@ -644,9 +683,12 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(legacyFile.status, 200); assert.equal(sha256(Buffer.from(await legacyFile.arrayBuffer())), sha256(legacyPdf))
     await prisma.userRole.create({ data: { userId: outsider.id, roleId: reviewRole.id } })
     await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: targetKb.id, grantType: 'role', grantId: reviewRole.id, permissionLevel: 'view', createdById: user.id } })
+    await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: genericKb.id, grantType: 'role', grantId: reviewRole.id, permissionLevel: 'view', createdById: user.id } })
     const currentTeacher = { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view', 'x-test-active-role': 'teacher' }
-    const protectedReads = [nativeFileUrl, `${api}/knowledge-admin/documents/${documentId}/content`, `${api}/knowledge-admin/documents/${documentId}/versions?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/${encodeURIComponent(nativeVersion.versionRef)}/outline?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/compare?leftVersionRef=${encodeURIComponent(nativeVersion.versionRef)}&rightVersionRef=${encodeURIComponent(resumed.versionRef)}`]
+    const protectedReads = [genericDirectoryUrl, directoryUrl, nativeFileUrl, `${api}/knowledge-admin/documents/${documentId}/content`, `${api}/knowledge-admin/documents/${documentId}/versions?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/${encodeURIComponent(nativeVersion.versionRef)}/outline?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/compare?leftVersionRef=${encodeURIComponent(nativeVersion.versionRef)}&rightVersionRef=${encodeURIComponent(resumed.versionRef)}`]
     for (const url of protectedReads) assert.equal((await fetch(url, { headers: currentTeacher })).status, 403, 'inactive role grant cannot authorize the current teacher session')
+    assert.equal((await fetch(directoryUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })).status, 200)
+    assert.equal((await fetch(genericDirectoryUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })).status, 200)
     const activeReviewFile = await fetch(nativeFileUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })
     assert.equal(activeReviewFile.status, 200); assert.equal(sha256(Buffer.from(await activeReviewFile.arrayBuffer())), sourceHash)
     await prisma.userRole.create({ data: { userId: outsider.id, roleId: superRole.id } })
@@ -665,7 +707,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
 
     await writeIssue1074Evidence({
       evidenceSchema: 'xiangyang.issue1074.isolated-http-readback/v1',
-      nativeV18: { versionRef: nativeVersion.versionRef, counts: nativePreview.body.structuredTextbook.counts, contents: nativeRows.length, chunks: nativeChunks.length, exactReadback: true, canonicalDefinitionAndSolutionSpaces: true, crossLesson: { questionLesson: crossLessonCard.lessonRef, pointRef: crossLessonCard.knowledgePointRefs[0], pointLesson: crossLessonPoint.lessonRef }, unauthorizedStatus: 403, unauthorizedFileStatus: 403, writeDisabledPublishedFileExact: true, activeRole: { inactiveRoleGrantDenied: true, currentRoleGrantReadsSamePdf: true, inactiveSuperDenied: true, unownedRoleDenied: true, currentSuperReadsSamePdf: true }, legacyFile: { authorizedStatus: 200, unauthorizedStatus: 403, bytesEqual: true }, authorizedFileSha256: sourceHash, replayedSameVersion: true },
+      nativeV18: { directoryProjection: { documentId: genericVersion.documentId, documentKind: genericVersion.documentKind, status: genericDirectory.status, versionRef: genericDocument.versionRef, chapters: genericDocument.outlines.length, chapterLabel: genericDocument.outlines[0].chapterLabel, chapterTitle: genericDocument.outlines[0].chapterTitle, sections: genericDocument.outlines[0].sections.length, sourcePages: genericDocument.outlines[0].sections.map((row: any) => row.pageNumber), versionOutlineRows: 0, activeGrantStatus: 200, inactiveGrantStatus: 403 }, versionRef: nativeVersion.versionRef, counts: nativePreview.body.structuredTextbook.counts, contents: nativeRows.length, chunks: nativeChunks.length, exactReadback: true, canonicalDefinitionAndSolutionSpaces: true, crossLesson: { questionLesson: crossLessonCard.lessonRef, pointRef: crossLessonCard.knowledgePointRefs[0], pointLesson: crossLessonPoint.lessonRef }, unauthorizedStatus: 403, unauthorizedFileStatus: 403, writeDisabledPublishedFileExact: true, activeRole: { inactiveRoleGrantDenied: true, currentRoleGrantReadsSamePdf: true, inactiveSuperDenied: true, unownedRoleDenied: true, currentSuperReadsSamePdf: true }, legacyFile: { authorizedStatus: 200, unauthorizedStatus: 403, bytesEqual: true }, authorizedFileSha256: sourceHash, replayedSameVersion: true },
       commit: process.env.ISSUE1074_EVIDENCE_COMMIT || 'unspecified',
       environment: {
         database: 'isolated local PostgreSQL only',
@@ -713,6 +755,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     })
   } finally {
     await app?.close()
+    if (genericTargetKbId) await prisma.knowledgeBase.deleteMany({ where: { id: genericTargetKbId } }).catch(() => undefined)
     if (targetKbId) await prisma.knowledgeBase.deleteMany({ where: { id: targetKbId } }).catch(() => undefined)
     if (sourceKbId) await prisma.knowledgeBase.deleteMany({ where: { id: sourceKbId } }).catch(() => undefined)
     await prisma.user.deleteMany({ where: { id: { in: [userId, outsiderId].filter((id): id is number => id !== undefined) } } }).catch(() => undefined)

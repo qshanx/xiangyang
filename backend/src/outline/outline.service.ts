@@ -1189,6 +1189,39 @@ export class OutlineService {
         select: { metadata: true },
       }),
     ])
+    if (documentVersionId && outlines.length === 0) {
+      const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { id: documentVersionId, documentId: docId, status: 'ready' }, select: { artifactManifest: true },
+      })
+      const structured = (version?.artifactManifest as Record<string, any> | null)?.structuredTextbook
+      if (structured?.schemaVersion === 'xiangyang.structured-textbook-rag/v3') {
+        const sources = await this.prisma.documentVersionContent.findMany({
+          where: { documentVersionId, contentType: 'TEXTBOOK_SOURCE_BLOCK' },
+          select: { pageNumber: true, metadata: true }, orderBy: { sortOrder: 'asc' },
+        })
+        const pages = new Map<string, number[]>()
+        for (const source of sources) {
+          const metadata = source.metadata as Record<string, any> | null
+          if (typeof metadata?.lessonRef !== 'string') continue
+          const numbers = [source.pageNumber, ...(Array.isArray(metadata.sourcePages) ? metadata.sourcePages : [])]
+            .filter((page): page is number => Number.isSafeInteger(page) && page > 0)
+          pages.set(metadata.lessonRef, [...(pages.get(metadata.lessonRef) || []), ...numbers])
+        }
+        return structured.chapters.map((chapter: any, index: number): OutlineEntry => {
+          const heading = String(chapter.title).match(/^(第[一二三四五六七八九十百零〇\d]+(?:章|单元))\s*(.*)$/)
+          const numbers = chapter.lessons.flatMap((lesson: any) => pages.get(lesson.lessonRef) || [])
+          const start = numbers.length ? Math.min(...numbers) : undefined, end = numbers.length ? Math.max(...numbers) : undefined
+          const indices = chunkBindings.flatMap((chunk, chunkIndex) => {
+            const metadata = chunk.metadata as Record<string, any> | null
+            return start && end && metadata?.pageStart <= end && (metadata?.pageEnd || metadata?.pageStart) >= start ? [chunkIndex] : []
+          })
+          return { chapterNo: index + 1, chapterLabel: heading?.[1] || chapter.title, chapterTitle: heading?.[2] || '', confidence: 'high',
+            pageStart: start, pageEnd: end, chunkStartIndex: indices[0], chunkEndIndex: indices.at(-1),
+            sections: chapter.lessons.map((lesson: any) => ({ sectionNo: lesson.sectionCode, sectionCode: lesson.sectionCode, sectionTitle: lesson.title,
+              pageNumber: pages.get(lesson.lessonRef)?.length ? Math.min(...pages.get(lesson.lessonRef)!) : undefined })) }
+        })
+      }
+    }
     const normalize = (value: unknown) => String(value || '')
       .normalize('NFKC')
       .toLocaleLowerCase('zh-CN')
