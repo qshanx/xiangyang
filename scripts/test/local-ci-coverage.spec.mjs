@@ -12,6 +12,8 @@ test('coverage binds the real Git diff, components and tested tree', () => {
   env.GIT_CONFIG_GLOBAL = '/dev/null'
   env.GIT_CONFIG_SYSTEM = '/dev/null'
   env.GIT_CONFIG_NOSYSTEM = '1'
+  env.GIT_ATTR_NOSYSTEM = '1'
+  env.XDG_CONFIG_HOME = '/dev/null'
   const run = (cmd, args, input) => spawnSync(cmd, args, { cwd: root, env, input, encoding: 'utf8' })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const helper = fileURLToPath(new URL('../local-ci-coverage.mjs', import.meta.url))

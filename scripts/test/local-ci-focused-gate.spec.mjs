@@ -37,7 +37,7 @@ function fixture(t, components, { commitChange = true } = {}) {
   const run = (command, args, extra = {}) => spawnSync(command, args, {
     cwd: root, encoding: 'utf8', timeout: 30000,
     env: { ...fixtureEnv, CODEX_TOOL_CALL_ID: `fixture-call-${++callId}`, PATH: `${join(root, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: root, ...extra },
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', TMPDIR: root, ...extra },
   })
   const git = (...args) => {
     const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args])
@@ -338,8 +338,10 @@ fi
 test('configuration isolates mutable default Git configuration while preserving reuse and fresh commits', t => {
   const f = fixture(t, [], { commitChange: false })
   const home = join(f.root, '.runtime/synthetic-home')
-  const env = { HOME: home, GIT_CONFIG_GLOBAL: undefined, GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), GIT_CONFIG_PARAMETERS: undefined,
+    GIT_CONFIG_GLOBAL: undefined, GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
   f.put('.runtime/synthetic-home/.gitconfig', '# synthetic default config\n')
+  f.put('.runtime/synthetic-home/.config/git/attributes', '# synthetic default attributes\n')
   f.put('scripts/local-ci-config.sh', 'if [[ "${1:-}" == --postgres || "${1:-}" == --archive ]]; then exit 0; fi\nnode .runtime/git-check.cjs\n')
   f.put('.runtime/git-check.cjs', `
 const fs = require('node:fs'), cp = require('node:child_process'), path = require('node:path')
@@ -355,6 +357,13 @@ process.stdout.write(${JSON.stringify(tap)})
   f.assertPass(f.gateWithEnv(env, '--check', 'config'))
   f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed git fixture')
   f.put('.runtime/synthetic-home/.gitconfig', '[commit]\n gpgsign = true\n[gpg]\n program = /usr/bin/false\n')
+  f.put('.runtime/synthetic-home/.config/git/attributes', 'file working-tree-encoding=CI_INVALID_ENCODING\n')
+  const attributeControl = join(f.root, '.runtime/attribute-control')
+  f.put('.runtime/attribute-control/file', 'synthetic attribute input')
+  f.assertPass(f.run('git', ['init', '-q', attributeControl], env))
+  const control = f.run('git', ['-C', attributeControl, 'add', 'file'], env)
+  assert.notEqual(control.status, 0, 'the unisolated real Git must load the changed attributes')
+  assert.match(control.stderr, /CI_INVALID_ENCODING/)
   const reused = f.gateWithEnv(env)
   f.assertPass(reused)
   const report = reused.stdout.match(/计划：([^\n]+)\/plan\.json/)
@@ -367,7 +376,7 @@ process.stdout.write(${JSON.stringify(tap)})
   f.assertPass(fresh)
   assert.equal(f.events().filter(event => event.phase === 'config').length, 2)
   evidence('configuration-default-git-isolation', f.events(), {
-    result:'reused', cacheDecision:'hit', freshTemporaryCommitPassed:true, diagnosticProofAbsent:!f.success(),
+    result:'reused', cacheDecision:'hit', freshTemporaryCommitPassed:true, defaultAttributesIgnored:true, unisolatedAttributesFailed:true, diagnosticProofAbsent:!f.success(),
   })
 })
 
@@ -399,6 +408,76 @@ node scripts/fixture-config.cjs
   f.assertPass(f.gateWithEnv(env, '--check', 'config'))
   assert.equal(f.events().filter(event=>event.phase==='config').length,2)
   evidence('configuration-default-npm-isolation',f.events(),{result:'reused',cacheDecision:'hit',freshNpmTestPassed:true})
+})
+
+test('configuration isolates default Python user startup while preserving reuse and actual execution', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const home = join(f.root, '.runtime/python-home')
+  const python = join(f.root, '.runtime/python/bin/python3')
+  const tools = join(f.root, '.runtime/python-tools')
+  const env = { HOME: home, PATH: `${tools}:${join(f.root, 'bin')}:${fixtureEnv.PATH}`,
+    PYTHONNOUSERSITE: undefined, PYTHONUSERBASE: undefined,
+    PYTHONPATH: undefined, PYTHONDONTWRITEBYTECODE: '1' }
+  f.put('.runtime/python-home/marker', 'synthetic home')
+  f.assertPass(f.run('python3', ['-m', 'venv', '--without-pip', '--system-site-packages',
+    join(f.root, '.runtime/python')], env))
+  const info = f.run(python, ['-c', 'import json,site;print(json.dumps([site.ENABLE_USER_SITE,site.getusersitepackages()]))'], env)
+  f.assertPass(info)
+  const [enabled, site] = JSON.parse(info.stdout)
+  assert.equal(enabled, true, 'the controlled Python runtime must actually enable user site')
+  assert.ok(site.startsWith(home + '/'), 'never write outside the synthetic home')
+  mkdirSync(site, { recursive: true })
+  const customize = join(site, 'usercustomize.py')
+  writeFileSync(customize, '# synthetic benign startup\n')
+  f.put('.runtime/python-tools/python3', `#!/bin/sh\nexec "${python}" "$@"\n`)
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+python3 -c 'pass'
+node scripts/fixture-config.cjs
+`)
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed Python startup fixture')
+  writeFileSync(customize, 'raise SystemExit(13)\n')
+  const control = f.run('python3', ['-c', 'pass'], env)
+  assert.notEqual(control.status, 0, 'the unisolated real interpreter must load the changed startup')
+  assert.match(control.stderr, /usercustomize|SystemExit/)
+  const reused = f.gateWithEnv(env)
+  f.assertPass(reused)
+  const report = reused.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.result, 'reused'); assert.equal(execution.cacheDecision, 'hit')
+  f.assertPass(f.gate('--verify'))
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  assert.equal(f.events().filter(event => event.phase === 'config').length, 2)
+  evidence('configuration-default-python-isolation', f.events(), {
+    userSiteEnabled: true, unisolatedControlFailed: true,
+    result: 'reused', cacheDecision: 'hit', freshPythonStartupPassed: true,
+  })
+})
+
+test('external Perl startup modules cannot hide a changed shasum failure', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const library = join(f.root, '.runtime/perl')
+  const env = { PERL5LIB: library, PERL5OPT: '-Mci_cache_startup' }
+  f.put('.runtime/perl/ci_cache_startup.pm', 'package ci_cache_startup; 1;\n')
+  f.put('.runtime/hash-input', 'synthetic digest input\n')
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+shasum -a 256 .runtime/hash-input >/dev/null
+node scripts/fixture-config.cjs
+`)
+  f.assertPass(f.gateWithEnv(env, '--check', 'config'))
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed Perl fixture')
+  f.put('.runtime/perl/ci_cache_startup.pm', 'package ci_cache_startup; BEGIN { die "synthetic-perl-startup-failure" } 1;\n')
+  const result = f.gateWithEnv(env)
+  assert.notEqual(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, /synthetic-perl-startup-failure/)
+  const report = result.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.cacheDecision, 'external-input')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('configuration-external-perl', f.events(), { actualShasumFailure: true, cacheDisabled: true, commitProofAbsent: true })
 })
 
 test('an external TS_NODE_PROJECT changed at the same path cannot hide an actual ts-node failure', t => {
@@ -456,7 +535,7 @@ test('shared revocation invalidates another worktree stamp and cached stages at 
   const gate = (...args) => spawnSync('bash', ['scripts/local-ci.sh', ...args], {
     cwd: other, encoding: 'utf8', timeout: 30000,
     env: { ...fixtureEnv, PATH: `${join(other, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: other },
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', TMPDIR: other },
   })
   const events = () => readFileSync(join(other, '.runtime/events.jsonl'), 'utf8')
     .trim().split('\n').map(line => JSON.parse(line))
@@ -529,7 +608,7 @@ test('a later configuration failure cannot be overwritten by an in-flight busine
   t.after(() => rmSync(other, { recursive: true, force: true }))
   f.git('worktree', 'add', '--detach', other, 'HEAD')
   const peerEnv = { ...fixtureEnv, PATH: `${join(other, 'bin')}:${fixtureEnv.PATH}`,
-    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: f.root }
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', TMPDIR: f.root }
   const peerGate = (...args) => spawnSync('bash', ['scripts/local-ci.sh', ...args], {
     cwd: other, encoding: 'utf8', timeout: 30000, env: peerEnv,
   })
@@ -542,7 +621,7 @@ test('a later configuration failure cannot be overwritten by an in-flight busine
   const running = spawn('bash', ['scripts/local-ci.sh'], {
     cwd: f.root, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...fixtureEnv, PATH: `${join(f.root, 'bin')}:${fixtureEnv.PATH}`,
-      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', TMPDIR: f.root },
+      GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', TMPDIR: f.root },
   })
   let stdout = '', stderr = ''
   running.stdout.on('data', chunk => { stdout += chunk })

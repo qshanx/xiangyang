@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -38,7 +38,8 @@ else console.log(${JSON.stringify(tap)});
   for (const binary of ['npm', 'bash', 'chrome']) { put(`bin/${binary}`, entry); execFileSync('chmod', ['+x', join(root, 'bin', binary)]) }
   git('init', '-q'); git('config', 'user.name', 'CI Fixture'); git('config', 'user.email', 'ci-fixture@example.invalid')
   git('add', '.'); git('commit', '-qm', 'fixture')
-  const env = { PATH: `${root}/bin:${process.env.PATH}`, LOCAL_CI_STRICT: '1', CHROME_EXECUTABLE_PATH: join(root, 'bin/chrome') }
+  const env = { PATH: `${root}/bin:${process.env.PATH}`, LOCAL_CI_STRICT: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', CHROME_EXECUTABLE_PATH: join(root, 'bin/chrome') }
   const run = async (extra = {}, phase = 'frontend-student-learning', command = unit) => {
     let output = ''
     const stream = { write(value) { output += value.toString() } }
@@ -201,7 +202,7 @@ test('configuration reuse binds repository-wide inputs, backend locks, tools and
     assert.match((await run({ CODEX_APP_TOOLS_PIPE_PATH: '/synthetic/other-control' })).output, /CACHE MISS .* \(environment-changed\)/)
     assert.match((await run({ ISSUE1074_EVIDENCE_PATH: '/synthetic/private-input' })).output, /CACHE MISS .* \(external-input\)/)
     assert.equal(existsSync(f.record('configuration')), false)
-    for (const name of ['TS_NODE_PROJECT', 'TS_NODE_CWD', 'TS_NODE_COMPILER', 'TS_NODE_COMPILER_OPTIONS']) {
+    for (const name of ['TS_NODE_PROJECT', 'TS_NODE_CWD', 'TS_NODE_COMPILER', 'TS_NODE_COMPILER_OPTIONS', 'PERL5OPT', 'PERL5LIB', 'PERLLIB']) {
       assert.match((await run({ [name]: '/synthetic/external-ts-node-input' })).output, /CACHE MISS .* \(external-input\)/)
       assert.equal(existsSync(f.record('configuration')), false)
     }
@@ -214,6 +215,25 @@ test('configuration reuse binds repository-wide inputs, backend locks, tools and
     rmSync(join(f.root, '.runtime/local-ci/stage-cache/npm-global-unset'))
     f.put('backend/.env', 'PRIVATE_SYNTHETIC_INPUT=never-read')
     assert.match((await run()).output, /CACHE MISS .* \(local-env-file\)/)
+  } finally { f.cleanup() }
+})
+
+test('configuration source selection preserves caller global ignores without reading ignored private links', async () => {
+  const f = fixture()
+  try {
+    f.put('backend/node_modules/.package-lock.json', '{}')
+    f.put('scripts/local-ci-config.sh', '# synthetic configuration')
+    const home = join(f.root, '.runtime/caller-home')
+    const ignore = join(f.root, '.runtime/caller-ignore')
+    f.put('.runtime/caller-home/.gitconfig', '[core]\n excludesFile = ' + JSON.stringify(ignore) + '\n')
+    f.put('.runtime/caller-ignore', 'globally-private\n')
+    f.put('.runtime/private-target', 'synthetic private input never opened')
+    symlinkSync(join(f.root, '.runtime/private-target'), join(f.root, 'globally-private'))
+    const run = () => f.run({ HOME: home, GIT_CONFIG_GLOBAL: undefined, GIT_CONFIG_PARAMETERS: undefined },
+      'configuration', ['bash', 'scripts/local-ci-config.sh'])
+    assert.equal((await run()).status, 0)
+    assert.match((await run()).output, /^REUSE /)
+    assert.equal(f.count(), 1, 'caller-ignored private links must not enter source enumeration')
   } finally { f.cleanup() }
 })
 

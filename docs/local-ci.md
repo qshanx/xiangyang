@@ -181,6 +181,10 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 消费当前提交树的前端发布归档检查单列为 `configuration-archive`，内部使用 `local-ci-config.sh --archive`，每次核对实际 HEAD，不缓存。脏诊断检查的旧 HEAD 不可代替提交后的归档验证。`BASH_ENV`/`ENV`、Node/Python 加载参数、ts-node的PROJECT/CWD/COMPILER/COMPILER_OPTIONS、证书/动态库及 Git 外部配置等外部文件入口也禁用配置复用，不读取文件内容；配置子进程和指纹枚举将默认用户/系统 Git 和用户 npm 配置隔离到 `/dev/null`，默认全局 npm 配置使用保留的不存在路径（该处一旦出现文件即禁用缓存），Git测试夹具清理环境后及Python hook的Git元数据查询也保留系统隔离，不继承本机默认签名、hooks 或 npm script-shell；不能仅绑定路径字符串。
 
+配置的 Git 子进程及清理环境的消费者禁用系统属性并固定空的用户 attributes，不改调用方工作区忽略规则；指纹枚举保留调用方 Git ignore，避免读取全局忽略的私有文件。实际 shasum 的 Perl 模块注入变量 PERL5OPT/PERL5LIB/PERLLIB 存在时禁用缓存。
+
+配置子进程强制 `PYTHONNOUSERSITE=1`，不加载默认用户 site 的启动代码；不读取私有启动文件。
+
 配置指纹保守绑定整个仓库的已跟踪及非忽略文件（排除私有区、依赖和构建目录），不沿用前端较窄根目录或生成证据排除；另绑定后端安装锁、其他已安装组件的安装锁及 Node/npm/主机环境和所用 Bash/Git/Python/PostgreSQL 等工具字节。未知内容变化仍失效。发现本地环境文件或外部路径/文件/目录输入时禁用配置复用，不读取这些私有输入。失败/取消/损坏日志、执行中输入变化与共享证明撤销恢复继续实跑；安全检查、队列及提交覆盖门禁没有跳过。
 
 `docs/acceptance/photo-two-entry/results/<run>/` 下已知生成输出不参与阶段缓存：`final-ci.json`、`http-pg-result.json`、`review-correction.json`、`verification.json`、`raw/*.json` 和 `images/*.{png,jpg,jpeg,webp}`（均为该层直接文件）。新增、归档、改写或删除这些报告/截图不改变测试输入。真实 `manifest.json`、根 `images/` 夹具、验收脚本及未识别的 results 文件仍绑定；不可将测试输入放入这些生成输出位置，新增测试消费者时须同时核对缓存边界。该排除不改变选组、构建缓存、外部输入禁用或失败/取消撤证。

@@ -26,7 +26,8 @@ const backendOnly = ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER',
 // in the environment identity; do not disable caching just for their presence.
 const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
   'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_MCP_NODE_PATH', 'CODEX_TECTONIC_PATH'])
-const configurationExternal = new Set(['BASH_ENV', 'ENV', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
+const configurationGitParameters = "'core.attributesFile=/dev/null'"
+const configurationExternal = new Set(['PERL5OPT', 'PERL5LIB', 'PERLLIB', 'BASH_ENV', 'ENV', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
   'TS_NODE_PROJECT', 'TS_NODE_CWD', 'TS_NODE_COMPILER', 'TS_NODE_COMPILER_OPTIONS',
   'NPM_CONFIG_USERCONFIG', 'npm_config_userconfig', 'NPM_CONFIG_GLOBALCONFIG', 'npm_config_globalconfig',
   'PYTHONPATH', 'PYTHONHOME', 'PYTHONUSERBASE', 'VIRTUAL_ENV', 'OPENSSL_CONF', 'OPENSSL_MODULES',
@@ -66,7 +67,7 @@ function filesBelow(root, directory) {
   })
 }
 
-function snapshot(root, phase, command, env) {
+function snapshot(root, phase, command, env, selectionEnv = env) {
   const browser = browserPhases.has(phase)
   const configuration = phase === 'configuration'
   const expected = configuration ? ['bash', 'scripts/local-ci-config.sh']
@@ -81,13 +82,14 @@ function snapshot(root, phase, command, env) {
     && (configurationExternal.has(name) || name.startsWith('BASH_FUNC_')
       || /^GIT_CONFIG_(?:GLOBAL|SYSTEM|COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(name)
       || /_(?:PATH|FILE|DIR|MANIFEST|URL|BASE)$/.test(name))
+    && !(name === 'GIT_CONFIG_PARAMETERS' && value === configurationGitParameters)
     && !(name === 'NPM_CONFIG_GLOBALCONFIG' && value === join(root, '.runtime/local-ci/stage-cache/npm-global-unset') && !existsSync(value))
     && !hostControlPaths.has(name))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
   for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {
     if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   }
-  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, env, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, env: selectionEnv, encoding: 'utf8' }).split('\0').filter(Boolean)
   const files = [...new Set(gitFiles.filter(file => !excluded.test(file) && (configuration || !generatedEvidence.test(file))))].sort()
   // Bind the actual served bundle as well as its source. A build is still required.
   if (browser) {
@@ -159,10 +161,14 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
     env = { ...env }
     for (const name of backendOnly) delete env[name]
   }
+  // Source selection must retain caller ignore rules; never hash globally ignored private files.
+  const selectionEnv = env
   if (phase === 'configuration') {
     // Configuration commands must not inherit mutable default host Git/npm config.
     // Explicit caller overrides still disable caching in snapshot().
-    env = { ...env, GIT_CONFIG_GLOBAL: env.GIT_CONFIG_GLOBAL || '/dev/null',
+    env = { ...env, PYTHONNOUSERSITE: '1', GIT_ATTR_NOSYSTEM: '1',
+      GIT_CONFIG_PARAMETERS: env.GIT_CONFIG_PARAMETERS || (env.GIT_CONFIG_COUNT ? undefined : configurationGitParameters),
+      GIT_CONFIG_GLOBAL: env.GIT_CONFIG_GLOBAL || '/dev/null',
       GIT_CONFIG_SYSTEM: env.GIT_CONFIG_SYSTEM || '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
       NPM_CONFIG_USERCONFIG: env.NPM_CONFIG_USERCONFIG || '/dev/null',
       // npm rejects loading the same file as both user and global config.
@@ -172,7 +178,7 @@ export async function runStage(phase, command, { cwd = process.cwd(), env = proc
   const root = realpathSync(cwd), directory = join(root, '.runtime/local-ci/stage-cache')
   const recordPath = join(directory, `${phase}.json`), logPath = join(directory, `${phase}.log`)
   const invalidate = () => { rmSync(recordPath, { force: true }); rmSync(logPath, { force: true }) }
-  const capture = () => { try { return snapshot(root, phase, command, env) } catch { return { disabled: 'fingerprint-error' } } }
+  const capture = () => { try { return snapshot(root, phase, command, env, selectionEnv) } catch { return { disabled: 'fingerprint-error' } } }
   const started = Date.now(), before = capture(), key = before?.key
   const unchanged = () => { const after = capture(); return after?.key === key && after?.observed === before?.observed }
   let diagnostic = {}

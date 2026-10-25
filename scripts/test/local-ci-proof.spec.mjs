@@ -10,7 +10,7 @@ test('a database migration without a verified baseline plans backend partial CI'
   const temp = mkdtempSync(join(tmpdir(), 'ci-migration-plan-'))
   const root = join(temp, 'repo'), bin = join(temp, 'bin')
   const run = (command, args) => spawnSync(command, args, {
-    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH: `${bin}:${env.PATH}` },
+    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', PATH: `${bin}:${env.PATH}` },
   })
   const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
   try {
@@ -38,7 +38,7 @@ test('reuse full local evidence across worktrees and equal trees without remote 
   for (const path of [root, bin, join(root, 'scripts'), join(root, 'frontend/src'), join(root, 'backend/src/auth')]) mkdirSync(path, { recursive: true })
   writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const run = (command, args, cwd = root, extraEnv = {}) => {
-    const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH: `${bin}:${env.PATH}`, ...extraEnv } })
+    const result = spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', PATH: `${bin}:${env.PATH}`, ...extraEnv } })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     return result.stdout.trim()
   }
@@ -162,7 +162,7 @@ test('task branch uses its local main ancestor without rechecking older migratio
   const temp = mkdtempSync(join(tmpdir(), 'ci-task-base-'))
   const root = join(temp, 'repo'), bin = join(temp, 'bin')
   const run = (command, args) => spawnSync(command, args, {
-    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', PATH: `${bin}:${env.PATH}` },
+    cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null', PATH: `${bin}:${env.PATH}` },
   })
   const git = (...args) => { const result = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(result.status, 0, result.stderr); return result.stdout.trim() }
   try {

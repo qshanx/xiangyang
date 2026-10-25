@@ -46,6 +46,18 @@ test('Codex hook blocks full CI before execution across worktrees', () => {
       'invalid default host Git config cannot make the actual Python guard fail open')
     console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'configuration-python-hook-git-isolation',
       actualPythonHook: true, changedDefaultGitConfig: true, decision: 'deny' }))
+    const ignore = join(root, 'caller-ignore')
+    const config = join(home, 'caller.gitconfig')
+    writeFileSync(ignore, 'private-input\n')
+    writeFileSync(config, '[core]\n excludesFile = ' + JSON.stringify(ignore) + '\n')
+    writeFileSync(join(repo, 'private-input'), 'synthetic caller-ignored input')
+    writeFileSync(join(repo, 'scripts/local-ci-plan.mjs'), `import { spawnSync } from 'node:child_process';
+const result=spawnSync('git',['check-ignore','private-input']);
+console.log(JSON.stringify({scope:result.status===0?'partial':'full'}));`)
+    assert.equal(check('bash scripts/local-ci.sh', repo, {}, { ...environment, GIT_CONFIG_GLOBAL: config }), 'pass',
+      'the actual planner Git consumer must retain caller private-file ignore rules')
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'configuration-hook-caller-ignore', actualGitCheckIgnore: true, decision: 'pass' }))
+    plan('full')
     assert.equal(check('bash scripts/local-ci.sh', sibling), 'deny')
     assert.equal(check(`cd '${repo}' && bash scripts/local-ci.sh`, root), 'deny')
     assert.equal(check(`bash '${repo}/scripts/local-ci.sh'`, root), 'deny')

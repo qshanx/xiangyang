@@ -10,9 +10,16 @@ import sys
 
 def run(args, cwd):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    # Metadata discovery must not depend on mutable host Git configuration.
-    env.update(GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null',
-               GIT_CONFIG_NOSYSTEM='1')
+    if args[0] == 'git':
+        # Repository discovery must not depend on mutable host configuration.
+        env.update(GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null',
+                   GIT_CONFIG_NOSYSTEM='1', GIT_ATTR_NOSYSTEM='1',
+                   GIT_CONFIG_PARAMETERS="'core.attributesFile=/dev/null'")
+    else:
+        # The planner must retain caller ignore rules, while repository locator
+        # variables remain cleared so inspection follows the requested cwd.
+        env.update({k: v for k, v in os.environ.items()
+                    if k.startswith('GIT_CONFIG_') or k in ('GIT_ATTR_NOSYSTEM', 'GIT_EXEC_PATH')})
     return subprocess.check_output(args, cwd=cwd, env=env, text=True,
                                    stderr=subprocess.DEVNULL, timeout=8).strip()
 
