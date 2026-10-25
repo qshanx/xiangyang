@@ -1998,13 +1998,13 @@ ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads 
 # duration_ms 9841.118458
 ```
 
-实际回读：[production-reader-directory-http-20261025.json](production-reader-directory-http-20261025.json)。记录含本次修改前基线、明确的未提交夹具修改及逐文件SHA256；最后提交保持这些已测字节，正式CI仍需另跑并绑定干净HEAD。generic版本0目录表、1章2节、物理页1/2、当前角色grant200/无授权403已执行通过；正常textbook目录路径也保留。旧c70088f8回执不用于证明此次新增接口。
+实际回读：[production-reader-directory-http-20261025.md](production-reader-directory-http-20261025.md)。记录含本次修改前基线、明确的未提交夹具修改及逐文件SHA256；最后提交保持这些已测字节，正式CI仍需另跑并绑定干净HEAD。generic版本0目录表、1章2节、物理页1/2、当前角色grant200/无授权403已执行通过；正常textbook目录路径也保留。旧c70088f8回执不用于证明此次新增接口。
 
 ## 当前前端版本的五宽执行补证
 
 干净提交8e47a1e21d3b55b290c6d7219ab98df640e919dd，记录运行前页面、阅读组件与测试SHA256，真实Chrome/Vue合成夹具执行后再次核对字节未变化。2/2通过、0跳过，320/390/430/1024/1440均从教材浏览进入四栏目、滚动、原页、图片缩放/关闭、返回及JSON导出；35张本轮截图逐张记录尺寸/SHA256（旧失败截图未混入）。已实际查看390和1440阅读截图，非生产截图。
 
-指纹与截图索引：[production-reader-browser-20261025.json](production-reader-browser-20261025.json)。下列为本次原始TAP，不再依赖旧前端指纹或旧c70088f8回执：
+指纹与截图索引：[production-reader-browser-20261025.md](production-reader-browser-20261025.md)。下列为本次原始TAP，不再依赖旧前端指纹或旧c70088f8回执：
 
 ```text
 TAP version 13
@@ -2038,3 +2038,5 @@ ok 2 - knowledge-base V18 preview scrolls, opens source PDF, closes and returns 
 ```
 
 正式发布CI和生产AC-08仍须继续；本记录不替代真实学生模型、正式网站或人工核准。
+
+CI规划器拒绝两份纯验收证据JSON的未知范围（入口exit2、未执行测试）；确认仅有本页文档引用、无运行时消费者后，用Markdown承载原样JSON与字节SHA256，归入文档范围，不改CI分类或扩大full。

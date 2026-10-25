@@ -1,3 +1,8 @@
+# 验收执行记录
+
+本记录只供审查，未被运行时代码消费。原始JSON字节SHA256：`94a9b76020e28d507c049066d4657f49e6d0ffc68cce1ac85cb7bd1543be9588`。
+
+```json
 {
   "evidenceSchema": "xiangyang.issue1074.isolated-http-readback/v1",
   "nativeV18": {
@@ -444,3 +449,4 @@
     }
   }
 }
+```

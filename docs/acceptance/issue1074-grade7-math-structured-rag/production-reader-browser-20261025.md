@@ -1,3 +1,8 @@
+# 验收执行记录
+
+本记录只供审查，未被运行时代码消费。原始JSON字节SHA256：`75526788231aaf38ddc6a2f7b7cda878d20429037f2cbe6ce5a612afed0b1875`。
+
+```json
 {
   "commit": "8e47a1e21d3b55b290c6d7219ab98df640e919dd",
   "startedAt": "2026-10-25T05:05:44.069779+00:00",
@@ -237,3 +242,4 @@
   ],
   "evidenceSchema": "xiangyang.issue1074.reader-browser/v1"
 }
+```
