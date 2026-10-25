@@ -10,6 +10,9 @@ const unitPhases = new Set(['frontend', 'frontend-student-learning'])
 const browserPhases = new Set(['browser', 'student-learning-browser'])
 const roots = ['frontend', 'backend/src', 'scripts', 'deploy', '.github', 'docs/acceptance/photo-two-entry']
 const excluded = /(^|\/)(?:\.env(?:\.|$)|node_modules(?:\/|$)|dist(?:\/|$)|uploads(?:\/|$)|private-data(?:\/|$)|backups(?:\/|$))|\.(?:pem|key|dump)$/
+// Only known generated evidence layouts are outputs. Keep manifest/images
+// fixtures, unknown result files and executable acceptance scripts bound.
+const generatedEvidence = /^docs\/acceptance\/photo-two-entry\/results\/[^/]+\/(?:(?:final-ci|http-pg-result|review-correction|verification)\.json|raw\/[^/]+\.json|images\/[^/]+\.(?:png|jpe?g|webp))$/
 // Frontend tests can opt into private files, persistent Vite state or extra tools.
 // Their path alone is not an input identity; never inspect private data to cache it.
 const externalInputs = new Set(['TEXTBOOK_PREVIEW_MANIFEST', 'ANIMATION_MANIFEST', 'PHOTO_STUDY_BROWSER_IMAGE', 'TEST_CENTER_BROWSER_FIXTURE', 'VITE_CACHE_DIR', 'FFMPEG_PATH', 'VOICE_GLOW_VIDEO'])
@@ -65,7 +68,7 @@ function snapshot(root, phase, command, env) {
   // Never open local environment files. Their presence disables reuse instead.
   if (readdirSync(join(root, 'frontend')).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...roots], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
-  const files = [...new Set(gitFiles.filter(file => !excluded.test(file)))].sort()
+  const files = [...new Set(gitFiles.filter(file => !excluded.test(file) && !generatedEvidence.test(file)))].sort()
   // Bind the actual served bundle as well as its source. A build is still required.
   if (browser) {
     if (!existsSync(join(root, 'frontend/dist/index.html'))) return { disabled: 'missing-build-output' }
