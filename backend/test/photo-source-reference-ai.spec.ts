@@ -448,3 +448,49 @@ test('non-Flash protocol with empty analysis creates source for the same durable
     assert.equal(requests.length, 2)
   }
 })
+
+test('a sparse-layout merged region covering most of the page is retried against remapped page lines and can split', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  // Sparse tesseract-like output: fewer than the 16-line density threshold,
+  // spread so one grounded group spans >=80% of the page long edge.
+  const lines = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, text: `(1) merged fragment ${index + 1}`, confidence: 0.9, rect: { x: 150, y: 80 + index * 120, width: 700, height: 25 } }))
+  let ocrCalls = 0
+  const { service, requests } = fixture(count => count === 1
+    ? { kind: 'regions', questions: [{ anchorLineId: 1, lineIds: lines.map(line => line.id), materialRects: [] }] }
+    : { kind: 'regions', questions: [
+      { anchorLineId: 1, lineIds: lines.slice(0, 4).map(line => line.id), materialRects: [] },
+      { anchorLineId: 5, lineIds: lines.slice(4).map(line => line.id), materialRects: [] },
+    ] }, flash, { recognizeImageLayout: async () => { ocrCalls++; return { version: 1, coordinateSpace: 'normalized_1000', lines } } })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(result.length, 2)
+  assert.equal(ocrCalls, 1, 'the dominant retry reuses page line evidence instead of rescanning')
+  assert.equal(requests.length, 2)
+  const retryText = requests[1].messages[1].content.find((item: any) => item.type === 'text').text
+  assert.match(retryText, /只选择下列已存在行ID/, 'the retry stays grounded in the remapped line contract')
+  for (const [index, item] of result.entries()) {
+    const half = lines.filter(line => index === 0 ? line.id <= 4 : line.id > 4)
+    assert.ok(half.every(line => item.rect.y <= line.rect.y && item.rect.y + item.rect.height >= line.rect.y + line.rect.height))
+  }
+})
+
+test('a sparse dominant region the retry confirms as one task keeps its original region', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const lines = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, text: `single task fragment ${index + 1}`, confidence: 0.9, rect: { x: 150, y: 80 + index * 120, width: 700, height: 25 } }))
+  let ocrCalls = 0
+  const { service, requests } = fixture(() => ({ kind: 'regions', questions: [{ anchorLineId: 1, lineIds: lines.map(line => line.id), materialRects: [] }] }),
+    flash, { recognizeImageLayout: async () => { ocrCalls++; return { version: 1, coordinateSpace: 'normalized_1000', lines } } })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(result.length, 1)
+  assert.equal(requests.length, 2)
+  assert.equal(ocrCalls, 1)
+})
+
+test('without any layout the whole-page single intake keeps its pinned single-call contract', async () => {
+  const data = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#fff' } }).png().toBuffer()
+  const { service, requests } = fixture(() => ({ kind: 'single', questionCount: 1, question: source() }), flash, { recognizeImageLayout: async () => null })
+  const result = await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data })
+  assert.equal(result.length, 1)
+  assert.deepEqual(result[0].rect, { x: 0, y: 0, width: 1000, height: 1000 })
+  assert.ok(result[0].source, 'the single intake keeps its recognized card')
+  assert.equal(requests.length, 1, 'no retry is spent when the text layout itself is unavailable')
+})
