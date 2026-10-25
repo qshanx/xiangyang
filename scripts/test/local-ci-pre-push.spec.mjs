@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, chmodSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -78,14 +78,14 @@ esac
     assert.notEqual(push('full').status, 0)
     assert.notEqual(push('full', true).status, 0)
     assert.notEqual(push('backend', true).status, 0)
-    assert.equal(run('test', ['-e', marker]).status, 1, 'full must not start CI')
+    assert.equal(existsSync(marker), false, 'full must not start CI')
     mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
     writeFileSync(join(root, '.runtime/local-ci/automatic-paused'), 'user paused')
     assert.equal(push('full').status, 0, 'shared pause applies in linked worktree')
-    assert.equal(run('test', ['-e', marker]).status, 1, 'pause must not start CI')
+    assert.equal(existsSync(marker), false, 'pause must not start CI')
     rmSync(join(root, '.runtime/local-ci/automatic-paused'))
     const partial = push('backend')
     assert.equal(partial.status, 0, partial.stdout + partial.stderr)
-    assert.equal(run('test', ['-e', marker]).status, 0, 'partial starts CI')
+    assert.equal(existsSync(marker), true, 'partial starts CI')
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
