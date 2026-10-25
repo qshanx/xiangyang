@@ -14,7 +14,7 @@ export type VoiceTranscriptionResult = {
 
 export class VoiceTranscriptionError extends Error {
   constructor(
-    readonly code: 'voice_not_configured' | 'upstream_unavailable' | 'upstream_rejected' | 'invalid_gateway_response',
+    readonly code: 'voice_not_configured' | 'no_speech' | 'upstream_unavailable' | 'upstream_rejected' | 'invalid_gateway_response',
     message: string,
   ) {
     super(message)
