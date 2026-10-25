@@ -495,6 +495,47 @@ node scripts/fixture-config.cjs
   })
 })
 
+for (const tool of ['cp', 'chmod', 'awk', 'mv', 'rm', 'install', 'cksum', 'node']) test(`configuration invalidates changed snapshot ${tool} before signing`, t => {
+  const f = fixture(t, [], { commitChange: false })
+  const tools = join(f.root, '.runtime/copy-tools')
+  const env = { PATH: `${tools}:${join(f.root, 'bin')}:${fixtureEnv.PATH}` }
+  const actual = fixtureEnv.PATH.split(':').map(path => join(path, tool)).find(existsSync)
+  assert.ok(actual, `the real ${tool} tool is required`)
+  const forward = `exec "${realpathSync(actual)}" "$@"\n`
+  f.put(`.runtime/copy-tools/${tool}`, '#!/bin/sh\n' + forward)
+  f.put('.runtime/copy-input', 'synthetic snapshot input\n')
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+install -d .runtime/copy-dir
+cp .runtime/copy-input .runtime/copy-a
+chmod 600 .runtime/copy-a
+cksum .runtime/copy-a >/dev/null
+awk '{print}' .runtime/copy-a > .runtime/copy-b
+mv .runtime/copy-b .runtime/copy-c
+rm .runtime/copy-a .runtime/copy-c
+node scripts/fixture-config.cjs
+`)
+  const diagnosed = f.gateWithEnv(env, '--check', 'config')
+  f.assertPass(diagnosed)
+  const before = diagnosed.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  assert.equal(JSON.parse(readFileSync(join(f.root, before[1], 'configuration-execution.json'))).cacheWriteReason, 'stored')
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed copy tool fixture')
+  const target = tool === 'node' ? 'scripts/fixture-config.cjs' : '.runtime/copy-'
+  f.put(`.runtime/copy-tools/${tool}`, `#!/bin/sh\ncase "$*" in *"${target}"*) echo synthetic-copy-tool-changed >&2; exit 23;; esac\n` + forward)
+  const result = f.gateWithEnv(env)
+  assert.notEqual(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, /synthetic-copy-tool-changed/)
+  const report = result.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.result, 'failed'); assert.equal(execution.cacheDecision, 'inputs-changed')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('configuration-copy-tool-' + tool, f.events(), {
+    realToolInvocation: true, unchangedPath: true, result: execution.result,
+    cacheDecision: execution.cacheDecision, commitProofAbsent: true,
+  })
+})
+
 test('external Perl startup modules cannot hide a changed shasum failure', t => {
   const f = fixture(t, [], { commitChange: false })
   const library = join(f.root, '.runtime/perl')
