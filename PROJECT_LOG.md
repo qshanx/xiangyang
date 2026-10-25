@@ -1396,3 +1396,7 @@ a2212a33 正式部分 CI 通过后，Spec 审查发现 npm 元数据完整但图
 ## [2026-10-25] feat | #1066 完成辅导后两秒烟花
 
 阿磊确认在完成保存并成功返回错题本后增加两秒无声、非阻塞烟花，保留鼓励话术和下次提醒。错题ID及拍题session两入口共用局部装饰能力，失败、缺完成回执、返回取消、刷新与重入不显示成功反馈；尊重减少动态效果，不改变服务端完成门槛、原题订正或长期掌握语义。精确版本、同测试旧红新绿、两主题五宽与HTTP/隔离PG证据和发布/人工验收边界统一见 [Issue #1066](https://github.com/qshanx/xiangyang/issues/1066) 及 [固定证据](docs/acceptance/photo-two-entry/results/completion-fireworks-20261025/final-ci.json)，不以本地通过替代正式站人工验收或关闭总单。
+
+## [2026-10-25] fix | #1074 七上数学 V18 生产清单读回恢复
+
+61ee791c 首次生产发布在 V18 内容行读回通过后，因 Prisma JSON 参数将少数裁区浮点尾数规范化而报清单不一致，触发应用文件回滚；数据库未自动恢复。修复仅对四个有限的 [0,1] 归一化裁区坐标容许 Number.EPSILON 机器尾差，正文、图片及哈希、计数和关系仍严格比对，原包和已存数据不改写。同一 HTTP/Prisma 真实库红绿用例及整册往返已留原始证据，后续仍按固定包重放、复用 ready 版本。实际生效版本、恢复回执和未验事项继续以 [Issue #1074](https://github.com/qshanx/xiangyang/issues/1074) 为权威记录；不以本条代替线上或人工验收。详见 [专项证据](docs/acceptance/issue1074-grade7-math-structured-rag/v18-local-validation.md)。
