@@ -2,9 +2,10 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { hostname, release } from 'node:os'
+import { release } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { hostIdentity } from './local-ci-proof.mjs'
 
 const unitPhases = new Set(['frontend', 'frontend-student-learning'])
 const browserPhases = new Set(['browser', 'student-learning-browser'])
@@ -126,7 +127,8 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     for (const tool of ['bash', '/bin/bash', 'sh', 'node', process.execPath, 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb', 'shasum', 'perl',
       'cp', 'chmod', 'awk', 'mv', 'rm', 'mkdir', 'mktemp', 'cat', 'sed', 'grep', 'head', 'tail', 'sort', 'cut', 'tr', 'wc',
       'date', 'sleep', 'ln', 'readlink', 'basename', 'dirname', 'find', 'xargs', 'tee', 'diff', 'cmp', 'env', 'stat', 'touch',
-      'hostname', 'ps', 'lsof', 'uname', 'id', 'gzip', 'gunzip', 'unzip', 'install', 'cksum', 'which', 'rmdir', 'rg']) {
+      'hostname', 'ps', 'lsof', 'uname', 'id', 'gzip', 'gunzip', 'unzip', 'install', 'cksum', 'which', 'rmdir', 'rg',
+      ...(process.platform === 'darwin' ? ['/usr/sbin/ioreg'] : [])]) {
       const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => existsSync(path))
       if (!path) return { disabled: 'missing-config-tool' }
       const resolved = realpathSync(path), stat = lstatSync(resolved)
@@ -148,7 +150,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
   }
   const chromePath = env.CHROME_EXECUTABLE_PATH
   if (browser && !chromePath) return { disabled: 'missing-browser' }
-  const runtime = [process.version, process.execPath, process.platform, process.arch, hostname(), release(),
+  const runtime = [process.version, process.execPath, process.platform, process.arch, hostIdentity(), release(),
     execFileSync('npm', ['--version'], { cwd: root, env, encoding: 'utf8' }).trim(),
     chromePath ? execFileSync(chromePath, ['--version'], { cwd: root, env, encoding: 'utf8' }).trim() : null]
   // Raw environment values never enter reports or records.

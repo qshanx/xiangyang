@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import os from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { runStage } from '../local-ci-stage-cache.mjs'
@@ -175,6 +177,59 @@ test('force execution exposes failures, removes old success and rejects damaged 
     const incomplete = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/incomplete/frontend-student-learning-execution.json')))
     assert.equal(incomplete.cacheWriteReason, 'incomplete-log')
     assert.equal(existsSync(f.record()), false)
+  } finally { f.cleanup() }
+})
+
+test('hostname drift during execution does not masquerade as changed source input', async t => {
+  const f = fixture()
+  let calls = 0
+  t.mock.method(os, 'hostname', () => `synthetic-network-name-${++calls}`)
+  syncBuiltinESMExports()
+  try {
+    const result = await f.run()
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'hostname-drift-during-stage', status: result.status,
+      hostnameReads: calls, output: result.output }))
+    assert.equal(result.status, 0, result.output)
+    assert.match((await f.run()).output, /^REUSE /)
+    assert.equal(f.count(), 1)
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); f.cleanup() }
+})
+
+test('independent CLI calls bind stable machine identity instead of network hostname', () => {
+  const f = fixture()
+  const metadata = join(f.root, '.runtime/machine.json'), preload = join(f.root, '.runtime/machine.cjs')
+  f.put('.runtime/machine.cjs', `const fs=require('node:fs'),os=require('node:os'),cp=require('node:child_process');
+const read=fs.readFileSync,exec=cp.execFileSync,meta=()=>JSON.parse(read(${JSON.stringify(metadata)},'utf8'));
+os.hostname=()=>meta().hostname;
+cp.execFileSync=(cmd,...args)=>cmd==='/usr/sbin/ioreg'?'"IOPlatformUUID" = "'+meta().uuid+'"':exec(cmd,...args);
+fs.readFileSync=(p,...args)=>p==='/etc/machine-id'?meta().uuid.replaceAll('-',''):read(p,...args);
+require('node:module').syncBuiltinESMExports();
+`)
+  const write = (hostname, uuid) => writeFileSync(metadata, JSON.stringify({ hostname, uuid }))
+  const run = name => {
+    const report = `.runtime/local-ci/machine-${name}`
+    execFileSync(process.execPath, ['--require', preload, script, 'frontend-student-learning', '--', ...unit], {
+      cwd: f.root, env: { ...f.env, LOCAL_CI_REPORT: report }, stdio: 'pipe',
+    })
+    return JSON.parse(readFileSync(join(f.root, report, 'frontend-student-learning-execution.json')))
+  }
+  try {
+    const first = '11111111-1111-4111-8111-111111111111', second = '22222222-2222-4222-8222-222222222222'
+    write('synthetic-before', first)
+    assert.equal(run('first').cacheWriteReason, 'stored')
+    write('synthetic-after', first)
+    const renamed = run('renamed')
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'stable-machine-hostname-rename',
+      result: renamed.result, cacheDecision: renamed.cacheDecision, actualExecutions: f.count() }))
+    assert.equal(renamed.result, 'reused'); assert.equal(renamed.cacheDecision, 'hit'); assert.equal(f.count(), 1)
+    write('synthetic-after', second)
+    assert.equal(run('other-machine').result, 'executed'); assert.equal(f.count(), 2)
+    write('synthetic-after', 'unavailable')
+    const unavailable = run('unavailable')
+    assert.equal(unavailable.result, 'executed'); assert.equal(unavailable.cacheWriteReason, 'fingerprint-error')
+    assert.equal(existsSync(f.record()), false)
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'stable-machine-boundary',
+      otherMachineExecuted: true, unavailableIdentityUncached: true, actualExecutions: f.count() }))
   } finally { f.cleanup() }
 })
 

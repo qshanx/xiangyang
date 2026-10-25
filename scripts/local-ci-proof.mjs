@@ -1,7 +1,8 @@
 // Share completed CI evidence across worktrees; never infer success from progress logs.
 import { execFileSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { hostname, release } from 'node:os'
+import { release } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
@@ -14,7 +15,24 @@ const componentScopes = new Set([...scopes].filter(scope => !['full', 'partial',
 // valid receipt only asks the normal fallback gate to run again.  Keep the
 // recent candidates bounded and retain the safe fallback for everything else.
 const MAX_RECENT_PROOFS = 8
-const environment = () => [process.version, process.platform, process.arch, hostname(), release()].join('|')
+let machineIdentity
+export function hostIdentity() {
+  if (machineIdentity) return machineIdentity
+  let value
+  try {
+    if (process.platform === 'darwin') {
+      const data = execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], {
+        encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      value = data.match(/"IOPlatformUUID"\s*=\s*"([0-9a-f-]+)"/i)?.[1]?.replaceAll('-', '')
+    } else if (process.platform === 'linux') value = readFileSync('/etc/machine-id', 'utf8').trim()
+    if (!/^[0-9a-f]{32}$/i.test(value || '') || /^0+$/.test(value)) throw new Error('invalid identity')
+  } catch { throw new Error('无法取得稳定本机标识，拒绝复用本地证明。') }
+  machineIdentity = 'host-v1:' + createHmac('sha256', 'xiangyang-local-ci-host-v1')
+    .update(`${process.platform}\0${value.toLowerCase()}`).digest('hex')
+  return machineIdentity
+}
+const environment = () => ['v2', process.version, process.platform, process.arch, hostIdentity(), release()].join('|')
 const directory = () => join(resolve(git('rev-parse', '--git-common-dir')), 'local-ci-proofs')
 const location = sha => join(directory(), `${sha}.json`)
 function read(path) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
@@ -116,6 +134,7 @@ export function revokedComponents() {
     : null
 }
 export function record() {
+  environment() // Identity failures must not silently look like an absent diagnostic stamp.
   const proof = fromStamp(process.cwd())
   // Dirty diagnostic runs have no certificate. Only the completed supervisor records.
   if (!proof) return
