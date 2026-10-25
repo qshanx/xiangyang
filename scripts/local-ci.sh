@@ -225,7 +225,7 @@ module_checks() {
 read_aloud_checks() {
   install_package backend
   step prisma npm --prefix backend run prisma:generate || exit 1
-  step read-aloud-tests bash -c 'cd backend && node --test --test-concurrency=1 --require ts-node/register test/read-aloud-audio-store.spec.ts test/student-read-aloud.service.spec.ts test/student-wrongbook-read-aloud.spec.ts test/student-read-aloud-http.spec.ts test/chat-completion-port.spec.ts' || true
+  step read-aloud-tests bash -c 'cd backend && node --test --test-concurrency=1 --require ts-node/register test/read-aloud-audio-store.spec.ts test/student-read-aloud.service.spec.ts test/student-wrongbook-read-aloud.spec.ts test/student-read-aloud-http.spec.ts test/chat-completion-port.spec.ts test/coach-image-recognition.spec.ts' || true
   step backend-build node scripts/local-ci-build.mjs backend || true
 }
 case "$LOCAL_CI_SCOPE" in

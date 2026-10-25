@@ -5,7 +5,7 @@ import { callIdentity, measureAiCall, measureAiStream } from '../ai-models/ai-ca
 import { buildConversationPrompt } from './conversation-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject, Optional, ServiceUnavailableException } from '@nestjs/common'
-import { ChatGatewayRouting, STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { ChatGatewayRouting, STUDENT_CHAT_IMAGE_GATEWAY_ROUTING } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { randomUUID } from 'crypto'
 import { PrismaClient } from '@prisma/client'
 import { ChunkResult } from './retrieval.service'
@@ -568,7 +568,7 @@ export class LlmService {
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly adapterRegistry: AdapterRegistry,
     @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletionPort: ChatCompletionPort,
-    @Optional() @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING) private readonly imageGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
+    @Optional() @Inject(STUDENT_CHAT_IMAGE_GATEWAY_ROUTING) private readonly imageGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
   ) {}
 
   private async verifyCoachAnswer(options: AnswerOptions | undefined, complete: (messages: ChatCompletionMessage[]) => Promise<string>): Promise<AnswerResult | undefined> {

@@ -20,7 +20,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('backend/node_modules/ts-node/register.js', '')
     put('backend/prisma/schema.prisma', 'fixture schema')
     put('backend/node_modules/.prisma/client/schema.prisma', 'fixture generated schema')
-    for (const name of ['read-aloud-audio-store', 'student-read-aloud.service', 'student-wrongbook-read-aloud', 'student-read-aloud-http', 'chat-completion-port']) {
+    for (const name of ['read-aloud-audio-store', 'student-read-aloud.service', 'student-wrongbook-read-aloud', 'student-read-aloud-http', 'chat-completion-port', 'coach-image-recognition']) {
       put(`backend/test/${name}.spec.ts`, 'if (process.env.FAIL_READ_ALOUD === "1") throw Error("fixture failure")\n')
     }
     put('scripts/local-ci-proof.mjs', readFileSync(new URL('./local-ci-proof.mjs', import.meta.url)))

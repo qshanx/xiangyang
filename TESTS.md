@@ -1,5 +1,9 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## TEST-COACH-DOMESTIC-ROLLOUT-001
+
+- `deploy/scripts/configure-domestic-coach-agent.spec.mjs` 经配置CI执行：实际国内清单/业务alias一致、受控CLI合成凭据迁移、身份/端点/备用漂移拒绝、600权限、错误脱敏、重复发布保留人工关闭，以及真实发布回滚函数恢复两端环境/网关版本。它不连接生产库，不替代正式Agent探针和真实页面生成/提交/刷新；实际证据见 #1082。
+
 ## TEST-CI-FOCUSED-001
 
 - 范围：#1085，本地 CI 细组选测、前端阶段复用与失败关闭。资产：`scripts/test/local-ci-modules.spec.mjs`、`local-ci-plan.spec.mjs`、`local-ci-stage-cache.spec.mjs`、`local-ci-focused-gate.spec.mjs`、`core-learning-runner.spec.mjs`，沿用 proof、serial 与入口契约测试。
