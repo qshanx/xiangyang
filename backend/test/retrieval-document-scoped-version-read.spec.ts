@@ -302,3 +302,36 @@ test('图号定位遵循点名教材，不能用另一册的同号图替代', as
   assert.match(missing[0].content, /不包含/)
   assert.notEqual(missing[0].retrievalKind, 'figure_location')
 })
+
+
+test('历史选中教材不能放行本轮未选PDF的图号续问', async () => {
+  const pdf = grade7Pdf()
+  pdf.fileName = pdf.currentReadyVersion.sourceFileNameSnapshot = '七年级上册数学.pdf'
+  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形称为全等图形。', metadata: { sectionCode: '1-2', pageStart: 24, pageEnd: 24 } }]
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '七上数学' }) },
+    knowledgeDocument: { findMany: async ({ where }: any) => !where.id?.in || where.id.in.includes(522) ? [pdf] : [] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters: [], figures: [{ caption: '图1-23', physicalPageNumber: 24 }] } } }) },
+    documentVersionContent: { findMany: async () => [] }, documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async () => chunks }, knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, new OutlineService(prisma))
+  const history = [{ role: 'user', content: '《七年级上册数学.pdf》全等图形是什么？' }]
+  for (const question of ['为什么《九年级上册数学.pdf》的图1-23这样画？', '为什么九年级上册数学.pdf 的图1-23这样画？']) {
+    const context = await service.readConversationContext(question, [63], history)
+    assert.ok(context.chunks.length > 0)
+    assert.match(context.chunks[0].content, /不包含《.*九年级/)
+    assert.equal(context.chunks[0].chunkId, -97)
+    assert.ok(context.chunks.every(row => row.retrievalKind !== 'figure_location' && row.pageStart === undefined))
+  }
+  const unselectedHistory = [{ role: 'user', content: '《九年级上册数学.pdf》图1-23是什么？' }]
+  const implicit = await service.readConversationContext('为什么图1-23这样画？', [63], unselectedHistory)
+  assert.match(implicit.chunks[0].content, /不包含《九年级/)
+  const changed = await service.readConversationContext('为什么《七年级上册数学.pdf》的图1-23这样画？', [63], unselectedHistory)
+  assert.equal(changed.chunks[0].retrievalKind, 'figure_location')
+  const mixed = await service.retrieve('比较《七年级上册数学.pdf》和《九年级上册数学.pdf》的图1-23', [63])
+  assert.match(mixed[0].content, /不包含《九年级/)
+  const selected = await service.readConversationContext('为什么《七年级上册数学.pdf》的图1-23这样画？', [63], history)
+  assert.equal(selected.chunks[0].retrievalKind, 'figure_location')
+  assert.equal(selected.chunks[0].pageStart, 24)
+})

@@ -1169,8 +1169,11 @@ export class RetrievalService {
     knowledgeBaseIds: number[],
     documentIds: number[],
   ): Promise<ChunkResult | null> {
-    const references = this.explicitDocumentReferences(question)
+    const latestQuestion = question.split('\n追问：').at(-1) || question
+    const latestReferences = this.explicitDocumentReferences(latestQuestion)
       .filter(reference => /\.pdf$/i.test(reference) || /【教材】/.test(reference))
+    const references = latestReferences.length > 0 ? latestReferences
+      : this.explicitDocumentReferences(question).filter(reference => /\.pdf$/i.test(reference) || /【教材】/.test(reference))
     if (references.length === 0) return null
 
     const documents = await this.prisma.knowledgeDocument.findMany({
@@ -1179,18 +1182,16 @@ export class RetrievalService {
         : { knowledgeBaseId: { in: knowledgeBaseIds }, qualityStatus: { not: 3 } },
       select: { id: true, fileName: true },
     })
-    const matched = documents.some(document => {
+    const missingReference = references.find(reference => !documents.some(document => {
       const fileName = this.normalizeDocumentReference(document.fileName)
-      return references.some(reference => {
-        const normalizedReference = this.normalizeDocumentReference(reference)
-        return fileName === normalizedReference
-          || fileName.includes(normalizedReference)
-          || normalizedReference.includes(fileName)
-      })
-    })
-    if (matched) return null
+      const normalizedReference = this.normalizeDocumentReference(reference)
+      return fileName === normalizedReference
+        || fileName.includes(normalizedReference)
+        || normalizedReference.includes(fileName)
+    }))
+    if (!missingReference) return null
 
-    const requested = references[0]
+    const requested = missingReference
       .replace(/^【教材】/, '')
       .replace(/\.pdf$/i, '')
     return {
