@@ -1,0 +1,34 @@
+{
+  "reviewedHead": "b3f98317e44743571d8936c79e374339044e1674",
+  "standards": {
+    "verdict": "fail",
+    "findings": [
+      {
+        "priority": "P2",
+        "message": "补充本次完成反馈修复的项目日志。两入口新增烟花并修复返回取消后仍显示成功反馈的行为，但未在 PROJECT_LOG.md 留下本次决策记录，违反既有项目章程。",
+        "evidence": "CLAUDE.md:17 要求有意义的修复事件追加 PROJECT_LOG.md。实际修改见 frontend/src/views/student/PhotoSessionCoach.vue:239、frontend/src/views/student/WrongQuestionCoach.vue:263。固定 diff 未修改 PROJECT_LOG.md；其现有 #1066 完成反馈记录（PROJECT_LOG.md:1381）描述此前文字提示，不包含本次烟花和返回取消保护。"
+      }
+    ]
+  },
+  "spec": {
+    "verdict": "pass",
+    "criteria": [
+      {
+        "id": "AC-1103",
+        "verdict": "pass",
+        "evidence": "需求依据为 requirements.json 捕获的 #1066 评论6391889193、6392029730及Spec第40–44行。WrongQuestionCoach.vue:258–263、PhotoSessionCoach.vue:235–239均先检查完成回执，再核对导航成功及目标路由，之后显示原文字并调用烟花。coaching-completion-fireworks.ts:4–67仅绘制装饰，尊重reduced-motion，使用主题令牌、pointer-events:none、aria-hidden，2000ms清理画布、计时器及监听器。浏览器测试:370–470实际覆盖两入口、两主题五宽、503、无回执、原请求重试、非空像素、时长、文字可读、刷新重入及返回取消；raw/baseline-red.json四例均因缺少烟花失败，raw/targeted-green.json同例4/4通过。解压后的raw/final-ci-browser.json中346–349项通过，整组423/423、零跳过；语音录制、回填、手动发送及取消/切阶段回归亦执行通过。raw/final-ci-backend-student-learning.json的ENGLISH_REAL_RESULT与http-pg-result.json逐字段一致，包含重建HTTP/Prisma后的权威回读和零额外判分。受测2147e5b1的六份变更源码/测试指纹与当前快照一致。证据满足本AC明确约定的本地验证层级。"
+      }
+    ]
+  },
+  "correction": "Append this significant completion-feedback decision to PROJECT_LOG.md. Runtime/source/tests unchanged; default docs CI and a new independent review remain required.",
+  "rawFiles": {
+    "standards.json": {
+      "path": ".runtime/pr-agent-review/b3f98317e44743571d8936c79e374339044e1674-1792894877754/standards.json",
+      "sha256": "2d0ee96354919ab2ca204a83c3324c3dce9fd92963fff2a5520bfc38f4552b76"
+    },
+    "spec.json": {
+      "path": ".runtime/pr-agent-review/b3f98317e44743571d8936c79e374339044e1674-1792894877754/spec.json",
+      "sha256": "fe8f1cd81654a03d6cd6919b08dcd9ba952fc709999ed988b3a781329b13da51"
+    }
+  }
+}
