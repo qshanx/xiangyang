@@ -81,6 +81,9 @@ export class StudentVoiceInputService {
       this.assertNotCancelled(controller)
       return result
     } catch (error) {
+      if (error instanceof VoiceTranscriptionError && error.code === 'no_speech') {
+        throw new BadRequestException({ code: error.code, message: error.message })
+      }
       if (error instanceof VoiceTranscriptionError) throw new ServiceUnavailableException({ code: error.code, message: error.message })
       throw error
     } finally {

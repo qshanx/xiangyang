@@ -976,3 +976,11 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 - 三入口的本地传输字节复用同一 Blob/身份 owner；主拍题消费者使用 `wrong-question-learning-session.ts` 的 `PhotoCaptureUpload` 与 `createPhotoCaptureUploads`，按批次恢复剩余页和原请求身份，不复制学习事实。缺附件、身份变化或本地事务失败均安全停止；只有明确移除才放弃待办，不自动补新请求或上传其他图片。既有 HTTP 形状及服务端幂等不变。
 
 教材复核新版入口（#1074）：`/teacher/textbook-knowledge-review?reviewDocument=522` 只读登记 KB63/document522；先 GET 知识库元数据，再 GET 同一 ready versionRef 的 content。名称与筛选项读取服务器元数据；无旧深链默认新版，旧 course/point 深链仍走原所有权。新增响应字段为零，不写旧课程绑定、审批结论或评分状态；403/版本不符/身份变化/迟到响应失败关闭。复用 StructuredTextbookReader 四栏目；此教师/管理入口尚无同角色短期 PDF 访问能力，原页动作明确显示位置及限制，不借学生 ticket。
+
+## 语音转写无语音错误（#877，2026-10-25，本地修复）
+
+提供者为 AI 网关和 StudentVoiceInputService，消费者为 HttpVoiceTranscriptionAdapter 及既有三种语音输入宿主。沿用原路由、JSON错误结构和成功响应，仅兼容性新增 `no_speech` 字符串码；内部唯一机器类型见 `backend/src/learning-core/ports/voice-transcription.port.ts`，网关实际序列化约束由 `prototypes/ai-gateway-prototype/transcription.spec.mjs` 校验，学生侧异常映射由后端服务/Adapter回归校验。
+
+仅提供商HTTP成功且明确返回静音20000003或空音频45000002时，网关返回HTTP422、error.code=no_speech；Adapter使用固定可行动中文提示，不透传上游消息，学生接口经既有异常过滤器返回HTTP400、code=400、errorCode=no_speech及固定message。前端保留草稿并允许重录，仅手动发送文字。提供商HTTP失败、限流、认证、超时或未知业务码不能被降级成无语音或成功；原有关闭、所有权、配额、并发与取消保护保持。
+
+网关仅追加上游HTTP状态和八位数字业务码（非法值归unknown）至原关联ID遥测，不记录音频、转写、Key、请求头或原始错误。无新端点、Schema或数据迁移，回滚应用即可恢复旧分类；网关与业务后端须配套发布，旧后端收到新网关422时仍按原失败处理，不能误记成功。当前本地改动不代表已发布或原照片那次根因已还原。

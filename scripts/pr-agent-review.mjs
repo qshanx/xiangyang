@@ -171,7 +171,13 @@ export function invokeCodex(snapshot, prompt, schemaFile, output, logFile, timeo
     let interruption, killTimer
     const signalGroup = signal => {
       if (!child.pid) return
-      try { if (grouped) process.kill(-child.pid, signal); else child.kill(signal) } catch (error) { if (error.code !== 'ESRCH') throw error }
+      try { if (grouped) process.kill(-child.pid, signal); else child.kill(signal) } catch (error) {
+        if (error.code === 'ESRCH') return
+        // macOS may deny signalling an already-reaped process group.
+        if (error.code === 'EPERM' && grouped && !command('ps', ['-axo', 'pgid='], snapshot)
+          .split(/\s+/).some(pid => Number(pid) === child.pid)) return
+        throw error
+      }
     }
     const stop = reason => {
       if (interruption) return

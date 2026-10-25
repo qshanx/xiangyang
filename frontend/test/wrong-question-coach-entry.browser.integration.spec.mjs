@@ -1,4 +1,4 @@
-import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace } from './helpers/voice-input-browser.mjs'
+import { withVoiceReceiver, voiceBrowserArgs, verifyHoldSpace, verifyNoSpeechRecovery } from './helpers/voice-input-browser.mjs'
 import { captureCoreFailure } from './helpers/core-learning-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -601,6 +601,15 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
   }, { text: '乙'.repeat(20) })
 })
 
+for (const width of [320, 390, 430, 1024, 1440]) test(`错题辅导无语音提示保留草稿并可重录 ${width}`, { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withConversation('可以继续提问。', async (page, requests) => {
+      await page.setViewport({ width, height: 900 })
+      await verifyNoSpeechRecovery(page, 'textarea[aria-label="给教练的消息"]', received, () => requests.length, '.composer button[type="submit"]')
+    }, { setupVoice })
+  }, { noSpeechOnce: true })
+})
+
 test('错题教练按住空格录音，松开经真实 multipart 上传回填草稿', { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('请说说你的思路', async (page, requests) => {
@@ -973,6 +982,15 @@ test('防回归：错题与拍题辅导只保留输入框语音入口，不得�
  }
  await withConversation('可以继续提问。',verify,{stage:'guide'})
  await withPhotoVoice(async()=>{},verify,true)
+})
+
+for (const width of [320, 390, 430, 1024, 1440]) test(`拍题辅导无语音提示保留草稿并可重录 ${width}`, { skip, timeout: 20_000 }, async () => {
+  await withVoiceReceiver(async ({ setupVoice, received }) => {
+    await withPhotoVoice(setupVoice, async (page, actions) => {
+      await page.setViewport({ width, height: 900 })
+      await verifyNoSpeechRecovery(page, 'textarea[aria-label="给教练的消息"]', received, () => actions.length, '.input-row .primary')
+    })
+  }, { noSpeechOnce: true })
 })
 
 test('拍题四步复用语音模块，连续空格录音回填草稿并仅手动发送',{skip,timeout:25000},async()=>{
