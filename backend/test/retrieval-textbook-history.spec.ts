@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
-// Synthetic non-grade9 books must not impersonate production KB70.
+// Synthetic books must not impersonate the pinned production KB63 / KB70.
 const fixtureKnowledgeBaseId = 90070
 
 type FixtureCase = {
@@ -1045,13 +1045,13 @@ test('引号中的裸序号或补充栏目精确筛选父节点，不返回整�
 
   const bareUnit = resultContent(await harness.service.retrieve(
     '请按教材顺序完整列出父节点“四 巧手小工匠”及其全部目录项。',
-    [63],
+    [fixtureKnowledgeBaseId],
     8,
     [439],
   ))
   const supplement = resultContent(await harness.service.retrieve(
     '请按教材顺序完整列出父节点“总复习”及其全部目录项。',
-    [63],
+    [fixtureKnowledgeBaseId],
     8,
     [439],
   ))

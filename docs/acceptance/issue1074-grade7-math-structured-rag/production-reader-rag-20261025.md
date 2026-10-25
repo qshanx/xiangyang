@@ -1410,3 +1410,68 @@ e3c750193a8206e33a40e1008954155fc634a61901f57ac16eb723692474da23  .runtime/v18-p
 baa751e6的正式部分CI尚在队列，因追加真实失败补修已取消自身排队，exit130；不能计通过。新稳定提交重新走同一backend/frontend范围。AC-08修复后线上验收仍待部署后执行。
 
 日志展示规范化行末空白；原始私有文件及其SHA256保留，测试内容与结果未改写。
+
+## 历史合成夹具身份修正
+
+四年级目录用例使用了正式七上数学KB63，新增固定教材来源保护正确拒绝了该合成身份；目标失败为“七上数学当前 PDF 来源暂不可用”。仅将该用例改用文件已有的非生产fixtureKnowledgeBaseId，目录/精确筛选断言保持，未改变生产来源保护。定向同例1/1通过；该记录仅验证历史目录行为，不证明生产七上来源。1163fb22仍在排队的检查已取消自身（exit130），不作为通过。
+
+```text
+TAP version 13
+# Subtest: 引号中的裸序号或补充栏目精确筛选父节点，不返回整本目录
+not ok 1 - 引号中的裸序号或补充栏目精确筛选父节点，不返回整本目录
+  ---
+  duration_ms: 2.931417
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/retrieval-textbook-history.spec.ts:825:22'
+  failureType: 'testCodeFailure'
+  error: '七上数学当前 PDF 来源暂不可用'
+  code: 'ERR_TEST_FAILURE'
+  name: 'ServiceUnavailableException'
+  stack: |-
+    RetrievalService.captureSnapshot (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/src/rag/retrieval.service.ts:957:112)
+    async RetrievalService.retrieve (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/src/rag/retrieval.service.ts:428:18)
+    async TestContext.<anonymous> (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/retrieval-textbook-history.spec.ts:1046:34)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6324.607083
+```
+
+```text
+TAP version 13
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=30
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_OUTLINE_VERIFY] outline_query_detected=true intent_source=toc
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_OUTLINE_VERIFY] outline_source=DocumentOutline docs=1 total_chapters=1 total_sections=1 outline_chars=190
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_OUTLINE_VERIFY] outline_query_returned=true
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=26
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_OUTLINE_VERIFY] outline_query_detected=true intent_source=toc
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_OUTLINE_VERIFY] outline_source=DocumentOutline docs=1 total_chapters=1 total_sections=0 outline_chars=145
+# [Nest] 5591  - 10/25/2026, 12:05:19 PM     LOG [RetrievalService] [RAG_OUTLINE_VERIFY] outline_query_returned=true
+# Subtest: 引号中的裸序号或补充栏目精确筛选父节点，不返回整本目录
+ok 1 - 引号中的裸序号或补充栏目精确筛选父节点，不返回整本目录
+  ---
+  duration_ms: 17.613917
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6185.766417
+```
+
+源码SHA256：`7ee3b927732d8797d7e5ac78a39195f8708b82489804786de3163964bca619b5`（backend/test/retrieval-textbook-history.spec.ts）。
