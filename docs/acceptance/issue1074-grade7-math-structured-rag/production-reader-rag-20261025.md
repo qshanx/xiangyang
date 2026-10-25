@@ -1999,3 +1999,42 @@ ok 1 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads 
 ```
 
 实际回读：[production-reader-directory-http-20261025.json](production-reader-directory-http-20261025.json)。记录含本次修改前基线、明确的未提交夹具修改及逐文件SHA256；最后提交保持这些已测字节，正式CI仍需另跑并绑定干净HEAD。generic版本0目录表、1章2节、物理页1/2、当前角色grant200/无授权403已执行通过；正常textbook目录路径也保留。旧c70088f8回执不用于证明此次新增接口。
+
+## 当前前端版本的五宽执行补证
+
+干净提交8e47a1e21d3b55b290c6d7219ab98df640e919dd，记录运行前页面、阅读组件与测试SHA256，真实Chrome/Vue合成夹具执行后再次核对字节未变化。2/2通过、0跳过，320/390/430/1024/1440均从教材浏览进入四栏目、滚动、原页、图片缩放/关闭、返回及JSON导出；35张本轮截图逐张记录尺寸/SHA256（旧失败截图未混入）。已实际查看390和1440阅读截图，非生产截图。
+
+指纹与截图索引：[production-reader-browser-20261025.json](production-reader-browser-20261025.json)。下列为本次原始TAP，不再依赖旧前端指纹或旧c70088f8回执：
+
+```text
+TAP version 13
+# Port 5173 is in use, trying another one...
+# Subtest: V3 reader exercises all four modules, complete original text, nested context, exports and navigation at five widths
+ok 1 - V3 reader exercises all four modules, complete original text, nested context, exports and navigation at five widths
+  ---
+  duration_ms: 11027.272584
+  type: 'test'
+  ...
+# Port 5173 is in use, trying another one...
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# Subtest: knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths
+ok 2 - knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths
+  ---
+  duration_ms: 12356.968667
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23515.845125
+```
+
+正式发布CI和生产AC-08仍须继续；本记录不替代真实学生模型、正式网站或人工核准。
