@@ -150,7 +150,12 @@ export function record() {
   save(proof)
 }
 export function verifyCurrentProof() {
-  const context = proofEnvironment(), sha = git('rev-parse', 'HEAD'), proof = read(location(sha))
+  const sha = git('rev-parse', 'HEAD'), proof = read(location(sha))
+  let context
+  try { context = proofEnvironment() } catch (error) {
+    if (proof?.state === 'success') save({ ...proof, state: 'revoked', environmentUnavailable: true })
+    throw error
+  }
   if (!proof || proof.state !== 'success' || proof.environmentUnavailable || proof.sha !== sha
     || proof.tree !== git('rev-parse', 'HEAD^{tree}') || proof.environment !== context) {
     throw Error('共享成功凭据与当前本机、提交或代码树不一致。')

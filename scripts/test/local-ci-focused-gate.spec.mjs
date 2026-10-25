@@ -173,14 +173,19 @@ for (const mode of ['other-machine', 'missing-identity', 'legacy-receipt']) test
   evidence('receipt-consumer-before-recovery-' + mode, f.events(), { positiveVerifyPassed: true,
     renamedShortcutPassed: true, invalidVerifyExit: invalid.status })
   assert.notEqual(invalid.status, 0, invalid.stdout + invalid.stderr)
-  let recovered = f.gateWithEnv(machine.env)
-  assert.doesNotMatch(recovered.stdout, /复用当前提交的 CI 通过记录/)
   if (mode === 'missing-identity') {
-    assert.notEqual(recovered.status, 0)
+    const path = join(f.root, '.git/local-ci-proofs', f.git('rev-parse', 'HEAD') + '.json')
+    const revoked = JSON.parse(readFileSync(path))
+    evidence('verify-only-identity-revocation', f.events(), { state: revoked.state,
+      environmentUnavailable: revoked.environmentUnavailable, scope: revoked.scope, components: revoked.components })
+    assert.equal(revoked.state, 'revoked', 'verify failure alone must revoke success before any default run')
+    assert.equal(revoked.environmentUnavailable, true)
+    assert.deepEqual(revoked.components, ['config'], 'identity failure preserves actual coverage instead of forcing full CI')
     machine.write('synthetic-after', first)
     assert.notEqual(f.gateWithEnv(machine.env, '--verify').status, 0, 'identity recovery cannot resurrect the old success')
-    recovered = f.gateWithEnv(machine.env)
   }
+  const recovered = f.gateWithEnv(machine.env)
+  assert.doesNotMatch(recovered.stdout, /复用当前提交的 CI 通过记录/)
   f.assertPass(recovered)
   f.assertPass(f.gateWithEnv(machine.env, '--verify'))
   const report = recovered.stdout.match(/计划：([^\n]+)\/plan\.json/)
