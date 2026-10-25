@@ -27,7 +27,8 @@ const stages = ['guide', 'explain', 'practice', 'review']
 const idleMs = 5 * 60_000
 
 function requestsOriginalDiagram(message: string) {
-  return /(?:画|绘|作|补).{0,16}(?:图|示意|几何)|(?:图|示意图|几何图).{0,16}(?:画|绘|作|补)|(?:出|生成).{0,16}(?:带图|图形|几何图)/.test(message)
+  const sourceRequest = message.replace(/(?:节点)?流程(?:示意)?图|步骤(?:示意)?图|节点(?:示意)?图/g, '')
+  return /(?:画|绘|作|补).{0,16}(?:图|示意|几何)|(?:图|示意图|几何图).{0,16}(?:画|绘|作|补)|(?:出|生成).{0,16}(?:带图|图形|几何图)/.test(sourceRequest)
 }
 
 /** Private implementation of the existing uploaded wrong-question service, not a second learning owner. */
@@ -341,7 +342,9 @@ export class WrongQuestionConversationSession {
       if (observation) { observation.context.messageCount = messages.length; observation.context.imageCount = messages.reduce((sum, m) => sum + (Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'image_url').length : 0), 0) }
       observation?.mark('contextReadyMs')
       if (resumed) agentMessages.push(...coachAgentHistory(resumed.content, resumed.agentState), { role: 'user', content: '上次回复中断，沿已保存正文和工具结果继续，不重复已有正文、卡片或工具操作。' })
-      const agent = body.agentUiVersion === 1 ? await this.coach.prepareConversationAgent({ mode: body.stage, messages: agentMessages }, row.photoStudyOrigin) : null
+      // owned() excludes photo-session stages; a collected photo origin only
+      // constrains model selection here, not the native conversation's tools.
+      const agent = body.agentUiVersion === 1 ? await this.coach.prepareConversationAgent({ mode: body.stage, messages: agentMessages, photoStudyOrigin: row.photoStudyOrigin }) : null
       if (agent) {
         await this.change(userId, id, s => {
           const message = s.messages.find(item => item.id === assistantId)!

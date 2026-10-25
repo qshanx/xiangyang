@@ -108,6 +108,8 @@ test('after a learning map, drawing the original parallelogram reattaches the so
  await send('请根据原题生成学习地图。','parallelogram-map-01')
  await send('请按原题画出平行四边形 AFBD 的示意图。','parallelogram-diagram-01')
  assert.equal(hasSourceImage(f.calls[1].messages),true)
+ await send('请画流程图，并重画原题几何图。','parallelogram-mixed-01')
+ assert.equal(hasSourceImage(f.calls[2].messages),true)
 })
 test('an initial free guide reply does not remove the source image before a learning map exists',async()=>{
  const f=fixture()
