@@ -1,0 +1,210 @@
+{
+  "sourceCommitBeforeReview": "59f783028e42a7864923d6ab74c7d5fc508ec661",
+  "dirtyAtCapture": true,
+  "fingerprints": {
+    "frontend/src/views/student/WrongQuestionCoach.vue": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+    "frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs": "50226db2ed92b3da535130b4ad1f99e992c1cb44eb24996d64075f7e1c7b5534"
+  },
+  "widths": [
+    320,
+    390,
+    430,
+    1024,
+    1440
+  ],
+  "checks": [
+    "actual submit and reason correction",
+    "back/input/complete visible, in viewport and center hit",
+    "scroll to input and enabled complete",
+    "no horizontal document overflow",
+    "same question ID in different messages",
+    "malformed new card locks old card"
+  ],
+  "newTestNames": 3,
+  "passed": 3,
+  "failed": 0,
+  "skipped": 0,
+  "screenshots": [
+    {
+      "file": "issue1101-mixed-feedback-1024.png",
+      "sha256": "cdc6ee8e43ecf1f51b879513b8fc77944fc34bc95482fccdd35e29c738d4cf9a"
+    },
+    {
+      "file": "issue1101-mixed-feedback-1440.png",
+      "sha256": "8d776b3f07ca55c782a4cbd5f77074904006234a7ad1fac5bf77598480d79008"
+    },
+    {
+      "file": "issue1101-mixed-feedback-320.png",
+      "sha256": "c5a8f8640a469b233f1ae0383cba85342eb99e561e7ab9b2a0cb6e54f59895c2"
+    },
+    {
+      "file": "issue1101-mixed-feedback-390.png",
+      "sha256": "9e62646a60deee29fb09778aa089f2acd211583002d1bfc362e100143119f5ec"
+    },
+    {
+      "file": "issue1101-mixed-feedback-430.png",
+      "sha256": "683e2c982641517eed140802fe50d09d4427af71b255076433173c302c293a43"
+    },
+    {
+      "file": "issue1101-passed-1024.png",
+      "sha256": "c1650fcbd00b8a58367ebc23d662d323b957c2c2607780579ca67f8c2600183d"
+    },
+    {
+      "file": "issue1101-passed-1440.png",
+      "sha256": "1d160e957dfab7b4648efa07801b30a40422e3e79578ce5c45ad1101146adf76"
+    },
+    {
+      "file": "issue1101-passed-320.png",
+      "sha256": "281c026efe2da82c83b8643da1805d708de3e7a721a763d7902febda91511287"
+    },
+    {
+      "file": "issue1101-passed-390.png",
+      "sha256": "580457e7d528d2eef40cd1163f4a5f40c621739261e5b05fc34fc71544bf755e"
+    },
+    {
+      "file": "issue1101-passed-430.png",
+      "sha256": "64eda9f986a3e5a069db56fc53082f5440473f7652380109c640acbd82611dd1"
+    }
+  ],
+  "rawFiles": [
+    {
+      "file": "raw/ci-1905108d-backend-student-learning.log.json",
+      "sha256": "78d0ee6345b406de6dcd2971ec2c403d9f4b21ce4e4d6f25fb7a38552e5d94bf",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-frontend-student-learning.log.json",
+      "sha256": "0a30222af1c94cb03302f58fb3b6700458c2e99d26738d5c4bba149576f8e9d4",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-plan.json.json",
+      "sha256": "14bae25ece70e9f030f5fac96511661088e8d710194adb33f92a4f464e0ab74a",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-student-learning-browser.log.json",
+      "sha256": "e2b66545d73048add7e98afb47943974c7981913f93a78292fab6d9a0dd3db7a",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-1905108d-summary.txt.json",
+      "sha256": "1df3e27fdbdbccdaa8d4de96a9e5118ae68d8e00c85924302044c2b7d5d08411",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-59f78302-backend-student-learning.log.gz.json",
+      "sha256": "366a1d7adcc8db7b016a722b83ceaddd1a0b753544095adc2d645e2170db4e0b",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-59f78302-frontend-student-learning.log.gz.json",
+      "sha256": "73d46705bca0518e3aa63b315e3ce85de1c97b44a4a0e2b0d82ddb177ab7488c",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-59f78302-plan.json.gz.json",
+      "sha256": "8463cca2dc3799d7870800374304b1be78a9a7003063583954c71251a9ca6087",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-59f78302-student-learning-browser.log.gz.json",
+      "sha256": "691a3be8d2e48d64be9a9c8a9806c1121fae56b6f92e5e2b69a95e9054712542",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-59f78302-summary.txt.gz.json",
+      "sha256": "f864406090e038c61990597d77c9a01c8e9aa042db209639a7cbba43d70efb59",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-ffcc8935-backend-student-learning.log.json",
+      "sha256": "66b70d66989e4ac504761909fc36822cbe49900d16ea08ed2b02ac14615025cc",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-ffcc8935-plan.json.json",
+      "sha256": "cac7da44fee7f82f9a47e758c5fd280527bfde20feab4d1ff5aaab02258a0afa",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/ci-ffcc8935-summary.txt.json",
+      "sha256": "8278abb469909c057fed59016ee1666160c81699405db2ba76ac223c72915020",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/diagnostic-146-frontend-student-learning.log.gz.json",
+      "sha256": "5c15731f46da1122c6df298abbf3ad0b96ddd4c6e1cd4a12b851d62aa0d1a57d",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/diagnostic-146-student-learning-browser.log.gz.json",
+      "sha256": "3cb33b993333bba9310e7690d34cee02dbb65540cb6a06f8a22d8185491c3115",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/diagnostic-146-summary.txt.gz.json",
+      "sha256": "cac5309bd598f9396331fddb9bc122de75bf1d83452b92d43027b7b2c9427f25",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-backend-student-learning.log.json",
+      "sha256": "9ae7b5b754f57594e97540764f65a051480c644ce1b12ef034b97f9e6d65bdb8",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-frontend-student-learning.log.json",
+      "sha256": "2da46306c0e18feab2d271af2fb2dfe59524f34c01a3198f24487ef7382b6c27",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-plan.json.json",
+      "sha256": "4ff2f01f79d2b597ea67c9e35accd04dba3e4f2bfb1170ab5e98730200ad9fe5",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-student-learning-browser.log.json",
+      "sha256": "9ff83b06c7e31fb66f29d4423019e23b5ede64894f509bd507062f59fd354d5f",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/failed-sleep-1905108d-summary.txt.json",
+      "sha256": "de2aebf6b918475a1f99b5a5fde9edcdfeb54be15964973c8875d72a5263832f",
+      "encoding": "gzip+base64"
+    },
+    {
+      "file": "raw/pending-answer-green.tap.json",
+      "sha256": "0c6e73291952dcf8c488821476a0dbc318932572a10e1fa63114d32d91c126f0",
+      "encoding": "UTF-8"
+    },
+    {
+      "file": "raw/pending-answer-red.tap.json",
+      "sha256": "1d3938f7ed8dec665b0eba656a65c2f462195dba2ce5b188f5292fddcabb3379",
+      "encoding": "UTF-8"
+    },
+    {
+      "file": "raw/reason-repair-baseline-final-r3.tap.json",
+      "sha256": "594b105411cd5edf00b52698c5d993ae77896f65c98745ab94925d4ea858e9b2",
+      "encoding": "UTF-8"
+    },
+    {
+      "file": "raw/reason-repair-baseline-final-r5.tap.json",
+      "sha256": "6baf5734098dd5c60bdd90f8dd6d9d873f05c121b9dc02b06d1827fa9a1c4fb1",
+      "encoding": "UTF-8"
+    },
+    {
+      "file": "raw/reason-repair-final-green-r4.tap.json",
+      "sha256": "568edd19e704a6cf746628deee67b7d992566c89fb0a9ac70c72e22c4d9e1ef4",
+      "encoding": "UTF-8"
+    },
+    {
+      "file": "raw/reason-repair-final-green-r5.tap.json",
+      "sha256": "fdc18dd4e5a6e2da5e3e46859c36dff871fb36ff3d82b2013b3a298f924245d6",
+      "encoding": "UTF-8"
+    }
+  ],
+  "baselineFinalTestSha256": "50226db2ed92b3da535130b4ad1f99e992c1cb44eb24996d64075f7e1c7b5534",
+  "probeSha256": "d390ff517897ff67c49ab0e5b30d0092ba729ae4e14368e5796086863566e45a",
+  "rawProvenance": "ci-59f78302 is the first clean default partial run (382/382 browsers); diagnostic-146 is the prior focused check. Final-source proof is r5 and pending-answer red/green. Historical r3/r4 retained, not relabeled. Read rawText for unfiltered UTF-8 TAP; for compressed full logs decode base64 payload then gzip.decompress and verify sha256/uncompressedBytes. JSON is a read-only acceptance artifact format already classified by the planner; no CI policy or executable scripts changed.",
+  "supersededForCurrentRuntimeBy": "unclear-verification.json"
+}

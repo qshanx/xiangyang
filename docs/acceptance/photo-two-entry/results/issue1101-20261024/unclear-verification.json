@@ -1,0 +1,220 @@
+{
+  "captureHead": "f7ebc13a155eb8dd0da68c553d3a31be75769252",
+  "dirtyAtCapture": true,
+  "runtimeSha256": "1a35ba15da11a6afa6ba0aa21964e76934ad012757763540cc8bd410e8add4bd",
+  "frontendTestSha256": "0ac104196c3d882bed096dab0e0b6b103198e8bbec8baa433ad007fe0f337bb7",
+  "realTestSha256": "0ee2834f5cdae37fdbefe71f4198b6b948b73e9a9a26de0f79211c4aa1435ed8",
+  "themes": [
+    "garden",
+    "smart-blue"
+  ],
+  "widths": [
+    320,
+    390,
+    430,
+    1024,
+    1440
+  ],
+  "initialVerdicts": [
+    "incorrect",
+    "unclear"
+  ],
+  "historyVerdicts": [
+    "correct",
+    "incorrect",
+    "unclear"
+  ],
+  "newBrowserResult": {
+    "tests": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "raw": "raw/reason-repair-final-green-r7.tap.json"
+  },
+  "oldPublishedContrast": {
+    "source": "8817ae383a134716468c687a19fce327e73049a1",
+    "sameFinalTestSha256": "0ac104196c3d882bed096dab0e0b6b103198e8bbec8baa433ad007fe0f337bb7",
+    "tests": 2,
+    "passed": 0,
+    "failed": 2,
+    "raw": "raw/reason-repair-baseline-final-r7.tap.json"
+  },
+  "readonlyCopyContrast": {
+    "beforeRuntimeSha256": "dd0f01f4e5db36095b901ea4417e18cae69999cecc7f425c9565e701eb630cb1",
+    "before": "raw/readonly-feedback-red.tap.json",
+    "after": "raw/readonly-feedback-green.tap.json",
+    "command": "node --test --test-name-pattern=#1101 同题 frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs",
+    "target": "A readonly old card must not instruct editing disabled fields"
+  },
+  "checks": [
+    "unclear status explicit and completion blocked",
+    "refresh preserves status, reason and editability without judging again",
+    "reason supplementation gets new request and saved correct then enables completion",
+    "passed reload stable",
+    "old incorrect/unclear card remains read-only without active edit instruction"
+  ],
+  "screenshots": [
+    {
+      "file": "unclear-and-history/issue1101-garden-bound-receipts-1440-incorrect.png",
+      "sha256": "be302abc554a8fbfb96e268a978e7c0a9eba88ff8dac8102ab768fdea2e48fea"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-bound-receipts-1440-unclear.png",
+      "sha256": "c55d9dfdc42df3f482413136fa6c4e776d03105201d4b11aea88141af186edc7"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-bound-receipts-390-incorrect.png",
+      "sha256": "d418adf3e0d7e4890c67ffb1d1ce5f5ee6315103cf73f219c32cdbde229a631a"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-bound-receipts-390-unclear.png",
+      "sha256": "0ceb9c52d1c9c413ebdb2b5f3663ced3ca4123ab0119d5d0e2538ce3f108b68b"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-feedback-1024.png",
+      "sha256": "e227cd84bfdef523c824414dbadc5c76b4685d6fdc2f332b84ce28f966ef6a4a"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-feedback-1440.png",
+      "sha256": "72b4ded5c2d1403c625111cf12e0572559a8d644a14b6179dbe1e2f554478ed4"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-feedback-320.png",
+      "sha256": "54f1a5adbdd6d6bd74a725ff34808776d7b4e82d8014acd6e62a8597a123d9e4"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-feedback-390.png",
+      "sha256": "bc97c2be0c7f6cf6a02aec83c5dedcc40fc091cd001318bf6db10de8a996d9e7"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-feedback-430.png",
+      "sha256": "d359556e2fd2a454f2080cfcb71e425acfee5bf658a7148168a5b5b73d411ec8"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-passed-1024.png",
+      "sha256": "c1650fcbd00b8a58367ebc23d662d323b957c2c2607780579ca67f8c2600183d"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-passed-1440.png",
+      "sha256": "1d160e957dfab7b4648efa07801b30a40422e3e79578ce5c45ad1101146adf76"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-passed-320.png",
+      "sha256": "281c026efe2da82c83b8643da1805d708de3e7a721a763d7902febda91511287"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-passed-390.png",
+      "sha256": "580457e7d528d2eef40cd1163f4a5f40c621739261e5b05fc34fc71544bf755e"
+    },
+    {
+      "file": "unclear-and-history/issue1101-garden-unclear-passed-430.png",
+      "sha256": "64eda9f986a3e5a069db56fc53082f5440473f7652380109c640acbd82611dd1"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-bound-receipts-1440-incorrect.png",
+      "sha256": "42665bcc5047016175f1b5ec4c75e07c737579519d4c0b00cf7595efeddcf3c0"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-bound-receipts-1440-unclear.png",
+      "sha256": "e17f56015631dade50c24888b8be7b541015b2309c2fd942cda2d0a36f53005a"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-bound-receipts-390-incorrect.png",
+      "sha256": "26fb95497f02aa28750e067b3a204c0b515f4c81cf1419977f43060c50ebdc8e"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-bound-receipts-390-unclear.png",
+      "sha256": "d4a36a44d6118e52a070ea178840892ce379e16fe02be3760b970cbd3918f1a1"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-feedback-1024.png",
+      "sha256": "fd9196c8e05e598144dc99e8afd549101efe3b163a09f4bdbd1d9c7cd7335604"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-feedback-1440.png",
+      "sha256": "7c2f2a8fabb872b3cb060477c67f036e9d85dbd3adf0b77a2c1b47452b5e05c9"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-feedback-320.png",
+      "sha256": "32cb6bde93c0672f46f865a57fa02754b633980e22be568cfd62c15d5ff1c497"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-feedback-390.png",
+      "sha256": "a014708ed371213f796f93833b0ba779941886137712c574670d5fcc662a029c"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-feedback-430.png",
+      "sha256": "877bfd31d86df1b9854f9e141a68c6310a4ccf19d81a6118f75a01e3436f06b6"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-passed-1024.png",
+      "sha256": "2f7f27d22e3a0ffb62cf2ee194dd5ee69dd5c67ad04d04968d40babd6cb2d7c6"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-passed-1440.png",
+      "sha256": "12d8c54936113068970621e890a04fe6626e64c83497ca0675628596f40a8fa2"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-passed-320.png",
+      "sha256": "a079467307673e946726087070c85f9856bf5b7c19bdac61967705ccad1022c9"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-passed-390.png",
+      "sha256": "f2f318de14ec714e9c755fa842ea0d03df0b7ccdf49efd5253f60393a9c8e456"
+    },
+    {
+      "file": "unclear-and-history/issue1101-smart-blue-unclear-passed-430.png",
+      "sha256": "5b1d756e865e136e54fb862e7912827d1a4936af4daaa989c2ebdb3f514cf441"
+    }
+  ],
+  "realHttpPg": {
+    "commit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+    "dirty": false,
+    "selectedRecordGroups": 14,
+    "initialReasonVerdicts": [
+      "incorrect",
+      "unclear"
+    ],
+    "widths": [
+      390,
+      1440
+    ],
+    "rebuiltHttpPrisma": true,
+    "extraReadJudgments": 0,
+    "result": "result.json",
+    "raw": "raw/ci-b69bc197-backend-student-learning.log.json",
+    "note": "Each initial receipt persisted with its original verdict, survived reload, allowed supplementation,503/refresh and same-request retry, then correct and actual completion; initial receipt retained after rebuild. First fixture-binary-verdict failure retained separately."
+  },
+  "formalCI": {
+    "commit": "b69bc197b2b60cfd7ae65fd0d0b37f95071cb452",
+    "run": "20261025-024701-83842",
+    "scope": "default partial backend-student-learning + frontend-student-learning",
+    "backend": {
+      "tests": 868,
+      "passed": 847,
+      "failed": 0,
+      "skipped": 21
+    },
+    "frontend": {
+      "tests": 310,
+      "passed": 310,
+      "failed": 0,
+      "skipped": 0
+    },
+    "browser": {
+      "tests": 383,
+      "passed": 383,
+      "failed": 0,
+      "skipped": 0
+    },
+    "execution": {
+      "phase": "student-learning-browser",
+      "elapsedMs": 514749,
+      "result": "executed",
+      "cacheDecision": "no-record",
+      "exitCode": 0,
+      "cached": true,
+      "cacheWriteReason": "stored"
+    }
+  }
+}
