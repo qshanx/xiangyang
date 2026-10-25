@@ -870,6 +870,17 @@ fi
 
 # Production release checks are read-only; do not register acceptance users.
 
+# A staged, hash-pinned V18 package is an explicit content update. The business
+# version service owns the write; no general database/SSH permission is added.
+(
+  cd "$backend_dir"
+  node dist/knowledge-admin/grade7-math-v18-release-import.cli.js \
+    "$backup_dir/database.dump" "$(dirname "$(dirname "$grade7_math_triangle_candidate_root")")" \
+    > "$backup_dir/grade7-math-v18-import.json"
+  # Emit only the final machine receipt, never the private source content.
+  tail -n 1 "$backup_dir/grade7-math-v18-import.json"
+)
+
 rm -f "$rag_maintenance_marker"
 trap - ERR
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then

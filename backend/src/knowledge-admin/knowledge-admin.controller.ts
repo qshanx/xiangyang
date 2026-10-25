@@ -402,7 +402,7 @@ export class KnowledgeAdminController {
   ) {
     this.assertVersionReaderQuery(req, ['cursor', 'limit'])
     return this.documentVersionReader.listVersions({
-      actorId: this.versionReaderActor(req), documentId: this.versionReaderDocumentId(documentId), cursor: this.versionReaderCursor(cursor), limit: this.versionReaderLimit(limit),
+      actorId: this.versionReaderActor(req), activeRole: this.versionReaderRole(req), documentId: this.versionReaderDocumentId(documentId), cursor: this.versionReaderCursor(cursor), limit: this.versionReaderLimit(limit),
     })
   }
 
@@ -419,7 +419,7 @@ export class KnowledgeAdminController {
     const normalizedVersionRef = this.versionReaderVersionRef(versionRef)
     this.assertVersionBelongsToDocument(normalizedVersionRef, normalizedDocumentId)
     return this.documentVersionReader.listOutline({
-      actorId: this.versionReaderActor(req), documentId: normalizedDocumentId, versionRef: normalizedVersionRef, cursor: this.versionReaderCursor(cursor), limit: this.versionReaderLimit(limit),
+      actorId: this.versionReaderActor(req), activeRole: this.versionReaderRole(req), documentId: normalizedDocumentId, versionRef: normalizedVersionRef, cursor: this.versionReaderCursor(cursor), limit: this.versionReaderLimit(limit),
     })
   }
 
@@ -437,7 +437,7 @@ export class KnowledgeAdminController {
     this.assertVersionBelongsToDocument(normalizedLeftVersionRef, normalizedDocumentId)
     this.assertVersionBelongsToDocument(normalizedRightVersionRef, normalizedDocumentId)
     return this.documentVersionReader.compareReadyVersions({
-      actorId: this.versionReaderActor(req), documentId: normalizedDocumentId, leftVersionRef: normalizedLeftVersionRef, rightVersionRef: normalizedRightVersionRef,
+      actorId: this.versionReaderActor(req), activeRole: this.versionReaderRole(req), documentId: normalizedDocumentId, leftVersionRef: normalizedLeftVersionRef, rightVersionRef: normalizedRightVersionRef,
     })
   }
 
@@ -517,12 +517,12 @@ export class KnowledgeAdminController {
 
   @Get('documents/:docId/content') @Permission('knowledge_base:view')
   getDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Query('format') format?: string, @Req() req?: any) {
-    return this.service.getDocumentContent(docId, format, req?.user?.id)
+    return this.service.getDocumentContent(docId, format, req?.user?.id, req?.user?.activeRole)
   }
 
   @Get('documents/:docId/file') @Permission('knowledge_base:view')
-  async getDocumentFile(@Param('docId', ParseIntPipe) docId: number, @Res() res: Response) {
-    const file = await this.service.getDocumentFile(docId)
+  async getDocumentFile(@Param('docId', ParseIntPipe) docId: number, @Res() res: Response, @Req() req?: any) {
+    const file = await this.service.getDocumentFile(docId, req?.user?.id, req?.user?.activeRole)
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
     if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
     if ('stream' in file) {
@@ -537,6 +537,11 @@ export class KnowledgeAdminController {
   saveDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Body() body: { text: string }) {
     if (!body.text) throw new BadRequestException('内容不能为空')
     return this.service.saveDocumentContent(docId, body.text)
+  }
+
+  private versionReaderRole(req: any): string {
+    if (typeof req?.user?.activeRole !== 'string' || !req.user.activeRole) throw new ForbiddenException('缺少当前角色')
+    return req.user.activeRole
   }
 
   private versionReaderActor(req: any): string {

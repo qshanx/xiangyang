@@ -29,6 +29,8 @@ import { TUTOR_QUALITY_FEEDBACK } from '../src/learning-core/public/v1'
 import { BlockifyService } from '../src/blockify/blockify.service'
 import { EmbeddingService } from '../src/rag/embedding.service'
 import { DocumentVersionQualityReviewService } from '../src/knowledge-admin/document-version-quality-review.service'
+import { readStructuredTextbookPackageV3 } from '../src/knowledge-admin/structured-textbook-package-v3'
+import { checkV18Readback } from '../src/knowledge-admin/grade7-math-v18-release-import.cli'
 
 const databaseUrl = process.env.ISSUE1074_DATABASE_URL
 
@@ -163,16 +165,16 @@ async function eventually<T>(operation: () => Promise<T | undefined>, message: s
     { provide: BlockifyService, useFactory: (prisma: PrismaClient) => new BlockifyService(prisma), inject: ['PRISMA'] },
     {
       provide: KnowledgeAdminService,
-      useFactory: (prisma: PrismaClient, blockify: BlockifyService, reader: DocumentVersionReaderService) => new KnowledgeAdminService(
+      useFactory: (prisma: PrismaClient, blockify: BlockifyService, reader: DocumentVersionReaderService, cutover: DocumentVersionWriteCutover, storage: LocalDocumentVersionSourceStorage) => new KnowledgeAdminService(
         prisma,
         {} as DocumentParserService,
         blockify,
         {} as any,
         {} as any,
         {} as DocumentImportService,
-        reader,
+        reader, cutover, storage,
       ),
-      inject: ['PRISMA', BlockifyService, DocumentVersionReaderService],
+      inject: ['PRISMA', BlockifyService, DocumentVersionReaderService, DocumentVersionWriteCutover, DOCUMENT_VERSION_SOURCE_STORAGE],
     },
     { provide: TUTOR_QUALITY_FEEDBACK, useValue: {} },
     { provide: DocumentParserService, useValue: {} },
@@ -213,6 +215,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
   fixtureVectorGate.vectors.clear()
   const previousRoot = process.env.ISSUE1074_SOURCE_ROOT
   const previousIncoming = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
+  const previousCutover = process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER
   const previousCwd = process.cwd()
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined
@@ -222,6 +225,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
   let targetKbId: number | undefined
   try {
     for (const directory of ['incoming', 'staging', 'source']) await mkdir(join(root, directory), { recursive: true })
+    process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = 'enabled'
     process.env.ISSUE1074_SOURCE_ROOT = root
     process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT = join(root, 'incoming')
     process.chdir(root)
@@ -231,6 +235,10 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     userId = user.id
     const outsider = await prisma.user.create({ data: { username: `i1074-outsider-${suffix}`, password: 'synthetic', name: 'Issue 1074 outsider fixture' } })
     outsiderId = outsider.id
+    const role = (name: string) => prisma.role.upsert({ where: { name }, update: {}, create: { name, displayName: 'Synthetic ' + name } })
+    const [teacherRole, superRole, reviewRole] = await Promise.all([role('teacher'), role('admin_super'), role('admin_authorized')])
+    await prisma.userRole.createMany({ data: [{ userId: user.id, roleId: teacherRole.id }, { userId: user.id, roleId: superRole.id }, { userId: outsider.id, roleId: teacherRole.id }] })
+
     const grade = await prisma.grade.create({ data: { code: `i1074g${suffix}`, name: '七年级' } })
     const subject = await prisma.subject.create({ data: { code: `i1074m${suffix}`, name: '数学' } })
     const textbook = await prisma.textbook.create({ data: { name: `issue1074-textbook-${suffix}` } })
@@ -243,9 +251,11 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
 
     app = await NestFactory.create(StructuredRagHttpModule, { logger: false, abortOnError: false })
     app.use((req: any, _res: any, next: () => void) => {
+      const activeRole = req.headers['x-test-active-role'] || (req.headers['x-test-role'] === 'admin_super' ? 'admin_super' : 'teacher')
       req.user = {
+        activeRole,
         id: req.headers['x-test-user'] === 'outsider' ? outsider.id : user.id,
-        roles: req.headers['x-test-role'] === 'admin_super' ? ['admin_super'] : [],
+        roles: [activeRole],
         permissions: req.headers['x-test-permission'] ? ['knowledge_base:view'] : [],
       }
       next()
@@ -255,7 +265,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     const api = await app.getUrl()
     const headers = { 'x-test-role': 'admin_super' }
 
-    const pages = ['如图1-1，教材正文：能够完全重合的两个图形称为全等图形。', '第二页目录边界保留为原书来源。']
+    const pages = ['如图1-1，教材正文：能够完全重合的两个图形称为全等图形。填写（    ）。', '第二页目录边界保留为原书来源。原解填写（    ）。']
     const sourcePdf = await twoPagePdf(pages)
     const sourceHash = sha256(sourcePdf)
     const archive = new AdmZip()
@@ -558,8 +568,102 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(resumedReceipt.versionRef, resumed.versionRef)
     assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, resumed.id)
 
+    // Exercise the native V18 path through the same HTTP, compiler and real
+    // isolated PostgreSQL boundary; parser-only checks cannot prove readback.
+    const image = await require('sharp')({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).webp({ lossless: true }).toBuffer()
+    const fullSpan = (page: number) => ({ physicalPageNumber: page, start: 0, end: Array.from(pages[page - 1]).length })
+    const nativePoint = { knowledgePointRef: 'native:k1', lessonRef: 'native:l1', name: '全等图形', textbookDefinition: pages[0].replace(/ {4}/g, ''), definitionSourceSpans: [fullSpan(1)], figureRefs: ['native:f1'], reviewState: 'pending_human_review', aiExplanation: { label: 'AI整理', reviewState: 'pending_human_review', learningGoal: '理解完全重合。', article: '完全重合要求形状与大小一致。' } }
+    const nativeCard = { questionRef: 'native:q1', lessonRef: 'native:l1', role: 'exercise', sourceColumn: '思考与练习', stem: pages[0], parts: [], options: [], sourceSpans: [fullSpan(1)], figureRefs: ['native:f1'], knowledgePointRefs: ['native:k1'], mappingRationale: '比较全等图形。', reviewState: 'pending_human_review', answerKey: null, scoring: { mode: 'unscored', answerKey: null }, sourceSolution: { text: pages[1].replace(/ {4}/g, ''), sourceSpans: [fullSpan(2)], figureRefs: [] } }
+    const nativeCards = { schemaVersion: 'xiangyang.textbook-question-cards/local-v3', sourceSha256: sourceHash, cards: [nativeCard, { ...nativeCard, questionRef: 'native:q2', lessonRef: 'native:l2', role: 'activity', stem: '', parts: [{ partRef: 'native:p1', text: pages[1], subparts: [{ partRef: 'native:p2', text: pages[1] }] }], sourceSpans: [fullSpan(2)], figureRefs: [], sourceSolution: null, contextQuestionRefs: ['native:q1'] }] }
+    const nativeBook = { schemaVersion: 'xiangyang.textbook-local-review/v3', sourceSha256: sourceHash, revision: 'native-v18-fixture', textbook: { textbookRef: 'native:book', sourceSha256: sourceHash, physicalPageCount: 2 }, limits: payload.bookPackage.limits,
+      sourceCatalog: { sourcePages: payload.bookPackage.sourceCatalog.sourcePages, figures: [{ figureRef: 'native:f1', physicalPageNumber: 1, normalizedLTRB: [.1, .1, .5, .5], ownerQuestionRefs: ['native:q1'], knowledgePointRefs: ['native:k1'] }] },
+      structure: { chapters: [{ chapterRef: 'native:c1', title: '第一章 图形初步', lessons: [{ lessonRef: 'native:l1', sectionCode: '1-1', title: '图形的全等', sourcePageRefs: ['source-page:001'], knowledgePoints: [nativePoint], questionRefs: ['native:q1'] }, { lessonRef: 'native:l2', sectionCode: '1-2', title: '跨节回顾', sourcePageRefs: ['source-page:002'], knowledgePoints: [], questionRefs: ['native:q2'] }] }] },
+      deliveryAssets: [{ figureRef: 'native:f1', dataUrl: 'data:image/webp;base64,' + image.toString('base64'), sha256: sha256(image), originalPngSha256: 'b'.repeat(64), encoding: 'lossless_webp' }] }
+    const nativeManifest = { ...payload.manifest, outline: payload.manifest.outline.map(chapter => ({ ...chapter, sections: [...chapter.sections, { sectionNo: '2', sectionCode: '1-2', sectionTitle: '跨节回顾', pageNumber: 2 }] })), source: { ...payload.manifest.source, edition: 'native-v18-fixture' } }
+    const nativeForm = () => {
+      const form = new FormData(); form.set('sourceKnowledgeBaseId', String(sourceKb.id))
+      for (const [key, value] of Object.entries({ manifest: nativeManifest, bookPackage: nativeBook, questionCards: nativeCards })) form.set(key, new Blob([JSON.stringify(value)], { type: 'application/json' }), key + '.json')
+      return form
+    }
+    const nativeUrl = `${api}/knowledge-admin/${targetKb.id}/source-bundles/${encodeURIComponent(archived.body.bundleRef)}/verified-textbook-import`
+    const nativeAccepted = await json(await fetch(nativeUrl, { method: 'POST', headers, body: nativeForm() }))
+    assert.equal(nativeAccepted.status, 201, JSON.stringify(nativeAccepted.body))
+    const nativeVersion = await eventually(async () => {
+      const row = await prisma.knowledgeDocumentVersion.findFirst({ where: { documentId, generation: resumed.generation + 1 } })
+      if (row?.status === 'failed') throw new Error(`native V18 import failed: ${row.failureCode}`)
+      return row?.status === 'ready' ? row : undefined
+    }, 'native V18 did not become ready')
+    await writeFile(join(root, 'native-book.json'), JSON.stringify(nativeBook)); await writeFile(join(root, 'native-cards.json'), JSON.stringify(nativeCards))
+    const nativeExpected = await readStructuredTextbookPackageV3({ bookPackagePath: join(root, 'native-book.json'), questionCardsPath: join(root, 'native-cards.json'), source: nativeManifest.source, pageTexts: pages, reviewedOutline: nativeManifest.outline })
+    const nativeRows = await prisma.documentVersionContent.findMany({ where: { documentVersionId: nativeVersion.id }, orderBy: { sortOrder: 'asc' } })
+    checkV18Readback(nativeExpected, nativeRows, nativeVersion.artifactManifest)
+    const pinnedReplay = await prisma.knowledgeDocumentVersion.findFirst({ where: {
+      document: { knowledgeBaseId: targetKb.id }, sourceFileHash: sourceHash, status: 'ready',
+      AND: [
+        { artifactManifest: { path: ['structuredTextbook', 'packageSha256'], equals: sha256(JSON.stringify(nativeBook)) } },
+        { artifactManifest: { path: ['structuredTextbook', 'questionCardsSha256'], equals: sha256(JSON.stringify(nativeCards)) } },
+      ],
+    }, orderBy: { id: 'desc' } })
+    assert.equal(pinnedReplay?.id, nativeVersion.id)
+    const nativePreview = await json(await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, { headers }))
+    assert.equal(nativePreview.status, 200)
+    assert.equal(nativePreview.body.fileInfo.versionRef, nativeVersion.versionRef)
+    assert.deepEqual(nativePreview.body.structuredTextbook, (nativeVersion.artifactManifest as any).structuredTextbook)
+    assert.equal(nativePreview.body.structuredTextbook.counts.questionCards, 2)
+    assert.equal(nativePreview.body.plainText, pages.map((text, i) => `[第${i + 1}页]\n${text}`).join('\n\n'))
+    assert.deepEqual(nativePreview.body.contents.find((row: any) => row.metadata?.questionCard?.questionRef === 'native:q2').metadata.questionCard.contextQuestionRefs, ['native:q1'])
+    const nativeChunks = await prisma.documentVersionChunk.findMany({ where: { documentVersionId: nativeVersion.id } })
+    assert(nativeChunks.length > 0)
+    assert(nativeChunks.every(row => !((row.metadata as any)?.structuredKinds || []).some((kind: string) => ['question_card', 'lesson_module'].includes(kind))))
+    assert.equal((await fetch(`${api}/knowledge-admin/documents/${documentId}/content`, { headers: { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view' } })).status, 403)
+    const crossLessonCard: any = nativePreview.body.contents.find((row: any) => row.metadata?.questionRef === 'native:q2')?.metadata.questionCard
+    const crossLessonPoint: any = nativePreview.body.contents.find((row: any) => row.metadata?.knowledgePoint?.knowledgePointRef === 'native:k1')?.metadata.knowledgePoint
+    assert.equal(crossLessonPoint.lessonRef, 'native:l1')
+    assert.equal(crossLessonCard.lessonRef, 'native:l2')
+    assert.deepEqual(crossLessonCard.knowledgePointRefs, ['native:k1'])
+    assert.equal(nativePreview.body.structuredTextbook.counts.lessons, 2)
+    const nativeFileUrl = `${api}/knowledge-admin/documents/${documentId}/file`
+    assert.equal((await fetch(nativeFileUrl, { headers: { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view' } })).status, 403, 'global permission cannot bypass the PDF knowledge-base grant')
+    const nativeFile = await fetch(nativeFileUrl, { headers: { 'x-test-permission': 'knowledge_base:view' } })
+    assert.equal(nativeFile.status, 200); assert.match(nativeFile.headers.get('content-type') || '', /application\/pdf/)
+    assert.equal(sha256(Buffer.from(await nativeFile.arrayBuffer())), sourceHash)
+    process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = 'disabled'
+    try {
+      const publishedFile = await fetch(nativeFileUrl, { headers: { 'x-test-permission': 'knowledge_base:view' } })
+      assert.equal(publishedFile.status, 200, 'published PDF reads must not depend on the write cutover switch')
+      assert.equal(sha256(Buffer.from(await publishedFile.arrayBuffer())), sourceHash)
+    } finally { process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = 'enabled' }
+    const legacyPdf = await twoPagePdf(['legacy']), legacyPath = join(root, 'legacy-source.pdf')
+    await writeFile(legacyPath, legacyPdf)
+    const legacyDoc = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: targetKb.id, uploadedById: user.id, fileName: 'synthetic-legacy.pdf', fileType: 'pdf', fileSizeBytes: legacyPdf.length, filePath: legacyPath, fileHash: sha256(legacyPdf) } })
+    const legacyFileUrl = `${api}/knowledge-admin/documents/${legacyDoc.id}/file`
+    assert.equal((await fetch(legacyFileUrl, { headers: { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view' } })).status, 403)
+    const legacyFile = await fetch(legacyFileUrl, { headers: { 'x-test-permission': 'knowledge_base:view' } })
+    assert.equal(legacyFile.status, 200); assert.equal(sha256(Buffer.from(await legacyFile.arrayBuffer())), sha256(legacyPdf))
+    await prisma.userRole.create({ data: { userId: outsider.id, roleId: reviewRole.id } })
+    await prisma.knowledgeBasePermission.create({ data: { knowledgeBaseId: targetKb.id, grantType: 'role', grantId: reviewRole.id, permissionLevel: 'view', createdById: user.id } })
+    const currentTeacher = { 'x-test-user': 'outsider', 'x-test-permission': 'knowledge_base:view', 'x-test-active-role': 'teacher' }
+    const protectedReads = [nativeFileUrl, `${api}/knowledge-admin/documents/${documentId}/content`, `${api}/knowledge-admin/documents/${documentId}/versions?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/${encodeURIComponent(nativeVersion.versionRef)}/outline?limit=10`, `${api}/knowledge-admin/documents/${documentId}/versions/compare?leftVersionRef=${encodeURIComponent(nativeVersion.versionRef)}&rightVersionRef=${encodeURIComponent(resumed.versionRef)}`]
+    for (const url of protectedReads) assert.equal((await fetch(url, { headers: currentTeacher })).status, 403, 'inactive role grant cannot authorize the current teacher session')
+    const activeReviewFile = await fetch(nativeFileUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_authorized' } })
+    assert.equal(activeReviewFile.status, 200); assert.equal(sha256(Buffer.from(await activeReviewFile.arrayBuffer())), sourceHash)
+    await prisma.userRole.create({ data: { userId: outsider.id, roleId: superRole.id } })
+    for (const url of protectedReads) assert.equal((await fetch(url, { headers: currentTeacher })).status, 403, 'inactive admin_super cannot authorize the current teacher session')
+    for (const url of protectedReads) assert.equal((await fetch(url, { headers: { 'x-test-permission': 'knowledge_base:view', 'x-test-active-role': 'unowned-role' } })).status, 403, 'a claimed unowned role cannot use a direct user grant')
+    const activeSuperFile = await fetch(nativeFileUrl, { headers: { ...currentTeacher, 'x-test-active-role': 'admin_super' } })
+    assert.equal(activeSuperFile.status, 200); assert.equal(sha256(Buffer.from(await activeSuperFile.arrayBuffer())), sourceHash)
+    assert.equal(crossLessonPoint.textbookDefinition, pages[0])
+    const canonicalQuestion: any = nativePreview.body.contents.find((row: any) => row.metadata?.questionRef === 'native:q1')?.metadata.questionCard
+    assert.equal(canonicalQuestion.sourceSolution.text, pages[1])
+    const nativeReplay = await json(await fetch(nativeUrl, { method: 'POST', headers, body: nativeForm() }))
+    assert.equal(nativeReplay.body.versionRef, nativeVersion.versionRef)
+    assert.equal(nativeReplay.body.reused, true)
+    assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, nativeVersion.id)
+    assert.equal((await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { id: resumed.id } })).status, 'ready')
+
     await writeIssue1074Evidence({
       evidenceSchema: 'xiangyang.issue1074.isolated-http-readback/v1',
+      nativeV18: { versionRef: nativeVersion.versionRef, counts: nativePreview.body.structuredTextbook.counts, contents: nativeRows.length, chunks: nativeChunks.length, exactReadback: true, canonicalDefinitionAndSolutionSpaces: true, crossLesson: { questionLesson: crossLessonCard.lessonRef, pointRef: crossLessonCard.knowledgePointRefs[0], pointLesson: crossLessonPoint.lessonRef }, unauthorizedStatus: 403, unauthorizedFileStatus: 403, writeDisabledPublishedFileExact: true, activeRole: { inactiveRoleGrantDenied: true, currentRoleGrantReadsSamePdf: true, inactiveSuperDenied: true, unownedRoleDenied: true, currentSuperReadsSamePdf: true }, legacyFile: { authorizedStatus: 200, unauthorizedStatus: 403, bytesEqual: true }, authorizedFileSha256: sourceHash, replayedSameVersion: true },
       commit: process.env.ISSUE1074_EVIDENCE_COMMIT || 'unspecified',
       environment: {
         database: 'isolated local PostgreSQL only',
@@ -614,6 +718,8 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     fixtureVectorGate.failuresRemaining = 0
     fixtureVectorGate.vectors.clear()
     process.chdir(previousCwd)
+    if (previousCutover === undefined) delete process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER
+    else process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER = previousCutover
     if (previousRoot === undefined) delete process.env.ISSUE1074_SOURCE_ROOT
     else process.env.ISSUE1074_SOURCE_ROOT = previousRoot
     if (previousIncoming === undefined) delete process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT

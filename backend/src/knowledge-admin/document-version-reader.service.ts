@@ -8,7 +8,7 @@ const HASH = /^[a-f0-9]{64}$/
 const VERSION_SORT = 'generation:desc,versionRef:desc'
 const OUTLINE_SORT = 'chapterNo:asc,sortOrder:asc,outlineRef:asc'
 
-type ReadContext = { actorId: string; documentId: number; cursor?: string; limit: number }
+type ReadContext = { actorId: string; activeRole: string; documentId: number; cursor?: string; limit: number }
 type VersionReadContext = ReadContext & { versionRef: string }
 
 @Injectable()
@@ -24,7 +24,7 @@ export class DocumentVersionReaderService {
     const binding = { actorId: input.actorId, documentId: input.documentId, view: 'versions' as const, sort: VERSION_SORT, limit: input.limit }
     const after = input.cursor === undefined ? undefined : this.readVersionLast(this.cursors.open(input.cursor, binding))
     return this.storage(async () => {
-      await this.authorizeDocument(input.documentId, input.actorId)
+      await this.authorizeDocument(input.documentId, input.actorId, input.activeRole)
       const rows = await (this.prisma as any).knowledgeDocumentVersion.findMany({
         where: {
           documentId: input.documentId,
@@ -48,7 +48,7 @@ export class DocumentVersionReaderService {
     const binding = { actorId: input.actorId, documentId: input.documentId, versionRef: input.versionRef, view: 'outline' as const, sort: OUTLINE_SORT, limit: input.limit }
     const after = input.cursor === undefined ? undefined : this.readOutlineLast(this.cursors.open(input.cursor, binding))
     return this.storage(async () => {
-      await this.authorizeDocument(input.documentId, input.actorId)
+      await this.authorizeDocument(input.documentId, input.actorId, input.activeRole)
       const version = await this.version(input.documentId, input.versionRef)
       this.assertVersion(version)
       const rows = await (this.prisma as any).documentOutlineVersion.findMany({
@@ -81,7 +81,7 @@ export class DocumentVersionReaderService {
       throw new ConflictException('比较版本必须属于同一逻辑文档且彼此不同')
     }
     return this.storage(async () => {
-      await this.authorizeDocument(input.documentId, input.actorId)
+      await this.authorizeDocument(input.documentId, input.actorId, input.activeRole)
       const rows = await (this.prisma as any).knowledgeDocumentVersion.findMany({
         where: { documentId: input.documentId, versionRef: { in: [input.leftVersionRef, input.rightVersionRef] } },
         select: this.versionSelect(),
@@ -113,16 +113,19 @@ export class DocumentVersionReaderService {
    * Controller permissions grant access to the administration capability;
    * this check grants access to the particular knowledge base.
    */
-  async authorizeDocument(documentId: number, actorId: string) {
+  async authorizeDocument(documentId: number, actorId: string, activeRole: string) {
     const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: documentId }, select: { id: true, knowledgeBaseId: true } })
     if (!document) throw new NotFoundException('文档不存在')
+    if (typeof activeRole !== 'string' || !activeRole) throw new ForbiddenException('缺少当前角色')
     const userId = Number(actorId.slice('user:'.length))
     const roles = await (this.prisma as any).userRole.findMany({
-      where: { userId },
+      where: { userId, role: { name: activeRole } },
       include: { role: { select: { name: true } } },
     })
-    if (roles.some((membership: any) => membership.role?.name === 'admin_super')) return document
-    const roleIds = roles.map((membership: any) => membership.roleId).filter((roleId: unknown) => Number.isSafeInteger(roleId))
+    const currentRoles = roles.filter((membership: any) => membership.role?.name === activeRole)
+    if (currentRoles.length === 0) throw new ForbiddenException('当前角色不可用')
+    if (activeRole === 'admin_super') return document
+    const roleIds = currentRoles.map((membership: any) => membership.roleId).filter((roleId: unknown) => Number.isSafeInteger(roleId))
     const grants: any[] = [{ grantType: 'user', grantId: userId }]
     if (roleIds.length > 0) grants.push({ grantType: 'role', grantId: { in: roleIds } })
     const permissions = await (this.prisma as any).knowledgeBasePermission.findMany({
