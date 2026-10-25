@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -78,7 +78,7 @@ test('independent CLI calls reuse identical inputs despite changing tool call ID
         return { output, report: JSON.parse(readFileSync(join(f.root, report, `${phase}-execution.json`))) }
       }
       const before = existsSync(join(f.root, '.runtime/invocations')) ? f.count() : 0
-      assert.equal(run('first').report.result, 'executed')
+      assert.equal(run('first', { PHOTO_COACH_ENTRY_BROWSER: '1', WRONGBOOK_ORGANIZER_BROWSER: '1', ISSUE1074_EVIDENCE_PATH: '/synthetic/evidence.json', ISSUE1074_EVIDENCE_COMMIT: 'synthetic-commit' }).report.result, 'executed')
       const reused = run('second')
       assert.match(reused.output, /^REUSE /)
       assert.equal(reused.report.result, 'reused')
@@ -88,7 +88,8 @@ test('independent CLI calls reuse identical inputs despite changing tool call ID
       assert.equal(changed.report.result, 'executed')
       assert.equal(changed.report.cacheDecision, 'environment-changed')
       assert.equal(f.count(), before + 2)
-      assert.doesNotMatch(JSON.stringify(changed.report), /VITE_SYNTHETIC_TEST_MODE|synthetic-value-never-logged/)
+      assert.deepEqual(changed.report.environmentChanges, { available: true, added: ['VITE_SYNTHETIC_TEST_MODE'], removed: [], changed: [] })
+      assert.doesNotMatch(JSON.stringify(changed.report), /synthetic-value-never-logged/)
       evidence.push({ phase, result: reused.report.result, cacheDecision: reused.report.cacheDecision,
         semanticChange: changed.report.cacheDecision, actualExecutions: f.count() - before })
     }
@@ -229,5 +230,55 @@ test('browser service URLs and acceptance modes cannot reuse deterministic front
       assert.equal(f.count(), before + 2)
       assert.equal(existsSync(f.record()), false)
     }
+  } finally { f.cleanup() }
+})
+
+
+test('environment diagnostics name added, removed and changed variables without storing their values', async () => {
+  const f = fixture()
+  try {
+    const first = { SYNTHETIC_CHANGED: 'old-secret', SYNTHETIC_REMOVED: 'removed-secret' }
+    await f.run(first)
+    const supplied = { ...f.env, PHOTO_COACH_ENTRY_BROWSER: '1', WRONGBOOK_ORGANIZER_BROWSER: '1', ISSUE1074_EVIDENCE_PATH: '/synthetic/evidence.json', ISSUE1074_EVIDENCE_COMMIT: 'synthetic-commit' }
+    // The wrapper must strip backend flags from its child, without mutating its caller.
+    f.put('frontend/scripts/fake-tests.cjs', readFileSync(join(f.root, 'frontend/scripts/fake-tests.cjs'), 'utf8') +
+      "if(process.env.PHOTO_COACH_ENTRY_BROWSER||process.env.WRONGBOOK_ORGANIZER_BROWSER||process.env.ISSUE1074_EVIDENCE_PATH||process.env.ISSUE1074_EVIDENCE_COMMIT)process.exitCode=1;\n")
+    const stream = { write() {} }
+    assert.equal(await runStage('frontend-student-learning', unit, { cwd: f.root, env: supplied, stdout: stream, stderr: stream }), 0)
+    for (const name of ['PHOTO_COACH_ENTRY_BROWSER', 'WRONGBOOK_ORGANIZER_BROWSER', 'ISSUE1074_EVIDENCE_PATH', 'ISSUE1074_EVIDENCE_COMMIT']) assert.ok(supplied[name], name)
+    await f.run({ ...first, LOCAL_CI_REPORT: '.runtime/local-ci/env-before' })
+    const previous = JSON.parse(readFileSync(f.record(), 'utf8'))
+    await f.run({ SYNTHETIC_CHANGED: 'new-secret', SYNTHETIC_ADDED: 'added-secret', LOCAL_CI_REPORT: '.runtime/local-ci/env-diff' })
+    const report = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/env-diff/frontend-student-learning-execution.json')))
+    assert.equal(report.cacheDecision, 'environment-changed')
+    assert.deepEqual(report.environmentChanges, { available: true, added: ['SYNTHETIC_ADDED'], removed: ['SYNTHETIC_REMOVED'], changed: ['SYNTHETIC_CHANGED'] })
+    const record = readFileSync(f.record(), 'utf8')
+    assert.doesNotMatch(record + JSON.stringify(report), /old-secret|new-secret|removed-secret|added-secret/)
+    assert.ok(report.environmentFingerprint.entries.SYNTHETIC_CHANGED)
+    assert.ok(!('PHOTO_COACH_ENTRY_BROWSER' in report.environmentFingerprint.entries))
+    assert.equal(report.environmentSourceLog, previous.sourceLog)
+    assert.equal(report.environmentCompletedAt, previous.completedAt)
+    const keyMode = statSync(join(f.root, '.runtime/local-ci/stage-cache/environment-hmac-key')).mode & 0o777
+    assert.equal(keyMode, 0o600)
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'environment-change-diagnostics', result: report.result, cacheDecision: report.cacheDecision,
+      environmentChanges: report.environmentChanges, environmentSourceLog: report.environmentSourceLog, environmentCompletedAt: report.environmentCompletedAt,
+      previousSourceMatched: report.environmentSourceLog === previous.sourceLog, previousTimeMatched: report.environmentCompletedAt === previous.completedAt,
+      keyMode: keyMode.toString(8), rawValuesAbsent: !/old-secret|new-secret|removed-secret|added-secret/.test(record + JSON.stringify(report)), callerEnvironmentPreserved: true }))
+  } finally { f.cleanup() }
+})
+
+test('old records without per-variable history remain conservative and explicitly report unavailable diagnostics', async () => {
+  const f = fixture()
+  try {
+    await f.run()
+    const old = JSON.parse(readFileSync(f.record(), 'utf8'))
+    delete old.environmentFingerprint
+    f.put('.runtime/local-ci/stage-cache/frontend-student-learning.json', JSON.stringify(old))
+    await f.run({ NEW_SEMANTIC_INPUT: 'private', LOCAL_CI_REPORT: '.runtime/local-ci/old-env' })
+    const report = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/old-env/frontend-student-learning-execution.json')))
+    assert.equal(report.result, 'executed')
+    assert.equal(report.cacheDecision, 'environment-changed')
+    assert.deepEqual(report.environmentChanges, { available: false, reason: 'missing-history' })
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'legacy-environment-diagnostics', result: report.result, cacheDecision: report.cacheDecision, environmentChanges: report.environmentChanges }))
   } finally { f.cleanup() }
 })
