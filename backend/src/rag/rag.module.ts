@@ -19,6 +19,8 @@ import {
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
   TEACHBACK_CHAT_GATEWAY_ROUTING,
   wrongQuestionGatewayRoutingFromEnv,
+  STUDENT_CHAT_IMAGE_GATEWAY_ROUTING,
+  chatImageGatewayRoutingFromEnv,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { gatewayRuntimeConfig } from '../learning-core/adapters/ai-gateway/gateway-runtime-config'
 
@@ -66,6 +68,10 @@ const gatewayConfig = () => gatewayRuntimeConfig(process.env)
     {
       provide: STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
       useFactory: () => wrongQuestionGatewayRoutingFromEnv(process.env),
+    },
+    {
+      provide: STUDENT_CHAT_IMAGE_GATEWAY_ROUTING,
+      useFactory: () => chatImageGatewayRoutingFromEnv(process.env),
     },
     {
       provide: TEACHBACK_CHAT_GATEWAY_ROUTING,

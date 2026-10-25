@@ -7,7 +7,7 @@ import { runTests } from '../run-core-learning-tests.mjs'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:http'
-import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
+import { copyFileSync, existsSync } from 'node:fs'
 
 for (const suite of ['browser', 'browser-postgres']) test(`${suite} refuses an occupied foreign server before running tests`, async t => {
   const root = mkdtempSync(join(tmpdir(), 'core-preview-owner-'))

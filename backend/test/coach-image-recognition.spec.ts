@@ -5,7 +5,9 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { AiRouterService } from '../src/ai/ai-router.service'
 import { LlmService } from '../src/rag/llm.service'
-import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { ChatGatewayRouting, chatImageGatewayRoutingFromEnv } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { RagModule } from '../src/rag/rag.module'
+import { STUDENT_CHAT_IMAGE_GATEWAY_ROUTING } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { encrypt } from '../src/common/crypto.util'
 const png = Buffer.from([137,80,78,71,13,10,26,10,1,2,3])
 function fixture() {
@@ -32,6 +34,29 @@ test('直连识图沿用适配器及独立 60 秒总超时', async () => {
   await service.recognizeChatImages([{ mimeType: 'image/png', data: png }])
   assert.equal(args[2].timeoutMs, 60000); assert.equal(args[2].modelCode, 'glm-5.3-flash')
   assert.match(args[8][1].content[0].image_url.url, /^data:image\/png;base64,/)
+})
+test('text-only Agent rollout keeps the actual GLM recognition path independent and Nest injects its dedicated route', async () => {
+  process.env.ENCRYPTION_KEY ||= 'synthetic-coach-recognition-test-key'
+  const providers = Reflect.getMetadata('providers', RagModule)
+  assert.ok(providers.some((provider: any) => provider.provide === STUDENT_CHAT_IMAGE_GATEWAY_ROUTING))
+  const injected = Reflect.getMetadata('self:paramtypes', LlmService)
+  assert.ok(injected.some((parameter: any) => parameter.index === 3 && parameter.param === STUDENT_CHAT_IMAGE_GATEWAY_ROUTING))
+  const routing = chatImageGatewayRoutingFromEnv({ STUDENT_V1_SSE_AI_GATEWAY_ENABLED: 'true',
+    STUDENT_CHAT_IMAGE_AI_GATEWAY_ENABLED: 'false', AI_GATEWAY_MODEL_ALIASES: '{"deepseek:deepseek-flash":"coach-deepseek"}' })
+  assert.equal(routing.enabled, false)
+  const { prisma, model } = fixture(); model.encryptedApiKey = encrypt('synthetic-only-key-123')
+  const service = new LlmService(prisma, {} as any, { complete: () => { throw new Error('text gateway must not receive images') } } as any, routing)
+  let recognized = false
+  ;(service as any).callAdapterChat = async () => { recognized = true; return '图片1：2x+3=11' }
+  assert.equal(await service.recognizeChatImages([{ mimeType: 'image/png', data: png }]), '图片1：2x+3=11')
+  assert.equal(recognized, true)
+})
+test('explicit image gateway requires its own alias and never falls back after configuration or provider failure', async () => {
+  const { prisma } = fixture()
+  const env = { STUDENT_V1_SSE_AI_GATEWAY_ENABLED: 'true', AI_GATEWAY_MODEL_ALIASES: '{"deepseek:deepseek-flash":"coach-deepseek"}' }
+  const service = new LlmService(prisma, {} as any, {} as any, chatImageGatewayRoutingFromEnv(env))
+  ;(service as any).callAdapterChat = () => { throw Error('must not fall back') }
+  await assert.rejects(service.recognizeChatImages([{ mimeType: 'image/png', data: png }]), /识图路由尚未配置/)
 })
 test('识图失败安全提示，取消独立统计', async () => {
   const { service, port, rows } = fixture(); port.complete = async () => { throw new Error('SECRET') }

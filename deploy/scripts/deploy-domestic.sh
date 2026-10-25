@@ -31,6 +31,8 @@ frontend_dir="$DEPLOY_PATH/frontend"
 public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
 backend_env_mutated=0
+coach_gateway_mutated=0
+coach_gateway_previous_release=''
 rag_maintenance_marker="$DEPLOY_PATH/.rag-cutover-maintenance"
 # Set before the ERR trap because the fixed triangle ingress can be reached
 # only later in the release. The compensation uses no database or app code.
@@ -151,6 +153,20 @@ rollback() {
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
   fi
+  if (( coach_gateway_mutated == 1 )); then
+    restore_path "$backup_dir/domestic-gateway.env" "$domestic_gateway_env"
+    if [[ -n "$coach_gateway_previous_release" ]]; then
+      (
+        source "$PROJECT_DIR/deploy/targets/domestic-ai-gateway.env"
+        source "$PROJECT_DIR/deploy/scripts/ai-gateway-release-lib.sh"
+        shared_env="$domestic_gateway_env"
+        ln -sfn "$coach_gateway_previous_release" "$DEPLOY_PATH/current.next" &&
+        mv -Tf "$DEPLOY_PATH/current.next" "$DEPLOY_PATH/current" &&
+        start_gateway "$coach_gateway_previous_release" &&
+        verify_gateway "$coach_gateway_previous_release"
+      ) || echo '国内教练网关回滚需管理员处理。' >&2
+    fi
+  fi
   if (( switched == 1 )); then
     echo "发布失败，回滚应用文件: $backup_dir" >&2
     restore_path "$backup_dir/backend-dist" "$backend_dir/dist"
@@ -200,7 +216,12 @@ fi
 # file, so neither PM2 nor the business release needs provider credentials.
 domestic_gateway_env=/data/xiangyang-ai-gateway/shared/.env
 backup_path "$backend_dir/.env" "$backup_dir/backend.env"
+backup_path "$domestic_gateway_env" "$backup_dir/domestic-gateway.env"
+coach_gateway_previous_release="$(readlink -f /data/xiangyang-ai-gateway/current || true)"
+backend_env_mutated=1
+coach_gateway_mutated=1
 node "$PROJECT_DIR/deploy/scripts/ensure-domestic-ai-gateway-env.cjs" "$domestic_gateway_env"
+node "$PROJECT_DIR/deploy/scripts/configure-domestic-coach-agent.cjs" "$domestic_gateway_env" "$backend_dir"
 backend_env_mutated=1
 # The optional voice configuration reads a JSON payload only when one is supplied.
 # A non-interactive release SSH session otherwise keeps stdin open forever.

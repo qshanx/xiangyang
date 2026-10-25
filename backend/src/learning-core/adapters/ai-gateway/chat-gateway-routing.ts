@@ -10,6 +10,7 @@ type GatewayRoutingEnvironment = Record<string, string | undefined>
 export const COURSES_ADMIN_CHAT_GATEWAY_ROUTING = Symbol('COURSES_ADMIN_CHAT_GATEWAY_ROUTING')
 export const STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING = Symbol('STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING')
 export const TEACHBACK_CHAT_GATEWAY_ROUTING = Symbol('TEACHBACK_CHAT_GATEWAY_ROUTING')
+export const STUDENT_CHAT_IMAGE_GATEWAY_ROUTING = Symbol('STUDENT_CHAT_IMAGE_GATEWAY_ROUTING')
 
 export class ChatGatewayRouting {
   private readonly aliases = new Map<string, string>()
@@ -80,4 +81,13 @@ export function wrongQuestionGatewayRoutingFromEnv(env: GatewayRoutingEnvironmen
     STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED:
       env.STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED ?? env.STUDENT_V1_SSE_AI_GATEWAY_ENABLED,
   }, 'STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED')
+}
+
+/** Image recognition can retain its existing route during a text-only rollout. */
+export function chatImageGatewayRoutingFromEnv(env: GatewayRoutingEnvironment): ChatGatewayRouting {
+  return ChatGatewayRouting.fromEnv({
+    ...env,
+    STUDENT_CHAT_IMAGE_AI_GATEWAY_ENABLED:
+      env.STUDENT_CHAT_IMAGE_AI_GATEWAY_ENABLED ?? env.STUDENT_V1_SSE_AI_GATEWAY_ENABLED,
+  }, 'STUDENT_CHAT_IMAGE_AI_GATEWAY_ENABLED')
 }
