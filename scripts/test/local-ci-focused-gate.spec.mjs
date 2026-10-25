@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -586,6 +586,39 @@ node scripts/fixture-config.cjs
     realToolInvocation: true, unchangedPath: true, result: execution.result,
     cacheDecision: execution.cacheDecision, commitProofAbsent: true,
   })
+})
+
+test('configuration binds the executable PATH tool behind a non-executable shadow', t => {
+  const f = fixture(t, [], { commitChange: false })
+  const first = join(f.root, '.runtime/tool-shadow-a'), second = join(f.root, '.runtime/tool-shadow-b')
+  const env = { PATH: `${first}:${second}:${join(f.root, 'bin')}:${fixtureEnv.PATH}` }
+  f.put('.runtime/tool-shadow-a/shasum', '#!/bin/sh\necho synthetic-wrong-shadow >&2\nexit 29\n')
+  chmodSync(join(first, 'shasum'), 0o644)
+  f.put('.runtime/tool-shadow-b/shasum', '#!/bin/sh\necho actual-tool >> .runtime/shasum-calls\necho synthetic-checksum\n')
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+shasum -a 256 scripts/local-ci-config.sh >/dev/null
+node scripts/fixture-config.cjs
+`)
+  const diagnosed = f.gateWithEnv(env, '--check', 'config')
+  f.assertPass(diagnosed)
+  const initialReport = diagnosed.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const initial = JSON.parse(readFileSync(join(f.root, initialReport[1], 'configuration-execution.json')))
+  assert.equal(initial.cacheWriteReason, 'stored')
+  assert.equal(readFileSync(join(f.root, '.runtime/shasum-calls'), 'utf8'), 'actual-tool\n')
+  evidence('executable-path-shadow-initial', f.events(), { actualToolInvoked: true, cacheWriteReason: initial.cacheWriteReason })
+  f.git('add', '.'); f.git('commit', '-qm', 'commit executable PATH tool fixture')
+  f.put('.runtime/tool-shadow-b/shasum', '#!/bin/sh\necho synthetic-executable-tool-changed >&2\nexit 23\n')
+  const result = f.gateWithEnv(env)
+  assert.notEqual(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, /synthetic-executable-tool-changed/)
+  const report = result.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.result, 'failed'); assert.equal(execution.cacheDecision, 'inputs-changed')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('executable-path-shadow-rejected', f.events(), { result: execution.result,
+    cacheDecision: execution.cacheDecision, commitProofAbsent: true })
 })
 
 for (const tool of ['cp', 'chmod', 'awk', 'mv', 'rm', 'install', 'cksum', 'node', 'rmdir', 'rg']) test(`configuration invalidates changed snapshot ${tool} before signing`, t => {

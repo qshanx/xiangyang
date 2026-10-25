@@ -1,7 +1,7 @@
 // Local execution results only. Commit-bound CI proofs remain owned by local-ci.sh.
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -130,7 +130,9 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
       'date', 'sleep', 'ln', 'readlink', 'basename', 'dirname', 'find', 'xargs', 'tee', 'diff', 'cmp', 'env', 'stat', 'touch',
       'hostname', 'ps', 'lsof', 'uname', 'id', 'gzip', 'gunzip', 'unzip', 'install', 'cksum', 'which', 'rmdir', 'rg',
       ...(process.platform === 'darwin' ? ['/usr/sbin/ioreg'] : [])]) {
-      const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => existsSync(path))
+      const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => {
+        try { accessSync(path, constants.X_OK); return lstatSync(realpathSync(path)).isFile() } catch { return false }
+      })
       if (!path) return { disabled: 'missing-config-tool' }
       const resolved = realpathSync(path), stat = lstatSync(resolved)
       if (!stat.isFile()) return { disabled: 'unsupported-file' }
