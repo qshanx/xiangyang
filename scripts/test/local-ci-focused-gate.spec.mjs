@@ -495,7 +495,7 @@ node scripts/fixture-config.cjs
   })
 })
 
-for (const tool of ['cp', 'chmod', 'awk', 'mv', 'rm', 'install', 'cksum', 'node']) test(`configuration invalidates changed snapshot ${tool} before signing`, t => {
+for (const tool of ['cp', 'chmod', 'awk', 'mv', 'rm', 'install', 'cksum', 'node', 'rmdir', 'rg']) test(`configuration invalidates changed snapshot ${tool} before signing`, t => {
   const f = fixture(t, [], { commitChange: false })
   const tools = join(f.root, '.runtime/copy-tools')
   const env = { PATH: `${tools}:${join(f.root, 'bin')}:${fixtureEnv.PATH}` }
@@ -508,11 +508,13 @@ for (const tool of ['cp', 'chmod', 'awk', 'mv', 'rm', 'install', 'cksum', 'node'
 if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
 install -d .runtime/copy-dir
 cp .runtime/copy-input .runtime/copy-a
+rg -q 'synthetic snapshot input' .runtime/copy-input
 chmod 600 .runtime/copy-a
 cksum .runtime/copy-a >/dev/null
 awk '{print}' .runtime/copy-a > .runtime/copy-b
 mv .runtime/copy-b .runtime/copy-c
 rm .runtime/copy-a .runtime/copy-c
+rmdir .runtime/copy-dir
 node scripts/fixture-config.cjs
 `)
   const diagnosed = f.gateWithEnv(env, '--check', 'config')

@@ -126,7 +126,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     for (const tool of ['bash', '/bin/bash', 'sh', 'node', process.execPath, 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb', 'shasum', 'perl',
       'cp', 'chmod', 'awk', 'mv', 'rm', 'mkdir', 'mktemp', 'cat', 'sed', 'grep', 'head', 'tail', 'sort', 'cut', 'tr', 'wc',
       'date', 'sleep', 'ln', 'readlink', 'basename', 'dirname', 'find', 'xargs', 'tee', 'diff', 'cmp', 'env', 'stat', 'touch',
-      'hostname', 'ps', 'lsof', 'uname', 'id', 'gzip', 'gunzip', 'unzip', 'install', 'cksum', 'which']) {
+      'hostname', 'ps', 'lsof', 'uname', 'id', 'gzip', 'gunzip', 'unzip', 'install', 'cksum', 'which', 'rmdir', 'rg']) {
       const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => existsSync(path))
       if (!path) return { disabled: 'missing-config-tool' }
       const resolved = realpathSync(path), stat = lstatSync(resolved)
