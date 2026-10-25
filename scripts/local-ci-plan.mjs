@@ -266,7 +266,7 @@ const issue984TextbookReviewEvidenceFiles = new Set([
 // #1074 版本化预览与 V18 合成路径的五档截图/固定记录，只作为验收材料；
 // 新文件或其他格式仍必须由 CI 规划器显式分类，不能借此放宽范围。
 const issue1074VersionedPreviewEvidenceFiles = new Set([
-  ...['knowledge-base', 'knowledge-base-source', 'knowledge-base-activity', 'knowledge-base-example', 'knowledge-base-practice', 'knowledge-base-image-zoom'].flatMap(name =>
+  ...['knowledge-base', 'knowledge-base-source', 'knowledge-base-activity', 'knowledge-base-example', 'knowledge-base-practice', 'knowledge-base-image-zoom', 'coach-source-before', 'coach-source-open', 'coach-source-return', 'review-native-knowledge', 'review-native-thinking', 'review-native-practice'].flatMap(name =>
     [320, 390, 430, 1024, 1440].map(width => `docs/acceptance/issue1074-grade7-math-structured-rag/v18-ui-screenshots/${name}-${width}.png`)),
   'docs/acceptance/issue1074-grade7-math-structured-rag/v18-isolated-postgres-http-readback.redacted.json',
   'docs/acceptance/issue1074-grade7-math-structured-rag/v18-image-equivalence.redacted.json',

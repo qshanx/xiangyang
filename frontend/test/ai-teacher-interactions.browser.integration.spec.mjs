@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 const baseUrl = process.env.TEST_BASE_URL
 const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
@@ -342,5 +345,81 @@ test('book-blue coach preserves readable layouts, both drawers and the shared si
     await page.waitForSelector('.conversation-sidebar.mobile-open', { hidden: true })
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/book-blue-mobile.png` })
     assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+
+// Controlled API fixture: proves the real page's short-URL navigation contract,
+// not PDF rendering or production authorization. Real PDF/Range is checked online.
+test('coach citation opens a short-lived same-version source URL and returns on five widths without a whole-file Blob request', { skip: skipReason, timeout: 60_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  const hash = 'a'.repeat(64)
+  const evidence = fileURLToPath(new URL('../../.runtime/coach-source-ui-evidence/', import.meta.url))
+  const results = []
+  await mkdir(evidence, { recursive: true })
+  try {
+    for (const width of [320, 390, 430, 1024, 1440]) {
+      const page = await browser.newPage()
+      await page.setViewport({ width, height: 844 })
+      await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-coach-source-test'))
+      const requests = [], errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      let preparePopup
+      const popupReady = new Promise(resolve => { preparePopup = resolve })
+      const onTarget = async target => {
+        if (target.type() !== 'page') return
+        const popup = await target.page()
+        if (!popup || popup === page) return
+        browser.off('targetcreated', onTarget)
+        await popup.setRequestInterception(true)
+        popup.on('request', request => {
+          const url = new URL(request.url())
+          requests.push({ method: request.method(), path: url.pathname, query: [...url.searchParams] })
+          if (url.pathname === '/api/student/source-files/46') {
+            return void request.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Synthetic source navigation</title><p>Navigation fixture only.</p>' })
+          }
+          return void request.continue()
+        })
+        preparePopup(popup)
+      }
+      browser.on('targetcreated', onTarget)
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const url = new URL(request.url())
+        if (url.pathname === '/api/student/chat-sessions/31/messages') {
+          return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: [{ id: 81, role: 'assistant', content: '三角形有三条边。', sources: [{ citationLabel: 'S1', documentId: 46, chunkId: 8, documentVersionId: 19, documentVersionRef: 'document-version:46:2', fileHash: hash, documentName: '合成数学教材.pdf', fileType: 'pdf', pageStart: 7, pageEnd: 7, snippet: '合成来源' }] }] }) })
+        }
+        if (url.pathname === '/api/student/sources/46/access-url') {
+          requests.push({ method: request.method(), path: url.pathname, query: [...url.searchParams] })
+          return void popupReady.then(() => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { url: '/api/student/source-files/46?ticket=synthetic-range-ticket', expiresInSeconds: 300 } }) }))
+        }
+        return void mockApi(request, requests)
+      })
+      await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+      await page.waitForSelector('.source-card', { visible: true })
+      await page.screenshot({ path: join(evidence, `coach-source-before-${width}.png`) })
+      await page.click('.source-card')
+      const popup = await popupReady
+      await popup.setViewport({ width, height: 844 })
+      await popup.waitForFunction(() => location.pathname === '/api/student/source-files/46' && location.hash === '#page=7', { timeout: 10_000 })
+      await popup.screenshot({ path: join(evidence, `coach-source-open-${width}.png`) })
+      assert.equal(requests.filter(item => item.path === '/api/student/learning-sources/file').length, 0, `no entire PDF Blob fetch at ${width}px`)
+      const access = requests.filter(item => item.path === '/api/student/sources/46/access-url')
+      assert.equal(access.length, 1)
+      assert.deepEqual(Object.fromEntries(access[0].query), { fileHash: hash, documentVersionId: '19' })
+      assert.equal(requests.filter(item => item.path === '/api/student/source-files/46').length, 1)
+      await popup.close()
+      await page.bringToFront()
+      assert.equal(new URL(page.url()).searchParams.get('session'), '31')
+      assert.equal(await page.$eval('.chat-input', input => input.value), '')
+      assert.equal(await page.$eval('.source-card', card => card.textContent.includes('合成数学教材.pdf')), true)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      assert.deepEqual(errors, [])
+      await page.screenshot({ path: join(evidence, `coach-source-return-${width}.png`) })
+      results.push({ width, height: 844, synthetic: true, requestedDocument: 46, requestedVersion: '19', sourcePage: 7, accessRequests: access.length, wholeFileRequests: requests.filter(item => item.path === '/api/student/learning-sources/file').length, returnedSession: new URL(page.url()).searchParams.get('session'), horizontalOverflow: false, errors })
+      await page.close()
+    }
+    await writeFile(join(evidence, 'results.json'), JSON.stringify({ synthetic: true, proves: 'real Vue page source URL navigation; fixture is HTML, not PDF decoding or production authorization', results }, null, 2))
   } finally { await browser.close() }
 })

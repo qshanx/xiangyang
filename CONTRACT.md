@@ -219,6 +219,8 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 | GET | `URL /learning-wrong-questions/:wrongQuestionRef` | 路径必须为 `wrong-question:<正整数>` | canonical 安全读侧；仅 `activeRole=student` 本人，经已初始化的 WrongQuestion owner 返回 `{ schemaVersion:1, wrongQuestionRef, status:'pending'\|'resolved', stateVersion, sourceVersion, errorOccurrenceCount, lastOccurredAt, title, subject?, question:{ type, stem, options }, action }`。题目投影仅供该学生的订正 workspace；不返回答案、解析或数据库数字 ID。已停用题的历史错题仍返回题目安全投影与新的 source fence，但 `action` 固定为 `none`；Stage A 的未迁移旧行稳定 `dependency_unavailable`，绝不伪装为 pending。响应 `Cache-Control: no-store`。 |
 | POST | `URL /learning-wrong-questions/:wrongQuestionRef/corrections` | exact `{ schemaVersion:1, answer, expectedSourceVersion, roundRef, expectedRoundStateVersion }`，必传 `Idempotency-Key` | canonical HTTP 只校验本人、稳定引用和已读取的 source fence；只有 `action=submit_correction` 才委托 `LearningUnit.submit_learning_round_correction`。已停用历史题稳定拒绝，不判题、不写错题状态。Round/LearningUnit 继续拥有变式和复测阶段；WrongQuestion private owner 仅接收其已持久化的受信任判定结果。响应 `Cache-Control: no-store`。 |
 
+#1074 普通教练来源打开的消费类型以 `frontend/src/modules/learning-materials.ts` 的 `LearningMaterialsHttpAdapter` 为唯一机器定义，网络提供方复用 `StudentController.getSourceFileAccessUrl` / `getSourceFileByTicket`，不新增路由或响应字段。新增可选 `fileUrl` 能力保留同一文档、revision与历史版本身份；前端严格验证本次文档的相对同源短期链接，失败不降级为整本重下载，不记录或缓存票据。无该能力的旧消费者保留Blob路径；取消、身份失效与晚回包不导航，真实权限及Range仍由现有提供方负责。契约/消费验证见 `frontend/test/learning-materials.spec.mjs`、`coach-preview.spec.mjs`，正式页面接线另由 `ai-teacher-interactions.browser.integration.spec.mjs` 和生产同版PDF路径验证。
+
 ## 当前家长授权投影契约：`URL /api/parent`
 
 ### 当前本人账户契约：`URL /api/parent/account`
@@ -998,6 +1000,8 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 - 学习地图追加可选 steps 数组（短 title 与 Markdown content）；既有 POST map 可为旧图补顺序步骤，并绑定当前题面/地图版本。普通地图持续保留；步骤生成失败不覆盖正文、不暴露协议错误，也不创建新学习阶段。
 - 拍题与辅导图片上传统一接受真实 JPEG/PNG/WebP、单帧、完整可解码且不超过10MiB的文件；超像素/尺寸或损坏图片以明确4xx拒绝，不能进入模型。客户端超过8MiB或长边4096像素时先优化至不超过8MiB；重试复用已准备字节与原请求身份。原辅导2MiB限制同步统一为10MiB，不新增上传接口。
 - 三入口的本地传输字节复用同一 Blob/身份 owner；主拍题消费者使用 `wrong-question-learning-session.ts` 的 `PhotoCaptureUpload` 与 `createPhotoCaptureUploads`，按批次恢复剩余页和原请求身份，不复制学习事实。缺附件、身份变化或本地事务失败均安全停止；只有明确移除才放弃待办，不自动补新请求或上传其他图片。既有 HTTP 形状及服务端幂等不变。
+
+教材复核新版入口（#1074）：`/teacher/textbook-knowledge-review?reviewDocument=522` 只读登记 KB63/document522；先 GET 知识库元数据，再 GET 同一 ready versionRef 的 content。名称与筛选项读取服务器元数据；无旧深链默认新版，旧 course/point 深链仍走原所有权。新增响应字段为零，不写旧课程绑定、审批结论或评分状态；403/版本不符/身份变化/迟到响应失败关闭。复用 StructuredTextbookReader 四栏目；此教师/管理入口尚无同角色短期 PDF 访问能力，原页动作明确显示位置及限制，不借学生 ticket。
 
 ## 语音转写无语音错误（#877，2026-10-25，本地修复）
 

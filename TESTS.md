@@ -76,7 +76,7 @@
 - 来源：[#1066 整组时限授权](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6143861876)，成功标准由 Issue 维护。
 - 资产/节点：`scripts/test/core-learning-runner.spec.mjs` 的 `30-minute whole-suite watchdog` 与 `whole-suite watchdog still rejects unfinished runs`；执行组为本地 CI configuration。
 - 输入/边界：计时参数通过受控 spawn seam 核对；临时 Node 子进程真实执行三个串行延时用例，分别完整结束、被整组截断或单项超时。没有启动业务服务或模拟业务结果。
-- 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。先红 1 失败/1 通过；仅修改 browser 外层默认值后整文件 12/12、零跳过通过。
+- 命令：`node --test scripts/test/core-learning-runner.spec.mjs`。历史18分钟阶段先红 1 失败/1 通过，随后整文件12/12零跳过；2026-10-25 #1074 的30分钟合同保留旧默认值目标红例（1080000≠1800000），修正后13/13、零跳过。实际完整浏览器另行验收，不由该合同单测推导。
 - 未验证边界：计时合同通过不代表完整浏览器或新提交 CI 已通过，实际统一门禁结果以 #1066 为准。
 
 ### TEST-CI-DOC-SCOPE-001
@@ -524,5 +524,11 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 #1074 目录HTTP覆盖带教材catalog的textbook版本与无catalog的generic版本；后者经业务HTTP自然生成空outline表，再验证同代只读投影和角色/grant。测试启动复用main.ts的BigInt序列化语义，不删除ready目录行造夹具。
 
 - #1074 补正：`learning-evidence-ask.spec.ts` 在 ISSUE1074 隔离数据库启用真实消息/Evidence/outbox事务读回；`structured-textbook-v3-reader.spec.mjs` 的完整管理页面逐宽操作四栏目。当前源码指纹与30张合成PNG见 `docs/acceptance/issue1074-grade7-math-structured-rag/review-correction-20261025.md`。
+
+- #1074 目录起页：实际OutlineService/RetrievalService验证早页前置定义保留但章节定位使用本节原栏目；真实Nest/隔离PostgreSQL经业务导入自然创建跨节引用，再核对目录与全部ready内容不变。同页接续保留原栏目末页；同版图清单定位及实际SourceCitation解析保证准确页，图号歧义不伪造定位，不把图片或题卡文本送入通用RAG。
+
+- #1074 学生自然问法：实际RetrievalService保护当前v3精确定义优先、旧解析器排名不扩展、历史定义不覆盖当前追问；正式网页学生问答结果与模型自造例子的错误、纠正分别记录Issue。
+
+- #1074 教练原书按需读取：既有 learning-materials/coach-preview 单测覆盖同版fileUrl与恶意URL/取消/身份/失败恢复/旧Blob兼容；ai-teacher-interactions五宽真实Vue受控接口验证不走整册Blob，生产PDF实际Range与打开另验。
 
 #877 无语音分类沿用网关`transcription.spec.mjs`、后端`http-voice-transcription.adapter.spec.ts`/`student-voice-input.service.spec.ts`及Controller公开multipart HTTP回归和既有AI教练/错题辅导浏览器入口：覆盖严格错误映射与序列化、原关闭/权限/配额/取消保护，以及三种宿主五宽的无语音草稿保留、重录和仅手动发送。`core-learning-runner.spec.mjs`验证端口被占用、旧就绪日志及自身独立端口正例，禁止借用外部应用。受控HTTP响应与真实提供商诊断分别记在Issue #877，不以夹具识别替代实际麦克风验收。

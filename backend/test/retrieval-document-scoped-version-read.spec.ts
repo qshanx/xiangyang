@@ -171,3 +171,185 @@ test('已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生�
     else process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS = previousIds
   }
 })
+
+test('native目录起页使用本节原栏目，前置知识仍可引用原来的页码', async () => {
+  const pdf = grade7Pdf()
+  const chapters = [
+    { title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-4', sectionCode: '1-4', title: '利用三角形全等测距离' }, { lessonRef: 'lesson:1-5', sectionCode: '1-5', title: '特殊化' }] },
+    { title: '第三章 勾股定理', lessons: [{ lessonRef: 'lesson:3-3', sectionCode: '3-3', title: '勾股定理的应用举例' }] },
+    { title: '第四章 实数', lessons: [{ lessonRef: 'lesson:4-1', sectionCode: '4-1', title: '无理数' }] },
+  ]
+  const sources = [
+    { pageNumber: 24, metadata: { lessonRef: 'lesson:1-4', sourcePages: [24], ragEligible: true } },
+    { pageNumber: 40, metadata: { lessonRef: 'lesson:1-4', sourcePages: [40, 41, 42], sourceOnly: true } },
+    { pageNumber: 43, metadata: { lessonRef: 'lesson:1-5', sourcePages: [43], sourceOnly: true } },
+    { pageNumber: 85, metadata: { lessonRef: 'lesson:3-3', sourcePages: [85], ragEligible: true } },
+    { pageNumber: 92, metadata: { lessonRef: 'lesson:3-3', sourcePages: [92, 93], sourceOnly: true } },
+    { pageNumber: 103, metadata: { lessonRef: 'lesson:4-1', sourcePages: [103], ragEligible: true } },
+  ]
+  const originalSources = structuredClone(sources)
+  const chunks = [
+    { id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '全等三角形的对应边相等，对应角相等。', metadata: { sectionCode: '1-4', sectionPath: '利用三角形全等测距离', pageStart: 24, pageEnd: 24 } },
+    { id: 72, chunkIndex: 1, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '利用三角形全等测距离的本节正文。', metadata: { sectionCode: '1-4', sectionPath: '利用三角形全等测距离', pageStart: 40, pageEnd: 42 } },
+  ]
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '七上数学' }) },
+    knowledgeDocument: { findMany: async () => [pdf] },
+    documentOutlineVersion: { findMany: async () => [] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters } } }) },
+    documentVersionContent: { findMany: async () => sources },
+    documentVersionChunk: { findMany: async () => chunks },
+    knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const outline = new OutlineService(prisma)
+  const rows = await outline.getOutline(522, 27)
+  assert.deepEqual(rows.map(row => row.sections.map(section => section.pageNumber)), [[40, 43], [92], [103]])
+  assert.equal(rows[0].pageStart, 40)
+  assert.equal(rows[1].pageStart, 92)
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, outline)
+  const located = await service.retrieve('教材1-4的原文在哪页', [63])
+  assert.equal(located[0].pageStart, 40)
+  assert.equal(located[0].pageEnd, 42)
+  assert.equal(located[0].documentVersionId, 27)
+  const prerequisite = await service.retrieve('全等三角形的对应边相等，对应角相等', [63], 1)
+  assert.equal(prerequisite[0].pageStart, 24, '前置知识依据保留真正原页，不能迁移或伪造引用')
+  assert.deepEqual(sources, originalSources, '只读投影不得改写任何ready来源元数据')
+})
+
+
+test('native同页小节保留原栏目末页，图号从当前清单定位而不进入同号小节或传图片', async () => {
+  const pdf = grade7Pdf()
+  const chapters = [{ title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-2', sectionCode: '1-2', title: '图形的全等' }, { lessonRef: 'lesson:1-3', sectionCode: '1-3', title: '全等的条件' }] }]
+  const structured = { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters, figures: [{ caption: '图1-23', figureRef: 'fixture:f1', physicalPageNumber: 24, description: '不得把题卡或描述加入普通RAG', dataUrl: 'data:image/webp;base64,PRIVATE' }] }
+  const sources = [{ pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23,24,25,26], sourceOnly: true } }, { pageNumber: 26, metadata: { lessonRef: 'lesson:1-3', sourcePages: [26,27], sourceOnly: true } }]
+  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形称为全等图形。', metadata: { sectionCode: '1-2', sectionPath: '图形的全等', pageStart: 23, pageEnd: 25, sourcePages: [23, 24, 25] } }]
+  const prisma: any = {
+    knowledgeDocument: { findMany: async () => [pdf] }, documentOutlineVersion: { findMany: async () => [] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: structured } }) },
+    documentVersionContent: { findMany: async () => sources }, documentVersionChunk: { findMany: async () => chunks },
+    knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const before = structuredClone({ structured, sources, chunks })
+  const outline = new OutlineService(prisma)
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, outline)
+  const located = await service.retrieve('请定位本册1-2图形的全等，告诉我原文的PDF物理页范围和来源。', [63])
+  assert.equal(located[0].pageEnd, 26, '本节原练习延伸到与下节共用的26页')
+  const figure = await service.retrieve('七上数学图1-23如何判断？请说明是否看到原图，并给出本册PDF物理页。', [63])
+  assert.equal(figure[0].pageStart, 24)
+  assert.equal(figure[0].pageEnd, 24)
+  assert.equal(figure[0].documentVersionId, 27)
+  assert.equal(figure[0].chunkId, 71)
+  assert.match(figure[0].content, /图1-23.*PDF.*24/)
+  assert.match(figure[0].content, /未传.*图像.*不能.*看过/)
+  assert.doesNotMatch(figure[0].content, /PRIVATE|不得把题卡|data:image/)
+  structured.figures.push({ ...structured.figures[0], figureRef: 'fixture:ambiguous', physicalPageNumber: 30 })
+  const ambiguous = await service.retrieve('图1-23在第几页？', [63])
+  assert.ok(ambiguous.every(row => row.retrievalKind !== 'figure_location'), '同图号不唯一不能假报准确定位')
+  structured.figures.pop()
+  chunks[0].metadata.sourcePages = [23, 25]
+  const gap = await service.retrieve('图1-23在哪页？', [63])
+  assert.ok(gap.every(row => row.retrievalKind !== 'figure_location'), '范围中的空缺页不是chunk实际正文页')
+  chunks[0].metadata.sourcePages = []
+  const empty = await service.retrieve('图1-23在哪页？', [63])
+  assert.ok(empty.every(row => row.retrievalKind !== 'figure_location'), '空的明确来源集合不能回退范围')
+  delete (chunks[0].metadata as any).sourcePages
+  const unknown = await service.retrieve('图1-23在哪页？', [63])
+  assert.ok(unknown.every(row => row.retrievalKind !== 'figure_location'), '多页范围缺精确来源时不能伪造图页')
+  chunks[0].metadata.sourcePages = [23, 24, 25]
+  const restored = await service.retrieve('图1-23在哪页？', [63])
+  assert.equal(restored[0].retrievalKind, 'figure_location')
+  assert.equal(restored[0].pageStart, 24)
+  assert.deepEqual({ structured, sources, chunks }, before)
+})
+
+test('学生自然问三角形是什么时优先返回原定义，不能让较长的其他章节排到前面', async () => {
+  const pdf = grade7Pdf()
+  const chunks = [
+    { id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '由不在同一直线上的三条线段首尾顺次相接所组成的图形叫作三角形（triangle）。', metadata: { sectionCode: '1-1', pageStart: 9, pageEnd: 9 } },
+    { id: 72, chunkIndex: 1, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '三角形有什么角？刚开始学习需要分清这个图形，有点不清楚的可以先看例子。全等三角形是完全重合的三角形。', metadata: { sectionCode: '3-2', pageStart: 89, pageEnd: 89 } },
+  ]
+  const prisma: any = { knowledgeDocument: { findMany: async () => [pdf] }, knowledgeChunk: { findMany: async () => [] }, documentVersionChunk: { findMany: async () => chunks } }
+  const service = new RetrievalService(prisma, { isLexicalMode: () => true } as any, {} as any)
+  assert.equal((await service.retrieve('三角形是什么？我刚开始学，有点分不清。', [63]))[0].pageStart, 9)
+  assert.equal((await service.retrieve('三角形是什么？\n追问：有点分不清这个图形，可以看例子吗？', [63]))[0].pageStart, 89, '不能用上一轮定义问题覆盖当前追问')
+})
+
+test('图号定位遵循点名教材，不能用另一册的同号图替代', async () => {
+  const first = grade7Pdf()
+  first.fileName = first.currentReadyVersion.sourceFileNameSnapshot = '七年级上册数学.pdf'
+  const second = { ...grade7Pdf(), id: 523, knowledgeBaseId: 64, fileName: '八年级上册数学.pdf', fileHash: 'b'.repeat(64), currentReadyVersionId: 28,
+    currentReadyVersion: { ...first.currentReadyVersion, id: 28, sourceFileHash: 'b'.repeat(64), sourceFileNameSnapshot: '八年级上册数学.pdf' } }
+  const documents = [first, second]
+  const chunks = documents.map((document, i) => ({ id: 71 + i, chunkIndex: 0, documentVersionId: document.currentReadyVersionId, documentVersion: { documentId: document.id }, content: `图形的全等定义：能够完全重合的两个图形称为全等图形。${document.fileName}`, metadata: { pageStart: i ? 88 : 24, pageEnd: i ? 88 : 24 } }))
+  const figurePages = new Map([[27, 24], [28, 88]])
+  const manifests = new Map(documents.map(document => [document.currentReadyVersionId, { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', figures: [{ caption: '图1-23', physicalPageNumber: figurePages.get(document.currentReadyVersionId) }] } }]))
+  manifests.get(28)!.structuredTextbook.figures = []
+  const prisma: any = {
+    knowledgeDocument: { findMany: async ({ where }: any) => documents.filter(document => !where.id?.in || where.id.in.includes(document.id)) },
+    knowledgeDocumentVersion: { findFirst: async ({ where }: any) => ({ artifactManifest: manifests.get(where.id) }) },
+    documentVersionChunk: { findMany: async ({ where }: any) => chunks.filter(chunk => (!where.documentVersionId?.in || where.documentVersionId.in.includes(chunk.documentVersionId)) && (!where.documentVersion?.document?.id?.in || where.documentVersion.document.id.in.includes(chunk.documentVersion.documentId))) },
+    knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, {} as any)
+  // Synthetic already-resolved ready snapshot explicitly opts both books into
+  // versioned reads; production's per-book cutover policy remains unchanged.
+  const snapshot = new Map(documents.map(document => [document.id, { versionId: document.currentReadyVersionId, embeddingGenerationId: 31, fileName: document.fileName, fileType: 'pdf', fileHash: document.fileHash, knowledgeBaseId: document.knowledgeBaseId, chunkCount: 1, parserVersion: 'codex-structured-textbook-rag/v3' }]))
+  const retrieve = (question: string) => service.retrieve(question, [63, 64], 5, undefined, undefined, snapshot)
+  for (const question of ['请解释《八年级上册数学.pdf》图1-23的全等图形定义', '八年级上册数学.pdf 的图1-23和全等图形定义', '请在八年级上册数学.pdf中解释图1-23的全等图形定义']) {
+    const result = await retrieve(question)
+    assert.ok(result.length > 0)
+    assert.ok(result.every(row => row.documentId === 523), `点名八上时不能借用七上的唯一同号图：${question}`)
+  }
+  manifests.get(28)!.structuredTextbook.figures = [{ caption: '图1-23', physicalPageNumber: 88 }]
+  for (const question of ['《八年级上册数学.pdf》图1-23在哪页？', '八年级上册数学.pdf 的图1-23在哪页？']) {
+    const located = await retrieve(question)
+    assert.equal(located[0].documentId, 523)
+    assert.equal(located[0].documentVersionId, 28)
+    assert.equal(located[0].pageStart, 88)
+    assert.equal(located[0].retrievalKind, 'figure_location')
+  }
+  const ambiguous = await retrieve('图1-23在哪页？')
+  assert.ok(ambiguous.every(row => row.retrievalKind !== 'figure_location'), '未点名且两册同号不伪造唯一位置')
+  manifests.get(28)!.structuredTextbook.figures = []
+  const missing = await retrieve('九年级上册数学.pdf 的图1-23在哪页？')
+  assert.match(missing[0].content, /不包含/)
+  assert.notEqual(missing[0].retrievalKind, 'figure_location')
+})
+
+
+test('历史选中教材不能放行本轮未选PDF的图号续问', async () => {
+  const pdf = grade7Pdf()
+  pdf.fileName = pdf.currentReadyVersion.sourceFileNameSnapshot = '七年级上册数学.pdf'
+  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形称为全等图形。', metadata: { sectionCode: '1-2', pageStart: 24, pageEnd: 24 } }]
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '七上数学' }) },
+    knowledgeDocument: { findMany: async ({ where }: any) => !where.id?.in || where.id.in.includes(522) ? [pdf] : [] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters: [], figures: [{ caption: '图1-23', physicalPageNumber: 24 }] } } }) },
+    documentVersionContent: { findMany: async () => [] }, documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async () => chunks }, knowledgeChunk: { findMany: async () => [] }, knowledgeEmbedding: { findMany: async () => [] },
+  }
+  const service = new RetrievalService(prisma, { areKnowledgeBasesReady: async () => true, isLexicalMode: () => true } as any, new OutlineService(prisma))
+  const history = [{ role: 'user', content: '《七年级上册数学.pdf》全等图形是什么？' }]
+  for (const question of ['为什么《九年级上册数学.pdf》的图1-23这样画？', '为什么九年级上册数学.pdf 的图1-23这样画？']) {
+    const context = await service.readConversationContext(question, [63], history)
+    assert.ok(context.chunks.length > 0)
+    assert.match(context.chunks[0].content, /不包含《.*九年级/)
+    assert.equal(context.chunks[0].chunkId, -97)
+    assert.ok(context.chunks.every(row => row.retrievalKind !== 'figure_location' && row.pageStart === undefined))
+  }
+  const unselectedHistory = [{ role: 'user', content: '《九年级上册数学.pdf》图1-23是什么？' }]
+  const implicit = await service.readConversationContext('为什么图1-23这样画？', [63], unselectedHistory)
+  assert.match(implicit.chunks[0].content, /不包含《九年级/)
+  const changed = await service.readConversationContext('为什么《七年级上册数学.pdf》的图1-23这样画？', [63], unselectedHistory)
+  assert.equal(changed.chunks[0].retrievalKind, 'figure_location')
+  const mixed = await service.retrieve('比较《七年级上册数学.pdf》和《九年级上册数学.pdf》的图1-23', [63])
+  assert.match(mixed[0].content, /不包含《九年级/)
+  for (const question of ['比较七年级上册数学.pdf和九年级上册数学.pdf的图1-23', '比较九年级上册数学.pdf和七年级上册数学.pdf的图1-23', '比较《七年级上册数学.pdf》和九年级上册数学.pdf的图1-23', '比较七年级上册数学.pdf和《九年级上册数学.pdf》的图1-23']) {
+    const result = await service.retrieve(question, [63])
+    assert.equal(result[0].chunkId, -97, question)
+    assert.match(result[0].content, /不包含《.*九年级/)
+  }
+  const selected = await service.readConversationContext('为什么《七年级上册数学.pdf》的图1-23这样画？', [63], history)
+  assert.equal(selected.chunks[0].retrievalKind, 'figure_location')
+  assert.equal(selected.chunks[0].pageStart, 24)
+})
