@@ -175,10 +175,10 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 仅复用本工作区内确定性前端单测与受控 HTTP 浏览器阶段的完整成功结果。缓存绑定源码、测试、选组、运行脚本、依赖锁、实际安装锁、Node/npm、操作系统、环境及 Chrome；浏览器还核对本次构建产物。缓存不签发提交证明，构建与其他必要阶段仍执行；干净 SHA 和覆盖范围继续由原入口核对。
 
-每次终端调用变化的 `CODEX_TOOL_CALL_ID` 属于执行元数据，不参与测试输入摘要；其他未知环境变量仍参与校验，不能整体忽略 `CODEX_*` 或环境。独立 CLI 调用及真实入口回归覆盖调用编号变化后复用，并确认语义环境变化仍实跑。
+每次终端调用变化的 `CODEX_TOOL_CALL_ID` 属于执行元数据，不参与测试输入摘要。`PHOTO_COACH_ENTRY_BROWSER`、`WRONGBOOK_ORGANIZER_BROWSER`、`ISSUE1074_EVIDENCE_PATH`、`ISSUE1074_EVIDENCE_COMMIT` 只由后端 PostgreSQL 测试读取；前端阶段包装器从传给子进程的环境及其缓存指纹中同时移除这四项，后端仍接收调用方原值。其他未知变量、前端开关、测试选组及工具环境继续参与校验，不能整体忽略 `CODEX_*`、`ISSUE*` 或环境。独立 CLI 与真实入口夹具覆盖后端开关切换后复用，并确认前端语义环境变化仍实跑。
 
 输入变化、失败、取消、日志损坏或执行期间文件变化使阶段结果失效。外部 manifest/图片、验收或真实服务模式、外部 URL/数据库以及本地前端环境文件存在时禁用复用，不读取私有输入来生成缓存。数据库、迁移和真实模型/服务验收不缓存。`--check` 与获授权的 `--full` 强制实跑；`LOCAL_CI_FORCE_RUN` 仅是入口设置的内部变量。
 
 阶段缓存位于被忽略的 `.runtime/local-ci/stage-cache/`，删除它只导致下次重新执行，不影响版本化源码。维护者新增外部测试输入时须同步禁用规则及配置行为测试。正常迭代不要把强制实跑当成固定前置步骤；报告实际执行、复用及未验证范围。
 
-`*-execution.json` 的 `result=reused` 和 `cacheDecision=hit` 才表示命中；`cached=true` 仅表示此次实际执行后写入了可复用记录。未命中的 `cacheDecision` 区分 `forced-execution`、`no-record`、`environment-changed`、`inputs-changed`、`invalid-record`/`invalid-log` 等；`local-env-file`、`external-input` 等表示禁用复用。`cacheWriteReason` 说明实际执行后是否存储成功，或因阶段失败、不完整日志、输入不稳定而未存储。日志只输出固定原因码，不输出环境变量值、外部地址或指纹失败异常内容；缺少历史指纹的旧记录无法细分失效原因时仍保守实跑。
+`*-execution.json` 的 `result=reused` 和 `cacheDecision=hit` 才表示命中；`cached=true` 仅表示此次实际执行后写入了可复用记录。未命中的 `cacheDecision` 区分 `forced-execution`、`no-record`、`environment-changed`、`inputs-changed`、`invalid-record`/`invalid-log` 等；`local-env-file`、`external-input` 等表示禁用复用。`cacheWriteReason` 说明实际执行后是否存储成功，或因阶段失败、不完整日志、输入不稳定而未存储。环境变化时，`environmentChanges` 列出新增、移除、值改变的变量名，`environmentSourceLog` / `environmentCompletedAt` 指向比较的前次成功记录；不输出变量值或外部地址。每轮 execution 与缓存记录的 `environmentFingerprint` 仅保存按变量名生成的 HMAC；随机诊断密钥在本工作区被忽略的 `stage-cache/environment-hmac-key`（权限0600），不进入报告或版本库，避免对敏感值进行离线字典猜测。诊断摘要不代替原有完整输入与日志校验。旧记录缺少逐项历史或诊断密钥变化时，`environmentChanges.available=false`、`reason=missing-history`，不能恢复旧值或编造变量归因；实际失效仍保守实跑。指纹失败只输出固定原因码，不输出异常内容。
