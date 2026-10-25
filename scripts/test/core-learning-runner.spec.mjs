@@ -6,6 +6,56 @@ import { join } from 'node:path'
 import { runTests } from '../run-core-learning-tests.mjs'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
+import { createServer } from 'node:http'
+import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
+
+for (const suite of ['browser', 'browser-postgres']) test(`${suite} refuses an occupied foreign server before running tests`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'core-preview-owner-'))
+  let requests = 0
+  const foreign = createServer((_req, res) => { requests++; res.end('foreign application') })
+  await new Promise(resolve => foreign.listen(0, '127.0.0.1', resolve))
+  t.after(async () => { await new Promise(resolve => foreign.close(resolve)); rmSync(root, { recursive: true, force: true }) })
+  for (const directory of ['scripts', 'frontend/dist', 'backend', 'bin', 'artifacts']) mkdirSync(join(root, directory), { recursive: true })
+  copyFileSync(new URL('../run-core-learning-browser.sh', import.meta.url), join(root, 'scripts/run-core-learning-browser.sh'))
+  writeFileSync(join(root, 'frontend/dist/index.html'), 'candidate application')
+  const marker = join(root, 'tests-started')
+  writeFileSync(join(root, 'bin/node'), `#!/bin/sh\ncase "$*" in\n *vite.js*|*wrong-question-conversation-server.ts*) echo 'Port already in use' >&2; sleep 1; exit 1;;\n *run-core-learning-tests.mjs*) touch '${marker}'; exit 0;;\n *) exec '${process.execPath}' "$@";;\nesac\n`, { mode: 0o755 })
+  const port = String(foreign.address().port)
+  writeFileSync(join(root, 'artifacts/preview.log'), `Local: http://127.0.0.1:${port}/\n`)
+  writeFileSync(join(root, 'artifacts/integration-server.log'), `Synthetic automation only ready on ${port}\n`)
+  const child = childProcess.spawn('bash', ['scripts/run-core-learning-browser.sh', suite], { cwd: root,
+    env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CHROME_EXECUTABLE_PATH: process.execPath,
+      CORE_CI_ARTIFACTS: join(root, 'artifacts'), CORE_CI_PREVIEW_PORT: port, CORE_CI_PORT: port,
+      WRONG_QUESTION_ACCEPTANCE_DATABASE_URL: 'postgresql://synthetic.invalid/not-used' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''; child.stdout.on('data', data => { output += data }); child.stderr.on('data', data => { output += data })
+  const code = await new Promise(resolve => child.once('exit', resolve))
+  assert.notEqual(code, 0, `an unrelated application cannot satisfy server readiness: ${output}`)
+  assert.equal(existsSync(marker), false, 'browser tests must not execute against a foreign instance')
+  assert.equal(requests, 0, 'do not probe the foreign application while our server failed to bind')
+})
+
+test('preview defaults to an independent port and passes its own ready URL to tests', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'core-preview-ready-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  for (const directory of ['scripts', 'frontend/dist', 'bin']) mkdirSync(join(root, directory), { recursive: true })
+  copyFileSync(new URL('../run-core-learning-browser.sh', import.meta.url), join(root, 'scripts/run-core-learning-browser.sh'))
+  writeFileSync(join(root, 'frontend/dist/index.html'), 'candidate')
+  writeFileSync(join(root, 'server.mjs'), `import {createServer} from 'node:http';import {writeFileSync} from 'node:fs';
+const port=Number(process.argv[process.argv.indexOf('--port')+1]);writeFileSync(${JSON.stringify(join(root, 'requested-port'))},String(port));
+const server=createServer((req,res)=>{writeFileSync(${JSON.stringify(join(root, 'request-path'))},req.url);res.end('candidate')});
+server.listen(port,'127.0.0.1',()=>console.log('Local: http://127.0.0.1:'+server.address().port+'/'));`)
+  writeFileSync(join(root, 'bin/node'), `#!/bin/sh\ncase "$*" in\n *vite.js*) exec '${process.execPath}' '${root}/server.mjs' "$@";;\n *run-core-learning-tests.mjs*) printf '%s' "$TEST_BASE_URL" > '${root}/tested-url';;\n *) exit 1;;\nesac\n`, { mode: 0o755 })
+  const env = { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, CHROME_EXECUTABLE_PATH: process.execPath, CORE_CI_ARTIFACTS: join(root, 'artifacts') }
+  delete env.CORE_CI_PREVIEW_PORT
+  const child = childProcess.spawn('bash', ['scripts/run-core-learning-browser.sh', 'browser'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''; child.stdout.on('data', data => { output += data }); child.stderr.on('data', data => { output += data })
+  assert.equal(await new Promise(resolve => child.once('exit', resolve)), 0, output)
+  assert.equal(readFileSync(join(root, 'requested-port'), 'utf8'), '0')
+  assert.equal(readFileSync(join(root, 'request-path'), 'utf8'), '/student/ai-teacher')
+  const url = readFileSync(join(root, 'tested-url'), 'utf8')
+  assert.ok(Number(new URL(url).port) > 0)
+  assert.ok(readFileSync(join(root, 'artifacts/preview.log'), 'utf8').includes(url))
+})
 
 test('browser has an 18-minute whole-suite watchdog without changing other suites or explicit deadlines', t => {
   const timeouts = []
@@ -97,13 +147,70 @@ async function moduleBrowserFixture(t) {
     `import test from 'node:test'; test(${JSON.stringify(file)}, () => { ${body} });\n`)
   put('mobile-release.browser.integration.spec.mjs')
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('LOCAL_CI_')))
-  const run = selection => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', 'browser'], {
+  const run = (selection, suite = 'browser') => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', suite], {
     cwd: root, env: { ...env, ...selection, CORE_CI_ARTIFACTS: join(root, 'artifacts') },
     encoding: 'utf8', timeout: 30000,
   })
   const files = () => JSON.parse(readFileSync(join(root, 'artifacts/browser-files.json'), 'utf8'))
-  return { suites, put, run, files }
+  return { root, suites, put, run, files }
 }
+
+test('controlled browser files overlap with a maximum of two isolated workers and still block failure', async t => {
+  const f = await moduleBrowserFixture(t)
+  const events = join(f.root, 'events.jsonl')
+  const names = ['a', 'b', 'c'].map(label => `ai-coach-parallel-${label}.browser.integration.spec.mjs`)
+  for (const [index, name] of names.entries()) writeFileSync(join(f.root, 'frontend/test', name), `
+import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'node:http';
+import {appendFileSync,readFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+test('isolated HTTP worker ${index}',{timeout:10000},async()=>{
+ const directory=mkdtempSync(join(tmpdir(),'core-browser-worker-'));
+ const server=createServer((_req,res)=>res.end('${index}'));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const record=event=>appendFileSync(${JSON.stringify(events)},JSON.stringify({event,pid:process.pid,directory})+'\\n');
+ record('start');
+ try{
+  if(${index}<2){const deadline=Date.now()+3000;
+   while(readFileSync(${JSON.stringify(events)},'utf8').split('\\n').filter(line=>line.includes('"event":"start"')).length<2&&Date.now()<deadline)await delay(10);
+   assert.ok(readFileSync(${JSON.stringify(events)},'utf8').split('\\n').filter(line=>line.includes('"event":"start"')).length>=2,'two independent browser files must be scheduled together');
+  }
+  assert.equal(await (await fetch('http://127.0.0.1:'+server.address().port)).text(),'${index}');
+  await delay(80);
+ }finally{record('end');await new Promise(resolve=>server.close(resolve));rmSync(directory,{recursive:true,force:true})}
+});`)
+  const result = f.run({})
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const recorded = readFileSync(events, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  let active = 0, maximum = 0
+  for (const row of recorded) { active += row.event === 'start' ? 1 : -1; maximum = Math.max(maximum, active) }
+  assert.equal(maximum, 2)
+  assert.equal(active, 0)
+  assert.equal(new Set(recorded.map(row => row.pid)).size, 3)
+  assert.equal(new Set(recorded.map(row => row.directory)).size, 3)
+  f.put(names[0], "throw Error('concurrent browser failure must block')")
+  const failed = f.run({})
+  assert.notEqual(failed.status, 0)
+  assert.match(failed.stdout, /concurrent browser failure must block/)
+})
+
+test('database browser files remain serialized', async t => {
+  const f = await moduleBrowserFixture(t)
+  const lock = join(f.root, 'database-owner')
+  const names = ['pg-a.mjs', 'pg-b.mjs']
+  for (const name of names) writeFileSync(join(f.root, 'frontend/test', name), `
+import test from 'node:test';import {openSync,closeSync,unlinkSync} from 'node:fs';
+test('exclusive database fixture ${name}',()=>{const fd=openSync(${JSON.stringify(lock)},'wx');
+try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500)}finally{closeSync(fd);unlinkSync(${JSON.stringify(lock)})}});`)
+  writeFileSync(join(f.root, 'scripts/core-learning-suites.json'), JSON.stringify({ 'browser-postgres': names.map(name => 'test/' + name) }))
+  const result = f.run({}, 'browser-postgres')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /# tests 2\n/)
+  const runner = join(f.root, 'scripts/run-core-learning-tests.mjs')
+  writeFileSync(runner, readFileSync(runner, 'utf8').replace(/const concurrency = [^\n]+/, 'const concurrency = 2'))
+  const conflicting = f.run({}, 'browser-postgres')
+  assert.notEqual(conflicting.status, 0)
+  assert.match(conflicting.stdout, /EEXIST/)
+})
 
 test('parent and whole frontend discover browser cases while standalone environments stay excluded', async t => {
   const f = await moduleBrowserFixture(t)

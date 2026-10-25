@@ -49,9 +49,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     suites[name] = [...new Set([...suites[name], ...moduleBrowserTests('frontend-student-learning', root)])].sort()
   }
   const backend = name === 'backend' || name === 'postgres'
-  // Browser files each launch Chrome; serialize them to avoid competing for
-  // resources within the existing per-test timeouts on a developer machine.
-  const concurrency = name === 'browser' || name === 'browser-postgres' ? 1 : 2
+  // Controlled HTTP browsers have isolated processes and fixtures; cap them at
+  // two workers. Database browsers retain exclusive access to their fixture.
+  const concurrency = name === 'browser-postgres' ? 1 : 2
   const args = ['--test', '--test-reporter=tap', `--test-concurrency=${concurrency}`, ...(backend ? ['--require', 'ts-node/register'] : ['--experimental-strip-types']), ...suites[name]]
   const result = runTests(args, {
     cwd: resolve(root, backend ? 'backend' : 'frontend'), name,
