@@ -410,3 +410,56 @@ PASS install-backend (0s)
 PASS configuration (109s)
 组件诊断通过：config；未签发发布证明。报告：.runtime/local-ci/20261025-222128-9950
 ```
+
+
+## 2026-10-25 原生错题对话 Agent 呈现修复（后续补丁）
+
+基线为已部署 main `0af1ca08b46e5992e285346cc49dbe0de2801a52`。生产272实际复现：诊断变为不可提交的旧练习卡，流程报受控几何错误，步骤变普通表格。历史结果保留，不重写。
+
+修复只针对 `WrongQuestionConversationSession`：其 owned 已拒绝现代拍题 session；旧已收录、无 session 的拍题来源改为限制官方候选/主备端点，而非整段禁用 Agent。含图仍要求独立 vision 证明；拍题专属阶段、识别/参考及正式判分保持原路径。Agent 提示去掉旧代码块/JSON要求，诊断、流程、步骤使用对应工具块；流程图和流程示意图不误触发附原图，明确混合原图请求仍保留原图。
+
+定向反例：`bash scripts/local-ci.sh --check coach-prompts`，报告 `20261025-233420-39887`。运行时两份业务源码与基线 HEAD 无差异，只有新增回归；34 pass / 2 fail。失败分别为官方候选断言 actual undefined / expected deepseek，以及真实 owner 退到旧兼容路径而非工具 Runner。随后恢复两份修复源码。
+
+绿灯：`bash scripts/local-ci.sh --check backend-student-learning`，报告 `20261025-233926-36477`，退出0；894 pass / 24 skip / 0 fail，拍题迁移/持久回读检查及后端构建通过。原始相关片段：
+
+```text
+# Subtest: 原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议
+ok 819 - 原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议
+  ---
+  duration_ms: 1.599833
+  type: 'test'
+  ...
+# Subtest: 拍题来源原生 owner 的诊断提交接续、画流程图与步骤卡可保存恢复，不重附原图或改完成事实
+ok 820 - 拍题来源原生 owner 的诊断提交接续、画流程图与步骤卡可保存恢复，不重附原图或改完成事实
+  ---
+  duration_ms: 7.118458
+  type: 'test'
+  ...
+# Subtest: after a learning map, drawing the original parallelogram reattaches the source image
+ok 628 - after a learning map, drawing the original parallelogram reattaches the source image
+  ---
+  duration_ms: 0.823958
+  type: 'test'
+  ...
+  ...
+1..918
+# tests 918
+# suites 0
+# pass 894
+# fail 0
+# cancelled 0
+# skipped 24
+# todo 0
+# duration_ms 130092.391417
+```
+
+新增 owner 用例使用真实 prepare/Runner/CAS 和确定性合成模型流，覆盖诊断/补充提交接续、流程与步骤、独立 owner 回读及原 completion 不变。它不是实际供应商或生产浏览器验收。两个独立只读审查者复核最终增量无剩余阻断；没有生成新的正式双轴凭据。
+
+源文件 SHA256：
+
+```text
+a5589c6de28776a125cb42cd3a6c1b9e9f62f1a14e3d7fb9bf09dc5554c80cfb  backend/src/student/student-wrong-question-ai-analysis.service.ts
+75c31edfca888e1f2bf1ac7e5eddd57f6e46812b87e664c88b878b4dfb479697  backend/src/student/wrong-question-conversation.ts
+```
+
+继续使用本任务明确“不以CI为前提直发”的例外；上述为组件诊断，未签发完整发布证明，未运行全量。52382未重建或重启；实际生产新请求及刷新结果待发布后登记 Issue #1082，不能据本段关闭Issue。

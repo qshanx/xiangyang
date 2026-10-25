@@ -26,6 +26,8 @@ A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备
 
 既有普通消息/错题 owner 将模型 ID 和完整主备能力快照存入私有 `agentState.binding`。失败续答在模型调用或等待卡片结果复用前比对原快照与当前有效组合；重新核验也不能悄悄迁移旧执行。无绑定的历史仍可读，但不自动续跑。没有新增 Schema、公开 UI 字段、工具或 A1 业务入口；兼容与回滚见 [契约](CONTRACT.md)，本地证据见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)。
 
+原生错题自然对话的拍题来源仅约束官方候选模型与主备目的地，不等于拍题 session 专属阶段。`WrongQuestionConversationSession.owned()` 继续拒绝现代拍题 session；已收录且无 session 的原生对话可使用已验证 Agent，含图仍要求独立图文证明。已有完整学习地图后，流程图请求不重新附原题图；明确重画原题几何关系仍附原图。Agent 提示使用工具的诊断、流程、步骤和数学图形协议；专属拍题阶段、官方识别/参考及原生练习判分继续原路径。
+
 ## 构建产物发布边界（#1083，本地实现，未上线）
 
 `scripts/local-release.sh` 在独立源码 checkout 中经 local-ci 构建，仅打包 dist；`scripts/release-artifact.mjs` 持有发布包格式、版本/参数绑定、Ed25519 验签和受限文件写入。默认由本机经受限 SSH 直接传包，发布权限来自操作人执行命令及 SSH 授权；发送前查询 GitHub 最新 local-ci 状态，包内携带同 SHA/tree 的签名 CI 成功证明，服务器独立验签。可选 --via-github 仍由原有 production 工作流审批及传包。服务器负责 current main、摘要/签名、Linux 依赖、Prisma 和原有备份/迁移/应用回滚。Mac 原生依赖及业务数据不跨此边界；签名产物失败不回退编译。无需数据库/API 迁移，旧 SHA 发布兼容；启用和操作边界见 `docs/GitHub-CI-CD发布手册.md`。

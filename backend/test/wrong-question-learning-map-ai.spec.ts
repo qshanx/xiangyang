@@ -2,6 +2,84 @@ import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { StudentWrongQuestionAiAnalysisService, learningDisplayText } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
+import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
+
+test('原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议', async () => {
+ const model:any={id:17,isActive:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions'}
+ model.agentCapability={protocolVersion:1,alias:'coach',routeRevision:'a'.repeat(64),configFingerprint:modelAgentFingerprint(model),verifiedAt:new Date().toISOString(),tools:true,streaming:true,vision:false,actualModel:model.modelCode,evidence:syntheticAgentEvidence(model.modelCode)}
+ const queries:any[]=[]
+ const backup={...model,id:18,apiEndpoint:'https://unapproved.invalid/chat/completions'}
+ const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findUnique:async()=>backup,findMany:async({where}:any)=>{queries.push(where);return [model].filter(m=>!where.provider||m.provider===where.provider)}}} as any,{} as any,{} as any,new ChatGatewayRouting(true,{'deepseek:deepseek-flash':'coach'}))
+ const input={mode:'guide',messages:[{role:'user' as const,content:'先问问我卡在哪一步，再用流程图和步骤卡讲清单位换算。'}],photoStudyOrigin:true}
+ const prepared=await service.prepareConversationAgent(input)
+ assert.ok(prepared)
+ assert.equal(queries[0].provider,'deepseek','拍题来源不能选择任意聊天网关模型')
+ const prompt=String(prepared.messages[0].content)
+ assert.doesNotMatch(prompt,/图示必须使用平台支持的受控 Markdown 代码块/)
+ assert.doesNotMatch(prompt,/只输出 \{"reply"/)
+ assert.match(prompt,/流程图.*flow/)
+ assert.match(prompt,/步骤.*steps/)
+ assert.match(prompt,/诊断.*choice/)
+ assert.equal(await service.prepareConversationAgent({...input,messages:[{role:'user',content:[{type:'text',text:'原图'},{type:'image_url',image_url:{url:'data:image/png;base64,c3ludGhldGlj'}}]}]}),null,'文字证明不能放行含图工具请求')
+ assert.equal(await service.prepareConversationAgent(input,true),null,'拍题专属阶段仍不迁移到 Agent')
+ model.apiEndpoint='https://unapproved.invalid/chat/completions'
+ model.agentCapability.configFingerprint=modelAgentFingerprint(model)
+ await assert.rejects(service.prepareConversationAgent(input),/官方接口/)
+ model.apiEndpoint='https://api.deepseek.com/v1/chat/completions'
+ model.fallbackModelId=backup.id
+ model.agentCapability.configFingerprint=modelAgentFingerprint(model)
+ await assert.rejects(service.prepareConversationAgent(input),/官方接口/)
+ delete model.fallbackModelId
+ model.agentCapability=null
+ assert.equal(await service.prepareConversationAgent(input),null,'撤销能力后仍拒绝工具请求')
+})
+
+test('拍题来源原生 owner 的诊断提交接续、画流程图与步骤卡可保存恢复，不重附原图或改完成事实', async () => {
+ const model:any={id:17,isActive:1,provider:'deepseek',modelCode:'deepseek-flash',apiEndpoint:'https://api.deepseek.com/v1/chat/completions'}
+ model.agentCapability={protocolVersion:1,alias:'coach',routeRevision:'a'.repeat(64),configFingerprint:modelAgentFingerprint(model),verifiedAt:new Date().toISOString(),tools:true,streaming:true,vision:false,actualModel:model.modelCode,evidence:syntheticAgentEvidence(model.modelCode)}
+ const now=Date.now(), completion={requestId:'old-complete',completedAt:new Date(now-5000).toISOString()}
+ const row:any={id:7,userId:8,userAnswer:'',question:{title:'合成单位换算题',options:[]},coachingState:{conversation:{sessionId:'wrong-question:7',stage:'guide',revision:0,drafts:{},controls:[],completion,
+  collection:{status:'complete',dueAt:0,through:0,attempts:0},messages:[
+   {id:'map-user',role:'user',stage:'guide',content:'请根据原题生成学习地图',status:'complete',requestId:'map-request',createdAt:now-1000,updatedAt:now-1000},
+   {id:'map-assistant',role:'assistant',stage:'guide',replyTo:'map-user',content:'完整学习地图：大单位换小单位乘进率，小单位换大单位除进率。',status:'complete',createdAt:now-900,updatedAt:now-900},
+  ]}}}
+ const prisma:any={wrongQuestion:{findFirst:async({where}:any)=>where.id===7&&where.userId===8?structuredClone(row):null,
+  updateMany:async({where,data}:any)=>{if(JSON.stringify(row.coachingState)!==JSON.stringify(where.coachingState.equals))return {count:0};Object.assign(row,structuredClone(data));return {count:1}}},
+  photoStudyCandidate:{findFirst:async({include}:any)=>{assert.equal(include,undefined,'完整地图后不应因流程图请求重新读取原图');return {status:'collected',session:null}}},
+  aiModel:{findMany:async()=>[model]}}
+ const choice={layout:'stack',blocks:[{id:'difficulty',type:'choice',purpose:'diagnostic',prompt:'哪里最不明白？',options:[{id:'multiply',label:'乘除方向'},{id:'factor',label:'进率'}],allowNotes:true}]}
+ const visual={layout:'stack',blocks:[{id:'process',type:'flow',title:'换算流程',nodes:[{id:'compare',label:'比较单位大小'},{id:'calculate',label:'乘或除进率'}],edges:[{from:'compare',to:'calculate'}]},
+  {id:'method',type:'steps',title:'换算步骤',items:[{title:'判断方向',description:'目标单位更小时乘进率。'}]}]}
+ let calls=0
+ const requests:any[]=[]
+ const ai=new StudentWrongQuestionAiAnalysisService(prisma,{} as any,{stream:async function*(request:any){
+  calls++;requests.push(request);assert.equal(request.messages.some((m:any)=>Array.isArray(m.content)),false)
+  yield {content:'',model:model.modelCode}
+  if(calls===1||calls===3){yield {content:'',toolCallDeltas:[{index:0,id:'call-'+calls,function:{name:'present_learning_ui',arguments:JSON.stringify(calls===1?choice:visual)}}]};yield {content:'',finishReason:'tool_calls'}}
+  else {yield {content:calls===2?'你选了乘除方向，先比较单位大小。':'可以按图中的顺序检查。'};yield {content:'',finishReason:'stop'}}
+ }} as any,new ChatGatewayRouting(true,{'deepseek:deepseek-flash':'coach'}))
+ const owner=new WrongQuestionConversationSession(prisma,ai)
+ const send=(message:string,requestId:string,extra={})=>owner.action(8,7,{action:'conversation_send',stage:'guide',message,requestId,agentUiVersion:1,...extra})
+ await send('先问问我哪里不会','diagnostic')
+ const first=await owner.read(8,7), presentation=first.messages.at(-1)!.agentUi!.presentations[0]
+ await send('', 'diagnostic-submit',{agentSubmission:{presentationId:presentation.id,blockId:'difficulty',version:1,requestId:'diagnostic-submit',optionId:'multiply',notes:'为什么大换小要乘？'}})
+ const submitted=await owner.read(8,7)
+ assert.match(submitted.messages.at(-2)!.content,/乘除方向/)
+ assert.match(submitted.messages.at(-2)!.content,/为什么大换小要乘/)
+ assert.match(submitted.messages.at(-1)!.content,/你选了乘除方向/)
+ await send('请画流程图和步骤说明卡','flow-and-steps')
+ const refreshed=await new WrongQuestionConversationSession(prisma,ai).read(8,7)
+ assert.deepEqual(refreshed.messages.at(-1)!.agentUi!.presentations[0].blocks,visual.blocks)
+ assert.equal(refreshed.messages.find(m=>m.id===first.messages.at(-1)!.id)!.agentUi!.presentations[0].submissions.length,1)
+ assert.deepEqual(row.coachingState.conversation.completion,completion)
+ assert.equal(row.coachingState.conversation.practiceSubmissions,undefined)
+ assert.equal(row.isMastered,undefined)
+ assert.equal(requests.length,4)
+ await send('请画单位换算流程示意图','process-diagram')
+ assert.equal(requests.length,5)
+})
 function fixture(value: any) {
  const calls:any[]=[]
  const service=new StudentWrongQuestionAiAnalysisService({aiModel:{findMany:async()=>[{provider:'openai',modelCode:'fixture'}]}} as any,{} as any,{complete:async(request:any)=>{calls.push(request);return{content:JSON.stringify(value)}}} as any,{resolve:()=> 'fixture'} as any)
