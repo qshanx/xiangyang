@@ -376,8 +376,8 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
         const pageState = await reviewPage.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 1200) }))
         throw new Error(`课程${courseId} 页面未保留教材选择：${JSON.stringify(pageState)}`)
       })
-      if (await reviewPage.$eval('#review-book', element => element.value) !== String(courseId)) {
-        await reviewPage.select('#review-book', String(courseId))
+      if (await reviewPage.$eval('#review-book', element => element.value) !== `course:${courseId}`) {
+        await reviewPage.select('#review-book', `course:${courseId}`)
       }
       await reviewPage.waitForFunction(({ id, expected }) => {
         const heading = document.querySelector('.paper-head h2')?.textContent || ''

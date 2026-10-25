@@ -974,3 +974,5 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 - 学习地图追加可选 steps 数组（短 title 与 Markdown content）；既有 POST map 可为旧图补顺序步骤，并绑定当前题面/地图版本。普通地图持续保留；步骤生成失败不覆盖正文、不暴露协议错误，也不创建新学习阶段。
 - 拍题与辅导图片上传统一接受真实 JPEG/PNG/WebP、单帧、完整可解码且不超过10MiB的文件；超像素/尺寸或损坏图片以明确4xx拒绝，不能进入模型。客户端超过8MiB或长边4096像素时先优化至不超过8MiB；重试复用已准备字节与原请求身份。原辅导2MiB限制同步统一为10MiB，不新增上传接口。
 - 三入口的本地传输字节复用同一 Blob/身份 owner；主拍题消费者使用 `wrong-question-learning-session.ts` 的 `PhotoCaptureUpload` 与 `createPhotoCaptureUploads`，按批次恢复剩余页和原请求身份，不复制学习事实。缺附件、身份变化或本地事务失败均安全停止；只有明确移除才放弃待办，不自动补新请求或上传其他图片。既有 HTTP 形状及服务端幂等不变。
+
+教材复核新版入口（#1074）：`/teacher/textbook-knowledge-review?reviewDocument=522` 只读登记 KB63/document522；先 GET 知识库元数据，再 GET 同一 ready versionRef 的 content。名称与筛选项读取服务器元数据；无旧深链默认新版，旧 course/point 深链仍走原所有权。新增响应字段为零，不写旧课程绑定、审批结论或评分状态；403/版本不符/身份变化/迟到响应失败关闭。复用 StructuredTextbookReader 四栏目；此教师/管理入口尚无同角色短期 PDF 访问能力，原页动作明确显示位置及限制，不借学生 ticket。

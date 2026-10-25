@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 const baseUrl = process.env.TEST_BASE_URL
 const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
@@ -352,6 +355,9 @@ test('coach citation opens a short-lived same-version source URL and returns on 
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   const hash = 'a'.repeat(64)
+  const evidence = fileURLToPath(new URL('../../.runtime/coach-source-ui-evidence/', import.meta.url))
+  const results = []
+  await mkdir(evidence, { recursive: true })
   try {
     for (const width of [320, 390, 430, 1024, 1440]) {
       const page = await browser.newPage()
@@ -392,9 +398,12 @@ test('coach citation opens a short-lived same-version source URL and returns on 
       })
       await page.goto(`${baseUrl}/student/ai-teacher?session=31`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
       await page.waitForSelector('.source-card', { visible: true })
+      await page.screenshot({ path: join(evidence, `coach-source-before-${width}.png`) })
       await page.click('.source-card')
       const popup = await popupReady
+      await popup.setViewport({ width, height: 844 })
       await popup.waitForFunction(() => location.pathname === '/api/student/source-files/46' && location.hash === '#page=7', { timeout: 10_000 })
+      await popup.screenshot({ path: join(evidence, `coach-source-open-${width}.png`) })
       assert.equal(requests.filter(item => item.path === '/api/student/learning-sources/file').length, 0, `no entire PDF Blob fetch at ${width}px`)
       const access = requests.filter(item => item.path === '/api/student/sources/46/access-url')
       assert.equal(access.length, 1)
@@ -407,7 +416,10 @@ test('coach citation opens a short-lived same-version source URL and returns on 
       assert.equal(await page.$eval('.source-card', card => card.textContent.includes('合成数学教材.pdf')), true)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       assert.deepEqual(errors, [])
+      await page.screenshot({ path: join(evidence, `coach-source-return-${width}.png`) })
+      results.push({ width, height: 844, synthetic: true, requestedDocument: 46, requestedVersion: '19', sourcePage: 7, accessRequests: access.length, wholeFileRequests: requests.filter(item => item.path === '/api/student/learning-sources/file').length, returnedSession: new URL(page.url()).searchParams.get('session'), horizontalOverflow: false, errors })
       await page.close()
     }
+    await writeFile(join(evidence, 'results.json'), JSON.stringify({ synthetic: true, proves: 'real Vue page source URL navigation; fixture is HTML, not PDF decoding or production authorization', results }, null, 2))
   } finally { await browser.close() }
 })
