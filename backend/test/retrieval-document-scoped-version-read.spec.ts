@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { RetrievalService } from '../src/rag/retrieval.service'
+import { OutlineService } from '../src/outline/outline.service'
 
 function grade9Pdf() {
   const fileHash = '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75'
@@ -15,30 +16,40 @@ function grade7Pdf() {
     currentReadyVersion: { id: 27, status: 'ready', parserVersion: 'codex-structured-textbook-rag/v3', sourceFileHash: fileHash, sourceFileNameSnapshot: '七上数学.pdf', sourceFileType: 'pdf', _count: { chunks: 39 }, retrievalPointer: { embeddingGenerationId: 31 } } }
 }
 
-test('七上数学首问与续问只读取已发布的V18当前PDF，保留版本引用和原页', async () => {
+test('七上数学真实检索与带历史续问只读V18，并从清单定位空目录表中的合法小节', async () => {
   const pdf = grade7Pdf()
-  const documents = [{ id: 421, knowledgeBaseId: 63, fileName: 'old.md', _count: { chunks: 102 } }, pdf]
-  const service = new RetrievalService({
+  const legacy = { id: 404, knowledgeBaseId: 63, fileName: 'old.md', _count: { chunks: 102 } }
+  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '三角形的内角和', metadata: { chapterPath: '第一章 三角形', sectionPath: '认识三角形', sectionCode: '1-1', pageStart: 9, pageEnd: 10 } },
+    { id: 72, chunkIndex: 1, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形叫全等图形。形状和大小都相同。', metadata: { chapterPath: '第一章 三角形', sectionPath: '图形的全等', sectionCode: '1-2', pageStart: 23, pageEnd: 24 } }]
+  const prisma: any = {
     knowledgeBase: { findUnique: async () => ({ name: '七上数学' }) },
-    knowledgeDocument: { findMany: async ({ where }: any) => where.id?.in ? documents.filter(d => where.id.in.includes(d.id)) : documents },
+    knowledgeDocument: { findMany: async ({ where }: any) => where.id?.in ? [legacy, pdf].filter(d => where.id.in.includes(d.id)) : [legacy, pdf] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters: [{ chapterRef: 'chapter:1', title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-1', title: '认识三角形', sectionCode: '1-1' }, { lessonRef: 'lesson:1-2', title: '图形的全等', sectionCode: '1-2' }] }] } } }) },
+    documentVersionContent: { findMany: async () => [{ pageNumber: 9, metadata: { lessonRef: 'lesson:1-1', sourcePages: [9,10] } }, { pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23,24] } }] },
     documentOutlineVersion: { findMany: async () => [] },
-    documentVersionChunk: { findMany: async ({ where }: any) => { assert.equal(where.documentVersionId, 27); return [{ content: '全等图形的定义，原图见PDF第23页' }] } },
+    documentVersionChunk: { findMany: async () => chunks },
     documentOutline: { findMany: async () => { throw Error('legacy outline must not be read') } },
-    knowledgeChunk: { findMany: async () => { throw Error('legacy content must not be read') } },
-  } as any, { areKnowledgeBasesReady: async (_ids: number[], snapshot: Map<number, any>) => {
-    assert.deepEqual([...snapshot.keys()], [522]); assert.equal(snapshot.get(522).versionId, 27); return true
-  } } as any, {} as any)
-  ;(service as any).retrieve = async (_query: string, _ids: number[], _limit: number, docIds: number[], _scope: unknown, snapshot: Map<number, any>) => {
-    assert.deepEqual(docIds, [522]); assert.equal(snapshot.get(522).embeddingGenerationId, 31)
-    return [{ documentId: 522, documentVersionId: 27, pageStart: 23, content: '全等图形定义' }]
+    knowledgeEmbedding: { findMany: async () => [] },
+    knowledgeChunk: { findMany: async ({ where }: any) => {
+      assert.deepEqual(where.document.AND[1].id.in, [], '旧Markdown不得进入正文候选集')
+      return []
+    } },
   }
-  for (const question of ['解释全等图形的定义', '继续说明为什么']) {
-    const context = await service.readConversationContext(question, [63], [])
-    assert.match(context.background, /全等图形的定义/)
-    assert.doesNotMatch(context.background, /old\.md|读取失败/)
-    assert.equal(context.chunks[0]?.documentVersionId, 27)
-    assert.equal(context.chunks[0]?.pageStart, 23)
+  const embedder: any = { areKnowledgeBasesReady: async (_ids: number[], snapshot: Map<number, any>) => { assert.deepEqual([...snapshot.keys()], [522]); return true }, isLexicalMode: () => true }
+  const service = new RetrievalService(prisma, embedder, new OutlineService(prisma))
+  const history = [{ role: 'user', content: '解释全等图形的定义' }]
+  for (const [question, messages] of [['解释全等图形的定义', []], ['继续说明这两个图形为什么要大小相同', history]] as const) {
+    const context = await service.readConversationContext(question, [63], [...messages])
+    assert.match(context.background, /全等图形/)
+    assert.doesNotMatch(context.background, /old\.md|读取失败|检索失败/)
+    assert.ok(context.chunks.length > 0)
+    assert.ok(context.chunks.every(row => row.documentId === 522 && row.documentVersionId === 27))
+    assert.ok(context.chunks.some(row => row.pageStart === 23))
   }
+  const located = await service.retrieve('教材1-2的原文在哪页', [63])
+  assert.equal(located[0].documentVersionId, 27)
+  assert.equal(located[0].pageStart, 23)
+  assert.match(located[0].content, /全等图形/)
 })
 
 test('七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown', async () => {

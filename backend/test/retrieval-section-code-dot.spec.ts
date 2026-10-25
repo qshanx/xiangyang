@@ -190,3 +190,12 @@ test('不存在对应小节的点分隔码（3.9）对照失败时回退语义�
   // outline 确认，按普通小数回退语义检索（chunks 为空 → 无结果而不是拒答）
   assert.deepEqual(results, [])
 })
+
+
+test('图表编号不会给同号无关小节加章节分，实际召回图所在小节', async () => {
+  const chunks = [{ id: 555, documentId: 901, content: '图1-2展示全等图形。', metadata: { sectionCode: '3-1' }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } },
+    { id: 556, documentId: 901, content: '无关内容。', metadata: { sectionCode: '1-2' }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } }]
+  const { service } = createHarness([mathDocument], chunks)
+  const result = await service.retrieve('图1-2展示什么图形', [fixtureKnowledgeBaseId], 1, [901])
+  assert.equal(result[0].chunkId, 555)
+})

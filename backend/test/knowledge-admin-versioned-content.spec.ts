@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { KnowledgeAdminService } from '../src/knowledge-admin/knowledge-admin.service'
+import { OutlineService } from '../src/outline/outline.service'
 
 function versionedDocument() {
   return {
@@ -18,7 +19,7 @@ function versionedDocument() {
 test('教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权', async () => {
   const calls: unknown[] = []
   const legacy = { id: 64, currentReadyVersionId: null, outlines: [{ chapterTitle: '旧资料' }] }
-  const service = new KnowledgeAdminService({
+  const prisma: any = {
     knowledgeBase: { findUnique: async () => ({ id: 11, documents: [{ ...versionedDocument(), outlines: [] }, legacy], instructions: [] }) },
     knowledgeDocumentVersion: { findFirst: async (query: any) => {
       assert.deepEqual(query.where, { id: 91, documentId: 63, status: 'ready' })
@@ -27,7 +28,9 @@ test('教材浏览使用当前ready版本目录，保留旧文档目录并复核
       } } }
     } },
     documentVersionContent: { findMany: async () => [{ pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23, 24] } }] },
-  } as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+    documentOutlineVersion: { findMany: async () => [] }, documentVersionChunk: { findMany: async () => [] },
+  }
+  const service = new KnowledgeAdminService(prisma, {} as any, {} as any, {} as any, new OutlineService(prisma), {} as any,
   { authorizeDocument: async (...args: unknown[]) => { calls.push(args) } } as any)
   const result = await (service as any).findOne(11, 7, 'admin_super')
   assert.deepEqual(calls, [[63, 'user:7', 'admin_super']])

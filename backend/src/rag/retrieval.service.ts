@@ -38,6 +38,7 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
   fileHash: string
   knowledgeBaseId: number
   chunkCount: number
+  parserVersion?: string
 }>
 
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
@@ -256,10 +257,12 @@ export class RetrievalService {
         for (const document of visible) {
           if (snapshot && !snapshot.has(document.id)) continue
           const versionId = snapshot?.get(document.id)?.versionId
-          const outline = versionId ? await this.prisma.documentOutlineVersion.findMany({
-            where: { documentVersionId: versionId }, orderBy: { sortOrder: 'asc' }, take: 40,
-            select: { chapterLabel: true, chapterTitle: true, chunkStartIndex: true, chunkEndIndex: true },
-          }) : await this.prisma.documentOutline.findMany({
+          const outline = versionId && snapshot?.get(document.id)?.parserVersion === 'codex-structured-textbook-rag/v3'
+            ? await this.outlineService.getOutline(document.id, versionId)
+            : versionId ? await this.prisma.documentOutlineVersion.findMany({
+              where: { documentVersionId: versionId }, orderBy: { sortOrder: 'asc' }, take: 40,
+              select: { chapterLabel: true, chapterTitle: true, chunkStartIndex: true, chunkEndIndex: true },
+            }) : await this.prisma.documentOutline.findMany({
             where: { documentId: document.id }, orderBy: { sortOrder: 'asc' }, take: 40,
             select: { chapterLabel: true, chapterTitle: true, chunkStartIndex: true, chunkEndIndex: true },
           })
@@ -975,6 +978,7 @@ export class RetrievalService {
         fileHash: useVersionedRead ? version?.sourceFileHash || document.fileHash : document.fileHash,
         knowledgeBaseId: document.knowledgeBaseId,
         chunkCount: useVersionedRead ? version?._count.chunks ?? document._count.chunks : document._count.chunks,
+        ...(useVersionedRead && version?.parserVersion ? { parserVersion: version.parserVersion } : {}),
       }]
     }))
   }
@@ -1187,7 +1191,7 @@ export class RetrievalService {
       structure.sectionCode,
     ].filter(Boolean).join(' ')
     let score = structureText ? this.keywordMatchScore(structureText, keywords) * 4 : 0
-    const requestedSectionCode = question.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    const requestedSectionCode = extractExplicitSectionCode(question)?.normalized
     if (requestedSectionCode && structure.sectionCode === requestedSectionCode) score += 1000
     return score
   }
