@@ -179,6 +179,8 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 仅复用本工作区内确定性前端单测与受控 HTTP 浏览器阶段的完整成功结果。缓存绑定源码、测试、选组、运行脚本、依赖锁、实际安装锁、Node/npm、操作系统、环境及 Chrome；浏览器还核对本次构建产物。缓存不签发提交证明，构建与其他必要阶段仍执行；干净 SHA 和覆盖范围继续由原入口核对。
 
+`docs/acceptance/photo-two-entry/results/<run>/` 下已知生成输出不参与阶段缓存：`final-ci.json`、`http-pg-result.json`、`review-correction.json`、`verification.json`、`raw/*.json` 和 `images/*.{png,jpg,jpeg,webp}`（均为该层直接文件）。新增、归档、改写或删除这些报告/截图不改变测试输入。真实 `manifest.json`、根 `images/` 夹具、验收脚本及未识别的 results 文件仍绑定；不可将测试输入放入这些生成输出位置，新增测试消费者时须同时核对缓存边界。该排除不改变选组、构建缓存、外部输入禁用或失败/取消撤证。
+
 每次终端调用变化的 `CODEX_TOOL_CALL_ID` 属于执行元数据，不参与测试输入摘要。`PHOTO_COACH_ENTRY_BROWSER`、`WRONGBOOK_ORGANIZER_BROWSER`、`ISSUE1074_EVIDENCE_PATH`、`ISSUE1074_EVIDENCE_COMMIT` 只由后端 PostgreSQL 测试读取；前端阶段包装器从传给子进程的环境及其缓存指纹中同时移除这四项，后端仍接收调用方原值。其他未知变量、前端开关、测试选组及工具环境继续参与校验，不能整体忽略 `CODEX_*`、`ISSUE*` 或环境。独立 CLI 与真实入口夹具覆盖后端开关切换后复用，并确认前端语义环境变化仍实跑。
 
 输入变化、失败、取消、日志损坏或执行期间文件变化使阶段结果失效。外部 manifest/图片、验收或真实服务模式、外部 URL/数据库以及本地前端环境文件存在时禁用复用，不读取私有输入来生成缓存。数据库、迁移和真实模型/服务验收不缓存。`--check` 与获授权的 `--full` 强制实跑；`LOCAL_CI_FORCE_RUN` 仅是入口设置的内部变量。

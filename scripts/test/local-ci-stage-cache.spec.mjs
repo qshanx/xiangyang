@@ -117,6 +117,43 @@ test('source, tests, untracked input, CI runner, dependency locks and selected u
   } finally { f.cleanup() }
 })
 
+test('generated acceptance reports and screenshots do not invalidate unit or browser results, but fixtures still do', async () => {
+  for (const [phase, command] of [['frontend', unit], ['browser', browser]]) {
+    const f = fixture()
+    try {
+      const run = () => f.run({ LOCAL_CI_REPORT: '.runtime/local-ci/evidence-boundary' }, phase, command)
+      await run()
+      const prefix = 'docs/acceptance/photo-two-entry/results/synthetic-run/'
+      const outputs = ['final-ci.json', 'http-pg-result.json', 'review-correction.json', 'verification.json',
+        'raw/final-ci-frontend.json', 'images/completed.png', 'images/completed.webp', 'images/completed.jpg']
+      const hit = async () => {
+        assert.match((await run()).output, /^REUSE /)
+        const report = JSON.parse(readFileSync(join(f.root, '.runtime/local-ci/evidence-boundary', `${phase}-execution.json`)))
+        assert.equal(report.result, 'reused'); assert.equal(report.cacheDecision, 'hit')
+      }
+      for (const file of outputs) f.put(prefix + file, 'first generated output')
+      await hit(); assert.equal(f.count(), 1)
+      f.git('add', '.'); f.git('commit', '-qm', 'archive generated evidence')
+      for (const file of outputs) f.put(prefix + file, 'revised generated output')
+      await hit(); assert.equal(f.count(), 1)
+      for (const file of outputs) rmSync(join(f.root, prefix + file))
+      await hit(); assert.equal(f.count(), 1)
+      for (const file of ['manifest.json', 'images/B-02.png', 'results/synthetic-run/fixture.json',
+        'results/synthetic-run/generate_samples.py', 'results/synthetic-run/images/fixture.svg']) {
+        const path = 'docs/acceptance/photo-two-entry/' + file
+        for (const content of ['new fixture', 'changed fixture', null]) {
+          const before = f.count()
+          if (content === null) rmSync(join(f.root, path)); else f.put(path, content)
+          assert.match((await run()).output, /CACHE MISS .* \(inputs-changed\)/)
+          assert.equal(f.count(), before + 1, path)
+        }
+      }
+      console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'generated-evidence-boundary', phase,
+        outputChangesReused: ['added', 'modified-after-commit', 'deleted'], fixtureChangesExecuted: ['added', 'modified', 'deleted'] }))
+    } finally { f.cleanup() }
+  }
+})
+
 test('force execution exposes failures, removes old success and rejects damaged or incomplete logs', async () => {
   const f = fixture()
   try {

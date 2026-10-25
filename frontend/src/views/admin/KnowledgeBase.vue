@@ -125,7 +125,7 @@
             <div class="outline-header">
               <div>
                 <h3>教材目录与原页</h3>
-                <p>左侧按章节整理，右侧直接查看 PDF 原教材。</p>
+                <p>按目录查看原页，也可阅读整理后的知识点与题目。</p>
               </div>
               <el-select
                 v-if="outlineDocuments.length > 1"
@@ -150,6 +150,7 @@
                   <span><strong>{{ selectedOutlineDocument.outlines?.length || 0 }}</strong> 个结构分组</span>
                   <span><strong>{{ outlineSectionCount }}</strong> 个目录项</span>
                 </div>
+                <el-button v-if="selectedOutlineDocument.structuredTextbookAvailable" type="primary" class="structured-reading-button" @click="previewFile(selectedOutlineDocument)">阅读知识点与题目</el-button>
               </div>
 
               <div v-if="selectedOutlineDocument.outlines?.length" class="textbook-reader-layout">
@@ -1015,6 +1016,7 @@ function openReaderInNewWindow() {
 
 watch([view, activeTab, selectedOutlineDocument], ([currentView, tab, document]) => {
   if (currentView !== 'detail' || tab !== 'outline' || !document) { closeOutlinePreview(); return }
+  if (document.structuredTextbookAvailable) { closeOutlinePreview(); return }
   const firstPage = document.outlines?.[0]?.pageStart || 1
   void openOutlinePage(document, firstPage)
 }, { flush: 'sync' })
@@ -1422,6 +1424,7 @@ async function copyPreviewText() {
 .outline-document-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 600; color: var(--color-text-primary); }
 .outline-stats { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 12px; font-size: 13px; color: var(--color-text-secondary); }
 .outline-stats strong { color: var(--color-primary); font-size: 17px; margin-right: 4px; }
+.structured-reading-button { margin-top: 14px; }
 .outline-list { display: grid; gap: 12px; }
 .textbook-reader-layout { display: grid; grid-template-columns: minmax(340px, .85fr) minmax(520px, 1.45fr); gap: 18px; align-items: start; }
 .textbook-reader-layout .outline-list { max-height: 720px; overflow: auto; padding-right: 4px; }

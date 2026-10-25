@@ -106,7 +106,7 @@ test('V3 reader exercises all four modules, complete original text, nested conte
 test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async () => {
   const { createServer } = await import('vite'), { default: puppeteer } = await import('puppeteer-core')
   const cacheDir = await mkdtemp(join(tmpdir(), 'textbook-v3-page-')), data = fixture(), results = []
-  const document = { id: 7001, fileName: '合成七上教材.pdf', fileType: 'pdf', chunkStatus: 2, totalChunks: 1, currentReadyVersionId: 1 }
+  const document = { id: 7001, fileName: '合成七上教材.pdf', fileType: 'pdf', chunkStatus: 2, totalChunks: 1, currentReadyVersionId: 1, structuredTextbookAvailable: true, outlines: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '合成章节', pageStart: 1, sections: [{ sectionNo: '1-1', sectionTitle: '合成课节', pageNumber: 1 }] }] }
   const kb = { id: 63, name: '合成教材库', isActive: 1, subject: { name: '数学' }, grade: { name: '七年级' }, textbook: { name: '合成版本' }, documents: [document], _count: { documents: 1 } }
   const content = { source: 'version_blocks', plainText: '合成来源文本。'.repeat(30), previewText: '合成预览', fileInfo: { ...document, versionRef: 'v18-fixture' }, totalChunks: 1, structuredTextbook: data.textbook, contents: data.contents }
   let browser, server, fileRequests = 0
@@ -127,8 +127,10 @@ test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns a
     for (const width of widths) {
       await page.setViewport({ width, height: 900 }); await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/teacher/knowledge-base`); await page.waitForSelector('.el-table__row')
       const closeNav = await page.$('[aria-label="关闭导航"]'); if (closeNav && await closeNav.isVisible()) await closeNav.click()
-      await page.$$eval('.el-table__row button', rows => rows.find(row => row.textContent.trim() === '管理').click()); await page.waitForSelector('#tab-docs'); await page.locator('#tab-docs').click()
-      await page.$$eval('.el-table__row button', rows => rows.find(row => row.textContent.trim() === '预览').click()); await page.waitForSelector('.structured-reader .knowledge')
+      await page.$$eval('.el-table__row button', rows => rows.find(row => row.textContent.trim() === '管理').click()); await page.waitForSelector('#tab-docs'); await page.locator('#tab-outline').click()
+      assert.match(await page.$eval('.outline-stats', node => node.innerText), /1.*个目录项/s)
+      await noOverflow(page, `textbook browse ${width}`)
+      await page.locator('.structured-reading-button').click(); await page.waitForSelector('.structured-reader .knowledge')
       await page.waitForFunction(() => { const node = document.querySelector('.pv-dialog-custom'); if (!node) return false; const style = getComputedStyle(node); return style.opacity === '1' && style.transform === 'none' })
       // Element Plus animates the overlay as well as the dialog. Wait until
       // its real close control wins hit testing before measuring or clicking.
@@ -140,6 +142,40 @@ test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns a
       if (!closeState.accessible) await capture(page, 'close-failure', width)
       assert.equal(closeState.accessible, true, `uncovered close action ${width}: ${JSON.stringify(closeState)}`)
       await page.$eval('.pv-body-wrap', node => { node.scrollTop = 0 }); await capture(page, 'knowledge-base', width)
+      await page.evaluate(() => { const create = URL.createObjectURL; URL.createObjectURL = blob => { if (blob.type === 'application/json') window.__downloadPromise = blob.text(); return create(blob) }; HTMLAnchorElement.prototype.click = function () { window.__downloadName = this.download } })
+      await tab(page, 2)
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /三级分问标记/)
+      await page.locator('.context > summary').click(); await page.locator('.context .context > summary').click()
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /递归前置条件标记/)
+      assert.doesNotMatch(await page.$eval('.structured-reader main', node => node.innerText), /禁止提前展示的材料答案|最深材料答案不可提前显示/)
+      await page.locator('.textbook-question > button.export').click()
+      const exported = await page.evaluate(async () => JSON.parse(await window.__downloadPromise))
+      assert.deepEqual(exported.contextCards.map(card => card.questionRef), ['context', 'base-context'])
+      assert.ok(exported.contextCards.every(card => !('sourceSolution' in card)))
+      assert.equal(await page.evaluate(() => window.__downloadName), 'q1.json')
+      await page.$$eval('.textbook-question > details > summary', rows => rows.find(row => row.textContent === '查看教材原解').click())
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /活动教材原解标记/)
+      await noOverflow(page, `page activity ${width}`); await capture(page, 'knowledge-base-activity', width)
+      await page.locator('.textbook-question .el-image').click(); await page.waitForSelector('.el-image-viewer__wrapper', { visible: true })
+      await page.locator('.el-image-viewer__actions__inner .el-icon:nth-child(2)').click()
+      await page.waitForFunction(() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.el-image-viewer__img')).transform).a > 1)
+      await capture(page, 'knowledge-base-image-zoom', width)
+      await page.locator('.el-image-viewer__close').click(); await page.waitForSelector('.el-image-viewer__wrapper', { hidden: true })
+      await tab(page, 3)
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /例题题干标记/)
+      assert.doesNotMatch(await page.$eval('.structured-reader main', node => node.innerText), /例题原解标记/)
+      await page.$$eval('.textbook-question > details > summary', rows => rows.find(row => row.textContent === '查看教材原解').click())
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /例题原解标记/)
+      await noOverflow(page, `page example ${width}`); await capture(page, 'knowledge-base-example', width)
+      await tab(page, 4)
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /遗漏前导标记/)
+      assert.equal(await literalSpaces(page, '.textbook-question'), true)
+      await noOverflow(page, `page practice ${width}`); await capture(page, 'knowledge-base-practice', width)
+      await page.locator('.structured-reader aside button:nth-of-type(2)').click()
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /导航返回标记/)
+      await page.locator('.structured-reader aside button:nth-of-type(1)').click()
+      assert.match(await page.$eval('.structured-reader main', node => node.innerText), /AI讲解标记/)
+      assert.equal(fileRequests, results.length, 'four modules must not preload the original PDF')
       await page.locator('.structured-reader .knowledge > details > summary').click(); await page.locator('.structured-reader .knowledge > details > details > summary').click()
       const originalResponse = page.waitForResponse(response => response.url().endsWith('/knowledge-admin/documents/7001/file'))
       await page.locator('.structured-reader .knowledge > details > details button').click(); assert.equal((await originalResponse).status(), 200)
@@ -148,7 +184,7 @@ test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns a
       await noOverflow(page, `source ${width}`); await capture(page, 'knowledge-base-source', width)
       await page.locator('.el-dialog:has(iframe) .el-dialog__headerbtn').click(); await page.waitForSelector('iframe[title="原书 PDF 第 1 页"]', { hidden: true }); assert.match(await page.$eval('.structured-reader', node => node.innerText), /合成知识点/)
       await page.locator('.pv-dialog-custom .el-dialog__headerbtn').click(); await page.waitForSelector('.pv-dialog-custom', { hidden: true }); await page.locator('.back-btn').click(); await page.waitForSelector('.el-table__row'); assert.match(await page.$eval('.el-table__row', node => node.innerText), /合成教材库/)
-      results.push({ width, scrolled: true, closeUncovered: true, pdfPage: 1, returnedToList: true, overflow: false })
+      results.push({ width, modules: 4, exportedContextClosure: true, imageZoomedAndReturned: true, lessonNavigationReturned: true, scrolled: true, closeUncovered: true, pdfPage: 1, returnedToList: true, overflow: false })
     }
     assert.equal(fileRequests, widths.length); assert.deepEqual(errors, []); await writeFile(join(evidence, 'knowledge-base-matrix.json'), JSON.stringify(results, null, 2))
   } finally { await browser?.close(); await server?.close(); await rm(cacheDir, { recursive: true, force: true }) }

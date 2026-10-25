@@ -90,6 +90,14 @@ test('普通小数不触发章节定位意图', () => {
   assert.equal(service.isDeterministicSectionLocationRequest('3.1 米是多少厘米'), false)
 })
 
+test('图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节', () => {
+  const { service } = createHarness([mathDocument])
+  for (const question of ['图1-23是什么', '图 1-23 的原文来源在哪页', '表1-23是什么', 'Figure 1-23 是什么', '图1.2的原文在哪页', '表 3.1 的正文在哪页', 'Figure 3.1 的原文', 'Fig. 3.1 的内容', 'Table 3.1 的内容']) {
+    assert.equal(service.isDeterministicSectionLocationRequest(question), false, question)
+  }
+  assert.equal(service.isDeterministicSectionLocationRequest('教材 3-1 的原文里图1-23是什么'), true)
+})
+
 test('目录确有同号小节时，数量和算术问题仍走普通检索', async () => {
   const chunk = {
     id: 555,
@@ -181,4 +189,16 @@ test('不存在对应小节的点分隔码（3.9）对照失败时回退语义�
   // 3.9 归一为 3-9 后与 outline 的 3-1/3-2 都对不上；意图已触发但候选未获
   // outline 确认，按普通小数回退语义检索（chunks 为空 → 无结果而不是拒答）
   assert.deepEqual(results, [])
+})
+
+
+test('图表编号不会给同号无关小节加章节分，实际召回图所在小节', async () => {
+  for (const figureCode of ['1-2', '1.2', '3.1']) {
+    const chunks = [{ id: 555, documentId: 901, content: `图${figureCode}展示全等图形。`, metadata: { sectionCode: '3-2' }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } },
+      { id: 556, documentId: 901, content: '无关内容。', metadata: { sectionCode: figureCode.replace(/\./g, '-') }, document: { fileName: mathDocument.fileName, knowledgeBaseId: fixtureKnowledgeBaseId } }]
+    const { service } = createHarness([mathDocument], chunks)
+    const result = await service.retrieve(`图${figureCode}的原文在哪页`, [fixtureKnowledgeBaseId], 1, [901])
+    assert.equal(result[0].chunkId, 555, figureCode)
+    assert.notEqual(result[0].retrievalKind, 'section_location', figureCode)
+  }
 })

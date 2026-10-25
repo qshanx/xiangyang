@@ -4,6 +4,7 @@
 
 - 范围：#1085，本地 CI 细组选测、前端阶段复用与失败关闭。资产：`scripts/test/local-ci-modules.spec.mjs`、`local-ci-plan.spec.mjs`、`local-ci-stage-cache.spec.mjs`、`local-ci-focused-gate.spec.mjs`、`core-learning-runner.spec.mjs`，沿用 proof、serial 与入口契约测试。
 - 行为：四组明确归属、共享/未知扩大、父覆盖子、新浏览器保守纳入、多组并集仅执行一次；相同字节提交后复用，选组/源码/锁/产物/外部输入变化失效，失败/取消/损坏不复用，脏工作区不签证；干净同 SHA 诊断失败（含环境预检）跨工作区撤证，旧凭据和阶段缓存不得复活成功，修复后实际重跑恢复证明。
+- 结果边界：已知生成验收报告/raw JSON/截图的新增、归档后修改和删除不增加 unit/browser 子进程调用；真实 manifest、图片夹具、未知 results 输入与脚本的新增/修改/删除仍失效，具体输出位置见 `docs/local-ci.md`。
 - 执行：`bash scripts/local-ci.sh --check config`。真实 CLI、规划与证明流程配合合成重命令夹具；这是 CI 控制流验证，不是学生端浏览器、真实数据库或模型专项验收。
 - 并发：同 SHA 双工作区共享临时目录，以阶段 ready/release 信号控制两队列交错；晚发生的配置失败必须保留撤证，完整范围实跑后恢复。同提交锁取消后释放，不同提交仍保留独立队列；`CI_EVIDENCE` 输出实际并集、执行/复用和恢复结果供 Issue 原始证据留档。
 - 共享用例归属：`photo-image-optimization.browser.integration.spec.mjs` 同时保护拍题图片和普通错题辅导附件失败/刷新/身份恢复，两个细组都须选中，组件选择回归固定该要求。
@@ -507,3 +508,11 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 `backend/test/structured-textbook-package-v3.spec.ts` 覆盖 Unicode 来源跨度、无图号裁图、跨节知识点、嵌套分问、前置材料、原解分离及篡改拒绝；`grade7-math-structured-rag-http.postgres.integration.spec.ts` 在真实 Nest HTTP 与隔离 PostgreSQL 中覆盖 native-v3 版本、完整内容/图片/栏目读回、原页文本、跨课时知识点真实持久化、内容/原书文件grant拒绝、有grant PDF字节一致、历史文件兼容、多角色当前身份/切换/越权拒绝、定义与原解空白来源重建、写入关闭时已ready原件读取和同包重放。`textbook-v18-release-import.spec.ts` 保护限定输入哈希及逐项读回，真实 HTTP/Prisma JSONB 路径覆盖裁区机器尾差，实际裁区、图片哈希和计数篡改仍拒绝；实际生产操作仍须部署后留证。
 
 前端 `structured-textbook-v3-reader.spec.mjs` 操作真实组件和知识库页面，核对四栏、三级分问、递归材料、原解折叠、JSON 导出和可见原页 PDF 弹窗，并检查 1440/390/320 宽度；`textbook-original.spec.mjs` 保护填空横线、数学符号与转义。浏览器夹具不连接生产；JSON 导出捕获生成文件内容，PDF 从本机 HTTP 夹具读取，不将它们写作生产 PDF 或 AI 教练验收。统一经 `bash scripts/local-ci.sh` 及对应组件诊断入口执行，不新增独立部署或全量测试入口。
+
+2026-10-25 #1074 生产验收回归：`retrieval-document-scoped-version-read.spec.ts` 经实际检索和共享目录覆盖七上数学当前PDF首问/带非空历史续问排除旧Markdown、固定版本/原页和来源失效；`retrieval-section-code-dot.spec.ts` 保证图表编号不误判章节码且不抬高无关小节排序；`knowledge-admin-versioned-content.spec.ts` 覆盖共享manifest目录投影、当前角色grant及ready失效拒绝；真实Nest/隔离PostgreSQL在空版本目录表形态验证详情GET、同版页码及有效角色授权。`structured-textbook-v3-reader.spec.mjs` 的五宽真实组件页面从教材浏览进入四栏目、原页和返回；生产会话结果另记录Issue #1074，不以夹具替代。
+
+#1074 `learning-evidence-ask.spec.ts` 经真实PrismaLearningEvidenceAdapter验证临时RAG定位来源不生成负数chunk事实引用，实际正文引用保留，正常/流式完成、同键回放与失败事务原子性保持。
+
+#1074 目录HTTP覆盖带教材catalog的textbook版本与无catalog的generic版本；后者经业务HTTP自然生成空outline表，再验证同代只读投影和角色/grant。测试启动复用main.ts的BigInt序列化语义，不删除ready目录行造夹具。
+
+- #1074 补正：`learning-evidence-ask.spec.ts` 在 ISSUE1074 隔离数据库启用真实消息/Evidence/outbox事务读回；`structured-textbook-v3-reader.spec.mjs` 的完整管理页面逐宽操作四栏目。当前源码指纹与30张合成PNG见 `docs/acceptance/issue1074-grade7-math-structured-rag/review-correction-20261025.md`。
