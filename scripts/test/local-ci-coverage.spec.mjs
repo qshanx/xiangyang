@@ -41,8 +41,17 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     writeFileSync(join(root, '.runtime/local-ci/plan.json'), selected.stdout)
     assert.equal(check('record', '.runtime/local-ci/plan.json').status, 0)
     writeFileSync(join(root, '.runtime/local-ci/scope'), 'partial\n')
+    writeFileSync(join(root, '.runtime/local-ci/success'), `${git('rev-parse', 'HEAD')} ${process.version}\n`)
+    const receipt = fileURLToPath(new URL('../local-ci-proof.mjs', import.meta.url))
+    assert.equal(run(process.execPath, [receipt, 'record']).status, 0)
     assert.equal(check('verify').status, 0)
     const proof = JSON.parse(readFileSync(coverageFile, 'utf8'))
+    for (const environment of ['legacy-or-other-machine', undefined]) {
+      writeFileSync(coverageFile, JSON.stringify({ ...proof, environment }))
+      assert.equal(check('verify').status, 2, 'a valid shared receipt cannot hide missing or foreign coverage context')
+    }
+    writeFileSync(coverageFile, JSON.stringify(proof))
+    assert.equal(check('verify').status, 0)
     writeFileSync(coverageFile, JSON.stringify({ ...proof, components: ['frontend'] }))
     assert.equal(check('verify').status, 2, 'matching SHA cannot hide missing backend coverage')
     writeFileSync(coverageFile, JSON.stringify({ ...proof, tree: '0'.repeat(40) }))

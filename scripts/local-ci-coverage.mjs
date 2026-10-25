@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { changes } from './local-ci-plan.mjs'
 import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
-import { revokedComponents } from './local-ci-proof.mjs'
+import { revokedComponents, proofEnvironment, verifyCurrentProof } from './local-ci-proof.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const file = '.runtime/local-ci/coverage.json'
@@ -27,14 +27,16 @@ try {
       const base = plan.base ? git('rev-parse', `${plan.base}^{commit}`) : null
       if (!base && plan.scope !== 'full') throw Error('部分 CI 缺少验证基线，不能签发证明。')
       writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
-        node: process.version, scope: plan.scope, components: plan.components, base }))
+        node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment() }))
       break
     }
     case 'verify': {
       if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，请重新运行本地 CI。')
+      verifyCurrentProof()
       const proof = read(file)
       if (proof.sha !== git('rev-parse', 'HEAD') || proof.tree !== git('rev-parse', 'HEAD^{tree}')
-        || proof.node !== process.version || proof.scope !== readFileSync('.runtime/local-ci/scope', 'utf8').trim()) {
+        || proof.node !== process.version || proof.scope !== readFileSync('.runtime/local-ci/scope', 'utf8').trim()
+        || proof.environment !== proofEnvironment()) {
         throw Error('CI 证明与当前提交、代码树或运行环境不一致。')
       }
       if (proof.scope === 'full' && proof.components.length === 1 && proof.components[0] === 'full') break

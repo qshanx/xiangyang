@@ -102,11 +102,36 @@ require('node:module').syncBuiltinESMExports();
     mkdirSync(join(sibling, '.runtime/local-ci'), { recursive: true })
     writeFileSync(join(sibling, '.runtime/local-ci/success'), `${baseline} ${process.version}\n`)
     writeFileSync(join(sibling, '.runtime/local-ci/scope'), 'full\n')
+    run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'], sibling, { LOCAL_CI_SCOPE: 'full' })
+    const baselinePath = join(root, '.git/local-ci-proofs', `${baseline}.json`)
+    const context = JSON.parse(readFileSync(baselinePath)).environment
+    rmSync(baselinePath) // Remove only this fixture's setup tombstone before importing its stamp.
+    const coveragePath = join(sibling, '.runtime/local-ci/coverage.json')
+    const coverage = { sha: baseline, tree: git('rev-parse', `${baseline}^{tree}`), node: process.version,
+      scope: 'full', components: ['full'], base: null, environment: context }
+    writeFileSync(coveragePath, JSON.stringify(coverage))
     git('commit', '--allow-empty', '-qm', 'rebased identical code')
     result = plan()
     assert.equal(result.scope, 'docs')
     assert.equal(result.base, baseline)
     assert.equal(result.source, 'local')
+    const accepted = JSON.parse(readFileSync(baselinePath))
+    const available = () => JSON.parse(run(process.execPath, ['--input-type=module', '-e',
+      'import {localProofs} from "./scripts/local-ci-proof.mjs"; console.log(JSON.stringify(localProofs().map(p=>p.sha)))']))
+    assert.ok(available().includes(baseline), 'the exact positive receipt is selected before changing its format')
+    for (const legacy of [context.replace(/^v[23]\|/, 'v2|'),
+      [process.version, process.platform, process.arch, 'synthetic-before', release()].join('|')]) {
+      writeFileSync(baselinePath, JSON.stringify({ ...accepted, environment: legacy }))
+      writeFileSync(coveragePath, JSON.stringify({ ...coverage, environment: legacy }))
+      assert.equal(available().includes(baseline), false, 'the selected legacy receipt is rejected by its actual consumer')
+      assert.notEqual(plan().source, 'local')
+      assert.equal(JSON.parse(readFileSync(baselinePath)).environment, legacy)
+      writeFileSync(baselinePath, JSON.stringify(accepted))
+      writeFileSync(coveragePath, JSON.stringify(coverage))
+      assert.ok(available().includes(baseline))
+    }
+    console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'selected-legacy-proof-rejected',
+      positiveReceiptSelected: true, legacyV2Rejected: true, hostnameFormatRejected: true }))
     git('worktree', 'remove', '--force', sibling)
     machine('synthetic-after')
     writeFileSync(join(root, 'frontend/src/page.vue'), 'new\n')
@@ -167,10 +192,6 @@ require('node:module').syncBuiltinESMExports();
     assert.deepEqual(result.components, ['config'])
     const proofPath = join(root, '.git/local-ci-proofs', `${baseline}.json`)
     const proof = JSON.parse(readFileSync(proofPath, 'utf8'))
-    const legacyEnvironment = [process.version, process.platform, process.arch, 'synthetic-after', release()].join('|')
-    writeFileSync(proofPath, JSON.stringify({ ...proof, environment: legacyEnvironment }))
-    assert.equal(plan().baselineVerified, false, 'legacy hostname receipts cannot silently acquire the new identity')
-    assert.equal(JSON.parse(readFileSync(proofPath)).environment, legacyEnvironment)
     writeFileSync(proofPath, JSON.stringify({ ...proof, environment: 'other runtime' }))
     assert.equal(plan().baselineVerified, false)
     writeFileSync(proofPath, JSON.stringify({ ...proof, tree: '0'.repeat(40) }))
@@ -180,8 +201,14 @@ require('node:module').syncBuiltinESMExports();
     const current = git('rev-parse', 'HEAD'), currentPath = join(root, '.git/local-ci-proofs', `${current}.json`)
     writeFileSync(join(root, '.runtime/local-ci/success'), `${current} ${process.version}\n`)
     writeFileSync(join(root, '.runtime/local-ci/scope'), 'full\n')
+    run(process.execPath, ['scripts/local-ci-proof.mjs', 'revoke'], root, { LOCAL_CI_SCOPE: 'full' })
+    const currentContext = JSON.parse(readFileSync(currentPath)).environment
+    writeFileSync(join(root, '.runtime/local-ci/coverage.json'), JSON.stringify({ sha: current,
+      tree: git('rev-parse', 'HEAD^{tree}'), node: process.version, scope: 'full',
+      components: ['full'], base: null, environment: currentContext }))
     run(process.execPath, ['scripts/local-ci-proof.mjs', 'record'])
     const saved = readFileSync(currentPath, 'utf8')
+    assert.equal(JSON.parse(saved).state, 'success')
     machine('synthetic-after', 'unavailable')
     const unavailable = spawnSync(process.execPath, ['--require', preload, 'scripts/local-ci-proof.mjs', 'record'], {
       cwd: root, encoding: 'utf8', env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', XDG_CONFIG_HOME: '/dev/null' },

@@ -29,6 +29,7 @@ const hostControlPaths = new Set(['CHROME_EXECUTABLE_PATH', 'GIT_EXEC_PATH',
   'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_MCP_NODE_PATH', 'CODEX_TECTONIC_PATH'])
 const configurationGitParameters = "'core.attributesFile=/dev/null'"
 const configurationExternal = new Set(['PERL5OPT', 'PERL5LIB', 'PERLLIB', 'BASH_ENV', 'ENV', 'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',
+  'NPM_CONFIG_NODE_OPTIONS', 'npm_config_node_options', 'NPM_CONFIG_SCRIPT_SHELL', 'npm_config_script_shell', 'NPM_CONFIG_CAFILE', 'npm_config_cafile',
   'TS_NODE_PROJECT', 'TS_NODE_CWD', 'TS_NODE_COMPILER', 'TS_NODE_COMPILER_OPTIONS',
   'NPM_CONFIG_USERCONFIG', 'npm_config_userconfig', 'NPM_CONFIG_GLOBALCONFIG', 'npm_config_globalconfig',
   'PYTHONPATH', 'PYTHONHOME', 'PYTHONUSERBASE', 'VIRTUAL_ENV', 'OPENSSL_CONF', 'OPENSSL_MODULES',
@@ -80,7 +81,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     && !(key === 'DATABASE_URL' && value === 'postgresql://codex@127.0.0.1:1/local_ci_unavailable'))) return { disabled: 'external-input' }
   if (configuration && Object.entries(env).some(([name, value]) => value && value !== '/dev/null'
     && name !== 'DATABASE_URL' // The unavailable CI sentinel is handled above.
-    && (configurationExternal.has(name) || name.startsWith('BASH_FUNC_')
+    && (configurationExternal.has(name) || /^npm_config_(?:node_options|script_shell|cafile|userconfig|globalconfig)$/i.test(name) || name.startsWith('BASH_FUNC_')
       || /^GIT_CONFIG_(?:GLOBAL|SYSTEM|COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(name)
       || /_(?:PATH|FILE|DIR|MANIFEST|URL|BASE)$/.test(name))
     && !(name === 'GIT_CONFIG_PARAMETERS' && value === configurationGitParameters)

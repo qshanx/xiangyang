@@ -32,7 +32,7 @@ export function hostIdentity() {
     .update(`${process.platform}\0${value.toLowerCase()}`).digest('hex')
   return machineIdentity
 }
-const environment = () => ['v2', process.version, process.platform, process.arch, hostIdentity(), release()].join('|')
+export const proofEnvironment = () => ['v3', process.version, process.platform, process.arch, hostIdentity(), release()].join('|')
 const directory = () => join(resolve(git('rev-parse', '--git-common-dir')), 'local-ci-proofs')
 const location = sha => join(directory(), `${sha}.json`)
 function read(path) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
@@ -58,11 +58,12 @@ function fromStamp(root, trees = localCommitTrees()) {
     const tree = trees.get(sha)
     if (!tree) return null
     const coverage = read(join(root, '.runtime/local-ci/coverage.json'))
-    if (coverage && (coverage.sha !== sha || coverage.tree !== tree || coverage.node !== node || coverage.scope !== scope)) return null
+    if (!coverage || coverage.sha !== sha || coverage.tree !== tree || coverage.node !== node
+      || coverage.scope !== scope || !Array.isArray(coverage.components) || coverage.environment !== proofEnvironment()) return null
     // Legacy partial stamps do not establish which components were tested.
     if (scope !== 'full' && (!coverage?.base || !Array.isArray(coverage.components))) return null
     return { sha, tree, scope, components: coverage?.components || ['full'], base: coverage?.base,
-      environment: environment(), state: 'success', source: root }
+      environment: proofEnvironment(), state: 'success', source: root }
   } catch { return null }
 }
 export function localProofs() {
@@ -95,7 +96,7 @@ export function localProofs() {
     .map(entry => entry.name)
   return names.flatMap(name => {
     const proof = read(join(proofDirectory, name))
-    if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== environment() || !scopes.has(proof.scope)) return []
+    if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== proofEnvironment() || !scopes.has(proof.scope)) return []
     if (proof.scope !== 'full' && (!proof.base || !Array.isArray(proof.components))) return []
     return trees.get(proof.sha) === proof.tree ? [proof] : []
   })
@@ -121,25 +122,39 @@ export function revoke() {
   let scope = process.env.LOCAL_CI_SCOPE || 'full'
   let components = scope === 'partial' ? partialComponents(process.env.LOCAL_CI_COMPONENTS) : [scope]
   const previous = read(location(sha))
-  if (previous?.state === 'revoked' && previous.environment === environment()) {
+  let context, unavailable = false
+  try { context = proofEnvironment() } catch { context = previous?.environment || null; unavailable = true }
+  if (previous?.state === 'revoked' && (previous.environmentUnavailable || previous.environment === context)) {
     components = normalizeComponents([...failedComponents(previous.scope, previous.components), ...failedComponents(scope, components)])
     scope = components.includes('full') ? 'full' : 'partial'
   }
-  save({ sha, state: 'revoked', scope, components, environment: environment() })
+  save({ sha, state: 'revoked', scope, components, environment: context,
+    ...(unavailable ? { environmentUnavailable: true } : {}) })
+  if (unavailable) throw Error('无法取得稳定本机标识，已撤销旧证明。')
 }
 export function revokedComponents() {
   const proof = read(location(git('rev-parse', 'HEAD')))
-  return proof?.state === 'revoked' && proof.environment === environment()
+  return proof?.state === 'revoked' && (proof.environmentUnavailable || proof.environment === proofEnvironment())
     ? failedComponents(proof.scope, proof.components)
     : null
 }
 export function record() {
-  environment() // Identity failures must not silently look like an absent diagnostic stamp.
+  proofEnvironment() // Identity failures must not silently look like an absent diagnostic stamp.
   const proof = fromStamp(process.cwd())
   // Dirty diagnostic runs have no certificate. Only the completed supervisor records.
-  if (!proof) return
+  if (!proof) {
+    if (existsSync(join(process.cwd(), '.runtime/local-ci/success'))) throw Error('成功凭据缺少有效的本机环境或覆盖元数据。')
+    return
+  }
   if (proof.sha !== git('rev-parse', 'HEAD') || git('status', '--porcelain', '--untracked-files=normal')) throw Error('工作区变化，拒绝保存 CI 基线')
   save(proof)
+}
+export function verifyCurrentProof() {
+  const context = proofEnvironment(), sha = git('rev-parse', 'HEAD'), proof = read(location(sha))
+  if (!proof || proof.state !== 'success' || proof.environmentUnavailable || proof.sha !== sha
+    || proof.tree !== git('rev-parse', 'HEAD^{tree}') || proof.environment !== context) {
+    throw Error('共享成功凭据与当前本机、提交或代码树不一致。')
+  }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const actions = { record, revoke }

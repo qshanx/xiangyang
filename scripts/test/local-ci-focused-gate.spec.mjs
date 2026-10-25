@@ -138,6 +138,61 @@ if (phase === 'install') {
   return { root, put, run, git, gate, gateWithEnv, events, assertPass, plan, selectedFiles, success }
 }
 
+function machineControl(f) {
+  const metadata = join(f.root, '.runtime/gate-machine.json'), preload = join(f.root, '.runtime/gate-machine.cjs')
+  f.put('.runtime/gate-machine.cjs', `const fs=require('node:fs'),os=require('node:os'),cp=require('node:child_process');
+const read=fs.readFileSync,exec=cp.execFileSync,meta=()=>JSON.parse(read(${JSON.stringify(metadata)},'utf8'));
+os.hostname=()=>meta().hostname;
+cp.execFileSync=(cmd,...args)=>cmd==='/usr/sbin/ioreg'?'"IOPlatformUUID" = "'+meta().uuid+'"':exec(cmd,...args);
+fs.readFileSync=(p,...args)=>p==='/etc/machine-id'?meta().uuid.replaceAll('-',''):read(p,...args);
+require('node:module').syncBuiltinESMExports();
+`)
+  f.put('.runtime/machine-tools/node', `#!/bin/sh\nexec "${process.execPath}" --require "${preload}" "$@"\n`)
+  return { env: { PATH: `${join(f.root, '.runtime/machine-tools')}:${join(f.root, 'bin')}:${fixtureEnv.PATH}`, NODE_DISABLE_COMPILE_CACHE: '1', NODE_OPTIONS: `--require ${preload}` },
+    write: (hostname, uuid) => writeFileSync(metadata, JSON.stringify({ hostname, uuid })) }
+}
+
+for (const mode of ['other-machine', 'missing-identity', 'legacy-receipt']) test(`successful receipt consumers reject ${mode}`, t => {
+  const f = fixture(t, [], { commitChange: false }), machine = machineControl(f)
+  const first = '11111111-1111-4111-8111-111111111111', second = '22222222-2222-4222-8222-222222222222'
+  machine.write('synthetic-before', first)
+  f.put('scripts/local-ci-config.sh', readFileSync(join(f.root, 'scripts/local-ci-config.sh'), 'utf8') + '\n# machine context fixture\n')
+  f.git('add', '.'); f.git('commit', '-qm', 'machine context consumer')
+  f.assertPass(f.gateWithEnv(machine.env))
+  f.assertPass(f.gateWithEnv(machine.env, '--verify'))
+  machine.write('synthetic-after', first)
+  f.assertPass(f.gateWithEnv(machine.env, '--verify'))
+  const before = f.events().filter(e => e.phase === 'config').length
+  assert.match(f.gateWithEnv(machine.env).stdout, /复用当前提交的 CI 通过记录/)
+  if (mode === 'legacy-receipt') {
+    const path = join(f.root, '.git/local-ci-proofs', f.git('rev-parse', 'HEAD') + '.json')
+    const proof = JSON.parse(readFileSync(path))
+    writeFileSync(path, JSON.stringify({ ...proof, environment: proof.environment.replace(/^v[23]\|/, 'v2|') }))
+  } else machine.write('synthetic-after', mode === 'other-machine' ? second : 'unavailable')
+  const invalid = f.gateWithEnv(machine.env, '--verify')
+  evidence('receipt-consumer-before-recovery-' + mode, f.events(), { positiveVerifyPassed: true,
+    renamedShortcutPassed: true, invalidVerifyExit: invalid.status })
+  assert.notEqual(invalid.status, 0, invalid.stdout + invalid.stderr)
+  let recovered = f.gateWithEnv(machine.env)
+  assert.doesNotMatch(recovered.stdout, /复用当前提交的 CI 通过记录/)
+  if (mode === 'missing-identity') {
+    assert.notEqual(recovered.status, 0)
+    machine.write('synthetic-after', first)
+    assert.notEqual(f.gateWithEnv(machine.env, '--verify').status, 0, 'identity recovery cannot resurrect the old success')
+    recovered = f.gateWithEnv(machine.env)
+  }
+  f.assertPass(recovered)
+  f.assertPass(f.gateWithEnv(machine.env, '--verify'))
+  const report = recovered.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const plan = JSON.parse(readFileSync(join(f.root, report[1], 'plan.json')))
+  assert.ok(plan.components.includes('config'), 'the rejected receipt must return to the real configuration gate')
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  if (mode !== 'legacy-receipt') assert.equal(f.events().filter(e => e.phase === 'config').length, before + 1)
+  assert.equal(execution.cacheDecision, 'external-input', 'the controlled OS preload itself stays outside cache trust')
+  evidence('receipt-consumer-recovered-' + mode, f.events(), { verifyRejected: true, defaultShortcutRejected: true,
+    restoredVerifyPassed: true, cacheDecision: execution.cacheDecision, result: execution.result })
+})
+
 test('focused groups use one union run and manual selection cannot omit a required group', t => {
   const f = fixture(t, groups)
   const requiredComponents = f.plan().components
@@ -408,6 +463,39 @@ node scripts/fixture-config.cjs
   f.assertPass(f.gateWithEnv(env, '--check', 'config'))
   assert.equal(f.events().filter(event=>event.phase==='config').length,2)
   evidence('configuration-default-npm-isolation',f.events(),{result:'reused',cacheDecision:'hit',freshNpmTestPassed:true})
+})
+
+for (const name of ['NPM_CONFIG_NODE_OPTIONS', 'npm_config_node_options', 'NPM_CONFIG_SCRIPT_SHELL']) test(`external ${name} cannot hide changed npm lifecycle input`, t => {
+  const f = fixture(t, [], { commitChange: false })
+  const npm = fixtureEnv.PATH.split(':').map(directory => join(directory, 'npm')).find(existsSync)
+  assert.ok(npm)
+  const shell = name.endsWith('SCRIPT_SHELL'), input = join(f.root, '.runtime/npm-external-input')
+  const env = { NODE_DISABLE_COMPILE_CACHE: '1', [name]: shell ? input : `--require ${input}` }
+  f.put('.runtime/npm-external-input', shell ? '#!/bin/sh\nexec /bin/sh "$@"\n' : '// synthetic benign preload\n')
+  f.put('.runtime/npm-project/package.json', JSON.stringify({ scripts: { test: 'node -e "process.exit(0)"' } }))
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+"${npm}" --prefix .runtime/npm-project test
+node scripts/fixture-config.cjs
+`)
+  const diagnosed = f.gateWithEnv(env, '--check', 'config')
+  f.assertPass(diagnosed)
+  const before = diagnosed.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const initial = JSON.parse(readFileSync(join(f.root, before[1], 'configuration-execution.json')))
+  evidence('npm-external-initial-' + name, f.events(), { cacheWriteReason: initial.cacheWriteReason })
+  f.git('add', '.'); f.git('commit', '-qm', 'commit npm external input fixture')
+  f.put('.runtime/npm-external-input', shell ? '#!/bin/sh\necho synthetic-npm-external-failure >&2\nexit 23\n'
+    : 'throw Error("synthetic-npm-external-failure")\n')
+  const result = f.gateWithEnv(env)
+  assert.notEqual(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, /synthetic-npm-external-failure/)
+  const report = result.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.cacheDecision, 'external-input')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('npm-external-rejected-' + name, f.events(), { actualNpmLifecycleFailed: true,
+    cacheDecision: execution.cacheDecision, commitProofAbsent: true })
 })
 
 test('configuration isolates default Python user startup while preserving reuse and actual execution', t => {
