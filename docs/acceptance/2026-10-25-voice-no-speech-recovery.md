@@ -77,7 +77,7 @@
   "scripts/test/core-learning-runner.spec.mjs": "e95e711d5825ab0745543e3793e9d16db80cdc6709b6635def4266042b670976",
   "scripts/test/local-ci-plan.spec.mjs": "76abdfae00990717a21cf09b6b9e41439e3ae3644a658de16b9e0b5063145169",
   "scripts/test/local-ci-serial.spec.mjs": "0cecf9b6959fa781a3a52ae3ee6a0a434b38eeea5e338330458ab6b0819e8ffe",
-  "scripts/test/pr-agent-review-runtime.spec.mjs": "39807b323ea32e42ded137988f74a50da87ffa6940d9dfc05473835f853f4fbf"
+  "scripts/test/pr-agent-review-runtime.spec.mjs": "4cce4b421ba91e5edc5e560cbb88a5ff219e2711fc3981f67687fa543e1f66e4"
 }
 ```
 
@@ -741,3 +741,338 @@ ok 2 - the browser server runner covers config and both consumers without accept
 - 正式部分CI、独立Standards/Spec审查、main精确SHA发布及健康回执以Issue最新记录为准，本文件不预记通过。
 - 真实麦克风由阿磊部署后验收；不代写/accept，不关闭Issue。
 - 没有Schema、数据迁移或前端产品源码变更；真实数据库恢复不属于这次无语音错误映射。服务角色/所有权/配额/取消保护沿用相关回归，不把合成身份HTTP测试写成真实账号鉴权验收。
+
+## 独立审查补充证据
+
+首轮审查未验证通过：缺少网关原始日志和正式CI结果。下列原始证据补齐；正式CI仍待当前提交运行，不以最小检查代替。新加权限反例首次50ms夹具未稳定启动而未触发目标分支，首次结果为2通过/1失败（夹具未触发、非代码反例），未计为通过；最终夹具500ms触发清理，真实存活组EPERM必须阻断，与已回收组允许结束分别验证，未修改产品或浏览器时限。
+
+### 网关同例旧红
+
+来源：.runtime/asr-no-speech-gateway-red.tap；SHA256：c0393370a54450bb76d5de5cdf301d3db0f19128ddd078ff431f3554bbf3242b。完整输出。
+
+```text
+TAP version 13
+# Subtest: Volcengine transcription protocol, business failure and legacy compatibility
+not ok 1 - Volcengine transcription protocol, business failure and legacy compatibility
+  ---
+  duration_ms: 137.424583
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/prototypes/ai-gateway-prototype/transcription.spec.mjs:7:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    silence and empty audio are input failures, not an unavailable service
+
+    502 !== 422
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 422
+  actual: 502
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/prototypes/ai-gateway-prototype/transcription.spec.mjs:62:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 279.994666
+```
+
+### 网关同例新绿
+
+来源：.runtime/asr-no-speech-gateway-green.tap；SHA256：ebdfd6a4987a7c61696f02246d7721757dd057c33b25c3a0734366fd7334facf。完整输出。
+
+```text
+TAP version 13
+# Subtest: Volcengine transcription protocol, business failure and legacy compatibility
+ok 1 - Volcengine transcription protocol, business failure and legacy compatibility
+  ---
+  duration_ms: 456.80125
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 535.139875
+```
+
+### 评审进程权限边界三项新绿
+
+来源：.runtime/asr-ci-review-final-green.tap；SHA256：5ba85935b64919e6681fbd1d808da8d78a60dca81bf48b4ed35c32b843364838。完整输出。
+
+```text
+TAP version 13
+# Subtest: reaped review groups may report EPERM without discarding the completed result
+ok 1 - reaped review groups may report EPERM without discarding the completed result
+  ---
+  duration_ms: 422.483791
+  type: 'test'
+  ...
+# Subtest: EPERM for a live review process group still blocks instead of accepting a result
+ok 2 - EPERM for a live review process group still blocks instead of accepting a result
+  ---
+  duration_ms: 1672.071292
+  type: 'test'
+  ...
+# Subtest: timeout kills a reviewer that ignores SIGTERM and waits for it to exit
+ok 3 - timeout kills a reviewer that ignores SIGTERM and waits for it to exit
+  ---
+  duration_ms: 2008.992209
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4146.133583
+```
+
+### 首次自动部分CI汇总（失败保留）
+
+来源：.runtime/local-ci/20261025-114612-58753/summary.txt；SHA256：b6b4f6fa2d3e04031d26046422a6212dc6f5dfd85cbdadabd0d6cbc815daf876。完整输出。
+
+```text
+PASS repository-safety (14s)
+PASS install-backend (0s)
+PASS install-frontend (0s)
+PASS install-services-pi-report (2s)
+PASS pi-report (1s)
+PASS prisma (3s)
+PASS photo-study-migration (51s)
+PASS backend (772s)
+PASS test-center-postgres (16s)
+PASS rag-tests (5s)
+PASS rag-cases (0s)
+PASS backend-build (34s)
+PASS install-backend (0s)
+FAIL configuration (71s)
+PASS install-frontend (0s)
+FAIL frontend (568s)
+PASS frontend-build (2s)
+FAIL browser (1082s)
+PASS gateway (3s)
+```
+
+### 首次严格浏览器预览实际绑定失败
+
+来源：artifacts/core-learning/preview.log；SHA256：66badf6cafd87b4fef3fdf948f3af1209eb72142080993c93f1ac90aafadce4d。完整输出。
+
+```text
+error when starting preview server:
+Error: Port 4173 is already in use
+    at Server.onError (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:45596:18)
+    at Server.emit (node:events:519:28)
+    at emitErrorNT (node:net:1976:8)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+```
+
+### 首次CI configuration失败证据
+
+来源：.runtime/local-ci/20261025-114612-58753/configuration.log；SHA256：327fafca09b4bcec37c4fed0c008db1b46479c0ab14de3f06f03985c2ec118d6。以下为失败段节选，非完整日志。
+
+```text
+# Subtest: cancellation reaps a descendant that ignores TERM before releasing the lock
+not ok 97 - cancellation reaps a descendant that ignores TERM before releasing the lock
+  ---
+  duration_ms: 2459.307
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/local-ci-serial.spec.mjs:66:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+
+    true !== false
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/scripts/test/local-ci-serial.spec.mjs:91:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+
+  duration_ms: 0.549667
+  type: 'test'
+  ...
+# Subtest: staging builds before stopping the running service and fails early for empty dependency directories
+ok 146 - staging builds before stopping the running service and fails early for empty dependency directories
+  ---
+  duration_ms: 26888.759584
+  type: 'test'
+  ...
+1..146
+# tests 146
+# suites 0
+# pass 145
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 70820.803917
+```
+
+### 首次CI frontend失败证据
+
+来源：.runtime/local-ci/20261025-114612-58753/frontend.log；SHA256：68ac025e325e5bf38737ac27555eaddd2af5054f458a19975c7f2730cde9532c。以下为失败段节选，非完整日志。
+
+```text
+# Subtest: \#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求
+not ok 1010 - \#1101 补交失败后改回已判错答案仍禁止重复，恢复补交内容才复用原请求
+  ---
+  duration_ms: 17069.396291
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs:49:1'
+  failureType: 'testCodeFailure'
+  error: 'Waiting for selector `.incomplete` failed'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CSSQueryHandler.waitFor (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/puppeteer-core/lib/puppeteer/common/QueryHandler.js:211:46)
+    async CdpFrame.waitForSelector (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:541:21)
+    async CdpPage.waitForSelector (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1387:20)
+    async file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs:75:33
+    async withPage (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs:40:9)
+    async TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs:57:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+
+# Subtest: \#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成
+not ok 1012 - \#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成
+  ---
+  duration_ms: 45002.313625
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs:122:1'
+  failureType: 'testTimeoutFailure'
+  error: 'test timed out after 45000ms'
+  code: 'ERR_TEST_FAILURE'
+  ...
+
+# Subtest: \#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过
+not ok 1013 - \#1101 同题卡ID的旧收据不锁新题，完成资格未确认时不在前端伪造通过
+  ---
+  duration_ms: 45006.363334
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/wrong-question-acceptance-fixes.browser.integration.spec.mjs:184:1'
+  failureType: 'testTimeoutFailure'
+  error: 'test timed out after 45000ms'
+  code: 'ERR_TEST_FAILURE'
+  ...
+
+  duration_ms: 0.094833
+  type: 'test'
+  ...
+# Subtest: 同一选择器可按固定学科和未分类查看，详情新建本只移动当前题，两端刷新保持归属
+ok 1193 - 同一选择器可按固定学科和未分类查看，详情新建本只移动当前题，两端刷新保持归属 # SKIP
+  ---
+  duration_ms: 0.0925
+  type: 'test'
+  ...
+1..1193
+# tests 1193
+# suites 0
+# pass 743
+# fail 1
+# cancelled 2
+# skipped 447
+# todo 0
+# duration_ms 564278.869583
+```
+
+### 首次CI browser失败证据
+
+来源：.runtime/local-ci/20261025-114612-58753/browser.log；SHA256：8361218d203d6e6e5ecb67858c21fea6b185279d9fcbb5ddfd756bb4e95df6a1。以下为失败段节选，非完整日志。
+
+```text
+# Subtest: 历史模块按最近页打开，更早页失败可重试且不重复消息或跳动阅读位置
+not ok 31 - 历史模块按最近页打开，更早页失败可重试且不重复消息或跳动阅读位置
+  ---
+  duration_ms: 3906.645208
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/ai-coach-flow.browser.integration.spec.mjs:612:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      {
+    +   agentUiVersion: '1',
+        direction: 'older',
+        limit: '30'
+      }
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    limit: '30'
+    direction: 'older'
+  actual:
+    limit: '30'
+    direction: 'older'
+    agentUiVersion: '1'
+  operator: 'deepStrictEqual'
+  stack: |-
+    file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/ai-coach-flow.browser.integration.spec.mjs:627:12
+    async withMockedCoach (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/ai-coach-flow.browser.integration.spec.mjs:378:5)
+    async TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/ai-coach-flow.browser.integration.spec.mjs:615:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+
+# Subtest: 手机错题首屏拍照、状态、学科分本，进入列表后点题学习
+not ok 105 - 手机错题首屏拍照、状态、学科分本，进入列表后点题学习
+  ---
+  duration_ms: 9966.635458
+  type: 'test'
+  location: '/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/mobile-release.browser.integration.spec.mjs:54:1'
+  failureType: 'testCodeFailure'
+  error: 'Waiting for selector `[aria-label="查看错题原图"][open]` failed'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CSSQueryHandler.waitFor (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/puppeteer-core/lib/puppeteer/common/QueryHandler.js:211:46)
+    async CdpFrame.waitForSelector (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:541:21)
+    async CdpPage.waitForSelector (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1387:20)
+    async TestContext.<anonymous> (file:///Users/daoer/D%20%E7%9B%98/PythonProject/%E7%94%B5%E5%95%86/xiangyang/.local-worktrees/issue1066-acceptance-release/frontend/test/mobile-release.browser.integration.spec.mjs:145:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+
+ok 220 - five independent choice questions keep their own option cards 430 garden
+  ---
+  duration_ms: 5065.131583
+  type: 'test'
+  ...
+# Subtest: five independent choice questions keep their own option cards 1024 garden
+ok 221 - five independent choice questions keep their own option cards 1024 garden
+  ---
+  duration_ms: 5571.863208
+  type: 'test'
+  ...
+# Subtest: five independent choice questions keep their own option cards 1440 garden
+ok 222 - five independent choice questions keep their own option cards 1440 garden
+  ---
+  duration_ms: 5000.79425
+  type: 'test'
+  ...
+Core learning browser: FAIL — {"name":"browser","status":1,"signal":null,"error":"spawnSync /Users/daoer/.hermes/node/bin/node ETIMEDOUT","tests":null,"passed":null,"failed":null,"skipped":null,"cancelled":null,"todo":null,"success":false}
+```

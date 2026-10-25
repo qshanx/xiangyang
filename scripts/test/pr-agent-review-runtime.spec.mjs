@@ -21,6 +21,26 @@ test('reaped review groups may report EPERM without discarding the completed res
   } finally { process.kill = kill; rmSync(root, { recursive: true, force: true }) }
 })
 
+test('EPERM for a live review process group still blocks instead of accepting a result', () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-live-group-'))
+  try {
+    const binary = join(root, 'reviewer'), log = join(root, 'log')
+    writeFileSync(binary, "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 1; done\n", { mode: 0o755 })
+    const script = `import {invokeCodex} from ${JSON.stringify(new URL('../pr-agent-review.mjs', import.meta.url).href)};
+const kill=process.kill;let group;
+const clean=()=>{if(group)try{kill(group,'SIGKILL')}catch{}};
+process.kill=(pid,signal)=>{if(pid<0&&signal==='SIGKILL'){group=pid;throw Object.assign(new Error('live group denied'),{code:'EPERM'})}return kill(pid,signal)};
+process.on('uncaughtException',error=>{console.log('blocked:'+error.code);clean();setTimeout(()=>process.exit(7),100)});
+setTimeout(()=>{clean();process.exit(0)},2500);
+await invokeCodex(${JSON.stringify(root)},'fixture','schema','out',${JSON.stringify(log)},500,{binary:${JSON.stringify(binary)},model:'synthetic',reasoningEffort:'high'}).catch(()=>{});`
+    let result, output = ''
+    try { output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 5000 }) }
+    catch (error) { result = error; output = error.stdout }
+    assert.equal(result?.status, 7, `an alive process group must not be treated as already reaped: ${output}`)
+    assert.match(output, /blocked:EPERM/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 test('fresh CLI reviewers are automatic, failure blocks, and changed Issue invalidates receipt', async () => {
   const root = mkdtempSync(join(tmpdir(), 'review-runtime-'))
   const savedPath = process.env.PATH
