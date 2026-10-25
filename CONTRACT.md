@@ -193,6 +193,8 @@
 | GET | `URL /learning-wrong-questions/:wrongQuestionRef` | 路径必须为 `wrong-question:<正整数>` | canonical 安全读侧；仅 `activeRole=student` 本人，经已初始化的 WrongQuestion owner 返回 `{ schemaVersion:1, wrongQuestionRef, status:'pending'\|'resolved', stateVersion, sourceVersion, errorOccurrenceCount, lastOccurredAt, title, subject?, question:{ type, stem, options }, action }`。题目投影仅供该学生的订正 workspace；不返回答案、解析或数据库数字 ID。已停用题的历史错题仍返回题目安全投影与新的 source fence，但 `action` 固定为 `none`；Stage A 的未迁移旧行稳定 `dependency_unavailable`，绝不伪装为 pending。响应 `Cache-Control: no-store`。 |
 | POST | `URL /learning-wrong-questions/:wrongQuestionRef/corrections` | exact `{ schemaVersion:1, answer, expectedSourceVersion, roundRef, expectedRoundStateVersion }`，必传 `Idempotency-Key` | canonical HTTP 只校验本人、稳定引用和已读取的 source fence；只有 `action=submit_correction` 才委托 `LearningUnit.submit_learning_round_correction`。已停用历史题稳定拒绝，不判题、不写错题状态。Round/LearningUnit 继续拥有变式和复测阶段；WrongQuestion private owner 仅接收其已持久化的受信任判定结果。响应 `Cache-Control: no-store`。 |
 
+#1074 普通教练来源打开的消费类型以 `frontend/src/modules/learning-materials.ts` 的 `LearningMaterialsHttpAdapter` 为唯一机器定义，网络提供方复用 `StudentController.getSourceFileAccessUrl` / `getSourceFileByTicket`，不新增路由或响应字段。新增可选 `fileUrl` 能力保留同一文档、revision与历史版本身份；前端严格验证本次文档的相对同源短期链接，失败不降级为整本重下载，不记录或缓存票据。无该能力的旧消费者保留Blob路径；取消、身份失效与晚回包不导航，真实权限及Range仍由现有提供方负责。契约/消费验证见 `frontend/test/learning-materials.spec.mjs`、`coach-preview.spec.mjs`，正式页面接线另由 `ai-teacher-interactions.browser.integration.spec.mjs` 和生产同版PDF路径验证。
+
 ## 当前家长授权投影契约：`URL /api/parent`
 
 ### 当前本人账户契约：`URL /api/parent/account`

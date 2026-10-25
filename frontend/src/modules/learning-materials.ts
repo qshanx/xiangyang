@@ -80,6 +80,7 @@ export type LearningMaterialsHttpAdapter = {
   availability(documentRef: string, signal?: AbortSignal): Promise<LearningSourceAvailability>
   preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<LearningSourcePreview>
   file(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<Blob>
+  fileUrl?(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<string>
 }
 
 type RawLearningMaterialsHttp = {
@@ -88,6 +89,7 @@ type RawLearningMaterialsHttp = {
   availability(documentRef: string, signal?: AbortSignal): Promise<unknown>
   preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<unknown>
   file(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<Blob>
+  fileUrl?(documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number): Promise<unknown>
 }
 
 export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHttp): LearningMaterialsHttpAdapter {
@@ -108,6 +110,22 @@ export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHtt
       if (documentVersionId !== undefined && (!Number.isSafeInteger(documentVersionId) || documentVersionId < 1)) return Promise.reject(new Error('learning_materials_invalid_source_ref'))
       return http.preview(documentRef, chunkRef, revisionRef, signal, documentVersionId).then(decodeLearningSourcePreview)
     },
+    ...(http.fileUrl ? { fileUrl: (documentRef: string, revisionRef: string, signal?: AbortSignal, documentVersionId?: number) => {
+      if (!documentRefPattern.test(documentRef) || !revisionRefPattern.test(revisionRef)
+        || (documentVersionId !== undefined && (!Number.isSafeInteger(documentVersionId) || documentVersionId < 1))) {
+        return Promise.reject(new Error('learning_materials_invalid_source_ref'))
+      }
+      return http.fileUrl!(documentRef, revisionRef, signal, documentVersionId).then(value => {
+        if (!record(value) || !exactKeys(value, ['url', 'expiresInSeconds']) || typeof value.url !== 'string'
+          || typeof value.expiresInSeconds !== 'number' || !Number.isFinite(value.expiresInSeconds) || value.expiresInSeconds <= 0) invalid()
+        const path = `/api/student/source-files/${documentRef.slice('document:'.length)}`
+        if (!value.url.startsWith(path + '?')) invalid()
+        const url = new URL(value.url, 'https://learning-materials.invalid')
+        if (url.origin !== 'https://learning-materials.invalid' || url.pathname !== path || url.hash
+          || [...url.searchParams.keys()].length !== 1 || !url.searchParams.get('ticket')?.trim()) invalid()
+        return value.url
+      })
+    } } : {}),
     file: (documentRef, revisionRef, signal, documentVersionId) => {
       if (!documentRefPattern.test(documentRef) || !revisionRefPattern.test(revisionRef)) {
         return Promise.reject(new Error('learning_materials_invalid_source_ref'))
