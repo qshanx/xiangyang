@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -452,6 +452,46 @@ node scripts/fixture-config.cjs
   evidence('configuration-default-python-isolation', f.events(), {
     userSiteEnabled: true, unisolatedControlFailed: true,
     result: 'reused', cacheDecision: 'hit', freshPythonStartupPassed: true,
+  })
+})
+
+for (const tool of ['shasum', 'perl', 'absolute-interpreter']) test(`configuration invalidates changed ${tool} bytes before signing`, t => {
+  const f = fixture(t, [], { commitChange: false })
+  const tools = join(f.root, '.runtime/digest-tools')
+  const env = { PATH: `${tools}:${join(f.root, 'bin')}:${fixtureEnv.PATH}` }
+  const interpreter = fixtureEnv.PATH.split(':').map(path => join(path, 'perl')).find(existsSync)
+  assert.ok(interpreter, 'the real Perl interpreter is required')
+  f.put('.runtime/digest-tools/perl', `#!/bin/sh\nexec "${realpathSync(interpreter)}" -x "$@"\n`)
+  symlinkSync('/bin/sh', join(tools, 'absolute-interpreter'))
+  const shebang = tool === 'absolute-interpreter' ? join(tools, tool) : '/usr/bin/env perl'
+  const body = tool === 'absolute-interpreter' ? 'echo synthetic-checksum\n' : '#!perl\nprint "synthetic checksum\\n";\n'
+  f.put('.runtime/digest-tools/shasum', `#!${shebang}\n${body}`)
+  f.put('scripts/local-ci-config.sh', `set -e
+if [[ "\${1:-}" == --postgres || "\${1:-}" == --archive ]]; then exit 0; fi
+shasum -a 256 scripts/local-ci-config.sh >/dev/null
+node scripts/fixture-config.cjs
+`)
+  const diagnosed = f.gateWithEnv(env, '--check', 'config')
+  f.assertPass(diagnosed)
+  const diagnosticReport = diagnosed.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const original = JSON.parse(readFileSync(join(f.root, diagnosticReport[1], 'configuration-execution.json')))
+  assert.equal(original.cacheWriteReason, 'stored', 'the target requires an eligible successful cache record')
+  f.git('add', '.'); f.git('commit', '-qm', 'commit diagnosed digest tool fixture')
+  if (tool === 'absolute-interpreter') {
+    rmSync(join(tools, tool))
+    symlinkSync('/usr/bin/false', join(tools, tool))
+  } else f.put(`.runtime/digest-tools/${tool}`, '#!/bin/sh\necho synthetic-digest-tool-changed >&2\nexit 23\n')
+  const result = f.gateWithEnv(env)
+  assert.notEqual(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, tool === 'absolute-interpreter' ? /FAIL configuration/ : /synthetic-digest-tool-changed/)
+  const report = result.stdout.match(/计划：([^\n]+)\/plan\.json/)
+  const execution = JSON.parse(readFileSync(join(f.root, report[1], 'configuration-execution.json')))
+  assert.equal(execution.result, 'failed'); assert.equal(execution.cacheDecision, 'inputs-changed')
+  assert.equal(f.success(), false)
+  assert.notEqual(f.gate('--verify').status, 0)
+  evidence('configuration-digest-tool-' + tool, f.events(), {
+    realToolInvocation: true, unchangedPath: true, result: execution.result,
+    cacheDecision: execution.cacheDecision, commitProofAbsent: true,
   })
 })
 

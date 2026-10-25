@@ -123,14 +123,24 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     }
     // Config checks use host tools as well as Node; an in-place tool upgrade
     // must not inherit a diagnostic result just because PATH stayed the same.
-    for (const tool of ['bash', 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb']) {
+    for (const tool of ['bash', 'git', 'npm', 'python3', 'curl', 'tar', 'openssl', 'psql', 'pg_ctl', 'initdb', 'createdb', 'shasum', 'perl']) {
       const path = (env.PATH || '').split(delimiter).map(directory => resolve(directory, tool)).find(path => existsSync(path))
       if (!path) return { disabled: 'missing-config-tool' }
       const resolved = realpathSync(path), stat = lstatSync(resolved)
       if (!stat.isFile()) return { disabled: 'unsupported-file' }
       hash.update(JSON.stringify([tool, resolved, stat.mode & 0o777]))
-      hash.update(readFileSync(resolved))
+      const bytes = readFileSync(resolved)
+      hash.update(bytes)
       observations.push([tool, stat.ino, stat.mtimeMs, stat.ctimeMs])
+      // shasum may use an absolute Perl shebang rather than PATH's interpreter.
+      const interpreter = bytes.subarray(0, 256).toString().match(/^#!\s*(\/[^\s]+)/)?.[1]
+      if (interpreter) {
+        const actual = realpathSync(interpreter), interpreterStat = lstatSync(actual)
+        if (!interpreterStat.isFile()) return { disabled: 'unsupported-file' }
+        hash.update(JSON.stringify([tool, actual, interpreterStat.mode & 0o777]))
+        hash.update(readFileSync(actual))
+        observations.push([tool + '-interpreter', interpreterStat.ino, interpreterStat.mtimeMs, interpreterStat.ctimeMs])
+      }
     }
   }
   const chromePath = env.CHROME_EXECUTABLE_PATH
