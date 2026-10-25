@@ -623,6 +623,8 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     assert.equal(projectedDocument.versionRef, nativeVersion.versionRef)
     assert.equal(projectedDocument.structuredTextbookAvailable, true)
     assert.equal(projectedDocument.outlines.length, 1)
+    assert.equal(projectedDocument.outlines[0].chapterLabel, '第一章')
+    assert.equal(projectedDocument.outlines[0].chapterTitle, '图形初步')
     assert.deepEqual(projectedDocument.outlines[0].sections.map((row: any) => [row.sectionCode, row.pageNumber]), [['1-1', 1], ['1-2', 2]])
     const nativeChunks = await prisma.documentVersionChunk.findMany({ where: { documentVersionId: nativeVersion.id } })
     assert(nativeChunks.length > 0)

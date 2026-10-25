@@ -50,6 +50,11 @@ test('七上数学真实检索与带历史续问只读V18，并从清单定位�
   assert.equal(located[0].documentVersionId, 27)
   assert.equal(located[0].pageStart, 23)
   assert.match(located[0].content, /全等图形/)
+  const chapter = await service.retrieve('请解释第一章的知识点', [63])
+  assert.doesNotMatch(chapter.map(row => row.content).join('\n'), /不存在/)
+  assert.ok(chapter.some(row => row.chunkId > 0 && row.documentVersionId === 27 && row.documentId === 522))
+  const missingChapter = await service.retrieve('请解释第九章的知识点', [63])
+  assert.match(missingChapter[0].content, /不存在/)
 })
 
 test('七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown', async () => {

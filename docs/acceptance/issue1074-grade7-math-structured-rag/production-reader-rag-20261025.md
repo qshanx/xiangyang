@@ -1475,3 +1475,412 @@ ok 1 - 引号中的裸序号或补充栏目精确筛选父节点，不返回整�
 ```
 
 源码SHA256：`7ee3b927732d8797d7e5ac78a39195f8708b82489804786de3163964bca619b5`（backend/test/retrieval-textbook-history.spec.ts）。
+
+## 第二次提前独立审查：章标签消费者修复
+
+197c26d4的Standards为not_verified（缺新增HTTP/数据库结果和当前前端指纹）；Spec发现chapterLabel包含完整题名，使“解释第一章”误拒绝。最小实际retrieve用例旧行为因“不存在第一章”的目标断言失败；投影将正式章标签与题名拆开后，同组四文件25/25、0跳过，另保留第九章确实不存在的拒答。目录HTTP增加标签/题名独立字段断言，仍待真实执行。早期CI排队已取消自身，不算通过；其他CI按阿磊“继续等它完成”保持运行。
+
+### chapter-label-red.log
+
+```text
+TAP version 13
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=2
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=2
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=72 documentId=522 score=34.0000
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_CHUNK_2] chunkId=71 documentId=522 score=2.0000
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=30
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=2
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=2
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=72 documentId=522 score=46.0000
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_CHUNK_2] chunkId=71 documentId=522 score=2.0000
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=11
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=522 section=1-2 page=23 bodyChunks=1
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 65916  - 10/25/2026, 12:42:50 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# Subtest: 七上数学真实检索与带历史续问只读V18，并从清单定位空目录表中的合法小节
+not ok 1 - 七上数学真实检索与带历史续问只读V18，并从清单定位空目录表中的合法小节
+  ---
+  duration_ms: 7.146
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/retrieval-document-scoped-version-read.spec.ts:18:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input was expected to not match the regular expression /不存在/. Input:
+
+    '当前已验收的教材目录中不存在“第一章”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: '当前已验收的教材目录中不存在“第一章”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。'
+  operator: 'doesNotMatch'
+  stack: |-
+    TestContext.<anonymous> (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/retrieval-document-scoped-version-read.spec.ts:54:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2122.9955
+```
+
+### chapter-label-green.log
+
+```text
+TAP version 13
+# Subtest: 教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权
+ok 1 - 教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权
+  ---
+  duration_ms: 0.985791
+  type: 'test'
+  ...
+# Subtest: 教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退
+ok 2 - 教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退
+  ---
+  duration_ms: 0.324709
+  type: 'test'
+  ...
+# Subtest: document preview reads current ready version blocks and never falls back to legacy blocks
+ok 3 - document preview reads current ready version blocks and never falls back to legacy blocks
+  ---
+  duration_ms: 0.474958
+  type: 'test'
+  ...
+# Subtest: versioned document content cannot be saved through the legacy editor
+ok 4 - versioned document content cannot be saved through the legacy editor
+  ---
+  duration_ms: 0.679291
+  type: 'test'
+  ...
+# Subtest: document preview rejects a broken current version instead of exposing legacy content
+ok 5 - document preview rejects a broken current version instead of exposing legacy content
+  ---
+  duration_ms: 0.366292
+  type: 'test'
+  ...
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_request_started elapsedMs=0 route=direct
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=first_content elapsedMs=1 route=direct
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_complete elapsedMs=1 chars=8 route=direct
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessageStream] 完成: 8 字符
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] ========================
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_request_started elapsedMs=0 route=direct
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=first_content elapsedMs=0 route=direct
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=41 mode=stream stage=model_complete elapsedMs=0 chars=8 route=direct
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessageStream] 完成: 8 字符
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [STUDENT_RAG_TRACE] sessionId=41 raw_selectedKbIds=[] subject=数学 grade=七年级
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM    WARN [AiCallMetrics] AI_CALL_METRIC_WRITE_FAILED
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] sessionId=41 userId=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelId=7
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedModelName=测试老师
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] provider=test
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] modelCode=test-model
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] selectedKbIds=[]
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] === AI调用检测汇总 ===
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmCalled=true
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] fallbackUsed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] retrievedChunkCount=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] responseLength=8
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] totalLatencyMs=0
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] llmFailed=false
+# [Nest] 74545  - 10/25/2026, 12:43:13 PM     LOG [StudentService] [sendMessage] ========================
+# Subtest: V1 LearningUnit Ask atomically writes and replays evidence
+ok 6 - V1 LearningUnit Ask atomically writes and replays evidence
+  ---
+  duration_ms: 6.328292
+  type: 'test'
+  ...
+# Subtest: V1 LearningUnit Ask atomically writes and replays evidence with temporary RAG location citations
+ok 7 - V1 LearningUnit Ask atomically writes and replays evidence with temporary RAG location citations
+  ---
+  duration_ms: 1.92625
+  type: 'test'
+  ...
+# Subtest: concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response
+ok 8 - concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response
+  ---
+  duration_ms: 1.357167
+  type: 'test'
+  ...
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=2
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=2
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=72 documentId=522 score=34.0000
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_2] chunkId=71 documentId=522 score=2.0000
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=30
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=2
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=2
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=72 documentId=522 score=46.0000
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_2] chunkId=71 documentId=522 score=2.0000
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=11
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=522 section=1-2 page=23 bodyChunks=1
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=2
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=2
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=71 documentId=522 score=16.0000
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_2] chunkId=72 documentId=522 score=16.0000
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 74546  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# Subtest: 七上数学真实检索与带历史续问只读V18，并从清单定位空目录表中的合法小节
+ok 9 - 七上数学真实检索与带历史续问只读V18，并从清单定位空目录表中的合法小节
+  ---
+  duration_ms: 6.324542
+  type: 'test'
+  ...
+# Subtest: 七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown
+ok 10 - 七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown
+  ---
+  duration_ms: 0.452459
+  type: 'test'
+  ...
+# Subtest: 九上数学的新检索快照只保留current PDF，其他教材不扩大切流
+ok 11 - 九上数学的新检索快照只保留current PDF，其他教材不扩大切流
+  ---
+  duration_ms: 0.267875
+  type: 'test'
+  ...
+# Subtest: 九上数学首问与续问的每轮背景和检索不混入旧Markdown
+ok 12 - 九上数学首问与续问的每轮背景和检索不混入旧Markdown
+  ---
+  duration_ms: 0.431166
+  type: 'test'
+  ...
+# Subtest: 逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG
+ok 13 - 逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG
+  ---
+  duration_ms: 0.142041
+  type: 'test'
+  ...
+# Subtest: 已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env
+ok 14 - 已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env
+  ---
+  duration_ms: 0.083542
+  type: 'test'
+  ...
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=16.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=12
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=56.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=13
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=12.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=20
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=16.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=7
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_SECTION_CODE_FOCUS] sectionCode=3-1 scopedResults=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=1004.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=1 matched=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=40.0000
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=14
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=901 section=3-1 page=100 bodyChunks=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=15
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=902 section=3-1-2 page=66 bodyChunks=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=17
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SECTION_LOCATION] dotted candidate unconfirmed; fallback=semantic
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=0
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=0
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 74547  - 10/25/2026, 12:43:12 PM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=24.0000
+# Subtest: 点分隔章节码 3.1 触发确定性章节定位意图
+ok 15 - 点分隔章节码 3.1 触发确定性章节定位意图
+  ---
+  duration_ms: 1.189375
+  type: 'test'
+  ...
+# Subtest: 连字符章节码 3-1 的定位意图不受点分隔改造影响
+ok 16 - 连字符章节码 3-1 的定位意图不受点分隔改造影响
+  ---
+  duration_ms: 0.399583
+  type: 'test'
+  ...
+# Subtest: 普通小数不触发章节定位意图
+ok 17 - 普通小数不触发章节定位意图
+  ---
+  duration_ms: 0.486541
+  type: 'test'
+  ...
+# Subtest: 图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节
+ok 18 - 图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节
+  ---
+  duration_ms: 0.650792
+  type: 'test'
+  ...
+# Subtest: 目录确有同号小节时，数量和算术问题仍走普通检索
+ok 19 - 目录确有同号小节时，数量和算术问题仍走普通检索
+  ---
+  duration_ms: 4.590041
+  type: 'test'
+  ...
+# Subtest: 明确第3.1节的讲解请求经目录确认后聚焦节正文
+ok 20 - 明确第3.1节的讲解请求经目录确认后聚焦节正文
+  ---
+  duration_ms: 1.263417
+  type: 'test'
+  ...
+# Subtest: 小数问题经 outline 对照未确认后回退语义检索，不再拒答
+ok 21 - 小数问题经 outline 对照未确认后回退语义检索，不再拒答
+  ---
+  duration_ms: 1.105375
+  type: 'test'
+  ...
+# Subtest: 点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符
+ok 22 - 点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符
+  ---
+  duration_ms: 1.271042
+  type: 'test'
+  ...
+# Subtest: 点分隔 3.1.2 多级形态同样支持归一对照
+ok 23 - 点分隔 3.1.2 多级形态同样支持归一对照
+  ---
+  duration_ms: 0.741542
+  type: 'test'
+  ...
+# Subtest: 不存在对应小节的点分隔码（3.9）对照失败时回退语义检索
+ok 24 - 不存在对应小节的点分隔码（3.9）对照失败时回退语义检索
+  ---
+  duration_ms: 1.304
+  type: 'test'
+  ...
+# Subtest: 图表编号不会给同号无关小节加章节分，实际召回图所在小节
+ok 25 - 图表编号不会给同号无关小节加章节分，实际召回图所在小节
+  ---
+  duration_ms: 0.437167
+  type: 'test'
+  ...
+1..25
+# tests 25
+# suites 0
+# pass 25
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4761.693708
+```
+
+当前源码指纹（这些字节将由最终干净提交及正式CI绑定；此处不是HTTP/CI已通过声明）：
+
+```text
+7dafeb2d69189f726df7c0015b715fbd96335472ef8afd373de5b5aae3b74073  backend/src/outline/outline.service.ts
+5519f88fc19dafcd21691c4ce3e2296025fca13cb69866fe3f64ca7ca1582b2e  backend/test/retrieval-document-scoped-version-read.spec.ts
+2efe8b5cba4bb3cb2c3f18048ca5e719515df60c1993728f53e643ca5ce38406  backend/test/grade7-math-structured-rag-http.postgres.integration.spec.ts
+812e0b37446ff13d488f6fd75529679047d352cd32dfbd4b3718e0973b307cbf  frontend/src/views/admin/KnowledgeBase.vue
+e1cca3125c02e6cc624ce913ad97477889bf908b35eb21839dccc844685bd148  frontend/test/structured-textbook-v3-reader.spec.mjs
+```
