@@ -506,3 +506,5 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 `backend/test/structured-textbook-package-v3.spec.ts` 覆盖 Unicode 来源跨度、无图号裁图、跨节知识点、嵌套分问、前置材料、原解分离及篡改拒绝；`grade7-math-structured-rag-http.postgres.integration.spec.ts` 在真实 Nest HTTP 与隔离 PostgreSQL 中覆盖 native-v3 版本、完整内容/图片/栏目读回、原页文本、跨课时知识点真实持久化、内容/原书文件grant拒绝、有grant PDF字节一致、历史文件兼容、多角色当前身份/切换/越权拒绝、定义与原解空白来源重建、写入关闭时已ready原件读取和同包重放。`textbook-v18-release-import.spec.ts` 保护限定输入哈希及逐项读回，真实 HTTP/Prisma JSONB 路径覆盖裁区机器尾差，实际裁区、图片哈希和计数篡改仍拒绝；实际生产操作仍须部署后留证。
 
 前端 `structured-textbook-v3-reader.spec.mjs` 操作真实组件和知识库页面，核对四栏、三级分问、递归材料、原解折叠、JSON 导出和可见原页 PDF 弹窗，并检查 1440/390/320 宽度；`textbook-original.spec.mjs` 保护填空横线、数学符号与转义。浏览器夹具不连接生产；JSON 导出捕获生成文件内容，PDF 从本机 HTTP 夹具读取，不将它们写作生产 PDF 或 AI 教练验收。统一经 `bash scripts/local-ci.sh` 及对应组件诊断入口执行，不新增独立部署或全量测试入口。
+
+2026-10-25 #1074 生产验收回归：`retrieval-document-scoped-version-read.spec.ts` 覆盖七上数学当前PDF首问/续问排除旧Markdown、固定版本/原页和来源失效；`retrieval-section-code-dot.spec.ts` 保证图表编号不误判章节码；`knowledge-admin-versioned-content.spec.ts` 覆盖manifest目录投影、当前角色grant及ready失效拒绝。`structured-textbook-v3-reader.spec.mjs` 的五宽真实组件页面从教材浏览进入四栏目、原页和返回；生产会话结果另记录Issue #1074，不以夹具替代。

@@ -317,7 +317,7 @@ export class KnowledgeAdminService {
     })
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, actorId?: number, activeRole?: string) {
     const kb = await this.prisma.knowledgeBase.findUnique({
       where: { id },
       include: {
@@ -342,6 +342,46 @@ export class KnowledgeAdminService {
       },
     })
     if (!kb) throw new NotFoundException('知识库不存在')
+    const documents = await Promise.all(kb.documents.map(async document => {
+      if (!document.currentReadyVersionId) return document
+      if (!Number.isSafeInteger(actorId) || (actorId as number) < 1 || !this.documentVersionReader || !activeRole) {
+        throw new ForbiddenException('无权读取该知识库的文档版本')
+      }
+      await this.documentVersionReader.authorizeDocument(document.id, `user:${actorId}`, activeRole)
+      const version = await this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { id: document.currentReadyVersionId, documentId: document.id, status: 'ready' },
+        include: { outlines: { include: { sections: { orderBy: { sortOrder: 'asc' } } }, orderBy: { sortOrder: 'asc' } } },
+      })
+      if (!version) throw new ConflictException('versioned_document_content_not_ready')
+      const structured = (version.artifactManifest as Record<string, any> | null)?.structuredTextbook
+      if (structured?.schemaVersion !== 'xiangyang.structured-textbook-rag/v3') {
+        return { ...document, versionRef: version.versionRef, outlines: version.outlines }
+      }
+      // V18 retains its canonical directory in the immutable structured manifest.
+      // Project it for browsing; never backfill or rewrite ready artifacts.
+      const sourceRows = await this.prisma.documentVersionContent.findMany({
+        where: { documentVersionId: version.id, contentType: 'TEXTBOOK_SOURCE_BLOCK' },
+        select: { pageNumber: true, metadata: true }, orderBy: { sortOrder: 'asc' },
+      })
+      const pages = new Map<string, number[]>()
+      for (const row of sourceRows) {
+        const metadata = row.metadata as Record<string, any> | null
+        if (typeof metadata?.lessonRef !== 'string') continue
+        const numbers = [row.pageNumber, ...(Array.isArray(metadata.sourcePages) ? metadata.sourcePages : [])]
+          .filter((page): page is number => Number.isSafeInteger(page) && page > 0)
+        pages.set(metadata.lessonRef, [...(pages.get(metadata.lessonRef) || []), ...numbers])
+      }
+      const outlines = structured.chapters.map((chapter: any, index: number) => {
+        const sections = chapter.lessons.map((lesson: any, order: number) => ({
+          sectionRef: lesson.lessonRef, sectionNo: lesson.sectionCode, sectionTitle: lesson.title, sortOrder: order,
+          pageNumber: pages.get(lesson.lessonRef)?.length ? Math.min(...pages.get(lesson.lessonRef)!) : null,
+        }))
+        const chapterPages = chapter.lessons.flatMap((lesson: any) => pages.get(lesson.lessonRef) || [])
+        return { outlineRef: chapter.chapterRef, chapterNo: index + 1, chapterLabel: chapter.title, chapterTitle: '', sortOrder: index,
+          pageStart: chapterPages.length ? Math.min(...chapterPages) : null, pageEnd: chapterPages.length ? Math.max(...chapterPages) : null, sections }
+      })
+      return { ...document, versionRef: version.versionRef, structuredTextbookAvailable: true, outlines }
+    }))
     // 展平指令列表（从 N:N 关联表获取）
     const instructions = kb.instructions?.map(b => ({
       id: b.instruction.id,
@@ -364,7 +404,7 @@ export class KnowledgeAdminService {
         updatedAt: kb.prompt.updatedAt,
       })
     }
-    return { ...kb, instructions }
+    return { ...kb, documents, instructions }
   }
 
   async create(dto: CreateKnowledgeBaseDto, userId: number) {

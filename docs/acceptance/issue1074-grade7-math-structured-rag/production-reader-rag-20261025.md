@@ -1,0 +1,631 @@
+# 七上数学生产展示与引用修复记录（2026-10-25）
+
+关联 #1074；Spec AC-06 / AC-08。失败生产版本为44c018da6e9bdf7a0e4ea9cba2f313cb0233b21a。
+
+真实管理员路径：知识库管理→KB63→教材浏览显示0结构；文档管理→document522预览可读8章38单元四栏目。正式内容API返回2195 contents、184blocks、39chunks及V18固定清单；版本概要实际outlines=0、sections=0。管理浏览旧表为空不代表manifest无目录。真实学生会话1012的图1-23问答表示无确切页码且过程未完成，未将其视作通过；另一次正式SSE定义提问成功完成，但同时返回新版PDF和旧Markdown引用，证明存在混读。未据单次过程异常更改流式协议。
+
+后续正式SSE的脱敏来源证据（不保存凭据、票据或教材正文到Git）：
+
+```json
+{
+  "sessionId": 1013,
+  "done": true,
+  "errors": [],
+  "sources": [
+    {
+      "documentId": 522,
+      "documentVersionId": 19,
+      "documentVersionRef": "document-version:522:1",
+      "fileType": "pdf",
+      "sectionCode": "1-2",
+      "pageStart": 23,
+      "pageEnd": 24
+    },
+    {
+      "documentId": 404,
+      "fileType": "md"
+    },
+    {
+      "documentId": 404,
+      "fileType": "md"
+    }
+  ]
+}
+```
+
+修复仅对KB63同源document522/v3建立当前PDF读快照，首问/续问排除旧Markdown；图表编号不识别成章节码。管理目录从同一ready manifest和source-block页关系作只读投影，经JWT当前角色及grant核验，不修改ready artifacts。新按钮复用现有四栏目，PDF按需加载。其他教材、历史来源和题库/评分状态保持。
+
+## 最小失败与修复证据
+
+### 当前PDF首问/续问红例
+
+日志SHA256：`949f6f2c9ed020ef9d5238fb59600bf88932b6e0a2db545f84f6157b2b3a945c`。
+
+```text
+TAP version 13
+# [Nest] 28746  - 10/25/2026, 11:27:20 AM    WARN [RetrievalService] [conversation-background] library read unavailable
+# [Nest] 28746  - 10/25/2026, 11:27:20 AM    WARN [RetrievalService] [conversation-background] related retrieval unavailable
+# Subtest: 七上数学首问与续问只读取已发布的V18当前PDF，保留版本引用和原页
+not ok 1 - 七上数学首问与续问只读取已发布的V18当前PDF，保留版本引用和原页
+  ---
+  duration_ms: 13.255416
+  type: 'test'
+  location: '<WORKTREE>/backend/test/retrieval-document-scoped-version-read.spec.ts:17:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /全等图形的定义/. Input:
+    
+    '知识库 63：本轮背景读取失败。请说明资料暂不可用，不要假装读过；可继续一般交流。\n' +
+      '本轮相关片段检索失败，只有上述背景可参考；不要将检索失败说成教材没有内容。'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual: |-
+    知识库 63：本轮背景读取失败。请说明资料暂不可用，不要假装读过；可继续一般交流。
+    本轮相关片段检索失败，只有上述背景可参考；不要将检索失败说成教材没有内容。
+  operator: 'match'
+  stack: |-
+    TestContext.<anonymous> (<WORKTREE>/backend/test/retrieval-document-scoped-version-read.spec.ts:37:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: 七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown
+not ok 2 - 七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown
+  ---
+  duration_ms: 2.024042
+  type: 'test'
+  location: '<WORKTREE>/backend/test/retrieval-document-scoped-version-read.spec.ts:45:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    undefined !== 27
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 27
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<WORKTREE>/backend/test/retrieval-document-scoped-version-read.spec.ts:48:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: 九上数学的新检索快照只保留current PDF，其他教材不扩大切流
+ok 3 - 九上数学的新检索快照只保留current PDF，其他教材不扩大切流
+  ---
+  duration_ms: 3.272667
+  type: 'test'
+  ...
+# Subtest: 九上数学首问与续问的每轮背景和检索不混入旧Markdown
+ok 4 - 九上数学首问与续问的每轮背景和检索不混入旧Markdown
+  ---
+  duration_ms: 2.965042
+  type: 'test'
+  ...
+# Subtest: 逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG
+ok 5 - 逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG
+  ---
+  duration_ms: 0.483292
+  type: 'test'
+  ...
+# Subtest: 已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env
+ok 6 - 已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env
+  ---
+  duration_ms: 0.463292
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 4
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9423.322542
+
+```
+
+### 管理目录及授权红例
+
+日志SHA256：`59bbd7bffaa0f9f5460718ab187c550fed5dc03f271143d04c94ca8d30ded2ba`。
+
+```text
+TAP version 13
+# Subtest: 教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权
+not ok 1 - 教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权
+  ---
+  duration_ms: 5.8995
+  type: 'test'
+  location: '<WORKTREE>/backend/test/knowledge-admin-versioned-content.spec.ts:18:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+    + []
+    - [
+    -   [
+    -     63,
+    -     'user:7',
+    -     'admin_super'
+    -   ]
+    - ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      0: 63
+      1: 'user:7'
+      2: 'admin_super'
+  actual:
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (<WORKTREE>/backend/test/knowledge-admin-versioned-content.spec.ts:33:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: 教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退
+not ok 2 - 教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退
+  ---
+  duration_ms: 0.53675
+  type: 'test'
+  location: '<WORKTREE>/backend/test/knowledge-admin-versioned-content.spec.ts:37:22'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (<WORKTREE>/backend/test/knowledge-admin-versioned-content.spec.ts:47:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: document preview reads current ready version blocks and never falls back to legacy blocks
+ok 3 - document preview reads current ready version blocks and never falls back to legacy blocks
+  ---
+  duration_ms: 0.693584
+  type: 'test'
+  ...
+# Subtest: versioned document content cannot be saved through the legacy editor
+ok 4 - versioned document content cannot be saved through the legacy editor
+  ---
+  duration_ms: 0.405042
+  type: 'test'
+  ...
+# Subtest: document preview rejects a broken current version instead of exposing legacy content
+ok 5 - document preview rejects a broken current version instead of exposing legacy content
+  ---
+  duration_ms: 0.167417
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 3
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8383.55325
+
+```
+
+### 图表编号红例
+
+日志SHA256：`d693bf9dd8d7f706e2794ed5768c1735b9da55b40ed0b6c5a7734cbf9a9a21e4`。
+
+```text
+TAP version 13
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=16.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=12
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=56.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=13
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=12.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=20
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=16.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=7
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_SECTION_CODE_FOCUS] sectionCode=3-1 scopedResults=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=1004.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=1 matched=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=40.0000
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=14
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=901 section=3-1 page=100 bodyChunks=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=15
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=902 section=3-1-2 page=66 bodyChunks=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=17
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SECTION_LOCATION] dotted candidate unconfirmed; fallback=semantic
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=0
+# [Nest] 33145  - 10/25/2026, 11:30:48 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=0
+# Subtest: 点分隔章节码 3.1 触发确定性章节定位意图
+ok 1 - 点分隔章节码 3.1 触发确定性章节定位意图
+  ---
+  duration_ms: 1.665625
+  type: 'test'
+  ...
+# Subtest: 连字符章节码 3-1 的定位意图不受点分隔改造影响
+ok 2 - 连字符章节码 3-1 的定位意图不受点分隔改造影响
+  ---
+  duration_ms: 0.482334
+  type: 'test'
+  ...
+# Subtest: 普通小数不触发章节定位意图
+ok 3 - 普通小数不触发章节定位意图
+  ---
+  duration_ms: 0.185458
+  type: 'test'
+  ...
+# Subtest: 图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节
+not ok 4 - 图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节
+  ---
+  duration_ms: 2.247083
+  type: 'test'
+  location: '<WORKTREE>/backend/test/retrieval-section-code-dot.spec.ts:65:22'
+  failureType: 'testCodeFailure'
+  error: |-
+    图1-23是什么
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (<WORKTREE>/backend/test/retrieval-section-code-dot.spec.ts:96:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: 目录确有同号小节时，数量和算术问题仍走普通检索
+ok 5 - 目录确有同号小节时，数量和算术问题仍走普通检索
+  ---
+  duration_ms: 6.492958
+  type: 'test'
+  ...
+# Subtest: 明确第3.1节的讲解请求经目录确认后聚焦节正文
+ok 6 - 明确第3.1节的讲解请求经目录确认后聚焦节正文
+  ---
+  duration_ms: 2.18675
+  type: 'test'
+  ...
+# Subtest: 小数问题经 outline 对照未确认后回退语义检索，不再拒答
+ok 7 - 小数问题经 outline 对照未确认后回退语义检索，不再拒答
+  ---
+  duration_ms: 1.256042
+  type: 'test'
+  ...
+# Subtest: 点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符
+ok 8 - 点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符
+  ---
+  duration_ms: 1.024916
+  type: 'test'
+  ...
+# Subtest: 点分隔 3.1.2 多级形态同样支持归一对照
+ok 9 - 点分隔 3.1.2 多级形态同样支持归一对照
+  ---
+  duration_ms: 0.530584
+  type: 'test'
+  ...
+# Subtest: 不存在对应小节的点分隔码（3.9）对照失败时回退语义检索
+ok 10 - 不存在对应小节的点分隔码（3.9）对照失败时回退语义检索
+  ---
+  duration_ms: 1.438333
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 9
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3499.477041
+
+```
+
+### 同一针对性检查修复后
+
+日志SHA256：`f4bc7e279f09f7f325b5e86f932bd53445a786267d296f72abedde6d1d6fef2b`。
+
+```text
+TAP version 13
+# Subtest: 教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权
+ok 1 - 教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权
+  ---
+  duration_ms: 1.8875
+  type: 'test'
+  ...
+# Subtest: 教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退
+ok 2 - 教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退
+  ---
+  duration_ms: 0.516458
+  type: 'test'
+  ...
+# Subtest: document preview reads current ready version blocks and never falls back to legacy blocks
+ok 3 - document preview reads current ready version blocks and never falls back to legacy blocks
+  ---
+  duration_ms: 0.459916
+  type: 'test'
+  ...
+# Subtest: versioned document content cannot be saved through the legacy editor
+ok 4 - versioned document content cannot be saved through the legacy editor
+  ---
+  duration_ms: 0.151667
+  type: 'test'
+  ...
+# Subtest: document preview rejects a broken current version instead of exposing legacy content
+ok 5 - document preview rejects a broken current version instead of exposing legacy content
+  ---
+  duration_ms: 0.093125
+  type: 'test'
+  ...
+# Subtest: 七上数学首问与续问只读取已发布的V18当前PDF，保留版本引用和原页
+ok 6 - 七上数学首问与续问只读取已发布的V18当前PDF，保留版本引用和原页
+  ---
+  duration_ms: 2.481417
+  type: 'test'
+  ...
+# Subtest: 七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown
+ok 7 - 七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown
+  ---
+  duration_ms: 0.532459
+  type: 'test'
+  ...
+# Subtest: 九上数学的新检索快照只保留current PDF，其他教材不扩大切流
+ok 8 - 九上数学的新检索快照只保留current PDF，其他教材不扩大切流
+  ---
+  duration_ms: 0.334959
+  type: 'test'
+  ...
+# Subtest: 九上数学首问与续问的每轮背景和检索不混入旧Markdown
+ok 9 - 九上数学首问与续问的每轮背景和检索不混入旧Markdown
+  ---
+  duration_ms: 0.420375
+  type: 'test'
+  ...
+# Subtest: 逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG
+ok 10 - 逐文档开启版本检索时，仅切换指定教材，其余教材继续读旧 RAG
+  ---
+  duration_ms: 0.114
+  type: 'test'
+  ...
+# Subtest: 已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env
+ok 11 - 已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env
+  ---
+  duration_ms: 0.188667
+  type: 'test'
+  ...
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=10
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=16.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=12
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=56.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=13
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=18.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=12.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=20
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=1 totalHits=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=16.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=7
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=2 matched=2
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_SECTION_CODE_FOCUS] sectionCode=3-1 scopedResults=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=1004.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=9
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=1 matched=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_CHUNK_1] chunkId=555 documentId=901 score=40.0000
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=14
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=901 section=3-1 page=100 bodyChunks=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=15
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_SECTION_LOCATION] doc=902 section=3-1-2 page=66 bodyChunks=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [STUDENT_RAG_TRACE_RETRIEVE] knowledgeBaseCount=1 documentCount=1 questionChars=17
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_INTENT_DETECT] intentCount=1
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SECTION_LOCATION] dotted candidate unconfirmed; fallback=semantic
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [Retrieval] Filtered to 1 documents by documentIds
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM    WARN [RetrievalService] [RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_LEXICAL] candidates=0 matched=0
+# [Nest] 36785  - 10/25/2026, 11:31:08 AM     LOG [RetrievalService] [RAG_RETRIEVE_DEBUG] topK=5 totalHits=0
+# Subtest: 点分隔章节码 3.1 触发确定性章节定位意图
+ok 12 - 点分隔章节码 3.1 触发确定性章节定位意图
+  ---
+  duration_ms: 3.125334
+  type: 'test'
+  ...
+# Subtest: 连字符章节码 3-1 的定位意图不受点分隔改造影响
+ok 13 - 连字符章节码 3-1 的定位意图不受点分隔改造影响
+  ---
+  duration_ms: 1.078958
+  type: 'test'
+  ...
+# Subtest: 普通小数不触发章节定位意图
+ok 14 - 普通小数不触发章节定位意图
+  ---
+  duration_ms: 0.490833
+  type: 'test'
+  ...
+# Subtest: 图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节
+ok 15 - 图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节
+  ---
+  duration_ms: 0.293917
+  type: 'test'
+  ...
+# Subtest: 目录确有同号小节时，数量和算术问题仍走普通检索
+ok 16 - 目录确有同号小节时，数量和算术问题仍走普通检索
+  ---
+  duration_ms: 8.387375
+  type: 'test'
+  ...
+# Subtest: 明确第3.1节的讲解请求经目录确认后聚焦节正文
+ok 17 - 明确第3.1节的讲解请求经目录确认后聚焦节正文
+  ---
+  duration_ms: 3.329584
+  type: 'test'
+  ...
+# Subtest: 小数问题经 outline 对照未确认后回退语义检索，不再拒答
+ok 18 - 小数问题经 outline 对照未确认后回退语义检索，不再拒答
+  ---
+  duration_ms: 2.317375
+  type: 'test'
+  ...
+# Subtest: 点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符
+ok 19 - 点分隔 3.1 经 outline sectionNo 对照后命中定位，sectionCode 归一为连字符
+  ---
+  duration_ms: 1.483917
+  type: 'test'
+  ...
+# Subtest: 点分隔 3.1.2 多级形态同样支持归一对照
+ok 20 - 点分隔 3.1.2 多级形态同样支持归一对照
+  ---
+  duration_ms: 1.346959
+  type: 'test'
+  ...
+# Subtest: 不存在对应小节的点分隔码（3.9）对照失败时回退语义检索
+ok 21 - 不存在对应小节的点分隔码（3.9）对照失败时回退语义检索
+  ---
+  duration_ms: 0.817833
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5892.383292
+
+```
+
+### 五宽浏览器回归
+
+日志SHA256：`296e557c8a8d18e0b0ad218a6814afd73a7752c5b1f86de9fd643503fb1d03b1`。
+
+```text
+TAP version 13
+# Port 5173 is in use, trying another one...
+# Subtest: V3 reader exercises all four modules, complete original text, nested context, exports and navigation at five widths
+ok 1 - V3 reader exercises all four modules, complete original text, nested context, exports and navigation at five widths
+  ---
+  duration_ms: 12712.5975
+  type: 'test'
+  ...
+# Port 5173 is in use, trying another one...
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# Subtest: knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths
+ok 2 - knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths
+  ---
+  duration_ms: 14214.916209
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 27158.016833
+
+```
+
+五宽浏览器使用合成教材与正式Vue页面，不是生产登录界面或实际AI语义验收。首轮因沙箱回环监听EPERM未能运行；允许回环后2/2通过、0跳过，实际覆盖320/390/430/1024/1440宽度。既有首轮失败留在本机，不伪装成内容失败。生产修正发布后的登录页面、实际AI教练首中末/图形问题和同版原页证据仍待完成，继续记录Issue；本文件不构成人工核准。

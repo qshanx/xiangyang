@@ -15,6 +15,42 @@ function versionedDocument() {
   }
 }
 
+test('教材浏览使用当前ready版本目录，保留旧文档目录并复核当前角色授权', async () => {
+  const calls: unknown[] = []
+  const legacy = { id: 64, currentReadyVersionId: null, outlines: [{ chapterTitle: '旧资料' }] }
+  const service = new KnowledgeAdminService({
+    knowledgeBase: { findUnique: async () => ({ id: 11, documents: [{ ...versionedDocument(), outlines: [] }, legacy], instructions: [] }) },
+    knowledgeDocumentVersion: { findFirst: async (query: any) => {
+      assert.deepEqual(query.where, { id: 91, documentId: 63, status: 'ready' })
+      return { id: 91, versionRef: 'document-version:63:2', outlines: [], artifactManifest: { structuredTextbook: {
+        schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters: [{ chapterRef: 'chapter:1', title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-2', title: '图形的全等', sectionCode: '1-2' }] }],
+      } } }
+    } },
+    documentVersionContent: { findMany: async () => [{ pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23, 24] } }] },
+  } as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+  { authorizeDocument: async (...args: unknown[]) => { calls.push(args) } } as any)
+  const result = await (service as any).findOne(11, 7, 'admin_super')
+  assert.deepEqual(calls, [[63, 'user:7', 'admin_super']])
+  assert.equal(result.documents[0].versionRef, 'document-version:63:2')
+  assert.equal(result.documents[0].outlines[0].sections[0].pageNumber, 23)
+  assert.equal(result.documents[1], legacy)
+})
+
+test('教材浏览缺grant或当前ready版本损坏时不能泄露私有目录或静默回退', async () => {
+  let versionReads = 0
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ id: 11, documents: [{ ...versionedDocument(), outlines: [{ chapterTitle: 'stale' }] }], instructions: [] }) },
+    knowledgeDocumentVersion: { findFirst: async () => { versionReads++; return null } },
+  }
+  const denied = new KnowledgeAdminService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any,
+    { authorizeDocument: async () => { throw new Error('grant denied') } } as any)
+  await assert.rejects((denied as any).findOne(11, 7, 'teacher'), /grant denied/)
+  assert.equal(versionReads, 0)
+  const broken = new KnowledgeAdminService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any,
+    { authorizeDocument: async () => undefined } as any)
+  await assert.rejects((broken as any).findOne(11, 7, 'admin_super'), /versioned_document_content_not_ready/)
+})
+
 test('document preview reads current ready version blocks and never falls back to legacy blocks', async () => {
   let legacyRead = false
   let versionBlockQuery: any

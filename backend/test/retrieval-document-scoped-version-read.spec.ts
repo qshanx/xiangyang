@@ -9,6 +9,53 @@ function grade9Pdf() {
     currentReadyVersion: { id: 18, status: 'ready', parserVersion: 'codex-page-reviewed-textbook/v1', sourceFileHash: fileHash, sourceFileNameSnapshot: 'current.pdf', sourceFileType: 'pdf', _count: { chunks: 1 }, retrievalPointer: null } }
 }
 
+function grade7Pdf() {
+  const fileHash = '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea'
+  return { id: 522, knowledgeBaseId: 63, fileName: '七上数学.pdf', fileType: 'pdf', fileHash, currentReadyVersionId: 27, _count: { chunks: 0 },
+    currentReadyVersion: { id: 27, status: 'ready', parserVersion: 'codex-structured-textbook-rag/v3', sourceFileHash: fileHash, sourceFileNameSnapshot: '七上数学.pdf', sourceFileType: 'pdf', _count: { chunks: 39 }, retrievalPointer: { embeddingGenerationId: 31 } } }
+}
+
+test('七上数学首问与续问只读取已发布的V18当前PDF，保留版本引用和原页', async () => {
+  const pdf = grade7Pdf()
+  const documents = [{ id: 421, knowledgeBaseId: 63, fileName: 'old.md', _count: { chunks: 102 } }, pdf]
+  const service = new RetrievalService({
+    knowledgeBase: { findUnique: async () => ({ name: '七上数学' }) },
+    knowledgeDocument: { findMany: async ({ where }: any) => where.id?.in ? documents.filter(d => where.id.in.includes(d.id)) : documents },
+    documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async ({ where }: any) => { assert.equal(where.documentVersionId, 27); return [{ content: '全等图形的定义，原图见PDF第23页' }] } },
+    documentOutline: { findMany: async () => { throw Error('legacy outline must not be read') } },
+    knowledgeChunk: { findMany: async () => { throw Error('legacy content must not be read') } },
+  } as any, { areKnowledgeBasesReady: async (_ids: number[], snapshot: Map<number, any>) => {
+    assert.deepEqual([...snapshot.keys()], [522]); assert.equal(snapshot.get(522).versionId, 27); return true
+  } } as any, {} as any)
+  ;(service as any).retrieve = async (_query: string, _ids: number[], _limit: number, docIds: number[], _scope: unknown, snapshot: Map<number, any>) => {
+    assert.deepEqual(docIds, [522]); assert.equal(snapshot.get(522).embeddingGenerationId, 31)
+    return [{ documentId: 522, documentVersionId: 27, pageStart: 23, content: '全等图形定义' }]
+  }
+  for (const question of ['解释全等图形的定义', '继续说明为什么']) {
+    const context = await service.readConversationContext(question, [63], [])
+    assert.match(context.background, /全等图形的定义/)
+    assert.doesNotMatch(context.background, /old\.md|读取失败/)
+    assert.equal(context.chunks[0]?.documentVersionId, 27)
+    assert.equal(context.chunks[0]?.pageStart, 23)
+  }
+})
+
+test('七上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown', async () => {
+  const pdf = grade7Pdf()
+  const service = new RetrievalService({ knowledgeDocument: { findMany: async () => [pdf] } } as any, {} as any, {} as any)
+  const snapshot = await (service as any).captureSnapshot([63])
+  assert.equal(snapshot?.get(522).versionId, 27)
+  for (const change of [{ status: 'building' }, { id: 28 }, { sourceFileHash: 'b'.repeat(64) }, { parserVersion: 'other' }]) {
+    const before = { ...pdf.currentReadyVersion }
+    Object.assign(pdf.currentReadyVersion, change)
+    await assert.rejects((service as any).captureSnapshot([63]), /当前 PDF 来源暂不可用/)
+    Object.assign(pdf.currentReadyVersion, before)
+  }
+  const missing = new RetrievalService({ knowledgeDocument: { findMany: async () => [] } } as any, {} as any, {} as any)
+  await assert.rejects((missing as any).captureSnapshot([63]), /当前 PDF 来源暂不可用/)
+})
+
 test('九上数学的新检索快照只保留current PDF，其他教材不扩大切流', async () => {
   const pdf = grade9Pdf()
   const legacy = { id: 421, knowledgeBaseId: 70, fileName: 'old.md', fileType: 'md', fileHash: 'b'.repeat(64), currentReadyVersionId: null, _count: { chunks: 1 } }

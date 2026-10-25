@@ -43,7 +43,7 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
 /** 连字符章节码形态：3-1 / 3-1-2 */
-const SECTION_CODE_DASH_PATTERN = /\b\d+(?:-\d+){1,3}\b/
+const SECTION_CODE_DASH_PATTERN = /\b\d+(?:-\d+){1,3}\b/g
 /** 点分隔章节码形态：3.1 / 3.1.2；须同时有章节语境与 outline 确认。 */
 const SECTION_CODE_DOT_PATTERN = /(?<![\d.])\d+(?:\.\d+){1,3}(?![\d.])/g
 
@@ -59,8 +59,11 @@ type ExplicitSectionCode = {
 /** 提取显式章节码；普通数量不能仅因目录存在同号小节而成为章节引用。 */
 function extractExplicitSectionCode(question: string): ExplicitSectionCode | null {
   const text = String(question || '')
-  const dashMatch = text.match(SECTION_CODE_DASH_PATTERN)
-  if (dashMatch) return { raw: dashMatch[0], normalized: dashMatch[0], dotted: false }
+  for (const match of text.matchAll(SECTION_CODE_DASH_PATTERN)) {
+    const before = text.slice(0, match.index).trimEnd()
+    if (/(?:图|表|figure|fig\.?|table)\s*$/i.test(before)) continue
+    return { raw: match[0], normalized: match[0], dotted: false }
+  }
   const latestQuestion = text.includes('\n追问：')
     ? text.slice(text.lastIndexOf('\n追问：') + '\n追问：'.length)
     : text
@@ -103,6 +106,10 @@ const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
 // 阿磊 confirmed this textbook's new learning uses its current PDF only.
 // Historical citation/file reads remain in their existing source adapters.
 const GRADE9_MATH_PDF = { knowledgeBaseId: 70, documentId: 519, sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75' }
+const CURRENT_TEXTBOOK_PDFS = [
+  { ...GRADE9_MATH_PDF, label: '九上数学', parserVersion: 'codex-page-reviewed-textbook/v1' },
+  { knowledgeBaseId: 63, documentId: 522, sourceHash: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea', label: '七上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
+]
 
 function parseChineseNumeral(value: string): number | null {
   if (/^\d+$/.test(value)) return Number(value)
@@ -939,22 +946,24 @@ export class RetrievalService {
         },
       },
     })
-    if (kbIds.includes(GRADE9_MATH_PDF.knowledgeBaseId)) {
-      const source = documents.find(document => document.knowledgeBaseId === GRADE9_MATH_PDF.knowledgeBaseId && document.id === GRADE9_MATH_PDF.documentId)
+    for (const policy of CURRENT_TEXTBOOK_PDFS.filter(policy => kbIds.includes(policy.knowledgeBaseId))) {
+      const source = documents.find(document => document.knowledgeBaseId === policy.knowledgeBaseId && document.id === policy.documentId)
       const version = source?.currentReadyVersion
-      if (!source || source.fileType !== 'pdf' || source.fileHash !== GRADE9_MATH_PDF.sourceHash
+      if (!source || source.fileType !== 'pdf' || source.fileHash !== policy.sourceHash
         || !version || version.id !== source.currentReadyVersionId || version.status !== 'ready'
-        || version.sourceFileHash !== source.fileHash || version.parserVersion !== 'codex-page-reviewed-textbook/v1') throw new ServiceUnavailableException('九上数学当前 PDF 来源暂不可用')
+        || version.sourceFileHash !== source.fileHash || version.parserVersion !== policy.parserVersion) throw new ServiceUnavailableException(`${policy.label}当前 PDF 来源暂不可用`)
     }
-    const selectedDocuments = documents.filter(document => document.knowledgeBaseId !== GRADE9_MATH_PDF.knowledgeBaseId || document.id === GRADE9_MATH_PDF.documentId)
-    const hasSelectedVersion = selectedDocuments.some(document => document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
-      && document.currentReadyVersion.sourceFileHash === document.fileHash
-      && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+    const selectedDocuments = documents.filter(document => !CURRENT_TEXTBOOK_PDFS.some(policy => document.knowledgeBaseId === policy.knowledgeBaseId && document.id !== policy.documentId))
+    const automaticVersionRead = (document: any) => CURRENT_TEXTBOOK_PDFS.some(policy => document.knowledgeBaseId === policy.knowledgeBaseId && document.id === policy.documentId)
+      || (document.currentReadyVersion?.parserVersion === 'codex-page-reviewed-textbook/v1'
+        && document.currentReadyVersion.sourceFileHash === document.fileHash
+        && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+    const hasSelectedVersion = selectedDocuments.some(automaticVersionRead)
     if (!allDocumentsEnabled && scopedDocumentIds.size === 0 && !hasSelectedVersion) return undefined
     return new Map(selectedDocuments.map(document => {
       const version = document.currentReadyVersion
       const useVersionedRead = allDocumentsEnabled || scopedDocumentIds.has(document.id)
-        || (version?.parserVersion === 'codex-page-reviewed-textbook/v1' && version.sourceFileHash === document.fileHash && PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES.has(document.fileHash))
+        || automaticVersionRead(document)
       if (useVersionedRead && document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
         throw new ServiceUnavailableException('教材版本暂不可用')
       }

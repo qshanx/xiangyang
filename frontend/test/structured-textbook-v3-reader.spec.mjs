@@ -106,7 +106,7 @@ test('V3 reader exercises all four modules, complete original text, nested conte
 test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns at five widths', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async () => {
   const { createServer } = await import('vite'), { default: puppeteer } = await import('puppeteer-core')
   const cacheDir = await mkdtemp(join(tmpdir(), 'textbook-v3-page-')), data = fixture(), results = []
-  const document = { id: 7001, fileName: '合成七上教材.pdf', fileType: 'pdf', chunkStatus: 2, totalChunks: 1, currentReadyVersionId: 1 }
+  const document = { id: 7001, fileName: '合成七上教材.pdf', fileType: 'pdf', chunkStatus: 2, totalChunks: 1, currentReadyVersionId: 1, structuredTextbookAvailable: true, outlines: [{ chapterNo: 1, chapterLabel: '第一章', chapterTitle: '合成章节', pageStart: 1, sections: [{ sectionNo: '1-1', sectionTitle: '合成课节', pageNumber: 1 }] }] }
   const kb = { id: 63, name: '合成教材库', isActive: 1, subject: { name: '数学' }, grade: { name: '七年级' }, textbook: { name: '合成版本' }, documents: [document], _count: { documents: 1 } }
   const content = { source: 'version_blocks', plainText: '合成来源文本。'.repeat(30), previewText: '合成预览', fileInfo: { ...document, versionRef: 'v18-fixture' }, totalChunks: 1, structuredTextbook: data.textbook, contents: data.contents }
   let browser, server, fileRequests = 0
@@ -127,8 +127,10 @@ test('knowledge-base V18 preview scrolls, opens source PDF, closes and returns a
     for (const width of widths) {
       await page.setViewport({ width, height: 900 }); await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/teacher/knowledge-base`); await page.waitForSelector('.el-table__row')
       const closeNav = await page.$('[aria-label="关闭导航"]'); if (closeNav && await closeNav.isVisible()) await closeNav.click()
-      await page.$$eval('.el-table__row button', rows => rows.find(row => row.textContent.trim() === '管理').click()); await page.waitForSelector('#tab-docs'); await page.locator('#tab-docs').click()
-      await page.$$eval('.el-table__row button', rows => rows.find(row => row.textContent.trim() === '预览').click()); await page.waitForSelector('.structured-reader .knowledge')
+      await page.$$eval('.el-table__row button', rows => rows.find(row => row.textContent.trim() === '管理').click()); await page.waitForSelector('#tab-docs'); await page.locator('#tab-outline').click()
+      assert.match(await page.$eval('.outline-stats', node => node.innerText), /1.*个目录项/s)
+      await noOverflow(page, `textbook browse ${width}`)
+      await page.locator('.structured-reading-button').click(); await page.waitForSelector('.structured-reader .knowledge')
       await page.waitForFunction(() => { const node = document.querySelector('.pv-dialog-custom'); if (!node) return false; const style = getComputedStyle(node); return style.opacity === '1' && style.transform === 'none' })
       // Element Plus animates the overlay as well as the dialog. Wait until
       // its real close control wins hit testing before measuring or clicking.

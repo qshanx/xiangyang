@@ -90,6 +90,14 @@ test('普通小数不触发章节定位意图', () => {
   assert.equal(service.isDeterministicSectionLocationRequest('3.1 米是多少厘米'), false)
 })
 
+test('图表编号不是章节码，不能把图1-23的问题路由到不存在的第1-23节', () => {
+  const { service } = createHarness([mathDocument])
+  for (const question of ['图1-23是什么', '图 1-23 的原文来源在哪页', '表1-23是什么', 'Figure 1-23 是什么']) {
+    assert.equal(service.isDeterministicSectionLocationRequest(question), false, question)
+  }
+  assert.equal(service.isDeterministicSectionLocationRequest('教材 3-1 的原文里图1-23是什么'), true)
+})
+
 test('目录确有同号小节时，数量和算术问题仍走普通检索', async () => {
   const chunk = {
     id: 555,
