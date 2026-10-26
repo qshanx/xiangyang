@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import type { OutlineEntry } from '../outline/outline.service'
 import type { ParsedDocumentContentCandidate } from './document-version-artifact-compiler'
 import sharp = require('sharp')
@@ -50,12 +50,15 @@ const moduleRoles = [
 ] as const
 
 export async function readStructuredTextbookPackageV3(input: Input) {
-  const read = async (path: string) => {
+  const read = async (path: string, maxBytes = 16 * 1024 * 1024) => {
+    if ((await stat(path)).size > maxBytes) fail('FILE_SIZE')
     const raw = await readFile(path)
-    if (raw.length > 16 * 1024 * 1024) fail('FILE_SIZE')
+    if (raw.length > maxBytes) fail('FILE_SIZE')
     return { raw, value: object(JSON.parse(raw.toString('utf8'))) }
   }
-  const [bookFile, questionFile] = await Promise.all([read(input.bookPackagePath), read(input.questionCardsPath)])
+  // Whole-book lossless figures share the existing 64 MiB multipart limit.
+  // Question cards retain their smaller bound; all semantic checks stay intact.
+  const [bookFile, questionFile] = await Promise.all([read(input.bookPackagePath, 64 * 1024 * 1024), read(input.questionCardsPath)])
   const book = bookFile.value; const questionPackage = questionFile.value
   if (book.schemaVersion !== 'xiangyang.textbook-local-review/v3' || questionPackage.schemaVersion !== 'xiangyang.textbook-question-cards/local-v3') fail('SCHEMA')
   if (book.sourceSha256 !== input.source.sha256 || book.textbook?.sourceSha256 !== input.source.sha256

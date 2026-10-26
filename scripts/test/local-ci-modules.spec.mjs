@@ -16,6 +16,8 @@ test('textbook changes select a nonempty textbook suite while shared services re
     'backend/src/courses-admin/textbook-knowledge-review.controller.ts',
     'backend/src/courses-admin/textbook-knowledge-review.service.ts',
     'backend/scripts/compile-grade8-math-wholebook.js',
+    'skills/xiangyang-textbook-rag-ingestion/scripts/run_grade8_review.py',
+    'skills/xiangyang-textbook-rag-ingestion/scripts/review-preview.html',
     'backend/scripts/policies/grade8-math-wholebook/chapter3-source.json',
     'backend/scripts/policies/grade8-math-wholebook/semantic-points.json',
     'backend/scripts/build-grade7-math-structure.js',
@@ -57,6 +59,8 @@ test('textbook changes select a nonempty textbook suite while shared services re
     assert.equal(classify([file]), 'backend', file)
   }
   assert.equal(classify(['backend/scripts/new-textbook-runner.ts']), 'full')
+  assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/scripts/unregistered.py']), 'full')
+  assert.ok(moduleTests('backend-textbook').includes('test/textbook-grade8-wholebook.spec.ts'))
   const tests = moduleTests('backend-textbook')
   for (const file of ['grade8-math-course-bootstrap.spec.ts', 'reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
   assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
@@ -272,4 +276,8 @@ test('real component runners execute only selected files and reject empty or fai
       assert.notEqual(run([`test/unrelated.spec.${extension}`]).status, 0)
     }
   } finally { rmSync(temp, { recursive: true, force: true }) }
+})
+
+test('verified textbook CLI shares the closed textbook module scope', () => {
+  assert.equal(moduleComponent('backend/src/knowledge-admin/verified-textbook-import.cli.ts'), 'backend-textbook')
 })

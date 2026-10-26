@@ -216,7 +216,7 @@ import { useAuthStore } from '@/stores/auth'
 import { textbookContentModules, textbookPointBlocks, isWholePageTextbookFigure, type TextbookContentModuleId } from '@/utils/textbookContentModules'
 import StructuredTextbookReader from '@/components/textbook/StructuredTextbookReader.vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
-import { readStructuredReviewBook, readStructuredReviewContent, structuredReviewSource, type StructuredReviewBook } from './structured-textbook-review'
+import { readStructuredReviewBook, readStructuredReviewContent, structuredReviewSource as defaultStructuredReviewSource, structuredReviewSources, type StructuredReviewBook } from './structured-textbook-review'
 import 'katex/dist/katex.min.css'
 
 type ReviewStatus = 'pass' | 'problem' | 'pending' | 'needs_re_review'
@@ -241,6 +241,8 @@ const selectedStructurePage = ref<number | null>(null)
 const selectedSourceBlockKey = ref('')
 const route = useRoute()
 const router = useRouter()
+// A registered document is fixed for this page load; course switching stays independent.
+const structuredReviewSource = structuredReviewSources.find(source => String(source.documentId) === route.query.reviewDocument) ?? defaultStructuredReviewSource
 const authStore = useAuthStore()
 const selectedOfflineCode = ref('')
 const books = ref<Book[]>([])
@@ -617,7 +619,7 @@ async function loadBooks() {
         return all
       })(),
       request.get(`/knowledge-admin/${structuredReviewSource.knowledgeBaseId}`, { signal: controller.signal })
-        .then((response: any) => readStructuredReviewBook(response.data)),
+        .then((response: any) => readStructuredReviewBook(response.data, structuredReviewSource)),
     ])
     if (!current()) return
     books.value = legacy.status === 'fulfilled' ? legacy.value : []

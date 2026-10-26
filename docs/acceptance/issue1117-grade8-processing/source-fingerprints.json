@@ -1,0 +1,6 @@
+{
+  "backend/scripts/compile-grade8-math-wholebook.js": "d470f1fb5096c97af156f459d514b84857284b98e27693e71f03c85c6a92fabb",
+  "backend/scripts/policies/grade8-math-wholebook/chapter5-source.json": "72f0863ec929752130990820b3d143f2e931da3d9386d9b2e3623b78f25de787",
+  "backend/test/textbook-grade8-wholebook.spec.ts": "354ea725fe1f71f6a78fe23533742d9c347abe38d8d4dbfc188633416d6b289f",
+  "backend/scripts/policies/grade8-math-wholebook/chapter4-source.json": "d698fdb716a5219fe4467ca02c3184301b9a961124b7342ec8c5d9692694fb4d"
+}

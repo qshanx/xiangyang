@@ -3,9 +3,19 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const root=path.join(__dirname,'policies/grade8-math-wholebook');
 const files=['chapter1-2-source.json','chapter3-source.json','chapter4-source.json','chapter5-source.json','bookend-source.json'];
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
-const titles={ '1-1':'因式分解','1-2':'提公因式法','1-3':'公式法','1-4':'回顾与思考','1-5':'复习题','2-1':'分式及其基本性质','2-2':'分式的乘除法','2-3':'分式的加减法','2-4':'分式方程','2-5':'回顾与思考','2-6':'复习题','3-1':'平均数与方差','3-2':'中位数与箱线图','3-3':'数据分析的简单应用','3-4':'回顾与思考','3-5':'复习题','4-1':'图形的平移','4-2':'图形的旋转','4-3':'简单的图案设计','4-4':'★问题解决策略：平移求最短距离','4-5':'回顾与思考','4-6':'复习题','5-1':'平行四边形的性质','5-2':'平行四边形的判定','5-3':'三角形的中位线','5-4':'梯形','5-5':'多边形的内角和与外角和','5-6':'★问题解决策略：正难则反','5-7':'回顾与思考','5-8':'复习题','P1-1':'哪个城市夏天更热','P1-2':'镶嵌图案','TOTAL-1':'总复习题'};
+const titles={ '1-1':'因式分解','1-2':'提公因式法','1-3':'公式法','1-4':'回顾与思考','1-5':'复习题','2-1':'分式及其基本性质','2-2':'分式的乘除法','2-3':'分式的加减法','2-4':'分式方程','2-5':'回顾与思考','2-6':'复习题','3-1':'平均数与方差','3-2':'中位数与箱线图','3-3':'数据分析的简单应用','3-4':'回顾与思考','3-5':'复习题','4-1':'图形的平移','4-2':'图形的旋转','4-3':'简单的图案设计','4-4':'★问题解决活动：最短距离','4-5':'回顾与思考','4-6':'复习题','5-1':'平行四边形的性质','5-2':'平行四边形的判定','5-3':'三角形的中位线','5-4':'梯形','5-5':'多边形的内角和与外角和','5-6':'★问题解决策略：正难则反','5-7':'回顾与思考','5-8':'复习题','P1-1':'哪个城市夏天更热','P1-2':'设计美丽的镶嵌图案','TOTAL-1':'总复习题'};
 function parts(values,key,parentKey){return (values||[]).flatMap((value,index)=>{const v=typeof value==='string'?{text:value}:value,label=String(v.label||v.number||index+1),id=`${parentKey||key+':part'}:${label}`;return [{key:id,label,text:v.text,...(parentKey?{parentKey}:{}),...(v.optional?{optional:true,sourceMarker:v.sourceMarker||'※'}:{})},...parts(v.parts||v.children,key,id)]})}
-function numberedParts(text,key){const matches=[...text.matchAll(/[（(](\d+)[）)]/g)];const labels=matches.map(m=>m[1]);if(new Set(labels).size!==labels.length)return [];return matches.map((m,i)=>({key:`${key}:part:${m[1]}`,label:m[1],text:text.slice(m.index+m[0].length,matches[i+1]?.index??text.length).trim()})).filter(p=>p.text)}
+function numberedParts(text,key){
+ const images=[...text.matchAll(/!\[[^\n]*\]\([^\n]*\)/g)];
+ let matches=[...text.matchAll(/[（(](\d+)[）)]/g)].filter(m=>!images.some(image=>m.index>=image.index&&m.index<image.index+image[0].length));
+ if(new Set(matches.map(m=>m[1])).size!==matches.length){
+  const heads=matches.filter(m=>/^[ \t]*$/.test(text.slice(text.lastIndexOf('\n',m.index-1)+1,m.index)));
+  const sequential=values=>values.length>=2&&values.every((m,i)=>Number(m[1])===i+1);
+  if(sequential(heads))matches=heads;
+  else {matches=[matches[0],...heads];if(!sequential(matches))return []}
+ }
+ return matches.map((m,i)=>({key:`${key}:part:${m[1]}`,label:m[1],text:text.slice(m.index+m[0].length,matches[i+1]?.index??text.length).trim()})).filter(p=>p.text)
+}
 function tableText(table){return '\n\n| '+table.headers.join(' | ')+' |\n| '+table.headers.map(()=>'---').join(' | ')+' |\n'+table.rows.map(row=>'| '+row.join(' | ')+' |').join('\n')}
 async function main(){
  const [normalizedFile,outputFile,figureDir,pageRoot,manifestFile]=process.argv.slice(2);if(!manifestFile)throw Error('usage: normalized-version-text output figures rendered-pages manifest-output');

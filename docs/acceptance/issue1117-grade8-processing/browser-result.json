@@ -1,0 +1,82 @@
+{
+  "environment": "local file artifact, actual textbook data; no production",
+  "sections": 33,
+  "results": [
+    {
+      "width": 320,
+      "pointScope": true,
+      "questionJson": true,
+      "downloadSha256": "7117463bc9ecb4a84fd3167bc0815bafd638d979c07349f3bb3a81adfcbd0f73",
+      "downloadBytes": 2815,
+      "fullResolutionSource": true,
+      "wideTable": {
+        "columns": 15,
+        "clientWidth": 288,
+        "scrollWidth": 664
+      },
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "pointScope": true,
+      "questionJson": true,
+      "downloadSha256": "7117463bc9ecb4a84fd3167bc0815bafd638d979c07349f3bb3a81adfcbd0f73",
+      "downloadBytes": 2815,
+      "fullResolutionSource": true,
+      "wideTable": {
+        "columns": 15,
+        "clientWidth": 358,
+        "scrollWidth": 664
+      },
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 430,
+      "pointScope": true,
+      "questionJson": true,
+      "downloadSha256": "7117463bc9ecb4a84fd3167bc0815bafd638d979c07349f3bb3a81adfcbd0f73",
+      "downloadBytes": 2815,
+      "fullResolutionSource": true,
+      "wideTable": {
+        "columns": 15,
+        "clientWidth": 398,
+        "scrollWidth": 664
+      },
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 1024,
+      "pointScope": true,
+      "questionJson": true,
+      "downloadSha256": "7117463bc9ecb4a84fd3167bc0815bafd638d979c07349f3bb3a81adfcbd0f73",
+      "downloadBytes": 2815,
+      "fullResolutionSource": true,
+      "wideTable": {
+        "columns": 15,
+        "clientWidth": 697,
+        "scrollWidth": 697
+      },
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 1440,
+      "pointScope": true,
+      "questionJson": true,
+      "downloadSha256": "7117463bc9ecb4a84fd3167bc0815bafd638d979c07349f3bb3a81adfcbd0f73",
+      "downloadBytes": 2815,
+      "fullResolutionSource": true,
+      "wideTable": {
+        "columns": 15,
+        "clientWidth": 1040,
+        "scrollWidth": 1040
+      },
+      "repairedThinking": true,
+      "overflow": false
+    }
+  ],
+  "errors": []
+}

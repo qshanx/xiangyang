@@ -95,8 +95,8 @@ export class VerifiedTextbookImportService {
     if (Boolean(input.bookPackage) !== Boolean(input.questionCards)) {
       throw new BadRequestException('结构化教材包和题卡 JSON 必须同时上传')
     }
-    if ((input.bookPackage && input.bookPackage.size > 16 * 1024 * 1024) || (input.questionCards && input.questionCards.size > 16 * 1024 * 1024)) {
-      throw new BadRequestException('结构化教材包或题卡 JSON 不能超过 16MB')
+    if ((input.bookPackage && input.bookPackage.size > 64 * 1024 * 1024) || (input.questionCards && input.questionCards.size > 16 * 1024 * 1024)) {
+      throw new BadRequestException('结构化教材包不能超过 64MB，题卡 JSON 不能超过 16MB')
     }
     let accepted = false
     try {
