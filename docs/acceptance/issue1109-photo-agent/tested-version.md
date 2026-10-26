@@ -84,3 +84,5 @@
 ```
 
 此后修正的两处发布验收代码（临时发布仓库补契约、归档消费者 ESM 加载）已通过配置专项 `20261026-193545-45024`；业务源码与 PostgreSQL/浏览器测试字节未改变。最终提交版本由默认 CI 另行绑定。
+
+后续修正发布验收代码：`scripts/test/local-ci-release-artifact.spec.mjs` 为临时发布仓库补齐实际契约文件，`deploy/scripts/frontend-build-context.spec.mjs` 改用原生 ESM/TypeScript 加载归档消费者。此外，报告隔离库建库脚本补齐新迁移，前端发布清单断言补齐契约，受控浏览器取消用例改为等待真实取消回执。业务源码及上述定向 PostgreSQL/HTTP 浏览器联调测试未改变；所有最终源码与测试摘要、复验结果见 [最终 CI](final-ci.md)。
