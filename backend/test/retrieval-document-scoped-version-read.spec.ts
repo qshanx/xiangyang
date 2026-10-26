@@ -309,6 +309,8 @@ test('native同页小节保留原栏目末页，图号从当前清单定位而�
   assert.equal(figure[0].chunkId, 71)
   assert.match(figure[0].content, /图1-23.*PDF.*24/)
   assert.match(figure[0].content, /未传.*图像.*不能.*看过/)
+  assert.match(figure[0].content, /点击.*教材来源.*原页/)
+  assert.match(figure[0].content, /整理.*正文/)
   assert.doesNotMatch(figure[0].content, /PRIVATE|不得把题卡|data:image/)
   structured.figures.push({ ...structured.figures[0], figureRef: 'fixture:ambiguous', physicalPageNumber: 30 })
   const ambiguous = await service.retrieve('图1-23在第几页？', [63])
@@ -420,4 +422,22 @@ test('历史选中教材不能放行本轮未选PDF的图号续问', async () =>
   const selected = await service.readConversationContext('为什么《七年级上册数学.pdf》的图1-23这样画？', [63], history)
   assert.equal(selected.chunks[0].retrievalKind, 'figure_location')
   assert.equal(selected.chunks[0].pageStart, 24)
+})
+
+test('native missing-chapter evidence distinguishes five numbered chapters from practice and review groups', async () => {
+  const pdf = grade8Pdf()
+  const titles = ['第一章 因式分解', '第二章 分式与分式方程', '第三章 数据分析', '第四章 图形的平移与旋转', '第五章 四边形', '综合与实践', '总复习题']
+  const prisma: any = { knowledgeDocument: { findMany: async () => [pdf] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3',
+      chapters: titles.map((title, index) => ({ chapterRef: `chapter:${index + 1}`, title, lessons: [] })) } } }) },
+    documentVersionContent: { findMany: async () => [] }, documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async () => [] },
+  }
+  const service = new RetrievalService(prisma, { isLexicalMode: () => true } as any, new OutlineService(prisma))
+  const results = await service.retrieve('本册第九章讲什么？', [56], 5, [392])
+  assert.equal(results[0].chunkId, -99)
+  assert.match(results[0].content, /正式章节共5章/)
+  assert.match(results[0].content, /第五章 四边形/)
+  assert.match(results[0].content, /综合与实践.*总复习题.*不计入正式章数/)
+  assert.equal(results[0].documentVersionId, 27)
 })

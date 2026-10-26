@@ -44,6 +44,7 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
           return void (failThisUpload ? request.abort('failed') : reply(batch))
         }
         if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: storedImage })
+        if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
         if (path.endsWith('/capture-recovery') || path.endsWith('/locate')) return void reply(batch)
         if (path.endsWith('/other-capture')) return void reply({ ...batch, id: 'other-capture', pages: [], candidates: [] })
         if (path.endsWith('/drafts')) return void reply({ items: scenario === 'draft-restore-race' && uploads.length ? [batch] : [], nextOffset: null })
@@ -115,7 +116,16 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
         if (scenario === 'partial-upload') {
           assert.equal(uploads.length, 3); assert.deepEqual(uploads[2], uploads[1]); assert.notEqual(uploads[2].requestId, uploads[0].requestId); assert.equal(batch.pages.length, 2)
         } else { assert.equal(uploads.length, 2); assert.deepEqual(uploads[1], uploads[0]); assert.equal(batch.pages.length, 1) }
+        if (scenario === 'partial-upload') {
+          for (const index of [0, 1]) {
+            const presentation = page.waitForResponse(response => response.url().endsWith('/presentation'))
+            await page.click(`.capture-thumbnails button:nth-child(${index + 1})`); await presentation
+            await page.waitForFunction(() => !document.querySelector('.capture-toolbar > button')?.disabled)
+            assert.equal(batch.viewState.pageId, batch.pages[index].id, '切图保存返回完整批次')
+          }
+        }
         await page.reload(); await page.waitForFunction(() => document.querySelector('.capture-pages img')?.naturalWidth === 120)
+        if (scenario === 'partial-upload') assert.equal(await page.$eval('.capture-thumbnails button[aria-pressed=true]', button => button.getAttribute('aria-label')), '查看第 2 张图片', '刷新恢复非默认的第二页')
         assert.equal(await page.$('[data-testid="discard-capture-uploads"]'), null, '确认后清除本地待办')
         assert.equal(uploads.length, scenario === 'partial-upload' ? 3 : 2, '刷新不重复自动上传')
       }

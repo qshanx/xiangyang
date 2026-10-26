@@ -45,6 +45,7 @@ test('real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and r
     }
     await send('断流测试，请保留我的问题')
     await page.waitForSelector('.incomplete')
+    await page.waitForSelector('.incomplete button:not(:disabled)')
     await button('.incomplete button', '重新回复')
     await page.waitForFunction(() => document.querySelector('.messages .message:last-child')?.getAttribute('data-status') === 'complete')
     await page.waitForSelector('.input-row button[type="submit"]')

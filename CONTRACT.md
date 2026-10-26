@@ -1026,3 +1026,7 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 网关仅追加上游HTTP状态和八位数字业务码（非法值归unknown）至原关联ID遥测，不记录音频、转写、Key、请求头或原始错误。无新端点、Schema或数据迁移，回滚应用即可恢复旧分类；网关与业务后端须配套发布，旧后端收到新网关422时仍按原失败处理，不能误记成功。当前本地改动不代表已发布或原照片那次根因已还原。
 
 八上单册语义向量（#1117）：仅KB56/Doc392/固定源SHA/native-v3使用release-owned grade8-math-embedding-v1/1024目标。verified-import的同包回执增加策略身份以创建新的immutable vector版本，不修改旧lexical策略或历史引用。查询从本轮ready快照读取同模型/维度generation，缺失或网关故障不能伪报语义通过；其他教材维持原模式。管理员版本列表增加可选retrieval摘要（mode、modelAlias、dimension、generationRef、generationStatus、generationModelAlias、generationDimension、vectorCount、chunkCount），原授权不变且不返回原始向量/凭据。机器qualityReview仍独立于人工复核。
+
+八上向量候选诊断（#1117）：管理员文档版本列表在原目标库权限后可返回失败码与机器qualityReview的状态/策略/低置信/有界原因；不返回原始样本或提供方载荷，不修改审核或当前ready。机器判断缺失不能写成通过。详见八上处理Spec AC-11。
+教材引用（#1117）：Agent重复检索复用同一不可变来源的S号，版本/页码不同仍分开；缺章说明依据native目录的正式编号章与附属栏目区分。原图可通过来源按钮查看，模型未接收像素时不冒称看图，也不把页面原图能力说成缺失。
+图号工具上下文（#1117）：仅单一`figure_location`结果可带私有`figureContext`，最终owner在有当前解析来源时截断至6000字符并保存原工具回执。Runner及恢复历史接收相同内容；SourceCitation公开正文摘要、输入工具协议、权限和学习事实不变，未解析来源不能携带该上下文。
