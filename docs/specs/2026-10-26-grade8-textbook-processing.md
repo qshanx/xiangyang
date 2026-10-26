@@ -123,3 +123,11 @@ AC-16合并门槛：用25块回归用例证明旧实现会向只接受已验证�
 ## 小批次发布后的生产恢复与教练验收（AC-17）
 
 部署AC-16对应提交后，用同一不可变审核包重试；必须读回25/25、固定alias/1024维、ready generation和当前pointer，并确认旧ready/失败候选仍可追溯。随后做真实AI教练首/中/末、公式、配图、追问、跨书、无依据对话和来源打开验收。任何一步失败时按新阶段码继续修复，不能以小批次单测、隔离数据库或发布健康探针代替生产通过；AC-17通过前，AC-10/14仍不得报告完成。
+
+## 向量晋级事务预算（AC-18）
+
+AC-16发布和真实网关`document/query`探针通过后，同一审核包已创建`document-version:392:8`：1883条内容、25个chunk完整，旧ready `392:3`未移动，但retrieval generation在最终晋级事务返回`VECTOR_PROMOTION_FAILED`。该阶段需要读取并复核25个1024维持久化向量，再原子写入ready generation与retrieval pointer；不得沿用Prisma交互事务默认5秒预算而把完整教材误判失败。
+
+最低保证：仅把`promoteRetrieval`的事务预算显式设为60秒，保持原有attempt token、stateVersion、输入哈希、向量条数/维度/有限值/哈希、chunk对应关系、旧pointer CAS和generation单调性检查。超时或任一门禁失败仍整体回滚，不改变文档当前版本，不扩大其他事务、其他教材或全局检索策略。
+
+合并前以同一晋级用例断言事务获得60秒预算且原有篡改向量拒绝、旧pointer保护继续通过，并运行受影响backend部分CI。发布后仍按AC-17重试同一不可变审核包，只有生产25/25向量、ready generation、文档ready指针、其他教材不变及真实AI教练对话全部通过，才能报告完成。

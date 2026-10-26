@@ -378,6 +378,7 @@ test('a building candidate can complete a vector generation before document publ
   const generations: any[] = []
   const vectors: any[] = []
   let pointer: any = null
+  let transactionOptions: any
   const tx: any = {
     $executeRawUnsafe: async () => undefined,
     knowledgeDocumentVersion: { findUnique: async () => version },
@@ -399,7 +400,10 @@ test('a building candidate can complete a vector generation before document publ
       updateMany: async () => ({ count: 1 }),
     },
   }
-  const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any)
+  const service = new DocumentVersioningService({ $transaction: async (callback: any, options?: any) => {
+    transactionOptions = options
+    return callback(tx)
+  } } as any)
   const first = await service.beginRetrieval({ versionRef: version.versionRef, idempotencyKey: 'embed-1', modelAlias: 'embed-a', dimension: 2, inputContentHash: inputHash })
   const vectorHash = createHash('sha256').update(JSON.stringify([0.1, 0.2])).digest('hex')
   const written = await service.writeRetrievalVectors({ embeddingGenerationRef: first.embeddingGenerationRef, attemptToken: first.attemptToken, expectedStateVersion: first.stateVersion, vectors: [{ chunkId: 22, vector: [0.1, 0.2], vectorHash, inputContentHash: contentHash, dimension: 2 }] })
@@ -409,6 +413,7 @@ test('a building candidate can complete a vector generation before document publ
   vectors[0].vector = [0.1, 0.2]
   await service.promoteRetrieval({ embeddingGenerationRef: first.embeddingGenerationRef, attemptToken: first.attemptToken, expectedStateVersion: written.stateVersion, expectedPointerStateVersion: null })
   assert.equal(generations[0].status, 'ready'); assert.equal(pointer!.embeddingGenerationId, generations[0].id)
+  assert.deepEqual(transactionOptions, { timeout: 60_000 })
   const second = await service.beginRetrieval({ versionRef: version.versionRef, idempotencyKey: 'embed-2', modelAlias: 'embed-a', dimension: 2, inputContentHash: inputHash })
   assert.equal(second.generation, 2); assert.equal(generations[0].status, 'ready')
 })

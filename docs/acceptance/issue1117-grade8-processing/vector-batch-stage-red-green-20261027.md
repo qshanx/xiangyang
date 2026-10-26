@@ -117,3 +117,9 @@ PASS rag-cases (0s)
 PASS backend-build (1s)
 CI 通过：d21fd164bfd1f9099192cb7a9e059ca69a5c8dd8。可推送后登记本地 CI 状态。
 ```
+
+## 生产晋级事务补充
+
+- AC-16合并提交`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`已发布，发布任务与真实网关`document/query`探针通过。
+- 同一不可变审核包随后创建`document-version:392:8`；版本只读回查确认1883条内容、165个block、25个chunk、7章和33节已保存，旧ready `392:3`仍生效。
+- 导入在`VECTOR_PROMOTION_FAILED`停止，未生成retrieval pointer。AC-18仅为最终generation/pointer原子晋级显式设置60秒事务预算，保留全部哈希、维度、attempt及pointer CAS门禁；生产25/25读回和教练验收仍须在再次发布后完成。
