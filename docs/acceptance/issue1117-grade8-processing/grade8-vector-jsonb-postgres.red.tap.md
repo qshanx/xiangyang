@@ -1,13 +1,32 @@
+实现版本：`e9eb18d97abc73514ebaecf05c0d2bf35d0aab55`
+
+测试源码：把提交 `48ea7c0d` 的 `backend/test/grade8-vector-jsonb.postgres.integration.spec.ts` 原样放入历史版本；测试运行器与绿色用例相同。该测试先制造检索校验失败，再使用同一 verified-import receipt 恢复，并继续执行完整 `DocumentImportService` 向量写入和晋级。
+
+命令：
+
+```text
+LOCAL_CI_TEST_FILES='["test/grade8-vector-jsonb.postgres.integration.spec.ts"]' bash scripts/test-with-isolated-postgres.sh --ci
+```
+
+原始 TAP（Prisma 更新提示不属于测试输出，已省略）：
+
 ```tap
 TAP version 13
-# {"diagnostic":"synthetic JSONB vector roundtrip","vectorCount":25,"storedHashMatches":false,"maxAbsDiff":6.938893903907228e-18,"precisions":{"6":{"same":true},"7":{"same":true},"8":{"same":true},"9":{"same":true},"10":{"same":true},"11":{"same":true},"12":{"same":true},"13":{"same":true},"14":{"same":false},"15":{"same":false},"16":{"same":true},"17":{"same":false}}}
-# Subtest: isolated real PostgreSQL: exact grade-eight native package vector gate failure preserves old ready; same receipt recovers and replays idempotently
-not ok 1 - isolated real PostgreSQL: exact grade-eight native package vector gate failure preserves old ready; same receipt recovers and replays idempotently
+# Subtest: same full verified import recovers its failed receipt and promotes 25 high-precision JSONB vectors
+not ok 1 - same full verified import recovers its failed receipt and promotes 25 high-precision JSONB vectors
   ---
+  duration_ms: 257.852667
+  type: 'test'
+  location: '/private/tmp/xiangyang-grade8-full-chain-red/backend/test/grade8-vector-jsonb.postgres.integration.spec.ts:88:22'
   failureType: 'testCodeFailure'
-  error: '已审核教材候选未通过: VECTOR_PROMOTION_VECTOR_HASH_MISMATCH'
+  error: '已审核教材候选未通过: VECTOR_PROMOTION_FAILED'
   code: 'ERR_TEST_FAILURE'
   name: 'ConflictException'
+  stack: |-
+    DocumentVersionWriteCutover.compileVerifiedTextbook (/private/tmp/xiangyang-grade8-full-chain-red/backend/src/knowledge-admin/document-version-write-cutover.service.ts:241:44)
+    async TestContext.<anonymous> (/private/tmp/xiangyang-grade8-full-chain-red/backend/test/grade8-vector-jsonb.postgres.integration.spec.ts:227:23)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
   ...
 1..1
 # tests 1
@@ -17,4 +36,7 @@ not ok 1 - isolated real PostgreSQL: exact grade-eight native package vector gat
 # cancelled 0
 # skipped 0
 # todo 0
+# duration_ms 2401.890708
 ```
+
+该失败发生在恢复后的候选 `document-version:1:3` 执行 retrieval promotion 时；历史实现把底层向量哈希复验统一折叠为 `VECTOR_PROMOTION_FAILED`。同一测试在修复版本中的绿色 JSON 输出给出旧 ready `1:1`、首次失败 `1:2` 和恢复 ready `1:3`，并在晋级后直接证明原始 JSON 数字拼写哈希不等而十二位规范哈希相等。
