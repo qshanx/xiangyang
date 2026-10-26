@@ -23,7 +23,7 @@
 - `bash -n deploy/scripts/verify-ai-gateway-model.sh`：通过
 - 独立审查首次发现实际env清单经shell source后JSON引号丢失；[旧目标对照](./vector-probe-before-20261027.md)实际exit 1。
 - 修复改为按Docker env文件原始字节读取固定`grade8-math-embedding-v1`和1024维；[受控HTTP回归](./vector-probe-after-20261027.md)23/23通过，同一测试先复现旧投影失败再验证新路径，实际到达document/query，并验证坏query响应或错误路由维度都exit 1。
-- 失败码由泛化前缀匹配收成明确内部白名单；伪装`VECTOR_/private/provider-detail`实际返回`VERSIONED_PIPELINE_FAILED`。
+- 失败码由泛化前缀匹配收成明确内部白名单；[同一回归文件在旧版目标失败、修复版通过](./failure-code-red-green-20261027.md)，同时核对受控网关类别、伪装私有文本和已知内部类别。
 - `npm run build`（backend）：通过
 
 第一次正式部分CI绑定`83685ee0`通过，但独立审查未通过并阻止PR，不能沿用为修复后证明。精确新提交的正式部分CI、独立重审、PR、发布后的真实embedding探针、下一候选入库、25/25向量读回和AI教练真实对话仍待后续追加。

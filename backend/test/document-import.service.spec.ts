@@ -93,14 +93,12 @@ test('versioned import identity includes the current semantic quality policy', (
 test('versioned import exposes only a bounded embedding gateway failure category', () => {
   const harness = createHarness({ fileType: 'pdf', totalChunks: 5, qualityStatus: 1 })
   const classify = (error: unknown) => (harness.service as any).versionedFailureCode(error)
-  const historicalPrefixClassifier = (error: Error) => /VECTOR_/.test(error.message) ? error.message.slice(0, 100) : 'VERSIONED_PIPELINE_FAILED'
 
   assert.equal(
     classify(new EmbeddingError('upstream_rejected', 'provider detail must not escape', 502)),
     'VECTOR_GATEWAY_UPSTREAM_REJECTED',
   )
   assert.equal(classify(new Error('provider detail must not escape')), 'VERSIONED_PIPELINE_FAILED')
-  assert.equal(historicalPrefixClassifier(new Error('VECTOR_/private/provider-detail')), 'VECTOR_/private/provider-detail')
   assert.equal(classify(new Error('VECTOR_/private/provider-detail')), 'VERSIONED_PIPELINE_FAILED')
   assert.equal(classify(new Error('VECTOR_INTEGRITY_MISMATCH')), 'VECTOR_INTEGRITY_MISMATCH')
 })
