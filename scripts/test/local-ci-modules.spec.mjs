@@ -62,7 +62,7 @@ test('textbook changes select a nonempty textbook suite while shared services re
   assert.equal(classify(['skills/xiangyang-textbook-rag-ingestion/scripts/unregistered.py']), 'full')
   assert.ok(moduleTests('backend-textbook').includes('test/textbook-grade8-wholebook.spec.ts'))
   const tests = moduleTests('backend-textbook')
-  for (const file of ['grade8-math-course-bootstrap.spec.ts', 'reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
+  for (const file of ['grade8-math-course-bootstrap.spec.ts', 'grade8-vector-jsonb.postgres.integration.spec.ts', 'reviewed-lesson-knowledge-point-catalog.spec.ts', 'verified-textbook-import.service.spec.ts', 'document-versioning-postgres.integration.spec.ts']) assert.ok(tests.includes(`test/${file}`), file)
   assert.ok(!tests.includes('test/wrong-question-conversation.spec.ts'))
   assert.ok(tests.includes('test/grade7-upper-english-review-candidate.spec.ts'))
   assert.ok(tests.includes('test/grade7-upper-english-review-reconciliation.spec.ts'))

@@ -173,6 +173,31 @@ ok 2 - a delayed retrieval generation cannot move the pointer back behind a newe
 
 第二个用例让较旧building generation面对指向更新ready generation的现有pointer，确认晋级被拒绝，旧pointer不会倒退。
 
+## AC-19 JSONB 高精度向量哈希补查
+
+AC-18 发布后生产候选 `document-version:392:9` 仍返回 `VECTOR_PROMOTION_FAILED`；1883 条内容、165 个 block、25 个 chunk 和质量复核 v2 approved 已读回，retrieval pointer 为空，旧 ready `392:3` 保持可用。该结果排除了“只因默认五秒事务预算失败”的结论。
+
+在全新 loopback PostgreSQL、实际 B1 与 RAG schema cutover 迁移及八上固定审核包中，把 25 个 1024 维向量改为归一化高精度浮点值后，旧哈希实现稳定复现 `VECTOR_PROMOTION_VECTOR_HASH_MISMATCH`。数据库读回与写入前向量的最大绝对差为 `6.938893903907228e-18`；原实现对十进制拼写做哈希，把 JSONB 保值但不保留原小数字符串的行为误判成篡改。精度探针显示 6–13 位有效数字稳定，14/15/17 位在该样本不稳定。
+
+修复统一使用十二位有效数字规范化后的 SHA-256，并保留独立维度、有限值、条数、chunk 哈希和显著数值篡改门禁。同一真实 PostgreSQL 全链路随后通过：25/25 向量、1024 维、generation ready、retrieval pointer 切换、旧 ready 产物哈希不变、失败回执恢复及幂等重放均成立；模型和质量复核在该隔离用例中仍为确定性替身，不能代替发布后的生产验收。
+
+旧红和新绿均执行同一命令：
+
+```text
+bash .runtime/grade8-vector/run-vector-native-pg.sh
+```
+
+- 旧哈希原始 TAP：`/private/tmp/grade8-jsonb-vector-red.tap`，SHA256 `1e3942cedddff9bd6b2d2383d39df92c239375ce5a52c79e40540ae9cecc7b32`，`0/1`，失败码为 `VECTOR_PROMOTION_VECTOR_HASH_MISMATCH`。
+- 十二位规范化原始 TAP：`/private/tmp/grade8-jsonb-vector-green.tap`，SHA256 `7dd2d8df2fb5f39f664a221b0a5bb1a083ead451ec05dbe2b74ea0fd819852cd`，`1/1`；回读 25 个向量、1024 维和 1883 条内容，pointer 完成切换并通过同回执重放。
+
+独立审查指出上述运行期脚本和 `/private/tmp` 原始结果不在审查快照中，且底层 `DocumentVersioningService` 绿色用例不能替代完整导入回执。仓库内 [`grade8-vector-jsonb.postgres.integration.spec.ts`](../../../backend/test/grade8-vector-jsonb.postgres.integration.spec.ts) 因此改为执行同一完整链：`acceptVerifiedTextbook → DocumentImportService → quality review → embedding → retrieval validation → promotion`。本地 CI 为它创建独占 `issue1117_vector_jsonb` 数据库；用例先让检索校验失败，权威回读首次候选 `document-version:1:2` 已存 25 个向量、receipt 为 failed、旧 ready `1:1` 未移动，再以同一 receipt 恢复为候选 `1:3` 并完成 25×1024 向量、retrieval generation/pointer 和 document ready pointer 晋级。最后再次重放 ready receipt，确认不新增版本、generation 或模型调用，并直接证明写入前原始 JSON 数字拼写哈希与 JSONB 读回不同、十二位规范哈希相同。测试前置数据不含教材原文、生产数据或凭据。
+
+完全相同的测试源码和命令分别在历史实现 `e9eb18d97abc73514ebaecf05c0d2bf35d0aab55` 与修复实现 `1f503963` 上运行：历史实现于恢复候选的 retrieval promotion 返回 `VECTOR_PROMOTION_FAILED`，修复实现 `1/1` 通过并输出旧 ready、首次失败、恢复 ready、向量条数/维度、回执恢复和幂等重放结果。旧 ready 不再只比较身份字段：测试先建立 source、正文、block 和 chunk，失败后及恢复晋级后均通过独立 Prisma 连接进行全量深比较。原始 TAP 分别保存在 [`grade8-vector-jsonb-postgres.red.tap.md`](grade8-vector-jsonb-postgres.red.tap.md) 和 [`grade8-vector-jsonb-postgres.green.tap.md`](grade8-vector-jsonb-postgres.green.tap.md)。确定性精度/篡改单测的原始 `1/1` TAP 保存在 [`vector-hash-precision.green.tap.md`](vector-hash-precision.green.tap.md)。
+
+`scripts/local-ci-modules.mjs` 已把 `grade8-vector-jsonb.postgres.integration.spec.ts` 登记进 `backend-textbook` 默认选组；路由回归 `scripts/test/local-ci-modules.spec.mjs` 明确断言选组必须包含它。因而后续默认教材部分 CI 会创建专用 `issue1117_vector_jsonb` 数据库并实际执行该完整导入链，不能在漏跑此用例时签发教材门禁成功。
+
+实现提交 `d9f8a7688ce77e77754df43367d26e1b569164dd` 的正式默认入口自动选择 backend，运行目录 `.runtime/local-ci/20261027-034703-45314/`。`plan.json` SHA256 为 `c20c1e9a9d237ffe37daaf3c74dace7196369819188d6821beb063a94c0d028e`，`backend.log` 为 `5dfa830d0ade340350945c68a55802a49e68b28ce0781b80a6e010f3dd3f91ad`，`summary.txt` 为 `1ef78e268787426df0b737b10a729514ba6df14252e4edf6dea2492c7f5a6fe6`。repository-safety、Prisma、数据库迁移、backend、test-center PostgreSQL、RAG、RAG cases 与 backend build 全部通过；未运行无关 frontend、OCR 或 gateway 全量。
+
 ### AC-18 实现提交正式门禁
 
 提交`374f8ca1d98da4df0d1c70c72826a032b0f745f7`执行`bash scripts/local-ci.sh`，自动计划为backend、基线`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`。运行目录`.runtime/local-ci/20261027-030501-67112/`；`plan.json` SHA256为`6b0265bce6dcfecad0293b0ccde393dddcf1c530af5c8ebc6565ed7747841db6`，`backend.log`为`37519531c13821612cee9eb95ecb475ded5afb18d5a272a8633b326ea959daad`，`summary.txt`为`85696db99189430d93e4491011e665a6d9b7b5d11aaf51f225d5f63cfd005aa4`。原始摘要：

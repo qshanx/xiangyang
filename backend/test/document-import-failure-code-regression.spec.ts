@@ -14,4 +14,6 @@ test('versioned import failure classification hides provider detail and preserve
   )
   assert.equal(classify(new Error('VECTOR_/private/provider-detail')), 'VERSIONED_PIPELINE_FAILED')
   assert.equal(classify(new Error('VECTOR_INTEGRITY_MISMATCH')), 'VECTOR_INTEGRITY_MISMATCH')
+  assert.equal(classify(new Error('VECTOR_PROMOTION_VECTOR_HASH_MISMATCH')), 'VECTOR_PROMOTION_VECTOR_HASH_MISMATCH')
+  assert.equal(classify(new Error('VECTOR_PROMOTION_/private/provider-detail')), 'VERSIONED_PIPELINE_FAILED')
 })

@@ -14,6 +14,7 @@ import {
   RootCompatibilityProjection,
   WriteArtifactsInput,
   DocumentPromotionWork,
+  canonicalVectorHash,
 } from './document-versioning.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { EmbeddingError } from '../learning-core/ports/embedding.port'
@@ -356,7 +357,7 @@ export class DocumentImportService {
       return {
         chunkId: Number(chunkId),
         vector: vectors[index],
-        vectorHash: createHash('sha256').update(JSON.stringify(vectors[index])).digest('hex'),
+        vectorHash: canonicalVectorHash(vectors[index]),
         inputContentHash: chunk.contentHash,
         dimension: input.dimension,
       }
@@ -421,6 +422,14 @@ export class DocumentImportService {
       'VECTOR_INTEGRITY_MISMATCH',
       'VECTOR_PERSIST_FAILED',
       'VECTOR_PROMOTION_FAILED',
+      'VECTOR_PROMOTION_SOURCE_EMPTY',
+      'VECTOR_PROMOTION_SOURCE_HASH_DRIFT',
+      'VECTOR_PROMOTION_VECTOR_COUNT_MISMATCH',
+      'VECTOR_PROMOTION_VECTOR_DUPLICATE',
+      'VECTOR_PROMOTION_VECTOR_DIMENSION_MISMATCH',
+      'VECTOR_PROMOTION_VECTOR_SHAPE_INVALID',
+      'VECTOR_PROMOTION_VECTOR_HASH_MISMATCH',
+      'VECTOR_PROMOTION_CONTENT_HASH_MISMATCH',
       'VECTOR_SOURCE_DRIFT',
       'RETRIEVAL_VALIDATION_FAILED',
     ]).has(message)) return message

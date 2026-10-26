@@ -93,6 +93,11 @@ if [[ "$selected_grade9_sync" == 1 ]]; then
   grade9_url="postgresql://codex@127.0.0.1:$regression_port/grade9_regression"
   export GRADE9_TEACHER_REVIEWABLE_SYNC_TEST_DATABASE_URL="$grade9_url"
 fi
+selected_grade8_vector=$(node -e 'const files = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null; if (files !== null && !Array.isArray(files)) throw new Error("LOCAL_CI_TEST_FILES must be an array"); console.log(files === null || files.includes("test/grade8-vector-jsonb.postgres.integration.spec.ts") ? "1" : "0")')
+if [[ "$selected_grade8_vector" == 1 ]]; then
+  "$pg_bin/createdb" -h 127.0.0.1 -p "$regression_port" -U codex -T xiangyang_regression issue1117_vector_jsonb
+  export ISSUE1117_VECTOR_DATABASE_URL="postgresql://codex@127.0.0.1:$regression_port/issue1117_vector_jsonb"
+fi
 run_learning_report_tests_if_selected() {
   # Module CI passes the exact selected test set. Do not append the independent
   # learning-report suite unless it was selected; full backend CI keeps it.
