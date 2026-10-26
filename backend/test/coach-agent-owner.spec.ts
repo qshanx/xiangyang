@@ -63,6 +63,24 @@ test('saved search receipts replay and conflicting identities reject before anot
   assert.equal(f.rows()[0].agentState.receipts.length, 1)
 })
 
+test('repeated searches reuse immutable source labels but preserve distinct versions and pages', async () => {
+  const f = ownerFixture()
+  const source = { citationLabel: 'S1', knowledgeBaseId: 56, knowledgeBaseName: '八上数学', documentId: 392,
+    documentVersionId: 21, documentVersionRef: 'document-version:392:3', chunkId: 2683, fileHash: 'a'.repeat(64),
+    documentName: '八上数学.pdf', fileType: 'pdf', sectionCode: '4-1', pageStart: 94, pageEnd: 94, snippet: '四边形ABCD平移到EFGH' }
+  f.rows()[0].agentState.sourceCitations = [source]
+  const input = { query: '图4-2的对应点' }, invocation = { ...call(), name: 'search_learning_material', input,
+    inputFingerprint: coachToolFingerprint('search_learning_material', input) }
+  const first = await f.owner.execute(invocation, async () => ({ sources: [source,
+    { ...source, documentVersionId: 22, documentVersionRef: 'document-version:392:4' },
+    { ...source, pageStart: 95, pageEnd: 95 }, source] }))
+  assert.deepEqual((first.output as any).sources.map((item: any) => item.citationLabel), ['S1', 'S2', 'S3'])
+  assert.equal(f.rows()[0].agentState.sourceCitations.length, 3)
+  assert.equal(f.rows()[0].agentState.sourceCitations[0].documentVersionId, 21)
+  assert.equal(f.rows()[0].agentState.sourceCitations[1].documentVersionId, 22)
+  assert.deepEqual(await f.owner.execute(invocation, async () => assert.fail('receipt replay must not search')), first)
+})
+
 test('提交事务失败或运行失效时，不留下卡片或执行凭证', async () => {
   const failed = ownerFixture(); failed.failCommit()
   await assert.rejects(failed.owner.execute(call(), async () => null), /commit failure/)

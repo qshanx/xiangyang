@@ -139,3 +139,14 @@ test('authorized failed version exposes persisted quality reasons while excludin
   })
   assert.doesNotMatch(JSON.stringify(page), /private-sample|private-provider/)
 })
+
+test('version diagnostics do not expose internal paths through failure-code strings', async () => {
+  const row: any = { ...version(4, 'failed'), failureCode: 'VECTOR_FAILED: /private/runtime/path', qualityReview: {
+    status: 'rejected', modelAlias: 'coach-main', policyVersion: 'textbook-semantic-quality/v1',
+    failureCode: 'QUALITY_REVIEW_REJECTED: /private/provider/path', result: { reasons: [] },
+  } }
+  const page = await reader({ knowledgeDocumentVersion: { findMany: async () => [row] } }).listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 20 })
+  assert.equal(page.items[0].failureCode, 'UNCLASSIFIED_FAILURE')
+  assert.equal(page.items[0].qualityReview?.failureCode, 'UNCLASSIFIED_FAILURE')
+  assert.doesNotMatch(JSON.stringify(page), /private\/|provider\/path/)
+})

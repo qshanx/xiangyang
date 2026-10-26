@@ -87,10 +87,18 @@ export class StudentCoachAgentOwner {
         output = { presentationId: presentation.id, saved: true, waitingForStudent: waiting }
       } else if (call.name !== 'search_learning_material') throw new BadRequestException('工具不可用')
       if (searched) {
-        const saved = state.sourceCitations || []
-        const last = Math.max(0, ...saved.map(source => Number(source.citationLabel.slice(1))))
-        const sources = searched.sources.map((source, index) => ({ ...source, citationLabel: `S${last + index + 1}` }))
-        state.sourceCitations = [...saved, ...sources]
+        const saved = [...(state.sourceCitations || [])]
+        let last = Math.max(0, ...saved.map(source => Number(source.citationLabel.slice(1))))
+        const sources: SourceCitation[] = []
+        for (const candidate of searched.sources) {
+          let source = saved.find(item => item.knowledgeBaseId === candidate.knowledgeBaseId && item.documentId === candidate.documentId
+            && item.documentVersionId === candidate.documentVersionId && item.documentVersionRef === candidate.documentVersionRef
+            && item.fileHash === candidate.fileHash && item.chunkId === candidate.chunkId && item.sectionCode === candidate.sectionCode
+            && item.pageStart === candidate.pageStart && item.pageEnd === candidate.pageEnd)
+          if (!source) { source = { ...candidate, citationLabel: `S${++last}` }; saved.push(source) }
+          if (!sources.some(item => item.citationLabel === source!.citationLabel)) sources.push(source)
+        }
+        state.sourceCitations = saved
         output = { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })) }
       }
       state.receipts.push({ callId: call.callId, name: call.name, fingerprint: call.inputFingerprint, input: coachAgentJson(call.input),
