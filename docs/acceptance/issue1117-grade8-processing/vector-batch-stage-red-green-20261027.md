@@ -123,3 +123,50 @@ CI 通过：d21fd164bfd1f9099192cb7a9e059ca69a5c8dd8。可推送后登记本地 
 - AC-16合并提交`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`已发布，发布任务与真实网关`document/query`探针通过。
 - 同一不可变审核包随后创建`document-version:392:8`；版本只读回查确认1883条内容、165个block、25个chunk、7章和33节已保存，旧ready `392:3`仍生效。
 - 导入在`VECTOR_PROMOTION_FAILED`停止，未生成retrieval pointer。AC-18仅为最终generation/pointer原子晋级显式设置60秒事务预算，保留全部哈希、维度、attempt及pointer CAS门禁；生产25/25读回和教练验收仍须在再次发布后完成。
+
+### AC-18 同例旧红与新绿
+
+在基线合并提交`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`的临时detached worktree中，只加入修复提交的同一测试断言，不修改产品源码；运行：
+
+```text
+node --test --require ts-node/register --test-name-pattern='building candidate can complete a vector generation' test/document-versioning.service.spec.ts
+```
+
+原始结果`/private/tmp/grade8-promotion-red.tap`，SHA256 `11aa016fa316217208bfd8230c3c97e4cb60e8deece14d781220956e6a7ea868`：
+
+```text
+not ok 1 - a building candidate can complete a vector generation before document publication
+Expected values to be strictly deep-equal:
++ actual: undefined
+- expected: { timeout: 60000 }
+# tests 1
+# pass 0
+# fail 1
+```
+
+同一命令在实现提交`374f8ca1d98da4df0d1c70c72826a032b0f745f7`运行，原始结果`/private/tmp/grade8-promotion-green.tap`，SHA256 `457fcac07f0bf3b33b823544e4be7e6c0d797cc95d2b79822aee48107246d02b`：
+
+```text
+ok 1 - a building candidate can complete a vector generation before document publication
+# tests 1
+# pass 1
+# fail 0
+```
+
+该同例在实际调用`promoteRetrieval`前先篡改已存向量并确认拒绝、pointer仍为空；恢复合法向量后确认generation与pointer晋级，再断言事务预算，因而不是仅检查源码常量。
+
+### AC-18 实现提交正式门禁
+
+提交`374f8ca1d98da4df0d1c70c72826a032b0f745f7`执行`bash scripts/local-ci.sh`，自动计划为backend、基线`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`。运行目录`.runtime/local-ci/20261027-030501-67112/`；`plan.json` SHA256为`6b0265bce6dcfecad0293b0ccde393dddcf1c530af5c8ebc6565ed7747841db6`，`backend.log`为`37519531c13821612cee9eb95ecb475ded5afb18d5a272a8633b326ea959daad`，`summary.txt`为`85696db99189430d93e4491011e665a6d9b7b5d11aaf51f225d5f63cfd005aa4`。原始摘要：
+
+```text
+PASS repository-safety (8s)
+PASS prisma (2s)
+PASS photo-study-migration (32s)
+PASS backend (422s)
+PASS test-center-postgres (5s)
+PASS rag-tests (1s)
+PASS rag-cases (0s)
+PASS backend-build (10s)
+CI 通过：374f8ca1d98da4df0d1c70c72826a032b0f745f7。
+```
