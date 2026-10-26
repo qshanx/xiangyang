@@ -142,9 +142,14 @@ if (entries.length === 0) {
   fs.writeFileSync(output, JSON.stringify({ enabled: false }))
   process.exit(0)
 }
-const [alias, definition] = entries[0]
-if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias) || !Number.isInteger(definition?.dimension) || definition.dimension < 1) {
-  process.stderr.write('AI 网关 embedding 路由别名或维度无效\n')
+const alias = 'grade8-math-embedding-v1'
+const definition = routes[alias]
+if (!definition) {
+  fs.writeFileSync(output, JSON.stringify({ enabled: false }))
+  process.exit(0)
+}
+if (definition.dimension !== 1024) {
+  process.stderr.write('八上数学 embedding 路由维度必须为 1024\n')
   process.exit(1)
 }
 fs.writeFileSync(output, JSON.stringify({ enabled: true, alias, dimension: definition.dimension }))
