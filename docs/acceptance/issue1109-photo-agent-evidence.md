@@ -1,3 +1,8 @@
+# #1109 脱敏验证证据
+
+以下为本轮实际结果与源码摘要。它是验收记录，不是应用或测试配置；未包含凭据、图片或完整学生作答。
+
+```json
 {
   "issue": 1109,
   "branch": "codex/photo-agent-1109",
@@ -85,3 +90,4 @@
     "Other layouts, large images, physical-device keyboard/touch and production were not tested. Coaching route check covers source-image access and reload; it does not prove live speech or provider tutoring quality."
   ]
 }
+```

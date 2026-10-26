@@ -2,7 +2,7 @@
 
 关联 [#1109](https://github.com/qshanx/xiangyang/issues/1109)，验收依据为 [Spec](../specs/2026-10-26-photo-page-agent.md)。本记录区分协议、业务链路和识别质量；不代表生产发布或人工验收。
 
-可提交的脱敏结果、原始测试结果行与实际模型关键源码摘要见 [验证证据](issue1109-photo-agent-evidence.json)。私有原图、模型原始转录和凭据不包含在该文件中。
+可提交的脱敏结果、原始测试结果行与实际模型关键源码摘要见 [验证证据](issue1109-photo-agent-evidence.md)。私有原图、模型原始转录和凭据不包含在该文件中。
 
 ## 运行边界
 
