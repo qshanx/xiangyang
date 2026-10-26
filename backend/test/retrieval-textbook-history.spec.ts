@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
-// Synthetic books must not impersonate the pinned production KB63 / KB70.
+// Synthetic books must not impersonate the pinned production KB56 / KB63 / KB70.
 const fixtureKnowledgeBaseId = 90070
 
 type FixtureCase = {
@@ -310,7 +310,7 @@ test('新会话完整目录题按《完整PDF文件名》锁定单一教材，�
 
   const results = await harness.service.retrieve(
     '请在这个新会话中完整列出《【教材】人教版·化学必修第二册.pdf》的全部根级目录和全部小节。',
-    [56],
+    [fixtureKnowledgeBaseId],
     8,
     [392, 396],
   )
@@ -542,7 +542,7 @@ test('完整活动标题优先于被其包含的普通小节标题，不能因�
   const document = {
     id: 393,
     fileName: '【教材】人教版·化学必修第一册.pdf',
-    knowledgeBaseId: 56,
+    knowledgeBaseId: fixtureKnowledgeBaseId,
   }
   const chunks = [
     {
@@ -577,7 +577,7 @@ test('完整活动标题优先于被其包含的普通小节标题，不能因�
 
   const results = await service.retrieve(
     '在《【教材】人教版·化学必修第一册》中，“第二章 海水中的重要元素——钠和氯”下的“实验活动 1 配制一定物质的量浓度的溶液”属于哪个大章节？请回答章节编号、PDF 物理起始页，并给出可点击的教材来源。',
-    [56],
+    [fixtureKnowledgeBaseId],
     8,
     [393],
   )
