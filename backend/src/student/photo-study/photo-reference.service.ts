@@ -92,7 +92,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
         if (state?.busyUntil && state.busyUntil > now) return { busyToken: state.token }
         const startedAt = state?.startedAt ?? now
         if (now - startedAt >= 600_000) throw new ConflictException('整批识别已达到10分钟预算，已完成结果已保留；请重新开始识别以继续')
-        const token = randomUUID(), deadlineAt = now + 45_000
+        const token = randomUUID(), deadlineAt = Math.min(now + 45_000, startedAt + 600_000)
         const result = { startedAt, busyUntil: deadlineAt, token }
         if (receipt) await tx.photoStudyReceipt.update({ where, data: { result } })
         else await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint: 'model-budget', result } })

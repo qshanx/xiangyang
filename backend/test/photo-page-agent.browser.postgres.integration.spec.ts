@@ -47,7 +47,7 @@ test('whole-page intake on five widths: real browser upload, verified model tool
   const evidence = process.env.CORE_CI_ARTIFACTS ? join(process.env.CORE_CI_ARTIFACTS, 'photo-page-agent') : temporary
   await mkdir(evidence, { recursive: true })
   const synthetic = syntheticPhotoModel(), adapters = new AdapterRegistry(), probe = syntheticPhotoProbeFetcher()
-  let pageCalls = 0, sample = ''
+  let pageCalls = 0, sample = '', mixedPageCalls = 0
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
   const fetcher: typeof probe.fetcher = async (destination, options) => {
@@ -56,13 +56,14 @@ test('whole-page intake on five widths: real browser upload, verified model tool
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
       // The existing coach opens its guide automatically. Keep that external
       // model reply synthetic while exercising its real controller and store.
-      const content = '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
+      const content = sample === 'mixed-fallback' ? JSON.stringify({ solvable: true, title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3', correctAnswer: '2', analysis: '1 加 1 得 2。', stepHints: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }) : '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
       return body.stream ? photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }]) : Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content }, finish_reason: 'stop' }] })
     }
     pageCalls++
+    if (sample === 'mixed-fallback' && ++mixedPageCalls > 1) return Response.json({ error: { message: 'synthetic whole-page failure; select the question manually' } }, { status: 503 })
     assert.equal(body.stream, true)
     assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
-    const questions = ['wrong', 'correct', 'pending'].map((verdict, index) => ({ questionKey: `q${index + 1}`, questionNo: String(index + 1), card: { title: `${sample} 第 ${index + 1} 题：计算 $1+1$。`, type: 'fill_blank', subject: '数学', options: [], userAnswer: verdict === 'pending' ? '' : verdict === 'correct' ? '2' : '3' }, assessment: { verdict, correctAnswer: '2', analysis: '1 加 1 得 2。' }, answerStatus: verdict === 'pending' ? 'blank' : 'readable', complete: true, missing: [] }))
+    const questions = (sample === 'mixed-fallback' ? ['correct', 'pending'] : ['wrong', 'correct', 'pending']).map((verdict, index) => ({ questionKey: `q${index + 1}`, questionNo: String(index + 1), card: { title: `${sample} 第 ${index + 1} 题：计算 $1+1$。`, type: 'fill_blank', subject: '数学', options: [], userAnswer: verdict === 'pending' ? '' : verdict === 'correct' ? '2' : '3' }, assessment: { verdict, correctAnswer: '2', analysis: '1 加 1 得 2。' }, answerStatus: verdict === 'pending' ? 'blank' : 'readable', complete: true, missing: [] }))
     return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `page-call-${pageCalls}`, type: 'function', function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) } }] }, finish_reason: 'tool_calls' }] }])
   }
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, adapters, {} as any, ChatGatewayRouting.disabled(), fetcher)
@@ -104,6 +105,8 @@ test('whole-page intake on five widths: real browser upload, verified model tool
     const call = async (path: string, method = 'GET', body?: unknown) => { const response = await request(path, method, body); assert.ok(response.ok, `${path}: ${response.status} ${await response.clone().text()}`); return (await response.json() as any).data }
     const image = await sharp({ create: { width: 100, height: 140, channels: 3, background: 'white' } }).png().toBuffer()
     const imageFile = join(temporary, 'synthetic-page.png'); await writeFile(imageFile, image)
+    const secondImageFile = join(temporary, 'synthetic-second-page.png')
+    await writeFile(secondImageFile, await sharp({ create: { width: 100, height: 140, channels: 3, background: '#fafafa' } }).png().toBuffer())
     const puppeteer = require('../../frontend/node_modules/puppeteer-core')
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
     page = await browser.newPage(); page.setDefaultTimeout(12_000)
@@ -158,10 +161,32 @@ test('whole-page intake on five widths: real browser upload, verified model tool
       await page.evaluate((label: string | null, selector: string) => { document.querySelector('[data-photo-test-click]')?.removeAttribute('data-photo-test-click'); const target = label === null ? document.querySelector(selector) : [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === label && !button.disabled); target!.setAttribute('data-photo-test-click', '') }, label, selector)
       for (let attempt = 0; attempt < 40; attempt++) {
         const position = await page.$eval('[data-photo-test-click]', (node: Element) => { const rect = node.getBoundingClientRect(), footer = document.querySelector('.review-footer'), body = document.querySelector('.content-body')?.getBoundingClientRect(); const max = footer && getComputedStyle(footer).position === 'fixed' && !footer.contains(node) ? footer.getBoundingClientRect().top - 8 : innerHeight; return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, top: rect.top, bottom: rect.bottom, min: body?.top || 0, max, hit: node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)) } })
-        if (position.top >= position.min && position.bottom <= position.max && position.hit) { await page.mouse.click(position.x, position.y); return }
+        if (position.top >= position.min && position.bottom <= position.max && position.hit) {
+          // Re-resolve the live element after scrolling: uploading and decoding
+          // the original can move this button between the bounds read and click.
+          await page.locator('[data-photo-test-click]').setEnsureElementIsInTheViewport(false).setWaitForStableBoundingBox(true).filter((node: Element) => {
+            const rect = node.getBoundingClientRect(), footer = document.querySelector('.review-footer'), body = document.querySelector('.content-body')?.getBoundingClientRect()
+            const max = footer && getComputedStyle(footer).position === 'fixed' && !footer.contains(node) ? footer.getBoundingClientRect().top - 8 : innerHeight
+            return !(node as HTMLButtonElement).disabled && rect.top >= (body?.top || 0) && rect.bottom <= max && node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+          }).click()
+          return
+        }
         await page.mouse.move(200, 250); await page.mouse.wheel({ deltaY: position.bottom > position.max ? 160 : -160 }); await new Promise(resolve => setTimeout(resolve, 30))
       }
       assert.fail(`button unreachable: ${label || selector}`)
+    }
+    const uploadPages = async (files: string[]) => {
+      const saved = page.waitForResponse(async (response: any) => {
+        if (response.request().method() !== 'POST' || !/\/api\/student\/photo-study\/batches\/[^/]+\/pages$/.test(new URL(response.url()).pathname) || response.status() !== 201) return false
+        return (await response.json()).data?.pages?.length === files.length
+      })
+      await (await page.$('input[aria-label="选择题图"]'))!.uploadFile(...files)
+      const snapshot = (await (await saved).json()).data
+      assert.equal(snapshot.pages.length, files.length, 'all selected pages must be saved before starting recognition')
+      await page.waitForFunction((count: number) => {
+        const image = document.querySelector<HTMLImageElement>('.capture-pages .region-stage img'), button = document.querySelector<HTMLButtonElement>('.capture-recognize')
+        return document.querySelector('.photo-header span')?.textContent?.trim() === `${count} 页` && image?.complete && image.naturalWidth > 0 && button && !button.disabled
+      }, {}, files.length)
     }
     for (const width of [320, 390, 430, 1024, 1440]) {
       currentWidth = width
@@ -170,7 +195,7 @@ test('whole-page intake on five widths: real browser upload, verified model tool
       await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
-      await (await page.$('input[aria-label="选择题图"]'))!.uploadFile(imageFile)
+      await uploadPages([imageFile])
       await click('识别全部题目')
       await page.waitForSelector('.whole-page-review')
       await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 3)
@@ -205,9 +230,9 @@ test('whole-page intake on five widths: real browser upload, verified model tool
         }
         await type('题干', `${sample} 人工核对题面：计算 $1+1$。`)
         await type('原作答', '4')
-        await field('核对判定'); assert.equal(await page.$eval('[data-photo-test-field]', (input: HTMLSelectElement) => input.value), 'pending')
+        assert.equal(await page.$eval('[data-testid=photo-review-verdict]', (node: Element) => node.textContent?.trim()), '待判断')
         await field('参考答案'); assert.equal(await page.$eval('[data-photo-test-field]', (input: HTMLTextAreaElement) => input.value), '')
-        await field('核对判定'); await page.select('[data-photo-test-field]', 'wrong')
+        await click(null, '[data-testid=photo-review-verdict] .el-select__wrapper'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await page.waitForFunction(() => document.querySelector('[data-testid=photo-review-verdict]')?.textContent?.includes('答错'))
         await type('参考答案', '2'); await type('解题说明', '人工对照整页原图核对，1 加 1 得 2。')
       }
       await click('确认错题，准备收录')
@@ -278,6 +303,82 @@ test('whole-page intake on five widths: real browser upload, verified model tool
       assert.equal(writes.slice(beforeWrites).filter(item => item.path.endsWith('/collect')).length, 1)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, id: wrongId } }), 1)
       t.diagnostic(`${width}px: real upload/Agent tool/keyboard correction/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
+    }
+    // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy
+    // recognition/collection path before resolving the remaining whole-page cards.
+    {
+      currentWidth = 390; sample = 'mixed-fallback'; mixedPageCalls = 0
+      await page.setViewport({ width: 390, height: 900, hasTouch: true })
+      const beforeWrites = writes.length
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await uploadPages([imageFile, secondImageFile])
+      await click('识别全部题目')
+      await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === '本次不收录' && !button.disabled))
+      const batchId = new URL(page.url()).searchParams.get('batch')!
+      const failed = await call(`photo-study/batches/${batchId}`)
+      assert.equal(failed.pages[0].agent.status, 'ready'); assert.equal(failed.pages[1].agent.status, 'failed')
+      assert.equal(failed.candidates.length, 2); assert.equal(failed.candidates.every((item: any) => item.source.kind === 'whole_page'), true)
+      await click(null, '.page-switch button:last-child'); await click('人工框选题目')
+      await page.waitForSelector('.region-box.active:not(:disabled)')
+      const handle = await page.$('.gesture-handle.resize'); await handle!.evaluate((node: Element) => node.scrollIntoView({ block: 'center' })); const bounds = await handle!.boundingBox()
+      assert.ok(bounds)
+      const savedRegion = page.waitForResponse((response: any) => response.request().method() === 'PATCH' && response.url().includes('/candidates/') && response.status() === 200)
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); await page.mouse.down(); await page.mouse.move(bounds.x + bounds.width / 2 - 25, bounds.y + bounds.height / 2 - 25, { steps: 5 }); await page.mouse.up(); await savedRegion
+      const framed = await call(`photo-study/batches/${batchId}`), manual = framed.candidates.find((item: any) => !item.source)
+      assert.ok(manual); assert.equal(manual.regions[0].pageId, failed.pages[1].id)
+      assert.ok(manual.regions[0].rect.width < failed.pages[1].width, 'real drag must save the chosen region')
+      await click(null, '.candidate-detail > .card-actions:last-child button')
+      await page.waitForSelector('.collection-primary:not(:disabled)')
+      const recognized = await call(`photo-study/batches/${batchId}`), readyManual = recognized.candidates.find((item: any) => item.id === manual.id)
+      const solved = await call(`photo-study/candidates/${manual.id}/solve`, 'POST', { expectedRevision: readyManual.revision, requestId: randomUUID() })
+      assert.equal(solved.answer, '2'); assert.equal(solved.explanation, '1 加 1 得 2。')
+      assert.equal((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: manual.id } })).wrongQuestionId, null, 'legacy solve must not collect the manually selected question')
+      await click('加入错题本（1道）'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      const partial = await call(`photo-study/batches/${batchId}`)
+      assert.equal(partial.status, 'draft'); assert.ok(partial.candidates.find((item: any) => item.id === manual.id).wrongQuestionId)
+      assert.equal(partial.pages[1].agent.status, 'failed', 'manual recovery does not falsify the prior Agent outcome')
+      await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}`, { waitUntil: 'domcontentloaded' })
+      await click(null, '.collection-continue'); await click('确认判对')
+      await page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认判对')
+      await click(null, '.candidate-card:nth-child(2) .candidate-summary'); await click('本次不收录')
+      await click('完成本次核对'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}`, { waitUntil: 'domcontentloaded' })
+      const completed = await reload(batchId); await page.waitForSelector('[aria-label="整理已完成"]')
+      assert.equal(completed.status, 'completed'); assert.equal(completed.pages[1].agent.status, 'failed')
+      assert.equal(completed.candidates.filter((item: any) => item.wrongQuestionId).length, 1)
+      assert.deepEqual(completed.candidates.filter((item: any) => item.source).map((item: any) => item.review.decision), ['correct', 'excluded'])
+      assert.equal(writes.slice(beforeWrites).filter(item => item.path.endsWith('/collect')).length, 1)
+      assert.equal(writes.slice(beforeWrites).some(item => item.path.endsWith('/locate')), false)
+      t.diagnostic('mixed ready/failed pages: real manual rectangle, recognition, collection, final correct/excluded review, completion and refresh passed')
+    }
+    // Direct HTTP commands to the same real controllers demonstrate that the
+    // browser controls are not the only protection against implicit collection.
+    {
+      sample = 'controller-review-guards'
+      const beforeFormal = await prisma.wrongQuestion.count({ where: { userId: user.id } })
+      let guarded = await call('photo-study/batches', 'POST', { mode: 'collect', targetNotebookId: null, requestId: randomUUID() })
+      const form = new FormData(); form.append('requestId', randomUUID()); form.append('file', new Blob([Uint8Array.from(image)], { type: 'image/png' }), 'guard-page.png')
+      const uploaded = await fetch(`${base}/api/student/photo-study/batches/${guarded.id}/pages`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+      assert.equal(uploaded.status, 201); guarded = (await uploaded.json() as any).data
+      guarded = await call(`photo-study/batches/${guarded.id}/acquisition`, 'POST', { action: 'end', expectedRevision: guarded.revision, requestId: randomUUID() })
+      guarded = await call(`photo-study/pages/${guarded.pages[0].id}/transcribe`, 'POST', { expectedBatchRevision: guarded.revision, requestId: randomUUID() })
+      const collectUnconfirmed = async (view: any) => {
+        const item = view.candidates[0]
+        const result = await call(`photo-study/batches/${view.id}/collect`, 'POST', { expectedBatchRevision: view.revision, targetNotebookId: null, candidates: [{ id: item.id, expectedRevision: item.revision }], requestId: randomUUID() })
+        assert.equal(result[0].wrongQuestionId, null); assert.equal(result[0].error, '请先核对完整题面和结构后再收录')
+        assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), beforeFormal)
+      }
+      await collectUnconfirmed(guarded)
+      let item = guarded.candidates[0]
+      guarded = await call(`photo-study/candidates/${item.id}/review`, 'POST', { expectedRevision: item.revision, expectedBatchRevision: guarded.revision, requestId: randomUUID(), card: item.card, assessment: item.review.current, decision: 'collect' })
+      item = guarded.candidates[0]; assert.equal(item.review.decision, 'collect')
+      guarded = await call(`photo-study/batches/${guarded.id}/candidates/${item.id}`, 'PATCH', { expectedRevision: item.revision, requestId: randomUUID(), patch: { card: { ...item.card, userAnswer: '5' } } })
+      assert.equal(guarded.candidates[0].review.decision, 'pending'); assert.equal(guarded.candidates[0].verification, null); assert.equal(guarded.candidates[0].selected, false)
+      // Even an explicit selection cannot revive the invalidated human confirmation.
+      guarded = await call(`photo-study/batches/${guarded.id}/candidates/${item.id}`, 'PATCH', { expectedRevision: guarded.candidates[0].revision, requestId: randomUUID(), patch: { selected: true } })
+      await collectUnconfirmed(guarded)
+      t.diagnostic('real Controller collection guards: unreviewed and edited-after-review commands rejected with no formal wrong-question writes')
     }
     assert.deepEqual(errors, [])
   } catch (error) {

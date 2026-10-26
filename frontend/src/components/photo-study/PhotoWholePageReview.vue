@@ -10,28 +10,29 @@
       <div v-if="assessment.analysis.trim()" class="rich-question" v-html="renderRichMarkdown(assessment.analysis)" />
     </div>
     <div v-else class="review-fields">
-      <label>题干<textarea :value="card.title" rows="3" :disabled="locked" @input="editCard('title', ($event.target as HTMLTextAreaElement).value)" /></label>
-      <label>学科<input v-model="card.subject" :disabled="locked" /></label>
-      <label>题型<select :value="card.type" :disabled="locked" @change="editCard('type', ($event.target as HTMLSelectElement).value)"><option value="single_choice">单选题</option><option value="multiple_choice">多选题</option><option value="fill_blank">填空题</option><option value="short_answer">简答题</option><option value="true_false">判断题</option></select></label>
-      <div v-for="(option, index) in card.options" :key="index" class="option-fields"><label>选项标记<input :value="option.label" :disabled="locked" @input="editOption(index, 'label', ($event.target as HTMLInputElement).value)" /></label><label>选项内容<input :value="option.content" :disabled="locked" @input="editOption(index, 'content', ($event.target as HTMLInputElement).value)" /></label><button type="button" :disabled="locked" @click="removeOption(index)">删除选项 {{ option.label }}</button></div>
-      <button v-if="['single_choice','multiple_choice'].includes(card.type)" type="button" :disabled="locked || card.options.length >= 8" @click="addOption">添加选项</button>
-      <label>原作答<textarea :value="card.userAnswer" rows="2" :disabled="locked" @input="editCard('userAnswer', ($event.target as HTMLTextAreaElement).value)" /></label>
+      <label>题干<ElInput :model-value="card.title" type="textarea" :rows="3" :maxlength="16000" :disabled="locked" @update:model-value="editCard('title', $event)" /></label>
+      <label>学科<ElInput :model-value="card.subject || ''" :maxlength="80" :disabled="locked" @update:model-value="card.subject = $event || null" /></label>
+      <label>题型<ElSelect :model-value="card.type" :disabled="locked" @update:model-value="editCard('type', String($event))"><ElOption value="single_choice" label="单选题" /><ElOption value="multiple_choice" label="多选题" /><ElOption value="fill_blank" label="填空题" /><ElOption value="short_answer" label="简答题" /><ElOption value="true_false" label="判断题" /></ElSelect></label>
+      <div v-for="(option, index) in card.options" :key="index" class="option-fields"><label>选项标记<ElInput :model-value="option.label" :maxlength="10" :disabled="locked" @update:model-value="editOption(index, 'label', $event)" /></label><label>选项内容<ElInput :model-value="option.content" :maxlength="4000" :disabled="locked" @update:model-value="editOption(index, 'content', $event)" /></label><ElButton native-type="button" :disabled="locked" @click="removeOption(index)">删除选项 {{ option.label }}</ElButton></div>
+      <ElButton v-if="['single_choice','multiple_choice'].includes(card.type)" native-type="button" :disabled="locked || card.options.length >= 8" @click="addOption">添加选项</ElButton>
+      <label>原作答<ElInput :model-value="card.userAnswer" type="textarea" :rows="2" :maxlength="8000" :disabled="locked" @update:model-value="editCard('userAnswer', $event)" /></label>
       <p v-if="sourceChanged" class="review-hint" role="status">题面或原作答已修改，请重新填写并核对参考答案与判定。</p>
-      <label>核对判定<select v-model="assessment.verdict" :disabled="locked"><option value="pending">待判断</option><option value="wrong">答错</option><option value="correct">答对</option></select></label>
-      <label>参考答案<textarea v-model="assessment.correctAnswer" rows="2" :disabled="locked" /></label>
-      <label>解题说明<textarea v-model="assessment.analysis" rows="3" :disabled="locked" /></label>
+      <label>核对判定<ElSelect v-model="assessment.verdict" data-testid="photo-review-verdict" :disabled="locked"><ElOption value="pending" label="待判断" /><ElOption value="wrong" label="答错" /><ElOption value="correct" label="答对" /></ElSelect></label>
+      <label>参考答案<ElInput v-model="assessment.correctAnswer" type="textarea" :rows="2" :maxlength="4000" :disabled="locked" /></label>
+      <label>解题说明<ElInput v-model="assessment.analysis" type="textarea" :rows="3" :maxlength="8000" :disabled="locked" /></label>
     </div>
     <p class="review-decision" role="status">{{ decisionLabel }}</p>
     <div v-if="!readonly" class="review-actions">
-      <button type="button" :disabled="busy" @click="editing = !editing">{{ editing ? '收起编辑' : '修改题目与判定' }}</button>
-      <button type="button" :disabled="locked || !canCollect" @click="confirm('collect')">确认错题，准备收录</button>
-      <button type="button" :disabled="locked || !validCard || assessment.verdict !== 'correct'" @click="confirm('correct')">确认判对</button>
-      <button type="button" :disabled="locked || !validCard" @click="confirm('excluded')">本次不收录</button>
+      <ElButton native-type="button" :disabled="busy" @click="editing = !editing">{{ editing ? '收起编辑' : '修改题目与判定' }}</ElButton>
+      <ElButton native-type="button" :disabled="locked || !canCollect" @click="confirm('collect')">确认错题，准备收录</ElButton>
+      <ElButton native-type="button" :disabled="locked || !validCard || assessment.verdict !== 'correct'" @click="confirm('correct')">确认判对</ElButton>
+      <ElButton native-type="button" :disabled="locked || !validCard" @click="confirm('excluded')">本次不收录</ElButton>
     </div>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 import { decodePhotoReviewCard, type CandidateView, type EditableCard, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
 const props = defineProps<{ candidate: CandidateView; busy: boolean; readonly: boolean }>()
@@ -58,5 +59,5 @@ watch(() => [props.candidate.id, props.candidate.revision], () => { card.value =
 watch(dirty, value => emit('dirty', value), { immediate: true })
 </script>
 <style scoped>
-.whole-page-review,.question-preview,.review-fields,.review-fields label{display:grid;gap:10px;min-width:0}.whole-page-review p{margin:0;line-height:1.65;overflow-wrap:anywhere}.model-verdict,.review-hint{color:var(--color-text-secondary)}.rich-question{min-width:0;max-width:100%;overflow-wrap:anywhere;overflow-x:auto;line-height:1.7}.option{display:flex;gap:10px;min-width:0}.option>span{min-width:0;overflow-wrap:anywhere}.review-fields input,.review-fields textarea,.review-fields select{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--color-control-border);border-radius:8px;font:inherit;background:var(--color-bg-card);color:var(--color-text-primary)}.review-fields textarea{resize:vertical}.option-fields{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px}.review-actions{display:flex;flex-wrap:wrap;gap:8px}.review-actions button,.review-fields button{min-height:44px;padding:8px 12px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.review-actions button:disabled,.review-fields button:disabled{opacity:.5;cursor:not-allowed}.review-decision{font-weight:600;color:var(--color-secondary-dark)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}@media(max-width:480px){.review-actions button,.review-fields button{flex:1 1 130px}.whole-page-review{font-size:16px}}
+.whole-page-review,.question-preview,.review-fields,.review-fields label{display:grid;gap:10px;min-width:0}.whole-page-review p{margin:0;line-height:1.65;overflow-wrap:anywhere}.model-verdict,.review-hint{color:var(--color-text-secondary)}.rich-question{min-width:0;max-width:100%;overflow-wrap:anywhere;overflow-x:auto;line-height:1.7}.option{display:flex;gap:10px;min-width:0}.option>span{min-width:0;overflow-wrap:anywhere}.review-fields :deep(.el-input__wrapper),.review-fields :deep(.el-select__wrapper){min-height:44px;box-sizing:border-box}.review-fields :deep(.el-textarea__inner){min-height:44px;font:inherit;resize:vertical}.review-fields :deep(.el-input__inner),.review-fields :deep(.el-select__input){font:inherit}.review-fields .el-input,.review-fields .el-select{width:100%;min-width:0}.option-fields{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px}.review-actions{display:flex;flex-wrap:wrap;gap:8px}.review-actions button,.review-fields button{min-height:44px;height:auto;margin:0;white-space:normal;padding:8px 12px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.review-actions button:disabled,.review-fields button:disabled{opacity:.5;cursor:not-allowed}.review-decision{font-weight:600;color:var(--color-secondary-dark)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}@media(max-width:480px){.review-actions button,.review-fields button{flex:1 1 130px}.whole-page-review{font-size:16px}}
 </style>

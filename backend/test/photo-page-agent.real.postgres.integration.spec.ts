@@ -159,7 +159,7 @@ test('real official photo Agent verifies vision/tools then persists the register
   try {
     evidence.sourceSha256 = Object.fromEntries(await Promise.all([
       'src/student/photo-study/photo-page-agent.service.ts', 'src/student/photo-study/photo-agent-contract.ts',
-      'src/student/photo-study/photo-study.service.ts', 'src/student/student-wrong-question-ai-analysis.service.ts',
+      'src/student/photo-study/photo-study.service.ts', 'src/student/photo-study/photo-reference.service.ts', 'src/student/student-wrong-question-ai-analysis.service.ts',
       'src/learning-core/coach-agent/coach-agent-runner.ts', 'src/learning-core/coach-agent/coach-agent-capability.ts',
       'src/ai-models/ai-models.service.ts', 'src/ai-models/adapters/photo-official-chat-completion.adapter.ts',
     ].map(async file => [file, createHash('sha256').update(await readFile(resolve(__dirname, '..', file))).digest('hex')])))

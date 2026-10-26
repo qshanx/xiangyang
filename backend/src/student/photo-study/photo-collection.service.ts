@@ -101,6 +101,7 @@ export class PhotoCollectionService {
       // Candidate before batch, matching teaching/edit lock order. Target changes fence the AI result.
       const claimed = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: initial.batch.revision, targetNotebookId, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (claimed.count !== 1) throw new ConflictException(reviewAgain)
+      if (await this.owner.findDuplicate({ userId, card }, tx)) throw new ConflictException('已有相同题目，请保留原记录并排除此候选')
       const question = await createPhotoUploadedContent(tx, userId, card, `photo-study:${candidateId}`)
       const wrong = await this.owner.create({ userId, notebookId: targetNotebookId, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,

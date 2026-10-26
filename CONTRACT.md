@@ -8,6 +8,8 @@
 
 整页来源使用显式 source，regions 为空；旧候选 source/review 为空时沿旧管线。正式 collect 仍由原 owner 执行，只消费已核对的当前整页候选，不再为该来源启动独立参考任务。模型建议、勾选及用户处理决定分别保存；改题面/作答使旧确认失效。完成条件接受明确确认判对或排除，不将未勾选视为完成。
 
+PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿用逐候选结果中的 error 返回“已有相同题目”提示，拒绝新收录并保留原错题、作答、掌握状态及本归属。跨本人不同错题本同样检查，用户须排除新候选才完成处理；不做模糊合并，不自动关联旧错题。完整题身份与必要图形边界见 Spec。没有新增 HTTP 字段或 Schema，已有客户端仍可显示该收录错误；回滚该检查不改存量数据，但会恢复允许跨批次重复收录的旧行为。
+
 管理员 `POST /ai-models/:id/test-agent` 新增可选 scope=photo；缺省仍为 coach。photo 强制图像工具往返，保存独立 photoAgentCapability；`DELETE /ai-models/:id/agent-capability?scope=photo` 只撤销拍题证明。原教练证明、主备核验与默认接口保持。模型/目的地址/请求策略/证明变化使在途绑定失效，不自动切模型或改用教练 alias。
 
 迁移 [20261026140000](backend/prisma/migrations/20261026140000_photo_page_agent/migration.sql) 只新增可空列，无历史回填。先迁移再更新服务端与前端；回滚保留新列及已写整页数据，使用仍支持新来源的修复版本或暂停新入口，不能让只认识 regions 的旧服务继续操作新候选。具体兼容及回滚条件见 Spec。

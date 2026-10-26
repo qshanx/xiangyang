@@ -4,10 +4,12 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 
 const source = resolve('.')
 const contract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
 const agentContract = 'backend/src/learning-core/public/v1/coach-agent-ui.ts'
+const photoAgentContract = 'backend/src/student/photo-study/photo-agent-contract.ts'
 const archiveLines = readFileSync(join(source, 'deploy/scripts/deploy-domestic-frontend.sh'), 'utf8')
   .split('\n').filter(line => line.startsWith('git -C "$PROJECT_DIR" archive ')
     || line.startsWith('tar -xf "$archive_file" ')
@@ -50,20 +52,20 @@ function missingExternalImports(staged) {
 
 test('a frontend-only release archive reproduces the missing public type dependency', t => {
   const staged = stageArchive(t, 'archive_file="$release_dir/.frontend-source.tar"\ngit -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend > "$archive_file"\ntar -xf "$archive_file" -C "$release_dir"')
-  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3), agentContract])
+  assert.deepEqual(missingExternalImports(staged), [contract.slice(0, -3), agentContract, photoAgentContract])
 })
 
 test('the actual frontend release archive resolves external imports without backend runtime or private inputs', t => {
   assert.deepEqual(archiveLines, [
-    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts > "$archive_file"',
+    'git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/student/photo-study/photo-agent-contract.ts > "$archive_file"',
     'tar -xf "$archive_file" -C "$release_dir"',
     'rm -f "$archive_file"',
   ], 'Update staging if the deployment archive command changes shape')
   const staged = stageArchive(t, `archive_file="$release_dir/.frontend-source.tar"\n${archiveLines.join('\n')}`)
   assert.deepEqual(missingExternalImports(staged), [])
   const backendFiles = filesBelow(join(staged, 'backend')).map(file => relative(staged, file))
-  assert.deepEqual(backendFiles.sort(), [contract, agentContract])
-  for (const publicContract of [contract, agentContract]) {
+  assert.deepEqual(backendFiles.sort(), [contract, agentContract, photoAgentContract])
+  for (const publicContract of [contract, agentContract, photoAgentContract]) {
     const expected = spawnSync('git', ['-C', source, 'show', `HEAD:${publicContract}`], { encoding: 'utf8' })
     assert.equal(expected.status, 0, expected.stdout + expected.stderr)
     assert.equal(readFileSync(join(staged, publicContract), 'utf8'), expected.stdout, 'Use contracts from the deployed commit')
@@ -72,4 +74,19 @@ test('the actual frontend release archive resolves external imports without back
     const path = relative(staged, file)
     return path === 'frontend/.env.example' || !/(?:^|\/)\.env(?:\.[^/]+)?$|\.(?:sql|sqlite|db)$/.test(path)
   }), 'The frontend archive must not include private environment or database files')
+
+  // This decoder is a runtime import. Exercise the actual archived consumer, not only path existence.
+  const requireBackend = createRequire(join(source, 'backend/package.json'))
+  const consumer = spawnSync(process.execPath, ['--require', requireBackend.resolve('ts-node/register/transpile-only'), '-e', `
+    const assert = require('node:assert/strict')
+    const { decodePhotoReviewCard } = require(process.argv[1])
+    const card = { title: '计算 1 + 1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }
+    assert.deepEqual(decodePhotoReviewCard(card), card)
+    assert.equal(decodePhotoReviewCard({ ...card, type: 'unknown' }), null)
+    assert.equal(decodePhotoReviewCard({ ...card, executable: 'injected' }), null)
+  `, join(staged, 'frontend/src/modules/photo-study.ts')], {
+    cwd: staged, encoding: 'utf8', timeout: 30000,
+    env: { ...process.env, TS_NODE_SKIP_PROJECT: 'true', TS_NODE_COMPILER_OPTIONS: JSON.stringify({ module: 'CommonJS', moduleResolution: 'Node', target: 'ES2020', allowImportingTsExtensions: true }) },
+  })
+  assert.equal(consumer.status, 0, consumer.stdout + consumer.stderr)
 })

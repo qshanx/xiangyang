@@ -51,7 +51,10 @@ test('public enrollment revision replaces two effective mistakes with one while 
       { rect: { x: 0, y: 0, width: 4, height: 4 }, materialRects: [] },
       { rect: { x: 4, y: 4, width: 4, height: 4 }, materialRects: [] },
     ],
-    recognizePhotoStudyQuestionImage: async () => ({ ...structuredClone(card), ...(recognitionCalls++ === 0 ? { correctAnswer: 'A、C', analysis: '' } : {}) }),
+    recognizePhotoStudyQuestionImage: async () => {
+      const index = recognitionCalls++
+      return { ...structuredClone(card), title: `${card.title}（合成题 ${index + 1}）`, ...(index === 0 ? { correctAnswer: 'A、C', analysis: '' } : {}) }
+    },
     reviewUploadedQuestion: async () => { throw new Error('v2 must not regenerate the checked reference through legacy review') },
     reviewPhotoStudyQuestion: reviewService.reviewPhotoStudyQuestion.bind(reviewService),
     learningMap: async () => '原学习地图',

@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { withProgressHistory } from '../../implementation/wrong-question-progress-history'
+import { photoQuestionIdentity, photoStoredQuestionIdentity } from '../../implementation/photo-question-identity'
 import { LearningCoreError } from '../../../public/v1/errors'
 import type { WrongQuestionNotebookOwner, WrongQuestionCoachingOwner, PhotoCollectionOwner } from '../../public/v1'
 
@@ -36,7 +37,23 @@ export function createUploadedWrongQuestion(store: Store, input: {
 }
 
 export function createPrismaPhotoCollectionOwner(_prisma: PrismaClient): PhotoCollectionOwner {
-  return { async create(input, transaction) {
+  return { async findDuplicate(input, transaction) {
+    const identity = photoQuestionIdentity(input.card)
+    if (!identity) return null
+    const tx = transaction as Prisma.TransactionClient
+    // A separate SELECT after the lock sees the previous collector's committed row at READ COMMITTED.
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`photo-question:${input.userId}:${identity}`}, 0))`
+    const rows = await tx.wrongQuestion.findMany({
+      where: { userId: input.userId, photoSupersededAt: null },
+      select: { id: true, uploadCoachCard: true, question: { select: {
+        title: true, type: true, content: true, subject: { select: { name: true } },
+        options: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { label: true, content: true } },
+      } } },
+      orderBy: { id: 'asc' },
+    })
+    const duplicate = rows.find(row => photoStoredQuestionIdentity(row) === identity)
+    return duplicate ? { id: duplicate.id } : null
+  }, async create(input, transaction) {
     const tx = transaction as Prisma.TransactionClient
     if (input.notebookId !== null) {
       const notebook = await tx.studentWrongQuestionNotebook.findFirst({ where: { id: input.notebookId, userId: input.userId }, select: { id: true } })

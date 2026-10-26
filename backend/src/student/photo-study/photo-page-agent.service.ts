@@ -177,6 +177,8 @@ export class PhotoPageAgentService {
       await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(next) } })
       await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint: input.inputFingerprint, result: output } })
       await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId } }, data: { result: { runId: state.runId, ...output } } })
+      // Recheck after all writes: a deadline reached during this transaction rolls back the entire page.
+      this.assertRun(page, state, input.signal)
       Object.assign(state, next)
       return { output }
     })
