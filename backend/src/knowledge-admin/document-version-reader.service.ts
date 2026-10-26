@@ -162,6 +162,8 @@ export class DocumentVersionReaderService {
     return {
       id: true, versionRef: true, documentId: true, generation: true, status: true, displayTitleSnapshot: true,
       sourceFileNameSnapshot: true, sourceFileType: true, sourceFileSizeBytes: true, sourceFileHash: true, structureContentHash: true,
+      retrievalMode: true, retrievalModelAlias: true, retrievalDimension: true,
+      retrievalPointer: { select: { embeddingGeneration: { select: { embeddingGenerationRef: true, status: true, modelAlias: true, dimension: true, _count: { select: { vectors: true } } } } } },
       createdAt: true, readyAt: true, source: { select: { id: true, sha256: true } }, _count: { select: { contents: true, blocks: true, chunks: true, outlines: true, sections: true } },
     }
   }
@@ -169,6 +171,14 @@ export class DocumentVersionReaderService {
   private summary(row: any): VersionSummaryDto {
     this.assertVersion(row)
     return {
+      ...(row.retrievalMode === 'lexical' || row.retrievalMode === 'vector' ? { retrieval: {
+        mode: row.retrievalMode, modelAlias: row.retrievalModelAlias, dimension: row.retrievalDimension,
+        generationRef: row.retrievalPointer?.embeddingGeneration?.embeddingGenerationRef ?? null,
+        generationStatus: row.retrievalPointer?.embeddingGeneration?.status ?? null,
+        generationModelAlias: row.retrievalPointer?.embeddingGeneration?.modelAlias ?? null,
+        generationDimension: row.retrievalPointer?.embeddingGeneration?.dimension ?? null,
+        vectorCount: row.retrievalPointer?.embeddingGeneration?._count.vectors ?? 0, chunkCount: row._count.chunks,
+      } } : {}),
       versionRef: row.versionRef, generation: row.generation, status: row.status, title: row.displayTitleSnapshot,
       fileName: row.sourceFileNameSnapshot, mediaType: row.sourceFileType, sizeBytes: row.sourceFileSizeBytes,
       sourceHashSummary: this.hashSummary(row.sourceFileHash), structureHashSummary: row.structureContentHash ? this.hashSummary(row.structureContentHash) : null,

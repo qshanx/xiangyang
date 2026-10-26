@@ -1010,3 +1010,5 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 仅提供商HTTP成功且明确返回静音20000003或空音频45000002时，网关返回HTTP422、error.code=no_speech；Adapter使用固定可行动中文提示，不透传上游消息，学生接口经既有异常过滤器返回HTTP400、code=400、errorCode=no_speech及固定message。前端保留草稿并允许重录，仅手动发送文字。提供商HTTP失败、限流、认证、超时或未知业务码不能被降级成无语音或成功；原有关闭、所有权、配额、并发与取消保护保持。
 
 网关仅追加上游HTTP状态和八位数字业务码（非法值归unknown）至原关联ID遥测，不记录音频、转写、Key、请求头或原始错误。无新端点、Schema或数据迁移，回滚应用即可恢复旧分类；网关与业务后端须配套发布，旧后端收到新网关422时仍按原失败处理，不能误记成功。当前本地改动不代表已发布或原照片那次根因已还原。
+
+八上单册语义向量（#1117）：仅KB56/Doc392/固定源SHA/native-v3使用release-owned grade8-math-embedding-v1/1024目标。verified-import的同包回执增加策略身份以创建新的immutable vector版本，不修改旧lexical策略或历史引用。查询从本轮ready快照读取同模型/维度generation，缺失或网关故障不能伪报语义通过；其他教材维持原模式。管理员版本列表增加可选retrieval摘要（mode、modelAlias、dimension、generationRef、generationStatus、generationModelAlias、generationDimension、vectorCount、chunkCount），原授权不变且不返回原始向量/凭据。机器qualityReview仍独立于人工复核。

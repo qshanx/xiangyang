@@ -240,3 +240,51 @@ test('verified textbook candidate bypasses parser/OCR but still uses the same ve
   assert.equal(harness.calls[1].method, 'compile')
   assert.deepEqual(harness.calls[1].input.parsed, parsed)
 })
+
+test('scoped eight-grade native import runs quality, same-target vectors and all anchors before atomic promotion without OCR', async () => {
+  for (const qualityFails of [false, true]) {
+    const events: string[] = []
+    const sourceHash = 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7'
+    const candidate = genericCandidate()
+    candidate.manifest.parserVersion = 'codex-structured-textbook-rag/v3'
+    candidate.chunks = ['first algebra', 'middle statistics', 'last geometry'].map((content, chunkIndex) => ({ ...candidate.chunks[0], chunkKey: `chunk:${chunkIndex}`, chunkIndex, content, contentHash: sha(content) }))
+    const rows = candidate.chunks.map((chunk, index) => ({ ...chunk, id: index + 100 }))
+    let currentVersionRef = 'document-version:392:3'
+    const prisma: any = {
+      knowledgeDocument: { findUnique: async () => ({ id: 392, knowledgeBaseId: 56, fileHash: sourceHash, fileName: 'eight.pdf', uploadedById: 7, knowledgeBase: { textbookId: 4 }, currentReadyVersion: { versionRef: currentVersionRef } }) },
+      knowledgeDocumentVersion: { findUnique: async () => ({ id: 21, retrievalModelAlias: 'grade8-math-embedding-v1', retrievalDimension: 1024, chunks: rows }) },
+    }
+    const versioning: any = {
+      inspectStagingSource: async () => ({ trustedPath: '/trusted/source', expectedStorageObjectRef: 'sha256/aa/' + sourceHash, sha256: sourceHash, sizeBytes: 12, fileName: 'eight.pdf', mediaType: 'application/pdf' }),
+      begin: async (input: any) => { assert.equal(input.retrievalMode, 'vector'); assert.equal(input.retrievalModelAlias, 'grade8-math-embedding-v1'); assert.equal(input.retrievalDimension, 1024); return { status: 'building', versionRef: 'document-version:392:4', attemptToken: 'worker', stateVersion: 1 } },
+      writeArtifacts: async () => { events.push('artifacts'); return { stateVersion: 2 } },
+      beginRetrieval: async () => { events.push('beginVectors'); return { status: 'building', embeddingGenerationRef: 'document-embedding:document-version:392:4:1', attemptToken: 'vectors', stateVersion: 1 } },
+      writeRetrievalVectors: async ({ vectors }: any) => { assert.deepEqual(vectors.map((v: any) => [v.chunkId, v.dimension, v.vector.length]), [[100, 1024, 1024], [101, 1024, 1024], [102, 1024, 1024]]); events.push('writeVectors'); return { stateVersion: 2 } },
+      promoteRetrieval: async () => { events.push('promoteVectors') },
+      promoteDocument: async (input: any) => { assert.equal(input.expectedCurrentVersionRef, currentVersionRef); currentVersionRef = input.versionRef; events.push('promoteDocument'); return { status: 'ready', versionRef: currentVersionRef } },
+      markFailed: async () => { events.push('failed') },
+    }
+    const vectors = rows.map((_, axis) => Array.from({ length: 1024 }, (_, index) => index === axis ? 1 : 0))
+    const embedder: any = {
+      isLexicalMode: () => true,
+      embedTexts: () => { throw Error('global provider must not be used') },
+      embedText: () => { throw Error('global query must not be used') },
+      embedVersionTexts: async (texts: string[], target: any, type: string) => { assert.equal(target.modelAlias, 'grade8-math-embedding-v1'); assert.equal(target.dimension, 1024); events.push(type); return texts.map(text => vectors[rows.findIndex(row => row.content.startsWith(text))]) },
+      cosineSimilarity: (a: number[], b: number[]) => a.reduce((sum, value, index) => sum + value * b[index], 0),
+    }
+    const quality: any = { review: async (_ref: string, alias: string) => { assert.equal(alias, 'coach-main'); events.push('quality'); if (qualityFails) throw Error('QUALITY_REVIEW_REJECTED'); return { status: 'approved' } } }
+    const compiler: any = { compile: async () => ({ ok: true, candidate }) }
+    const forbidden: any = new Proxy({}, { get: () => { throw Error('must not parse/OCR the source') } })
+    const sut = new DocumentImportService(prisma, forbidden, forbidden, versioning, compiler, embedder, quality)
+    const result = await (sut as any).compileVersionedCandidate({ documentId: 392, stagingObjectRef: 'staging:verified', parsed: {} })
+    if (qualityFails) {
+      assert.deepEqual(result, { status: 'candidate_failed', failureCode: 'QUALITY_REVIEW_REJECTED' })
+      assert.equal(currentVersionRef, 'document-version:392:3')
+      assert.deepEqual(events, ['artifacts', 'quality', 'failed'])
+    } else {
+      assert.equal(result.status, 'ready')
+      assert.equal(currentVersionRef, 'document-version:392:4')
+      assert.deepEqual(events, ['artifacts', 'quality', 'beginVectors', 'document', 'writeVectors', 'query', 'query', 'query', 'promoteVectors', 'promoteDocument'])
+    }
+  }
+})

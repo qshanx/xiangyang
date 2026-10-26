@@ -44,6 +44,9 @@ test('八上数学真实检索与带历史续问只读native-v3，并从清单�
   }
   const embedder: any = { areKnowledgeBasesReady: async (_ids: number[], snapshot: Map<number, any>) => { assert.deepEqual([...snapshot.keys()], [392]); return true }, isLexicalMode: () => true }
   const service = new RetrievalService(prisma, embedder, new OutlineService(prisma))
+  const locked = await (service as any).captureSnapshot([56])
+  assert.ok(locked instanceof Map, '八上native-v3必须锁定版本，不能退回legacy候选')
+  assert.equal(locked.get(392).versionId, 27)
   const history = [{ role: 'user', content: '解释全等图形的定义' }]
   for (const [question, messages] of [['解释全等图形的定义', []], ['继续说明这两个图形为什么要大小相同', history]] as const) {
     const context = await service.readConversationContext(question, [56], [...messages])
@@ -62,13 +65,15 @@ test('八上数学真实检索与带历史续问只读native-v3，并从清单�
   assert.ok(chapter.some(row => row.chunkId > 0 && row.documentVersionId === 27 && row.documentId === 392))
   const missingChapter = await service.retrieve('请解释第九章的知识点', [56])
   assert.match(missingChapter[0].content, /不存在/)
+  assert.equal(missingChapter[0].documentVersionId, 27, '不存在章节的目录依据也必须钉住本轮版本')
 })
 
 test('八上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown', async () => {
   const pdf = grade8Pdf()
   const service = new RetrievalService({ knowledgeDocument: { findMany: async () => [pdf] } } as any, {} as any, {} as any)
   const snapshot = await (service as any).captureSnapshot([56])
-  assert.equal(snapshot?.get(392).versionId, 27)
+  assert.ok(snapshot instanceof Map, '八上native-v3必须有版本快照')
+  assert.equal(snapshot.get(392).versionId, 27)
   for (const change of [{ status: 'building' }, { id: 28 }, { sourceFileHash: 'b'.repeat(64) }, { parserVersion: 'other' }]) {
     const before = { ...pdf.currentReadyVersion }
     Object.assign(pdf.currentReadyVersion, change)

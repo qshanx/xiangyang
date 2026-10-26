@@ -20,6 +20,17 @@ export type VersionSummaryDto = {
   createdAt: string
   readyAt: string | null
   completeness: VersionCompletenessDto
+  retrieval?: {
+    mode: 'lexical' | 'vector'
+    modelAlias: string | null
+    dimension: number | null
+    generationRef: string | null
+    generationStatus: string | null
+    generationModelAlias: string | null
+    generationDimension: number | null
+    vectorCount: number
+    chunkCount: number
+  }
 }
 
 export type VersionPageDto = { items: VersionSummaryDto[]; nextCursor: string | null }

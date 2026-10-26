@@ -191,6 +191,20 @@ export class EmbeddingService {
     return legacyReady && versionReady
   }
 
+  /** Explicit, trusted version target; does not change the global provider or read its key. */
+  async embedVersionTexts(texts: string[], target: { modelAlias: string; dimension: number }, textType: EmbeddingTextType): Promise<number[][]> {
+    if (!this.embeddingPort) throw new Error('VERSION_EMBEDDING_GATEWAY_UNAVAILABLE')
+    const vectors: number[][] = []
+    for (let offset = 0; offset < texts.length; offset += this.config.batchSize) {
+      const batch = texts.slice(offset, offset + this.config.batchSize)
+      const result = await this.embeddingPort.embed({ ...target, texts: batch, textType })
+      if (result.length !== batch.length || result.some(vector => vector.length !== target.dimension
+        || vector.some(value => !Number.isFinite(value)) || !vector.some(value => value !== 0))) throw new Error('VECTOR_INTEGRITY_MISMATCH')
+      vectors.push(...result)
+    }
+    return vectors
+  }
+
   async embedText(text: string, textType: EmbeddingTextType = 'query'): Promise<number[]> {
     const [vector] = await this.embedTexts([text], textType)
     return vector
