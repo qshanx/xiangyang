@@ -52,5 +52,6 @@ test('follow-up deltas preserve changed and removed requirements while omitting 
   const context = { parent: { standards: { findings: [] }, spec: { findings: [{ priority: 'P1' }] } } }
   const report = { standards: { resolutions: [] }, spec: { resolutions: [{ id: 'spec:0', evidence: 'actual fixed HTTP response' }] } }
   assert.doesNotThrow(() => validateFollowUp(report, context))
+  assert.doesNotThrow(() => validateFollowUp({ ...report, standards: { resolutions: report.spec.resolutions } }, context), 'an additional known cross-axis finding does not omit required own-axis evidence')
   for (const resolutions of [[], [{ id: 'spec:1', evidence: 'wrong finding' }], [{ id: 'spec:0', evidence: '' }], [report.spec.resolutions[0], report.spec.resolutions[0]]]) assert.throws(() => validateFollowUp({ ...report, spec: { resolutions } }, context), /未逐项/)
 })

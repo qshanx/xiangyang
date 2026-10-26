@@ -291,6 +291,13 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     process.env.PR_REVIEW_FOLLOWUP = parentDirectory
     process.env.REVIEW_FIXTURE_MODE = 'missing-resolution'
     await assert.rejects(review(root, body), /未逐项复核原审查问题/)
+    const incompleteDirectory = join(reviewRoot, readdirSync(reviewRoot).filter(name => existsSync(join(reviewRoot, name, 'receipt.json')))
+      .sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))[0])
+    const beforeIncompleteBaseline = calls()
+    process.env.PR_REVIEW_FOLLOWUP = incompleteDirectory
+    await assert.rejects(review(root, body), /未逐项复核原审查问题/)
+    assert.equal(calls(), beforeIncompleteBaseline, 'a rejected follow-up cannot discard ancestor findings by becoming the next baseline')
+    process.env.PR_REVIEW_FOLLOWUP = parentDirectory
     process.env.REVIEW_FIXTURE_MODE = 'pass'
     const beforeFollowUp = calls(), followUpReceipt = await review(root, body)
     assert.equal(calls(), beforeFollowUp + 2)

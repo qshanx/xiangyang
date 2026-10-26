@@ -137,6 +137,10 @@ function followUpContext(cwd, selection, state) {
       || result.criteria.some(item => !item.id || !['pass', 'fail', 'not_verified'].includes(item.verdict) || !item.evidence)
       || Object.entries(captured.identity).some(([key, value]) => result[key] !== value)) throw new Error('增量复核基线的独立输出缺失或损坏。')
   }
+  if (requirements.followUp) {
+    if (JSON.stringify(JSON.parse(read('follow-up.json'))) !== JSON.stringify(requirements.followUp)) throw new Error('增量复核基线的前序问题材料不一致。')
+    validateFollowUp(parent, requirements.followUp)
+  }
   if (JSON.stringify(parent.criteria) !== JSON.stringify(parent.spec.criteria)) throw new Error('增量复核基线的验收结果不一致。')
   return { mode: 'follow-up', parent: { identity: captured.identity, main: parent.main, reviewedAt: parent.reviewedAt, standards: parent.standards, spec: parent.spec },
     sourceDelta: command('git', ['diff', '--no-ext-diff', parent.head, state.head], cwd),
@@ -149,9 +153,10 @@ export function validateFollowUp(report, context) {
   for (const axis of ['standards', 'spec']) {
     const expected = context.parent[axis].findings.map((_, index) => `${axis}:${index}`)
     const resolutions = report[axis].resolutions
-    if (!Array.isArray(resolutions) || resolutions.length !== expected.length
-      || new Set(resolutions.map(item => item.id)).size !== expected.length
-      || expected.some(id => !resolutions.some(item => item.id === id && typeof item.evidence === 'string' && item.evidence.trim()))) {
+    const known = ['standards', 'spec'].flatMap(source => context.parent[source].findings.map((_, index) => `${source}:${index}`))
+    if (!Array.isArray(resolutions) || new Set(resolutions.map(item => item.id)).size !== resolutions.length
+      || resolutions.some(item => !known.includes(item.id) || typeof item.evidence !== 'string' || !item.evidence.trim())
+      || expected.some(id => !resolutions.some(item => item.id === id))) {
       throw new Error(`${axis} 未逐项复核原审查问题`)
     }
   }
