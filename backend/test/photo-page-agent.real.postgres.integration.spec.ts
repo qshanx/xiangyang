@@ -20,6 +20,7 @@ import { PhotoStudyService } from '../src/student/photo-study/photo-study.servic
 import { PhotoPageAgentService, PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
 import { PHOTO_AGENT_VIEW_SCHEMA } from '../src/student/photo-study/photo-agent-contract'
 import type { BatchView } from '../src/student/photo-study/photo-study.types'
+import { coachToolFingerprint } from '../src/learning-core/coach-agent/coach-agent-runner'
 
 const configFile = process.env.PHOTO_AGENT_REAL_CONFIG_FILE
 const imageFile = process.env.PHOTO_AGENT_REAL_IMAGE_FILE
@@ -138,6 +139,54 @@ function publicResult(batch: BatchView) {
   }
 }
 
+const object = (value: unknown): Record<string, any> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, any> : {}
+/** Reviewable allowlist: never spread database JSON or retain question/answer material here. */
+function proofEvidence(value: unknown) {
+  const proof = object(value), source = object(proof.evidence), modelVersion = object(source.modelVersion)
+  return {
+    protocolVersion: proof.protocolVersion, alias: proof.alias, configFingerprint: proof.configFingerprint,
+    routePolicyFingerprint: proof.routeRevision, verifiedAt: proof.verifiedAt,
+    tools: proof.tools, streaming: proof.streaming, vision: proof.vision, actualModel: proof.actualModel,
+    evidence: { version: source.version, id: source.id, probeVersion: source.probeVersion, sampleVersion: source.sampleVersion,
+      environment: source.environment, configuredModel: source.configuredModel,
+      modelVersion: { source: modelVersion.source, assurance: modelVersion.assurance, value: modelVersion.value } },
+  }
+}
+
+async function persistedEvidence(db: PrismaClient, modelId: number, userId: number, batchId: string, responses: Array<Record<string, unknown>>) {
+  const model = await db.aiModel.findUniqueOrThrow({ where: { id: modelId }, select: { id: true, photoAgentCapability: true } })
+  const pages = await db.photoStudyPage.findMany({ where: { batchId }, select: { id: true, agentState: true }, orderBy: { order: 'asc' } })
+  const proof = proofEvidence(model.photoAgentCapability)
+  const records = await Promise.all(pages.map(async page => {
+    const state = object(page.agentState), binding = object(state.binding)
+    const receipts = await db.photoStudyReceipt.findMany({
+      where: { userId, operation: { in: [`page:transcribe:${page.id}`, `page:tool:${page.id}`] } },
+      select: { id: true, operation: true, requestId: true, fingerprint: true, result: true }, orderBy: { id: 'asc' },
+    })
+    const calls = responses.flatMap(response => (Array.isArray(response.tools) ? response.tools : []).flatMap((raw: unknown) => {
+      const tool = object(raw), definition = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === tool.name)
+      if (!definition || typeof tool.id !== 'string' || typeof tool.arguments !== 'string') return []
+      let decoded: unknown
+      try { decoded = definition.decode(JSON.parse(tool.arguments)) } catch { return [] }
+      if (decoded === null) return []
+      const argsFingerprint = coachToolFingerprint(tool.name, decoded)
+      const requestId = createHash('sha256').update(JSON.stringify({ runId: state.runId, callId: tool.id })).digest('hex')
+      const receipt = receipts.find(item => item.operation === `page:tool:${page.id}` && item.requestId === requestId && item.fingerprint === argsFingerprint)
+      return [{ responseNumber: response.responseNumber, name: tool.name, callId: tool.id, argsFingerprint, requestId,
+        persistedReceiptId: receipt?.id ?? null, matchesPersistedReceipt: !!receipt }]
+    }))
+    return { pageId: page.id, runId: state.runId, requestId: state.requestId, status: state.status,
+      batchRevision: state.batchRevision, deadlineAt: state.deadlineAt,
+      binding: { version: binding.version, modelId: binding.modelId, capability: proofEvidence(binding.capability) },
+      receipts: receipts.map(receipt => { const result = object(receipt.result); return {
+        id: receipt.id, operation: receipt.operation, requestId: receipt.requestId, fingerprint: receipt.fingerprint,
+        result: { runId: result.runId, status: result.status, candidateCount: result.candidateCount },
+      } }), calls,
+    }
+  }))
+  return { capturedAt: new Date().toISOString(), modelId: model.id, capability: proof, pages: records }
+}
+
 /** Opt-in real provider test; no model response, business service or database writes are stubbed. */
 test('real official photo Agent verifies vision/tools then persists the registered page and restores it', {
   skip: !(configFile && imageFile && process.env.PHOTO_STUDY_TEST_DATABASE_URL), timeout: 180_000,
@@ -219,6 +268,11 @@ test('real official photo Agent verifies vision/tools then persists the register
     const restarted = new PhotoStudyService(db, notebooks, owner, undefined, reloadRefs)
     const restored = await restarted.readBatch(user.id, batch.id)
     evidence.restored = publicResult(restored)
+    const persisted = await persistedEvidence(db, model.id, user.id, batch.id, responses)
+    evidence.persistedProtocol = persisted
+    assert.equal(persisted.pages[0].binding.modelId, model.id)
+    assert.deepEqual(persisted.pages[0].binding.capability, persisted.capability, 'Persisted page must bind the independently stored photo proof.')
+    assert.ok(persisted.pages[0].calls.some(call => call.name === 'propose_page_questions' && call.matchesPersistedReceipt), 'The observed real tool call must have its matching committed receipt.')
     const validate = new Ajv({ strict: false }).compile(PHOTO_AGENT_VIEW_SCHEMA)
     assert.equal(validate(JSON.parse(JSON.stringify(restored))), true, 'The actual restored provider projection violates its public schema.')
     assert.deepEqual(publicResult(restored), publicResult(batch), 'Reload must preserve the real model result.')
@@ -239,6 +293,10 @@ test('real official photo Agent verifies vision/tools then persists the register
       try { await refs.onModuleDestroy() } catch { failed = true; evidence.status = 'failed'; evidence.referenceShutdownFailed = true }
     }
     if (db) {
+      if (modelId !== undefined && userId !== undefined && batchId && !evidence.persistedProtocol) {
+        try { evidence.persistedProtocol = await persistedEvidence(db, modelId, userId, batchId, responses) }
+        catch { failed = true; evidence.status = 'failed'; evidence.persistedEvidenceCaptureFailed = true }
+      }
       try {
         // Remove the encrypted credential even when later business cleanup fails.
         if (modelId !== undefined) await db.aiModel.deleteMany({ where: { id: modelId } })

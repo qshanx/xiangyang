@@ -263,6 +263,37 @@ test('exact questions are deduplicated across a learner notebooks without replac
   } finally { await f.close() }
 })
 
+test('human completion of an incomplete model card uses checked evidence for duplicate detection', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture()
+  try {
+    let first = await f.transcribe(await f.stage())
+    first = await f.photos.reviewWholePageCandidate(f.user.id, first.candidates[0].id, f.reviewCommand(first, 0, 'collect'))
+    const collected = await f.collection.collect(f.user.id, first.id, f.collectCommand(first), randomUUID())
+    assert.equal(collected[0].error, null)
+    const original = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: collected[0].wrongQuestionId! } })
+    const incomplete = { ...question('q1'), complete: false, missing: ['第二个加数无法辨认'], card: { ...question('q1').card, title: '计算 1+□' } }
+    f.setResponse({ questions: [incomplete] })
+    let duplicate = await f.transcribe(await f.stage())
+    const before = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: duplicate.candidates[0].id } })
+    assert.equal((before.card as any).recognitionEvidence.complete, false)
+    assert.equal(duplicate.candidates[0].review!.current.verdict, 'pending')
+    const command = f.reviewCommand(duplicate, 0, 'collect')
+    command.card = { ...command.card, title: first.candidates[0].card!.title }
+    command.assessment = { verdict: 'wrong', correctAnswer: '2', analysis: '人工补全题干后核对：1 加 1 得 2。' }
+    duplicate = await f.photos.reviewWholePageCandidate(f.user.id, duplicate.candidates[0].id, command)
+    const checked = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: duplicate.candidates[0].id } })
+    const rejected = await f.collection.collect(f.user.id, duplicate.id, f.collectCommand(duplicate), randomUUID())
+    assert.equal(rejected[0].wrongQuestionId, null); assert.match(rejected[0].error!, /已有相同题目/)
+    assert.deepEqual((checked.card as any).recognitionEvidence, checked.recognitionEvidence)
+    assert.equal((checked.card as any).recognitionEvidence.complete, true)
+    assert.deepEqual((checked.card as any).recognitionEvidence.missing, [])
+    assert.equal((checked.rawCard as any).recognitionEvidence.complete, false, 'the original model evidence remains intact')
+    assert.deepEqual(await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: original.id } }), original)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 1)
+    assert.deepEqual(await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: checked.id } }), checked)
+  } finally { await f.close() }
+})
+
 test('concurrent collection from distinct batches creates only one exact question per learner', { skip: !url, timeout: 20_000 }, async () => {
   const f = await fixture()
   try {
@@ -326,11 +357,12 @@ test('cancel and model binding changes fence delayed tools without inserting can
 
 test('an active page aborts at the remaining batch budget and fences late model output', { skip: !url, timeout: 15_000 }, async () => {
   const f = await fixture(), gate = deferred()
+  let pending: Promise<BatchView> | undefined
   try {
     const initial = await f.stage(), startedAt = Date.now() - 599_000
     await f.prisma.photoStudyReceipt.create({ data: { userId: f.user.id, operation: `batch:model:${initial.id}`, requestId: 'budget', fingerprint: 'model-budget', result: { startedAt } } })
     f.setHold(gate.promise)
-    const pending = f.transcribe(initial)
+    pending = f.transcribe(initial)
     await eventually(async () => f.calls.length === 1)
     const signal = f.calls[0].signal!
     assert.equal(signal.aborted, false, 'the model must actually start before the batch deadline')
@@ -348,6 +380,37 @@ test('an active page aborts at the remaining batch budget and fences late model 
     assert.equal(restored.pages[0].agent!.status, 'failed'); assert.equal(restored.candidates.length, 0)
     assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `page:tool:${initial.pages[0].id}` } }), 0)
     await assert.rejects(f.transcribe(restored), /10分钟预算/)
+    assert.equal(f.calls.length, 1)
+  } finally { gate.resolve(); await pending?.catch(() => undefined); await f.close() }
+})
+
+test('the actual 45-second page deadline aborts a hanging model and leaves manual selection available', { skip: !url, timeout: 65_000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  try {
+    const initial = await f.stage(), started = Date.now()
+    f.setHold(gate.promise)
+    const pending = f.transcribe(initial)
+    await eventually(async () => f.calls.length === 1)
+    const signal = f.calls[0].signal!
+    assert.equal(signal.aborted, false)
+    const running = await f.photos.readBatch(f.user.id, initial.id)
+    const budget = (await f.prisma.photoStudyReceipt.findUniqueOrThrow({ where: { userId_operation_requestId: { userId: f.user.id, operation: `batch:model:${initial.id}`, requestId: 'budget' } } })).result as any
+    assert.equal(Date.parse(running.pages[0].agent!.deadlineAt) - budget.startedAt, 45_000, 'a fresh batch receives the real single-page allowance')
+    const expired = await pending
+    assert.ok(Date.now() - started >= 44_500, 'the production timer must actually elapse; no fake clock or shorter business timeout')
+    assert.equal(signal.aborted, true)
+    assert.equal(expired.pages[0].agent!.status, 'failed')
+    assert.match(expired.pages[0].agent!.message!, /45秒/)
+    assert.match(expired.pages[0].agent!.message!, /人工框选/)
+    assert.equal(expired.candidates.length, 0)
+    const manual = await f.photos.createCandidate(f.user.id, initial.id, [{ pageId: initial.pages[0].id, rect: { x: 0, y: 0, width: 30, height: 20 } }], expired.revision, randomUUID())
+    assert.equal(manual.candidates.length, 1); assert.equal(manual.candidates[0].source, null)
+    gate.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    const restored = await f.photos.readBatch(f.user.id, initial.id)
+    assert.equal(restored.candidates.length, 1); assert.equal(restored.candidates[0].id, manual.candidates[0].id)
+    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `page:tool:${initial.pages[0].id}` } }), 0)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
     assert.equal(f.calls.length, 1)
   } finally { gate.resolve(); await f.close() }
 })

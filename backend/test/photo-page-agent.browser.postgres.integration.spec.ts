@@ -37,7 +37,7 @@ import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fix
 
 const database = process.env.PHOTO_AGENT_BROWSER_DATABASE_URL
 
-test('whole-page intake on five widths: real browser upload, verified model tools, correction, reload, review, collect and original image', { skip: !database, timeout: 240_000 }, async t => {
+test('whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image', { skip: !database, timeout: 240_000 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
   assert.match(new URL(database!).pathname, /test/)
   process.env.JWT_SECRET ||= 'synthetic-photo-agent-browser-secret'
@@ -85,7 +85,7 @@ test('whole-page intake on five widths: real browser upload, verified model tool
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard }, { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
   ] }) class FixtureModule {}
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
-  let browser: any, page: any, currentWidth: number | undefined
+  let browser: any, page: any, currentWidth: number | undefined, currentTheme = 'garden'
   const transport: Array<Record<string, unknown>> = [], responseReads: Promise<void>[] = []
   const errors: string[] = []
   try {
@@ -116,6 +116,14 @@ test('whole-page intake on five widths: real browser upload, verified model tool
       ;(window as any).__photoTestClicks = []
       document.addEventListener('click', event => { const element = event.target as Element; (window as any).__photoTestClicks.push({ tag: element.tagName, button: element.closest('button')?.textContent?.trim().slice(0, 100) || null }) }, true)
     }, token, new URL(base).origin)
+    let themeScript: { identifier: string } | undefined
+    const setTheme = async (theme: string) => {
+      currentTheme = theme
+      if (themeScript) await page.removeScriptToEvaluateOnNewDocument(themeScript.identifier)
+      themeScript = await page.evaluateOnNewDocument((value: string, origin: string) => {
+        if (window === window.top && location.origin === origin) localStorage.setItem('xy-student-style-theme', value)
+      }, theme, new URL(base).origin)
+    }
     const writes: Array<{ path: string; body: any }> = []
     page.on('pageerror', (error: Error) => errors.push(error.message))
     page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe|locate|recognize|verify)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
@@ -188,16 +196,19 @@ test('whole-page intake on five widths: real browser upload, verified model tool
         return document.querySelector('.photo-header span')?.textContent?.trim() === `${count} 页` && image?.complete && image.naturalWidth > 0 && button && !button.disabled
       }, {}, files.length)
     }
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    const scenarios = [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]
+    for (const { width, theme } of scenarios) {
       currentWidth = width
-      sample = `整页真实链路 ${width}`
+      sample = `整页真实链路 ${theme} ${width}`
       const beforeCalls = pageCalls, beforeWrites = writes.length
+      await setTheme(theme)
       await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await uploadPages([imageFile])
       await click('识别全部题目')
       await page.waitForSelector('.whole-page-review')
+      assert.equal(await page.$eval('.app-main-layout', (node: HTMLElement) => node.dataset.studentStyle), theme, 'the real application must apply the requested theme')
       await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 3)
       const batchId = new URL(page.url()).searchParams.get('batch')!
       assert.ok(batchId)
@@ -234,6 +245,24 @@ test('whole-page intake on five widths: real browser upload, verified model tool
         await field('参考答案'); assert.equal(await page.$eval('[data-photo-test-field]', (input: HTMLTextAreaElement) => input.value), '')
         await click(null, '[data-testid=photo-review-verdict] .el-select__wrapper'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await page.waitForFunction(() => document.querySelector('[data-testid=photo-review-verdict]')?.textContent?.includes('答错'))
         await type('参考答案', '2'); await type('解题说明', '人工对照整页原图核对，1 加 1 得 2。')
+        // Leave the actual textarea by keyboard, without assigning focus or Vue
+        // state, and retain visual proof of the expanded form and focus ring.
+        await page.keyboard.press('Tab')
+        await page.waitForFunction(() => document.activeElement?.matches('.whole-page-review button:focus-visible'))
+        await page.$eval('.whole-page-review button:focus-visible', (node: Element) => node.scrollIntoView({ block: 'center' }))
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        const focus = await page.evaluate(() => {
+          const node = document.activeElement as HTMLElement, style = getComputedStyle(node), rect = node.getBoundingClientRect()
+          return { tag: node.tagName, text: node.textContent?.trim(), keyboardVisible: node.matches(':focus-visible'), outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, outlineColor: style.outlineColor, outlineOffset: style.outlineOffset,
+            inViewport: rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth,
+            unobscured: node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)) }
+        })
+        assert.equal(focus.tag, 'BUTTON'); assert.equal(focus.text, '收起编辑'); assert.equal(focus.keyboardVisible, true)
+        assert.equal(focus.outlineStyle, 'solid'); assert.ok(Number.parseFloat(focus.outlineWidth) >= 2, 'keyboard focus has a visible outline at least 2px wide')
+        assert.notEqual(focus.outlineColor, 'transparent'); assert.doesNotMatch(focus.outlineColor, /rgba\([^)]*,\s*0\)$/)
+        assert.equal(focus.inViewport, true); assert.equal(focus.unobscured, true)
+        await writeFile(join(evidence, `edit-focus-${theme}-${width}.json`), JSON.stringify(focus, null, 2))
+        await page.screenshot({ path: join(evidence, `edit-focus-${theme}-${width}.png`), fullPage: true })
       }
       await click('确认错题，准备收录')
       await page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认，待提交收录')
@@ -246,7 +275,7 @@ test('whole-page intake on five widths: real browser upload, verified model tool
         assert.equal(corrected.candidates[0].review.current.analysis, '人工对照整页原图核对，1 加 1 得 2。')
         assert.equal(corrected.candidates[0].review.model.analysis, '1 加 1 得 2。')
       }
-      await page.screenshot({ path: join(evidence, `review-${width}.png`), fullPage: true })
+      await page.screenshot({ path: join(evidence, `review-${theme}-${width}.png`), fullPage: true })
       await click(null, '.candidate-card:nth-child(2) .candidate-summary'); await click('确认判对')
       await page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认判对')
       await click(null, '.candidate-card:nth-child(3) .candidate-summary'); await click('本次不收录')
@@ -267,7 +296,7 @@ test('whole-page intake on five widths: real browser upload, verified model tool
       await page.waitForSelector('.source-image-fold summary')
       await click(null, '.source-image-fold summary')
       await page.waitForFunction(() => { const image = document.querySelector<HTMLImageElement>('.source-image-fold .original-image .preview img'); return image?.complete && image.naturalWidth > 0 })
-      await page.screenshot({ path: join(evidence, `wrongbook-source-${width}.png`), fullPage: true })
+      await page.screenshot({ path: join(evidence, `wrongbook-source-${theme}-${width}.png`), fullPage: true })
       {
         await page.$eval('[data-testid="learn-question"]', (button: Element) => button.scrollIntoView({ block: 'center' }))
         const coachingRead = page.waitForResponse((response: any) => response.request().method() === 'GET' && new URL(response.url()).pathname === `/api/student/wrong-questions/${wrongId}/coaching` && response.status() === 200)
@@ -291,7 +320,7 @@ test('whole-page intake on five widths: real browser upload, verified model tool
         await showCoachingSource()
         const restoredSource = await request(`wrong-questions/${wrongId}/source-image`)
         assert.equal(restoredSource.status, 200); assert.deepEqual(Buffer.from(await restoredSource.arrayBuffer()), originalBytes)
-        await page.screenshot({ path: join(evidence, `coach-source-${width}.png`), fullPage: true })
+        await page.screenshot({ path: join(evidence, `coach-source-${theme}-${width}.png`), fullPage: true })
         if (width < 769) await click(null, '.wrong-coach .mobile-source-close')
       }
       const requests = writes.slice(beforeWrites), collection = requests.find(item => item.path.endsWith('/collect'))!
@@ -302,12 +331,13 @@ test('whole-page intake on five widths: real browser upload, verified model tool
       await reload(batchId); await page.waitForSelector('[aria-label="整理已完成"]')
       assert.equal(writes.slice(beforeWrites).filter(item => item.path.endsWith('/collect')).length, 1)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, id: wrongId } }), 1)
-      t.diagnostic(`${width}px: real upload/Agent tool/keyboard correction/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
+      t.diagnostic(`${theme} ${width}px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
     }
     // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy
     // recognition/collection path before resolving the remaining whole-page cards.
     {
       currentWidth = 390; sample = 'mixed-fallback'; mixedPageCalls = 0
+      await setTheme('garden')
       await page.setViewport({ width: 390, height: 900, hasTouch: true })
       const beforeWrites = writes.length
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
@@ -385,13 +415,13 @@ test('whole-page intake on five widths: real browser upload, verified model tool
     // This dedicated local database and browser contain synthetic test material.
     // Keep only endpoint/status/projection evidence: never headers, cookies or tokens.
     await Promise.allSettled(responseReads)
-    const failure: Record<string, unknown> = { width: currentWidth, pageCalls, errors, transport }
+    const failure: Record<string, unknown> = { width: currentWidth, theme: currentTheme, pageCalls, errors, transport }
     if (page && !page.isClosed()) {
       try {
         failure.path = new URL(page.url()).pathname
         failure.pageText = await page.evaluate(() => document.body.innerText.slice(0, 12_000))
         failure.clicks = await page.evaluate(() => (window as any).__photoTestClicks)
-        await page.screenshot({ path: join(evidence, `failed-${currentWidth ?? 'setup'}.png`), fullPage: true })
+        await page.screenshot({ path: join(evidence, `failed-${currentTheme}-${currentWidth ?? 'setup'}.png`), fullPage: true })
       } catch { failure.pageEvidence = 'unavailable' }
     }
     await writeFile(join(evidence, 'failure.json'), JSON.stringify(failure, null, 2))

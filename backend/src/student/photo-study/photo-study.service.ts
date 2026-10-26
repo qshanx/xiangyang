@@ -163,7 +163,7 @@ export class PhotoStudyService {
         this.requireVerified(command.card, verification)
         if (!validPhotoChoiceAnswer(command.card, command.assessment.correctAnswer)) throw new BadRequestException(PHOTO_CHOICE_ANSWER_ERROR)
       }
-      const card = { ...(candidate.card as Record<string, unknown>), ...command.card, correctAnswer: command.assessment.correctAnswer, analysis: command.assessment.analysis }
+      const card = { ...(candidate.card as Record<string, unknown>), ...command.card, correctAnswer: command.assessment.correctAnswer, analysis: command.assessment.analysis, recognitionEvidence: verification }
       const review = { model: original.model, current: command.assessment, decision: command.decision }
       const changed = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: command.expectedRevision, wrongQuestionId: null, session: { is: null } }, data: {
         card: card as Prisma.InputJsonValue, review, selected: command.decision === 'collect', verification: verification as unknown as Prisma.InputJsonValue,

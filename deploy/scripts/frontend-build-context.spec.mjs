@@ -4,7 +4,6 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { createRequire } from 'node:module'
 
 const source = resolve('.')
 const contract = 'backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts'
@@ -76,17 +75,16 @@ test('the actual frontend release archive resolves external imports without back
   }), 'The frontend archive must not include private environment or database files')
 
   // This decoder is a runtime import. Exercise the actual archived consumer, not only path existence.
-  const requireBackend = createRequire(join(source, 'backend/package.json'))
-  const consumer = spawnSync(process.execPath, ['--require', requireBackend.resolve('ts-node/register/transpile-only'), '-e', `
-    const assert = require('node:assert/strict')
-    const { decodePhotoReviewCard } = require(process.argv[1])
+  const consumer = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', `
+    import assert from 'node:assert/strict'
+    import { pathToFileURL } from 'node:url'
+    const { decodePhotoReviewCard } = await import(pathToFileURL(process.argv[1]).href)
     const card = { title: '计算 1 + 1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' }
     assert.deepEqual(decodePhotoReviewCard(card), card)
     assert.equal(decodePhotoReviewCard({ ...card, type: 'unknown' }), null)
     assert.equal(decodePhotoReviewCard({ ...card, executable: 'injected' }), null)
   `, join(staged, 'frontend/src/modules/photo-study.ts')], {
     cwd: staged, encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, TS_NODE_SKIP_PROJECT: 'true', TS_NODE_COMPILER_OPTIONS: JSON.stringify({ module: 'CommonJS', moduleResolution: 'Node', target: 'ES2020', allowImportingTsExtensions: true }) },
   })
   assert.equal(consumer.status, 0, consumer.stdout + consumer.stderr)
 })
