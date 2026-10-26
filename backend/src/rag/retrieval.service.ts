@@ -3,6 +3,7 @@ import { Inject } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { EmbeddingService } from './embedding.service'
 import { OutlineService } from '../outline/outline.service'
+import { textbookEmbeddingTarget, type TextbookEmbeddingTarget } from './textbook-embedding-policy'
 
 export interface ChunkResult {
   chunkId: number
@@ -39,6 +40,7 @@ export type RetrievalSnapshot = ReadonlyMap<number, {
   knowledgeBaseId: number
   chunkCount: number
   parserVersion?: string
+  vectorTarget?: TextbookEmbeddingTarget
 }>
 
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
@@ -110,6 +112,7 @@ const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
 // Historical citation/file reads remain in their existing source adapters.
 const GRADE9_MATH_PDF = { knowledgeBaseId: 70, documentId: 519, sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75' }
 const CURRENT_TEXTBOOK_PDFS = [
+  { knowledgeBaseId: 56, documentId: 392, sourceHash: 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7', label: '八上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
   { ...GRADE9_MATH_PDF, label: '九上数学', parserVersion: 'codex-page-reviewed-textbook/v1' },
   { knowledgeBaseId: 63, documentId: 522, sourceHash: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea', label: '七上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
 ]
@@ -634,10 +637,13 @@ export class RetrievalService {
       this.logger.log(`[Retrieval] Filtered to ${effectiveDocumentIds.length} documents by documentIds`)
     }
 
+    const scopedVectors = [...(snapshot?.entries() || [])].filter(([documentId, selection]) => selection.vectorTarget && effectiveDocumentIds.includes(documentId))
+    const scopedIds = scopedVectors.map(([documentId]) => documentId)
+    const standardDocFilter = scopedIds.length ? { AND: [docFilter, { id: { notIn: scopedIds } }] } : docFilter
     const scored: Array<{ result: ChunkResult; score: number }> = []
     const scoreLexically = async () => {
       const chunks = await this.prisma.knowledgeChunk.findMany({
-        where: { document: this.legacyDocumentFilter(docFilter, snapshot) },
+        where: { document: this.legacyDocumentFilter(standardDocFilter, snapshot) },
         include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
       })
       for (const chunk of chunks) {
@@ -657,7 +663,7 @@ export class RetrievalService {
           score,
         })
       }
-      for (const chunk of await this.readyVersionChunks(docFilter, snapshot)) {
+      for (const chunk of await this.readyVersionChunks(standardDocFilter, snapshot)) {
         const score = this.keywordMatchScore(chunk.content, keywords)
           + this.structureMatchScore(chunk.metadata, keywords, sectionScoredQuestion)
         if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
@@ -668,7 +674,9 @@ export class RetrievalService {
       }
       this.logger.log(`[RAG_LEXICAL] candidates=${chunks.length} matched=${scored.length}`)
     }
-    if (this.embedder.isLexicalMode?.() === true) {
+    if (scopedIds.length > 0 && scopedIds.length === effectiveDocumentIds.length) {
+      // Every selected document uses its immutable scoped target below.
+    } else if (this.embedder.isLexicalMode?.() === true) {
       await scoreLexically()
     } else {
       let queryVec: number[] | null = null
@@ -684,7 +692,7 @@ export class RetrievalService {
           where: {
             embeddingModel: target.model,
             dimension: target.dimension,
-            chunk: { document: this.legacyDocumentFilter(docFilter, snapshot) },
+            chunk: { document: this.legacyDocumentFilter(standardDocFilter, snapshot) },
           },
           include: { chunk: { include: { document: { select: { fileName: true, knowledgeBaseId: true } } } } },
         })
@@ -712,7 +720,7 @@ export class RetrievalService {
             })
           } catch { /* skip */ }
         }
-      const versionVectors = await this.readyVersionVectors(docFilter, target.model, target.dimension, snapshot)
+      const versionVectors = await this.readyVersionVectors(standardDocFilter, target.model, target.dimension, snapshot)
       if (embeddings.length === 0 && versionVectors.length === 0) {
         throw new ServiceUnavailableException('知识库语义索引尚未就绪')
       }
@@ -727,6 +735,25 @@ export class RetrievalService {
           ...this.readChunkStructureMetadata(vector.metadata),
         }, score: kwScore * 10000 + cosScore })
       }
+      }
+    }
+
+    for (const [documentId, selection] of scopedVectors) {
+      const target = selection.vectorTarget!
+      let query: number[]
+      try { query = (await this.embedder.embedVersionTexts([semanticQuestion], target, 'query'))[0] }
+      catch { throw new ServiceUnavailableException('八上数学语义查询暂不可用') }
+      const vectors = await this.readyVersionVectors({ id: documentId }, target.modelAlias, target.dimension, snapshot)
+      if (vectors.length !== selection.chunkCount) throw new ServiceUnavailableException('八上数学语义索引不完整')
+      for (const vector of vectors) {
+        if (!this.isChunkInScope(vector, scope)) continue
+        const score = this.keywordMatchScore(vector.content, keywords)
+          + this.structureMatchScore(vector.metadata, keywords, sectionScoredQuestion)
+          + this.embedder.cosineSimilarity(query, vector.vector)
+        scored.push({ result: {
+          chunkId: vector.id, documentId, documentVersionId: vector.documentVersionId, fileName: vector.fileName,
+          content: vector.content, score, knowledgeBaseId: vector.knowledgeBaseId, ...this.readChunkStructureMetadata(vector.metadata),
+        }, score })
       }
     }
 
@@ -957,9 +984,9 @@ export class RetrievalService {
         _count: { select: { chunks: true } },
         currentReadyVersion: {
           select: {
-            id: true, status: true, parserVersion: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
+            id: true, status: true, parserVersion: true, retrievalMode: true, retrievalModelAlias: true, retrievalDimension: true, sourceFileNameSnapshot: true, sourceFileType: true, sourceFileHash: true,
             _count: { select: { chunks: true } },
-            retrievalPointer: { select: { embeddingGenerationId: true } },
+            retrievalPointer: { select: { embeddingGenerationId: true, embeddingGeneration: { select: { status: true, modelAlias: true, dimension: true, _count: { select: { vectors: true } } } } } },
           },
         },
       },
@@ -985,6 +1012,16 @@ export class RetrievalService {
       if (useVersionedRead && document.currentReadyVersionId && (!version || version.id !== document.currentReadyVersionId || version.status !== 'ready')) {
         throw new ServiceUnavailableException('教材版本暂不可用')
       }
+      const vectorTarget = useVersionedRead && version?.retrievalMode === 'vector'
+        ? textbookEmbeddingTarget({ documentId: document.id, knowledgeBaseId: document.knowledgeBaseId, sourceHash: version.sourceFileHash, parserVersion: version.parserVersion })
+        : undefined
+      if (vectorTarget) {
+        const generation = version.retrievalPointer?.embeddingGeneration
+        if (version.retrievalModelAlias !== vectorTarget.modelAlias || version.retrievalDimension !== vectorTarget.dimension
+          || !generation || generation.status !== 'ready' || generation.modelAlias !== vectorTarget.modelAlias
+          || generation.dimension !== vectorTarget.dimension || !version._count.chunks
+          || generation._count.vectors !== version._count.chunks) throw new ServiceUnavailableException('八上数学语义索引尚未就绪')
+      }
       return [document.id, {
         versionId: useVersionedRead ? version?.id ?? null : null,
         embeddingGenerationId: useVersionedRead ? version?.retrievalPointer?.embeddingGenerationId ?? null : null,
@@ -993,6 +1030,7 @@ export class RetrievalService {
         fileHash: useVersionedRead ? version?.sourceFileHash || document.fileHash : document.fileHash,
         knowledgeBaseId: document.knowledgeBaseId,
         chunkCount: useVersionedRead ? version?._count.chunks ?? document._count.chunks : document._count.chunks,
+        ...(vectorTarget ? { vectorTarget } : {}),
         ...(useVersionedRead && version?.parserVersion ? { parserVersion: version.parserVersion } : {}),
       }]
     }))
@@ -1105,7 +1143,8 @@ export class RetrievalService {
     return {
       chunkId: -99,
       documentId: documentIds[0],
-      fileName: '',
+      ...(snapshot?.get(documentIds[0])?.versionId ? { documentVersionId: snapshot.get(documentIds[0])!.versionId! } : {}),
+      fileName: snapshot?.get(documentIds[0])?.fileName || '',
       content: `当前已验收的教材目录中不存在“${requestedChapter}”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。`,
       score: 999999,
       knowledgeBaseId,
@@ -1469,7 +1508,10 @@ export class RetrievalService {
       const structured = (version?.artifactManifest as Record<string, any> | null)?.structuredTextbook
       if (structured?.schemaVersion !== 'xiangyang.structured-textbook-rag/v3' || !Array.isArray(structured.figures)) continue
       for (const figure of structured.figures) {
-        if (typeof figure.caption !== 'string' || normalize(figure.caption) !== number
+        const captionReference = typeof figure.caption === 'string'
+          ? figure.caption.match(/^(?:图|figure|fig\.?)\s*(\d+(?:[-.－．]\d+){1,3})(?![\d.])/i)?.[0]
+          : undefined
+        if (!captionReference || normalize(captionReference) !== number
           || !Number.isSafeInteger(figure.physicalPageNumber) || figure.physicalPageNumber < 1) continue
         matches.push({ documentId, versionId: selection.versionId, page: figure.physicalPageNumber, caption: figure.caption })
       }

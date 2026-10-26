@@ -1,3 +1,4 @@
+import { textbookEmbeddingTarget } from '../rag/textbook-embedding-policy'
 import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { readFile, unlink } from 'node:fs/promises'
@@ -109,10 +110,15 @@ export class VerifiedTextbookImportService {
           sourceBundle: input.sourceBundleProvenance,
         }
       }
+      const scopedTarget = textbookEmbeddingTarget({ documentId: input.targetDocumentId, knowledgeBaseId: input.knowledgeBaseId, sourceHash: parsed.sourceHash, parserVersion: parsed.candidate.parserVersion })
+      const contentFingerprint = this.attachRevisionFingerprint(parsed.candidate, parsed.reviewFingerprint)
+      const reviewFingerprint = scopedTarget
+        ? createHash('sha256').update(contentFingerprint + '|version-retrieval/v1|' + JSON.stringify(scopedTarget)).digest('hex')
+        : contentFingerprint
       const acceptInput = {
         knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path,
         fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash,
-        reviewFingerprint: this.attachRevisionFingerprint(parsed.candidate, parsed.reviewFingerprint), targetDocumentId: input.targetDocumentId,
+        reviewFingerprint, targetDocumentId: input.targetDocumentId,
       }
       if (mode === 'teacher_reviewable') {
         if (!this.grade9CourseSync) throw new ConflictException('待复核教材课程接入 capability 未装配')

@@ -23,8 +23,8 @@ export class DocumentVersionQualityReviewService {
     @Inject(CHAT_COMPLETION_PORT) private readonly chat: ChatCompletionPort,
   ) {}
 
-  async review(versionRef: string): Promise<DocumentVersionQualityReviewResult> {
-    const modelAlias = String(process.env.DOCUMENT_VERSION_QUALITY_MODEL_ALIAS || '').trim()
+  async review(versionRef: string, scopedModelAlias?: string): Promise<DocumentVersionQualityReviewResult> {
+    const modelAlias = String(scopedModelAlias || process.env.DOCUMENT_VERSION_QUALITY_MODEL_ALIAS || '').trim()
     if (!modelAlias) throw new ConflictException('DOCUMENT_VERSION_QUALITY_MODEL_ALIAS_REQUIRED')
 
     const version = await (this.prisma as any).knowledgeDocumentVersion.findUnique({

@@ -20,7 +20,9 @@ test('document version admin read assembly stays behind the existing knowledge a
 test('read DTOs and controller source do not leak private content, sources, vectors, storage paths, or private ports', () => {
   const dto = source('src/knowledge-admin/dto/document-version.dto.ts')
   const exposed = dto
-  for (const forbidden of ['storageObjectRef', 'filePath', 'sourceText', 'normalizedContent', 'vector', 'DocumentVersionSourceStorage', 'DocumentEmbeddingComputer', 'PrismaClient']) {
+  // Mode and counts are public summaries; raw vector payload fields stay private.
+  assert.doesNotMatch(exposed, /^\s*(?:vector|vectors)\??\s*:/m)
+  for (const forbidden of ['storageObjectRef', 'filePath', 'sourceText', 'normalizedContent', 'DocumentVersionSourceStorage', 'DocumentEmbeddingComputer', 'PrismaClient']) {
     assert.equal(exposed.includes(forbidden), false, `${forbidden} must remain private`)
   }
 })

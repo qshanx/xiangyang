@@ -661,3 +661,21 @@ test('reviewed manifest splits same-page sections before RAG compilation', async
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('eight-grade native import adds only its scoped retrieval policy to the receipt identity', async () => {
+  const captured: any[] = []
+  const cutover: any = { acceptVerifiedTextbook: async (input: any) => { captured.push(input); return { documentId: input.targetDocumentId, status: 'accepted', duplicate: false } } }
+  const sut = new VerifiedTextbookImportService(cutover)
+  const candidate: any = { parserVersion: 'codex-structured-textbook-rag/v3', contents: [] }
+  ;(sut as any).readCandidate = async () => ({ candidate, sourceHash: 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7', reviewFingerprint: 'a'.repeat(64), source: {} })
+  const base: any = { knowledgeBaseId: 56, actorId: 7, targetDocumentId: 392,
+    source: { path: '/tmp/issue1117-synthetic-absent-source', originalname: 'fixture.pdf', size: 12 },
+    manifest: { path: '/tmp/issue1117-synthetic-absent-manifest', size: 12 } }
+  await sut.prepare(base)
+  await sut.prepare(base)
+  await sut.prepare({ ...base, targetDocumentId: 390 })
+  const oldContentFingerprint = (sut as any).attachRevisionFingerprint(candidate, 'a'.repeat(64))
+  assert.equal(captured[0].reviewFingerprint, captured[1].reviewFingerprint, 'same scope replay stays idempotent')
+  assert.notEqual(captured[0].reviewFingerprint, oldContentFingerprint, 'vector policy must not reuse a lexical receipt')
+  assert.equal(captured[2].reviewFingerprint, oldContentFingerprint, 'other books retain their original identity')
+})

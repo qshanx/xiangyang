@@ -82,3 +82,5 @@
 - `scripts/release-artifact.mjs`：签名包格式、校验、受限解包；`deploy/scripts/send-domestic-artifact.sh`：本机/GitHub→服务器传输。
 - `deploy/server-bootstrap/domestic-release.sh`：固定受限接收程序，须由管理员安装后启用。
 - `.runtime/local-release/`：生成的隔离源码、依赖缓存与构建包，不是维护源码，不提交。操作文档为 `docs/GitHub-CI-CD发布手册.md`。
+
+八上单册语义向量（#1117）：`backend/src/rag/textbook-embedding-policy.ts` 固定来源范围及目标；实际导入门禁、回执与查询分别由原Import/Cutover/Retrieval owner执行。国内Gateway route位于现有runtime.domestic.env；不全局切换其他教材。

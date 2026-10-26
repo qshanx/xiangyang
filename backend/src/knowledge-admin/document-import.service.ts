@@ -16,6 +16,7 @@ import {
   DocumentPromotionWork,
 } from './document-versioning.service'
 import { EmbeddingService } from '../rag/embedding.service'
+import { textbookEmbeddingTarget } from '../rag/textbook-embedding-policy'
 import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
 
 const stableJson = (value: unknown): string => {
@@ -238,7 +239,8 @@ export class DocumentImportService {
     if (!compiled.ok) return { status: 'candidate_failed', failureCode: compiled.failureCode }
     await input.onStage?.('validating')
 
-    const retrieval = this.versionedRetrievalTarget()
+    const scopedTarget = textbookEmbeddingTarget({ documentId: document.id, knowledgeBaseId: document.knowledgeBaseId, sourceHash: source.sha256, parserVersion: this.parserVersion(compiled.candidate) })
+    const retrieval = scopedTarget ? { mode: 'vector' as const, model: scopedTarget.modelAlias, dimension: scopedTarget.dimension } : this.versionedRetrievalTarget()
     const policyFingerprint = retrieval.mode === 'vector'
       ? this.versionedPolicyFingerprint(documentKind, retrieval.mode, retrieval.model, retrieval.dimension)
       : this.versionedPolicyFingerprint(documentKind, retrieval.mode)
@@ -285,6 +287,7 @@ export class DocumentImportService {
           chunks: writeInput.chunks,
           modelAlias: retrieval.model,
           dimension: retrieval.dimension,
+          scopedTarget,
           onStage: input.onStage,
         })
       } catch (error: any) {
@@ -320,9 +323,9 @@ export class DocumentImportService {
       .digest('hex')
   }
 
-  private async completeVersionedVectorGate(input: { versionRef: string; attemptToken: string; chunks: Array<{ chunkIndex: number; contentHash: string; content: string }>; modelAlias: string; dimension: number; onStage?: VersionedCandidateCompileInput['onStage'] }) {
+  private async completeVersionedVectorGate(input: { versionRef: string; attemptToken: string; chunks: Array<{ chunkIndex: number; contentHash: string; content: string }>; modelAlias: string; dimension: number; scopedTarget?: { modelAlias: string; dimension: number; qualityModelAlias: string }; onStage?: VersionedCandidateCompileInput['onStage'] }) {
     if (!this.embedder || !this.qualityReview || !this.versioning) throw new ConflictException('版本化质量或向量 capability 未装配')
-    const review = await this.qualityReview.review(input.versionRef)
+    const review = await this.qualityReview.review(input.versionRef, input.scopedTarget?.qualityModelAlias)
     if (review.status !== 'approved') throw new ConflictException(review.failureCode || 'QUALITY_REVIEW_REJECTED')
     const inputContentHash = createHash('sha256').update(JSON.stringify(input.chunks.slice().sort((left, right) => left.chunkIndex - right.chunkIndex).map(chunk => ({ chunkIndex: chunk.chunkIndex, contentHash: chunk.contentHash })))).digest('hex')
     const attempt = await this.versioning.beginRetrieval({
@@ -337,7 +340,9 @@ export class DocumentImportService {
       return
     }
     await input.onStage?.('embedding')
-    const vectors = await this.embedder.embedTexts(input.chunks.map(chunk => chunk.content), 'document')
+    const vectors = input.scopedTarget
+      ? await this.embedder.embedVersionTexts(input.chunks.map(chunk => chunk.content), input.scopedTarget, 'document')
+      : await this.embedder.embedTexts(input.chunks.map(chunk => chunk.content), 'document')
     if (vectors.length !== input.chunks.length || vectors.some(vector => vector.length !== input.dimension)) throw new ConflictException('VECTOR_INTEGRITY_MISMATCH')
     const rows = await this.versioningVectorRows(input.versionRef, input.modelAlias, input.dimension)
     const chunkIds = new Map(rows.map((row: any) => [row.chunkIndex, row.id]))
@@ -377,13 +382,15 @@ export class DocumentImportService {
     return version.chunks
   }
 
-  private async assertVersionedRetrieval(input: { chunks: Array<{ chunkIndex: number; content: string }> }, rows: Array<{ chunkIndex: number; content: string }>, documentVectors?: number[][]) {
+  private async assertVersionedRetrieval(input: { chunks: Array<{ chunkIndex: number; content: string }>; scopedTarget?: { modelAlias: string; dimension: number } }, rows: Array<{ chunkIndex: number; content: string }>, documentVectors?: number[][]) {
     if (!this.embedder || rows.length !== input.chunks.length) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
     const anchors = rows.length <= 3 ? rows : [rows[0], rows[Math.floor(rows.length / 2)], rows.at(-1)!]
     for (const anchor of anchors) {
       const query = anchor.content.slice(0, 180)
       if (!query.trim()) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
-      const queryVector = await this.embedder.embedText(query, 'query')
+      const queryVector = input.scopedTarget
+        ? (await this.embedder.embedVersionTexts([query], input.scopedTarget, 'query'))[0]
+        : await this.embedder.embedText(query, 'query')
       const vectors = documentVectors || await this.embedder.embedTexts(rows.map(row => row.content), 'document')
       let bestIndex = -1
       let bestScore = Number.NEGATIVE_INFINITY

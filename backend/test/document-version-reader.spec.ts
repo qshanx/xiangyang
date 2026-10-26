@@ -115,3 +115,13 @@ test('reader rejects stored version refs whose document or generation identity d
     ConflictException,
   )
 })
+
+test('authorized version summaries expose immutable retrieval target and pointer counts without raw vectors', async () => {
+  const row: any = { ...version(1), retrievalMode: 'vector', retrievalModelAlias: 'grade8-math-embedding-v1', retrievalDimension: 1024,
+    retrievalPointer: { embeddingGeneration: { embeddingGenerationRef: 'document-embedding:document-version:9:1:1', status: 'ready', modelAlias: 'grade8-math-embedding-v1', dimension: 1024, _count: { vectors: 2 }, vectors: [{ vector: 'must not escape' }] } } }
+  const sut = reader({ knowledgeDocumentVersion: { findMany: async () => [row] } })
+  const page = await sut.listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 20 })
+  assert.deepEqual(page.items[0].retrieval, { mode: 'vector', modelAlias: 'grade8-math-embedding-v1', dimension: 1024,
+    generationRef: 'document-embedding:document-version:9:1:1', generationStatus: 'ready', generationModelAlias: 'grade8-math-embedding-v1', generationDimension: 1024, vectorCount: 2, chunkCount: row._count.chunks })
+  assert.doesNotMatch(JSON.stringify(page), /must not escape|"vectors"/)
+})
