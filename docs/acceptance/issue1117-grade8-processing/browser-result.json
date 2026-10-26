@@ -1,0 +1,47 @@
+{
+  "environment": "local file artifact, actual textbook data; no production",
+  "sections": 33,
+  "results": [
+    {
+      "width": 320,
+      "pointScope": true,
+      "questionJson": true,
+      "fullResolutionSource": true,
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 390,
+      "pointScope": true,
+      "questionJson": true,
+      "fullResolutionSource": true,
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 430,
+      "pointScope": true,
+      "questionJson": true,
+      "fullResolutionSource": true,
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 1024,
+      "pointScope": true,
+      "questionJson": true,
+      "fullResolutionSource": true,
+      "repairedThinking": true,
+      "overflow": false
+    },
+    {
+      "width": 1440,
+      "pointScope": true,
+      "questionJson": true,
+      "fullResolutionSource": true,
+      "repairedThinking": true,
+      "overflow": false
+    }
+  ],
+  "errors": []
+}

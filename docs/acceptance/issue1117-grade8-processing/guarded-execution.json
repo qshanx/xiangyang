@@ -1,0 +1,72 @@
+{
+  "testedFiles": {
+    "skills/xiangyang-textbook-rag-ingestion/scripts/run_grade8_review.py": "4e22f57f836cbc05672bdc062e1a04f8e0789d4a0f4f5af57083fff747c23a11",
+    "skills/xiangyang-textbook-rag-ingestion/scripts/review-preview.html": "21a5ead4cc43698862dc9e98db9adcf04415b0339ae00aad8dbd08898a1c7265",
+    "backend/scripts/compile-grade8-math-wholebook.js": "d470f1fb5096c97af156f459d514b84857284b98e27693e71f03c85c6a92fabb",
+    "backend/test/textbook-grade8-wholebook.spec.ts": "354ea725fe1f71f6a78fe23533742d9c347abe38d8d4dbfc188633416d6b289f"
+  },
+  "compiled": {
+    "sections": 33,
+    "blocks": 824,
+    "knowledgePoints": 79,
+    "questionCards": 475,
+    "parts": 511,
+    "figures": 325,
+    "sourcePhysicalPages": 188,
+    "mode": "compiled",
+    "seconds": 30.584,
+    "ocr": "not_run",
+    "database": "not_written",
+    "vectors": "not_generated",
+    "production": "not_published",
+    "semanticReview": "inherited_policy",
+    "currentVisualReview": "separate_audit_reports_required"
+  },
+  "reused": {
+    "sections": 33,
+    "blocks": 824,
+    "knowledgePoints": 79,
+    "questionCards": 475,
+    "parts": 511,
+    "figures": 325,
+    "sourcePhysicalPages": 188,
+    "mode": "reused",
+    "seconds": 1.347,
+    "ocr": "not_run",
+    "database": "not_written",
+    "vectors": "not_generated",
+    "production": "not_published",
+    "semanticReview": "inherited_policy",
+    "currentVisualReview": "separate_audit_reports_required"
+  },
+  "guardChecks": [
+    {
+      "case": "nonempty_without_receipt",
+      "error": "Output directory is not empty and has no receipt; use a new output directory",
+      "unchanged": true
+    },
+    {
+      "case": "running",
+      "error": "Previous attempt is incomplete or failed; preserve it and use a new output directory",
+      "unchanged": true
+    },
+    {
+      "case": "compile_failed",
+      "error": "Previous attempt is incomplete or failed; preserve it and use a new output directory",
+      "unchanged": true
+    },
+    {
+      "case": "output_tamper",
+      "error": "Output changed: candidate.json; do not silently reuse it",
+      "unchanged": true
+    },
+    {
+      "case": "wrong_source",
+      "error": "Source PDF SHA-256 mismatch",
+      "unchanged": true
+    }
+  ],
+  "questionJsonVerified": 475,
+  "onlySourceCorrection": "physical108 missing rotation-centre O restored from actual original page",
+  "sourcePagesLayout": "pages outside output parent; actual relative link verified by browser"
+}

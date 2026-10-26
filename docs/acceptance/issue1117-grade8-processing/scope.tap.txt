@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: textbook changes select a nonempty textbook suite while shared services retain backend coverage
+ok 1 - textbook changes select a nonempty textbook suite while shared services retain backend coverage
+  ---
+  duration_ms: 86.895166
+  type: 'test'
+  ...
+# Subtest: photo and wrongbook changes select their business chain, not whole components
+ok 2 - photo and wrongbook changes select their business chain, not whole components
+  ---
+  duration_ms: 0.166292
+  type: 'test'
+  ...
+# Subtest: photo and wrongbook UI changes always retain the voice browser regression gate
+ok 3 - photo and wrongbook UI changes always retain the voice browser regression gate
+  ---
+  duration_ms: 6.602167
+  type: 'test'
+  ...
+# Subtest: focused frontend gates retain all shared unit tests and the actual consuming browser paths
+ok 4 - focused frontend gates retain all shared unit tests and the actual consuming browser paths
+  ---
+  duration_ms: 4.041916
+  type: 'test'
+  ...
+# Subtest: only reviewed source and test ownership narrows a frontend gate
+ok 5 - only reviewed source and test ownership narrows a frontend gate
+  ---
+  duration_ms: 0.376458
+  type: 'test'
+  ...
+# Subtest: focused certificates cover only their own scope and module unions remove duplicates without losing children
+ok 6 - focused certificates cover only their own scope and module unions remove duplicates without losing children
+  ---
+  duration_ms: 0.122541
+  type: 'test'
+  ...
+# Subtest: new browser cases are included conservatively and missing browser coverage fails closed
+ok 7 - new browser cases are included conservatively and missing browser coverage fails closed
+  ---
+  duration_ms: 8.69325
+  type: 'test'
+  ...
+# Subtest: focused registry points to existing reviewed sources and tests
+ok 8 - focused registry points to existing reviewed sources and tests
+  ---
+  duration_ms: 0.22575
+  type: 'test'
+  ...
+# Subtest: module includes database, shared contracts and browser cases but excludes unrelated suites
+ok 9 - module includes database, shared contracts and browser cases but excludes unrelated suites
+  ---
+  duration_ms: 0.956792
+  type: 'test'
+  ...
+# Subtest: supervisor selects module files, preserves builds and clears external selection
+ok 10 - supervisor selects module files, preserves builds and clears external selection
+  ---
+  duration_ms: 0.594042
+  type: 'test'
+  ...
+# Subtest: isolated PostgreSQL runner only appends learning-report e2e for a selected report suite
+ok 11 - isolated PostgreSQL runner only appends learning-report e2e for a selected report suite
+  ---
+  duration_ms: 0.314417
+  type: 'test'
+  ...
+# Subtest: module coverage cannot certify another module or the whole component
+ok 12 - module coverage cannot certify another module or the whole component
+  ---
+  duration_ms: 106.610541
+  type: 'test'
+  ...
+# Subtest: shared policy stops old worktrees from rerunning a whole component for module-only edits
+ok 13 - shared policy stops old worktrees from rerunning a whole component for module-only edits
+  ---
+  duration_ms: 0.157916
+  type: 'test'
+  ...
+# Subtest: real component runners execute only selected files and reject empty or failed selections
+ok 14 - real component runners execute only selected files and reject empty or failed selections
+  ---
+  duration_ms: 402.389459
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 659.557083

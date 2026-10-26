@@ -12,3 +12,11 @@
 检查命令：backend目录 `node --test --require ts-node/register test/textbook-grade8-wholebook.spec.ts`；根目录 `node --test scripts/test/local-ci-modules.spec.mjs`、`node --check backend/scripts/compile-grade8-math-wholebook.js`、`git diff --check`。原始结果位于本工作树.runtime的grade8-before.tap、grade8-after.tap、grade8-scope-check.tap及私有批次environment-verification.json。
 
 这是实际本地内容实跑和离线浏览器证据，不是服务端集成、生产入库、向量、真实AI或人工核准。正式部分CI、审查、合并及生产读回在Issue追加，未执行的阶段不写成通过。
+
+## 独立审查后的恢复与目录修正
+
+首次审查实际指出：无回执旧目录、失败尝试覆盖，以及原页相对路径写死。修复后拒绝无回执非空目录及running/compile_failed尝试，保留原回执和日志，要求新目录；成功缓存仍逐文件验哈希。预览原页地址从本次实际pages相对路径生成，输出放在guarded-r2/compiled（与pages不同层级）再次真实编译和浏览器检查，旧compiled-final不覆盖。
+
+本目录附原始before/after/scope TAP、实际浏览器执行代码、browser-result及guarded-execution机器记录。source-fingerprints绑定回归源码；guarded-execution绑定修正后runner、模板及编译器。before目标红绿记录最初文件名grade8-math-wholebook.spec.ts后来仅改名为textbook-grade8-wholebook.spec.ts以纳入教材分流，最终同断言再次运行2/2通过。私有原书/截图不复制进Git；JSON执行记录不含教材正文、令牌或学生数据。
+
+本次入库准备的额外原页核对发现物理108旋转活动漏写中心O，已按原图补回，其他正文与既有已核批次一致；29处多页标注另有逐块文字实际页核对，属于生产包准备的私有证据。新输出30.584秒完成，五宽浏览器通过。guarded-output保留首次修正中变量名错误导致的原页打开失败；guarded-r2为修正后结果，无覆盖旧失败批次。

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -28,7 +29,7 @@ def write(path, value):
 def run(args):
     start = time.monotonic()
     source, manifest, pages, output = [Path(getattr(args, key)).resolve(strict=True) if key != 'output' else Path(args.output).resolve() for key in ['source', 'manifest', 'pages', 'output']]
-    if output == manifest.parent or output in source.parents or output in pages.parents:
+    if output == manifest.parent or output in source.parents or output == pages or output in pages.parents:
         raise ValueError('Use a separate output directory; never overwrite the source or old batch')
     if digest(source) != EXPECTED:
         raise ValueError('Source PDF SHA-256 mismatch')
@@ -57,6 +58,9 @@ def run(args):
                 if digest(output / name) != expected:
                     raise ValueError(f'Output changed: {name}; do not silently reuse it')
             return {**previous['summary'], 'mode': 'reused', 'seconds': round(time.monotonic() - start, 3)}
+        raise ValueError('Previous attempt is incomplete or failed; preserve it and use a new output directory')
+    if output.exists() and any(output.iterdir()):
+        raise ValueError('Output directory is not empty and has no receipt; use a new output directory')
     output.mkdir(parents=True, exist_ok=True)
     write(receipt, {'state': 'running', 'inputFingerprint': fingerprint})
     write(output / 'input-fingerprints.json', inputs)
@@ -112,7 +116,7 @@ def run(args):
             stream.write(json.dumps({'knowledgePointRef': point['key'], 'sectionCode': point['sectionCode'], 'sourceSha256': EXPECTED, 'sourcePages': point['sourcePages'], 'aiExplanation': point['aiExplanation'], 'originalDefinition': point['definition'], 'articleFigureRefs': point['articleFigureKeys'], 'state': 'pending_human_review'}, ensure_ascii=False) + '\n')
     figure_files = {f['key']: 'figures/' + f['key'].replace(':', '-') + '.png' for f in figures.values()}
     chapter_titles = {'1': '第一章 因式分解', '2': '第二章 分式与分式方程', '3': '第三章 数据分析', '4': '第四章 图形的平移与旋转', '5': '第五章 四边形', 'P1': '综合与实践', 'TOTAL': '总复习题'}
-    preview = {'name': '八年级上册数学 · 本地复跑', 'sections': [{'sectionCode': s['sectionCode'], 'title': s['title'], 'chapterTitle': chapter_titles[s['sectionCode'].split('-')[0]]} for s in candidate['sections']], 'points': points, 'questions': exports, 'blocks': list(blocks.values()), 'figures': {key: {'caption': value['caption'], 'file': figure_files[key]} for key, value in figures.items()}}
+    preview = {'name': '八年级上册数学 · 本地复跑', 'sourcePageRoot': Path(os.path.relpath(pages, output)).as_posix() + '/', 'sections': [{'sectionCode': s['sectionCode'], 'title': s['title'], 'chapterTitle': chapter_titles[s['sectionCode'].split('-')[0]]} for s in candidate['sections']], 'points': points, 'questions': exports, 'blocks': list(blocks.values()), 'figures': {key: {'caption': value['caption'], 'file': figure_files[key]} for key, value in figures.items()}}
     vendor = output / 'vendor'
     vendor.mkdir(exist_ok=True)
     katex = ROOT / 'frontend/node_modules/katex/dist'
