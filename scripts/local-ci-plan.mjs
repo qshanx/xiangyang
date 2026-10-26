@@ -384,7 +384,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^deploy-package\/backend\/(package(-lock)?\.json|tsconfig[^/]*|prisma\/tsconfig\.json)$/.test(file)) return ['backend', 'config']
   if (/^tests\/e2e\/package(-lock)?\.json$/.test(file)) return ['backend', 'frontend']
   if (/^tests\/e2e\/(?:README\.md|PRODUCTION-ACCEPTANCE\.md|\.gitignore|(?:helpers|evals|fixtures|specs|reports)\/[^/]+|(?:run|playwright\.config)\.mjs)$/.test(file)) return ['config']
-  if (file === 'frontend/test/coach-agent-owner.browser.integration.spec.mjs') return ['backend-student-learning', 'frontend-student-learning']
+  if (file === 'frontend/test/coach-agent-owner.browser.integration.spec.mjs' || file === 'backend/src/student/photo-study/photo-agent-contract.ts') return ['backend-student-learning', 'frontend-student-learning']
   const businessModule = moduleComponent(file)
   if (businessModule) return [businessModule]
   if (/^frontend\/public\/learning-media\/english-unit1\/v[1-9]\d*\/(?:u1-\d{2}-[a-f0-9]{8}\.(?:mp4|vtt|jpg)|media-manifest\.json)$/.test(file)) return ['frontend']

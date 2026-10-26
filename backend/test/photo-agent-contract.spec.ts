@@ -1,0 +1,107 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import Ajv from 'ajv'
+import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
+import {
+  PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
+  PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
+  decodePhotoTranscribeCommand, decodePhotoAssessment, decodePhotoReviewCard, decodePhotoReviewCommand,
+  type PhotoTranscribeCommand, type PhotoReviewCommand, type WholePageSource, type WholePageReview, type PhotoPageAgentView,
+} from '../src/student/photo-study/photo-agent-contract'
+
+const ajv = new Ajv({ strict: false })
+const transcribe: PhotoTranscribeCommand = { expectedBatchRevision: 2, requestId: 'photo-request-1' }
+const review: PhotoReviewCommand = {
+  ...transcribe, expectedRevision: 1, decision: 'collect',
+  card: { title: '计算 1 + 1', type: 'short_answer', subject: '数学', options: [], userAnswer: '3' },
+  assessment: { verdict: 'wrong', correctAnswer: '2', analysis: '1 加 1 等于 2。' },
+}
+const source: WholePageSource = { kind: 'whole_page', pageId: '11111111-1111-4111-8111-111111111111', questionKey: 'q_1', questionNo: '1（1）' }
+const assessment: WholePageReview = { model: review.assessment, current: review.assessment, decision: 'pending' }
+const agent: PhotoPageAgentView = { status: 'ready', requestId: transcribe.requestId, deadlineAt: '2026-10-26T00:00:00.000Z', message: null }
+const wire = (value: unknown) => JSON.parse(JSON.stringify(value))
+
+test('page tools distinguish incomplete student answers from missing question conditions', () => {
+  const tool = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === 'propose_page_questions')!
+  const validate = ajv.compile(tool.parameters)
+  const question = { questionKey: 'q1', questionNo: '1', card: review.card, assessment: { ...review.assessment, verdict: 'pending' }, answerStatus: 'partial', complete: true, missing: [] }
+  const valid = { questions: [question] }
+  assert.equal(validate(valid), true)
+  assert.deepEqual(tool.decode(valid), valid)
+  const contradictory = { questions: [{ ...question, missing: ['学生未写完答案'] }] }
+  assert.equal(validate(contradictory), false)
+  assert.equal(tool.decode(contradictory), null)
+  const incomplete = { questions: [{ ...question, complete: false, missing: ['题目右侧条件被遮挡'] }] }
+  assert.equal(validate(incomplete), true)
+  assert.deepEqual(tool.decode(incomplete), incomplete)
+})
+
+test('photo wire schemas compile and accept all serialized public commands and view fields', () => {
+  for (const [schema, value] of [
+    [PHOTO_TRANSCRIBE_COMMAND_SCHEMA, transcribe], [PHOTO_REVIEW_COMMAND_SCHEMA, review],
+    [PHOTO_ASSESSMENT_SCHEMA, review.assessment], [PHOTO_REVIEW_CARD_SCHEMA, review.card],
+    [PHOTO_SOURCE_SCHEMA, source], [PHOTO_REVIEW_SCHEMA, assessment], [PHOTO_PAGE_AGENT_SCHEMA, agent],
+    [PHOTO_AGENT_VIEW_SCHEMA, { id: 'batch-id', pages: [{ id: source.pageId, agent }], candidates: [{ id: 'candidate-id', source, review: assessment }] }],
+    [PHOTO_AGENT_VIEW_SCHEMA, { pages: [{ agent: null }], candidates: [{ source: null, review: null }] }],
+  ] as const) {
+    const validate = ajv.compile(schema)
+    assert.equal(validate(wire(value)), true, JSON.stringify(validate.errors))
+  }
+  assert.deepEqual(decodePhotoTranscribeCommand(wire(transcribe)), transcribe)
+  assert.deepEqual(decodePhotoReviewCommand(wire(review)), review)
+})
+
+test('photo commands reject unexpected, incomplete, malformed and unbounded input at schema and decoder boundaries', () => {
+  const transcribeCheck = ajv.compile(PHOTO_TRANSCRIBE_COMMAND_SCHEMA)
+  for (const value of [null, [], {}, { ...transcribe, expectedBatchRevision: 0 }, { ...transcribe, expectedBatchRevision: 1.5 },
+    { ...transcribe, expectedBatchRevision: '2' }, { ...transcribe, requestId: '' }, { ...transcribe, requestId: 'bad id' },
+    { ...transcribe, requestId: 'x'.repeat(81) }, { ...transcribe, agentCapability: {} }]) {
+    assert.equal(transcribeCheck(value), false)
+    assert.equal(decodePhotoTranscribeCommand(value), null)
+  }
+  const reviewCheck = ajv.compile(PHOTO_REVIEW_COMMAND_SCHEMA)
+  for (const value of [
+    { ...review, expectedRevision: -1 }, { ...review, decision: 'pending' }, { ...review, decision: ['excluded'] },
+    { ...review, assessment: { ...review.assessment, verdict: ['wrong'] } },
+    { ...review, card: { ...review.card, html: '<script/>' } },
+    { ...review, card: { ...review.card, title: 'x'.repeat(16001) } },
+    { ...review, card: { ...review.card, type: 'calculation' } },
+    { ...review, card: { ...review.card, userAnswer: 'x'.repeat(8001) } },
+    { ...review, card: { ...review.card, options: Array.from({ length: 9 }, () => ({ label: 'A', content: '一' })) } },
+    { ...review, card: { ...review.card, options: [{ label: '', content: '一' }] } },
+    { ...review, card: { ...review.card, options: [{ label: 'A', content: '一', selected: true }] } },
+    { ...review, assessment: { ...review.assessment, analysis: 'x'.repeat(8001) } },
+    { ...review, assessment: { ...review.assessment, verified: true } },
+    { ...review, source: { kind: 'whole_page' } },
+  ]) {
+    assert.equal(reviewCheck(value), false)
+    assert.equal(decodePhotoReviewCommand(value), null)
+  }
+  assert.equal(decodePhotoAssessment({ ...review.assessment, verdict: { toString: () => 'wrong' } }), null)
+  assert.equal(decodePhotoReviewCard({ ...review.card, title: '   ' }), null)
+})
+
+test('photo review decoder enforces human collection evidence beyond the structural schema', () => {
+  for (const value of [
+    { ...review, assessment: { ...review.assessment, verdict: 'pending' } },
+    { ...review, assessment: { ...review.assessment, correctAnswer: ' ' } },
+    { ...review, assessment: { ...review.assessment, analysis: ' ' } },
+    { ...review, card: { ...review.card, userAnswer: ' ' } },
+    { ...review, decision: 'correct' },
+  ]) assert.equal(decodePhotoReviewCommand(value), null)
+  const correct = { ...review, decision: 'correct', assessment: { ...review.assessment, verdict: 'correct' } }
+  assert.deepEqual(decodePhotoReviewCommand(correct), correct)
+  const excluded = { ...review, decision: 'excluded', card: { ...review.card, userAnswer: '' }, assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
+  assert.deepEqual(decodePhotoReviewCommand(excluded), excluded)
+})
+
+test('photo public projections reject private run state and unsupported statuses or source identities', () => {
+  const sourceCheck = ajv.compile(PHOTO_SOURCE_SCHEMA), reviewCheck = ajv.compile(PHOTO_REVIEW_SCHEMA), agentCheck = ajv.compile(PHOTO_PAGE_AGENT_SCHEMA)
+  for (const value of [{ ...source, kind: 'crop' }, { ...source, questionKey: 'bad key' }, { ...source, pageId: 'wrong' }, { ...source, revision: 1 }]) assert.equal(sourceCheck(value), false)
+  for (const value of [{ ...assessment, decision: 'accepted' }, { ...assessment, model: { ...review.assessment, verdict: 'maybe' } }, { ...assessment, proof: {} }]) assert.equal(reviewCheck(value), false)
+  for (const value of [{ ...agent, status: 'complete' }, { ...agent, deadlineAt: '' }, { ...agent, binding: { proof: 'private' } }, { ...agent, messages: [] }]) assert.equal(agentCheck(value), false)
+  const viewCheck = ajv.compile(PHOTO_AGENT_VIEW_SCHEMA)
+  assert.equal(viewCheck({ pages: [{ agent: { ...agent, binding: {} } }], candidates: [] }), false)
+  assert.equal(viewCheck({ pages: [], candidates: [{ source, review: { ...assessment, decision: 'accepted' } }] }), false)
+  assert.equal(viewCheck({ pages: [] }), false)
+})

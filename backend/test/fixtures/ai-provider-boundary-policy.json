@@ -5,6 +5,12 @@
     "providerEndpointLiteral": 8,
     "dynamicProviderFetch": 0
   },
+  "backend/src/ai-models/adapters/photo-official-chat-completion.adapter.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 1,
+    "providerEndpointLiteral": 2,
+    "dynamicProviderFetch": 0
+  },
   "backend/src/ai-models/adapters/provider-adapter.interface.ts": {
     "providerCredentialEnv": 0,
     "encryptedCredentialDecrypt": 0,

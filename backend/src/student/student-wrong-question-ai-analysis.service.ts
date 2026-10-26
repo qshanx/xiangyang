@@ -1,7 +1,9 @@
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
-import { readVerifiedCoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
+import { readVerifiedCoachAgentBinding, readVerifiedPhotoAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
+import { PhotoOfficialChatCompletionPort, photoOfficialRoute, type PhotoOfficialFetcher } from '../ai-models/adapters/photo-official-chat-completion.adapter'
+import { isDeepStrictEqual } from 'node:util'
 import { LEARNING_MAP_STEPS_PROMPT, readLearningMapSteps } from './wrong-question-map-steps'
 import { AI_COACH_FEEDBACK_VERIFICATION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../rag/ai-learning-coach.prompt'
 import { DIALOGUE_PRACTICE_PROMPT, WRONG_QUESTION_ANSWER_VERIFICATION_RULES, dialogueProgress, isRepeatedDialogueQuestion, validateDialogueTurn, type DialoguePractice } from './wrong-question-dialogue-practice'
@@ -134,10 +136,11 @@ export type UploadedWrongQuestionLearningMapStreamEvent =
 export class StudentWrongQuestionAiAnalysisService {
   private readonly requests: WrongQuestionAiRequest
   private readonly photoRequests: WrongQuestionAiRequest
+  private readonly photoAgentFetcher: PhotoOfficialFetcher
   private readonly logger = new Logger(StudentWrongQuestionAiAnalysisService.name)
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
-    adapterRegistry: AdapterRegistry,
+    private readonly adapterRegistry: AdapterRegistry,
     @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletion: ChatCompletionPort,
     @Inject(STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING)
     private readonly gatewayRouting: ChatGatewayRouting,
@@ -148,6 +151,7 @@ export class StudentWrongQuestionAiAnalysisService {
     this.requests = new WrongQuestionAiRequest(adapterRegistry, chatCompletion, gatewayRouting, fetcher, llm)
     // Photo study retains its approved official transport; the coach's gateway switch is independent.
     this.photoRequests = new WrongQuestionAiRequest(adapterRegistry, chatCompletion, ChatGatewayRouting.disabled(), fetcher)
+    this.photoAgentFetcher = fetcher
   }
 
   async analyze(wrongQuestionId: number, userId: number, input: WrongQuestionAnalysisInput) {
@@ -1208,6 +1212,34 @@ export class StudentWrongQuestionAiAnalysisService {
     const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }, { allowStaleConnection: true })
     const model = this.photoRequests.candidates(flash)[0]
     return model || this.uploadedCoachRecognitionModel(true)
+  }
+
+  /** The selected official model and its independently verified photo proof stay bound for the whole run. */
+  async preparePhotoPageAgent(signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const model = await this.photoStudyRecognitionModel()
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('未配置可用的拍题模型，请人工框选或联系管理员。')
+    this.assertPhotoStudyOfficialDestination(model)
+    const port = new PhotoOfficialChatCompletionPort(model, this.adapterRegistry, this.photoAgentFetcher)
+    const { modelAlias, routeRevision } = port.route
+    const capability = readVerifiedPhotoAgentCapability(model, modelAlias, routeRevision)
+    if (!capability) throw new WrongQuestionAnalysisUnavailableError('拍题模型的图像与工具能力尚未验证，请管理员在模型管理中验证“拍题官方通道”；可继续人工框选。')
+    const binding = structuredClone({ version: 1, modelId: model.id as number, capability })
+    const assertActive = async (activeSignal: AbortSignal) => {
+      activeSignal.throwIfAborted()
+      const current = await this.prisma.aiModel.findUnique({ where: { id: binding.modelId } })
+      let proof: typeof capability | null = null
+      if (current) {
+        try {
+          const route = photoOfficialRoute(current)
+          proof = readVerifiedPhotoAgentCapability(current, route.modelAlias, route.routeRevision)
+        } catch { /* Invalidated official routes cannot execute or save late tool results. */ }
+      }
+      activeSignal.throwIfAborted()
+      if (!proof || !isDeepStrictEqual(proof, binding.capability)) throw new WrongQuestionAnalysisUnavailableError('拍题模型配置或能力已改变，请重新识别或人工框选。')
+    }
+    if (signal) await assertActive(signal)
+    return { port, modelAlias, routeRevision, actualModel: capability.actualModel, binding, assertActive }
   }
 
   private async uploadedCoachRecognitionModel(officialOnly = false): Promise<any | null> {

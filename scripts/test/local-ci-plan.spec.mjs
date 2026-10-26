@@ -380,6 +380,7 @@ test('textbook ingestion maps only textbook-owned changes to textbook plus confi
 })
 
 test('shared, schema and dependency changes select components; unknown paths block', () => {
+  assert.equal(classify(['backend/src/student/photo-study/photo-agent-contract.ts']), 'partial', 'photo wire contract changes cover both consumers')
   assert.equal(classify(['tests/e2e/helpers/target.mjs', 'tests/e2e/evals/RUBRIC.md']), 'config')
   assert.equal(classify(['tests/e2e/PRODUCTION-ACCEPTANCE.md']), 'config')
   assert.equal(classify(['tests/e2e/package.json']), 'partial')

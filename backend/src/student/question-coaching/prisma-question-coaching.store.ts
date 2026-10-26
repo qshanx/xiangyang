@@ -2,8 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { Prisma, type PrismaClient } from '@prisma/client'
 import type { WrongQuestionCoachingOwner } from '../../learning-core/correction/public/v1'
 import type { WrongQuestionConversationSession } from '../wrong-question-conversation'
-import { cropRegions, validateRegions } from '../photo-study/photo-regions'
-import type { Region } from '../photo-study/photo-study.types'
+import { photoCandidateImage, wholePageSource } from '../photo-study/photo-candidate-source'
 import type { CoachingState } from './question-coaching.service'
 import type { CoachTarget, CoachingContext, CoachingImage, QuestionCoachingStore } from './question-coaching.store'
 
@@ -41,17 +40,17 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
       return { id: row.id, userId, target, photoStudyOrigin: true, coachingRevision: row.revision, wrongQuestionId: requested.kind === 'wrong-question' ? requested.id : row.candidate.wrongQuestionId, coachingState: { ...(row.coachingState as any), ...(row.candidate.status === 'superseded' ? { historicalVersion: true } : {}) } as any, user: row.user,
         uploadCoachCard: card, userAnswer: card.userAnswer, correctAnswer: card.correctAnswer, difficulty: card.difficulty || 2, errorReason: card.errorReason,
         question: { title: card.title, type: card.type, options: card.options || [], analysis: card.analysis, subject: card.subject ? { name: card.subject } : null, knowledgePoints: (card.knowledgePoints || []).map((name: string) => ({ knowledgePoint: { name } })) },
-        hasSourceImage: Array.isArray(row.candidate.regions) && row.candidate.regions.length > 0,
+        hasSourceImage: !!wholePageSource(row.candidate) || Array.isArray(row.candidate.regions) && row.candidate.regions.length > 0,
         readConversation: async () => null, readTraining: async () => null, readHistory: async () => [],
       }
     }
     const id = target.id
-    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId, photoSupersededAt: null }, include: { photoStudyCandidate: { select: { regions: true } }, user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId, photoSupersededAt: null }, include: { photoStudyCandidate: { select: { regions: true, source: true } }, user: { select: { studentProfile: { select: { grade: { select: { name: true } } } } } }, question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
     if (!row) throw new NotFoundException('错题不存在')
     const source = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
     return { ...row, coachingState: row.coachingState as any, target, photoStudyOrigin: !!row.photoStudyCandidate,
       question: row.photoStudyCandidate ? { ...row.question, analysis: (row.uploadCoachCard as any)?.analysis || null } : row.question,
-      hasSourceImage: !!source || (Array.isArray(row.photoStudyCandidate?.regions) && row.photoStudyCandidate.regions.length > 0),
+      hasSourceImage: !!source || !!(row.photoStudyCandidate && wholePageSource(row.photoStudyCandidate)) || (Array.isArray(row.photoStudyCandidate?.regions) && row.photoStudyCandidate.regions.length > 0),
       runConversationAction: this.conversations ? async (body, stream) => {
         await this.conversations!.requireTarget(userId, id)
         await this.conversations!.action(userId, id, body, stream)
@@ -117,7 +116,7 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     const target = await this.resolve(userId, requested)
     if (target.kind === 'wrong-question') {
       const candidate = await this.prisma.photoStudyCandidate?.findFirst({ where: { wrongQuestionId: target.id, batch: { userId }, wrongQuestion: { userId } }, include: { batch: { include: { pages: true } } } })
-      if (candidate) return cropRegions(validateRegions(candidate.regions as Region[], candidate.batch.pages), candidate.batch.pages)
+      if (candidate) return photoCandidateImage(candidate, candidate.batch.pages)
       await this.load(userId, target)
       const image = await this.prisma.studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: target.id }, select: { mimeType: true, data: true } })
       if (!image) throw new NotFoundException('原题图片不存在')
@@ -125,7 +124,6 @@ export class PrismaQuestionCoachingStore implements QuestionCoachingStore {
     }
     const session = await this.prisma.photoStudySession.findFirst({ where: { id: target.id, userId, candidate: { batch: { userId } } }, include: { candidate: { include: { batch: { include: { pages: true } } } } } })
     if (!session) throw new NotFoundException('学习会话不存在')
-    const regions = validateRegions(session.candidate.regions as Region[], session.candidate.batch.pages)
-    return cropRegions(regions, session.candidate.batch.pages)
+    return photoCandidateImage(session.candidate, session.candidate.batch.pages)
   }
 }

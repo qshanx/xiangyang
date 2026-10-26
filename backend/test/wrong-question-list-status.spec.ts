@@ -43,6 +43,18 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
           isMastered: 1,
           createdAt: new Date('2026-08-24T00:00:00.000Z'),
         },
+        {
+          id: 3,
+          questionId: 13,
+          userAnswer: '3',
+          correctAnswer: '2',
+          errorReason: null,
+          wrongCount: 1,
+          uploadCoachCard: { title: '计算 1+1', type: 'fill_blank', options: [], knowledgePoints: [] },
+          sourceImage: null,
+          photoStudyCandidate: { regions: [], source: { kind: 'whole_page', pageId: '00000000-0000-4000-8000-000000000001', questionKey: 'q1', questionNo: '1' }, session: null },
+          createdAt: new Date('2026-08-23T00:00:00.000Z'),
+        },
         ]
       },
     },
@@ -85,7 +97,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
       uploadCoachCard: true,
       sourceImage: { select: { id: true } },
       coachingState: true,
-      photoStudyCandidate: { select: { regions: true, session: { select: { coachingState: true } } } },
+      photoStudyCandidate: { select: { regions: true, source: true, session: { select: { coachingState: true } } } },
       createdAt: true,
     },
   }])
@@ -133,12 +145,27 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
         hasSourceImage: true,
         resolved: false,
       },
+      {
+        wrongQuestionRef: 'wrong-question:3',
+        questionRef: 'question:13',
+        subject: undefined,
+        sourceCourseName: undefined,
+        sourceLessonTitle: undefined,
+        knowledgePoints: [],
+        knowledgePointStatus: 'missing',
+        title: '计算 1+1',
+        questionType: 'fill_blank',
+        options: [],
+        hasSourceImage: true,
+        resolved: false,
+      },
     ],
   )
   assert.equal('isMastered' in result.items[0], false)
   assert.equal(result.items[0].notebookId, 7)
   assert.equal(result.items[1].notebookId, null)
   assert.equal('legacyMastered' in result.items[0], false)
+  assert.equal('photoStudyCandidate' in result.items[2], false, 'whole-page source joins remain private to the adapter')
 })
 
 test('the Prisma correction-book summary keeps the legacy list precedence in one ranked started read', async () => {

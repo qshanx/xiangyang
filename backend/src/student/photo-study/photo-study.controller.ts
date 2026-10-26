@@ -1,16 +1,18 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
 import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
+import { PhotoPageAgentService } from './photo-page-agent.service'
+import type { PhotoReviewCommand, PhotoTranscribeCommand } from './photo-agent-contract'
 import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
 @Controller('student/photo-study')
 @ActiveRole('student')
 export class PhotoStudyController {
-  constructor(private readonly photos: PhotoStudyService, private readonly recognition: PhotoRecognitionService, private readonly collection: PhotoCollectionService) {}
+  constructor(private readonly photos: PhotoStudyService, private readonly recognition: PhotoRecognitionService, private readonly collection: PhotoCollectionService, @Optional() private readonly pageAgent?: PhotoPageAgentService) {}
 
   private studentId(req: any): number {
     const id = Number(req.user?.id)
@@ -128,6 +130,27 @@ export class PhotoStudyController {
   createCandidate(@Req() req: any, @Param('id') id: string, @Body() body: { regions: Region[]; expectedRevision: number; requestId: string }) {
     if (!body || Object.keys(body).some(key => !['regions', 'expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('题目区域无效')
     return this.photos.createCandidate(this.studentId(req), id, body.regions, body.expectedRevision, body.requestId)
+  }
+
+  @Post('pages/:id/transcribe')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  transcribe(@Req() req: any, @Param('id') id: string, @Body() body: PhotoTranscribeCommand) {
+    return this.pageAgent!.transcribe(this.studentId(req), id, body)
+  }
+
+  @Post('pages/:id/transcribe/cancel')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  cancelTranscription(@Req() req: any, @Param('id') id: string, @Body() body: PhotoTranscribeCommand) {
+    return this.pageAgent!.cancel(this.studentId(req), id, body)
+  }
+
+  @Post('candidates/:id/review')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  review(@Req() req: any, @Param('id') id: string, @Body() body: PhotoReviewCommand) {
+    return this.photos.reviewWholePageCandidate(this.studentId(req), id, body)
   }
 
   @Post('pages/:id/locate')

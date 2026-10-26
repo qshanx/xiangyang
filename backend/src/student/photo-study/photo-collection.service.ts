@@ -7,9 +7,10 @@ import { createPhotoUploadedContent } from '../student-uploaded-wrong-question.s
 import { preservePhotoMapAfterReferenceEnrichment, type CoachingState } from '../question-coaching/question-coaching.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { privateKnowledgeTags } from '../uploaded-wrong-question-knowledge-matcher'
-import type { CollectionCommand, CollectionResult, Region, SolveView } from './photo-study.types'
+import type { CollectionCommand, CollectionResult, SolveView } from './photo-study.types'
 import { PhotoReferenceService } from './photo-reference.service'
-import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-choice-options'
+import { candidatePageIds, wholePageResolved, wholePageReview, wholePageSource } from './photo-candidate-source'
+import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
 
 const canonicalJson = (value: any): any => Array.isArray(value) ? value.map(canonicalJson)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalJson(value[key])])) : value
@@ -75,11 +76,13 @@ export class PhotoCollectionService {
       const verification = initial.verification as any
       if (initial.batch.acquisitionStatus !== 'ended' || !verification?.complete || !verification.structureConfirmed || verification.missing?.length || (initial.recognitionEvidence as any)?.complete === false) throw new ConflictException('请先核对完整题面和结构后再收录')
     }
+    const pageReview = wholePageReview(initial)
+    if (pageReview && (pageReview.decision !== 'collect' || pageReview.current.verdict !== 'wrong')) throw new ConflictException('请先核对并确认这道题需要收录')
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
-    const binding = await this.references?.waitForReference(userId, candidateId)
+    const binding = wholePageSource(initial) ? undefined : await this.references?.waitForReference(userId, candidateId)
     if (initial.status === 'source_ready' && !binding) throw new ConflictException('参考任务缺失，请重新识别')
-    const reviewed = binding ? await this.references!.requireReady(this.prisma, initial, binding) : await this.resolveReference(initial.batch.contractVersion, card, cached)
+    const reviewed = wholePageSource(initial) ? this.wholePageReference(initial) : binding ? await this.references!.requireReady(this.prisma, initial, binding) : await this.resolveReference(initial.batch.contractVersion, card, cached)
     if (!reviewed.correctAnswer?.trim() || !reviewed.analysis?.trim()) throw new ConflictException('解答未完成，请重试')
     Object.assign(card, reviewed)
     return this.prisma.$transaction(async tx => {
@@ -90,24 +93,25 @@ export class PhotoCollectionService {
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.wrongQuestionId || candidate.status === 'superseded') throw new ConflictException(reviewAgain)
       if (candidate.revision !== expectedRevision || !candidate.selected) throw new ConflictException(reviewAgain)
+      if (wholePageSource(candidate)) Object.assign(card, this.wholePageReference(candidate))
       if (binding) Object.assign(card, candidate.card, await this.references!.requireReady(tx, candidate, binding))
       // A concurrently completed explicit solve is the canonical review of this unchanged card.
       const completed = candidate.solution as SolveView | null
-      if (completed) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
+      if (completed && !wholePageSource(candidate)) Object.assign(card, { correctAnswer: completed.answer, analysis: completed.explanation })
       // Candidate before batch, matching teaching/edit lock order. Target changes fence the AI result.
       const claimed = await tx.photoStudyBatch.updateMany({ where: { id: candidate.batchId, userId, revision: initial.batch.revision, targetNotebookId, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (claimed.count !== 1) throw new ConflictException(reviewAgain)
       const question = await createPhotoUploadedContent(tx, userId, card, `photo-study:${candidateId}`)
       const wrong = await this.owner.create({ userId, notebookId: targetNotebookId, questionId: question.id, userAnswer: card.userAnswer || '', correctAnswer: card.correctAnswer,
         analysis: card.analysis, errorReason: card.errorReason || '待确认', remediation: card.remediation || '', difficulty: card.difficulty || 2,
-        sourceVersion: digest({ card, regions: candidate.regions }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, ...(initial.batch.contractVersion >= 2 ? { enrollmentSource: 'user_confirmed', automaticGrading: 'not_performed' } : {}), knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
+        sourceVersion: digest({ card, regions: candidate.regions, ...(candidate.source ? { source: candidate.source } : {}) }), sourceContextRef: `photo-study:${candidateId}`, card: { ...card, ...(initial.batch.contractVersion >= 2 ? { enrollmentSource: 'user_confirmed', automaticGrading: 'not_performed', ...(pageReview ? { modelVerdict: pageReview.model.verdict, reviewedVerdict: pageReview.current.verdict } : {}) } : {}), knowledgeTags: await privateKnowledgeTags(tx, question.subjectId, card.knowledgePoints || []) } }, tx)
       await tx.photoStudyCandidate.update({ where: { id: candidateId }, data: { wrongQuestionId: wrong.id, status: 'collected', card,
         solution: { candidateId, revision: candidate.revision + 1, answer: card.correctAnswer, explanation: card.analysis }, revision: { increment: 1 } } })
       await this.fenceChangedContext(tx, userId, candidateId, candidate.card, card, initial.batch.contractVersion)
-      const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId, ...(initial.batch.contractVersion >= 2 ? { status: { not: 'superseded' } } : {}) }, select: { selected: true, status: true, regions: true } })
+      const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId, ...(initial.batch.contractVersion >= 2 ? { status: { not: 'superseded' } } : {}) }, select: { selected: true, status: true, regions: true, source: true, review: true } })
       const pages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true } })
-      const processedPages = new Set(remaining.flatMap(item => (item.regions as Region[]).map(region => region.pageId)))
-      if (initial.batch.collectionStyle !== 'manual_single' && remaining.every(item => item.status === 'collected' || (initial.batch.contractVersion < 2 && !item.selected)) && pages.every(page => processedPages.has(page.id))) {
+      const processedPages = new Set(remaining.flatMap(candidatePageIds))
+      if (initial.batch.collectionStyle !== 'manual_single' && remaining.every(item => wholePageResolved(item) || (initial.batch.contractVersion < 2 && !item.selected)) && pages.every(page => processedPages.has(page.id))) {
         await tx.photoStudyBatch.update({ where: { id: candidate.batchId }, data: { status: 'completed' } })
       }
       const result = { candidateId, wrongQuestionId: wrong.id, error: null }
@@ -126,9 +130,9 @@ export class PhotoCollectionService {
     if (initial.revision !== expectedRevision || initial.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
     const card = this.card(initial)
     const cached = initial.solution as SolveView | null
-    const binding = await this.references?.waitForReference(userId, candidateId)
+    const binding = wholePageSource(initial) ? undefined : await this.references?.waitForReference(userId, candidateId)
     if (initial.status === 'source_ready' && !binding) throw new ConflictException('参考任务缺失，请重新识别')
-    const reviewed = binding ? await this.references!.requireReady(this.prisma, initial, binding) : await this.resolveReference(initial.batch.contractVersion, card, cached)
+    const reviewed = wholePageSource(initial) ? this.wholePageReference(initial) : binding ? await this.references!.requireReady(this.prisma, initial, binding) : await this.resolveReference(initial.batch.contractVersion, card, cached)
     if (!reviewed.correctAnswer?.trim() || !reviewed.analysis?.trim()) throw new ConflictException('解答未完成，请重试')
     return this.prisma.$transaction(async tx => {
       await this.lockReceipt(tx, userId, operation, requestId)
@@ -138,8 +142,8 @@ export class PhotoCollectionService {
       if (binding) await tx.$queryRaw`SELECT id FROM "photo_study_batches" WHERE id = ${initial.batchId}::uuid FOR UPDATE`
       const candidate = await this.ownedCandidate(userId, candidateId, tx)
       if (candidate.revision !== expectedRevision || candidate.batch.status === 'abandoned') throw new ConflictException('内容已更新，请重新加载')
-      const currentReference = binding ? await this.references!.requireReady(tx, candidate, binding) : reviewed
-      const completed = candidate.solution as SolveView | null
+      const currentReference = wholePageSource(candidate) ? this.wholePageReference(candidate) : binding ? await this.references!.requireReady(tx, candidate, binding) : reviewed
+      const completed = wholePageSource(candidate) ? null : candidate.solution as SolveView | null
       const result = { candidateId, revision: expectedRevision, answer: completed?.answer ?? currentReference.correctAnswer, explanation: completed?.explanation ?? currentReference.analysis }
       const card = { ...(candidate.card as any), correctAnswer: result.answer, analysis: result.explanation }
       const saved = await tx.photoStudyCandidate.updateMany({ where: { id: candidateId, revision: expectedRevision }, data: { solution: result, card, ...(binding ? { status: 'ready' } : {}) } })
@@ -150,11 +154,17 @@ export class PhotoCollectionService {
     })
   }
 
+  private wholePageReference(candidate: { source?: unknown; regions: unknown; review?: unknown; card: unknown; status: string }) {
+    const review = wholePageReview(candidate)
+    if (!review || ['pending', 'excluded'].includes(review.decision) || !review.current.correctAnswer.trim() || !review.current.analysis.trim()) throw new ConflictException('请先核对参考答案和判定')
+    if (!validPhotoChoiceAnswer(this.card(candidate), review.current.correctAnswer)) throw new ConflictException(PHOTO_CHOICE_ANSWER_ERROR)
+    return { correctAnswer: review.current.correctAnswer, analysis: review.current.analysis }
+  }
+
   private async resolveReference(contractVersion: number, card: UploadedWrongQuestionCard, cached: SolveView | null): Promise<{ correctAnswer: string; analysis: string }> {
     const saved = cached ? { correctAnswer: cached.answer, analysis: cached.explanation } : { correctAnswer: card.correctAnswer, analysis: card.analysis }
     if (!(contractVersion >= 2)) return cached ? saved : this.ai.reviewUploadedQuestion(card, true)
-    const labels = typeof saved.correctAnswer === 'string' ? saved.correctAnswer.toUpperCase().split(/[,，、\s]+/).filter(Boolean) : []
-    const validChoice = !['choice', 'single_choice', 'multiple_choice'].includes(card.type) || (labels.length > 0 && new Set(labels).size === labels.length && (card.type === 'multiple_choice' || labels.length === 1) && labels.every(label => card.options.some(option => option.label.toUpperCase() === label)))
+    const validChoice = validPhotoChoiceAnswer(card, saved.correctAnswer)
     if (saved.correctAnswer?.trim() && saved.analysis?.trim() && validChoice) return saved
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(new ConflictException('单次识别超过45秒，已完成结果已保留，请重试')), 45_000)

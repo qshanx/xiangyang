@@ -6,8 +6,9 @@ import { proxyFetch } from '../common/proxy-fetch'
 import { AdapterRegistry } from './adapters/adapter-registry'
 import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../learning-core/ports/chat-completion.port'
 import { STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING, type ChatModelRoute } from '../learning-core/public/v1/chat-model-route'
-import { modelAgentFingerprint, readVerifiedCoachAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
+import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedPhotoAgentCapability } from '../learning-core/coach-agent/coach-agent-capability'
 import { probeCoachAgentCapability } from './coach-agent-capability-probe'
+import { PHOTO_OFFICIAL_AGENT_FETCHER, PhotoOfficialChatCompletionPort, photoOfficialRoute, type PhotoOfficialFetcher } from './adapters/photo-official-chat-completion.adapter'
 
 @Injectable()
 export class AiModelsService {
@@ -18,6 +19,7 @@ export class AiModelsService {
     private readonly adapterRegistry: AdapterRegistry,
     @Optional() @Inject(CHAT_COMPLETION_PORT) private readonly agentPort?: ChatCompletionPort,
     @Optional() @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING) private readonly agentRouting: ChatModelRoute = { resolve: () => null },
+    @Optional() @Inject(PHOTO_OFFICIAL_AGENT_FETCHER) private readonly photoAgentFetcher: PhotoOfficialFetcher = proxyFetch,
   ) {}
 
   async findAll(query: { page?: number; pageSize?: number; keyword?: string; status?: string }) {
@@ -135,7 +137,15 @@ export class AiModelsService {
       systemPrompt: m.systemPrompt,
       fallbackModel: fallbackInfo,
       agentCapability: readVerifiedCoachAgentCapability(m, this.agentRouting.resolve(m) || ''),
+      photoAgentCapability: this.photoCapability(m),
     } as any
+  }
+
+  private photoCapability(model: any) {
+    try {
+      const route = photoOfficialRoute(model)
+      return readVerifiedPhotoAgentCapability(model, route.modelAlias, route.routeRevision)
+    } catch { return null }
   }
 
   async create(dto: CreateAiModelDto, operatorId: number, ip: string) {
@@ -227,7 +237,11 @@ export class AiModelsService {
       data.lastTestedAt = null
     }
 
-    if (modelAgentFingerprint({ ...existing, ...data }) !== modelAgentFingerprint(existing)) data.agentCapability = Prisma.JsonNull
+    if (modelAgentFingerprint({ ...existing, ...data }) !== modelAgentFingerprint(existing)) {
+      data.agentCapability = Prisma.JsonNull
+      data.photoAgentCapability = Prisma.JsonNull
+    }
+    if (data.isActive !== undefined && data.isActive !== existing.isActive) data.photoAgentCapability = Prisma.JsonNull
 
     const updated = await this.prisma.aiModel.update({
       where: { id },
@@ -345,16 +359,17 @@ export class AiModelsService {
   // 测试连接
   // ═════════════════════════════════════════════════════════════════
 
-  async revokeAgentCapability(id: number, operatorId: number, ip: string) {
+  async revokeAgentCapability(id: number, operatorId: number, ip: string, scope: 'coach' | 'photo' = 'coach') {
     await this.prisma.$transaction(async tx => {
-      const saved = await tx.aiModel.updateMany({ where: { id }, data: { agentCapability: Prisma.JsonNull } })
+      const saved = await tx.aiModel.updateMany({ where: { id }, data: scope === 'photo' ? { photoAgentCapability: Prisma.JsonNull } : { agentCapability: Prisma.JsonNull } })
       if (saved.count !== 1) throw new NotFoundException('AI模型不存在')
-      await this.audit(operatorId, 'revoke_agent', id, '撤销 Agent 能力证明', ip, tx)
+      await this.audit(operatorId, scope === 'photo' ? 'revoke_photo_agent' : 'revoke_agent', id, scope === 'photo' ? '撤销拍题官方图像工具能力证明' : '撤销 Agent 能力证明', ip, tx)
     })
-    return { success: true, message: '已关闭该模型的 Agent 能力，后续请求使用原有聊天方式。', capability: null }
+    return { success: true, message: scope === 'photo' ? '已关闭该模型的整页拍题工具能力，可继续人工框选。' : '已关闭该模型的 Agent 能力，后续请求使用原有聊天方式。', capability: null }
   }
 
-  async testAgentCapability(id: number, vision: boolean, operatorId: number, ip: string) {
+  async testAgentCapability(id: number, vision: boolean, operatorId: number, ip: string, scope: 'coach' | 'photo' = 'coach') {
+    if (scope === 'photo') return this.testPhotoAgentCapability(id, operatorId, ip)
     const model = await this.prisma.aiModel.findUnique({ where: { id } })
     if (!model) throw new NotFoundException('AI模型不存在')
     const backup = model.fallbackModelId == null ? null : await this.prisma.aiModel.findUnique({ where: { id: model.fallbackModelId } })
@@ -392,6 +407,27 @@ export class AiModelsService {
       await this.audit(operatorId, 'test_agent', id, 'Agent 主备独立协议核验未通过', ip)
       return { success: false, message: error instanceof BadRequestException ? error.message
         : 'Agent 协议核验未通过：请检查主备网关路由和模型的工具、流式及图像能力。' }
+    }
+  }
+
+  private async testPhotoAgentCapability(id: number, operatorId: number, ip: string) {
+    const model = await this.prisma.aiModel.findUnique({ where: { id } })
+    if (!model) throw new NotFoundException('AI模型不存在')
+    try {
+      const port = new PhotoOfficialChatCompletionPort(model, this.adapterRegistry, this.photoAgentFetcher)
+      const capability = await probeCoachAgentCapability(port, port.route.modelAlias, modelAgentFingerprint(model), true,
+        { configuredModel: model.modelCode, environment: 'configured-photo-official' })
+      if (!readVerifiedPhotoAgentCapability({ ...model, photoAgentCapability: capability }, port.route.modelAlias, port.route.routeRevision)) throw new Error('photo_probe_binding_invalid')
+      await this.prisma.$transaction(async tx => {
+        const saved = await tx.aiModel.updateMany({ where: { id, updatedAt: model.updatedAt }, data: { photoAgentCapability: capability } })
+        if (saved.count !== 1) throw new BadRequestException('模型配置已改变，请重新核验。')
+        await this.audit(operatorId, 'test_photo_agent', id, '拍题官方通道图像、工具往返与流式协议核验通过', ip, tx)
+      })
+      return { success: true, message: '拍题官方通道的合成图片、工具往返与流式协议已通过；试卷识别效果仍需专项验收。', capability }
+    } catch (error) {
+      await this.prisma.aiModel.updateMany({ where: { id, updatedAt: model.updatedAt }, data: { photoAgentCapability: Prisma.JsonNull } })
+      await this.audit(operatorId, 'test_photo_agent', id, '拍题官方通道图像工具核验未通过', ip)
+      return { success: false, message: error instanceof BadRequestException ? error.message : '拍题工具核验未通过：请检查当前 DeepSeek/智谱官方模型的图片、工具和流式能力；可继续人工框选。' }
     }
   }
 

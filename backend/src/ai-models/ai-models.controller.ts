@@ -80,13 +80,15 @@ export class AiModelsController {
   }
 
   @Post(':id/test-agent') @Permission('ai_model:edit') @ActiveRole('admin_super')
-  testAgentCapability(@Param('id', ParseIntPipe) id: number, @Body() body: { vision?: boolean }, @Req() req: any) {
-    if (!body || Object.keys(body).some(key => key !== 'vision') || (body.vision !== undefined && typeof body.vision !== 'boolean')) throw new BadRequestException('核验参数无效')
-    return this.service.testAgentCapability(id, body.vision === true, req.user.id, req.ip || '127.0.0.1')
+  testAgentCapability(@Param('id', ParseIntPipe) id: number, @Body() body: { vision?: boolean; scope?: 'coach' | 'photo' }, @Req() req: any) {
+    if (!body || Object.keys(body).some(key => !['vision', 'scope'].includes(key)) || (body.vision !== undefined && typeof body.vision !== 'boolean')
+      || (body.scope !== undefined && !['coach', 'photo'].includes(body.scope)) || (body.scope === 'photo' && body.vision === false)) throw new BadRequestException('核验参数无效')
+    return this.service.testAgentCapability(id, body.scope === 'photo' || body.vision === true, req.user.id, req.ip || '127.0.0.1', body.scope)
   }
 
   @Delete(':id/agent-capability') @Permission('ai_model:edit') @ActiveRole('admin_super')
-  revokeAgentCapability(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.revokeAgentCapability(id, req.user.id, req.ip || '127.0.0.1')
+  revokeAgentCapability(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query('scope') scope?: 'coach' | 'photo') {
+    if (scope !== undefined && !['coach', 'photo'].includes(scope)) throw new BadRequestException('核验范围无效')
+    return this.service.revokeAgentCapability(id, req.user.id, req.ip || '127.0.0.1', scope)
   }
 }
