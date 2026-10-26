@@ -96,3 +96,24 @@ PASS rag-tests (2s)
 PASS rag-cases (0s)
 PASS backend-build (1s)
 ```
+
+恢复同例测试名后的最终代码提交`d21fd164bfd1f9099192cb7a9e059ca69a5c8dd8`再次执行正式入口，plan明确以`62df58d9d641842bef40b2d10c5b666b1f87336d`为base、范围为backend、变化文件为阶段测试与本证据文档；运行目录`.runtime/local-ci/20261027-023043-6915/`。原始`plan.json` SHA256为`e34fa98635b8ce40b5e8486a60e4f5fadce0e1104be5bdfc8b72a4b6206d39b6`，`backend.log`为`e2bf6ea931186578946ab98bee27d50bb20591d218f2bd891e417f62aef27872`，`summary.txt`为`e7e941dffcd819ce570dd66ed0eeca79073fb6f7fb5f389e0221b28cf46c5360`。实际输出原始摘录：
+
+```text
+检查范围：backend；计划：.runtime/local-ci/20261027-023043-6915/plan.json
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 555 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 823.635667
+  type: 'test'
+  ...
+PASS repository-safety (8s)
+PASS prisma (2s)
+PASS photo-study-migration (31s)
+PASS backend (421s)
+PASS test-center-postgres (5s)
+PASS rag-tests (2s)
+PASS rag-cases (0s)
+PASS backend-build (1s)
+CI 通过：d21fd164bfd1f9099192cb7a9e059ca69a5c8dd8。可推送后登记本地 CI 状态。
+```
