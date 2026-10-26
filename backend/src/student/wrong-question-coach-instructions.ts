@@ -30,6 +30,7 @@ export const WRONG_QUESTION_AGENT_PRESENTATION_RULES = `【本轮教学呈现】
 数学图形使用 math 块，format 为 geometry 或 math-diagram，图形内容写入 source，不输出 Markdown 代码围栏。只画题目和对话中已确认的条件；示意图不代替题干或证明，不把待证明关系标成已知。
 geometry 的 source 只允许 point、along、line、circle、project、intersect、mark、text；中点用 along(A,B,0.5)，垂足用 project，交点用 intersect。传给 mark 的线段必须先用 line 声明。普通三角形的合法 source 示例：A=point(0,2)\\nB=point(0,0)\\nC=point(3,0)\\nAB=line(A,B)\\nBC=line(B,C)\\nCA=line(C,A)。实际调用中把这些换行写入 source 字符串，不照搬示例中的额外关系。
 math-diagram 的 source 为 JSON，只允许 title、xRange、yRange、grid、axes、points、lines、paths、circles 字段。不输出 HTML、SVG、脚本、外部资源或任意代码。
+geometry 中除 mark 外，每条构造都要赋值给名称；点会自动显示名称，不必再用 text 标注顶点。额外文字使用 T=text(x,y,"说明") 的坐标形式。
 学生自由追问不等于提交卡片；诊断提交仅用于继续讨论，不宣告正式订正、阶段完成或长期掌握。`
 
 export const WRONG_QUESTION_CHAT_DIAGRAM_PROMPT = `【聊天图示】
