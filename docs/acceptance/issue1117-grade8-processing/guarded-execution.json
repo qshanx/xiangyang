@@ -7187,6 +7187,15 @@
     "importServiceSha256": "c4f8a5f051bc0d64a705f1c7776b170305ebc73ae9496caf76d4c1c08b952a43",
     "qualityTestSha256": "5ed1c2a1a17837ae1f049adcabc0dd936f25443a80e61dec10fa12a71951ca45",
     "importTestSha256": "d3a633ef60b2a1dc8fc5f9d12ef5418b5c22be01e67c1644eeab3f2ad2295ec8",
+    "groundingVerifierSha256": "6265e7c39f386022a5d93db151e97eb20dd52e001cf746533a42384a2f7d34b9",
+    "groundingVerification": {
+      "ragBlocks": 165,
+      "expectedKnowledgePoints": 79,
+      "aiDerivedSummaries": 79,
+      "fullyGrounded": 79,
+      "missingGrounding": 0,
+      "result": "passed"
+    },
     "badPhrasesRemoved": 4,
     "sourceIdentityChanged": false,
     "questionCardsChanged": false,
