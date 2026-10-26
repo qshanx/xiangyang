@@ -16,7 +16,7 @@ Spec: docs/specs/2026-10-02-collaboration-quality-gates.md
 
 正式入口核对已提交、干净代码树、local-ci 证明和签发环境。没有可复用结果时，以现有 Codex 登录态运行两个新只读进程。Standards / Spec 各用独立上下文，包含固定 Git 差异、跟踪文件快照、Spec、Issue 全部分页评论和项目标准。进程使用 `--ignore-user-config`，不继承共享用户配置中的模型、MCP 和 Agent 设置，并显式关闭 `features.apps`、`features.multi_agent`；不修改全局配置或凭据。沙箱限制文件写入，审查指令禁止运行 CI、推送、发送消息和读取快照外内容；它不构成仅能读取该目录的操作系统隔离。问题修复仍由实施 Agent 负责。
 
-完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
+完整需求和差异原样写入固定快照内 `.pr-review-input/requirements.json`、`diff.patch`，默认以短启动提示要求审查员读取全部材料，长内容分段或结构化核对；不内联全部历史证据而触发 CLI 单次输入长度限制，不删减、摘要或过滤历史失败。该目录名已存在时拒绝覆盖。原始 UTF-8 需求字节的 SHA256 继续作为 `requirementsHash`，相同材料另存于本轮 `.runtime/pr-agent-review/` 供复核；模型、独立进程、判定门槛和最终需求漂移复核均保持。
 
 [PR 工程错题本](pr-review-lessons.md) 是两轴审查固定加载的经验输入。审查员读取当前版本及 base 版本，按每条的触发条件记录适用性、证据或不适用理由；已转正规则同时核对其正式规范主源，不能只看错题本摘要。当前正式增量是 [回归行为证据](spec-contract.md#regression-behavior-evidence)：适用的必需行为缺少验证时，不能给出依赖它的通过结论。候选仅提供复核线索，其本身不新增阻断；发现既有标准、已批准 Spec 违规或实际缺陷仍按原门槛报告。Done right 用于复用正确方法，不充当本次执行证据，也不计入 Seen。
 
@@ -35,3 +35,13 @@ Codex 原生 hook 的 `agent` / `prompt` handler 当前只被解析而跳过，�
 这套入口和原生工具钩子不能强制网页或其他客户端遵守，不能宣称 GitHub 服务端已强制审查。服务端保护需另行配置可信状态和 ruleset；本次不更改平台策略。
 
 官方依据：[Codex hooks](https://learn.chatgpt.com/docs/hooks)、[原生信任](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)、[非交互执行](https://developers.openai.com/codex/noninteractive)。项目验收合同见 `spec-contract.md`，功能图见 `../product/function-map.md`。
+
+## 修复后的增量复核
+
+有本工作区已完成的正式审查时，可显式设置 `PR_REVIEW_FOLLOWUP` 为该审查目录的绝对路径（也可用 `.runtime/pr-agent-review/` 下目录名），再运行上述 `run` 或 `verified-pr.sh create`。后续 `verify` 和创建过程保持相同环境变量；不设置时仍为原完整审查。选择最近一次已完成且与本次修复对应的结果，失败结果也可作为问题基线，不能跳过更新的已知问题。
+
+入口校验基线原始材料、需求哈希、Git head/tree/base/策略、运行配置、两轴原始输出、24 小时有效期及祖先关系。缺失、损坏或不匹配直接停止，不自动退回完整审核。新快照保留原 pass/fail/not_verified 和全部问题，追加基线后的代码、主干及结构化需求差异；完整当前材料继续原样保存。
+
+Standards / Spec 仍使用两个独立只读上下文，聚焦原问题、修复及受影响行为。未受变化影响且证据充分的结论可注明基线后继承；原问题必须逐项给出 `resolutions` 证据，未解决问题保持失败。当前全部 AC、P0/P1 和真实验收层级要求不变。只因主干前移或文档整理，不重做无关部分的完整语义审核；具体影响扩大才扩展核对。
+
+增量上下文与两轴新结果共同绑定当前需求哈希、版本及审查策略，只有当前输入完全相同才能复用。CI 签发、推送及创建前漂移核验保持不变；增量复核不授予发布权限，也不将旧失败直接转换为通过。
