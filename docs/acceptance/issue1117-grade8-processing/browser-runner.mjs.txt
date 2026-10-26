@@ -1,10 +1,12 @@
 import {createRequire} from 'node:module'
 import fs from 'node:fs/promises'
+import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 const require=createRequire(process.cwd()+'/frontend/package.json'),puppeteer=require('puppeteer-core')
-const root='/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-staging/textbook-batches/aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7/grade8-env-rerun-20261026/guarded-r2',output=root+'/compiled'
+const root='/Users/daoer/D 盘/PythonProject/电商/xiangyang/.local-staging/textbook-batches/aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7/grade8-env-rerun-20261026/guarded-r5',output=root+'/compiled'
 const bank=JSON.parse(await fs.readFile(output+'/question-bank.json','utf8')).questions,points=JSON.parse(await fs.readFile(output+'/knowledge-points.json','utf8'))
 const browser=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--no-sandbox']})
+const publicRoot=process.cwd()+'/docs/acceptance/issue1117-grade8-processing';
 const results=[],errors=[];const assert=(value,message)=>{if(!value)throw Error(message)}
 await fs.mkdir(root+'/screenshots',{recursive:true})
 try{
@@ -12,18 +14,19 @@ try{
  const openSection=async(code)=>{await page.locator(`#toc button[data-section="${code}"]`).click()}
  for(const width of [320,390,430,1024,1440]){
   await page.setViewport({width,height:1000});await page.goto(pathToFileURL(output+'/reader-preview.html').href);await page.waitForSelector('#body article')
+  await openSection('3-3');await page.locator('#tabs button:nth-child(4)').click();const wideTable=await page.$$eval('#body .table-scroll',xs=>xs.map(el=>({columns:el.querySelector('tr')?.children.length,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth})).sort((a,b)=>b.columns-a.columns)[0]);assert(wideTable.columns===15,'actual fifteen-column table missing');assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'wide table caused page overflow '+width);await page.screenshot({path:root+`/screenshots/wide-table-${width}.png`});
   await openSection('1-2');assert(await page.$$eval('#body article',xs=>xs.length)===points.filter(p=>p.sectionCode==='1-2').length,'whole lesson points')
   const chosen=points.find(p=>p.sectionCode==='1-2');await page.select('#point',chosen.key)
   assert(await page.$$eval('#body article',xs=>xs.length)===1,'selected point isolation')
   assert(await page.$eval('#body h2',x=>x.textContent)===chosen.name,'selected point name')
-  await page.$eval('main',el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:root+`/screenshots/knowledge-${width}.png`})
+  await page.$eval('main',el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:root+`/screenshots/knowledge-${width}.png`}); const redaction=await page.addStyleTag({content:'#body figure,#body table,#body details .copy{visibility:hidden!important}'});await page.screenshot({path:publicRoot+`/knowledge-${width}.png`});await redaction.evaluate(el=>el.remove())
   await page.locator('#tabs button:nth-child(4)').click()
   const filenames=await page.$$eval('#body a[href^="questions/"]',xs=>xs.map(x=>x.getAttribute('href')))
   const expected=bank.filter(q=>q.sectionCode==='1-2'&&q.knowledgePointKeys.includes(chosen.key)&&!['example','worked_example'].includes(q.kind)&&!/activity|explor|thinking/.test(q.kind)).map(q=>q.jsonFile)
   assert(JSON.stringify(filenames)===JSON.stringify(expected),'selected point question relations')
   assert(filenames.length>0,'actual exercise download link')
-  const card=JSON.parse(await fs.readFile(output+'/'+filenames[0],'utf8'));assert(card.question.scoreable===false&&card.question.stem.length>0,'standalone original JSON')
-  await page.$eval('main',el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:root+`/screenshots/practice-${width}.png`})
+  await Promise.all([page.waitForNavigation(),page.locator('#body a[href="'+filenames[0]+'"]').click()]);const viewedJson=await page.$eval('pre',el=>el.textContent);const card=JSON.parse(viewedJson);assert(card.question.key===bank.find(q=>q.jsonFile===filenames[0]).key&&card.question.scoreable===false&&card.question.stem.length>0,'actual browser opened original JSON');const downloadSha256=createHash('sha256').update(viewedJson).digest('hex');const downloaded=Buffer.from(viewedJson);await page.goBack();await page.waitForSelector('#body article');await openSection('1-2');await page.select('#point',chosen.key);await page.locator('#tabs button:nth-child(4)').click()
+  await page.$eval('main',el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:root+`/screenshots/practice-${width}.png`}); const mask=await page.addStyleTag({content:'#body .copy,#body figure,#body table{visibility:hidden!important}'});await page.screenshot({path:publicRoot+`/practice-${width}.png`});await mask.evaluate(el=>el.remove())
   await page.locator('#body .page').click();await page.waitForFunction(()=>document.querySelector('dialog[open] img')?.naturalWidth>1000)
   await page.screenshot({path:root+`/screenshots/source-${width}.png`});await page.locator('dialog>button').click()
   await openSection('5-1');await page.locator('#tabs button:nth-child(2)').click();const text=await page.$eval('#body',x=>x.innerText)
@@ -31,7 +34,7 @@ try{
   await openSection('3-1');await page.locator('#tabs button:nth-child(4)').click();assert(!(await page.$eval('#body',x=>x.innerText)).includes('images/4b224'),'no generated image token in reading')
   await openSection('4-1');await page.locator('#tabs button:nth-child(1)').click();await page.select('#point','4-1:kp:translation-correspondence');await page.waitForFunction(()=>[...document.querySelectorAll('#body img')].every(img=>img.complete&&img.naturalWidth>0));await page.$eval('main',el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:root+`/screenshots/geometry-${width}.png`})
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);assert(!overflow,'page overflow '+width)
-  results.push({width,pointScope:true,questionJson:true,fullResolutionSource:true,repairedThinking:true,overflow:false})
+  results.push({width,pointScope:true,questionJson:true,downloadSha256,downloadBytes:downloaded.length,fullResolutionSource:true,wideTable,repairedThinking:true,overflow:false})
  }
  await page.setViewport({width:1440,height:1000});const sections=await page.$$eval('#toc button',xs=>xs.map(x=>x.dataset.section))
  for(const code of sections){await openSection(code);await page.locator('#tabs button:nth-child(5)').click();assert(await page.$$eval('#body article',xs=>xs.length)>0,'empty original section '+code)}
