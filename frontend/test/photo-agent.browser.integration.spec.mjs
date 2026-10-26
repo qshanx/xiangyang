@@ -167,10 +167,16 @@ test('refresh restores an in-flight whole-page run and cancel binds its existing
   try {
     await f.page.waitForFunction(() => document.body.textContent.includes('停止整页识别'))
     await f.reload()
-    await f.click('停止整页识别')
-    await f.page.waitForFunction(() => document.body.textContent.includes('人工框选题目') && ![...document.querySelectorAll('button')].some(node => node.textContent.includes('停止整页识别')))
+    await Promise.all([
+      f.page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/transcribe/cancel') && response.request().method() === 'POST' && response.status() === 200),
+      f.click('停止整页识别'),
+    ])
+    await f.page.waitForFunction(() => document.querySelector('[aria-label="整页识别未完成"]')?.textContent.includes('人工框选题目') && !document.querySelector('[aria-label="整页识别进度"]'))
     assert.equal(f.writes.some(write => write.path.endsWith('/transcribe')), false)
-    assert.equal(f.writes.find(write => write.path.endsWith('/transcribe/cancel')).body.requestId, 'existing-run')
+    const cancellations = f.writes.filter(write => write.path.endsWith('/transcribe/cancel'))
+    assert.equal(cancellations.length, 1)
+    assert.equal(cancellations[0].body.requestId, 'existing-run')
+    assert.equal(f.batch.pages[0].agent.status, 'cancelled')
     assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
 })
