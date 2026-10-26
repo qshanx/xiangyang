@@ -17,7 +17,10 @@ import {
 } from './document-versioning.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { textbookEmbeddingTarget } from '../rag/textbook-embedding-policy'
-import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
+import {
+  DOCUMENT_VERSION_QUALITY_POLICY_VERSION,
+  DocumentVersionQualityReviewService,
+} from './document-version-quality-review.service'
 
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
@@ -319,7 +322,7 @@ export class DocumentImportService {
 
   private versionedPolicyFingerprint(documentKind: 'textbook' | 'generic', mode: 'lexical' | 'vector', model?: string, dimension?: number): string {
     return createHash('sha256')
-      .update(`document-version-import/v2|${documentKind}|${mode}|${model || ''}|${dimension || ''}|textbook-semantic-quality/v1`)
+      .update(`document-version-import/v2|${documentKind}|${mode}|${model || ''}|${dimension || ''}|${DOCUMENT_VERSION_QUALITY_POLICY_VERSION}`)
       .digest('hex')
   }
 

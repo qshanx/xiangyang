@@ -7179,6 +7179,20 @@
     "questionChunkLeaks": 0,
     "productionImported": false
   },
+  "qualityPolicyRemediation": {
+    "policyVersion": "textbook-semantic-quality/v2",
+    "canonicalSemanticPointsSha256": "464c3c1999be45a033e7cb44effa7326ff259095b184dd9e960beff74a0077ac",
+    "bookPackageSha256": "5a25cb75d65db80838f03b90368b5f54874d6159e339f6fd785e506480cd0fa2",
+    "qualityServiceSha256": "c2ad841c5102ce2ef26f18415341ae0ca6075c695838516eb4f18d663f0e0d14",
+    "importServiceSha256": "c4f8a5f051bc0d64a705f1c7776b170305ebc73ae9496caf76d4c1c08b952a43",
+    "qualityTestSha256": "5ed1c2a1a17837ae1f049adcabc0dd936f25443a80e61dec10fa12a71951ca45",
+    "importTestSha256": "d3a633ef60b2a1dc8fc5f9d12ef5418b5c22be01e67c1644eeab3f2ad2295ec8",
+    "badPhrasesRemoved": 4,
+    "sourceIdentityChanged": false,
+    "questionCardsChanged": false,
+    "manifestChanged": false,
+    "humanApproval": false
+  },
   "nativeCompatibilityChecks": {
     "unitTests": {
       "tests": 10,
@@ -7194,7 +7208,7 @@
     "parts": 511,
     "losslessImagesPixelVerified": 325,
     "packageHashes": {
-      "book-package.v3.json": "a6315935bcb2c283e1cb1759f610e102fa5a905359441635d174e404b036b515",
+      "book-package.v3.json": "5a25cb75d65db80838f03b90368b5f54874d6159e339f6fd785e506480cd0fa2",
       "question-cards.v3.json": "5439e65ece3eee742086c4b6b09936f2569559ee2bd677d65b5789a0bca6e642",
       "import-manifest.json": "2b20febd61dc4597f32c0adb6550324e7c323d354a632bb94db7dc91f5da4abe"
     },
@@ -7756,7 +7770,7 @@
   },
   "actualIngress": {
     "entry": "VerifiedTextbookImportService.prepare + DocumentVersionArtifactCompiler.compile",
-    "bookBytes": 40558171,
+    "bookBytes": 40558344,
     "accepted": 1,
     "sourceHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
     "counts": {
