@@ -808,7 +808,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     if (sourceKbId) await prisma.knowledgeBase.deleteMany({ where: { id: sourceKbId } }).catch(() => undefined)
     await prisma.user.deleteMany({ where: { id: { in: [userId, outsiderId].filter((id): id is number => id !== undefined) } } }).catch(() => undefined)
     await prisma.$disconnect()
-    fixtureVectorGate.failuresRemaining = 0
+    fixtureVectorGate.embeddingFailuresRemaining = 0
     fixtureVectorGate.vectors.clear()
     process.chdir(previousCwd)
     if (previousCutover === undefined) delete process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER
