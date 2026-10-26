@@ -190,6 +190,8 @@ bash .runtime/grade8-vector/run-vector-native-pg.sh
 - 旧哈希原始 TAP：`/private/tmp/grade8-jsonb-vector-red.tap`，SHA256 `1e3942cedddff9bd6b2d2383d39df92c239375ce5a52c79e40540ae9cecc7b32`，`0/1`，失败码为 `VECTOR_PROMOTION_VECTOR_HASH_MISMATCH`。
 - 十二位规范化原始 TAP：`/private/tmp/grade8-jsonb-vector-green.tap`，SHA256 `7dd2d8df2fb5f39f664a221b0a5bb1a083ead451ec05dbe2b74ea0fd819852cd`，`1/1`；回读 25 个向量、1024 维和 1883 条内容，pointer 完成切换并通过同回执重放。
 
+实现提交 `d9f8a7688ce77e77754df43367d26e1b569164dd` 的正式默认入口自动选择 backend，运行目录 `.runtime/local-ci/20261027-034703-45314/`。`plan.json` SHA256 为 `c20c1e9a9d237ffe37daaf3c74dace7196369819188d6821beb063a94c0d028e`，`backend.log` 为 `5dfa830d0ade340350945c68a55802a49e68b28ce0781b80a6e010f3dd3f91ad`，`summary.txt` 为 `1ef78e268787426df0b737b10a729514ba6df14252e4edf6dea2492c7f5a6fe6`。repository-safety、Prisma、数据库迁移、backend、test-center PostgreSQL、RAG、RAG cases 与 backend build 全部通过；未运行无关 frontend、OCR 或 gateway 全量。
+
 ### AC-18 实现提交正式门禁
 
 提交`374f8ca1d98da4df0d1c70c72826a032b0f745f7`执行`bash scripts/local-ci.sh`，自动计划为backend、基线`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`。运行目录`.runtime/local-ci/20261027-030501-67112/`；`plan.json` SHA256为`6b0265bce6dcfecad0293b0ccde393dddcf1c530af5c8ebc6565ed7747841db6`，`backend.log`为`37519531c13821612cee9eb95ecb475ded5afb18d5a272a8633b326ea959daad`，`summary.txt`为`85696db99189430d93e4491011e665a6d9b7b5d11aaf51f225d5f63cfd005aa4`。原始摘要：
