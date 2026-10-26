@@ -87,3 +87,23 @@
 ![edit-focus-smart-blue-390.png](edit-focus-smart-blue-390.png)
 
 ![edit-focus-smart-blue-1440.png](edit-focus-smart-blue-1440.png)
+
+## ElButton 修复后截图更新
+
+三个新增操作沿用正式 ElButton，整页预览通过真实点击打开/关闭；本轮同名截图替换此前快照，其当前 SHA256 如下，旧摘要仅属历史。来源 `20261026-211439-92410`，关联 [HTTP 补验](http-duplicate-review-fix.md)。
+
+```json
+{
+  "review-garden-320.png": "7092d1881c62f3b8e8f1e9bfd6162587f0afee00cf8e7c6bae6540dbdd32291d",
+  "review-garden-390.png": "955575f1d4c43f00b4706af5fe6609e844cecac8271fb61da6a173699769ccdf",
+  "review-garden-430.png": "211e0bd3dab6c5a8eb3f6ed458061553435fa03ab2496980c24ca4b3a7f972f1",
+  "review-garden-1024.png": "6870c19af52a853fd67a1b08f884ef1efffc52b8c3b1d3cde527307e93bd1fa4",
+  "review-garden-1440.png": "16299fec5950bf53bfe640e33b8847e94fa5ce25dd45e0e939a17056676d8bd0",
+  "review-smart-blue-390.png": "6ce0ff1486b49bf1957b97c9a2c3ba5536ec01cfb5bec4e0074a8542539a3366",
+  "review-smart-blue-1440.png": "f9d59b491b8dc30cf0a72fed91ff59015c8c6daa885a2552422e395c4f57500a",
+  "edit-focus-garden-390.png": "19d12e65f2160ceb72f82d121d77d0abcad31ac5881252c57d9a08c5a7e9b48d",
+  "edit-focus-garden-1440.png": "089eae360d4b3f1837b3e1e8fbb4f3f7729dac6dc4133a0be5fa5d0b90d08e91",
+  "edit-focus-smart-blue-390.png": "1ce1219b6f130fffaf977401dc511fb4d53aeb6166612cd85f510ebdcbb37452",
+  "edit-focus-smart-blue-1440.png": "339cd4f035503801a34f1febf4930c4fab244b4f0a2e45a95d6b8bfbf56dba53"
+}
+```

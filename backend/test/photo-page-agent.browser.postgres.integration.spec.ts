@@ -218,6 +218,10 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.deepEqual(initial.candidates.map((candidate: any) => candidate.selected), [true, false, false])
       assert.equal(await page.$eval('.collection-primary', (button: HTMLButtonElement) => button.disabled), true)
       await page.waitForSelector('.whole-page-original img')
+      assert.equal(await page.$eval('.whole-page-original button', (node: Element) => node.classList.contains('el-button')), true)
+      await click('放大查看整页原图')
+      await page.waitForSelector('[aria-label=图片预览] img', { visible: true })
+      await click('关闭预览，继续添加')
       assert.equal(await page.$('.original-panel .region-stage'), null)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body')!.scrollWidth > document.querySelector('.content-body')!.clientWidth + 1), false)
       await reload(batchId); await page.waitForSelector('.whole-page-review')
@@ -409,6 +413,67 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       guarded = await call(`photo-study/batches/${guarded.id}/candidates/${item.id}`, 'PATCH', { expectedRevision: guarded.candidates[0].revision, requestId: randomUUID(), patch: { selected: true } })
       await collectUnconfirmed(guarded)
       t.diagnostic('real Controller collection guards: unreviewed and edited-after-review commands rejected with no formal wrong-question writes')
+    }
+    // Exercise duplicate rejection at the authenticated HTTP boundary as well
+    // as the transaction owner: different batches/books/answers cannot bypass it.
+    {
+      sample = 'http-duplicate-guards'
+      const startCount = await prisma.wrongQuestion.count({ where: { userId: user.id } })
+      const bookA = await call('wrong-question-notebooks', 'POST', { name: 'HTTP 原错题本' })
+      const bookB = await call('wrong-question-notebooks', 'POST', { name: 'HTTP 新错题本' })
+      const title = `HTTP 查重 ${randomUUID()}：选择 1+1 的结果`
+      const options = [{ label: 'A', content: '2' }, { label: 'B', content: '3' }]
+      const prepare = async (targetNotebookId: number, cardPatch: Record<string, unknown> = {}, correctAnswer = 'A') => {
+        let view = await call('photo-study/batches', 'POST', { mode: 'collect', targetNotebookId, requestId: randomUUID() })
+        const form = new FormData(); form.append('requestId', randomUUID()); form.append('file', new Blob([Uint8Array.from(image)], { type: 'image/png' }), 'duplicate-page.png')
+        const uploaded = await fetch(`${base}/api/student/photo-study/batches/${view.id}/pages`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+        assert.equal(uploaded.status, 201); view = (await uploaded.json() as any).data
+        view = await call(`photo-study/batches/${view.id}/acquisition`, 'POST', { action: 'end', expectedRevision: view.revision, requestId: randomUUID() })
+        view = await call(`photo-study/pages/${view.pages[0].id}/transcribe`, 'POST', { expectedBatchRevision: view.revision, requestId: randomUUID() })
+        const item = view.candidates[0]
+        return call(`photo-study/candidates/${item.id}/review`, 'POST', { expectedRevision: item.revision, expectedBatchRevision: view.revision, requestId: randomUUID(), card: { ...item.card, title, type: 'single_choice', options, userAnswer: 'B', ...cardPatch }, assessment: { verdict: 'wrong', correctAnswer, analysis: '人工核对，保留当前作答和参考答案。' }, decision: 'collect' })
+      }
+      const collect = async (view: any) => {
+        const item = view.candidates[0]
+        const response = await request(`photo-study/batches/${view.id}/collect`, 'POST', { expectedBatchRevision: view.revision, targetNotebookId: view.targetNotebookId, candidates: [{ id: item.id, expectedRevision: item.revision }], requestId: randomUUID() })
+        assert.equal(response.status, 200)
+        const result = (await response.json() as any).data
+        t.diagnostic(JSON.stringify({ boundary: 'real-http-duplicate', status: response.status, batchId: view.id, targetNotebookId: view.targetNotebookId, result }))
+        return result[0]
+      }
+      const first = await prepare(bookA.id), accepted = await collect(first)
+      assert.equal(accepted.error, null); assert.ok(accepted.wrongQuestionId)
+      const original = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: accepted.wrongQuestionId } })
+      let duplicate = await prepare(bookB.id, { userAnswer: 'A' }, 'B')
+      const before = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: duplicate.candidates[0].id } })
+      const rejected = await collect(duplicate)
+      assert.equal(rejected.wrongQuestionId, null); assert.match(rejected.error, /已有相同题目/)
+      assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: original.id } }), original)
+      assert.deepEqual(await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: before.id } }), before)
+      assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), startCount + 1)
+      const restored = await call(`photo-study/batches/${duplicate.id}`)
+      assert.equal(restored.revision, duplicate.revision); assert.equal(restored.status, 'draft'); assert.equal(restored.candidates[0].review.decision, 'collect')
+      const incomplete = await request(`photo-study/batches/${duplicate.id}/complete`, 'POST', { expectedRevision: duplicate.revision, requestId: randomUUID() })
+      assert.equal(incomplete.status, 409); assert.match(await incomplete.text(), /逐题核对/)
+      for (const id of duplicate.candidates.map((item: any) => item.id)) {
+        const item = duplicate.candidates.find((item: any) => item.id === id)
+        duplicate = await call(`photo-study/candidates/${id}/review`, 'POST', { expectedRevision: item.revision, expectedBatchRevision: duplicate.revision, requestId: randomUUID(), card: item.card, assessment: item.review.current, decision: 'excluded' })
+      }
+      await call(`photo-study/batches/${duplicate.id}/complete`, 'POST', { expectedRevision: duplicate.revision, requestId: randomUUID() })
+      assert.equal((await call(`photo-study/batches/${duplicate.id}`)).status, 'completed')
+      for (const patch of [{ title: title.replace('1+1', '1-1') }, { options: [{ label: 'A', content: '2' }, { label: 'B', content: '-3' }] }]) {
+        assert.equal((await collect(await prepare(bookB.id, patch))).error, null, 'HTTP keeps distinct symbols and options separate')
+      }
+      const concurrentTitle = `${title} 并发样例`
+      const concurrent = [await prepare(bookA.id, { title: concurrentTitle }), await prepare(bookB.id, { title: concurrentTitle })]
+      const results = await Promise.all(concurrent.map(collect))
+      assert.equal(results.filter(result => result.wrongQuestionId).length, 1)
+      const failed = results.findIndex(result => result.error !== null)
+      assert.match(results[failed].error, /已有相同题目/)
+      assert.equal((await call(`photo-study/batches/${concurrent[failed].id}`)).candidates[0].wrongQuestionId, null)
+      assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), startCount + 4)
+      assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: original.id } }), original)
+      t.diagnostic('real HTTP duplicate verification: cross-batch/book and changed answers rejected; original/candidate unchanged; explicit exclusion completes; changed symbols/options remain distinct; concurrent requests create exactly one record; PostgreSQL and GET projections read back')
     }
     assert.deepEqual(errors, [])
   } catch (error) {

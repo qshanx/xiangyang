@@ -15,7 +15,7 @@ function candidate(n, verdict) {
 function initialBatch() {
   return { id: 'agent-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [{ id: 'agent-page', order: 0, width: 1024, height: 1536 }], candidates: [] }
 }
-async function openFixture(width, configure = () => {}) {
+async function openFixture(width, configure = () => {}, theme = 'garden') {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), batch = initialBatch(), writes = [], errors = []
@@ -23,7 +23,7 @@ async function openFixture(width, configure = () => {}) {
   configure(fixture)
   page.setDefaultTimeout(9000)
   await page.setViewport({ width, height: 900, hasTouch: width < 769 })
-  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'whole-page-ui-fixture'); localStorage.setItem('xy-role', 'student') })
+  await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'whole-page-ui-fixture'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
   await page.setRequestInterception(true)
   page.on('pageerror', error => errors.push(error.message))
   page.on('request', request => {
@@ -159,17 +159,25 @@ test('editing a whole-page source clears its old answer and retains the original
   } finally { await f.browser.close() }
 })
 
-test('refresh restores an in-flight whole-page run and cancel binds its existing request', { skip: !base || !chrome, timeout: 30_000 }, async () => {
-  const f = await openFixture(390, fixture => {
+for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]) test(`refresh restores an in-flight whole-page run and cancel binds its existing request ${theme} ${width}px`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(width, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'running', requestId: 'existing-run', deadlineAt: new Date(Date.now() + 60_000).toISOString(), message: null }
-  })
+  }, theme)
   try {
     await f.page.waitForFunction(() => document.body.textContent.includes('停止整页识别'))
     await f.reload()
+    assert.equal(await f.page.$eval('.app-main-layout', node => node.dataset.studentStyle), theme)
+    const focusAction = async selector => {
+      await f.page.waitForSelector(selector)
+      for (let i = 0; i < 60 && !await f.page.$eval(selector, node => node === document.activeElement); i++) await f.page.keyboard.press('Tab')
+      const focus = await f.page.$eval(selector, node => ({ active: node === document.activeElement, formal: node.classList.contains('el-button'), visible: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle, width: parseFloat(getComputedStyle(node).outlineWidth) }))
+      assert.deepEqual(focus, { active: true, formal: true, visible: true, outline: 'solid', width: 2 })
+    }
+    await focusAction('[aria-label=整页识别进度] button')
     await Promise.all([
       f.page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/transcribe/cancel') && response.request().method() === 'POST' && response.status() === 200),
-      f.click('停止整页识别'),
+      f.page.keyboard.press('Enter'),
     ])
     await f.page.waitForFunction(() => document.querySelector('[aria-label="整页识别未完成"]')?.textContent.includes('人工框选题目') && !document.querySelector('[aria-label="整页识别进度"]'))
     assert.equal(f.writes.some(write => write.path.endsWith('/transcribe')), false)
@@ -177,6 +185,10 @@ test('refresh restores an in-flight whole-page run and cancel binds its existing
     assert.equal(cancellations.length, 1)
     assert.equal(cancellations[0].body.requestId, 'existing-run')
     assert.equal(f.batch.pages[0].agent.status, 'cancelled')
+    await focusAction('[aria-label=整页识别未完成] button')
+    await f.page.keyboard.press('Enter')
+    await f.page.waitForSelector('.region-box.active:not(:disabled)')
+    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
     assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
 })
