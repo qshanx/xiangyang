@@ -27,4 +27,4 @@ node --test --require ts-node/register test/coach-agent-owner.spec.ts
 - PostgreSQL 用例从实际 StudentService 首轮 system message 核对 `pdfPhysicalPageStart/pdfPhysicalPageEnd=1`，并从实际工具 message 核对搜索命中的物理页 2；原 figureContext 私有边界、公开来源裁剪、回执恢复和权限撤销保护继续通过。
 - 相同实现提交的正式 `bash scripts/local-ci.sh` 自动选择 backend，全部阶段通过；原始计划、摘要与日志哈希见 [`coach-source-page-final-ci.md`](coach-source-page-final-ci.md)。
 
-待发布后验证：真实模型首/中/末、公式、图 4-2、追问、跨书、无依据拒答，正文页码与来源卡一致，并在真实页面打开对应原页。
+AC-20 合并前证据已齐；AC-21 待发布后验证真实模型首/中/末、公式、图 4-2、追问、跨书、无依据拒答，正文页码与来源卡一致，并在真实页面打开对应原页。
