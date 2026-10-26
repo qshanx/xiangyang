@@ -463,3 +463,40 @@ a5589c6de28776a125cb42cd3a6c1b9e9f62f1a14e3d7fb9bf09dc5554c80cfb  backend/src/st
 ```
 
 继续使用本任务明确“不以CI为前提直发”的例外；上述为组件诊断，未签发完整发布证明，未运行全量。52382未重建或重启；实际生产新请求及刷新结果待发布后登记 Issue #1082，不能据本段关闭Issue。
+
+
+## 2026-10-26 Agent 旧格式指令冲突修复
+
+基线 main/生产为 `e1af83302c5b918577e84867cae68a76f50bfa59`。生产自然请求仍返回旧诊断卡、错误几何图和步骤表格；同一错题同一阶段明确点名工具后，真实生成可操作Agent卡。公开前端和生产dist已只读核对，不能继续把故障笼统归为准入禁用。
+
+prepare 原先在全部阶段拼接旧题卡协议，要求单选等输出旧标记、数学图形用围栏，与Agent工具说明冲突。本补丁仅practice保留原题卡协议，并将Agent配图要求限定为math.source；guide/explain/review不注入旧协议。保留受控DSL说明与合法三角形source示例。共享文字回退、原生判分、历史、准入和owner持久化不改。
+
+原版四阶段新增断言实际红灯：`--check coach-prompts` 报告 `20261026-091946-57769`，35 pass / 1 fail，失败为 `guide 不应要求生成不可提交的旧练习卡`。修复后的 `--check backend-student-learning` 报告 `20261026-092115-69343` 退出0，拍题持久回归与后端构建通过。相关原始输出：
+
+```text
+# Subtest: 原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议
+ok 819 - 原生错题对话的拍题来源保留官方模型限制，并使用已验证的 Agent 呈现协议
+  ---
+  duration_ms: 2.298959
+  type: 'test'
+  ...
+  ...
+1..918
+# tests 918
+# suites 0
+# pass 894
+# fail 0
+# cancelled 0
+# skipped 24
+# todo 0
+# duration_ms 183959.845917
+```
+
+两位独立Agent最终定向复核无剩余阻断；不是新的正式双轴凭据。生产必须使用不含工具名或JSON的自然请求，验证选择/补充提交续聊、流程、步骤和刷新；明确工具名的对照不能证明自主性。当前仅完成源码与合成合同验证，生产自然请求复验待发布后记录Issue #1082。仍采用既有明确直发例外，不运行全量、不伪造完整发布证明；52382未重建或重启。
+
+源文件SHA256：
+
+```text
+b7e2030d53460e81c2ee27d3df237e94d9038889edadc3085beda7002532cc6b  backend/src/student/student-wrong-question-ai-analysis.service.ts
+ac276841a91ca3af3bbc454b2de0403ee59b3b2582778e2664c81bdf99d9af6d  backend/src/student/wrong-question-coach-instructions.ts
+```

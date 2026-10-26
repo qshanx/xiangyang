@@ -22,6 +22,19 @@ test('原生错题对话的拍题来源保留官方模型限制，并使用已�
  assert.match(prompt,/流程图.*flow/)
  assert.match(prompt,/步骤.*steps/)
  assert.match(prompt,/诊断.*choice/)
+ for(const mode of ['guide','explain','review','practice']){
+  const prepared=await service.prepareConversationAgent({...input,mode})
+  assert.ok(prepared)
+  const system=String(prepared.messages[0].content)
+  if(mode==='practice'){
+   for(const type of ['single_choice','multiple_choice','true_false','fill_blank','open'])assert.match(system,new RegExp('"type":"'+type+'"'))
+  }else{
+   assert.doesNotMatch(system,/\[AI_COACH_QUESTION\]/,mode+' 不应要求生成不可提交的旧练习卡')
+   assert.doesNotMatch(system,/继续使用上述原题卡协议/)
+  }
+  assert.doesNotMatch(system,/配图可沿用 geometry 或 math-diagram 代码块|先在普通引导文字中输出一张完整的/)
+  assert.match(system,/math.*source/)
+ }
  assert.equal(await service.prepareConversationAgent({...input,messages:[{role:'user',content:[{type:'text',text:'原图'},{type:'image_url',image_url:{url:'data:image/png;base64,c3ludGhldGlj'}}]}]}),null,'文字证明不能放行含图工具请求')
  assert.equal(await service.prepareConversationAgent(input,true),null,'拍题专属阶段仍不迁移到 Agent')
  model.apiEndpoint='https://unapproved.invalid/chat/completions'
