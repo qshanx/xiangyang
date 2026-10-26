@@ -41,6 +41,7 @@
 - 唯一机器协议入口为 [coach-agent-ui.ts](../../backend/src/learning-core/public/v1/coach-agent-ui.ts)：标准 JSON Schema、运行时 decoder、公开类型共用一处。提供方保存前校验，消费者渲染前解码。
 - A0 后续确认（Issue 评论6366180779，本轮授权整合）：配置备用时分别核验主备并同事务保存组合；证据 v2 记录独立身份、探针/样本版本与模型来源，拒绝 local-synthetic-http-only 证据准入。原执行私有绑定必须与当前完整组合一致，配置改变、重新核验或缺旧绑定均保留历史并拒绝续跑；不增加自动切备。兼容、回滚及证据边界以根 CONTRACT 和 [A0 整合记录](../acceptance/2026-10-23-issue1082-a0-review.md)为准。
 - Agent 模型网络仍经过 ChatCompletionPort 与现有网关；借鉴 Pi 最小工具循环，不引入 CLI、Shell、编码工具或第二套会话框架。
+- 原生错题 Agent 的 guide/explain/review 只注入当前工具呈现规则；旧练习题卡协议仅在 practice 注入，保留原题型和独立判分。Agent 数学图形通过 math.source 使用受控 DSL；文字兼容回退继续原协议。历史旧卡与图示只作学习资料，不重写或转换为新卡。自然提问的真实模型结果必须独立验收，不能由明确工具名的对照或合成回归代替。
 - 普通消息增加可空私有 `agentState`，错题使用既有 conversation JSON/CAS；只公开经过校验的 `agentUi`。模型增加可空 `agentCapability`，未验证保持关闭。
 - UI 位置使用正文偏移；呈现与块有稳定身份，提交有幂等请求身份。工具不把“已持久化”报告为“学生已看见”。
 - 已保存卡片提交的失败/停止续答复用原请求和原消息，领取新 runId 并保留正文及工具结果；成功身份唯一，有后续讨论时不恢复旧回复。安全投影 `agentRetry` 驱动“继续上次回复”，不重发学生答案。配置不能安全接续时保留记录并拒绝重生成，原多选/判断/多空题卡沿用统一解析校验。
