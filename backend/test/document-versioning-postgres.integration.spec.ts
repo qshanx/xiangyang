@@ -330,3 +330,66 @@ databaseTest('PostgreSQL rejects ready artifact mutation, child reparenting and 
     await prisma.$disconnect()
   }
 })
+
+databaseTest('PostgreSQL promotion exceeding five seconds preserves the previous ready version and atomically retries', async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const observer = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const suffix = `${process.pid}-${Date.now()}`
+  const h = (value: string) => createHash('sha256').update(value).digest('hex')
+  const hash = h('synthetic promotion budget')
+  const storage: any = { stageImmutable: async () => ({ storageObjectRef: `sha256/${hash.slice(0, 2)}/${hash}`, sha256: hash, sizeBytes: 1 }), authorizeCleanup: async () => ({}), cleanupUnbound: async () => undefined }
+  try {
+    assert.ok(['xiangyang_staging', 'xiangyang_regression'].includes((await prisma.$queryRawUnsafe<any[]>('SELECT current_database() AS name'))[0].name))
+    const user = await prisma.user.create({ data: { username: `promotion-budget-${suffix}`, password: 'synthetic-unused', name: 'Isolated promotion budget fixture' } })
+    const kb = await prisma.knowledgeBase.create({ data: { name: `inactive-promotion-budget-${suffix}`, createdById: user.id, isActive: 0 } })
+    const root = await prisma.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'synthetic.pdf', fileType: 'pdf', fileSizeBytes: 1, filePath: 'staging/synthetic.pdf', fileHash: hash, uploadedById: user.id } })
+    const service = new DocumentVersioningService(prisma as any, storage)
+    const build = async (key: string) => {
+      const attempt = await service.begin({ documentId: root.id, createdById: user.id, idempotencyKey: key, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/synthetic.pdf', fileName: 'synthetic.pdf', mediaType: 'pdf', sizeBytes: 1, sha256: hash } })
+      const written = await service.writeArtifacts({ versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: attempt.stateVersion,
+        contents: [{ contentRef: `document-content-version:${attempt.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash: h('x') }],
+        blocks: [{ blockRef: `document-block-version:${attempt.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', contentHash: h('x') }],
+        chunks: [{ chunkRef: `document-chunk-version:${attempt.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: h('x'), tokenCount: 1 }], outlines: [], sections: [],
+        manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
+        structureContentHash: h(JSON.stringify({ blocks: [{ hash: h('x'), index: 0 }], chunks: [{ hash: h('x'), index: 0 }], contents: [{ hash: h('x'), index: 0 }], outlines: [], sections: [] })),
+        rootProjection: { fileName: 'synthetic.pdf', fileType: 'pdf', fileSizeBytes: 1, filePath: 'ignored', fileHash: hash, chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() } })
+      return { versionRef: attempt.versionRef, attemptToken: attempt.attemptToken!, expectedStateVersion: written.stateVersion }
+    }
+    const previous = await build(`promotion-old-${suffix}`)
+    await service.promoteDocument(previous)
+    const candidate = { ...await build(`promotion-next-${suffix}`), expectedCurrentVersionRef: previous.versionRef }
+    const snapshot = async () => ({ root: await observer.knowledgeDocument.findUnique({ where: { id: root.id } }), kb: await observer.knowledgeBase.findUnique({ where: { id: kb.id } }), versions: await observer.knowledgeDocumentVersion.findMany({ where: { documentId: root.id }, orderBy: { generation: 'asc' } }), rows: await observer.documentVersionContent.findMany({ where: { documentVersion: { documentId: root.id } }, orderBy: { id: 'asc' } }) })
+    const before = await snapshot()
+    let delayedAfterProjection = 0
+    const delayedDatabase = (forceDefaultBudget: boolean) => new Proxy(prisma as any, { get(target, property) {
+      if (property !== '$transaction') return target[property]
+      return (work: any, options: any) => target.$transaction((tx: any) => work(new Proxy(tx, { get(transaction, key) {
+        if (key !== 'knowledgeDocument') return transaction[key]
+        return new Proxy(transaction.knowledgeDocument, { get(model, operation) {
+          if (operation !== 'updateMany') return model[operation]
+          return async (input: any) => {
+            if (input.data.currentReadyVersionId !== undefined) {
+              // Version/root/KB writes have happened, but the pointer is still last.
+              assert.equal((await transaction.knowledgeDocumentVersion.findUnique({ where: { versionRef: candidate.versionRef } })).status, 'ready')
+              delayedAfterProjection++
+              await transaction.$queryRawUnsafe('SELECT 1 AS slept FROM pg_sleep(6)')
+            }
+            return transaction.knowledgeDocument.updateMany(input)
+          }
+        } })
+      } })), forceDefaultBudget ? undefined : options)
+    } })
+    await assert.rejects(new DocumentVersioningService(delayedDatabase(true), storage).promoteDocument(candidate), (error: any) => error.code === 'P2028')
+    assert.equal(delayedAfterProjection, 1)
+    assert.deepEqual(await snapshot(), before, 'independent readback: timeout rolls back the version, root, KB and preserves all prior artifacts')
+    await new DocumentVersioningService(delayedDatabase(false), storage).promoteDocument(candidate)
+    assert.equal(delayedAfterProjection, 2)
+    const after = await snapshot()
+    assert.equal(after.versions[0].status, 'ready')
+    assert.equal(after.versions[1].status, 'ready')
+    assert.equal(after.root!.currentReadyVersionId, after.versions[1].id)
+    assert.deepEqual(after.rows, before.rows, 'promotion never rewrites original artifacts')
+    await assert.rejects(service.promoteDocument(candidate), ConflictException)
+    console.log(`Retained inactive promotion budget fixture: knowledgeBaseId=${kb.id}; no roles/grants; no actual textbook`)
+  } finally { await observer.$disconnect(); await prisma.$disconnect() }
+})
