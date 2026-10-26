@@ -123,7 +123,6 @@ test('fixed English visual evidence is documentation without exempting unknown f
 test('#1055 registers only inspected synthetic card evidence and preserves business scope', () => {
   const prefix = 'docs/acceptance/issue1055/'
   const files = ['before.log', 'dialogue.log', 'browser.log', 'pg-browser.log', 'cards-390.png', 'cards-1440.png', 'manifest.json'].map(file => prefix + file)
-  files.push(...['knowledge', 'practice'].flatMap(name => [320, 390, 430, 1024, 1440].map(width => root + `${name}-${width}.png`)))
   assert.equal(classify(files), 'docs')
   assert.equal(classify([...files, 'scripts/local-ci-plan.mjs']), 'config')
   assert.equal(classify([...files, 'frontend/src/views/student/PhotoSessionCoach.vue']), 'frontend-photo-study')
@@ -632,7 +631,6 @@ test('#984 Grade 9 code evidence registers only the inspected artifact paths', (
     'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-390.png',
     'docs/acceptance/issue984-grade9-code-evidence/visuals/kb-73-430.png',
   ]
-  files.push(...['knowledge', 'practice'].flatMap(name => [320, 390, 430, 1024, 1440].map(width => root + `${name}-${width}.png`)))
   assert.equal(classify(files), 'docs')
   assert.equal(classify([...files, 'scripts/local-ci-plan.mjs']), 'config')
   assert.equal(classify([...files, 'backend/src/knowledge-admin/grade9-teacher-reviewable-course-sync.service.ts']), 'backend')
@@ -661,7 +659,7 @@ test('photo compact composer screenshots are fixed evidence and preserve runtime
 test('grade-eight raw evidence has exact docs scope without admitting neighbouring files', () => {
   const root = 'docs/acceptance/issue1117-grade8-processing/'
   const files = ['after.tap.txt', 'before.tap.txt', 'browser-result.json', 'browser-runner.mjs.txt', 'guarded-execution.json', 'run-receipt.json', 'scope.tap.txt', 'source-fingerprints.json'].map(name => root + name)
-  files.push(...['knowledge', 'practice'].flatMap(name => [320, 390, 430, 1024, 1440].map(width => root + `${name}-${width}.png`)))
+  files.push(...['knowledge', 'practice', 'grade8-entry'].flatMap(name => [320, 390, 430, 1024, 1440].map(width => root + `${name}-${width}.png`)))
   assert.equal(classify(files), 'docs')
   assert.equal(classify([...files, 'backend/src/knowledge-admin/structured-textbook-package-v3.ts']), 'backend-textbook')
   assert.equal(classify([...files, root + 'unregistered.json']), 'full')

@@ -20,3 +20,104 @@ ok 2 - central symmetry definition stays separate from its thinking questions
 # skipped 0
 # todo 0
 # duration_ms 901.086292
+
+# Native v3 file-boundary regression (10 tests, separate book/cards limits)
+TAP version 13
+# Subtest: native v3 preserves cross-lesson points, unnumbered figures, nested parts, source solutions and Unicode spans
+ok 1 - native v3 preserves cross-lesson points, unnumbered figures, nested parts, source solutions and Unicode spans
+  ---
+  duration_ms: 9.377625
+  type: 'test'
+  ...
+# Subtest: native v3 uses the original body when structured fragments lose fill-in spaces
+ok 2 - native v3 uses the original body when structured fragments lose fill-in spaces
+  ---
+  duration_ms: 4.669834
+  type: 'test'
+  ...
+# Subtest: native v3 reconstructs definition and original solution spaces from source spans
+ok 3 - native v3 reconstructs definition and original solution spaces from source spans
+  ---
+  duration_ms: 1.953084
+  type: 'test'
+  ...
+# Subtest: native v3 rejects forged source text and wrong point ownership
+ok 4 - native v3 rejects forged source text and wrong point ownership
+  ---
+  duration_ms: 5.41275
+  type: 'test'
+  ...
+# Subtest: native v3 rejects corrupted or external images and missing ownership
+ok 5 - native v3 rejects corrupted or external images and missing ownership
+  ---
+  duration_ms: 4.413
+  type: 'test'
+  ...
+# Subtest: native v3 rejects missing reverse question, solution and article figure ownership
+ok 6 - native v3 rejects missing reverse question, solution and article figure ownership
+  ---
+  duration_ms: 7.321459
+  type: 'test'
+  ...
+# Subtest: native v3 rejects a question span that includes its hidden original solution
+ok 7 - native v3 rejects a question span that includes its hidden original solution
+  ---
+  duration_ms: 1.732
+  type: 'test'
+  ...
+# Subtest: native v3 rejects circular context, scoring and fabricated approval
+ok 8 - native v3 rejects circular context, scoring and fabricated approval
+  ---
+  duration_ms: 5.90025
+  type: 'test'
+  ...
+# Subtest: native v3 rejects incomplete lesson inventories and a different source
+ok 9 - native v3 rejects incomplete lesson inventories and a different source
+  ---
+  duration_ms: 3.587208
+  type: 'test'
+  ...
+# Subtest: native v3 accepts whole-book payloads above 16 MiB while bounding book and card files separately
+ok 10 - native v3 accepts whole-book payloads above 16 MiB while bounding book and card files separately
+  ---
+  duration_ms: 442.018417
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1953.451625
+
+# Native reading browser and registered grade-eight source
+TAP version 13
+# Port 5173 is in use, trying another one...
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# DEPRECATION WARNING [legacy-js-api]: The legacy JS API is deprecated and will be removed in Dart Sass 2.0.0.
+# More info: https://sass-lang.com/d/legacy-js-api
+# Subtest: native V18 review is visible separately from the old course and reads the same ready document at five widths
+ok 1 - native V18 review is visible separately from the old course and reads the same ready document at five widths
+  ---
+  duration_ms: 17708.229917
+  type: 'test'
+  ...
+# Subtest: registered grade-eight source accepts only its exact knowledge base and ready document
+ok 2 - registered grade-eight source accepts only its exact knowledge base and ready document
+  ---
+  duration_ms: 0.394291
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17848.212666

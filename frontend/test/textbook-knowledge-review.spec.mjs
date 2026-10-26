@@ -650,6 +650,8 @@ test('native V18 review is visible separately from the old course and reads the 
     if (path === '/api/knowledge-admin') return reply(res, { list: [], total: 0 })
     if (path === '/api/auth/me') return reply(res, { activeRole: 'admin_authorized', availableRoles: ['admin_authorized'], permissions: ['course:view', 'course:edit', 'knowledge_base:view'] })
     if (path === '/api/courses-admin/textbook-reviews') return reply(res, { page: 1, pageSize: 20, total: 1, hasMore: false, items: [oldBook, { ...oldBook, courseId: 80, courseName: '合成八年级英语', gradeId: 8, gradeName: '八年级', subjectId: 3, subjectName: '英语', chapters: [] }, { ...oldBook, courseId: 81, courseName: '合成七年级英语', subjectId: 3, subjectName: '英语', chapters: [] }] })
+    if (path === '/api/knowledge-admin/56') return reply(res, { ...kb, id: 56, name: '合成八上数学服务器版本', grade: { id: 7, name: '八年级' }, documents: [{ id: 392, versionRef: 'document-version:392:2', structuredTextbookAvailable: true }] })
+    if (path === '/api/knowledge-admin/documents/392/content') return reply(res, { source: 'version_blocks', fileInfo: { id: 392, versionRef: 'document-version:392:2' }, structuredTextbook: fixture.textbook, contents: fixture.contents })
     if (path === '/api/knowledge-admin/63') return deny.startsWith('metadata') ? reply(res, {}, deny === 'metadata500' ? 500 : 403) : reply(res, kb)
     if (path === '/api/knowledge-admin/documents/522/content') {
       if (deny === 'content') return reply(res, {}, 403)
@@ -812,6 +814,20 @@ test('native V18 review is visible separately from the old course and reads the 
       assert.equal(await page.$('.native-version-review'), null)
       recoveryChecks.push({ width, initialMetadata403Recovery: true, initialMetadata500Recovery: true, filteredInitialRecovery: true, metadataRecoveryHonorsFilters: true, noLegacyFallbackOnInitialFailure: true, legacyCourseDeepLinkPreserved: true, metadata403FailsClosed: true, content403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true })
     }
+    for (const width of [320, 390, 430, 1024, 1440]) {
+      await page.setViewport({ width, height: 1000 })
+      const start = requests.length
+      await open('?reviewDocument=392')
+      await page.waitForSelector('.structured-reader')
+      assert.equal(await page.$eval('#review-book', el => el.value), 'document:392')
+      assert.equal(await page.$$eval('.structured-reader nav[aria-label="本节栏目"] button', els => els.length), 4)
+      assert.ok(requests.slice(start).some(r => r.path === '/api/knowledge-admin/56'))
+      assert.ok(requests.slice(start).some(r => r.path === '/api/knowledge-admin/documents/392/content'))
+      assert.equal(requests.slice(start).some(r => r.path.includes('/documents/522/')), false)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
+      await capture('grade8', width)
+      checks.push({ width, registeredGrade8: true, knowledgeBaseId: 56, documentId: 392, versionRef: 'document-version:392:2', noGrade7ContentFallback: true })
+    }
     assert.equal(requests.some(request => request.method !== 'GET'), false)
     assert.equal(requests.some(request => request.path.includes('/student/')), false)
     assert.equal(requests.some(request => request.path.includes('/file')), false)
@@ -820,4 +836,13 @@ test('native V18 review is visible separately from the old course and reads the 
     const sourceFiles = ['src/views/admin/TextbookKnowledgeReview.vue', 'src/views/admin/structured-textbook-review.ts', 'src/components/textbook/StructuredTextbookReader.vue', 'src/components/textbook/TextbookQuestion.vue']
     await writeFile(new URL('results.json', evidenceDir), JSON.stringify({ generatedAt: new Date().toISOString(), syntheticOnly: true, checks, recoveryChecks, legacyCourseDeepLinkPreserved: true, sourcePDFUnavailableExplicit: true, content403FailsClosed: true, metadata403FailsClosed: true, versionMismatchFailsClosed: true, lateBookResponseIsolated: true, identityChangeIsolated: true, unmountResponseIsolated: true, requests, screenshots, sourceSha256: Object.fromEntries(sourceFiles.map(file => [file, createHash('sha256').update(readFileSync(new URL(`../${file}`, import.meta.url))).digest('hex')])) }, null, 2))
   } finally { pending.splice(0).forEach(release => release()); await browser?.close(); await server.close(); await rm(cacheDir, { recursive: true, force: true }) }
+})
+
+test('registered grade-eight source accepts only its exact knowledge base and ready document', () => {
+  const source = { knowledgeBaseId: 56, documentId: 392 }
+  const kb = { id: 56, name: '合成八上数学', grade: { id: 7, name: '八年级' }, subject: { id: 2, name: '数学' }, documents: [{ id: 392, versionRef: 'document-version:392:2', structuredTextbookAvailable: true }] }
+  assert.equal(readStructuredReviewBook(kb, source).documentId, 392)
+  assert.throws(() => readStructuredReviewBook({ ...kb, id: 63 }, source), /身份无效/)
+  assert.throws(() => readStructuredReviewBook({ ...kb, documents: [{ ...kb.documents[0], versionRef: 'document-version:522:2' }] }, source), /就绪版本/)
+  assert.throws(() => readStructuredReviewBook(kb, { knowledgeBaseId: 56, documentId: 391 }), /身份无效/)
 })

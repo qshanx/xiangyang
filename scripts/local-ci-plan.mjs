@@ -68,7 +68,7 @@ export function reviewedVocabulary650Partial(files, read = path => readFileSync(
 // 教材入库不改变应用公共契约时，只需覆盖后端教材回归和发布脚本配置校验；
 // 迁移、权限、前端、依赖和其他未知文件仍由 classify/isCritical 升级到全量。
 const issue1117LocalProcessingEvidenceFiles = new Set([
-  ...['knowledge', 'practice'].flatMap(name => [320, 390, 430, 1024, 1440].map(width => `docs/acceptance/issue1117-grade8-processing/${name}-${width}.png`)),
+  ...['knowledge', 'practice', 'grade8-entry'].flatMap(name => [320, 390, 430, 1024, 1440].map(width => `docs/acceptance/issue1117-grade8-processing/${name}-${width}.png`)),
   'docs/acceptance/issue1117-grade8-processing/after.tap.txt',
   'docs/acceptance/issue1117-grade8-processing/before.tap.txt',
   'docs/acceptance/issue1117-grade8-processing/browser-result.json',

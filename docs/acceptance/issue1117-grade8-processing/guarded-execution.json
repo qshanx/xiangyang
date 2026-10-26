@@ -7194,7 +7194,7 @@
     "parts": 511,
     "losslessImagesPixelVerified": 325,
     "packageHashes": {
-      "book-package.v3.json": "98dcde8fe85090bac634b1acbfafdaa275af464c15a3a801295ff99a6a0cfff5",
+      "book-package.v3.json": "a6315935bcb2c283e1cb1759f610e102fa5a905359441635d174e404b036b515",
       "question-cards.v3.json": "5439e65ece3eee742086c4b6b09936f2569559ee2bd677d65b5789a0bca6e642",
       "import-manifest.json": "2b20febd61dc4597f32c0adb6550324e7c323d354a632bb94db7dc91f5da4abe"
     },
@@ -7560,5 +7560,196 @@
       }
     }
   ],
-  "sourceAuditBoundary": "Original textbook and private page images are not committed. These are actual auditor records stripped of original question text; hashes identify privately retained source images. Human approval remains false."
+  "sourceAuditBoundary": "Original textbook and private page images are not committed. These are actual auditor records stripped of original question text; hashes identify privately retained source images. Human approval remains false.",
+  "websiteSourceCompatibility": {
+    "syntheticOnly": true,
+    "registeredGrade8Checks": [
+      {
+        "width": 320,
+        "registeredGrade8": true,
+        "knowledgeBaseId": 56,
+        "documentId": 392,
+        "versionRef": "document-version:392:2",
+        "noGrade7ContentFallback": true
+      },
+      {
+        "width": 390,
+        "registeredGrade8": true,
+        "knowledgeBaseId": 56,
+        "documentId": 392,
+        "versionRef": "document-version:392:2",
+        "noGrade7ContentFallback": true
+      },
+      {
+        "width": 430,
+        "registeredGrade8": true,
+        "knowledgeBaseId": 56,
+        "documentId": 392,
+        "versionRef": "document-version:392:2",
+        "noGrade7ContentFallback": true
+      },
+      {
+        "width": 1024,
+        "registeredGrade8": true,
+        "knowledgeBaseId": 56,
+        "documentId": 392,
+        "versionRef": "document-version:392:2",
+        "noGrade7ContentFallback": true
+      },
+      {
+        "width": 1440,
+        "registeredGrade8": true,
+        "knowledgeBaseId": 56,
+        "documentId": 392,
+        "versionRef": "document-version:392:2",
+        "noGrade7ContentFallback": true
+      }
+    ],
+    "sourceSha256": {
+      "src/views/admin/TextbookKnowledgeReview.vue": "cac944671e86f3e4d348655c0aff046b20a0bbf2c5b665847b0c06dad409bbe4",
+      "src/views/admin/structured-textbook-review.ts": "151a385928c08f44cef4acdd133424d8ddf21177b353f4d6e5f70b051f26d979",
+      "src/components/textbook/StructuredTextbookReader.vue": "90f8214420ae128d0abfe1a9ebd0a1d5e73b971fc2c79d7616dc9f37ba8afd47",
+      "src/components/textbook/TextbookQuestion.vue": "99be565b6ec1f455a90d37b89bfe81dba53583d0ea878268e5c3a974df00637d"
+    },
+    "grade8Requests": [
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/56",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/documents/392/content",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/56",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/documents/392/content",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/56",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/documents/392/content",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/56",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/documents/392/content",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/56",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      },
+      {
+        "method": "GET",
+        "path": "/api/knowledge-admin/documents/392/content",
+        "authorized": true,
+        "activeRole": "admin_authorized"
+      }
+    ],
+    "readOnly": true,
+    "legacyV18RecoveryRetained": [
+      {
+        "width": 320,
+        "initialMetadata403Recovery": true,
+        "initialMetadata500Recovery": true,
+        "filteredInitialRecovery": true,
+        "metadataRecoveryHonorsFilters": true,
+        "noLegacyFallbackOnInitialFailure": true,
+        "legacyCourseDeepLinkPreserved": true,
+        "metadata403FailsClosed": true,
+        "content403FailsClosed": true,
+        "versionMismatchFailsClosed": true,
+        "lateBookResponseIsolated": true,
+        "identityChangeIsolated": true,
+        "unmountResponseIsolated": true
+      },
+      {
+        "width": 390,
+        "initialMetadata403Recovery": true,
+        "initialMetadata500Recovery": true,
+        "filteredInitialRecovery": true,
+        "metadataRecoveryHonorsFilters": true,
+        "noLegacyFallbackOnInitialFailure": true,
+        "legacyCourseDeepLinkPreserved": true,
+        "metadata403FailsClosed": true,
+        "content403FailsClosed": true,
+        "versionMismatchFailsClosed": true,
+        "lateBookResponseIsolated": true,
+        "identityChangeIsolated": true,
+        "unmountResponseIsolated": true
+      },
+      {
+        "width": 430,
+        "initialMetadata403Recovery": true,
+        "initialMetadata500Recovery": true,
+        "filteredInitialRecovery": true,
+        "metadataRecoveryHonorsFilters": true,
+        "noLegacyFallbackOnInitialFailure": true,
+        "legacyCourseDeepLinkPreserved": true,
+        "metadata403FailsClosed": true,
+        "content403FailsClosed": true,
+        "versionMismatchFailsClosed": true,
+        "lateBookResponseIsolated": true,
+        "identityChangeIsolated": true,
+        "unmountResponseIsolated": true
+      },
+      {
+        "width": 1024,
+        "initialMetadata403Recovery": true,
+        "initialMetadata500Recovery": true,
+        "filteredInitialRecovery": true,
+        "metadataRecoveryHonorsFilters": true,
+        "noLegacyFallbackOnInitialFailure": true,
+        "legacyCourseDeepLinkPreserved": true,
+        "metadata403FailsClosed": true,
+        "content403FailsClosed": true,
+        "versionMismatchFailsClosed": true,
+        "lateBookResponseIsolated": true,
+        "identityChangeIsolated": true,
+        "unmountResponseIsolated": true
+      },
+      {
+        "width": 1440,
+        "initialMetadata403Recovery": true,
+        "initialMetadata500Recovery": true,
+        "filteredInitialRecovery": true,
+        "metadataRecoveryHonorsFilters": true,
+        "noLegacyFallbackOnInitialFailure": true,
+        "legacyCourseDeepLinkPreserved": true,
+        "metadata403FailsClosed": true,
+        "content403FailsClosed": true,
+        "versionMismatchFailsClosed": true,
+        "lateBookResponseIsolated": true,
+        "identityChangeIsolated": true,
+        "unmountResponseIsolated": true
+      }
+    ]
+  }
 }
