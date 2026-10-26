@@ -536,3 +536,5 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 - #1074 教练原书按需读取：既有 learning-materials/coach-preview 单测覆盖同版fileUrl与恶意URL/取消/身份/失败恢复/旧Blob兼容；ai-teacher-interactions五宽真实Vue受控接口验证不走整册Blob，生产PDF实际Range与打开另验。
 
 #877 无语音分类沿用网关`transcription.spec.mjs`、后端`http-voice-transcription.adapter.spec.ts`/`student-voice-input.service.spec.ts`及Controller公开multipart HTTP回归和既有AI教练/错题辅导浏览器入口：覆盖严格错误映射与序列化、原关闭/权限/配额/取消保护，以及三种宿主五宽的无语音草稿保留、重录和仅手动发送。`core-learning-runner.spec.mjs`验证端口被占用、旧就绪日志及自身独立端口正例，禁止借用外部应用。受控HTTP响应与真实提供商诊断分别记在Issue #877，不以夹具识别替代实际麦克风验收。
+
+#1117：`backend/test/textbook-grade8-wholebook.spec.ts` 覆盖子问正文回指/图片alt/行首与首个inline编号、图号不冒充子问及p136探究/定理边界，旧实现两个目标断言失败，修复后2/2通过。`scripts/test/local-ci-modules.spec.mjs` 登记两个本地教材工具为backend-textbook并拒绝未登记邻近脚本，14/14通过。固定八上本地批次另保存真实475题JSON逐项读回、188源页指纹、33节点/五宽文件浏览器、同输入复用和错源/改写拒绝；这些是本地内容环境验证，不是生产、数据库或人工核准，也不替代创建PR时的正式部分CI。

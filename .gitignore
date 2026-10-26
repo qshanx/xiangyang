@@ -38,3 +38,6 @@ private-data/
 
 # Private local staging configuration, databases and artifacts
 .local-staging/
+
+# Local textbook helper bytecode
+skills/xiangyang-textbook-rag-ingestion/scripts/__pycache__/

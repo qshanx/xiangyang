@@ -76,7 +76,7 @@
         {
           "slug": "parallelogram-symmetry-thinking",
           "role": "activity",
-          "text": "(1)",
+          "text": "(1) 平行四边形是中心对称图形吗？如果是，你能找出它的对称中心并验证你的结论吗？\n\n（2）你还发现平行四边形有哪些性质？与同伴进行交流。",
           "column": "思考·交流",
           "knowledgePointKeys": [
             "5-1:kp:parallelogram-central-symmetry"
@@ -86,7 +86,7 @@
         {
           "slug": "parallelogram-central-symmetry",
           "role": "theorem",
-          "text": "平行四边形是中心对称图形吗？如果是，你能找出它的对称中心并验证你的结论吗？\n\n（2）你还发现平行四边形有哪些性质？与同伴进行交流。\n\n平行四边形是中心对称图形，两条对角线的交点是它的对称中心。",
+          "text": "平行四边形是中心对称图形，两条对角线的交点是它的对称中心。",
           "column": "正文",
           "knowledgePointKeys": [
             "5-1:kp:parallelogram-central-symmetry"

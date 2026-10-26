@@ -1,16 +1,22 @@
 # 已识别教材的部署与上线验收
 
-关联 #951、#937。本流程从**服务器已有 PDF 和已产出的 manifest** 开始；不运行 OCR、目录重建或知识点抽取。八上数学试点固定为 KB 56、Doc 392、Course 58；其他教材必须分别明确目标 ID 和已存在的原件，不复用这组数值。
+关联 #951、#937。本流程从**服务器已有 PDF 和已产出的 manifest** 开始；不运行 OCR、目录重建或知识点抽取。历史八上试点曾记录 KB 56、Doc 392、Course 58；它们不是生产默认值。本册及其他教材都须从目标环境核对实际 ID、版本和原件，不从历史快照复制。
 
-## 执行顺序
+## 先区分内容实跑与代码发布
 
-1. **发布代码**：按 `scripts/verified-pr.sh` 和 `.github/workflows/deploy-production.yml` 的现有门禁，发布精确 main SHA。保存该 SHA、成功的 signed local-CI 记录、Actions run URL 和生产备份路径。代码发布失败即停止；不能把旧代码的验收报告算到新 SHA。
+教材整理或纠错先走[项目教材 Skill](../skills/xiangyang-textbook-rag-ingestion/SKILL.md)。只运行本地内容编译、导出题目 JSON 或阅读预览时，不发布应用、不导入生产、不等待代码 PR；发现真实代码缺陷才修复并验证受影响代码。现有目标服务能力足够时，获授权的数据更新直接走版本化导入，不因教材新增或修改而重新部署应用。
+
+历史 KB/Doc/Course 数字与临时工作树路径只作线索；本次运行固定原件哈希、规范正文、实际文件根和新输出目录。八上本地实跑与续跑入口见[整册候选记录](textbook-ingestion/2026-10-02-grade8-math-wholebook-private-review.md#2026-10-26-固定原件的本地复跑)。本地生成 JSON 不代表已经入库、建立向量或可被线上 AI 教练调用。
+
+## 获准上线时的执行顺序
+
+1. **仅在目标能力有代码缺口时发布代码**：按 `scripts/verified-pr.sh` 和当前正式发布入口的现有门禁，发布精确 main SHA。保存该 SHA、真实 local-CI 证明、发布回执和生产备份路径。已有代码满足内容导入要求时跳过此步；代码发布失败不能拿旧代码报告算新 SHA 通过。
 2. **确认数据目标**：在生产服务器核对原 PDF 与 manifest 的 SHA-256、目标知识库/文档根/课程归属、当前 ready version ref、现有备份。八上数学原 PDF SHA-256 为 `aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7`，188 页。源文件哈希、目标 ID 或备份不符即停止；不再上传原件或新建文档根。
-3. **版本化导入**：在服务器的已发布后端目录，使用现有 `node dist/knowledge-admin/verified-textbook-import.cli.js --knowledge-base-id 56 --target-document-id 392 --source <服务器现有PDF路径> --manifest <服务器现有manifest路径>`。保留返回的 command/version ref；相同输入重跑应复用版本。不要用 SQL 改 current pointer，也不要恢复 staging 整库覆盖生产。
+3. **版本化导入**：在服务器的已发布后端目录，使用现有 `node dist/knowledge-admin/verified-textbook-import.cli.js --knowledge-base-id <已核实目标KB> --target-document-id <同册PDF文档根> --source <服务器现有PDF路径> --manifest <服务器现有manifest路径>`。保留返回的 command/version ref；相同输入重跑应复用版本。不要用 SQL 改 current pointer，也不要恢复 staging 整库覆盖生产。
 
 ### 已归档原书的结构化快速入库
 
-对已完成 Agent 逐页阅读的教材，使用受认证的 `POST /knowledge-admin/:kbId/source-bundles/:bundleRef/verified-textbook-import`，提交 `manifest`、`bookPackage` 和 `questionCards` 三个 JSON；`sourceKnowledgeBaseId` 仅在原 PDF 归档于另一知识库时填写。服务端在同年级、学科一致且已填教材目录不冲突时，从 immutable archive 中以 manifest SHA 唯一提取 PDF，不重新上传原书。它拒绝缺失任一结构文件、210 页原文不一致、题卡/知识点/图形引用无效或多份 PDF 命中；成功后仍走同一版本化质量、向量和检索校验，返回 `building` 不等于已可供学生或 AI 教练使用。题卡会持久化在版本内，但待人工语义复核前不进入通用 RAG、不写公开题库或评分。
+对已完成 Agent 逐页阅读的教材，使用受认证的 `POST /knowledge-admin/:kbId/source-bundles/:bundleRef/verified-textbook-import`，提交 `manifest`、`bookPackage` 和 `questionCards` 三个 JSON；`sourceKnowledgeBaseId` 仅在原 PDF 归档于另一知识库时填写。服务端在同年级、学科一致且已填教材目录不冲突时，从 immutable archive 中以 manifest SHA 唯一提取 PDF，不重新上传原书。它拒绝缺失任一结构文件、结构包要求的逐页原文不一致、题卡/知识点/图形引用无效或多份 PDF 命中；成功后仍走同一版本化质量、向量和检索校验，返回 `building` 不等于已可供学生或 AI 教练使用。题卡会持久化在版本内，但待人工语义复核前不进入通用 RAG、不写公开题库或评分。
 
 使用下面的本地命令提交，避免手工拼 multipart 请求，也不重跑识别或上传原 PDF。`knowledge-base-id`、`bundle-ref` 和可选的 `source-knowledge-base-id` 必须先从目标服务器实际读回；不要套用其他教材的历史 ID。令牌只从环境变量读取，命令回执只输出状态、目标和版本引用，不输出令牌或教材正文。
 

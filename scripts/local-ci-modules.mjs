@@ -29,6 +29,8 @@ export const learningTestFile = file => learningTest.test(file.split('/').at(-1)
 const textbookTest = /(?:grade8-math-course-bootstrap|grade7-math-structured-rag-http|grade[0-9].*-review-|textbook|reviewed-lesson-knowledge-point-catalog|curriculum-source-bundle|document-version|knowledge-document|knowledge-admin-vector|rag-version-consistency|retrieval-textbook)/i
 const textbookSource = /^backend\/src\/(?:courses-admin\/(?:verified-textbook-course-bootstrap\.service|grade8-math-course-bootstrap|staged-textbook-course-bootstrap|textbook-knowledge-point-candidate-supply|staged-textbook-knowledge-base-isolation|chat-textbook-knowledge-point-candidate-generator|reviewed-lesson-knowledge-point-catalog|textbook-knowledge-review\.service|textbook-knowledge-review\.controller|textbook-structured-content|textbook-structure-candidate-storage)\.ts$|knowledge-admin\/(?:structured-textbook-package-v2|verified-textbook-import\.service|staged-textbook-markdown-catalog)\.ts$)/
 const textbookScripts = new Set([
+  'skills/xiangyang-textbook-rag-ingestion/scripts/run_grade8_review.py',
+  'skills/xiangyang-textbook-rag-ingestion/scripts/review-preview.html',
   'scripts/build-grade7-math-visual-rag-package.mjs',
   'backend/scripts/compile-grade8-math-wholebook.js',
   'backend/scripts/policies/grade8-math-wholebook/bookend-source.json',

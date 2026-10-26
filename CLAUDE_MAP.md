@@ -74,6 +74,8 @@
 
 教材服务器上传 CLI（#1051）：`scripts/textbook-upload.mjs`，四个入口 preflight/upload/status/verify；包契约、文件级续跑及验证边界见 `docs/textbook-ingestion/textbook-upload-cli.md`。仅封装现有服务器版本化服务，不启动应用或安装 MCP。
 
+八上已有政策本地复跑（#1117）：`skills/xiangyang-textbook-rag-ingestion/scripts/run_grade8_review.py`；核对固定 PDF/188原页和政策指纹，调用已有编译器，独立导出知识点、题卡 JSON 与离线阅读页，凭完整输入及输出哈希续跑。入口与限制见八上整册候选记录，不接生产或正式向量。
+
 ## 本地签名产物发布入口（#1083）
 
 - `scripts/local-release.sh`：干净版本的独立构建及本机 SSH 直传部署；`--prepare` 只打包，`--via-github` 可选附件中转。
