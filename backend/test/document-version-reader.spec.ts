@@ -125,3 +125,17 @@ test('authorized version summaries expose immutable retrieval target and pointer
     generationRef: 'document-embedding:document-version:9:1:1', generationStatus: 'ready', generationModelAlias: 'grade8-math-embedding-v1', generationDimension: 1024, vectorCount: 2, chunkCount: row._count.chunks })
   assert.doesNotMatch(JSON.stringify(page), /must not escape|"vectors"/)
 })
+
+test('authorized failed version exposes persisted quality reasons while excluding private samples and provider payloads', async () => {
+  const row: any = { ...version(4, 'failed'), failureCode: 'VERSIONED_PIPELINE_FAILED', qualityReview: {
+    status: 'rejected', modelAlias: 'coach-main', policyVersion: 'textbook-semantic-quality/v1', failureCode: 'VISUAL_EVIDENCE_MISSING',
+    sampleRefs: ['private-sample-must-not-escape'], result: { lowConfidence: true, reasons: ['需要核对图形与正文的对应关系'], providerPayload: 'private-provider-must-not-escape' },
+  } }
+  const page = await reader({ knowledgeDocumentVersion: { findMany: async () => [row] } }).listVersions({ actorId: 'user:7', activeRole: 'admin_super', documentId: 9, limit: 20 })
+  assert.equal((page.items[0] as any).failureCode, 'VERSIONED_PIPELINE_FAILED')
+  assert.deepEqual((page.items[0] as any).qualityReview, {
+    status: 'rejected', modelAlias: 'coach-main', policyVersion: 'textbook-semantic-quality/v1', failureCode: 'VISUAL_EVIDENCE_MISSING',
+    lowConfidence: true, reasons: ['需要核对图形与正文的对应关系'],
+  })
+  assert.doesNotMatch(JSON.stringify(page), /private-sample|private-provider/)
+})

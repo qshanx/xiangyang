@@ -71,3 +71,9 @@
 版本列表添加可选retrieval安全摘要，仅展示mode/modelAlias/dimension/generationRef/generationStatus/generationModelAlias/generationDimension/vectorCount/chunkCount，仍经原角色和库权限，不返回向量、私钥、文件路径或教材全文。回滚应用代码保留新版本/历史数据；新版本发布前失败保留旧pointer，已发布后的版本恢复只走既有受验证的owner命令，不SQL篡改。
 
 AC-08补验：不存在章节的目录依据同样携带本轮documentVersionId；避免回到legacy目录推断页码。相同用例在172a50b8实际undefined!=27失败，修复后通过。保留明确拒绝不存在章节，不生成正文或伪造页码。
+
+## 失败候选的机器门禁摘要（AC-11）
+
+本轮真实语义导入392:4失败，旧392:3保持ready。通用VERSIONED_PIPELINE_FAILED不足以区分机器质量拒绝与后续索引故障。沿用管理员版本列表及每页目标库授权，增加失败候选failureCode与已持久化qualityReview摘要（状态、模型、策略、失败码、低置信和最多8条/每条300字符原因）。不得返回原始样本、提供方原始响应、存储路径、原始向量或密钥；不存在机器判断时不伪造判断，字段不出现。
+
+此切片只增加权威原因的只读能力，不修改质量策略、候选状态或ready pointer，不自动通过/重试候选；机器approved不是人工验收。合并前同例复现旧摘要缺失失败、修复后原因精确读回，授权拒绝与私有字段保护继续通过，并执行接口受影响部分CI。发布后读取真实392:4原因，针对实际问题修复后才续跑同回执；AC-08～10的生产语义与教练验收仍是本期必须完成阶段，不据此关闭Issue。
