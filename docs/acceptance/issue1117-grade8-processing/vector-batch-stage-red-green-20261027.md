@@ -155,6 +155,24 @@ ok 1 - a building candidate can complete a vector generation before document pub
 
 该同例在实际调用`promoteRetrieval`前先篡改已存向量并确认拒绝、pointer仍为空；恢复合法向量后确认generation与pointer晋级，再断言事务预算，因而不是仅检查源码常量。
 
+实现提交后的pointer保护补验同时运行上述晋级用例与既有防倒退用例：
+
+```text
+node --test --require ts-node/register --test-name-pattern='building candidate can complete a vector generation|delayed retrieval generation cannot move the pointer back' test/document-versioning.service.spec.ts
+```
+
+原始结果`/private/tmp/grade8-promotion-protection-green.tap`，SHA256 `5c437f74c86451fd8c834b225bd0b006765f5c2939e2050249558a0ea36181c8`：
+
+```text
+ok 1 - a building candidate can complete a vector generation before document publication
+ok 2 - a delayed retrieval generation cannot move the pointer back behind a newer ready generation
+# tests 2
+# pass 2
+# fail 0
+```
+
+第二个用例让较旧building generation面对指向更新ready generation的现有pointer，确认晋级被拒绝，旧pointer不会倒退。
+
 ### AC-18 实现提交正式门禁
 
 提交`374f8ca1d98da4df0d1c70c72826a032b0f745f7`执行`bash scripts/local-ci.sh`，自动计划为backend、基线`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`。运行目录`.runtime/local-ci/20261027-030501-67112/`；`plan.json` SHA256为`6b0265bce6dcfecad0293b0ccde393dddcf1c530af5c8ebc6565ed7747841db6`，`backend.log`为`37519531c13821612cee9eb95ecb475ded5afb18d5a272a8633b326ea959daad`，`summary.txt`为`85696db99189430d93e4491011e665a6d9b7b5d11aaf51f225d5f63cfd005aa4`。原始摘要：
