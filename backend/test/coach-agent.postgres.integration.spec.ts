@@ -69,7 +69,7 @@ function assertPublicProjection(value: unknown): void {
   if (!value || typeof value !== 'object') return
   if (Array.isArray(value)) { value.forEach(assertPublicProjection); return }
   for (const [key, nested] of Object.entries(value)) {
-    assert.equal(['agentState', 'receipts', 'fingerprint', 'tool_calls', 'tool_call_id', 'encryptedApiKey'].includes(key), false, `private field: ${key}`)
+    assert.equal(['agentState', 'receipts', 'fingerprint', 'tool_calls', 'tool_call_id', 'encryptedApiKey', 'figureContext'].includes(key), false, `private field: ${key}`)
     assertPublicProjection(nested)
   }
 }
@@ -552,6 +552,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const chunk = await db.knowledgeChunk.create({ data: { documentId: document.id, chunkIndex: 0, content: `授权教材片段${index}`, contentHash: String(index).repeat(64), metadata: { page: index + 1 } } })
         chunks.push({ chunkId: chunk.id, documentId: document.id, content: chunk.content, score: 1 })
       }
+      const figureContext = '【教材图号定位】图1-2，PDF物理第2页。本轮未传递图像像素，不能声称看过原图。学生可以点击教材来源卡查看同版原页及配图。教材整理正文节选：A与E是对应点。'
+      Object.assign(chunks[1], { retrievalKind: 'figure_location', content: figureContext })
       for (const configured of [false, true]) {
         let searches = 0, searchAttempts = 0, initialReads = 0, initialDown = false, accessible = true
         const initialContext = async () => {
@@ -577,6 +579,10 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const retry = { content: '', agentUiVersion: 1, agentSubmission: answer }
         response = 'search-fail'; await assert.rejects(send(cited.id, retry), /search interruption/)
         const failed = (await read(cited.id))[3], state: any = failed.agentState
+        const figureTool = requests.at(-1).messages.find((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0')
+        assert.equal(JSON.parse(figureTool.content).figureContext, figureContext, 'the actual model request keeps figure context even when only the tool found the figure')
+        assert.equal(state.receipts[0].output.figureContext, figureContext, 'the final owner saves the same bounded tool context')
+        assert.equal(state.sourceCitations[1].snippet, '授权教材片段1', 'public citation snippets retain canonical textbook text')
         assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), chunks.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))
         assert.deepEqual(state.receipts.flatMap((receipt: any) => receipt.output.sources.map((source: any) => source.citationLabel)), ['S2', 'S3'])
         assert.equal(searches, 2)
@@ -606,10 +612,14 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         assert.equal(searchAttempts, 2, 'replayed model call uses its receipt despite unavailable search')
         assert.equal(((await read(cited.id))[3].agentState as any).receipts.length, 2)
         assert.equal(initialReads, readsBeforeResume, `configured=${configured}: resume skips unavailable initial retrieval`)
+        const replayedFigureTools = requests.at(-1).messages.filter((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0')
+        assert.equal(replayedFigureTools.length, 2)
+        assert.ok(replayedFigureTools.every((message: any) => JSON.parse(message.content).figureContext === figureContext), 'receipt replay keeps figure context at the model boundary without another search')
         assert.ok(requests.at(-1).messages[0].content.startsWith(state.materialContext.system), 'resume retains the exact saved initial material context')
         assert.deepEqual(complete.sources.map((source: any) => [source.citationLabel, source.documentId, source.chunkId, source.fileHash, source.pageStart]), [1, 2].map(index => [`S${index + 1}`, chunks[index].documentId, chunks[index].chunkId, String(index).repeat(64), index + 1]))
         assert.equal((await read(cited.id))[3].id, failed.id)
         assertPublicProjection(complete)
+        assert.doesNotMatch(JSON.stringify(complete.sources), /figureContext|图像像素/, 'private figure context must not leak into source cards')
         t.diagnostic(`verified: configured=${configured} real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, replayed tool call and conflicting identity cause no initial/tool searches, revoked and unidentified legacy sources rejected`)
       }
       ;(service as any).prepareTeachingInstruction = originals.prepareTeachingInstruction

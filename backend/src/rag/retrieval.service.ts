@@ -1140,12 +1140,18 @@ export class RetrievalService {
     if (allOutlines.length === 0 || allOutlines.some((outline: any) => (
       this.structureLabelMatches(outline.chapterLabel, requestedChapter)
     ))) return null
+    const nativeOutline = documentIds.length === 1 && snapshot?.get(documentIds[0])?.parserVersion === 'codex-structured-textbook-rag/v3'
+    const numberedChapters = nativeOutline ? allOutlines.filter((outline: any) => /^第[一二三四五六七八九十百零〇\d]+章$/.test(outline.chapterLabel)) : []
+    const otherGroups = nativeOutline ? allOutlines.filter((outline: any) => !numberedChapters.includes(outline)) : []
+    const verifiedStructure = numberedChapters.length
+      ? `\n本册正式章节共${numberedChapters.length}章：${numberedChapters.map((outline: any) => `${outline.chapterLabel} ${outline.chapterTitle}`.trim()).join('；')}。${otherGroups.length ? `${otherGroups.map((outline: any) => `${outline.chapterLabel} ${outline.chapterTitle}`.trim()).join('、')}是其他目录栏目，不计入正式章数。` : ''}`
+      : ''
     return {
       chunkId: -99,
       documentId: documentIds[0],
       ...(snapshot?.get(documentIds[0])?.versionId ? { documentVersionId: snapshot.get(documentIds[0])!.versionId! } : {}),
       fileName: snapshot?.get(documentIds[0])?.fileName || '',
-      content: `当前已验收的教材目录中不存在“${requestedChapter}”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。`,
+      content: `当前已验收的教材目录中不存在“${requestedChapter}”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。${verifiedStructure}`,
       score: 999999,
       knowledgeBaseId,
     }
@@ -1530,7 +1536,7 @@ export class RetrievalService {
       fileName: selection.fileName, knowledgeBaseId: selection.knowledgeBaseId, score: 999997,
       ...this.readChunkStructureMetadata(chunk.metadata), pageStart: match.page, pageEnd: match.page,
       retrievalKind: 'figure_location',
-      content: `【教材图号定位】${match.caption}，PDF 物理第 ${match.page} 页。仅从本版清单核验图号及页码；本轮未传递图像像素，不能声称看过原图或仅据图号逐组判断。\n相关正文节选：\n${chunk.content}`,
+      content: `【教材图号定位】${match.caption}，PDF 物理第 ${match.page} 页。仅从本版清单核验图号及页码；本轮未传递图像像素，不能声称看过原图或仅据图号逐组判断。学生可以点击回答下方的教材来源卡查看同版原页及配图；教学回答依据正文讲解并提示原页入口，无需展开后台识别或像素说明。\n教材整理正文节选：\n${chunk.content}`,
     }
   }
 

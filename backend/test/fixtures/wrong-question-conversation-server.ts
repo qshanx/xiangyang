@@ -14,7 +14,7 @@ const url=process.env.WRONG_QUESTION_ACCEPTANCE_DATABASE_URL
 if(!url||!/^postgresql:\/\/conversation_test@127\.0\.0\.1:\d+\/natural_conversation$/.test(url))throw new Error('Use the dedicated local synthetic database only')
 const prisma=new PrismaClient({datasources:{db:{url}}})
 const delay=(ms:number)=>new Promise(r=>setTimeout(r,ms))
-let learnerId=0;const failedRequests=new Set<string>();const droppedRequests=new Set<string>();let failedReads=0
+let learnerId=0;const failedRequests=new Set<string>();const droppedRequests=new Set<string>();let failedReads=0;let pendingFailedRead=false
 const model:any={
  async *stream(input:any){
   const last=input.messages.at(-1).content;const text=typeof last==='string'?last:JSON.stringify(last)
@@ -26,7 +26,7 @@ const model:any={
   yield {content:stage==='practice'?'请先核对中间项。':'我们先看这道题。'}
   await delay(text.includes('慢速')?2500:600)
   const failureKey=JSON.stringify(input.messages[1])+text
-  if(text.includes('断流')&&!failedRequests.has(failureKey)){failedRequests.add(failureKey);throw new Error('synthetic interruption')}
+  if(text.includes('断流')&&!failedRequests.has(failureKey)){failedRequests.add(failureKey);pendingFailedRead=text==='断流测试，请保留我的问题';throw new Error('synthetic interruption')}
   yield {content:stage==='practice'?'\n\n试一试：$x^2-4x+4$ 如何分解因式？请直接说出答案。':stage==='review'?'\n\n你已经注意到中间项。下次准备如何检查？':'\n\n$x^2-6x+9=(x-3)^2$，展开核对中间项 $-6x$。'}
  },
  async complete(input:any){
@@ -52,6 +52,8 @@ async function main(){
  const app=await NestFactory.create(AcceptanceModule,{logger:['error']});app.setGlobalPrefix('api')
  app.use((req:any,res:any,next:any)=>{
   req.user={id:learnerId,roles:['student']}
+  // Keep the failed reply visible while its authoritative recovery read is pending.
+  if(req.method==='GET'&&/\/coaching$/.test(req.path)&&pendingFailedRead){pendingFailedRead=false;setTimeout(next,500);return}
   if(req.method==='GET'&&/\/coaching$/.test(req.url)&&failedReads>0){failedReads--;res.status(503).json({message:'synthetic temporary read outage'});return}
   const write=res.write.bind(res)
   res.write=(chunk:any,...rest:any[])=>{if(!droppedRequests.has(req.url)&&String(chunk).startsWith('event: accepted')&&String(chunk).includes('丢失确认')){droppedRequests.add(req.url);failedReads=1;res.end();return false}return write(chunk,...rest)}

@@ -20,6 +20,15 @@ export type VersionSummaryDto = {
   createdAt: string
   readyAt: string | null
   completeness: VersionCompletenessDto
+  failureCode?: string | null
+  qualityReview?: {
+    status: string
+    modelAlias: string
+    policyVersion: string
+    failureCode: string | null
+    lowConfidence: boolean
+    reasons: string[]
+  }
   retrieval?: {
     mode: 'lexical' | 'vector'
     modelAlias: string | null

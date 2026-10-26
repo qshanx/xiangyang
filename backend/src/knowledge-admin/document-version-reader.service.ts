@@ -163,6 +163,8 @@ export class DocumentVersionReaderService {
       id: true, versionRef: true, documentId: true, generation: true, status: true, displayTitleSnapshot: true,
       sourceFileNameSnapshot: true, sourceFileType: true, sourceFileSizeBytes: true, sourceFileHash: true, structureContentHash: true,
       retrievalMode: true, retrievalModelAlias: true, retrievalDimension: true,
+      failureCode: true,
+      qualityReview: { select: { status: true, modelAlias: true, policyVersion: true, failureCode: true, result: true } },
       retrievalPointer: { select: { embeddingGeneration: { select: { embeddingGenerationRef: true, status: true, modelAlias: true, dimension: true, _count: { select: { vectors: true } } } } } },
       createdAt: true, readyAt: true, source: { select: { id: true, sha256: true } }, _count: { select: { contents: true, blocks: true, chunks: true, outlines: true, sections: true } },
     }
@@ -171,6 +173,15 @@ export class DocumentVersionReaderService {
   private summary(row: any): VersionSummaryDto {
     this.assertVersion(row)
     return {
+      ...(row.status === 'failed' ? { failureCode: this.publicFailureCode(row.failureCode) } : {}),
+      ...(row.qualityReview ? { qualityReview: {
+        status: row.qualityReview.status, modelAlias: row.qualityReview.modelAlias,
+        policyVersion: row.qualityReview.policyVersion, failureCode: this.publicFailureCode(row.qualityReview.failureCode),
+        lowConfidence: row.qualityReview.result?.lowConfidence === true,
+        reasons: Array.isArray(row.qualityReview.result?.reasons)
+          ? row.qualityReview.result.reasons.filter((value: unknown) => typeof value === 'string').slice(0, 8).map((value: string) => value.slice(0, 300))
+          : [],
+      } } : {}),
       ...(row.retrievalMode === 'lexical' || row.retrievalMode === 'vector' ? { retrieval: {
         mode: row.retrievalMode, modelAlias: row.retrievalModelAlias, dimension: row.retrievalDimension,
         generationRef: row.retrievalPointer?.embeddingGeneration?.embeddingGenerationRef ?? null,
@@ -184,6 +195,11 @@ export class DocumentVersionReaderService {
       sourceHashSummary: this.hashSummary(row.sourceFileHash), structureHashSummary: row.structureContentHash ? this.hashSummary(row.structureContentHash) : null,
       createdAt: new Date(row.createdAt).toISOString(), readyAt: row.readyAt ? new Date(row.readyAt).toISOString() : null, completeness: this.completeness(row),
     }
+  }
+
+  private publicFailureCode(value: unknown): string | null {
+    if (value === undefined || value === null) return null
+    return typeof value === 'string' && /^[A-Za-z0-9_]{1,100}$/.test(value) ? value : 'UNCLASSIFIED_FAILURE'
   }
 
   private outlineSummary(row: any, versionRef: string): VersionOutlineSummaryDto {
