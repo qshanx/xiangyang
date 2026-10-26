@@ -39,6 +39,27 @@ test('scoped document and query embedding use the same Gateway target while glob
   }
 })
 
+test('grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size', async () => {
+  const calls: number[] = []
+  const service = new EmbeddingService({} as any, undefined, { provider: 'lexical' }, {
+    embed: async input => {
+      calls.push(input.texts.length)
+      if (input.texts.length > 2) throw new Error('gateway batch exceeds the verified limit')
+      return input.texts.map((_, index) => vector(index))
+    },
+  })
+
+  const result = await service.embedVersionTexts(
+    Array.from({ length: 25 }, (_, index) => `textbook chunk ${index}`),
+    target,
+    'document',
+  )
+
+  assert.equal(result.length, 25)
+  assert.equal(Math.max(...calls), 2)
+  assert.deepEqual(calls, [...Array(12).fill(2), 1])
+})
+
 function harness() {
   const generation = { status: 'ready', modelAlias: target.modelAlias, dimension: 1024, _count: { vectors: 2 } }
   const current = { id: 21, status: 'ready', parserVersion: identity.parserVersion, sourceFileHash: identity.sourceHash,

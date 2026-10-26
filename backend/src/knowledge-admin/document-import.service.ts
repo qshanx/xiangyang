@@ -332,21 +332,21 @@ export class DocumentImportService {
     const review = await this.qualityReview.review(input.versionRef, input.scopedTarget?.qualityModelAlias)
     if (review.status !== 'approved') throw new ConflictException(review.failureCode || 'QUALITY_REVIEW_REJECTED')
     const inputContentHash = createHash('sha256').update(JSON.stringify(input.chunks.slice().sort((left, right) => left.chunkIndex - right.chunkIndex).map(chunk => ({ chunkIndex: chunk.chunkIndex, contentHash: chunk.contentHash })))).digest('hex')
-    const attempt = await this.versioning.beginRetrieval({
+    const attempt = await this.versionedVectorStage('VECTOR_GENERATION_BEGIN_FAILED', () => this.versioning!.beginRetrieval({
       versionRef: input.versionRef,
       idempotencyKey: `document-version-embedding:v1:${input.versionRef}:${input.modelAlias}:${input.dimension}:${inputContentHash}`,
       modelAlias: input.modelAlias,
       dimension: input.dimension,
       inputContentHash,
-    })
+    }))
     if (attempt.status !== 'building' || !attempt.attemptToken) {
       if (attempt.status !== 'ready') throw new ConflictException('VECTOR_GENERATION_NOT_READY')
       return
     }
     await input.onStage?.('embedding')
-    const vectors = input.scopedTarget
-      ? await this.embedder.embedVersionTexts(input.chunks.map(chunk => chunk.content), input.scopedTarget, 'document')
-      : await this.embedder.embedTexts(input.chunks.map(chunk => chunk.content), 'document')
+    const vectors = await this.versionedVectorStage('VECTOR_EMBEDDING_FAILED', () => input.scopedTarget
+      ? this.embedder!.embedVersionTexts(input.chunks.map(chunk => chunk.content), input.scopedTarget, 'document')
+      : this.embedder!.embedTexts(input.chunks.map(chunk => chunk.content), 'document'))
     if (vectors.length !== input.chunks.length || vectors.some(vector => vector.length !== input.dimension)) throw new ConflictException('VECTOR_INTEGRITY_MISMATCH')
     const rows = await this.versioningVectorRows(input.versionRef, input.modelAlias, input.dimension)
     const chunkIds = new Map(rows.map((row: any) => [row.chunkIndex, row.id]))
@@ -361,20 +361,20 @@ export class DocumentImportService {
         dimension: input.dimension,
       }
     })
-    const written = await this.versioning.writeRetrievalVectors({
+    const written = await this.versionedVectorStage('VECTOR_PERSIST_FAILED', () => this.versioning!.writeRetrievalVectors({
       embeddingGenerationRef: attempt.embeddingGenerationRef,
       attemptToken: attempt.attemptToken,
       expectedStateVersion: attempt.stateVersion,
       vectors: vectorRows,
-    })
+    }))
     await input.onStage?.('retrieval_validation')
-    await this.assertVersionedRetrieval(input, rows, vectors)
-    await this.versioning.promoteRetrieval({
+    await this.versionedVectorStage('RETRIEVAL_VALIDATION_FAILED', () => this.assertVersionedRetrieval(input, rows, vectors))
+    await this.versionedVectorStage('VECTOR_PROMOTION_FAILED', () => this.versioning!.promoteRetrieval({
       embeddingGenerationRef: attempt.embeddingGenerationRef,
       attemptToken: attempt.attemptToken,
       expectedStateVersion: written.stateVersion,
       expectedPointerStateVersion: null,
-    })
+    }))
   }
 
   private async versioningVectorRows(versionRef: string, modelAlias: string, dimension: number) {
@@ -415,12 +415,25 @@ export class DocumentImportService {
       'QUALITY_REVIEW_GATEWAY_UNAVAILABLE',
       'QUALITY_REVIEW_INVALID_RESPONSE',
       'QUALITY_REVIEW_REJECTED',
+      'VECTOR_GENERATION_BEGIN_FAILED',
       'VECTOR_GENERATION_NOT_READY',
+      'VECTOR_EMBEDDING_FAILED',
       'VECTOR_INTEGRITY_MISMATCH',
+      'VECTOR_PERSIST_FAILED',
+      'VECTOR_PROMOTION_FAILED',
       'VECTOR_SOURCE_DRIFT',
       'RETRIEVAL_VALIDATION_FAILED',
     ]).has(message)) return message
     return 'VERSIONED_PIPELINE_FAILED'
+  }
+
+  private async versionedVectorStage<T>(failureCode: string, operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation()
+    } catch (error) {
+      if (error instanceof EmbeddingError || this.versionedFailureCode(error) !== 'VERSIONED_PIPELINE_FAILED') throw error
+      throw new ConflictException(failureCode)
+    }
   }
 
   private parserVersion(candidate: DocumentVersionArtifactCandidate): string | undefined {

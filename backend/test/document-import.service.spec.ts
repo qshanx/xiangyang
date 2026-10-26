@@ -103,6 +103,25 @@ test('versioned import exposes only a bounded embedding gateway failure category
   assert.equal(classify(new Error('VECTOR_INTEGRITY_MISMATCH')), 'VECTOR_INTEGRITY_MISMATCH')
 })
 
+test('versioned vector stages persist a bounded failure category without exposing internal details', async () => {
+  const harness = createHarness({ fileType: 'pdf', totalChunks: 5, qualityStatus: 1 })
+  const stages = [
+    'VECTOR_GENERATION_BEGIN_FAILED',
+    'VECTOR_EMBEDDING_FAILED',
+    'VECTOR_PERSIST_FAILED',
+    'RETRIEVAL_VALIDATION_FAILED',
+    'VECTOR_PROMOTION_FAILED',
+  ]
+
+  for (const stage of stages) {
+    const error = await (harness.service as any).versionedVectorStage(stage, async () => {
+      throw new Error('private provider or database detail')
+    }).catch((value: unknown) => value)
+    assert.equal((harness.service as any).versionedFailureCode(error), stage)
+    assert.doesNotMatch(String((error as Error).message), /private provider|database detail/)
+  }
+})
+
 function sha(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }

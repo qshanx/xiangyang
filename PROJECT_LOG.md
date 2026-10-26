@@ -1,3 +1,7 @@
+## [2026-10-27] fix | #1117 八上数学生产向量小批次与阶段诊断
+
+生产发布`03262e7f`与真实网关document/query探针通过，但同包候选`document-version:392:6`失败、`:392:7`遗留building，均未形成retrieval pointer；旧ready`:392:3`保持可用。实际整书路径按`10+10+5`发送25个chunk，而发布只证明2个document输入可用。增加25块红绿回归，将版本化教材网关批次限制为2，其他教材全局lexical策略不变；并为generation begin、embedding、vector persist、retrieval validation和vector promotion增加无敏感详情的有界失败类别。定向25/25测试已通过，正式部分CI、独立审查、PR、重新部署、生产重入库和真实教练对话仍待完成。
+
 ## [2026-10-26] fix | #1117 八上向量生产探针与安全失败分类
 
 生产`392:5`实际通过`textbook-semantic-quality/v2`后在向量阶段失败，旧`392:3`继续ready；25个chunk字符数196–1186，排除当前提供方单条长度上限。旧发布只验证chat/TTS且导入仅留下`VERSIONED_PIPELINE_FAILED`，无法证明或定位embedding。首次独立审查实际发现shell source会破坏清单JSON并阻止探针，同时泛化`VECTOR_`匹配仍可能泄漏伪装文本；第二轮又发现探针未固定八上alias/1024维，第三轮要求失败分类也提供同一测试在明确旧版的原始红绿，两轮均未建PR。现改为读取Docker env原始键值、锁定`grade8-math-embedding-v1`/1024维和明确内部失败码白名单；同一探针回归先复现旧投影失败，再用回环假网关实际到达document/query并验证坏响应/坏配置阻断，23/23通过；失败分类同一文件在`490c1eef`目标断言失败、修复版1/1通过。精确新提交的正式部分CI、重审、PR、生产探针、重入库、向量读回和真实教练对话仍待完成，不称向量已生成。
