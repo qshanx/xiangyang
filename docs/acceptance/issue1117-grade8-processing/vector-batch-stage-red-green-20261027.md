@@ -1,0 +1,119 @@
+# 八上数学向量小批次与阶段失败红绿证据（2026-10-27）
+
+## 目标与边界
+
+- 关联：Issue #1117，Spec AC-16。
+- 原件、书包与生产目标仍为 KB56 / Doc392 / 固定 SHA `aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7`。
+- 本记录只证明合并前确定性回归；不把假网关、单测或机器门禁当作生产向量与真实 AI 教练验收。
+
+## 同例旧红
+
+- 旧实现：`03262e7fd16fc3d60a05ae905193086181ce4ae0`。
+- 测试文件：取自修复分支 `2e2ea55259a9caadba2866519f93c28fa5c78d31` 的同一 `backend/test/grade8-scoped-embedding.spec.ts`，在旧实现临时 detached worktree 运行；仅测试文件进入临时工作区，产品源码保持旧提交。
+- 命令：
+
+```text
+node --test --require ts-node/register --test-name-pattern='grade-eight version embedding keeps' test/grade8-scoped-embedding.spec.ts
+```
+
+- 原始结果文件：`/private/tmp/grade8-batch-red.tap`。
+- 原始关键信号：
+
+```text
+not ok 1 - grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size
+error: 'gateway batch exceeds the verified limit'
+EmbeddingService.embedVersionTexts (.../src/rag/embedding.service.ts:200:47)
+# tests 1
+# pass 0
+# fail 1
+```
+
+失败原因是旧实现使用默认批次10，首个请求即超过测试网关允许的已验证批次2；不是维度、条数或查询阶段的其他失败。
+
+同一旧实现还使用修复分支`2e2ea55259a9caadba2866519f93c28fa5c78d31`的阶段测试文件运行：
+
+```text
+node --test --require ts-node/register --test-name-pattern='each real vector stage persists' test/document-import.service.spec.ts
+```
+
+原始结果文件为`/private/tmp/grade8-vector-stage-red.tap`，目标失败信号为：
+
+```text
+not ok 1 - each real vector stage persists only its bounded failure code and never promotes the old ready pointer
+Expected values to be strictly deep-equal:
++ actual failureCode: 'VERSIONED_PIPELINE_FAILED'
+- expected failureCode: 'VECTOR_GENERATION_BEGIN_FAILED'
+# tests 1
+# pass 0
+# fail 1
+```
+
+这证明旧实现实际经过导入捕获和`markFailed`路径时只保存通用码，不能满足新增的阶段诊断合同；不是仅调用私有分类helper制造的失败。
+
+## 修复后绿
+
+- 实现及加强后的回归提交：`2e2ea55259a9caadba2866519f93c28fa5c78d31`（包含实现提交 `14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`）。
+- 命令：
+
+```text
+node --test --require ts-node/register --test-name-pattern='grade-eight version embedding keeps|each real vector stage persists' test/grade8-scoped-embedding.spec.ts test/document-import.service.spec.ts
+```
+
+- 原始结果文件：`/private/tmp/grade8-vector-ac16-green.tap`。
+- 原始关键信号：
+
+```text
+ok 1 - each real vector stage persists only its bounded failure code and never promotes the old ready pointer
+ok 2 - grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size
+# tests 2
+# pass 2
+# fail 0
+```
+
+小批次用例在动作完成后核对25个1024维结果，并精确断言请求序列为12批2个加最后1个。阶段用例保留与旧红相同的测试名和主体，分别在generation begin、document embedding、vector persist、query retrieval validation和vector promotion真实调用边界注入内部错误，逐项核对有界失败码、不包含内部详情且document promotion未执行。这里的`persists`只表示导入服务把有界码交给`markFailed` owner；独立审查指出该owner为内存Mock，不能单独证明数据库持久化。随后由`grade7-math-structured-rag-http.postgres.integration.spec.ts`的真实PostgreSQL/Nest导入路径在embedding故障后回读候选`failureCode=VECTOR_EMBEDDING_FAILED`、候选无retrieval pointer、旧ready retrieval pointer的generation/stateVersion不变及document当前版本不变。
+
+## 正式门禁
+
+实现提交`14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`及加强后的阶段回归/证据提交`ca306c8da5976cdc9b6fbd47db98c74a51da7395`均已分别由`bash scripts/local-ci.sh`执行backend部分CI并通过：repository safety、Prisma、PostgreSQL迁移/约束、backend主测试、RAG cases/tests及backend build。本文档补充提交后仍须重新运行入口并绑定最终提交，才能创建或合并PR。
+
+独立审查补强后的首次正式入口在`d2238eea`因测试清理段仍引用已重命名的`failuresRemaining`而TypeScript编译失败；报告`.runtime/local-ci/20261027-020105-25587/`，该轮不签证、不作为通过。修正后提交`5d6fba056d2eff129abed8ef0ad846862ec4f9f4`重新执行`bash scripts/local-ci.sh`的backend部分CI并通过；报告`.runtime/local-ci/20261027-020930-44363/`，包含真实PostgreSQL/Nest导入用例`ok 555`、backend 3195项无失败、Prisma、RAG tests/cases与backend build。
+
+为使审查快照不依赖未提交的`.runtime`目录，以下保留该次实际输出的原始摘录；`ok 555`没有`# SKIP`，因此不是只编译后跳过。原始`backend.log` SHA256为`953fc4221ff608f4415d955a6522f73ee3c8727f31fd00ec8c69793de9a89d98`，`summary.txt` SHA256为`64ea33289a873ad14d06699608bde0f5a0837742ea9d5a537bec5bbb4dcfb3a1`。
+
+```text
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 555 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 832.357125
+  type: 'test'
+  ...
+PASS repository-safety (8s)
+PASS prisma (2s)
+PASS photo-study-migration (32s)
+PASS backend (424s)
+PASS test-center-postgres (5s)
+PASS rag-tests (2s)
+PASS rag-cases (0s)
+PASS backend-build (1s)
+```
+
+恢复同例测试名后的最终代码提交`d21fd164bfd1f9099192cb7a9e059ca69a5c8dd8`再次执行正式入口，plan明确以`62df58d9d641842bef40b2d10c5b666b1f87336d`为base、范围为backend、变化文件为阶段测试与本证据文档；运行目录`.runtime/local-ci/20261027-023043-6915/`。原始`plan.json` SHA256为`e34fa98635b8ce40b5e8486a60e4f5fadce0e1104be5bdfc8b72a4b6206d39b6`，`backend.log`为`e2bf6ea931186578946ab98bee27d50bb20591d218f2bd891e417f62aef27872`，`summary.txt`为`e7e941dffcd819ce570dd66ed0eeca79073fb6f7fb5f389e0221b28cf46c5360`。实际输出原始摘录：
+
+```text
+检查范围：backend；计划：.runtime/local-ci/20261027-023043-6915/plan.json
+# Subtest: isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+ok 555 - isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version
+  ---
+  duration_ms: 823.635667
+  type: 'test'
+  ...
+PASS repository-safety (8s)
+PASS prisma (2s)
+PASS photo-study-migration (31s)
+PASS backend (421s)
+PASS test-center-postgres (5s)
+PASS rag-tests (2s)
+PASS rag-cases (0s)
+PASS backend-build (1s)
+CI 通过：d21fd164bfd1f9099192cb7a9e059ca69a5c8dd8。可推送后登记本地 CI 状态。
+```

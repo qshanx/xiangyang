@@ -46,7 +46,7 @@ if (databaseUrl) {
 
 const sha256 = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
 const wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds))
-const fixtureVectorGate = { failuresRemaining: 0, vectors: new Map<string, number[]>() }
+const fixtureVectorGate = { embeddingFailuresRemaining: 0, vectors: new Map<string, number[]>() }
 
 async function writeIssue1074Evidence(value: unknown) {
   const path = process.env.ISSUE1074_EVIDENCE_PATH
@@ -56,10 +56,6 @@ async function writeIssue1074Evidence(value: unknown) {
 function fixtureQualityReview(prisma: PrismaClient) {
   return {
     async review(versionRef: string) {
-      if (fixtureVectorGate.failuresRemaining > 0) {
-        fixtureVectorGate.failuresRemaining -= 1
-        throw new Error('issue1074_fixture_vector_gate_failure')
-      }
       const version = await prisma.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef } })
       const existing = await prisma.documentVersionQualityReview.findUnique({ where: { documentVersionId: version.id } })
       if (!existing) {
@@ -186,6 +182,10 @@ async function eventually<T>(operation: () => Promise<T | undefined>, message: s
       isLexicalMode: () => false,
       getTarget: () => ({ model: 'issue1074-fixture-vector', dimension: 2 }),
       embedTexts: async (texts: string[]) => {
+        if (fixtureVectorGate.embeddingFailuresRemaining > 0) {
+          fixtureVectorGate.embeddingFailuresRemaining -= 1
+          throw new Error('private fixture embedding provider detail')
+        }
         return texts.map((text, index) => {
           const vector = index % 2 === 0 ? [1, 0] : [0, 1]
           fixtureVectorGate.vectors.set(text, vector)
@@ -216,6 +216,7 @@ class StructuredRagHttpModule {}
 test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a structured Grade 7 math RAG version', { skip: !databaseUrl, timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'issue1074-structured-rag-'))
   fixtureVectorGate.vectors.clear()
+  fixtureVectorGate.embeddingFailuresRemaining = 0
   const previousRoot = process.env.ISSUE1074_SOURCE_ROOT
   const previousIncoming = process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT
   const previousCutover = process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER
@@ -488,7 +489,10 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     // root. Fail its vector gate after artifacts are written, then submit the
     // same receipt again: the old ready generation must remain current and a
     // later retry generation must become ready without rewriting the failure.
-    fixtureVectorGate.failuresRemaining = 1
+    const readyPointerBeforeFailure = await prisma.documentVersionRetrievalPointer.findUniqueOrThrow({
+      where: { documentVersionId: figureVersion.id },
+    })
+    fixtureVectorGate.embeddingFailuresRemaining = 1
     const revised = sidecars(sourceHash, pages, 'fixture-r2')
     const failedForm = new FormData()
     failedForm.set('sourceKnowledgeBaseId', String(sourceKb.id))
@@ -501,7 +505,23 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
       return row || undefined
     }, 'failed revision was not recorded')
     assert.equal(failed.generation, figureVersion.generation + 1)
+    assert.equal(failed.failureCode, 'VECTOR_EMBEDDING_FAILED')
+    assert.doesNotMatch(failed.failureCode!, /private fixture|provider detail/)
     assert.equal((await prisma.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })).currentReadyVersionId, figureVersion.id)
+    assert.equal(await prisma.documentVersionRetrievalPointer.count({ where: { documentVersionId: failed.id } }), 0)
+    const readyPointerAfterFailure = await prisma.documentVersionRetrievalPointer.findUniqueOrThrow({
+      where: { documentVersionId: figureVersion.id },
+    })
+    assert.deepEqual(
+      {
+        embeddingGenerationId: readyPointerAfterFailure.embeddingGenerationId,
+        stateVersion: readyPointerAfterFailure.stateVersion,
+      },
+      {
+        embeddingGenerationId: readyPointerBeforeFailure.embeddingGenerationId,
+        stateVersion: readyPointerBeforeFailure.stateVersion,
+      },
+    )
     const failedReceipt = await prisma.documentVersionWriteReceipt.findFirstOrThrow({ where: { documentId, versionRef: failed.versionRef, status: 'failed' } })
 
     const recoveredForm = new FormData()
@@ -788,7 +808,7 @@ test('isolated PostgreSQL + Nest HTTP: source bundle import persists and reads a
     if (sourceKbId) await prisma.knowledgeBase.deleteMany({ where: { id: sourceKbId } }).catch(() => undefined)
     await prisma.user.deleteMany({ where: { id: { in: [userId, outsiderId].filter((id): id is number => id !== undefined) } } }).catch(() => undefined)
     await prisma.$disconnect()
-    fixtureVectorGate.failuresRemaining = 0
+    fixtureVectorGate.embeddingFailuresRemaining = 0
     fixtureVectorGate.vectors.clear()
     process.chdir(previousCwd)
     if (previousCutover === undefined) delete process.env.DOCUMENT_VERSIONING_WRITE_CUTOVER
