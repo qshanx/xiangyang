@@ -2,7 +2,16 @@ import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ConflictException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
-import { DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
+import { canonicalVectorHash, DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
+
+test('vector integrity hash is stable across JSONB subprecision decimal round trips', () => {
+  const before = [0.04325789123456789, -0.006938893903907228, 0.000123456789012345]
+  const after = before.map(value => value + 6.938893903907228e-18)
+
+  assert.notEqual(JSON.stringify(before), JSON.stringify(after))
+  assert.equal(canonicalVectorHash(before), canonicalVectorHash(after))
+  assert.notEqual(canonicalVectorHash(before), canonicalVectorHash(before.map((value, index) => index === 0 ? value + 1e-8 : value)))
+})
 
 function harness(sourceStorage: any = { stageImmutable: async (source: any) => source, inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async () => undefined }) {
   const versions: any[] = []
@@ -408,7 +417,7 @@ test('a building candidate can complete a vector generation before document publ
   const vectorHash = createHash('sha256').update(JSON.stringify([0.1, 0.2])).digest('hex')
   const written = await service.writeRetrievalVectors({ embeddingGenerationRef: first.embeddingGenerationRef, attemptToken: first.attemptToken, expectedStateVersion: first.stateVersion, vectors: [{ chunkId: 22, vector: [0.1, 0.2], vectorHash, inputContentHash: contentHash, dimension: 2 }] })
   vectors[0].vector = [0.3, 0.4]
-  await assert.rejects(service.promoteRetrieval({ embeddingGenerationRef: first.embeddingGenerationRef, attemptToken: first.attemptToken, expectedStateVersion: written.stateVersion, expectedPointerStateVersion: null }), ConflictException)
+  await assert.rejects(service.promoteRetrieval({ embeddingGenerationRef: first.embeddingGenerationRef, attemptToken: first.attemptToken, expectedStateVersion: written.stateVersion, expectedPointerStateVersion: null }), /VECTOR_PROMOTION_VECTOR_HASH_MISMATCH/)
   assert.equal(pointer, null)
   vectors[0].vector = [0.1, 0.2]
   await service.promoteRetrieval({ embeddingGenerationRef: first.embeddingGenerationRef, attemptToken: first.attemptToken, expectedStateVersion: written.stateVersion, expectedPointerStateVersion: null })

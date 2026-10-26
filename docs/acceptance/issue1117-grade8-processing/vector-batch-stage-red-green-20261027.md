@@ -173,6 +173,23 @@ ok 2 - a delayed retrieval generation cannot move the pointer back behind a newe
 
 第二个用例让较旧building generation面对指向更新ready generation的现有pointer，确认晋级被拒绝，旧pointer不会倒退。
 
+## AC-19 JSONB 高精度向量哈希补查
+
+AC-18 发布后生产候选 `document-version:392:9` 仍返回 `VECTOR_PROMOTION_FAILED`；1883 条内容、165 个 block、25 个 chunk 和质量复核 v2 approved 已读回，retrieval pointer 为空，旧 ready `392:3` 保持可用。该结果排除了“只因默认五秒事务预算失败”的结论。
+
+在全新 loopback PostgreSQL、实际 B1 与 RAG schema cutover 迁移及八上固定审核包中，把 25 个 1024 维向量改为归一化高精度浮点值后，旧哈希实现稳定复现 `VECTOR_PROMOTION_VECTOR_HASH_MISMATCH`。数据库读回与写入前向量的最大绝对差为 `6.938893903907228e-18`；原实现对十进制拼写做哈希，把 JSONB 保值但不保留原小数字符串的行为误判成篡改。精度探针显示 6–13 位有效数字稳定，14/15/17 位在该样本不稳定。
+
+修复统一使用十二位有效数字规范化后的 SHA-256，并保留独立维度、有限值、条数、chunk 哈希和显著数值篡改门禁。同一真实 PostgreSQL 全链路随后通过：25/25 向量、1024 维、generation ready、retrieval pointer 切换、旧 ready 产物哈希不变、失败回执恢复及幂等重放均成立；模型和质量复核在该隔离用例中仍为确定性替身，不能代替发布后的生产验收。
+
+旧红和新绿均执行同一命令：
+
+```text
+bash .runtime/grade8-vector/run-vector-native-pg.sh
+```
+
+- 旧哈希原始 TAP：`/private/tmp/grade8-jsonb-vector-red.tap`，SHA256 `1e3942cedddff9bd6b2d2383d39df92c239375ce5a52c79e40540ae9cecc7b32`，`0/1`，失败码为 `VECTOR_PROMOTION_VECTOR_HASH_MISMATCH`。
+- 十二位规范化原始 TAP：`/private/tmp/grade8-jsonb-vector-green.tap`，SHA256 `7dd2d8df2fb5f39f664a221b0a5bb1a083ead451ec05dbe2b74ea0fd819852cd`，`1/1`；回读 25 个向量、1024 维和 1883 条内容，pointer 完成切换并通过同回执重放。
+
 ### AC-18 实现提交正式门禁
 
 提交`374f8ca1d98da4df0d1c70c72826a032b0f745f7`执行`bash scripts/local-ci.sh`，自动计划为backend、基线`d81c01cef1c6b4de9d974bdcaa68bfb49fcd286c`。运行目录`.runtime/local-ci/20261027-030501-67112/`；`plan.json` SHA256为`6b0265bce6dcfecad0293b0ccde393dddcf1c530af5c8ebc6565ed7747841db6`，`backend.log`为`37519531c13821612cee9eb95ecb475ded5afb18d5a272a8633b326ea959daad`，`summary.txt`为`85696db99189430d93e4491011e665a6d9b7b5d11aaf51f225d5f63cfd005aa4`。原始摘要：
