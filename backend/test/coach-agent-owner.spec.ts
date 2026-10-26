@@ -75,6 +75,10 @@ test('repeated searches reuse immutable source labels but preserve distinct vers
     { ...source, documentVersionId: 22, documentVersionRef: 'document-version:392:4' },
     { ...source, pageStart: 95, pageEnd: 95 }, source] }))
   assert.deepEqual((first.output as any).sources.map((item: any) => item.citationLabel), ['S1', 'S2', 'S3'])
+  assert.deepEqual((first.output as any).sources[0], {
+    citationLabel: 'S1', documentName: '八上数学.pdf', documentVersionRef: 'document-version:392:3',
+    sectionCode: '4-1', pdfPhysicalPageStart: 94, pdfPhysicalPageEnd: 94, snippet: '四边形ABCD平移到EFGH',
+  })
   assert.equal(f.rows()[0].agentState.sourceCitations.length, 3)
   assert.equal(f.rows()[0].agentState.sourceCitations[0].documentVersionId, 21)
   assert.equal(f.rows()[0].agentState.sourceCitations[1].documentVersionId, 22)
