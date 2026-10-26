@@ -640,7 +640,7 @@ export class DocumentVersioningService {
         if (moved.count !== 1) throw new ConflictException('retrieval current 指针已变化')
       } else await tx.documentVersionRetrievalPointer.create({ data: { documentVersionId: generation.documentVersionId, embeddingGenerationId: generation.id } })
       return { status: 'ready' as const }
-    })
+    }, { timeout: 60_000 })
   }
 
   async cleanupNonReady(versionRef: string, approvedById: number, reason: string, retentionBefore: Date) {
