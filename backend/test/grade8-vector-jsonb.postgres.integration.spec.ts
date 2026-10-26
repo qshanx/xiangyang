@@ -175,23 +175,59 @@ test('same full verified import recovers its failed receipt and promotes 25 high
       documentKind: 'textbook',
       retrievalMode: 'lexical',
       versionPolicyFingerprint: sha256('issue1117-old-ready-policy'),
-      status: 'ready',
+      status: 'building',
       sourceFileNameSnapshot: 'grade8-math.pdf',
       sourceFileType: 'application/pdf',
       sourceFileSizeBytes: sourceBytes.length,
       sourceFileHash: sourceHash,
       createdById: actor.id,
-      readyAt: new Date('2026-10-26T00:00:00.000Z'),
+    } })
+    const oldArtifactText = '旧 ready 正文、block 与 chunk 必须在失败恢复和新版本晋级后保持不变。'
+    const oldArtifactHash = sha256(oldArtifactText)
+    await prisma.documentVersionSource.create({ data: {
+      sourceRef: `document-source:old-ready-${documentId}`,
+      documentVersionId: oldReady.id,
+      storageObjectRef: `sha256/${sourceHash.slice(0, 2)}/${sourceHash}`,
+      fileNameSnapshot: 'grade8-math.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: sourceBytes.length,
+      sha256: sourceHash,
+    } })
+    await prisma.documentVersionContent.create({ data: {
+      contentRef: `document-content-version:${oldReady.versionRef}:0`, documentVersionId: oldReady.id,
+      contentType: 'PAGE', content: oldArtifactText, contentHash: oldArtifactHash,
+      pageNumber: 1, title: '旧 ready 产物', charCount: oldArtifactText.length, sortOrder: 0,
+      metadata: { fixture: 'old-ready-protection' },
+    } })
+    await prisma.documentVersionBlock.create({ data: {
+      blockRef: `document-block-version:${oldReady.versionRef}:0`, documentVersionId: oldReady.id,
+      blockIndex: 0, blockType: 'paragraph', content: oldArtifactText, normalizedContent: oldArtifactText,
+      contentHash: oldArtifactHash, isPreviewVisible: true, isRagEligible: true,
+      qualityLevel: 'PASS', issueReasons: [], stats: { fixture: true }, source: { pageNumber: 1 },
+    } })
+    await prisma.documentVersionChunk.create({ data: {
+      chunkRef: `document-chunk-version:${oldReady.versionRef}:0`, documentVersionId: oldReady.id,
+      chunkIndex: 0, content: oldArtifactText, contentHash: oldArtifactHash, tokenCount: 24,
+      blockIdRange: { blockIndices: [0] }, metadata: { pageNumber: 1 },
+    } })
+    await prisma.knowledgeDocumentVersion.update({ where: { id: oldReady.id }, data: {
+      status: 'ready', readyAt: new Date('2026-10-26T00:00:00.000Z'),
     } })
     await prisma.knowledgeDocument.update({ where: { id: documentId }, data: {
       currentReadyVersionId: oldReady.id,
       currentReadyVersionDocumentId: documentId,
       nextVersionGeneration: 1,
     } })
-    const oldBefore = await observer.knowledgeDocumentVersion.findUniqueOrThrow({
+    const readOldArtifacts = () => observer.knowledgeDocumentVersion.findUniqueOrThrow({
       where: { id: oldReady.id },
-      select: { versionRef: true, generation: true, status: true, sourceFileHash: true, readyAt: true },
+      include: {
+        source: true,
+        contents: { orderBy: { sortOrder: 'asc' } },
+        blocks: { orderBy: { blockIndex: 'asc' } },
+        chunks: { orderBy: { chunkIndex: 'asc' } },
+      },
     })
+    const oldBefore = await readOldArtifacts()
 
     const parsed = parsedTextbook()
     let firstFailure: unknown
@@ -218,10 +254,7 @@ test('same full verified import recovers its failed receipt and promotes 25 high
     assert.equal(failed.qualityReview?.status, 'approved')
     const rootAfterFailure = await observer.knowledgeDocument.findUniqueOrThrow({ where: { id: documentId } })
     assert.equal(rootAfterFailure.currentReadyVersionId, oldReady.id)
-    assert.deepEqual(await observer.knowledgeDocumentVersion.findUniqueOrThrow({
-      where: { id: oldReady.id },
-      select: { versionRef: true, generation: true, status: true, sourceFileHash: true, readyAt: true },
-    }), oldBefore)
+    assert.deepEqual(await readOldArtifacts(), oldBefore)
 
     failQuery = false
     const recovered = await cutover.compileVerifiedTextbook(receipt.commandRef, parsed)
@@ -270,10 +303,7 @@ test('same full verified import recovers its failed receipt and promotes 25 high
     assert.equal(readyReceipt.versionRef, current.versionRef)
     assert.equal(readyReceipt.leaseTokenHash, null)
     assert.ok(readyReceipt.terminalAt)
-    assert.deepEqual(await observer.knowledgeDocumentVersion.findUniqueOrThrow({
-      where: { id: oldReady.id },
-      select: { versionRef: true, generation: true, status: true, sourceFileHash: true, readyAt: true },
-    }), oldBefore)
+    assert.deepEqual(await readOldArtifacts(), oldBefore)
 
     const callsBeforeReplay = gatewayCalls.length
     const versionCountBeforeReplay = await observer.knowledgeDocumentVersion.count({ where: { documentId } })
