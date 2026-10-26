@@ -77,6 +77,10 @@ export function renderGeometryDiagram(source: string): string {
     if (scene.objects.length > 100 || !scene.objects.some(object => object.style?.visible)) return unavailable
     for (const object of scene.objects) {
       if (object.type === 'Point' && (!Number.isFinite(object.x) || !Number.isFinite(object.y) || Math.abs(object.x) > 10000 || Math.abs(object.y) > 10000)) return unavailable
+      if (object.type === 'Point' && object.style?.label === 'auto' && scene.objects.some(label =>
+        label.type === 'Text' && label.style.visible && label.style.opacity > 0 && label.content === object.labelName
+        && label.position.kind === 'fixed' && label.position.x === object.x && label.position.y === object.y,
+      )) object.style.label = null
       if (object.style && 'color' in object.style) object.style.color = object.style.color === '#000000' ? '#356442' : object.style.color
       if (object.style && 'width' in object.style) object.style.width = Math.min(4, Math.max(2, object.style.width))
       if (object.style && 'size' in object.style && object.style.size !== null) object.style.size = Math.min(18, Math.max(5, object.style.size))
