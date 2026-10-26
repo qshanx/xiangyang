@@ -9,6 +9,7 @@ test('vector integrity hash is stable across JSONB subprecision decimal round tr
   const after = before.map(value => value + 6.938893903907228e-18)
 
   assert.notEqual(JSON.stringify(before), JSON.stringify(after))
+  assert.notEqual(createHash('sha256').update(JSON.stringify(before)).digest('hex'), createHash('sha256').update(JSON.stringify(after)).digest('hex'))
   assert.equal(canonicalVectorHash(before), canonicalVectorHash(after))
   assert.notEqual(canonicalVectorHash(before), canonicalVectorHash(before.map((value, index) => index === 0 ? value + 1e-8 : value)))
 })
