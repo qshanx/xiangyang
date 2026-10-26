@@ -4,10 +4,22 @@ const calls = new Set(['point', 'along', 'line', 'circle', 'project', 'intersect
 const cache = new Map<string, string>()
 const unavailable = '<p class="geometry-diagram-status" role="status">这幅图的几何关系未通过校验或格式不受支持，请让老师重新绘制。文字讲解仍可阅读。</p>'
 
-function addImplicitMarkedSegments(source: string): string {
+function normalizeGeometrySource(source: string): string {
   const declared = new Set<string>()
+  const names = new Set(source.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [])
+  let labelIndex = 0
   const repaired: string[] = []
-  for (const line of source.split('\n')) {
+  for (let line of source.split('\n')) {
+    // Keep the vendored DSL unchanged; its evaluator checks that x/y belong to a Point.
+    const label = line.match(/^\s*(?:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*)?text\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*("(?:\\.|[^"\\])*")\s*\)\s*(?:#.*)?$/)
+    if (label) {
+      let target = label[1]
+      if (!target) {
+        do { target = `coach_label_${labelIndex++}` } while (names.has(target))
+        names.add(target)
+      }
+      line = `${target}=text(${label[2]}.x,${label[2]}.y,${label[3]})`
+    }
     const mark = line.match(/^\s*mark\(\s*(?:equal|parallel)\s*,\s*([A-Z]{2})\s*,\s*([A-Z]{2})\s*\)\s*$/)
     if (mark) {
       for (const segment of mark.slice(1)) {
@@ -42,7 +54,7 @@ export function renderGeometryDiagram(source: string): string {
       if (char === ')' || char === ']') depth--
       if (depth < 0 || depth > 12) return unavailable
     }
-    const program = parse(addImplicitMarkedSegments(source))
+    const program = parse(normalizeGeometrySource(source))
     if (!program.statements.length || program.statements.length > 80) return unavailable
     let nodes = 0
     function check(expression: Expression): void {
@@ -65,6 +77,10 @@ export function renderGeometryDiagram(source: string): string {
     if (scene.objects.length > 100 || !scene.objects.some(object => object.style?.visible)) return unavailable
     for (const object of scene.objects) {
       if (object.type === 'Point' && (!Number.isFinite(object.x) || !Number.isFinite(object.y) || Math.abs(object.x) > 10000 || Math.abs(object.y) > 10000)) return unavailable
+      if (object.type === 'Point' && object.style?.label === 'auto' && scene.objects.some(label =>
+        label.type === 'Text' && label.style.visible && label.style.opacity > 0 && label.content === object.labelName
+        && label.position.kind === 'fixed' && label.position.x === object.x && label.position.y === object.y,
+      )) object.style.label = null
       if (object.style && 'color' in object.style) object.style.color = object.style.color === '#000000' ? '#356442' : object.style.color
       if (object.style && 'width' in object.style) object.style.width = Math.min(4, Math.max(2, object.style.width))
       if (object.style && 'size' in object.style && object.style.size !== null) object.style.size = Math.min(18, Math.max(5, object.style.size))

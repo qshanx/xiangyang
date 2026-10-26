@@ -29,6 +29,30 @@ test('known lengths, auxiliary lines and equal midpoint marks render safely toge
   assert.doesNotMatch(decodeURIComponent(escaped.match(/src="data:image\/svg\+xml,([^"]+)"/)[1]), /<script>/)
 })
 
+test('saved Agent triangle with point-anchored text renders visible labels on replay', () => {
+  const source = 'A=point(0,3)\nB=point(0,0)\nC=point(4,0)\nAB=line(A,B)\nBC=line(B,C)\nCA=line(C,A)\ntext(A,"A")\ntext(B,"B")\ntext(C,"C")'
+  const html = renderGeometryDiagram(source)
+  const svg = decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
+  for (const label of ['A', 'B', 'C']) assert.match(svg, new RegExp(`>${label}</text>`))
+  assert.equal(html, renderGeometryDiagram(source))
+  const collision = renderGeometryDiagram('coach_label_0=point(2,1)\nA=point(0,0)\ntext(A,"起点")\nT=text(coach_label_0,"终点")\nL=line(A,coach_label_0)')
+  const labels = decodeURIComponent(collision.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
+  assert.match(labels, />起点<\/text>/)
+  assert.match(labels, />终点<\/text>/)
+})
+
+test('point text compatibility preserves type, label and executable-input rejection', () => {
+  for (const source of [
+    'text(A,"未定义")',
+    'A=point(0,0)\nB=point(1,0)\nL=line(A,B)\ntext(L,"不是点")',
+    'A=point(0,0)\ntext(A,"' + '字'.repeat(41) + '")',
+    'A=point(0,0)\ntext(A,"A");fetch("https://example.com")',
+  ]) assert.match(renderGeometryDiagram(source), /未通过校验/)
+  const html = renderGeometryDiagram('A=point(0,0)\ntext(A,"<script>alert(1)</script>")')
+  assert.match(html, /data:image/)
+  assert.doesNotMatch(decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1]), /<script>/)
+})
+
 test('the original midpoint and extension-line parallelogram scene renders as a diagram', () => {
   const scene = evaluate(originalParallelogram)
   assert.equal(scene.objects.filter(object => object.type === 'Point').length, 6)
