@@ -1,4 +1,4 @@
-# Target-passing result for AC-13
+# AC-13 target-passing result
 # Runtime and test source: 4117096157a2829dce907bb31b1c0b601cff61e2
 # Command: cd backend && node --test --require ts-node/register test/document-version-quality-review.service.spec.ts
 TAP version 13
