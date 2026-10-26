@@ -99,6 +99,8 @@ test('versioned import exposes only a bounded embedding gateway failure category
     'VECTOR_GATEWAY_UPSTREAM_REJECTED',
   )
   assert.equal(classify(new Error('provider detail must not escape')), 'VERSIONED_PIPELINE_FAILED')
+  assert.equal(classify(new Error('VECTOR_/private/provider-detail')), 'VERSIONED_PIPELINE_FAILED')
+  assert.equal(classify(new Error('VECTOR_INTEGRITY_MISMATCH')), 'VECTOR_INTEGRITY_MISMATCH')
 })
 
 function sha(value: string) {

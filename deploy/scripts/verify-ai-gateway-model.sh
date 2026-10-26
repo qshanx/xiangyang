@@ -123,11 +123,17 @@ NODE
 echo "✅ AI 网关模型探针通过"
 
 embedding_route_file="$temp_dir/embedding-route.json"
-node - "$embedding_route_file" <<'NODE'
+node - "$embedding_route_file" "$env_file" "$runtime_env" <<'NODE'
 const fs = require('node:fs')
 const output = process.argv[2]
+let routeValue = ''
+for (const path of process.argv.slice(3)) {
+  const line = fs.readFileSync(path, 'utf8').split(/\r?\n/)
+    .find(candidate => candidate.startsWith('AI_GATEWAY_EMBEDDING_ROUTES='))
+  if (line) routeValue = line.slice(line.indexOf('=') + 1).trim()
+}
 let routes = {}
-try { routes = JSON.parse(process.env.AI_GATEWAY_EMBEDDING_ROUTES || '{}') } catch {
+try { routes = JSON.parse(routeValue || '{}') } catch {
   process.stderr.write('AI 网关 embedding 路由配置不是合法 JSON\n')
   process.exit(1)
 }

@@ -1,6 +1,6 @@
 ## [2026-10-26] fix | #1117 八上向量生产探针与安全失败分类
 
-生产`392:5`实际通过`textbook-semantic-quality/v2`后在向量阶段失败，旧`392:3`继续ready；25个chunk字符数196–1186，排除当前提供方单条长度上限。旧发布只验证chat/TTS且导入仅留下`VERSIONED_PIPELINE_FAILED`，无法证明或定位embedding。新增同路由document/query真实发布探针，严格核对数量、1024维和有限值；受控EmbeddingError仅映射有界`VECTOR_GATEWAY_*`，其他异常继续统一失败，避免泄漏提供方原文。定向20/20、脚本语法及后端构建通过；正式部分CI、PR、生产探针、重入库、向量读回和真实教练对话仍待完成，不称向量已生成。
+生产`392:5`实际通过`textbook-semantic-quality/v2`后在向量阶段失败，旧`392:3`继续ready；25个chunk字符数196–1186，排除当前提供方单条长度上限。旧发布只验证chat/TTS且导入仅留下`VERSIONED_PIPELINE_FAILED`，无法证明或定位embedding。首次独立审查实际发现shell source会破坏清单JSON并阻止探针，同时泛化`VECTOR_`匹配仍可能泄漏伪装文本；该提交未建PR。现改为读取Docker env原始键值、明确内部失败码白名单，并用回环假网关实际到达document/query及验证坏维度阻断，22/22通过。精确新提交的正式部分CI、重审、PR、生产探针、重入库、向量读回和真实教练对话仍待完成，不称向量已生成。
 
 ## [2026-10-26] fix | #1117 教材本地处理环境与八上数学复跑
 
