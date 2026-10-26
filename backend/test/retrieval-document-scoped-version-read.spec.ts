@@ -283,7 +283,7 @@ test('native目录起页使用本节原栏目，前置知识仍可引用原来�
 test('native同页小节保留原栏目末页，图号从当前清单定位而不进入同号小节或传图片', async () => {
   const pdf = grade7Pdf()
   const chapters = [{ title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-2', sectionCode: '1-2', title: '图形的全等' }, { lessonRef: 'lesson:1-3', sectionCode: '1-3', title: '全等的条件' }] }]
-  const structured = { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters, figures: [{ caption: '图1-23', figureRef: 'fixture:f1', physicalPageNumber: 24, description: '不得把题卡或描述加入普通RAG', dataUrl: 'data:image/webp;base64,PRIVATE' }] }
+  const structured = { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters, figures: [{ caption: '图1-23 三组图形的比较', figureRef: 'fixture:f1', physicalPageNumber: 24, description: '不得把题卡或描述加入普通RAG', dataUrl: 'data:image/webp;base64,PRIVATE' }] }
   const sources = [{ pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23,24,25,26], sourceOnly: true } }, { pageNumber: 26, metadata: { lessonRef: 'lesson:1-3', sourcePages: [26,27], sourceOnly: true } }]
   const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 522 }, content: '能够完全重合的两个图形称为全等图形。', metadata: { sectionCode: '1-2', sectionPath: '图形的全等', pageStart: 23, pageEnd: 25, sourcePages: [23, 24, 25] } }]
   const prisma: any = {

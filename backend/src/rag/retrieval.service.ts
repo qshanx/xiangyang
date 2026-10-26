@@ -1470,7 +1470,10 @@ export class RetrievalService {
       const structured = (version?.artifactManifest as Record<string, any> | null)?.structuredTextbook
       if (structured?.schemaVersion !== 'xiangyang.structured-textbook-rag/v3' || !Array.isArray(structured.figures)) continue
       for (const figure of structured.figures) {
-        if (typeof figure.caption !== 'string' || normalize(figure.caption) !== number
+        const captionReference = typeof figure.caption === 'string'
+          ? figure.caption.match(/^(?:图|figure|fig\.?)\s*(\d+(?:[-.－．]\d+){1,3})(?![\d.])/i)?.[0]
+          : undefined
+        if (!captionReference || normalize(captionReference) !== number
           || !Number.isSafeInteger(figure.physicalPageNumber) || figure.physicalPageNumber < 1) continue
         matches.push({ documentId, versionId: selection.versionId, page: figure.physicalPageNumber, caption: figure.caption })
       }
