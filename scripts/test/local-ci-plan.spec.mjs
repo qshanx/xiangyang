@@ -656,3 +656,10 @@ test('photo compact composer screenshots are fixed evidence and preserve runtime
   assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
   for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
 })
+test('grade-eight raw evidence has exact docs scope without admitting neighbouring files', () => {
+  const root = 'docs/acceptance/issue1117-grade8-processing/'
+  const files = ['after.tap.txt', 'before.tap.txt', 'browser-result.json', 'browser-runner.mjs.txt', 'guarded-execution.json', 'run-receipt.json', 'scope.tap.txt', 'source-fingerprints.json'].map(name => root + name)
+  assert.equal(classify(files), 'docs')
+  assert.equal(classify([...files, 'backend/src/knowledge-admin/structured-textbook-package-v3.ts']), 'backend-textbook')
+  assert.equal(classify([...files, root + 'unregistered.json']), 'full')
+})

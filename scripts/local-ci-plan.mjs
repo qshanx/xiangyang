@@ -67,6 +67,16 @@ export function reviewedVocabulary650Partial(files, read = path => readFileSync(
 }
 // 教材入库不改变应用公共契约时，只需覆盖后端教材回归和发布脚本配置校验；
 // 迁移、权限、前端、依赖和其他未知文件仍由 classify/isCritical 升级到全量。
+const issue1117LocalProcessingEvidenceFiles = new Set([
+  'docs/acceptance/issue1117-grade8-processing/after.tap.txt',
+  'docs/acceptance/issue1117-grade8-processing/before.tap.txt',
+  'docs/acceptance/issue1117-grade8-processing/browser-result.json',
+  'docs/acceptance/issue1117-grade8-processing/browser-runner.mjs.txt',
+  'docs/acceptance/issue1117-grade8-processing/guarded-execution.json',
+  'docs/acceptance/issue1117-grade8-processing/run-receipt.json',
+  'docs/acceptance/issue1117-grade8-processing/scope.tap.txt',
+  'docs/acceptance/issue1117-grade8-processing/source-fingerprints.json',
+])
 const textbookCiPolicyFiles = new Set([
   'scripts/local-ci-modules.mjs',
   'scripts/local-ci-plan.mjs',
@@ -78,7 +88,7 @@ const textbookModuleRunnerFiles = new Set([
   // The shared isolated DB runner only changes test selection behavior here.
   'backend/scripts/test-with-isolated-postgres.sh',
 ])
-const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/(?:courses-admin\/grade8-math-course-bootstrap|knowledge-admin\/(?:structured-textbook-package-v2|verified-textbook-import\.service))\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
+const textbookImportPath = /^(?:backend\/(?:scripts|test)\/.*(?:textbook|rag|curriculum|grade[0-9]).*|backend\/src\/(?:courses-admin\/grade8-math-course-bootstrap|knowledge-admin\/(?:structured-textbook-package-v[23]|verified-textbook-import\.service))\.ts|deploy\/requests\/(?:textbook|grade[0-9]).*\.(?:json|md))$/
 export function textbookIngestionPartial(files) {
   return files.some(file => textbookImportPath.test(file))
     && files.every(file => textbookImportPath.test(file)
@@ -86,6 +96,7 @@ export function textbookIngestionPartial(files) {
       || textbookModuleRunnerFiles.has(file)
       || file === 'deploy/scripts/deploy-domestic.sh'
       || issue1074VersionedPreviewEvidenceFiles.has(file)
+      || issue1117LocalProcessingEvidenceFiles.has(file)
       || /^(docs\/.*\.md|README\.md|AGENTS\.md|ARCHITECTURE\.md|PROJECT_LOG\.md)$/.test(file))
 }
 // 阿磊对 #905 / PR #911 的独立授权：只允许已复核的四份精确差异。
@@ -327,6 +338,7 @@ export function photoIntegrationComponent(file, before, after) {
   return before === after ? `${file.startsWith('backend/') ? 'backend' : 'frontend'}-student-learning` : null
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
+  if (issue1117LocalProcessingEvidenceFiles.has(file)) return []
   if (integrationComponents.has(file)) return [integrationComponents.get(file)]
   if (/^docs\/verification\/(?:coach-composer-spacing|photo-composer-compact)\/(?:desktop|mobile)\.png$/.test(file)) return []
 

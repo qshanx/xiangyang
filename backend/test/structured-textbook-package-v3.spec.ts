@@ -102,3 +102,9 @@ test('native v3 rejects incomplete lesson inventories and a different source', a
   await assert.rejects(fixture(b => { b.structure.chapters[0].lessons[1].questionRefs = [] }), /LESSON_QUESTION_SET/)
   await assert.rejects(fixture(b => { b.sourceSha256 = 'c'.repeat(64) }), /SOURCE_IDENTITY/)
 })
+test('native v3 accepts whole-book payloads above 16 MiB while bounding book and card files separately', async () => {
+  const result = await fixture(book => { book.padding = 'x'.repeat(17 * 1024 * 1024) })
+  assert.equal(result.artifactMetadata.structuredTextbook.counts.questionCards, 2)
+  await assert.rejects(fixture(book => { book.padding = 'x'.repeat(64 * 1024 * 1024) }), /STRUCTURED_TEXTBOOK_V3_FILE_SIZE/)
+  await assert.rejects(fixture((_book, questions) => { questions.padding = 'x'.repeat(16 * 1024 * 1024) }), /STRUCTURED_TEXTBOOK_V3_FILE_SIZE/)
+})

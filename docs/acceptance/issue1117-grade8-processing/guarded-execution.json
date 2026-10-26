@@ -68,5 +68,51 @@
   ],
   "questionJsonVerified": 475,
   "onlySourceCorrection": "physical108 missing rotation-centre O restored from actual original page",
-  "sourcePagesLayout": "pages outside output parent; actual relative link verified by browser"
+  "sourcePagesLayout": "pages outside output parent; actual relative link verified by browser",
+  "nativeCompiler": {
+    "sourceHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+    "counts": {
+      "sourcePages": 188,
+      "sourceBlocks": 827,
+      "lessons": 33,
+      "lessonModules": 132,
+      "knowledgePoints": 79,
+      "questionCards": 653,
+      "figures": 325
+    },
+    "contents": 1883,
+    "blocks": 165,
+    "chunks": 25,
+    "outlines": 7,
+    "sections": 33,
+    "questionChunkLeaks": 0,
+    "productionImported": false
+  },
+  "nativeCompatibilityChecks": {
+    "before": "actual whole-book failed STRUCTURED_TEXTBOOK_V3_FILE_SIZE",
+    "afterUnitTests": {
+      "tests": 10,
+      "pass": 10,
+      "fail": 0,
+      "skip": 0
+    },
+    "separateBounds": {
+      "bookMiB": 64,
+      "cardsMiB": 16
+    },
+    "originalParentQuestions": 475,
+    "thinkingActivityCards": 178,
+    "chapterIntroductionsPreservedInSourceCatalog": 5,
+    "parts": 511,
+    "losslessImagesPixelVerified": 325,
+    "fileSha256": {
+      "book-package.v3.json": "98dcde8fe85090bac634b1acbfafdaa275af464c15a3a801295ff99a6a0cfff5",
+      "question-cards.v3.json": "5439e65ece3eee742086c4b6b09936f2569559ee2bd677d65b5789a0bca6e642",
+      "import-manifest.json": "2b20febd61dc4597f32c0adb6550324e7c323d354a632bb94db7dc91f5da4abe"
+    },
+    "testedSourceSha256": {
+      "backend/src/knowledge-admin/structured-textbook-package-v3.ts": "cc51c9eee37e2bf6a07ab7d31002c5476d30e6eff647403b78874fab2dd7a6b1",
+      "backend/test/structured-textbook-package-v3.spec.ts": "f4bebbe90ec7a13556fd84887cebeb5ab0a602d90ac6ff9492795de94ca02644"
+    }
+  }
 }

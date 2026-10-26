@@ -20,3 +20,11 @@
 本目录附原始before/after/scope TAP、实际浏览器执行代码、browser-result及guarded-execution机器记录。source-fingerprints绑定回归源码；guarded-execution绑定修正后runner、模板及编译器。before目标红绿记录最初文件名grade8-math-wholebook.spec.ts后来仅改名为textbook-grade8-wholebook.spec.ts以纳入教材分流，最终同断言再次运行2/2通过。私有原书/截图不复制进Git；JSON执行记录不含教材正文、令牌或学生数据。
 
 本次入库准备的额外原页核对发现物理108旋转活动漏写中心O，已按原图补回，其他正文与既有已核批次一致；29处多页标注另有逐块文字实际页核对，属于生产包准备的私有证据。新输出30.584秒完成，五宽浏览器通过。guarded-output保留首次修正中变量名错误导致的原页打开失败；guarded-r2为修正后结果，无覆盖旧失败批次。
+
+## Native-v3整册真实编译与大小边界
+
+同版325原裁图转无损WebP逐像素一致，实际书包约39MiB，旧解码器真实抛出STRUCTURED_TEXTBOOK_V3_FILE_SIZE。修复后10项v3单测全部通过，包含17MiB有效书包及书包64MiB/题卡16MiB超限拒绝。实际本册经VerifiedTextbookImportService.readCandidate及DocumentVersionArtifactCompiler编译：188来源页、33小节、132模块、79知识点、653内容卡、325图；1883contents、165可检索块、25待生成向量的chunks。所有题卡都不进入通用chunk，questionChunkLeaks=0。未调用OCR或PDF重解析。
+
+653内容卡=475原父题（保留511分问）+178思考探究；另5处章导语保存在824原文块及188页规范正文中，未把章导语包装成题目。保留原来183条非题活动的完整文字，其中这5处只作为来源正文。旧candidate使用多页上下文的29块，已独立逐块读原图并分成实际文字跨度，保持文本与表格顺序，不把上下文页当文字页。
+
+这是实际本册服务解码/产物编译验证；尚未生产写入、生成向量或新版本网页验收。原始兼容回归日志在本工作树.runtime/grade8-deploy/native-decoder-r3.tap，脱敏机器结果及源码/导入包指纹载于guarded-execution.json。
