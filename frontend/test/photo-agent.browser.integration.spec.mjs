@@ -167,6 +167,7 @@ for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ w
   try {
     await f.page.waitForFunction(() => document.body.textContent.includes('停止整页识别'))
     await f.reload()
+    await f.page.waitForSelector('[aria-label=整页识别进度] button')
     assert.equal(await f.page.$eval('.app-main-layout', node => node.dataset.studentStyle), theme)
     const focusAction = async selector => {
       await f.page.waitForSelector(selector)

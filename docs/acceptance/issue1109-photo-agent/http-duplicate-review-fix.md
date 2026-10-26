@@ -153,3 +153,61 @@ ok 1 - whole-page intake on five widths and two themes: real browser upload, ver
 # duration_ms 32599.695291
 Local core-learning PostgreSQL browser gate passed. Logs: /Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/artifacts/core-learning
 ````
+
+## 后续提交门禁失败记录
+
+90029406 的默认部分 CI 20261026-211808-5712：后端/前端检查、构建及真实HTTP/PG浏览器通过；受控浏览器 310通过/3失败，新增取消场景刷新后未等布局挂载便读取主题。补等待实际识别进度按钮出现，不调整超时、主题或键盘断言。以下为三个完整单例失败段；原日志 SHA256 `3f24f77378d7ff78f12c54cf2de36ca714558b5564b55c8d1a484c09fb8e0469`。
+
+````text
+# Subtest: refresh restores an in-flight whole-page run and cancel binds its existing request garden 1024px
+not ok 26 - refresh restores an in-flight whole-page run and cancel binds its existing request garden 1024px
+  ---
+  duration_ms: 957.063625
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/photo-agent.browser.integration.spec.mjs:162:172'
+  failureType: 'testCodeFailure'
+  error: 'Error: failed to find element matching selector ".app-main-layout"'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CdpElementHandle.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/ElementHandle.js:495:27)
+    async CdpFrame.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:464:20)
+    async CdpPage.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:456:20)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/photo-agent.browser.integration.spec.mjs:170:18)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: refresh restores an in-flight whole-page run and cancel binds its existing request smart-blue 390px
+not ok 28 - refresh restores an in-flight whole-page run and cancel binds its existing request smart-blue 390px
+  ---
+  duration_ms: 976.052292
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/photo-agent.browser.integration.spec.mjs:162:172'
+  failureType: 'testCodeFailure'
+  error: 'Error: failed to find element matching selector ".app-main-layout"'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CdpElementHandle.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/ElementHandle.js:495:27)
+    async CdpFrame.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:464:20)
+    async CdpPage.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:456:20)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/photo-agent.browser.integration.spec.mjs:170:18)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: refresh restores an in-flight whole-page run and cancel binds its existing request smart-blue 1440px
+not ok 29 - refresh restores an in-flight whole-page run and cancel binds its existing request smart-blue 1440px
+  ---
+  duration_ms: 873.466625
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/photo-agent.browser.integration.spec.mjs:162:172'
+  failureType: 'testCodeFailure'
+  error: 'Error: failed to find element matching selector ".app-main-layout"'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CdpElementHandle.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/ElementHandle.js:495:27)
+    async CdpFrame.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:464:20)
+    async CdpPage.$eval (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:456:20)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/photo-agent.browser.integration.spec.mjs:170:18)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+````
