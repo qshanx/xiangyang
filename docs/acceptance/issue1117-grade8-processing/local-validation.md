@@ -52,3 +52,15 @@ knowledge/practice五宽PNG为同一真实浏览器当场截图，仅临时用vi
 本册40,558,171字节书包已从真正prepare入口进入原件身份校验及产物编译，accept cutover边界使用确定接收器（只记录不写库）；实际188页原PDF按SHA匹配。结果仍为33小节/79点/653卡/325图/25待向量chunks，题卡泄漏0。该验证明确不替代生产数据库和真实模型。v2/v3合计28项通过0跳过。
 
 九上浏览器旧用例在无课程参数时等待旧课程正文，但当前已批准默认七上新版、元数据失败不回退。将九上场景入口明确为reviewCourse=78，保留全部原断言，不修改业务默认；独立九上实际浏览器1/1通过0跳过。教材与配置分流合计56/56通过。
+
+## 生效切换事务预算的真实 PostgreSQL 回归（AC-07）
+
+生产1d482094发布成功后真实导入返回500，392:2产物完整但保持building，旧392:1仍生效；未取得生产堆栈，不冒称已确认生产异常码。源码发现普通promoteDocument仍用默认5秒，带promotionWork已有60秒且产物写入已60秒。
+
+同一新增用例经项目隔离PostgreSQL入口实际执行：旧实现6/7通过，新用例在普通切换的目标阶段报P2028，明确timeout 5000ms / elapsed6013ms。修复仅给普通分支60秒预算；相同文件7/7通过、0跳过。用例先强制默认预算，在version/root/KB写后、pointer写前实际pg_sleep(6)触发P2028，用独立Prisma连接逐字段重读确认完整回滚；再以正式预算重复相同路径，旧ready保留、新ready生效、全部原始产物未改，过期attempt重放拒绝。仅合成未启用KB，无真实教材/学生或生产数据库。
+
+旧/新原始日志追加before.tap.txt和after.tap.txt。执行：LOCAL_CI_TEST_FILES精确选择document-versioning-postgres.integration.spec.ts，经backend/scripts/test-with-isolated-postgres.sh --database-only初始化一次性本地回环集群；没有运行全量。此定向红绿结果不是当前提交正式CI证明，正式入口另行登记。
+
+修复后服务SHA256 ff26beb94376959b916302f11082828818646295c80edc2bd7bbd59f79756363，相同回归文件SHA256 5697f55474a5e9a164ca5eb0a6d6a50c3277ba9b1db1decd57cdb9a686df2d0a。保留Serializable分支、质量/向量/租约和CAS规则，未操作生产pointer。生产恢复与最终读回仍待发布后执行。
+
+版本化TAP副本仅移除行尾空白以满足whitespace检查；私有原始before/after日志保持原字节。

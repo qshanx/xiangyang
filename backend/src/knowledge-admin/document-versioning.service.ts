@@ -549,7 +549,7 @@ export class DocumentVersioningService {
       if (pointer.count !== 1) throw new ConflictException('当前 ready 指针已变化')
       if (receipt) await this.advanceReceipt(tx, receipt, receiptGuard!, { status: 'ready', terminalAt: new Date(), leaseTokenHash: null, leaseExpiresAt: null })
       return { versionRef: version.versionRef, status: 'ready' as const }
-    }, promotionWork ? { isolationLevel: 'Serializable', timeout: 60_000 } : undefined)
+    }, promotionWork ? { isolationLevel: 'Serializable', timeout: 60_000 } : { timeout: 60_000 })
   }
 
   async beginRetrieval(input: BeginRetrievalInput) {

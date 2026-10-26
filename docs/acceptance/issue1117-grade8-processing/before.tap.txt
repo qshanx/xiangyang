@@ -9,13 +9,13 @@ not ok 1 - top-level subquestions survive an inline reference to a preceding lab
   error: |-
     Expected values to be strictly deep-equal:
     + actual - expected
-    
+
     + []
     - [
     -   '1',
     -   '2'
     - ]
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -39,9 +39,9 @@ not ok 2 - central symmetry definition stays separate from its thinking question
   failureType: 'testCodeFailure'
   error: |-
     The input did not match the regular expression /对称中心并验证.*（2）/s. Input:
-    
+
     '(1)'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -126,3 +126,78 @@ not ok 1 - verified import prepare accepts a whole-book v3 package through the r
 # skipped 0
 # todo 0
 # duration_ms 3064.63675
+
+# AC-07 promotion transaction budget: actual isolated PostgreSQL, before
+TAP version 13
+# Retained inactive synthetic rollback fixture: knowledgeBaseId=1; no roles/grants; no actual textbook
+# Subtest: PostgreSQL current ready import projection uses the real transaction and independent rollback readback
+ok 1 - PostgreSQL current ready import projection uses the real transaction and independent rollback readback
+  ---
+  duration_ms: 121.329334
+  type: 'test'
+  ...
+# Subtest: PostgreSQL current ready import projection repair preserves artifacts and receipts and rolls back a fault
+ok 2 - PostgreSQL current ready import projection repair preserves artifacts and receipts and rolls back a fault
+  ---
+  duration_ms: 76.334959
+  type: 'test'
+  ...
+# Subtest: PostgreSQL artifact writes exceeding five seconds remain atomic with a bounded transaction budget
+ok 3 - PostgreSQL artifact writes exceeding five seconds remain atomic with a bounded transaction budget
+  ---
+  duration_ms: 12099.291375
+  type: 'test'
+  ...
+# Subtest: PostgreSQL \#107 migration exposes same-root and immutable-version database guards
+ok 4 - PostgreSQL \#107 migration exposes same-root and immutable-version database guards
+  ---
+  duration_ms: 31.270708
+  type: 'test'
+  ...
+# Subtest: PostgreSQL \#107 service promotion atomically projects root/KB from private rows and rejects a forged artifact hash without partial rows
+ok 5 - PostgreSQL \#107 service promotion atomically projects root/KB from private rows and rejects a forged artifact hash without partial rows
+  ---
+  duration_ms: 51.350708
+  type: 'test'
+  ...
+# Subtest: PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers
+ok 6 - PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers
+  ---
+  duration_ms: 52.73525
+  type: 'test'
+  ...
+# Subtest: PostgreSQL promotion exceeding five seconds preserves the previous ready version and atomically retries
+not ok 7 - PostgreSQL promotion exceeding five seconds preserves the previous ready version and atomically retries
+  ---
+  duration_ms: 12104.761125
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/document-versioning-postgres.integration.spec.ts:356:1'
+  failureType: 'testCodeFailure'
+  error: |-
+
+    Invalid `prisma.$queryRawUnsafe()` invocation:
+
+
+    Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction. The timeout for this transaction was 5000 ms, however 6013 ms passed since the start of the transaction. Consider increasing the interactive transaction timeout or doing less work in the transaction.
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    $n.handleRequestError (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/.prisma/client/runtime/library.js:121:7315)
+    $n.handleAndLogRequestError (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/.prisma/client/runtime/library.js:121:6623)
+    $n.request (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/.prisma/client/runtime/library.js:121:6307)
+    async l (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/.prisma/client/runtime/library.js:130:9633)
+    async Proxy.<anonymous> (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/document-versioning-postgres.integration.spec.ts:375:15)
+    async db.$transaction.promotionWork.isolationLevel (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/src/knowledge-admin/document-versioning.service.ts:548:23)
+    async Proxy._transactionWithCallback (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/node_modules/.prisma/client/runtime/library.js:130:8000)
+    async TestContext.<anonymous> (/Users/daoer/.codex/worktrees/textbook-v18-import/xiangyang/backend/test/document-versioning-postgres.integration.spec.ts:385:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 6
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 26293.636625
