@@ -277,3 +277,7 @@ test('real component runners execute only selected files and reject empty or fai
     }
   } finally { rmSync(temp, { recursive: true, force: true }) }
 })
+
+test('verified textbook CLI shares the closed textbook module scope', () => {
+  assert.equal(moduleComponent('backend/src/knowledge-admin/verified-textbook-import.cli.ts'), 'backend-textbook')
+})

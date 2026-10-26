@@ -396,7 +396,7 @@ test('Grade 9 reviewable textbook entry and ordinary body warning stay usable at
 
     for (const width of viewports) {
       await reviewPage.setViewport({ width, height: width < 600 ? 844 : 900, isMobile: width < 769 })
-      await reviewPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review`)
+      await reviewPage.goto(`${server.resolvedUrls.local[0]}teacher/textbook-knowledge-review?reviewCourse=78`)
       await reviewPage.waitForFunction(() => document.querySelector('.candidate-state')?.textContent?.includes('教材可调用'))
       await closeMobileNavigation(reviewPage, width, 'textbook-review')
       await assertReviewCourse(78, '数学', width)

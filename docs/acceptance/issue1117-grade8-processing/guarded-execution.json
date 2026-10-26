@@ -7200,7 +7200,9 @@
     },
     "testedFiles": {
       "backend/src/knowledge-admin/structured-textbook-package-v3.ts": "cc51c9eee37e2bf6a07ab7d31002c5476d30e6eff647403b78874fab2dd7a6b1",
-      "backend/test/structured-textbook-package-v3.spec.ts": "f4bebbe90ec7a13556fd84887cebeb5ab0a602d90ac6ff9492795de94ca02644"
+      "backend/src/knowledge-admin/verified-textbook-import.service.ts": "d1924a3cc0dc62d0afc4ac4549a210f1dd7d3103739599af5c460bdd92dfb176",
+      "backend/src/knowledge-admin/verified-textbook-import.cli.ts": "ab677b3c02b871a3356944a3b7dc45878054efab523b3a527211e5980579f793",
+      "backend/test/structured-textbook-package-v3.spec.ts": "3380c4b9447b5ccd90a0bd596a5b430313dfc0d4247c095f311aee79a83af338"
     }
   },
   "sourceAuditRecords": [
@@ -7751,5 +7753,41 @@
         "unmountResponseIsolated": true
       }
     ]
+  },
+  "actualIngress": {
+    "entry": "VerifiedTextbookImportService.prepare + DocumentVersionArtifactCompiler.compile",
+    "bookBytes": 40558171,
+    "accepted": 1,
+    "sourceHash": "aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7",
+    "counts": {
+      "sourcePages": 188,
+      "sourceBlocks": 827,
+      "lessons": 33,
+      "lessonModules": 132,
+      "knowledgePoints": 79,
+      "questionCards": 653,
+      "figures": 325
+    },
+    "contents": 1883,
+    "blocks": 165,
+    "chunks": 25,
+    "outlines": 7,
+    "sections": 33,
+    "questionChunkLeaks": 0,
+    "persistence": "accept cutover deterministic boundary; no database writes or embeddings",
+    "productionImported": false
+  },
+  "entryAndV2V3Tests": {
+    "tests": 28,
+    "pass": 28,
+    "fail": 0,
+    "skip": 0
+  },
+  "grade9LegacyEntryRegression": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "skip": 0,
+    "entry": "explicit reviewCourse=78; native V18 remains default by its confirmed contract"
   }
 }

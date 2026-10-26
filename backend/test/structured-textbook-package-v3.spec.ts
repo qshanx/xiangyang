@@ -1,10 +1,11 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import sharp = require('sharp')
+import { VerifiedTextbookImportService } from '../src/knowledge-admin/verified-textbook-import.service'
 import { readStructuredTextbookPackageV3 } from '../src/knowledge-admin/structured-textbook-package-v3'
 
 const sha256 = 'a'.repeat(64)
@@ -19,7 +20,7 @@ const reviewedOutline = [{ chapterLabel: '', chapterTitle: '第一章', pageStar
   { sectionNo: '1', sectionCode: '1-1', sectionTitle: '定义', pageNumber: 1 },
   { sectionNo: '2', sectionCode: '1-2', sectionTitle: '回顾', pageNumber: 2 },
 ] }]
-async function fixture(mutate?: (book: any, questions: any) => void) {
+async function fixture(mutate?: (book: any, questions: any) => void, consume?: (root: string, book: any) => Promise<any>) {
   const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).webp({ lossless: true }).toBuffer()
   const point = { knowledgePointRef: 'point:1', lessonRef: 'lesson:1', name: '三角形', textbookDefinition: '三角形定义。', definitionSourceSpans: [span(1, '三角形定义。')], figureRefs: ['figure:1'], reviewState: 'pending_human_review', aiExplanation: { label: 'AI整理', reviewState: 'pending_human_review', learningGoal: '认识三角形', article: '三角形的定义。', sections: [{ title: '边界', body: '不能把两条线段当作三角形。' }] } }
   const question = { questionRef: 'q:1', lessonRef: 'lesson:1', role: 'activity', sourceColumn: '思考与交流', stem: '', parts: [{ partRef: 'part:1', text: '比较。', subparts: [{ partRef: 'part:2', text: '说明。' }] }], options: [], originalText: '观察图形。比较。说明。', sourceSpans: [span(1, '观察图形。比较。说明。')], figureRefs: ['figure:1'], knowledgePointRefs: ['point:1'], mappingRationale: '比较三角形', reviewState: 'pending_human_review', answerKey: null, scoring: { mode: 'unscored', answerKey: null }, sourceSolution: { text: '解：略。', sourceSpans: [span(1, '解：略。')], figureRefs: [] } }
@@ -32,7 +33,7 @@ async function fixture(mutate?: (book: any, questions: any) => void) {
   mutate?.(book, questions)
   const root = await mkdtemp(join(tmpdir(), 'textbook-v3-'))
   await Promise.all([writeFile(join(root, 'book.json'), JSON.stringify(book)), writeFile(join(root, 'cards.json'), JSON.stringify(questions))])
-  try { return await readStructuredTextbookPackageV3({ bookPackagePath: join(root, 'book.json'), questionCardsPath: join(root, 'cards.json'), source: { sha256, pageCount: 2 }, pageTexts, reviewedOutline }) }
+  try { if (consume) return await consume(root, book); return await readStructuredTextbookPackageV3({ bookPackagePath: join(root, 'book.json'), questionCardsPath: join(root, 'cards.json'), source: { sha256, pageCount: 2 }, pageTexts, reviewedOutline }) }
   finally { await rm(root, { recursive: true, force: true }) }
 }
 test('native v3 preserves cross-lesson points, unnumbered figures, nested parts, source solutions and Unicode spans', async () => {
@@ -107,4 +108,18 @@ test('native v3 accepts whole-book payloads above 16 MiB while bounding book and
   assert.equal(result.artifactMetadata.structuredTextbook.counts.questionCards, 2)
   await assert.rejects(fixture(book => { book.padding = 'x'.repeat(64 * 1024 * 1024) }), /STRUCTURED_TEXTBOOK_V3_FILE_SIZE/)
   await assert.rejects(fixture((_book, questions) => { questions.padding = 'x'.repeat(16 * 1024 * 1024) }), /STRUCTURED_TEXTBOOK_V3_FILE_SIZE/)
+})
+
+test('verified import prepare accepts a whole-book v3 package through the real ingress size checks', async () => {
+  let accepted = 0
+  const prepared = await fixture(book => { book.padding = 'x'.repeat(17 * 1024 * 1024) }, async (root, book) => {
+    const manifestPath = join(root, 'manifest.json'), sourcePath = join(root, 'source.pdf')
+    await writeFile(sourcePath, '%PDF-synthetic-size-boundary')
+    await writeFile(manifestPath, JSON.stringify({ schemaVersion: 1, source: { sha256, pageCount: 2, grade: 8, subject: 'math', volume: 'upper' }, review: { status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [] }, pages: pageTexts.map((text, i) => ({ pageNumber: i + 1, text })), outline: reviewedOutline.map(o => ({ ...o, chapterNo: 1, chapterLabel: '第一章', confidence: 'high' })) }))
+    const upload = async (path: string, originalname: string) => ({ path, originalname, size: (await stat(path)).size } as Express.Multer.File)
+    const service = new VerifiedTextbookImportService({ acceptVerifiedTextbook: async () => { accepted++; return { documentId: 1, status: 'building' } } } as any)
+    return service.prepare({ knowledgeBaseId: 56, actorId: 1, source: await upload(sourcePath, 'source.pdf'), manifest: await upload(manifestPath, 'manifest.json'), bookPackage: await upload(join(root, 'book.json'), 'book.json'), questionCards: await upload(join(root, 'cards.json'), 'cards.json') })
+  })
+  assert.equal(accepted, 1)
+  assert.equal(prepared.candidate.artifactMetadata.structuredTextbook.counts.questionCards, 2)
 })

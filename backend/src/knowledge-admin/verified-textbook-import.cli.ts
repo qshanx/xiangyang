@@ -61,7 +61,8 @@ async function main() {
     if (!args[key]) continue
     const path = resolve(args[key]!)
     const info = await stat(path)
-    if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new Error('结构化教材文件必须为不超过 16MiB 的普通文件')
+    const limitMiB = key === 'bookPackage' ? 64 : 16
+    if (!info.isFile() || info.size > limitMiB * 1024 * 1024) throw new Error(`结构化教材${key}必须为不超过 ${limitMiB}MiB 的普通文件`)
     const staged = join(trustedIncomingRoot, `${stagingRef}-${key}.json`)
     copies.push({ from: path, to: staged })
     structured[key] = { path: staged, originalname: basename(path), size: info.size } as Express.Multer.File
