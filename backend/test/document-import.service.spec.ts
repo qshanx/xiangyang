@@ -313,7 +313,7 @@ test('scoped eight-grade native import runs quality, same-target vectors and all
   }
 })
 
-test('each real vector stage maps only to its bounded failure code and never asks to promote the document', async () => {
+test('each real vector stage persists only its bounded failure code and never promotes the old ready pointer', async () => {
   const cases = [
     ['beginVectors', 'VECTOR_GENERATION_BEGIN_FAILED'],
     ['document', 'VECTOR_EMBEDDING_FAILED'],
