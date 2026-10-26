@@ -1,0 +1,57 @@
+# 八上数学向量小批次与阶段失败红绿证据（2026-10-27）
+
+## 目标与边界
+
+- 关联：Issue #1117，Spec AC-16。
+- 原件、书包与生产目标仍为 KB56 / Doc392 / 固定 SHA `aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7`。
+- 本记录只证明合并前确定性回归；不把假网关、单测或机器门禁当作生产向量与真实 AI 教练验收。
+
+## 同例旧红
+
+- 旧实现：`03262e7fd16fc3d60a05ae905193086181ce4ae0`。
+- 测试文件：取自修复分支 `2e2ea55259a9caadba2866519f93c28fa5c78d31` 的同一 `backend/test/grade8-scoped-embedding.spec.ts`，在旧实现临时 detached worktree 运行；仅测试文件进入临时工作区，产品源码保持旧提交。
+- 命令：
+
+```text
+node --test --require ts-node/register --test-name-pattern='grade-eight version embedding keeps' test/grade8-scoped-embedding.spec.ts
+```
+
+- 原始结果文件：`/private/tmp/grade8-batch-red.tap`。
+- 原始关键信号：
+
+```text
+not ok 1 - grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size
+error: 'gateway batch exceeds the verified limit'
+EmbeddingService.embedVersionTexts (.../src/rag/embedding.service.ts:200:47)
+# tests 1
+# pass 0
+# fail 1
+```
+
+失败原因是旧实现使用默认批次10，首个请求即超过测试网关允许的已验证批次2；不是维度、条数或查询阶段的其他失败。
+
+## 修复后绿
+
+- 实现及加强后的回归提交：`2e2ea55259a9caadba2866519f93c28fa5c78d31`（包含实现提交 `14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`）。
+- 命令：
+
+```text
+node --test --require ts-node/register --test-name-pattern='grade-eight version embedding keeps|each real vector stage persists' test/grade8-scoped-embedding.spec.ts test/document-import.service.spec.ts
+```
+
+- 原始结果文件：`/private/tmp/grade8-vector-ac16-green.tap`。
+- 原始关键信号：
+
+```text
+ok 1 - each real vector stage persists only its bounded failure code and never promotes the old ready pointer
+ok 2 - grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size
+# tests 2
+# pass 2
+# fail 0
+```
+
+小批次用例在动作完成后核对25个1024维结果，并精确断言请求序列为12批2个加最后1个。阶段用例分别在generation begin、document embedding、vector persist、query retrieval validation和vector promotion真实调用边界注入内部错误，逐项核对持久化的有界失败码、不包含内部详情、document promotion未执行且旧ready ref保持不变。
+
+## 正式门禁
+
+实现提交`14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`已由`bash scripts/local-ci.sh`执行backend部分CI并通过：repository safety、Prisma、PostgreSQL迁移/约束、backend主测试、RAG cases/tests及backend build。加强后的阶段回归与本证据提交后仍须重新运行入口并绑定最终提交，才能创建或合并PR。

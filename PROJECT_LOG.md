@@ -1,6 +1,6 @@
 ## [2026-10-27] fix | #1117 八上数学生产向量小批次与阶段诊断
 
-生产发布`03262e7f`与真实网关document/query探针通过，但同包候选`document-version:392:6`失败、`:392:7`遗留building，均未形成retrieval pointer；旧ready`:392:3`保持可用。实际整书路径按`10+10+5`发送25个chunk，而发布只证明2个document输入可用。增加25块红绿回归，将版本化教材网关批次限制为2，其他教材全局lexical策略不变；并为generation begin、embedding、vector persist、retrieval validation和vector promotion增加无敏感详情的有界失败类别。定向25/25测试已通过，正式部分CI、独立审查、PR、重新部署、生产重入库和真实教练对话仍待完成。
+生产发布`03262e7f`与真实网关document/query探针通过，但同包候选`document-version:392:6`失败、`:392:7`遗留building，均未形成retrieval pointer；旧ready`:392:3`保持可用。实际整书路径按`10+10+5`发送25个chunk，而发布只证明2个document输入可用。增加25块同例红绿回归，将版本化教材网关批次限制为2，其他教材全局lexical策略不变；并在generation begin、embedding、vector persist、retrieval validation和vector promotion五个真实调用边界逐项验证有界失败码保存、内部详情隔离、停止晋级与旧指针保护。原始结果见[AC-16红绿证据](docs/acceptance/issue1117-grade8-processing/vector-batch-stage-red-green-20261027.md)。最终提交的正式部分CI、重审、PR、重新部署、生产重入库和真实教练对话仍待完成。
 
 ## [2026-10-26] fix | #1117 八上向量生产探针与安全失败分类
 
