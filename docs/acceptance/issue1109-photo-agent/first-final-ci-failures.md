@@ -1,5 +1,7 @@
 # 第一轮提交门禁失败记录
 
+归档仅移除行尾空格以符合仓库格式门禁；不删减日志行、失败或断言。标注的 SHA256 对应原始日志字节。
+
 提交 ab277e7a；保留真实失败及修复边界，不把该轮写为通过。
 
 ## 报告隔离库完整 TAP 阶段
@@ -14,10 +16,10 @@ not ok 1 - report vertical slice: 32 messages → StudentService → recovered w
   location: '/Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/backend/test/learning-report-e2e.postgres.spec.ts:39:22'
   failureType: 'testCodeFailure'
   error: |-
-    
+
     Invalid `db.aiModel.create()` invocation in
     /Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/backend/test/learning-report-e2e.postgres.spec.ts:49:36
-    
+
       46   await db.userRole.createMany({ data: (roleName === 'student' ? [student] : users).map(user => ({ userId: user.id, roleId: role.id })) })
       47 }
       48 await db.parentChild.create({ data: { parentId: parent.id, childId: student.id } })
@@ -102,10 +104,10 @@ not ok 6 - frozen sources: late pending completion, retry, missing/changed rows 
   location: '/Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/backend/test/learning-report-store.postgres.spec.ts:256:22'
   failureType: 'testCodeFailure'
   error: |-
-    
+
     Invalid `db.aiModel.create()` invocation in
     /Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/backend/test/learning-report-store.postgres.spec.ts:247:36
-    
+
       244 const db = new PrismaClient({ datasources: { db: { url } } }), directory = await mkdtemp(join(tmpdir(), 'frozen-report-'))
       245 try {
       246   const learner = await db.user.create({ data: { username: `frozen-${randomUUID()}`, password: 'test', name: '学生' } })
@@ -231,10 +233,10 @@ not ok 24 - isolated PostgreSQL: formal turn replay, worker recovery, real DOCX,
   location: '/Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/backend/test/student-report-tool.spec.ts:75:22'
   failureType: 'testCodeFailure'
   error: |-
-    
+
     Invalid `db.aiModel.create()` invocation in
     /Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/backend/test/student-report-tool.spec.ts:92:36
-    
+
       89 }
       90 const blobs = new PrivateLearningAssetBlobStore(assetDirectory)
       91 const owner = new LearningAssetOwner(new PrismaLearningAssetStore(db), blobs, {} as any)
@@ -324,7 +326,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
   failureType: 'testCodeFailure'
   error: |-
     The input did not match the regular expression /^git -C "\$PROJECT_DIR" archive "\$DEPLOY_SHA" frontend backend\/src\/learning-core\/learning-report\/public\/v1\/learning-report\.interface\.ts backend\/src\/learning-core\/public\/v1\/coach-agent-ui\.ts > "\$archive_file"$/m. Input:
-    
+
     '#!/usr/bin/env bash\n' +
       '\n' +
       'set -Eeuo pipefail\n' +
@@ -472,15 +474,15 @@ not ok 305 - domestic frontend release is a fixed static-only target
       'fi\n' +
       'echo "✅ 国内前端静态资源发布成功: $DEPLOY_SHA"\n' +
       'echo "前端静态文件恢复点: $backup_dir"\n'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
   actual: |-
     #!/usr/bin/env bash
-    
+
     set -Eeuo pipefail
-    
+
     DEPLOY_SHA="${1:?deploy SHA is required}"
     PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
     # shellcheck disable=SC1091
@@ -490,12 +492,12 @@ not ok 305 - domestic frontend release is a fixed static-only target
     export RELEASE_RETENTION_COUNT="${RELEASE_RETENTION_COUNT:-3}"
     export BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
     export RELEASE_MIN_FREE_GB="${RELEASE_MIN_FREE_GB:-20}"
-    
+
     if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
       echo "国内服务器源码目录必须是 /data/xiangyang-source" >&2
       exit 1
     fi
-    
+
     timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
     release_dir="$RELEASE_PATH/$DEPLOY_SHA/frontend-$timestamp"
     backup_dir="$BACKUP_PATH/${timestamp}-frontend-pre-$DEPLOY_SHA"
@@ -505,14 +507,14 @@ not ok 305 - domestic frontend release is a fixed static-only target
     completed=0
     had_frontend_dist=0
     had_public_frontend_dist=0
-    
+
     backup_path() {
       local source="$1"
       local backup="$2"
       [[ -e "$source" ]] || return 0
       cp -a "$source" "$backup"
     }
-    
+
     restore_path() {
       local backup="$1"
       local target="$2"
@@ -520,7 +522,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
       rm -rf "$target"
       cp -a "$backup" "$target"
     }
-    
+
     # Vite's entry script can remain in a student's HTTP cache during a release.
     # Keep its immutable hashed chunks while replacing index.html and the new build.
     stage_frontend_dist() {
@@ -534,7 +536,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
       fi
       cp -a "$release_dir/frontend/dist/." "$next/"
     }
-    
+
     rollback() {
       local exit_code=$?
       trap - EXIT
@@ -557,7 +559,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
     }
     trap rollback EXIT
     trap 'exit 1' HUP INT QUIT TERM
-    
+
     release_retention_prepare_storage "$RELEASE_PATH" "$BACKUP_PATH" "$DEPLOY_PATH"
     mkdir -p "$release_dir" "$backup_dir" "$frontend_dir" "$public_frontend_dir"
     chmod 700 "$backup_dir"
@@ -567,7 +569,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
     git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" frontend backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts backend/src/learning-core/public/v1/coach-agent-ui.ts backend/src/student/photo-study/photo-agent-contract.ts > "$archive_file"
     tar -xf "$archive_file" -C "$release_dir"
     rm -f "$archive_file"
-    
+
     if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
       VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" \
         node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic-frontend "$release_dir"
@@ -579,7 +581,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
       )
     fi
     test -f "$release_dir/frontend/dist/index.html"
-    
+
     if [[ -e "$frontend_dir/dist" ]]; then
       had_frontend_dist=1
     fi
@@ -590,12 +592,12 @@ not ok 305 - domestic frontend release is a fixed static-only target
       fi
       backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
     fi
-    
+
     stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
     if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
       stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
     fi
-    
+
     switched=1
     rm -rf "$frontend_dir/dist"
     mv "$frontend_dir/dist.next" "$frontend_dir/dist"
@@ -603,7 +605,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
       rm -rf "$public_frontend_dir/dist"
       mv "$public_frontend_dir/dist.next" "$public_frontend_dir/dist"
     fi
-    
+
     static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
     if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
       echo "前端验收地址必须是不带路径的 HTTPS 基础地址" >&2
@@ -616,7 +618,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
     fi
     curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null
     curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null
-    
+
     completed=1
     trap - EXIT
     if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
@@ -624,7 +626,7 @@ not ok 305 - domestic frontend release is a fixed static-only target
     fi
     echo "✅ 国内前端静态资源发布成功: $DEPLOY_SHA"
     echo "前端静态文件恢复点: $backup_dir"
-    
+
   operator: 'match'
   stack: |-
     TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-agent-1109/xiangyang/frontend/test/frontend-only-release.spec.mjs:34:10)
