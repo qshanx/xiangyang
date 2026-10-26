@@ -76,4 +76,4 @@ ok 2 - grade-eight version embedding keeps a 25-chunk textbook inside the proven
 
 实现提交`14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`及加强后的阶段回归/证据提交`ca306c8da5976cdc9b6fbd47db98c74a51da7395`均已分别由`bash scripts/local-ci.sh`执行backend部分CI并通过：repository safety、Prisma、PostgreSQL迁移/约束、backend主测试、RAG cases/tests及backend build。本文档补充提交后仍须重新运行入口并绑定最终提交，才能创建或合并PR。
 
-独立审查补强后的首次正式入口在`d2238eea`因测试清理段仍引用已重命名的`failuresRemaining`而TypeScript编译失败；报告`.runtime/local-ci/20261027-020105-25587/`，该轮不签证、不作为通过。修正后单文件由`node --test --require ts-node/register test/grade7-math-structured-rag-http.postgres.integration.spec.ts`完成编译并按缺少隔离库环境正常skip；真实PostgreSQL结果仍以随后重新执行的正式backend部分CI为准。
+独立审查补强后的首次正式入口在`d2238eea`因测试清理段仍引用已重命名的`failuresRemaining`而TypeScript编译失败；报告`.runtime/local-ci/20261027-020105-25587/`，该轮不签证、不作为通过。修正后提交`5d6fba056d2eff129abed8ef0ad846862ec4f9f4`重新执行`bash scripts/local-ci.sh`的backend部分CI并通过；报告`.runtime/local-ci/20261027-020930-44363/`，包含真实PostgreSQL/Nest导入用例`ok 555`、backend 3195项无失败、Prisma、RAG tests/cases与backend build。
