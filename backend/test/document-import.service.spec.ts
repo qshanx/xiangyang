@@ -79,6 +79,16 @@ test('Knowledge Administration records durable processing work instead of starti
   assert.match(importSource, /rebuildExistingVersion\([\s\S]*stageBackfillSource\(documentId\)/)
 })
 
+test('versioned import identity includes the current semantic quality policy', () => {
+  const harness = createHarness({ fileType: 'pdf', totalChunks: 5, qualityStatus: 1 })
+  const actual = (harness.service as any).versionedPolicyFingerprint('textbook', 'vector', 'grade8-math-embedding-v1', 1024)
+  const expected = createHash('sha256')
+    .update('document-version-import/v2|textbook|vector|grade8-math-embedding-v1|1024|textbook-semantic-quality/v2')
+    .digest('hex')
+
+  assert.equal(actual, expected)
+})
+
 function sha(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
