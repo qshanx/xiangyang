@@ -87,3 +87,5 @@ AC-08补验：不存在章节的目录依据同样携带本轮documentVersionId�
 合并前：同例来源追加错误、缺少五章依据和来源能力说明在旧实现失败，修复后连同不同版本/页码/重放/来源损坏保护通过，受影响部分CI通过。发布后仍以真实Agent新对话核对原页、正文说明、章数及引用卡数量；不以确定性Prompt断言替代真实回答，既定向量/原页视觉与人工验收未完成项继续保留。
 
 AC-11补充：对外失败码仅允许1–100位字母/数字/下划线；其他持久化错误文本返回UNCLASSIFIED_FAILURE，不能借failureCode字段返回内部路径或提供方原文。
+
+AC-12工具路径补充：图号首次由`search_learning_material`找到时，原StudentService检索/合法来源转换后的`figure_location`正文与定位说明，通过私有`figureContext`传给原owner与Runner，最多6000字符且必须有当前已解析来源。该上下文连同原工具回执保存/重放，不写入公开来源摘要，也不新增工具或输入协议。合并前在真实StudentService→SourceCitationService→owner→Runner的模型请求边界复现丢失并验证修复，覆盖普通/配置教学、无检索恢复和私有字段不出浏览器；不能只看RAG字符串拼接。

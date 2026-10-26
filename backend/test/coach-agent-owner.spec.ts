@@ -81,6 +81,22 @@ test('repeated searches reuse immutable source labels but preserve distinct vers
   assert.deepEqual(await f.owner.execute(invocation, async () => assert.fail('receipt replay must not search')), first)
 })
 
+test('figure tool context is bounded and replayed privately, and requires a resolved source', async () => {
+  const f = ownerFixture(), input = { query: '图4-2的对应点' }
+  const invocation = { ...call(), name: 'search_learning_material', input, inputFingerprint: coachToolFingerprint('search_learning_material', input) }
+  const source = { citationLabel: 'S1', knowledgeBaseId: 56, knowledgeBaseName: '合成教材', documentId: 392,
+    documentName: '合成教材.pdf', fileType: 'pdf', fileHash: 'a'.repeat(64), chunkId: 2683, snippet: 'A与E是对应点。' }
+  const figureContext = '原页入口及图像边界。'.repeat(1000)
+  const result = await f.owner.execute(invocation, async () => ({ sources: [source], figureContext }))
+  assert.equal((result.output as any).figureContext, figureContext.slice(0, 6000))
+  assert.equal('figureContext' in f.rows()[0].agentState.sourceCitations[0], false)
+  assert.deepEqual(await f.owner.execute(invocation, async () => assert.fail('receipt replay must not search')), result)
+  const unavailable = ownerFixture()
+  unavailable.rows()[0].agentState.sourceCitations = [source]
+  const empty = await unavailable.owner.execute(invocation, async () => ({ sources: [], figureContext }))
+  assert.equal('figureContext' in (empty.output as any), false, 'unresolved material cannot enter the model as figure context')
+})
+
 test('提交事务失败或运行失效时，不留下卡片或执行凭证', async () => {
   const failed = ownerFixture(); failed.failCommit()
   await assert.rejects(failed.owner.execute(call(), async () => null), /commit failure/)

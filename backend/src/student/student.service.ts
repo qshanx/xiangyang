@@ -2663,7 +2663,8 @@ async *streamMessage(
       if (!documents.length) return { sources: [] }
       const chunks = await this.retrieval.retrieve(query, accessible, 5, documents.map(item => item.id))
       const sources = await this.sourceCitations.resolve(chunks)
-      return { sources }
+      return { sources, ...(chunks.length === 1 && chunks[0].retrievalKind === 'figure_location'
+        ? { figureContext: chunks[0].content } : {}) }
     }
     let agentUi = initial.ui
     const savedWaiting = process.resumeContent !== undefined && initial.receipts.some(receipt => receipt.waiting)

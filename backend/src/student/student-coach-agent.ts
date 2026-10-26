@@ -40,7 +40,7 @@ export class StudentCoachAgentOwner {
 
   async assertActive(signal?: AbortSignal): Promise<void> { await this.locked(async () => {}, signal) }
 
-  async execute(call: CoachAgentExecution, search: (query: string) => Promise<{ sources: SourceCitation[] } | null>): Promise<CoachAgentToolResult> {
+  async execute(call: CoachAgentExecution, search: (query: string) => Promise<{ sources: SourceCitation[]; figureContext?: string } | null>): Promise<CoachAgentToolResult> {
     const replay = await this.locked(async (_tx, state) => {
       const previous = state.receipts.find(receipt => receipt.callId === call.callId)
       if (previous) {
@@ -99,7 +99,8 @@ export class StudentCoachAgentOwner {
           if (!sources.some(item => item.citationLabel === source!.citationLabel)) sources.push(source)
         }
         state.sourceCitations = saved
-        output = { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })) }
+        output = { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })),
+          ...(sources.length && searched.figureContext ? { figureContext: searched.figureContext.slice(0, 6000) } : {}) }
       }
       state.receipts.push({ callId: call.callId, name: call.name, fingerprint: call.inputFingerprint, input: coachAgentJson(call.input),
         output: coachAgentJson(output), afterTextOffset: call.afterTextOffset, ...(presentation ? { presentationId: presentation.id } : {}), waiting })
