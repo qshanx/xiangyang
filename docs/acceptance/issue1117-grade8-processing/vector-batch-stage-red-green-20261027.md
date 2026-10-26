@@ -56,21 +56,21 @@ Expected values to be strictly deep-equal:
 - 命令：
 
 ```text
-node --test --require ts-node/register --test-name-pattern='grade-eight version embedding keeps|each real vector stage persists' test/grade8-scoped-embedding.spec.ts test/document-import.service.spec.ts
+node --test --require ts-node/register --test-name-pattern='grade-eight version embedding keeps|each real vector stage maps' test/grade8-scoped-embedding.spec.ts test/document-import.service.spec.ts
 ```
 
 - 原始结果文件：`/private/tmp/grade8-vector-ac16-green.tap`。
 - 原始关键信号：
 
 ```text
-ok 1 - each real vector stage persists only its bounded failure code and never promotes the old ready pointer
+ok 1 - each real vector stage maps only to its bounded failure code and never asks to promote the document
 ok 2 - grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size
 # tests 2
 # pass 2
 # fail 0
 ```
 
-小批次用例在动作完成后核对25个1024维结果，并精确断言请求序列为12批2个加最后1个。阶段用例分别在generation begin、document embedding、vector persist、query retrieval validation和vector promotion真实调用边界注入内部错误，逐项核对持久化的有界失败码、不包含内部详情、document promotion未执行且旧ready ref保持不变。
+小批次用例在动作完成后核对25个1024维结果，并精确断言请求序列为12批2个加最后1个。阶段用例分别在generation begin、document embedding、vector persist、query retrieval validation和vector promotion真实调用边界注入内部错误，逐项核对有界失败码、不包含内部详情且document promotion未执行。独立审查指出该用例的owner为内存Mock，不能单独证明持久化；随后由`grade7-math-structured-rag-http.postgres.integration.spec.ts`的真实PostgreSQL/Nest导入路径在embedding故障后回读候选`failureCode=VECTOR_EMBEDDING_FAILED`、候选无retrieval pointer、旧ready retrieval pointer的generation/stateVersion不变及document当前版本不变。
 
 ## 正式门禁
 
