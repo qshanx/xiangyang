@@ -16,6 +16,69 @@ function grade7Pdf() {
     currentReadyVersion: { id: 27, status: 'ready', parserVersion: 'codex-structured-textbook-rag/v3', sourceFileHash: fileHash, sourceFileNameSnapshot: '七上数学.pdf', sourceFileType: 'pdf', _count: { chunks: 39 }, retrievalPointer: { embeddingGenerationId: 31 } } }
 }
 
+function grade8Pdf() {
+  const pdf = grade7Pdf()
+  const fileHash = 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7'
+  return { ...pdf, id: 392, knowledgeBaseId: 56, fileName: '八上数学.pdf', fileHash,
+    currentReadyVersion: { ...pdf.currentReadyVersion, sourceFileHash: fileHash, sourceFileNameSnapshot: '八上数学.pdf' } }
+}
+
+test('八上数学真实检索与带历史续问只读native-v3，并从清单定位空目录表中的合法小节', async () => {
+  const pdf = grade8Pdf()
+  const legacy = { id: 413, knowledgeBaseId: 56, fileName: 'old.md', _count: { chunks: 102 } }
+  const chunks = [{ id: 71, chunkIndex: 0, documentVersionId: 27, documentVersion: { documentId: 392 }, content: '三角形的内角和', metadata: { chapterPath: '第一章 三角形', sectionPath: '认识三角形', sectionCode: '1-1', pageStart: 9, pageEnd: 10 } },
+    { id: 72, chunkIndex: 1, documentVersionId: 27, documentVersion: { documentId: 392 }, content: '能够完全重合的两个图形叫全等图形。形状和大小都相同。', metadata: { chapterPath: '第一章 三角形', sectionPath: '图形的全等', sectionCode: '1-2', pageStart: 23, pageEnd: 24 } }]
+  const prisma: any = {
+    knowledgeBase: { findUnique: async () => ({ name: '八上数学' }) },
+    knowledgeDocument: { findMany: async ({ where }: any) => where.id?.in ? [legacy, pdf].filter(d => where.id.in.includes(d.id)) : [legacy, pdf] },
+    knowledgeDocumentVersion: { findFirst: async () => ({ artifactManifest: { structuredTextbook: { schemaVersion: 'xiangyang.structured-textbook-rag/v3', chapters: [{ chapterRef: 'chapter:1', title: '第一章 三角形', lessons: [{ lessonRef: 'lesson:1-1', title: '认识三角形', sectionCode: '1-1' }, { lessonRef: 'lesson:1-2', title: '图形的全等', sectionCode: '1-2' }] }] } } }) },
+    documentVersionContent: { findMany: async () => [{ pageNumber: 9, metadata: { lessonRef: 'lesson:1-1', sourcePages: [9,10] } }, { pageNumber: 23, metadata: { lessonRef: 'lesson:1-2', sourcePages: [23,24] } }] },
+    documentOutlineVersion: { findMany: async () => [] },
+    documentVersionChunk: { findMany: async () => chunks },
+    documentOutline: { findMany: async () => { throw Error('legacy outline must not be read') } },
+    knowledgeEmbedding: { findMany: async () => [] },
+    knowledgeChunk: { findMany: async ({ where }: any) => {
+      assert.deepEqual(where.document.AND[1].id.in, [], '旧Markdown不得进入正文候选集')
+      return []
+    } },
+  }
+  const embedder: any = { areKnowledgeBasesReady: async (_ids: number[], snapshot: Map<number, any>) => { assert.deepEqual([...snapshot.keys()], [392]); return true }, isLexicalMode: () => true }
+  const service = new RetrievalService(prisma, embedder, new OutlineService(prisma))
+  const history = [{ role: 'user', content: '解释全等图形的定义' }]
+  for (const [question, messages] of [['解释全等图形的定义', []], ['继续说明这两个图形为什么要大小相同', history]] as const) {
+    const context = await service.readConversationContext(question, [56], [...messages])
+    assert.match(context.background, /全等图形/)
+    assert.doesNotMatch(context.background, /old\.md|读取失败|检索失败/)
+    assert.ok(context.chunks.length > 0)
+    assert.ok(context.chunks.every(row => row.documentId === 392 && row.documentVersionId === 27))
+    assert.ok(context.chunks.some(row => row.pageStart === 23))
+  }
+  const located = await service.retrieve('教材1-2的原文在哪页', [56])
+  assert.equal(located[0].documentVersionId, 27)
+  assert.equal(located[0].pageStart, 23)
+  assert.match(located[0].content, /全等图形/)
+  const chapter = await service.retrieve('请解释第一章的知识点', [56])
+  assert.doesNotMatch(chapter.map(row => row.content).join('\n'), /不存在/)
+  assert.ok(chapter.some(row => row.chunkId > 0 && row.documentVersionId === 27 && row.documentId === 392))
+  const missingChapter = await service.retrieve('请解释第九章的知识点', [56])
+  assert.match(missingChapter[0].content, /不存在/)
+})
+
+test('八上数学当前PDF来源或ready指针损坏时失败关闭，不能回退旧Markdown', async () => {
+  const pdf = grade8Pdf()
+  const service = new RetrievalService({ knowledgeDocument: { findMany: async () => [pdf] } } as any, {} as any, {} as any)
+  const snapshot = await (service as any).captureSnapshot([56])
+  assert.equal(snapshot?.get(392).versionId, 27)
+  for (const change of [{ status: 'building' }, { id: 28 }, { sourceFileHash: 'b'.repeat(64) }, { parserVersion: 'other' }]) {
+    const before = { ...pdf.currentReadyVersion }
+    Object.assign(pdf.currentReadyVersion, change)
+    await assert.rejects((service as any).captureSnapshot([56]), /当前 PDF 来源暂不可用/)
+    Object.assign(pdf.currentReadyVersion, before)
+  }
+  const missing = new RetrievalService({ knowledgeDocument: { findMany: async () => [] } } as any, {} as any, {} as any)
+  await assert.rejects((missing as any).captureSnapshot([56]), /当前 PDF 来源暂不可用/)
+})
+
 test('七上数学真实检索与带历史续问只读V18，并从清单定位空目录表中的合法小节', async () => {
   const pdf = grade7Pdf()
   const legacy = { id: 404, knowledgeBaseId: 63, fileName: 'old.md', _count: { chunks: 102 } }
@@ -119,20 +182,20 @@ test('逐文档开启版本检索时，仅切换指定教材，其余教材继�
   const previousGlobal = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
   const previousIds = process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS
   delete process.env.DOCUMENT_VERSION_RETRIEVAL_READ
-  process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS = '392'
+  process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS = '395'
   const service = new RetrievalService({
     knowledgeDocument: { findMany: async () => [
-      { id: 392, fileName: '八上数学.pdf', fileType: 'pdf', fileHash: 'a'.repeat(64), knowledgeBaseId: 56, currentReadyVersionId: 601,
-        _count: { chunks: 106 }, currentReadyVersion: { id: 601, status: 'ready', sourceFileNameSnapshot: '八上数学.pdf', sourceFileType: 'pdf', sourceFileHash: 'a'.repeat(64), _count: { chunks: 198 }, retrievalPointer: { embeddingGenerationId: 701 } } },
+      { id: 395, fileName: '独立教材.pdf', fileType: 'pdf', fileHash: 'a'.repeat(64), knowledgeBaseId: 57, currentReadyVersionId: 601,
+        _count: { chunks: 106 }, currentReadyVersion: { id: 601, status: 'ready', sourceFileNameSnapshot: '独立教材.pdf', sourceFileType: 'pdf', sourceFileHash: 'a'.repeat(64), _count: { chunks: 198 }, retrievalPointer: { embeddingGenerationId: 701 } } },
       { id: 390, fileName: '七上数学.pdf', fileType: 'pdf', fileHash: 'b'.repeat(64), knowledgeBaseId: 55, currentReadyVersionId: 602,
         _count: { chunks: 80 }, currentReadyVersion: { id: 602, status: 'ready', sourceFileNameSnapshot: '七上数学.pdf', sourceFileType: 'pdf', sourceFileHash: 'b'.repeat(64), _count: { chunks: 160 }, retrievalPointer: { embeddingGenerationId: 702 } } },
     ] },
   } as any, {} as any, {} as any)
 
   try {
-    const snapshot = await (service as any).captureSnapshot([55, 56]) as Map<number, any>
-    assert.equal(snapshot.get(392).versionId, 601)
-    assert.equal(snapshot.get(392).chunkCount, 198)
+    const snapshot = await (service as any).captureSnapshot([55, 57]) as Map<number, any>
+    assert.equal(snapshot.get(395).versionId, 601)
+    assert.equal(snapshot.get(395).chunkCount, 198)
     assert.equal(snapshot.get(390).versionId, null)
     assert.equal(snapshot.get(390).chunkCount, 80)
   } finally {
@@ -143,25 +206,25 @@ test('逐文档开启版本检索时，仅切换指定教材，其余教材继�
   }
 })
 
-test('已审核八上数学原 PDF 的 ready 版本自动切换，不依赖生产全局 .env', async () => {
+test('已审核独立教材原 PDF 的 ready 版本自动切换，不依赖生产全局 .env', async () => {
   const previousGlobal = process.env.DOCUMENT_VERSION_RETRIEVAL_READ
   const previousIds = process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS
   delete process.env.DOCUMENT_VERSION_RETRIEVAL_READ
   delete process.env.DOCUMENT_VERSION_RETRIEVAL_DOCUMENT_IDS
-  const sourceHash = 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7'
+  const sourceHash = '383051f1fbed0db9898105940cb335b46c0b3fe2261ab1b874e39725aed73c81'
   const service = new RetrievalService({
     knowledgeDocument: { findMany: async () => [
-      { id: 392, fileName: '八上数学.pdf', fileType: 'pdf', fileHash: sourceHash, knowledgeBaseId: 56, currentReadyVersionId: 601,
-        _count: { chunks: 106 }, currentReadyVersion: { id: 601, status: 'ready', parserVersion: 'codex-page-reviewed-textbook/v1', sourceFileNameSnapshot: '八上数学.pdf', sourceFileType: 'pdf', sourceFileHash: sourceHash, _count: { chunks: 198 }, retrievalPointer: { embeddingGenerationId: 701 } } },
+      { id: 395, fileName: '独立教材.pdf', fileType: 'pdf', fileHash: sourceHash, knowledgeBaseId: 57, currentReadyVersionId: 601,
+        _count: { chunks: 106 }, currentReadyVersion: { id: 601, status: 'ready', parserVersion: 'codex-page-reviewed-textbook/v1', sourceFileNameSnapshot: '独立教材.pdf', sourceFileType: 'pdf', sourceFileHash: sourceHash, _count: { chunks: 198 }, retrievalPointer: { embeddingGenerationId: 701 } } },
       { id: 390, fileName: '七上数学.pdf', fileType: 'pdf', fileHash: 'b'.repeat(64), knowledgeBaseId: 55, currentReadyVersionId: 602,
         _count: { chunks: 80 }, currentReadyVersion: { id: 602, status: 'ready', parserVersion: 'other-parser/v1', sourceFileNameSnapshot: '七上数学.pdf', sourceFileType: 'pdf', sourceFileHash: 'b'.repeat(64), _count: { chunks: 160 }, retrievalPointer: { embeddingGenerationId: 702 } } },
     ] },
   } as any, {} as any, {} as any)
 
   try {
-    const snapshot = await (service as any).captureSnapshot([55, 56]) as Map<number, any>
-    assert.equal(snapshot.get(392).versionId, 601)
-    assert.equal(snapshot.get(392).chunkCount, 198)
+    const snapshot = await (service as any).captureSnapshot([55, 57]) as Map<number, any>
+    assert.equal(snapshot.get(395).versionId, 601)
+    assert.equal(snapshot.get(395).chunkCount, 198)
     assert.equal(snapshot.get(390).versionId, null)
     assert.equal(snapshot.get(390).chunkCount, 80)
   } finally {

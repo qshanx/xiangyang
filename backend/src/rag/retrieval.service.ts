@@ -110,6 +110,7 @@ const PAGE_REVIEWED_VERSION_READ_SOURCE_HASHES = new Set([
 // Historical citation/file reads remain in their existing source adapters.
 const GRADE9_MATH_PDF = { knowledgeBaseId: 70, documentId: 519, sourceHash: '28452043ac6f87533e7d4bc454338f478286544dc68e70396d2b3a58f606ef75' }
 const CURRENT_TEXTBOOK_PDFS = [
+  { knowledgeBaseId: 56, documentId: 392, sourceHash: 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7', label: '八上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
   { ...GRADE9_MATH_PDF, label: '九上数学', parserVersion: 'codex-page-reviewed-textbook/v1' },
   { knowledgeBaseId: 63, documentId: 522, sourceHash: '6eb27c9dcc379a0250ab0340853351b4cedd28d7fd5e45d5079f397e35043aea', label: '七上数学', parserVersion: 'codex-structured-textbook-rag/v3' },
 ]
