@@ -21,8 +21,8 @@
 ## 合并前验证
 
 - `bash -n deploy/scripts/verify-ai-gateway-model.sh`：通过
-- 独立审查首次发现实际env清单经shell source后JSON引号丢失；[旧目标对照](./vector-probe-before-20261027.txt)实际exit 1。
-- 修复改为按Docker env文件原始字节读取同名键；[受控HTTP回归](./vector-probe-after-20261027.tap.txt)22/22通过，实际到达document/query，并验证坏query维度exit 1且不会继续TTS。
+- 独立审查首次发现实际env清单经shell source后JSON引号丢失；[旧目标对照](./vector-probe-before-20261027.md)实际exit 1。
+- 修复改为按Docker env文件原始字节读取同名键；[受控HTTP回归](./vector-probe-after-20261027.md)22/22通过，实际到达document/query，并验证坏query维度exit 1且不会继续TTS。
 - 失败码由泛化前缀匹配收成明确内部白名单；伪装`VECTOR_/private/provider-detail`实际返回`VERSIONED_PIPELINE_FAILED`。
 - `npm run build`（backend）：通过
 
