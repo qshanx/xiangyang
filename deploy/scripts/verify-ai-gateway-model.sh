@@ -122,6 +122,119 @@ NODE
 
 echo "✅ AI 网关模型探针通过"
 
+embedding_route_file="$temp_dir/embedding-route.json"
+node - "$embedding_route_file" "$env_file" "$runtime_env" <<'NODE'
+const fs = require('node:fs')
+const output = process.argv[2]
+let routeValue = ''
+for (const path of process.argv.slice(3)) {
+  const line = fs.readFileSync(path, 'utf8').split(/\r?\n/)
+    .find(candidate => candidate.startsWith('AI_GATEWAY_EMBEDDING_ROUTES='))
+  if (line) routeValue = line.slice(line.indexOf('=') + 1).trim()
+}
+let routes = {}
+try { routes = JSON.parse(routeValue || '{}') } catch {
+  process.stderr.write('AI 网关 embedding 路由配置不是合法 JSON\n')
+  process.exit(1)
+}
+const entries = Object.entries(routes)
+if (entries.length === 0) {
+  fs.writeFileSync(output, JSON.stringify({ enabled: false }))
+  process.exit(0)
+}
+const alias = 'grade8-math-embedding-v1'
+const definition = routes[alias]
+if (!definition) {
+  fs.writeFileSync(output, JSON.stringify({ enabled: false }))
+  process.exit(0)
+}
+if (definition.dimension !== 1024) {
+  process.stderr.write('八上数学 embedding 路由维度必须为 1024\n')
+  process.exit(1)
+}
+fs.writeFileSync(output, JSON.stringify({ enabled: true, alias, dimension: definition.dimension }))
+NODE
+
+embedding_enabled="$(node -e 'const x=require(process.argv[1]); process.stdout.write(String(x.enabled))' "$embedding_route_file")"
+if [[ "$embedding_enabled" == true ]]; then
+  embedding_alias="$(node -e 'const x=require(process.argv[1]); process.stdout.write(x.alias)' "$embedding_route_file")"
+  embedding_dimension="$(node -e 'const x=require(process.argv[1]); process.stdout.write(String(x.dimension))' "$embedding_route_file")"
+  embedding_payload_file="$temp_dir/embedding-payload.json"
+  embedding_response_file="$temp_dir/embedding-response.json"
+  node - "$embedding_payload_file" "$embedding_alias" "$embedding_dimension" <<'NODE'
+const fs = require('node:fs')
+fs.writeFileSync(process.argv[2], JSON.stringify({
+  model: process.argv[3], input: ['八上数学语义向量发布探针一', '八上数学语义向量发布探针二'],
+  dimension: Number(process.argv[4]), text_type: 'document',
+}))
+NODE
+  embedding_status="$(curl_with_retries --silent --show-error \
+    --connect-timeout 5 --max-time "$probe_timeout" \
+    --output "$embedding_response_file" --write-out '%{http_code}' \
+    --request POST --header 'Content-Type: application/json' --header "@$header_file" \
+    --data-binary "@$embedding_payload_file" "http://127.0.0.1:$port/v1/embeddings")" || {
+    echo "AI 网关 embedding 文档探针网络请求失败" >&2
+    exit 1
+  }
+  if [[ ! "$embedding_status" =~ ^2[0-9][0-9]$ ]]; then
+    node - "$embedding_response_file" "$embedding_status" <<'NODE'
+const fs = require('node:fs')
+let code = 'unclassified'
+try { const payload = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); if (/^[a-z_]{1,64}$/.test(payload?.error?.code)) code = payload.error.code } catch {}
+process.stderr.write(`AI 网关 embedding 文档探针失败（HTTP ${process.argv[3]}；错误类别 ${code}）\n`)
+NODE
+    exit 1
+  fi
+  node - "$embedding_response_file" "$embedding_dimension" <<'NODE'
+const fs = require('node:fs')
+const payload = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+const dimension = Number(process.argv[3])
+if (!Array.isArray(payload?.data) || payload.data.length !== 2
+  || payload.data.some((row, index) => row?.index !== index || !Array.isArray(row.embedding)
+    || row.embedding.length !== dimension || row.embedding.some(value => typeof value !== 'number' || !Number.isFinite(value)))) {
+  process.stderr.write('AI 网关 embedding 文档探针响应不完整\n')
+  process.exit(1)
+}
+NODE
+
+  node - "$embedding_payload_file" "$embedding_alias" "$embedding_dimension" <<'NODE'
+const fs = require('node:fs')
+fs.writeFileSync(process.argv[2], JSON.stringify({
+  model: process.argv[3], input: ['八上数学语义向量发布探针一'],
+  dimension: Number(process.argv[4]), text_type: 'query',
+}))
+NODE
+  embedding_status="$(curl_with_retries --silent --show-error \
+    --connect-timeout 5 --max-time "$probe_timeout" \
+    --output "$embedding_response_file" --write-out '%{http_code}' \
+    --request POST --header 'Content-Type: application/json' --header "@$header_file" \
+    --data-binary "@$embedding_payload_file" "http://127.0.0.1:$port/v1/embeddings")" || {
+    echo "AI 网关 embedding 查询探针网络请求失败" >&2
+    exit 1
+  }
+  if [[ ! "$embedding_status" =~ ^2[0-9][0-9]$ ]]; then
+    node - "$embedding_response_file" "$embedding_status" <<'NODE'
+const fs = require('node:fs')
+let code = 'unclassified'
+try { const payload = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); if (/^[a-z_]{1,64}$/.test(payload?.error?.code)) code = payload.error.code } catch {}
+process.stderr.write(`AI 网关 embedding 查询探针失败（HTTP ${process.argv[3]}；错误类别 ${code}）\n`)
+NODE
+    exit 1
+  fi
+  node - "$embedding_response_file" "$embedding_dimension" <<'NODE'
+const fs = require('node:fs')
+const payload = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+const dimension = Number(process.argv[3])
+if (!Array.isArray(payload?.data) || payload.data.length !== 1 || payload.data[0]?.index !== 0
+  || !Array.isArray(payload.data[0].embedding) || payload.data[0].embedding.length !== dimension
+  || payload.data[0].embedding.some(value => typeof value !== 'number' || !Number.isFinite(value))) {
+  process.stderr.write('AI 网关 embedding 查询探针响应不完整\n')
+  process.exit(1)
+}
+NODE
+  echo "✅ AI 网关 embedding 文档/查询探针通过"
+fi
+
 tts_alias="${AI_GATEWAY_TTS_MODEL_ALIAS:-student-en-gb}"
 
 audio_payload_file="$temp_dir/audio-payload.json"

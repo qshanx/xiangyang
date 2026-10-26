@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
+import { EmbeddingError } from '../src/learning-core/ports/embedding.port'
 
 function createHarness(initial: { fileType: string; totalChunks: number; qualityStatus: number | null }) {
   const document: any = {
@@ -87,6 +88,19 @@ test('versioned import identity includes the current semantic quality policy', (
     .digest('hex')
 
   assert.equal(actual, expected)
+})
+
+test('versioned import exposes only a bounded embedding gateway failure category', () => {
+  const harness = createHarness({ fileType: 'pdf', totalChunks: 5, qualityStatus: 1 })
+  const classify = (error: unknown) => (harness.service as any).versionedFailureCode(error)
+
+  assert.equal(
+    classify(new EmbeddingError('upstream_rejected', 'provider detail must not escape', 502)),
+    'VECTOR_GATEWAY_UPSTREAM_REJECTED',
+  )
+  assert.equal(classify(new Error('provider detail must not escape')), 'VERSIONED_PIPELINE_FAILED')
+  assert.equal(classify(new Error('VECTOR_/private/provider-detail')), 'VERSIONED_PIPELINE_FAILED')
+  assert.equal(classify(new Error('VECTOR_INTEGRITY_MISMATCH')), 'VECTOR_INTEGRITY_MISMATCH')
 })
 
 function sha(value: string) {

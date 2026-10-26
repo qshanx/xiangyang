@@ -16,6 +16,7 @@ import {
   DocumentPromotionWork,
 } from './document-versioning.service'
 import { EmbeddingService } from '../rag/embedding.service'
+import { EmbeddingError } from '../learning-core/ports/embedding.port'
 import { textbookEmbeddingTarget } from '../rag/textbook-embedding-policy'
 import {
   DOCUMENT_VERSION_QUALITY_POLICY_VERSION,
@@ -406,10 +407,19 @@ export class DocumentImportService {
   }
 
   private versionedFailureCode(error: unknown): string {
+    if (error instanceof EmbeddingError) return `VECTOR_GATEWAY_${error.code.toUpperCase()}`.slice(0, 100)
     const message = error instanceof Error ? error.message : 'VERSIONED_PIPELINE_FAILED'
-    if (/QUALITY_REVIEW/.test(message)) return message.slice(0, 100)
-    if (/VECTOR_/.test(message)) return message.slice(0, 100)
-    if (/RETRIEVAL_/.test(message)) return message.slice(0, 100)
+    if (new Set([
+      'QUALITY_REVIEW_NO_BLOCKS',
+      'QUALITY_REVIEW_AI_GROUNDING_MISSING',
+      'QUALITY_REVIEW_GATEWAY_UNAVAILABLE',
+      'QUALITY_REVIEW_INVALID_RESPONSE',
+      'QUALITY_REVIEW_REJECTED',
+      'VECTOR_GENERATION_NOT_READY',
+      'VECTOR_INTEGRITY_MISMATCH',
+      'VECTOR_SOURCE_DRIFT',
+      'RETRIEVAL_VALIDATION_FAILED',
+    ]).has(message)) return message
     return 'VERSIONED_PIPELINE_FAILED'
   }
 
