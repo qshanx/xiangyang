@@ -1,3 +1,4 @@
+```tap
 TAP version 13
 # Subtest: isolated PostgreSQL promotes 25 high-precision JSONB vectors without moving the document ready pointer
 ok 1 - isolated PostgreSQL promotes 25 high-precision JSONB vectors without moving the document ready pointer
@@ -14,3 +15,4 @@ ok 1 - isolated PostgreSQL promotes 25 high-precision JSONB vectors without movi
 # skipped 0
 # todo 0
 # duration_ms 1705.104375
+```

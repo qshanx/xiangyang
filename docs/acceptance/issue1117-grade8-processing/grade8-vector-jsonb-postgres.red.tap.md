@@ -1,3 +1,4 @@
+```tap
 TAP version 13
 # {"diagnostic":"synthetic JSONB vector roundtrip","vectorCount":25,"storedHashMatches":false,"maxAbsDiff":6.938893903907228e-18,"precisions":{"6":{"same":true},"7":{"same":true},"8":{"same":true},"9":{"same":true},"10":{"same":true},"11":{"same":true},"12":{"same":true},"13":{"same":true},"14":{"same":false},"15":{"same":false},"16":{"same":true},"17":{"same":false}}}
 # Subtest: isolated real PostgreSQL: exact grade-eight native package vector gate failure preserves old ready; same receipt recovers and replays idempotently
@@ -16,3 +17,4 @@ not ok 1 - isolated real PostgreSQL: exact grade-eight native package vector gat
 # cancelled 0
 # skipped 0
 # todo 0
+```
