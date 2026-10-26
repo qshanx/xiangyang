@@ -30,6 +30,26 @@ EmbeddingService.embedVersionTexts (.../src/rag/embedding.service.ts:200:47)
 
 失败原因是旧实现使用默认批次10，首个请求即超过测试网关允许的已验证批次2；不是维度、条数或查询阶段的其他失败。
 
+同一旧实现还使用修复分支`2e2ea55259a9caadba2866519f93c28fa5c78d31`的阶段测试文件运行：
+
+```text
+node --test --require ts-node/register --test-name-pattern='each real vector stage persists' test/document-import.service.spec.ts
+```
+
+原始结果文件为`/private/tmp/grade8-vector-stage-red.tap`，目标失败信号为：
+
+```text
+not ok 1 - each real vector stage persists only its bounded failure code and never promotes the old ready pointer
+Expected values to be strictly deep-equal:
++ actual failureCode: 'VERSIONED_PIPELINE_FAILED'
+- expected failureCode: 'VECTOR_GENERATION_BEGIN_FAILED'
+# tests 1
+# pass 0
+# fail 1
+```
+
+这证明旧实现实际经过导入捕获和`markFailed`路径时只保存通用码，不能满足新增的阶段诊断合同；不是仅调用私有分类helper制造的失败。
+
 ## 修复后绿
 
 - 实现及加强后的回归提交：`2e2ea55259a9caadba2866519f93c28fa5c78d31`（包含实现提交 `14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`）。
@@ -54,4 +74,4 @@ ok 2 - grade-eight version embedding keeps a 25-chunk textbook inside the proven
 
 ## 正式门禁
 
-实现提交`14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`已由`bash scripts/local-ci.sh`执行backend部分CI并通过：repository safety、Prisma、PostgreSQL迁移/约束、backend主测试、RAG cases/tests及backend build。加强后的阶段回归与本证据提交后仍须重新运行入口并绑定最终提交，才能创建或合并PR。
+实现提交`14dfdb29b1f00a0109b0e93a0cfac2af0a5d2591`及加强后的阶段回归/证据提交`ca306c8da5976cdc9b6fbd47db98c74a51da7395`均已分别由`bash scripts/local-ci.sh`执行backend部分CI并通过：repository safety、Prisma、PostgreSQL迁移/约束、backend主测试、RAG cases/tests及backend build。本文档补充提交后仍须重新运行入口并绑定最终提交，才能创建或合并PR。
