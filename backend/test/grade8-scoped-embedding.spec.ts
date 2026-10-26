@@ -114,4 +114,10 @@ test('eight-grade release route reuses the domestic key and pins one embedding m
   assert.equal(manifest.GRADE8_MATH_EMBEDDING_ENDPOINT, 'https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding')
   assert.equal(manifest.EMBEDDING_PROVIDER, undefined, 'release must not switch all business knowledge bases')
   assert.equal(manifest.DASHSCOPE_API_KEY, undefined, 'provider credentials remain outside source control')
+
+  const releaseProbe = readFileSync(join(process.cwd(), '../deploy/scripts/verify-ai-gateway-model.sh'), 'utf8')
+  assert.match(releaseProbe, /\/v1\/embeddings/)
+  assert.match(releaseProbe, /text_type: 'document'/)
+  assert.match(releaseProbe, /text_type: 'query'/)
+  assert.match(releaseProbe, /embedding\.length !== dimension/)
 })
