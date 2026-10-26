@@ -7,7 +7,7 @@ import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runne
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import { coachAgentHistory, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint } from './coach-agent-state'
-import { StudentCoachAgentOwner } from './student-coach-agent'
+import { coachModelCitation, StudentCoachAgentOwner } from './student-coach-agent'
 import type { CoachAgentUi, CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
@@ -2648,7 +2648,7 @@ async *streamMessage(
       : [{ role: 'user' as const, content: row.content }])
     // Preserve complete recognized-image/answer context assembled by the existing owner.
     history.unshift(...(ownerContext || []).filter(row => row.contextKind !== 'coach-ui' && (row.contextKind || row.content.startsWith('【本会话'))).map(row => ({ role: row.role, content: row.content })))
-    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准：' + JSON.stringify(initial.sourceCitations.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) }))) + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
+    const messages: ChatCompletionMessage[] = [{ role: 'system', content: initial.materialContext.system + '\n本轮教材引用编号以以下保存来源及本轮检索工具结果为准；pdfPhysicalPageStart/pdfPhysicalPageEnd 是可直接向学生说明的 PDF 物理页码：' + JSON.stringify(initial.sourceCitations.map(coachModelCitation)) + '\n' + AI_COACH_INTERACTIVE_QUESTION_PROMPT
       + '\n需要时自主调用教学呈现工具，可直接回答，不按轮次插卡。诊断卡无标准答案；原有单选、多选、判断、多空练习继续使用上述题卡协议，不用诊断选择替代正式题型，同一道题不重复生成工具卡和协议卡。练习不提前泄露答案。图形使用受控协议。学生自由追问不是卡片提交，原始提交以服务端保存记录为准。' }, ...history, { role: 'user', content: question }]
     if (process.resumeContent !== undefined) {
       await owner.assertActive(signal)

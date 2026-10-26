@@ -1,3 +1,7 @@
+## [2026-10-27] fix | #1117 八上向量晋级与 AI 教练来源页消费补查
+
+生产发布 `5b55054c` 后，同一不可变审核包恢复为 `document-version:392:10` ready：188/188 物理页、1883 contents、1691 稳定实体、25/25 个 1024 维向量及 generation/pointer 均读回通过，旧 `392:3` 保留，其他教材索引基线不变。真实 AI 教练会话 1046 随后发现来源卡已有第 5 页、模型却声称无页码；定位为初始 Agent 上下文和检索工具回执丢弃已解析页码/小节/版本字段。修补统一有界模型来源投影，保留公开来源、权限、检索和学习事实不变；同例单元旧红新绿及隔离 PostgreSQL 两条模型边界通过。正式部分 CI、独立审查、发布后真实对话和页面来源打开仍待完成，不把数据 ready 代替完整教练验收。
+
 ## [2026-10-27] fix | #1117 八上数学生产向量小批次与阶段诊断
 
 生产发布`03262e7f`与真实网关document/query探针通过，但同包候选`document-version:392:6`失败、`:392:7`遗留building，均未形成retrieval pointer；旧ready`:392:3`保持可用。实际整书路径按`10+10+5`发送25个chunk，而发布只证明2个document输入可用。增加25块同例红绿回归，将版本化教材网关批次限制为2，其他教材全局lexical策略不变；并在generation begin、embedding、vector persist、retrieval validation和vector promotion五个真实调用边界逐项验证有界失败码保存、内部详情隔离、停止晋级与旧指针保护。原始结果见[AC-16红绿证据](docs/acceptance/issue1117-grade8-processing/vector-batch-stage-red-green-20261027.md)。最终提交的正式部分CI、重审、PR、重新部署、生产重入库和真实教练对话仍待完成。
