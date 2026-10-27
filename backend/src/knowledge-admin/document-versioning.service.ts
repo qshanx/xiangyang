@@ -67,7 +67,10 @@ export type WriteRetrievalVectorsInput = { embeddingGenerationRef: string; attem
 export type PromoteRetrievalInput = { embeddingGenerationRef: string; attemptToken: string; expectedStateVersion: number; expectedPointerStateVersion?: number | null }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
-const canonicalVectorHash = (vector: number[]) => sha256(stableJson(vector))
+// PostgreSQL JSONB preserves numeric value, not the caller's decimal spelling.
+// Twelve significant digits are stable across the JS number -> JSONB -> JS
+// round trip while remaining far more precise than provider embeddings.
+export const canonicalVectorHash = (vector: number[]) => sha256(stableJson(vector.map(value => Number(value.toPrecision(12)))))
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
   if (value && typeof value === 'object') {
@@ -626,7 +629,14 @@ export class DocumentVersioningService {
         tx.documentEmbeddingVector.findMany({ where: { embeddingGenerationId: generation.id, documentVersionId: generation.documentVersionId }, select: { chunkId: true, inputContentHash: true, dimension: true, vector: true, vectorHash: true } }),
       ])
       const chunkHashes = new Map(chunks.map((chunk: any) => [chunk.id, chunk.contentHash]))
-      if (chunks.length === 0 || this.retrievalInputHash(chunks) !== generation.inputContentHash || vectors.length !== chunks.length || new Set(vectors.map((vector: any) => vector.chunkId)).size !== chunks.length || vectors.some((vector: any) => vector.dimension !== generation.dimension || !Array.isArray(vector.vector) || vector.vector.length !== generation.dimension || vector.vector.some((value: unknown) => typeof value !== 'number' || !Number.isFinite(value)) || vector.vectorHash !== canonicalVectorHash(vector.vector) || chunkHashes.get(vector.chunkId) !== vector.inputContentHash)) throw new ConflictException('retrieval vector/hash/dimension 门禁未通过')
+      if (chunks.length === 0) throw new ConflictException('VECTOR_PROMOTION_SOURCE_EMPTY')
+      if (this.retrievalInputHash(chunks) !== generation.inputContentHash) throw new ConflictException('VECTOR_PROMOTION_SOURCE_HASH_DRIFT')
+      if (vectors.length !== chunks.length) throw new ConflictException('VECTOR_PROMOTION_VECTOR_COUNT_MISMATCH')
+      if (new Set(vectors.map((vector: any) => vector.chunkId)).size !== chunks.length) throw new ConflictException('VECTOR_PROMOTION_VECTOR_DUPLICATE')
+      if (vectors.some((vector: any) => vector.dimension !== generation.dimension)) throw new ConflictException('VECTOR_PROMOTION_VECTOR_DIMENSION_MISMATCH')
+      if (vectors.some((vector: any) => !Array.isArray(vector.vector) || vector.vector.length !== generation.dimension || vector.vector.some((value: unknown) => typeof value !== 'number' || !Number.isFinite(value)))) throw new ConflictException('VECTOR_PROMOTION_VECTOR_SHAPE_INVALID')
+      if (vectors.some((vector: any) => vector.vectorHash !== canonicalVectorHash(vector.vector))) throw new ConflictException('VECTOR_PROMOTION_VECTOR_HASH_MISMATCH')
+      if (vectors.some((vector: any) => chunkHashes.get(vector.chunkId) !== vector.inputContentHash)) throw new ConflictException('VECTOR_PROMOTION_CONTENT_HASH_MISMATCH')
       const pointer = await tx.documentVersionRetrievalPointer.findUnique({ where: { documentVersionId: generation.documentVersionId } })
       if ((input.expectedPointerStateVersion ?? null) !== (pointer?.stateVersion ?? null)) throw new ConflictException('retrieval current 指针已变化')
       if (pointer) {
@@ -640,7 +650,7 @@ export class DocumentVersioningService {
         if (moved.count !== 1) throw new ConflictException('retrieval current 指针已变化')
       } else await tx.documentVersionRetrievalPointer.create({ data: { documentVersionId: generation.documentVersionId, embeddingGenerationId: generation.id } })
       return { status: 'ready' as const }
-    })
+    }, { timeout: 60_000 })
   }
 
   async cleanupNonReady(versionRef: string, approvedById: number, reason: string, retentionBefore: Date) {

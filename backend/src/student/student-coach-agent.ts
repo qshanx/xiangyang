@@ -5,6 +5,20 @@ import type { CoachAgentExecution, CoachAgentToolResult } from '../learning-core
 import type { CoachAgentUiUpdate, CoachUiInput, CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
 import { applyAgentSubmission, coachAgentJson, createAgentPresentation, readCoachAgentState, type CoachAgentState } from './coach-agent-state'
 
+export function coachModelCitation(source: SourceCitation) {
+  return {
+    citationLabel: source.citationLabel,
+    documentName: source.documentName,
+    ...(source.documentVersionRef ? { documentVersionRef: source.documentVersionRef } : {}),
+    ...(source.chapter ? { chapter: source.chapter } : {}),
+    ...(source.section ? { section: source.section } : {}),
+    ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
+    ...(source.pageStart ? { pdfPhysicalPageStart: source.pageStart } : {}),
+    ...(source.pageEnd ? { pdfPhysicalPageEnd: source.pageEnd } : {}),
+    snippet: source.snippet.slice(0, 3000),
+  }
+}
+
 /** Private participant of StudentService's existing ChatSession/ChatMessage owner. */
 export class StudentCoachAgentOwner {
   readonly uiUpdates: CoachAgentUiUpdate[] = []
@@ -99,7 +113,7 @@ export class StudentCoachAgentOwner {
           if (!sources.some(item => item.citationLabel === source!.citationLabel)) sources.push(source)
         }
         state.sourceCitations = saved
-        output = { sources: sources.map(source => ({ citationLabel: source.citationLabel, documentName: source.documentName, snippet: source.snippet.slice(0, 3000) })),
+        output = { sources: sources.map(coachModelCitation),
           ...(sources.length && searched.figureContext ? { figureContext: searched.figureContext.slice(0, 6000) } : {}) }
       }
       state.receipts.push({ callId: call.callId, name: call.name, fingerprint: call.inputFingerprint, input: coachAgentJson(call.input),

@@ -12,6 +12,8 @@ export type EmbeddingTextType = 'query' | 'document'
 export type EmbeddingProvider = 'dashscope' | 'ollama' | 'lexical' | 'gateway'
 export type EmbeddingFetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
+const VERSIONED_GATEWAY_BATCH_SIZE = 2
+
 export interface EmbeddingConfig {
   provider: EmbeddingProvider
   apiKey: string
@@ -195,8 +197,9 @@ export class EmbeddingService {
   async embedVersionTexts(texts: string[], target: { modelAlias: string; dimension: number }, textType: EmbeddingTextType): Promise<number[][]> {
     if (!this.embeddingPort) throw new Error('VERSION_EMBEDDING_GATEWAY_UNAVAILABLE')
     const vectors: number[][] = []
-    for (let offset = 0; offset < texts.length; offset += this.config.batchSize) {
-      const batch = texts.slice(offset, offset + this.config.batchSize)
+    const batchSize = Math.min(this.config.batchSize, VERSIONED_GATEWAY_BATCH_SIZE)
+    for (let offset = 0; offset < texts.length; offset += batchSize) {
+      const batch = texts.slice(offset, offset + batchSize)
       const result = await this.embeddingPort.embed({ ...target, texts: batch, textType })
       if (result.length !== batch.length || result.some(vector => vector.length !== target.dimension
         || vector.some(value => !Number.isFinite(value)) || !vector.some(value => value !== 0))) throw new Error('VECTOR_INTEGRITY_MISMATCH')

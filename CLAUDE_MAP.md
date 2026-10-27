@@ -4,6 +4,7 @@
 
 ## 当前真相与非显然入口
 
+- AI 任务推进、结果复用与审核收敛 → [AI 任务工作流](docs/agents/ai-task-workflow.md)；具体 CI 与 PR 命令仍见 `docs/local-ci.md`。
 - 协作流程、授权与 CI 门禁 → `AGENTS.md`；项目章程与架构规则 → `CLAUDE.md`；当前红线 → `PROJECT_STATUS.md`
 - 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
 - 产品资料与按主题确认的规则 → [产品规则入口](docs/product/README.md)；产品全貌用已有 [功能地图](docs/product/function-map.md)。旧整体 V1 是历史草案，不能把其全文当成当前已确认基线。

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
+import { EmbeddingError } from '../src/learning-core/ports/embedding.port'
 
 function createHarness(initial: { fileType: string; totalChunks: number; qualityStatus: number | null }) {
   const document: any = {
@@ -77,6 +78,29 @@ test('Knowledge Administration records durable processing work instead of starti
   assert.doesNotMatch(source, /this\.parser\.parseDocument\(/)
   assert.doesNotMatch(source, /this\.ocrService\./)
   assert.match(importSource, /rebuildExistingVersion\([\s\S]*stageBackfillSource\(documentId\)/)
+})
+
+test('versioned import identity includes the current semantic quality policy', () => {
+  const harness = createHarness({ fileType: 'pdf', totalChunks: 5, qualityStatus: 1 })
+  const actual = (harness.service as any).versionedPolicyFingerprint('textbook', 'vector', 'grade8-math-embedding-v1', 1024)
+  const expected = createHash('sha256')
+    .update('document-version-import/v2|textbook|vector|grade8-math-embedding-v1|1024|textbook-semantic-quality/v2')
+    .digest('hex')
+
+  assert.equal(actual, expected)
+})
+
+test('versioned import exposes only a bounded embedding gateway failure category', () => {
+  const harness = createHarness({ fileType: 'pdf', totalChunks: 5, qualityStatus: 1 })
+  const classify = (error: unknown) => (harness.service as any).versionedFailureCode(error)
+
+  assert.equal(
+    classify(new EmbeddingError('upstream_rejected', 'provider detail must not escape', 502)),
+    'VECTOR_GATEWAY_UPSTREAM_REJECTED',
+  )
+  assert.equal(classify(new Error('provider detail must not escape')), 'VERSIONED_PIPELINE_FAILED')
+  assert.equal(classify(new Error('VECTOR_/private/provider-detail')), 'VERSIONED_PIPELINE_FAILED')
+  assert.equal(classify(new Error('VECTOR_INTEGRITY_MISMATCH')), 'VECTOR_INTEGRITY_MISMATCH')
 })
 
 function sha(value: string) {
@@ -286,5 +310,67 @@ test('scoped eight-grade native import runs quality, same-target vectors and all
       assert.equal(currentVersionRef, 'document-version:392:4')
       assert.deepEqual(events, ['artifacts', 'quality', 'beginVectors', 'document', 'writeVectors', 'query', 'query', 'query', 'promoteVectors', 'promoteDocument'])
     }
+  }
+})
+
+test('each real vector stage persists only its bounded failure code and never promotes the old ready pointer', async () => {
+  const cases = [
+    ['beginVectors', 'VECTOR_GENERATION_BEGIN_FAILED'],
+    ['document', 'VECTOR_EMBEDDING_FAILED'],
+    ['writeVectors', 'VECTOR_PERSIST_FAILED'],
+    ['query', 'RETRIEVAL_VALIDATION_FAILED'],
+    ['promoteVectors', 'VECTOR_PROMOTION_FAILED'],
+  ] as const
+
+  for (const [failureStage, expectedFailureCode] of cases) {
+    const sourceHash = 'aa361d0672af8f5a58f93cac172e902db30bed75ad600ece8129387532a9d6d7'
+    const candidate = genericCandidate()
+    candidate.manifest.parserVersion = 'codex-structured-textbook-rag/v3'
+    candidate.chunks = ['first algebra', 'middle statistics', 'last geometry'].map((content, chunkIndex) => ({
+      ...candidate.chunks[0], chunkKey: `chunk:${chunkIndex}`, chunkIndex, content, contentHash: sha(content),
+    }))
+    const rows = candidate.chunks.map((chunk, index) => ({ ...chunk, id: index + 100 }))
+    const oldReady = 'document-version:392:3'
+    let currentVersionRef = oldReady
+    let persistedFailureCode: string | undefined
+    let promotedDocument = false
+    const fail = (stage: string) => {
+      if (stage === failureStage) throw new Error('private provider or database detail')
+    }
+    const prisma: any = {
+      knowledgeDocument: { findUnique: async () => ({ id: 392, knowledgeBaseId: 56, fileHash: sourceHash, fileName: 'eight.pdf', uploadedById: 7, knowledgeBase: { textbookId: 4 }, currentReadyVersion: { versionRef: currentVersionRef } }) },
+      knowledgeDocumentVersion: { findUnique: async () => ({ id: 21, retrievalModelAlias: 'grade8-math-embedding-v1', retrievalDimension: 1024, chunks: rows }) },
+    }
+    const versioning: any = {
+      inspectStagingSource: async () => ({ trustedPath: '/trusted/source', expectedStorageObjectRef: 'sha256/aa/' + sourceHash, sha256: sourceHash, sizeBytes: 12, fileName: 'eight.pdf', mediaType: 'application/pdf' }),
+      begin: async () => ({ status: 'building', versionRef: 'document-version:392:4', attemptToken: 'worker', stateVersion: 1 }),
+      writeArtifacts: async () => ({ stateVersion: 2 }),
+      beginRetrieval: async () => { fail('beginVectors'); return { status: 'building', embeddingGenerationRef: 'document-embedding:document-version:392:4:1', attemptToken: 'vectors', stateVersion: 1 } },
+      writeRetrievalVectors: async () => { fail('writeVectors'); return { stateVersion: 2 } },
+      promoteRetrieval: async () => { fail('promoteVectors') },
+      promoteDocument: async () => { promotedDocument = true; currentVersionRef = 'document-version:392:4'; return { status: 'ready', versionRef: currentVersionRef } },
+      markFailed: async (_versionRef: string, _attemptToken: string, _stateVersion: number, failureCode: string) => { persistedFailureCode = failureCode },
+    }
+    const vectors = rows.map((_, axis) => Array.from({ length: 1024 }, (_, index) => index === axis ? 1 : 0))
+    const embedder: any = {
+      isLexicalMode: () => true,
+      embedVersionTexts: async (texts: string[], _target: any, type: string) => {
+        fail(type)
+        return texts.map(text => vectors[rows.findIndex(row => row.content.startsWith(text))])
+      },
+      cosineSimilarity: (a: number[], b: number[]) => a.reduce((sum, value, index) => sum + value * b[index], 0),
+    }
+    const quality: any = { review: async () => ({ status: 'approved' }) }
+    const compiler: any = { compile: async () => ({ ok: true, candidate }) }
+    const forbidden: any = new Proxy({}, { get: () => { throw Error('must not parse/OCR the source') } })
+    const sut = new DocumentImportService(prisma, forbidden, forbidden, versioning, compiler, embedder, quality)
+
+    const result = await (sut as any).compileVersionedCandidate({ documentId: 392, stagingObjectRef: 'staging:verified', parsed: {} })
+
+    assert.deepEqual(result, { status: 'candidate_failed', failureCode: expectedFailureCode })
+    assert.equal(persistedFailureCode, expectedFailureCode)
+    assert.doesNotMatch(persistedFailureCode!, /private provider|database detail/)
+    assert.equal(promotedDocument, false)
+    assert.equal(currentVersionRef, oldReady)
   }
 })

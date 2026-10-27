@@ -575,12 +575,16 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
         const cited = await session()
         await db.chatSession.update({ where: { id: cited.id }, data: { selectedKbIds: JSON.stringify([material.id]) } })
         response = 'card'; await send(cited.id, { content: '先保存卡片', agentUiVersion: 1 })
+        const initialSourceContext = requests.at(-1).messages[0].content
+        assert.match(initialSourceContext, /"pdfPhysicalPageStart":1/, 'initial model context keeps the resolved PDF physical page')
+        assert.match(initialSourceContext, /"pdfPhysicalPageEnd":1/, 'initial model context keeps the bounded page range')
         const answer = { ...submission, presentationId: ((await read(cited.id))[1].agentState as any).ui.presentations[0].id, requestId: randomUUID() }
         const retry = { content: '', agentUiVersion: 1, agentSubmission: answer }
         response = 'search-fail'; await assert.rejects(send(cited.id, retry), /search interruption/)
         const failed = (await read(cited.id))[3], state: any = failed.agentState
         const figureTool = requests.at(-1).messages.find((message: any) => message.role === 'tool' && message.tool_call_id === 'citation-search-0')
         assert.equal(JSON.parse(figureTool.content).figureContext, figureContext, 'the actual model request keeps figure context even when only the tool found the figure')
+        assert.equal(JSON.parse(figureTool.content).sources[0].pdfPhysicalPageStart, 2, 'tool result keeps the resolved PDF physical page for the model')
         assert.equal(state.receipts[0].output.figureContext, figureContext, 'the final owner saves the same bounded tool context')
         assert.equal(state.sourceCitations[1].snippet, '授权教材片段1', 'public citation snippets retain canonical textbook text')
         assert.deepEqual(state.sourceCitations.map((source: any) => [source.citationLabel, source.documentId]), chunks.map((chunk, index) => [`S${index + 1}`, chunk.documentId]))

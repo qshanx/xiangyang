@@ -1,5 +1,9 @@
 import 'reflect-metadata'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
@@ -33,6 +37,27 @@ test('scoped document and query embedding use the same Gateway target while glob
     const bad = new EmbeddingService({} as any, undefined, { provider: 'lexical' }, { embed: async () => invalid })
     await assert.rejects(bad.embedVersionTexts(['one'], target, 'document'), /VECTOR_INTEGRITY/)
   }
+})
+
+test('grade-eight version embedding keeps a 25-chunk textbook inside the proven Gateway batch size', async () => {
+  const calls: number[] = []
+  const service = new EmbeddingService({} as any, undefined, { provider: 'lexical' }, {
+    embed: async input => {
+      calls.push(input.texts.length)
+      if (input.texts.length > 2) throw new Error('gateway batch exceeds the verified limit')
+      return input.texts.map((_, index) => vector(index))
+    },
+  })
+
+  const result = await service.embedVersionTexts(
+    Array.from({ length: 25 }, (_, index) => `textbook chunk ${index}`),
+    target,
+    'document',
+  )
+
+  assert.equal(result.length, 25)
+  assert.equal(Math.max(...calls), 2)
+  assert.deepEqual(calls, [...Array(12).fill(2), 1])
 })
 
 function harness() {
@@ -114,4 +139,91 @@ test('eight-grade release route reuses the domestic key and pins one embedding m
   assert.equal(manifest.GRADE8_MATH_EMBEDDING_ENDPOINT, 'https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding')
   assert.equal(manifest.EMBEDDING_PROVIDER, undefined, 'release must not switch all business knowledge bases')
   assert.equal(manifest.DASHSCOPE_API_KEY, undefined, 'provider credentials remain outside source control')
+
+  const releaseProbe = readFileSync(join(process.cwd(), '../deploy/scripts/verify-ai-gateway-model.sh'), 'utf8')
+  assert.match(releaseProbe, /\/v1\/embeddings/)
+  assert.match(releaseProbe, /text_type: 'document'/)
+  assert.match(releaseProbe, /text_type: 'query'/)
+  assert.match(releaseProbe, /embedding\.length !== dimension/)
+})
+
+async function runReleaseProbe(invalidQuery = false, routeDimension = 1024) {
+  const requests: any[] = []
+  const server = createServer((request, response) => {
+    let raw = ''
+    request.setEncoding('utf8')
+    request.on('data', chunk => { raw += chunk })
+    request.on('end', () => {
+      const body = raw ? JSON.parse(raw) : {}
+      if (request.url === '/v1/chat/completions') {
+        response.setHeader('content-type', 'application/json')
+        response.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }))
+        return
+      }
+      if (request.url === '/v1/embeddings') {
+        requests.push(body)
+        const dimension = invalidQuery && body.text_type === 'query' ? 1023 : 1024
+        response.setHeader('content-type', 'application/json')
+        response.end(JSON.stringify({ data: body.input.map((_: string, index: number) => ({ index, embedding: Array(dimension).fill(0.25) })) }))
+        return
+      }
+      response.statusCode = 200
+      response.setHeader('content-type', 'audio/wav')
+      response.end('RIFF-probe')
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const directory = mkdtempSync(join(tmpdir(), 'grade8-release-probe-'))
+  const sharedEnv = join(directory, 'shared.env')
+  const runtimeEnv = join(directory, 'runtime.env')
+  writeFileSync(sharedEnv, 'GATEWAY_SECRET=probe-secret\n')
+  writeFileSync(runtimeEnv, [
+    'AI_GATEWAY_TTS_MODEL_ALIAS=student-en-gb',
+    `AI_GATEWAY_EMBEDDING_ROUTES={"grade8-math-embedding-v1":{"model":"text-embedding-v4","endpointEnv":"GRADE8_MATH_EMBEDDING_ENDPOINT","apiKeyEnv":"DASHSCOPE_API_KEY","dimension":${routeDimension}}}`,
+    '',
+  ].join('\n'))
+  const script = join(process.cwd(), '../deploy/scripts/verify-ai-gateway-model.sh')
+  const child = spawn('bash', [script, '--env-file', sharedEnv, '--runtime-env', runtimeEnv, '--port', String(address.port)], {
+    env: { ...process.env, AI_GATEWAY_MODEL_PROBE_TIMEOUT_SECONDS: '5' },
+  })
+  let output = ''
+  child.stdout.on('data', chunk => { output += chunk })
+  child.stderr.on('data', chunk => { output += chunk })
+  const [status] = await once(child, 'close') as [number]
+  await new Promise<void>(resolve => server.close(() => resolve()))
+  rmSync(directory, { recursive: true, force: true })
+  return { status, output, requests }
+}
+
+test('release probe preserves raw route JSON and reaches document and query embeddings', async () => {
+  const manifest = join(process.cwd(), '../prototypes/ai-gateway-prototype/runtime.domestic.env')
+  const oldProjection = spawnSync('bash', ['-c', 'set -a; source "$1"; set +a; EMBED_ROUTE="$AI_GATEWAY_EMBEDDING_ROUTES" node -e \'JSON.parse(process.env.EMBED_ROUTE)\'', '_', manifest], { encoding: 'utf8' })
+  assert.equal(oldProjection.status, 1, 'the historical shell projection must reproduce the target failure')
+  assert.match(oldProjection.stderr, /SyntaxError/)
+
+  const result = await runReleaseProbe()
+  assert.equal(result.status, 0, result.output)
+  assert.deepEqual(result.requests.map(request => [request.model, request.dimension, request.text_type, request.input.length]), [
+    ['grade8-math-embedding-v1', 1024, 'document', 2],
+    ['grade8-math-embedding-v1', 1024, 'query', 1],
+  ])
+  assert.match(result.output, /embedding 文档\/查询探针通过/)
+})
+
+test('release probe blocks deployment when query embedding dimension is incomplete', async () => {
+  const result = await runReleaseProbe(true)
+  assert.equal(result.status, 1)
+  assert.deepEqual(result.requests.map(request => request.text_type), ['document', 'query'])
+  assert.match(result.output, /embedding 查询探针响应不完整/)
+  assert.doesNotMatch(result.output, /英文朗读探针通过/)
+})
+
+test('release probe rejects a non-1024 grade-eight route before any embedding request', async () => {
+  const result = await runReleaseProbe(false, 768)
+  assert.equal(result.status, 1)
+  assert.deepEqual(result.requests, [])
+  assert.match(result.output, /八上数学 embedding 路由维度必须为 1024/)
 })
