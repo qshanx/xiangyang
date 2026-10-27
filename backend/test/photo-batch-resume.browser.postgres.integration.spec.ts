@@ -84,7 +84,7 @@ test('desktop resumes existing partially collected candidates without reuploadin
       const card = { title: '2+3=?', type: 'short_answer', subject: '数学', options: [], userAnswer: '4', correctAnswer: '5', analysis: '2+3=5', difficulty: 1, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '待核对', remediation: '' }
       // Seed a historical recognized batch. All collection/recovery operations
       // below use the actual authenticated HTTP endpoints and persisted owner.
-      for (let index = 0; index < total; index++) await prisma.photoStudyCandidate.create({ data: { id: `00000000-0000-4000-8000-${String(total * 10 + index).padStart(12, '0')}`, batchId: batch.id, status: 'ready', card, regions: [{ pageId: uploaded.pages[0].id, rect: { x: 0, y: index * 30, width: 80, height: 30 } }], ...(index === 1 ? {} : { solution: { answer: '5', explanation: '2+3=5' } }) } })
+      for (let index = 0; index < total; index++) await prisma.photoStudyCandidate.create({ data: { id: `00000000-0000-4000-8000-${String(total * 10 + index).padStart(12, '0')}`, batchId: batch.id, status: 'ready', card: { ...card, title: `合成题 ${total}-${index + 1}：${card.title}` }, regions: [{ pageId: uploaded.pages[0].id, rect: { x: 0, y: index * 30, width: 80, height: 30 } }], ...(index === 1 ? {} : { solution: { answer: '5', explanation: '2+3=5' } }) } })
       const initial = await call(`photo-study/batches/${batch.id}`)
       const command = { requestId: `partial-resume-${total}`, expectedBatchRevision: initial.revision, targetNotebookId: book.id, candidates: initial.candidates.slice(0, 2).map((item: any) => ({ id: item.id, expectedRevision: item.revision })) }
       modelFails = true

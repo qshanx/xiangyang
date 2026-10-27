@@ -354,7 +354,7 @@ export class StudentUploadedWrongQuestionService {
     // Only read metadata here; cached previews never reread or crop the full page.
     const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, select: {
       sourceImage: { select: { sha256: true } },
-      photoStudyCandidate: { select: { id: true, revision: true, regions: true, batch: { select: { userId: true, pages: { select: { id: true, sha256: true }, orderBy: { id: 'asc' } } } } } },
+      photoStudyCandidate: { select: { id: true, revision: true, regions: true, source: true, batch: { select: { userId: true, pages: { select: { id: true, sha256: true }, orderBy: { id: 'asc' } } } } } },
     } })
     if (!row || (row.photoStudyCandidate && row.photoStudyCandidate.batch.userId !== userId)) throw new NotFoundException('错题图片不存在')
     if (!row.sourceImage && !row.photoStudyCandidate) throw new NotFoundException('这道题尚未保留原图')

@@ -112,7 +112,7 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     for (const directory of ['scripts', 'backend', 'bin']) mkdirSync(join(root, directory), { recursive: true })
     put('scripts/run-core-learning-ci.sh', readFileSync(new URL('../run-core-learning-ci.sh', import.meta.url)))
     const log = join(root, 'commands.log')
-    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; esac\n')
+    put('bin/node', '#!/bin/sh\nprintf "node:%s\\n" "$*" >> "$CORE_FIXTURE_LOG"\ncase "$1" in -p) echo 22;; -e) echo 55451;; --test) printf "photo-db:%s\\n" "$PHOTO_AGENT_BROWSER_DATABASE_URL" >> "$CORE_FIXTURE_LOG"; [ "${FAIL_PHOTO_BROWSER:-}" != 1 ];; esac\n')
     for (const command of ['npm', 'initdb', 'pg_ctl', 'createdb']) {
       put(`bin/${command}`, `#!/bin/sh\nprintf '${command}:%s\\n' "$*" >> "$CORE_FIXTURE_LOG"\n`)
     }
@@ -127,7 +127,11 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     assert.match(browserOnly, /createdb:.* coach_agent_browser/)
     assert.match(browserOnly, /schema:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/coach_agent_browser prisma db push --skip-generate/)
     assert.match(browserOnly, /browser:browser-postgres agent-db:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/coach_agent_browser/)
-    assert.doesNotMatch(browserOnly, /npm:|node:--test|run-core-learning-tests\.mjs|browser:browser agent-db:/)
+    assert.match(browserOnly, /createdb:.* photo_agent_browser_test/)
+    assert.match(browserOnly, /schema:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/photo_agent_browser_test prisma db push --skip-generate/)
+    assert.match(browserOnly, /photo-db:postgresql:\/\/conversation_test@127\.0\.0\.1:55451\/photo_agent_browser_test/)
+    assert.deepEqual(browserOnly.split('\n').filter(line => line.startsWith('node:--test')), ['node:--test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts'])
+    assert.doesNotMatch(browserOnly, /npm:|run-core-learning-tests\.mjs|browser:browser agent-db:/)
     assert.match(browserOnly, /pg_ctl:.*-m fast -w stop/)
     put('commands.log', '')
     result = run('--prepared')
@@ -137,7 +141,7 @@ test('prepared PostgreSQL browser mode creates isolated schemas without rerunnin
     assert.match(complete, /node:--test scripts\/test\/core-learning-/)
     assert.match(complete, /browser:browser agent-db:/)
     assert.match(complete, /browser:browser-postgres agent-db:/)
-    for (const failure of ['FAIL_SCHEMA', 'FAIL_BROWSER']) {
+    for (const failure of ['FAIL_SCHEMA', 'FAIL_BROWSER', 'FAIL_PHOTO_BROWSER']) {
       put('commands.log', '')
       result = run('--prepared-browser-postgres', { [failure]: '1' })
       assert.notEqual(result.status, 0, `${failure} must block`)

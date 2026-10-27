@@ -312,3 +312,54 @@ test('Model management verifies tool streaming and optional synthetic vision sep
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })
+
+test('Model management keeps official photo proof separate and requires vision', { skip: !enabled, timeout: 60000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage(), bodies = [], revocations = [], errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setViewport({ width: 1024, height: 900 })
+    await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'synthetic-admin-session') })
+    const coachCapability = { protocolVersion: 1, alias: 'coach-model', verifiedAt: stamp, tools: true, streaming: true, vision: false }
+    let photoCapability = null
+    const model = () => ({ id: 1109, displayLabel: '合成拍题模型', name: 'synthetic-photo', provider: 'deepseek', modelCode: 'deepseek-flash', capability: 'chat', isActive: 1, hasKey: false, canTest: true, connectionStatus: 1, allowStudentSelect: 1, agentCapability: coachCapability, photoAgentCapability: photoCapability })
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const url = new URL(request.url()), path = url.pathname
+      if (!path.startsWith('/api/')) return void request.continue()
+      let data = []
+      if (path === '/api/auth/me') data = { activeRole: 'admin_super', availableRoles: ['admin_super'], user: { id: 1109 } }
+      if (path === '/api/ai-models') data = { list: [model()], total: 1 }
+      if (path === '/api/ai-models/provider-endpoints') data = {}
+      if (path === '/api/ai-models/1109/test-agent') {
+        const body = JSON.parse(request.postData() || '{}'); bodies.push(body)
+        photoCapability = { protocolVersion: 1, alias: 'photo-official:1109', routeRevision: 'synthetic-route', verifiedAt: stamp, tools: true, streaming: true, vision: true }
+        data = { success: true, message: '拍题合成读图与工具协议检查通过', capability: photoCapability }
+      }
+      if (path === '/api/ai-models/1109/agent-capability' && request.method() === 'DELETE') {
+        revocations.push(url.searchParams.get('scope')); photoCapability = null
+        data = { success: true, message: '已关闭整页拍题', capability: null }
+      }
+      void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    })
+    const clickText = async text => { await page.waitForFunction(text => Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === text), {}, text); await page.evaluate(text => Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === text).click(), text) }
+    await page.goto(`${process.env.TEST_BASE_URL}/teacher/models`)
+    await clickText('Agent 测试')
+    await page.evaluate(() => Array.from(document.querySelectorAll('.el-radio-button')).find(element => element.textContent.includes('拍题官方通道')).click())
+    await page.waitForFunction(() => document.querySelector('.el-dialog')?.textContent.includes('必须同时通过合成图片识别'))
+    assert.equal(await page.$('.el-dialog .el-checkbox'), null, 'photo vision cannot be unchecked')
+    assert.equal(bodies.length, 0, 'selecting photo scope does not enable or probe it')
+    await clickText('开始验证')
+    await page.waitForSelector('.agent-capability-details')
+    assert.deepEqual(bodies, [{ vision: true, scope: 'photo' }])
+    await page.click('.el-dialog__headerbtn')
+    await page.reload()
+    await page.waitForFunction(() => document.querySelector('.model-table-card')?.textContent.includes('整页拍题：读图与工具已验证'))
+    await clickText('关闭整页拍题')
+    await page.waitForFunction(() => document.querySelector('.model-table-card')?.textContent.includes('整页拍题尚未验证'))
+    assert.deepEqual(revocations, ['photo'])
+    assert.ok(await page.$eval('.model-table-card', element => element.textContent.includes('教练工具与流式已验证')), 'photo revoke preserves coach proof')
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})

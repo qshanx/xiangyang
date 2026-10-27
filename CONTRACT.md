@@ -1,5 +1,19 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+## 整页拍题 Agent（#1109）
+
+新增网络字段与命令的唯一机器契约为 [photo-agent-contract.ts](backend/src/student/photo-study/photo-agent-contract.ts)，由拍题模块维护，前后端直接引用类型/解码；JSON Schema 校验实际序列化投影。旧 BatchView 基础字段仍沿原拍题接口，本文不复制其字段表。最低保证及验证合同见 [Spec](docs/specs/2026-10-26-photo-page-agent.md)。
+
+学生本人使用 `POST /student/photo-study/pages/:id/transcribe` 启动 collect 批量整页转录，以 requestId 和批次版本绑定；相同请求重放读取已存结果，异载荷拒绝。`POST /student/photo-study/pages/:id/transcribe/cancel` 绑定该运行请求并取消；`POST /student/photo-study/candidates/:id/review` 原子提交核对题面、当前评估与处理决定。请求定义与安全 page.agent / candidate.source、review 投影见机器契约；所有响应保留私有缓存与本人权限，私有运行绑定/工具回执不出接口。
+
+整页来源使用显式 source，regions 为空；旧候选 source/review 为空时沿旧管线。正式 collect 仍由原 owner 执行，只消费已核对的当前整页候选，不再为该来源启动独立参考任务。模型建议、勾选及用户处理决定分别保存；改题面/作答使旧确认失效。完成条件接受明确确认判对或排除，不将未勾选视为完成。
+
+PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿用逐候选结果中的 error 返回“已有相同题目”提示，拒绝新收录并保留原错题、作答、掌握状态及本归属。跨本人不同错题本同样检查，用户须排除新候选才完成处理；不做模糊合并，不自动关联旧错题。完整题身份与必要图形边界见 Spec。没有新增 HTTP 字段或 Schema，已有客户端仍可显示该收录错误；回滚该检查不改存量数据，但会恢复允许跨批次重复收录的旧行为。
+
+管理员 `POST /ai-models/:id/test-agent` 新增可选 scope=photo；缺省仍为 coach。photo 强制图像工具往返，保存独立 photoAgentCapability；`DELETE /ai-models/:id/agent-capability?scope=photo` 只撤销拍题证明。原教练证明、主备核验与默认接口保持。模型/目的地址/请求策略/证明变化使在途绑定失效，不自动切模型或改用教练 alias。
+
+迁移 [20261026140000](backend/prisma/migrations/20261026140000_photo_page_agent/migration.sql) 只新增可空列，无历史回填。先迁移再更新服务端与前端；回滚保留新列及已写整页数据，使用仍支持新来源的修复版本或暂停新入口，不能让只认识 regions 的旧服务继续操作新候选。具体兼容及回滚条件见 Spec。
+
 ## Agent 教练 UI v1（#1082，增量实施）
 
 提交有效旧卡片时，即使原消息已离开近期历史窗口，模型仍收到原卡完整内容、选项、辅助流程/步骤及已保存提交；窗口内原消息不重复。Agent 续答保留原工具调用/结果，关闭能力后的既有文字续答读取相同服务端公开 UI 和完整备注。内部 `coach-ui` 仅由 owner 根据已授权会话与 presentation 生成，不开放 HTTP 字段，不改变正式评分或旧题卡核对路径；原上下文不可恢复时保留已存记录并明确失败。无 Schema 迁移，回滚须保留卡片读取及有效提交兼容。

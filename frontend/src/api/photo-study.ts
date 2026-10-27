@@ -1,5 +1,5 @@
 import request from './request'
-import { unwrapPhotoResponse, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type Region } from '@/modules/photo-study'
+import { unwrapPhotoResponse, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type Region, type PhotoReviewCommand } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 
 const key = () => crypto.randomUUID()
@@ -18,6 +18,9 @@ export const photoStudyApi = {
   target: (batch: BatchView, targetNotebookId: number | null) => data<BatchView>(request.patch(`${base}/batches/${batch.id}`, { targetNotebookId, expectedRevision: batch.revision, requestId: key() })),
   page: (batchId: string, file: File, requestId: string = key()) => { const form = new FormData(); form.append('file', file); form.append('requestId', requestId); return data<BatchView>(request.post(`${base}/batches/${batchId}/pages`, form, { headers: { 'Content-Type': undefined } })) },
   image: (pageId: string) => request.get<never, Blob>(`${base}/pages/${pageId}/image`, { responseType: 'blob' }),
+  transcribe: (pageId: string, revision: number, requestId: string) => data<BatchView>(request.post(`${base}/pages/${pageId}/transcribe`, { expectedBatchRevision: revision, requestId })),
+  cancelTranscribe: (pageId: string, revision: number, requestId: string) => data<BatchView>(request.post(`${base}/pages/${pageId}/transcribe/cancel`, { expectedBatchRevision: revision, requestId })),
+  review: (candidateId: string, command: PhotoReviewCommand) => data<BatchView>(request.post(`${base}/candidates/${candidateId}/review`, command)),
   locate: (pageId: string, revision: number) => data<BatchView>(request.post(`${base}/pages/${pageId}/locate`, { expectedBatchRevision: revision })),
   addCandidate: (batch: BatchView, regions: Region[], requestId: string = key()) => data<BatchView>(request.post(`${base}/batches/${batch.id}/candidates`, { regions, expectedRevision: batch.revision, requestId })),
   patchCandidate: (batchId: string, candidate: CandidateView, patch: { regions?: Region[]; selected?: boolean; card?: EditableCard | null }, requestId: string) => data<BatchView>(request.patch(`${base}/batches/${batchId}/candidates/${candidate.id}`, { expectedRevision: candidate.revision, requestId, patch })),

@@ -4,6 +4,7 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import { StudentWrongQuestionAiAnalysisService, type PhotoStudySourceRecognition, type UploadedWrongQuestionCard } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { PhotoStudyService } from './photo-study.service'
+import { candidatePageIds, wholePageSource } from './photo-candidate-source'
 import { cropRegions, validateLocatedQuestions, validateRegions } from './photo-regions'
 import type { BatchView, CandidateView, EditableCard, Region } from './photo-study.types'
 import { PhotoReferenceService, type PhotoReferenceBudget } from './photo-reference.service'
@@ -12,7 +13,7 @@ import { PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceOptions } from './photo-cho
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const validId = (value: string) => { if (!idPattern.test(value)) throw new BadRequestException('编号无效'); return value }
 const validRevision = (value: number) => { if (!Number.isSafeInteger(value) || value < 1) throw new BadRequestException('版本号无效'); return value }
-const usesPage = (candidate: { regions: unknown }, pageId: string) => Array.isArray(candidate.regions) && candidate.regions.some((region: any) => region?.pageId === pageId)
+const usesPage = (candidate: { regions: unknown; source?: unknown }, pageId: string) => candidatePageIds(candidate).includes(pageId)
 const placeholder = /^(?:待确认|待补充|未识别|无法识别|无法辨认|无法确定|未知|未填写|暂无解析|unknown|unreadable|n\/a)[\s。.!！?？]*$|^无法判断(?:[，,：:\s].*)?$/i
 const readable = (value: unknown) => typeof value === 'string' && !!value.trim() && !placeholder.test(value.trim())
 const completeCard = (card: UploadedWrongQuestionCard): boolean => {
@@ -98,6 +99,7 @@ export class PhotoRecognitionService {
     const claimed = await this.prisma.$transaction(async tx => {
       const candidate = await tx.photoStudyCandidate.findFirst({ where: { id: candidateId, batch: { userId } }, include: { session: true, batch: { include: { pages: true } } } })
       if (!candidate) throw new NotFoundException('题目不存在')
+      if (wholePageSource(candidate)) throw new ConflictException('整页题卡请核对原图和内容，或另行人工框选')
       if (candidate.batch.status !== 'draft' || (candidate.batch.contractVersion < 2 && !candidate.selected) || candidate.status === 'collected' || candidate.wrongQuestionId !== null || candidate.session) throw new ConflictException('题目已停用或已有学习记录')
       if (candidate.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
       const regions = validateRegions(candidate.regions as Region[], candidate.batch.pages)

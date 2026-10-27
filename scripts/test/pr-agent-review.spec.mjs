@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseReviewSources, validateReview, reviewBinary, reviewSelection } from '../pr-agent-review.mjs'
+import { parseReviewSources, validateReview, reviewBinary, reviewSelection, reviewRequirementDelta, validateFollowUp } from '../pr-agent-review.mjs'
 
 const identity = { head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), requirementsHash: 'd'.repeat(64) }
 const pass = () => ({ ...identity, standards: { verdict: 'pass', findings: [] }, spec: { verdict: 'pass', findings: [] }, criteria: [{ id: 'AC-01', verdict: 'pass', evidence: 'fixture public command output' }], limitations: [] })
@@ -39,4 +39,19 @@ test('zero process exit or overall pass does not override blockers, missing evid
     { ...pass(), criteria: [...pass().criteria, ...pass().criteria] },
   ]
   for (const report of rejected) assert.throws(() => validateReview(report, identity, ['AC-01']))
+})
+
+// Evidence updates must retain removed/changed rules without copying unchanged history.
+test('follow-up deltas preserve changed and removed requirements while omitting unchanged comments', () => {
+  const before = { body: 'scope', criteria: ['AC-01'], runtime: {}, specs: [], standards: [{ path: 'rule', content: 'must verify' }], baselineStandards: [], issues: [{ issue: { number: 1 }, comments: [{ id: 1, body: 'unchanged' }, { id: 2, body: 'failure' }, { id: 3, body: 'removed' }] }] }
+  const after = { ...before, standards: [], issues: [{ issue: { number: 1 }, comments: [{ id: 1, body: 'unchanged' }, { id: 2, body: 'corrected' }] }] }
+  const delta = reviewRequirementDelta(before, after)
+  assert.deepEqual(delta.standards, [{ id: 'rule', before: before.standards[0], after: null }])
+  assert.deepEqual(delta.issues[0].comments.map(item => item.id), [2, 3])
+  assert.equal(delta.issues[0].comments[1].after, null)
+  const context = { parent: { standards: { findings: [] }, spec: { findings: [{ priority: 'P1' }] } } }
+  const report = { standards: { resolutions: [] }, spec: { resolutions: [{ id: 'spec:0', evidence: 'actual fixed HTTP response' }] } }
+  assert.doesNotThrow(() => validateFollowUp(report, context))
+  assert.doesNotThrow(() => validateFollowUp({ ...report, standards: { resolutions: report.spec.resolutions } }, context), 'an additional known cross-axis finding does not omit required own-axis evidence')
+  for (const resolutions of [[], [{ id: 'spec:1', evidence: 'wrong finding' }], [{ id: 'spec:0', evidence: '' }], [report.spec.resolutions[0], report.spec.resolutions[0]]]) assert.throws(() => validateFollowUp({ ...report, spec: { resolutions } }, context), /未逐项/)
 })

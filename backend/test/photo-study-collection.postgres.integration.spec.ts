@@ -109,12 +109,12 @@ test('partial failure, edited titles, target races, authorization and collection
     const store = new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma), new WrongQuestionConversationSession(prisma, ai))
     const common = new QuestionCoachingService(store, ai)
     const legacy = new StudentUploadedWrongQuestionService(prisma, ai, common)
-    const fixture = async (titles = ['计算'], target: number | null = book.id, collectionStyle: 'batch' | 'manual_single' = 'batch') => {
+    const fixture = async (titles?: string[], target: number | null = book.id, collectionStyle: 'batch' | 'manual_single' = 'batch') => {
       const key = `case-${++sequence}`
       const batch = await photos.createBatch(user.id, 'collect', key, target, collectionStyle)
       await prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 1, acquisitionStatus: 'ended' } })
       const page = await photos.savePage(user.id, batch.id, { mimetype: 'image/png', buffer: png } as any, key)
-      const candidates = await Promise.all(titles.map(title => prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', card: { ...card, title }, regions: [{ pageId: page.pages[0].id, rect: { x: 0, y: 0, width: 8, height: 8 } }] } })))
+      const candidates = await Promise.all((titles ?? [`计算 ${key}`]).map(title => prisma.photoStudyCandidate.create({ data: { batchId: batch.id, status: 'ready', card: { ...card, title }, regions: [{ pageId: page.pages[0].id, rect: { x: 0, y: 0, width: 8, height: 8 } }] } })))
       return { batch, candidates }
     }
     await t.test('item 2 failure preserves item 1 and same-request retry only retries the failure', async () => {

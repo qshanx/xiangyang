@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+
+const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
+const image = readFileSync(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+const verification = { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'user' }
+const assessment = verdict => ({ verdict, correctAnswer: verdict === 'pending' ? '' : '2', analysis: verdict === 'pending' ? '' : '把两个单位相加得到 2。' })
+function candidate(n, verdict) {
+  return { id: `agent-c${n}`, revision: 1, selected: verdict === 'wrong', status: 'source_ready', wrongQuestionId: null, sessionId: null, error: null, verification: null,
+    source: { kind: 'whole_page', pageId: 'agent-page', questionKey: `q${n}`, questionNo: String(n) }, regions: [],
+    review: { model: assessment(verdict), current: assessment(verdict), decision: 'pending' },
+    card: { title: `第 ${n} 题：计算 $1+1$。`, type: 'fill_blank', subject: '数学', userAnswer: verdict === 'pending' ? '' : verdict === 'wrong' ? '3' : '2', options: [] } }
+}
+function initialBatch() {
+  return { id: 'agent-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [{ id: 'agent-page', order: 0, width: 1024, height: 1536 }], candidates: [] }
+}
+async function openFixture(width, configure = () => {}, theme = 'garden') {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+  const page = await browser.newPage(), batch = initialBatch(), writes = [], errors = []
+  const fixture = { browser, page, batch, writes, errors, fail: false, loseCollectionResponse: false }
+  configure(fixture)
+  page.setDefaultTimeout(9000)
+  await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+  await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'whole-page-ui-fixture'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
+  await page.setRequestInterception(true)
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (!path.startsWith('/api/')) return void request.continue()
+    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+    const body = request.postData() ? JSON.parse(request.postData()) : {}
+    if (request.method() !== 'GET') writes.push({ path, body })
+    if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+    if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+    if (path.endsWith('/agent-batch')) return void reply(batch)
+    if (path.endsWith('/presentation')) { batch.viewState = body.viewState; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/transcribe')) {
+      batch.pages[0].agent = { status: fixture.fail ? 'failed' : 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: fixture.fail ? '整页识别未完成，请人工框选题目。' : null }
+      if (!fixture.fail) batch.candidates = [candidate(1, 'wrong'), candidate(2, 'correct'), candidate(3, 'pending')]
+      batch.revision++; return void reply(batch)
+    }
+    if (path.endsWith('/transcribe/cancel')) { assert.equal(body.requestId, batch.pages[0].agent.requestId); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/review')) {
+      const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`))
+      assert.equal(body.expectedRevision, item.revision)
+      item.card = body.card; item.review.current = body.assessment; item.review.decision = body.decision; item.selected = body.decision === 'collect'; item.verification = verification; item.revision++; batch.revision++
+      return void reply(batch)
+    }
+    if (path.endsWith('/candidates') && request.method() === 'POST') { batch.candidates.push({ ...candidate(4, 'pending'), source: null, review: null, regions: body.regions, card: null, selected: true, status: 'located' }); batch.revision++; return void reply(batch) }
+    if (path.endsWith('/collect')) {
+      const results = body.candidates.map(({ id }) => { const item = batch.candidates.find(candidate => candidate.id === id); assert.equal(item.review.decision, 'collect'); item.status = 'collected'; item.wrongQuestionId = 987; item.revision++; return { candidateId: id, wrongQuestionId: 987, error: null } })
+      batch.revision++
+      if (fixture.loseCollectionResponse) return void request.abort('failed')
+      return void reply(results)
+    }
+    if (path.endsWith('/complete')) { batch.status = 'completed'; batch.revision++; return void reply(batch) }
+    return void reply([])
+  })
+  fixture.url = `${base}/student/photo-study?mode=collect&batch=agent-batch&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`
+  fixture.open = async () => {
+    await page.goto(fixture.url, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.querySelector('.photo-study') && !document.body.textContent.includes('正在检查未完成的整理'))
+  }
+  fixture.reload = async () => {
+    const dialogs = [], acceptRefresh = dialog => { dialogs.push(dialog.type()); void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()) }
+    page.on('dialog', acceptRefresh)
+    try { await page.reload({ waitUntil: 'domcontentloaded' }) } finally { page.off('dialog', acceptRefresh) }
+    assert.ok(dialogs.every(type => type === 'beforeunload'), 'only explicit refresh may accept the existing unsaved-position or running-operation leave protection')
+  }
+  fixture.click = async (text, scope = '') => {
+    await page.waitForFunction((label, root) => label === null ? !!document.querySelector(root) && !document.querySelector(root).disabled : [...(document.querySelector(root || 'body')?.querySelectorAll('button') || [])].some(node => node.textContent.trim() === label && !node.disabled), {}, text, scope)
+    await page.evaluate((label, root) => { document.querySelector('[data-agent-test-click]')?.removeAttribute('data-agent-test-click'); const target = label === null ? document.querySelector(root) : [...document.querySelector(root || 'body').querySelectorAll('button')].find(node => node.textContent.trim() === label && !node.disabled); target.setAttribute('data-agent-test-click', '') }, text, scope)
+    for (let attempt = 0; attempt < 30; attempt++) {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const position = await page.$eval('[data-agent-test-click]', node => {
+        const box = node.getBoundingClientRect(), footer = document.querySelector('.review-footer'), body = document.querySelector('.content-body')?.getBoundingClientRect()
+        const max = footer && getComputedStyle(footer).position === 'fixed' && !footer.contains(node) ? footer.getBoundingClientRect().top - 8 : innerHeight
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.top, bottom: box.bottom, min: body?.top || 0, max, disabled: node.disabled, hit: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) }
+      })
+      if (position.top >= position.min && position.bottom <= position.max && position.hit && !position.disabled) { await page.mouse.click(position.x, position.y); return }
+      await page.mouse.move(width - 12, 250); await page.mouse.wheel({ deltaY: position.bottom > position.max ? 160 : -160 }); await new Promise(resolve => setTimeout(resolve, 40))
+    }
+    assert.fail(`unreachable button: ${text} at ${width}px`)
+  }
+  await fixture.open()
+  return fixture
+}
+
+for (const width of [320, 390, 430, 1024, 1440]) test(`whole-page review, explicit collection and refresh at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+  const f = await openFixture(width, fixture => { fixture.loseCollectionResponse = width === 390 })
+  try {
+    await f.click('识别全部题目')
+    await f.page.waitForSelector('.whole-page-original img').catch(async cause => { throw new Error(`${cause.message}; ${JSON.stringify({ writes: f.writes, errors: f.errors, page: await f.page.$eval('.photo-study', node => node.textContent) })}`) })
+    assert.equal(f.writes.filter(write => write.path.endsWith('/transcribe')).length, 1)
+    assert.equal(f.writes.some(write => /\/(locate|recognize|verify)$/.test(write.path)), false)
+    assert.equal(await f.page.$eval('.collection-primary', node => node.disabled), true, 'model wrong does not authorize collection')
+    assert.equal(await f.page.$('.original-panel .region-stage'), null, 'whole-page candidates are not represented by fake rectangles')
+    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
+    await f.click('确认错题，准备收录')
+    await f.page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent.includes('1道') && !document.querySelector('.collection-primary').disabled)
+    await f.reload(); await f.page.waitForSelector('.whole-page-review')
+    assert.equal(await f.page.$eval('.review-decision', node => node.textContent), '已确认，待提交收录')
+    await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
+    await f.click('确认判对'); await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认判对')
+    await f.click(null, '.candidate-card:nth-child(3) .candidate-summary')
+    await f.page.waitForFunction(() => document.querySelector('.whole-page-review')?.textContent.includes('模型初判：待判断'))
+    assert.equal(await f.page.$$eval('.review-actions button', nodes => nodes.find(node => node.textContent === '确认错题，准备收录').disabled), true, 'blank answer cannot be collected as wrong')
+    await f.click('本次不收录')
+    await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认本次不收录')
+    await f.click('加入错题本（1道）')
+    await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    assert.deepEqual(f.writes.find(write => write.path.endsWith('/collect')).body.candidates.map(item => item.id), ['agent-c1'])
+    await f.open(); await f.page.waitForSelector('.photo-study')
+    assert.equal(f.writes.filter(write => write.path.endsWith('/collect')).length, 1, 'refresh must not repeat collection after a lost response')
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+test('failed whole-page recognition stays manual until the user explicitly adds a frame', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(390, fixture => { fixture.fail = true })
+  try {
+    await f.click('识别全部题目')
+    await f.page.waitForFunction(() => document.body.textContent.includes('人工框选题目'))
+    assert.equal(f.writes.some(write => /\/(locate|candidates)$/.test(write.path)), false)
+    await f.click('人工框选题目')
+    await f.page.waitForSelector('.region-stage')
+    assert.equal(f.writes.filter(write => write.path.endsWith('/candidates')).length, 1)
+    assert.equal(f.writes.some(write => write.path.endsWith('/locate')), false)
+    await f.reload(); await f.page.waitForSelector('.region-stage')
+    assert.equal(f.writes.filter(write => write.path.endsWith('/transcribe')).length, 1)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+test('editing a whole-page source clears its old answer and retains the original model judgment after review', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(390)
+  try {
+    await f.click('识别全部题目'); await f.click('修改题目与判定')
+    const title = await f.page.$('.review-fields textarea')
+    await title.click({ clickCount: 3 }); await title.press('Backspace'); await title.type('重新核对：计算 1+2。')
+    assert.deepEqual(await f.page.$$eval('.review-fields textarea', nodes => nodes.slice(2).map(node => node.value)), ['', ''])
+    assert.equal(await f.page.$eval('[data-testid=photo-review-verdict]', node => node.textContent.trim()), '待判断')
+    assert.equal(await f.page.$$eval('.review-actions button', nodes => nodes.find(node => node.textContent === '确认错题，准备收录').disabled), true)
+    await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
+    assert.equal(await f.page.$eval('.candidate-card.active .candidate-summary strong', node => node.textContent), '第 1 题', 'an unsaved review cannot disappear by selecting a different question')
+    await f.click(null, '[data-testid=photo-review-verdict] .el-select__wrapper'); await f.page.keyboard.press('ArrowDown'); await f.page.keyboard.press('Enter'); await f.page.waitForFunction(() => document.querySelector('[data-testid=photo-review-verdict]')?.textContent.includes('答错'))
+    const fields = await f.page.$$('.review-fields textarea'); await fields[2].type('3'); await fields[3].type('先确认题面是 1+2，再将两个数相加。')
+    await f.click('确认错题，准备收录')
+    await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认，待提交收录')
+    await f.reload(); await f.page.waitForSelector('.whole-page-review')
+    assert.match(await f.page.$eval('.whole-page-review', node => node.textContent), /重新核对：计算 1\+2/)
+    assert.equal(f.batch.candidates[0].review.model.correctAnswer, '2')
+    assert.equal(f.batch.candidates[0].review.current.correctAnswer, '3')
+    assert.equal(f.writes.some(write => write.path.endsWith('/collect')), false)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]) test(`refresh restores an in-flight whole-page run and cancel binds its existing request ${theme} ${width}px`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(width, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'running', requestId: 'existing-run', deadlineAt: new Date(Date.now() + 60_000).toISOString(), message: null }
+  }, theme)
+  try {
+    await f.page.waitForFunction(() => document.body.textContent.includes('停止整页识别'))
+    await f.reload()
+    await f.page.waitForSelector('[aria-label=整页识别进度] button')
+    assert.equal(await f.page.$eval('.app-main-layout', node => node.dataset.studentStyle), theme)
+    const focusAction = async selector => {
+      await f.page.waitForSelector(selector)
+      for (let i = 0; i < 60 && !await f.page.$eval(selector, node => node === document.activeElement); i++) await f.page.keyboard.press('Tab')
+      const focus = await f.page.$eval(selector, node => ({ active: node === document.activeElement, formal: node.classList.contains('el-button'), visible: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle, width: parseFloat(getComputedStyle(node).outlineWidth) }))
+      assert.deepEqual(focus, { active: true, formal: true, visible: true, outline: 'solid', width: 2 })
+    }
+    await focusAction('[aria-label=整页识别进度] button')
+    await Promise.all([
+      f.page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/transcribe/cancel') && response.request().method() === 'POST' && response.status() === 200),
+      f.page.keyboard.press('Enter'),
+    ])
+    await f.page.waitForFunction(() => document.querySelector('[aria-label="整页识别未完成"]')?.textContent.includes('人工框选题目') && !document.querySelector('[aria-label="整页识别进度"]'))
+    assert.equal(f.writes.some(write => write.path.endsWith('/transcribe')), false)
+    const cancellations = f.writes.filter(write => write.path.endsWith('/transcribe/cancel'))
+    assert.equal(cancellations.length, 1)
+    assert.equal(cancellations[0].body.requestId, 'existing-run')
+    assert.equal(f.batch.pages[0].agent.status, 'cancelled')
+    await focusAction('[aria-label=整页识别未完成] button')
+    await f.page.keyboard.press('Enter')
+    await f.page.waitForSelector('.region-box.active:not(:disabled)')
+    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+test('a fully reviewed page with no wrong answers completes without collecting anything', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(320, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.candidates = [candidate(1, 'correct'), candidate(2, 'pending')]
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
+  })
+  try {
+    await f.click('确认判对'); await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认判对')
+    await f.click(null, '.candidate-card:nth-child(2) .candidate-summary'); await f.click('本次不收录')
+    await f.click('完成本次核对'); await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    await f.open(); await f.page.waitForSelector('[aria-label=整理已完成]')
+    assert.equal(f.writes.some(write => /\/(collect|transcribe|verify)$/.test(write.path)), false)
+    assert.equal(f.writes.filter(write => write.path.endsWith('/complete')).length, 1)
+    assert.equal(f.batch.status, 'completed'); assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 产品全貌 | [功能地图](function-map.md)；[整体 V1 草案](../PRD-学生家长教师协同学习平台V1.md) | 功能地图说明产品能力，不证明验收。V1 已明确确认的首期边界保留，其余草案不能自动批准；详细规则按以下主题定位。 |
 | 错题本、单题辅导 | [模块入口](../agents/wrong-question-book/AGENTS.md)、[单题 Spec](../specs/错题上传与AI教练单题辅导-Spec.md) | 单题主路径已有确认；技术前置仍须按原状态核对。[#1066 增量](../specs/2026-10-12-错题学习体验优化-总Spec.md)在分类、题卡、辅导收尾、讲解、分步查看及图片优化的明确变更点优先；其他权限和历史要求保留。 |
-| 拍题入口与核对 | [10 月 2 日双入口规格](../superpowers/specs/2026-10-02-photo-question-routing-design.md)、[#1038 完整题面与参考时序](../specs/2026-10-07-photo-source-first-production.md) | 双入口替代旧三模式的界面数量条款；核对、收录、归属及恢复继续有效。#1038 后续确认保护原页面、按钮、语音及返回路径。 |
+| 拍题入口与核对 | [10 月 2 日双入口规格](../superpowers/specs/2026-10-02-photo-question-routing-design.md)、[#1038 完整题面与参考时序](../specs/2026-10-07-photo-source-first-production.md)、[#1109 整页 Agent](../specs/2026-10-26-photo-page-agent.md) | #1109 将 collect 批量入口直接切至整页 Agent，失败提示人工框选；旧裁图候选、解题辅导及语音继续遵守 #1038。模型只提候选，人工核对后正式收录。实施、发布与验收分别记录。 |
 | 课程五步 | [模块入口](../agents/lesson-five-step/AGENTS.md)、[五步 Spec](../specs/课时五步学习流程-Spec.md)、[三轮确认记录](../specs/2026-09-09-guided-learning-three-rounds.md) | 当前课时各知识点先理解再应用；已证明理解不因应用答错清空。不要求机械连续两次答对；课程第五步反思仍保留。跨课时整章编排未据此批准。 |
 | 普通 AI 教练与学习项目 | [模块入口](../agents/ai-coach/AGENTS.md)、[项目发布记录入口](../specs/ai-coach-learning-projects-release-candidate.md)、[#474 过程保存](../acceptance/2026-09-21-issue-474-process-persistence.md) | 普通会话、错题和课程保留各自状态及页面。停止/失败过程可保存并明确未完成，完成事实只在成功事务写入；不按旧“不保存半段”规则回退。 |
 | 词汇学习与版本保护 | [背词 Spec](../specs/背单词与间隔复习-Spec.md)、[版本保护设计](../向阳学习产品-PRD与决策过程/工作流程/07-需求评审/2026-09-26-词汇版本保护设计.md) | 背词与版本规则各按确认来源；原“尚未实施”的文字是对应记录时点。当前结构及 owner 查根 [ARCHITECTURE](../../ARCHITECTURE.md) 的词库段落；执行和验收以 [#650](https://github.com/qshanx/xiangyang/issues/650) 为准。 |

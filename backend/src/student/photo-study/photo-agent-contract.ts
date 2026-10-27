@@ -1,0 +1,66 @@
+/** Shared browser/server contract for whole-page photo intake (#1109). No credentials or run receipts. */
+export type PhotoVerdict = 'correct' | 'wrong' | 'pending'
+export type WholePageSource = { kind: 'whole_page'; pageId: string; questionKey: string; questionNo: string }
+export type PhotoAssessment = { verdict: PhotoVerdict; correctAnswer: string; analysis: string }
+export type PhotoReviewDecision = 'pending' | 'collect' | 'correct' | 'excluded'
+export type WholePageReview = { model: PhotoAssessment; current: PhotoAssessment; decision: PhotoReviewDecision }
+export type PhotoPageAgentView = {
+  status: 'running' | 'ready' | 'failed' | 'uncertain' | 'cancelled'
+  requestId: string; deadlineAt: string; message: string | null
+}
+export type PhotoTranscribeCommand = { expectedBatchRevision: number; requestId: string }
+export type PhotoReviewCard = {
+  title: string; type: string; subject: string | null
+  options: Array<{ label: string; content: string }>; userAnswer: string
+}
+export type PhotoReviewCommand = {
+  expectedRevision: number; expectedBatchRevision: number; requestId: string
+  card: PhotoReviewCard; assessment: PhotoAssessment; decision: Exclude<PhotoReviewDecision, 'pending'>
+}
+
+const text = (maxLength: number, minLength = 0) => ({ type: 'string', minLength, maxLength })
+const exact = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
+const revision = { type: 'integer', minimum: 1 }
+const requestId = { type: 'string', pattern: '^[a-zA-Z0-9-]{1,80}$' }
+const photoQuestionTypes = ['short_answer', 'fill_blank', 'single_choice', 'multiple_choice', 'true_false']
+export const PHOTO_ASSESSMENT_SCHEMA = exact({ analysis: text(8000), correctAnswer: text(4000), verdict: { enum: ['correct', 'wrong', 'pending'] } })
+export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { type: 'string', enum: photoQuestionTypes }, subject: { anyOf: [text(80), { type: 'null' }] }, options: { type: 'array', maxItems: 8, items: exact({ label: text(10, 1), content: text(4000, 1) }) }, userAnswer: text(8000) })
+export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: revision, requestId })
+export const PHOTO_REVIEW_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['collect', 'correct', 'excluded'] } })
+export const PHOTO_SOURCE_SCHEMA = exact({ kind: { const: 'whole_page' }, pageId: text(36, 36), questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: text(80, 1) })
+export const PHOTO_REVIEW_SCHEMA = exact({ model: PHOTO_ASSESSMENT_SCHEMA, current: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
+export const PHOTO_PAGE_AGENT_SCHEMA = exact({ status: { enum: ['running', 'ready', 'failed', 'uncertain', 'cancelled'] }, requestId, deadlineAt: text(40, 1), message: { anyOf: [text(1000), { type: 'null' }] } })
+
+/** Schema for the new serialized fields, composed with the existing BatchView by providers. */
+export const PHOTO_AGENT_VIEW_SCHEMA = {
+  $schema: 'http://json-schema.org/draft-07/schema#', type: 'object', required: ['pages', 'candidates'],
+  properties: {
+    pages: { type: 'array', items: { type: 'object', properties: { agent: { anyOf: [PHOTO_PAGE_AGENT_SCHEMA, { type: 'null' }] } } } },
+    candidates: { type: 'array', items: { type: 'object', properties: { source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
+  },
+} as const
+
+const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const keys = (value: Record<string, unknown>, names: string[]) => Object.keys(value).length === names.length && names.every(key => Object.prototype.hasOwnProperty.call(value, key))
+const string = (value: unknown, max: number, nonempty = false): value is string => typeof value === 'string' && value.length <= max && (!nonempty || !!value.trim())
+const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0
+export function decodePhotoTranscribeCommand(value: unknown): PhotoTranscribeCommand | null {
+  if (!object(value) || !keys(value, ['expectedBatchRevision', 'requestId']) || !positive(value.expectedBatchRevision) || typeof value.requestId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(value.requestId)) return null
+  return value as PhotoTranscribeCommand
+}
+export function decodePhotoAssessment(value: unknown): PhotoAssessment | null {
+  if (!object(value) || !keys(value, ['verdict', 'correctAnswer', 'analysis']) || typeof value.verdict !== 'string' || !['correct', 'wrong', 'pending'].includes(value.verdict) || !string(value.correctAnswer, 4000) || !string(value.analysis, 8000)) return null
+  return value as PhotoAssessment
+}
+export function decodePhotoReviewCard(value: unknown): PhotoReviewCard | null {
+  if (!object(value) || !keys(value, ['title', 'type', 'subject', 'options', 'userAnswer']) || !string(value.title, 16000, true) || typeof value.type !== 'string' || !photoQuestionTypes.includes(value.type) || !(value.subject === null || string(value.subject, 80)) || !string(value.userAnswer, 8000) || !Array.isArray(value.options) || value.options.length > 8) return null
+  if (!value.options.every(option => object(option) && keys(option, ['label', 'content']) && string(option.label, 10, true) && string(option.content, 4000, true))) return null
+  return value as PhotoReviewCard
+}
+export function decodePhotoReviewCommand(value: unknown): PhotoReviewCommand | null {
+  if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'card', 'assessment', 'decision']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId }) || !decodePhotoReviewCard(value.card) || !decodePhotoAssessment(value.assessment) || typeof value.decision !== 'string' || !['collect', 'correct', 'excluded'].includes(value.decision)) return null
+  const assessment = decodePhotoAssessment(value.assessment)!, card = decodePhotoReviewCard(value.card)!
+  if (value.decision === 'collect' && (assessment.verdict !== 'wrong' || !assessment.correctAnswer.trim() || !assessment.analysis.trim() || !card.userAnswer.trim())) return null
+  if (value.decision === 'correct' && assessment.verdict !== 'correct') return null
+  return value as PhotoReviewCommand
+}

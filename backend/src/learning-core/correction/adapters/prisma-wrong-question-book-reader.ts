@@ -14,7 +14,7 @@ const wrongQuestionSelect = {
   uploadCoachCard: true,
   sourceImage: { select: { id: true } },
   coachingState: true,
-  photoStudyCandidate: { select: { regions: true, session: { select: { coachingState: true } } } },
+  photoStudyCandidate: { select: { regions: true, source: true, session: { select: { coachingState: true } } } },
   createdAt: true,
 } satisfies Prisma.WrongQuestionSelect
 
@@ -161,7 +161,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         knowledgePointStatus: hasPrivateTags ? !knowledgePoints.length ? 'missing' : privateTags.status === 'matched' ? 'matched' : 'pending' : matchedKnowledgePoints.length ? 'matched' : candidateKnowledgePoints.length ? 'pending' : 'missing',
         coachingStarted: Number(((item.photoStudyCandidate?.session?.coachingState ?? item.coachingState) as any)?.version) > 0,
         ...(typeof completedAt === 'string' && Number.isFinite(Date.parse(completedAt)) ? { coachingCompletedAt: completedAt } : {}),
-        hasSourceImage: !!item.sourceImage || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
+        hasSourceImage: !!item.sourceImage || (item.photoStudyCandidate?.source as { kind?: string } | null)?.kind === 'whole_page' || (Array.isArray(item.photoStudyCandidate?.regions) && item.photoStudyCandidate.regions.length > 0),
         options: uploaded.options.length ? uploaded.options : question?.options.map(option => ({ ...option })) ?? [],
         learnerAnswer: item.userAnswer,
         correctAnswer: item.correctAnswer,

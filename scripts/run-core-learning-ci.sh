@@ -39,15 +39,19 @@ pg_ctl -D "$database_dir" -l "$CORE_CI_ARTIFACTS/postgres.log" -o "-h 127.0.0.1 
 createdb -h 127.0.0.1 -p "$database_port" -U conversation_test natural_conversation
 createdb -h 127.0.0.1 -p "$database_port" -U conversation_test learning_projects_test
 createdb -h 127.0.0.1 -p "$database_port" -U conversation_test coach_agent_browser
+createdb -h 127.0.0.1 -p "$database_port" -U conversation_test photo_agent_browser_test
 export WRONG_QUESTION_ACCEPTANCE_DATABASE_URL="postgresql://conversation_test@127.0.0.1:$database_port/natural_conversation"
 export LEARNING_PROJECT_TEST_DATABASE_URL="postgresql://conversation_test@127.0.0.1:$database_port/learning_projects_test"
 export COACH_AGENT_BROWSER_DATABASE_URL="postgresql://conversation_test@127.0.0.1:$database_port/coach_agent_browser"
+export PHOTO_AGENT_BROWSER_DATABASE_URL="postgresql://conversation_test@127.0.0.1:$database_port/photo_agent_browser_test"
 (cd backend && DATABASE_URL="$WRONG_QUESTION_ACCEPTANCE_DATABASE_URL" run wrongbook-schema npx prisma db push --skip-generate)
 (cd backend && DATABASE_URL="$LEARNING_PROJECT_TEST_DATABASE_URL" run project-schema npx prisma db push --skip-generate)
 (cd backend && DATABASE_URL="$COACH_AGENT_BROWSER_DATABASE_URL" run coach-agent-schema npx prisma db push --skip-generate)
+(cd backend && DATABASE_URL="$PHOTO_AGENT_BROWSER_DATABASE_URL" run photo-agent-schema npx prisma db push --skip-generate)
 if [[ "$browser_postgres_only" == false ]]; then node scripts/run-core-learning-tests.mjs postgres; fi
 export CORE_CI_PORT="$(free_port)"
 bash scripts/run-core-learning-browser.sh browser-postgres
+(cd backend && run photo-agent-browser-postgres node --test --require ts-node/register test/photo-page-agent.browser.postgres.integration.spec.ts)
 if [[ "$browser_postgres_only" == true ]]; then
   echo "Local core-learning PostgreSQL browser gate passed. Logs: $CORE_CI_ARTIFACTS"
 else

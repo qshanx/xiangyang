@@ -39,7 +39,7 @@ export function buildInputs(root, component, environment = process.env, toolchai
     return [name, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].map(String)
   }) : []
   const buildEnv = Object.entries(environment).filter(([key]) => /^(VITE_|NODE_ENV$|NODE_OPTIONS$|BROWSERSLIST_ENV$|TZ$)/.test(key)).sort(([a], [b]) => a.localeCompare(b))
-  return digest(JSON.stringify({ implementation, component, files: filesHash(directory, names), external: component === 'frontend' ? filesHash(root, ['backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'backend/src/learning-core/public/v1/coach-agent-ui.ts']) : null, envFiles, buildEnv, toolchain, platform: process.platform, arch: process.arch }))
+  return digest(JSON.stringify({ implementation, component, files: filesHash(directory, names), external: component === 'frontend' ? filesHash(root, ['backend/src/learning-core/learning-report/public/v1/learning-report.interface.ts', 'backend/src/learning-core/public/v1/coach-agent-ui.ts', 'backend/src/student/photo-study/photo-agent-contract.ts']) : null, envFiles, buildEnv, toolchain, platform: process.platform, arch: process.arch }))
 }
 
 export function cachedBuild({ root, component, cacheRoot = join(root, '.runtime/build-cache'), install = false, environment = process.env, toolchain, build, log = console.log }) {

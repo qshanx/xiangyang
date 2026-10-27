@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -53,7 +53,10 @@ test('fresh CLI reviewers are automatic, failure blocks, and changed Issue inval
   const previousVersion = process.env.REVIEW_FIXTURE_VERSION
   const previousBinary = process.env.PR_REVIEW_CODEX_BIN
   const previousComments = process.env.REVIEW_FIXTURE_COMMENTS_FILE
+  const previousFollowUp = process.env.PR_REVIEW_FOLLOWUP
   try {
+    delete process.env.PR_REVIEW_FOLLOWUP
+    mkdirSync(join(root, 'scripts')); copyFileSync(new URL('../pr-agent-review.mjs', import.meta.url), join(root, 'scripts/pr-agent-review.mjs'))
     mkdirSync(join(root, 'bin')); mkdirSync(join(root, 'docs/specs'), { recursive: true }); mkdirSync(join(root, 'docs/agents'))
     const gitBinary = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
     const git = (...args) => execFileSync(gitBinary, args, { cwd: root, stdio: 'pipe' }).toString().trim()
@@ -101,7 +104,8 @@ appendFileSync(${JSON.stringify(join(root, '.runtime/calls'))},(spec?'spec':'sta
 appendFileSync(${JSON.stringify(join(root, '.runtime/argv'))},JSON.stringify(process.argv.slice(2))+'\\n');
 if(process.env.REVIEW_FIXTURE_MODE==='cli-fail'){process.stderr.write('unsupported model fixture');process.exit(2);}
 const failed=process.env.REVIEW_FIXTURE_MODE==='fail'&&spec;
-const report={...identity,verdict:failed?'fail':'pass',findings:[],criteria:spec?[{id:'AC-01',verdict:failed?'not_verified':'pass',evidence:'fixed fixture public result'}]:[],limitations:[]};
+const report={...identity,verdict:failed?'fail':'pass',findings:failed?[{priority:'P1',message:'public boundary lacks evidence',evidence:'fixture actual interface'}]:[],criteria:spec?[{id:'AC-01',verdict:failed?'not_verified':'pass',evidence:'fixed fixture public result'}]:[],limitations:[]};
+if(material.followUp){if(!input.includes('本轮是增量复核')||input.includes('必须读取快照内 .pr-review-input/requirements.json 的完整PR'))throw Error('not scoped follow-up');report.resolutions=process.env.REVIEW_FIXTURE_MODE==='missing-resolution'?[]:material.followUp.parent[spec?'spec':'standards'].findings.map((_,i)=>({id:(spec?'spec':'standards')+':'+i,evidence:'verified current public boundary result'}));}
 writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON.stringify(report));
 `, { mode: 0o755 })
     // Extensionless fake CLI defaults to CJS, so use require rather than import.
@@ -272,6 +276,50 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
     for (const material of readFileSync(join(root, '.runtime/materials'), 'utf8').trim().split('\n').slice(-2).map(JSON.parse)) {
       assert.deepEqual(material.baselineStandards, withBaselineLessons.baselineStandards, 'existing base lesson evidence must reach both reviewers')
     }
+    // A failed formal review is evidence, not a passing receipt. A follow-up
+    // must preserve its finding and independently resolve it on the new tree.
+    writeFileSync(body, readFileSync(body, 'utf8') + 'Follow-up fixture scope retained.\n')
+    process.env.REVIEW_FIXTURE_MODE = 'fail'
+    await assert.rejects(review(root, body), /spec 审查未通过/)
+    const reviewRoot = join(root, '.runtime/pr-agent-review')
+    const parentDirectory = join(reviewRoot, readdirSync(reviewRoot).filter(name => existsSync(join(reviewRoot, name, 'receipt.json')))
+      .sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))[0])
+    assert.equal(JSON.parse(readFileSync(join(parentDirectory, 'spec.json'), 'utf8')).findings[0].priority, 'P1')
+    writeFileSync(join(root, 'docs/specs/task.md'), readFileSync(join(root, 'docs/specs/task.md'), 'utf8') + 'Correction: verify the public response.\n')
+    git('add', 'docs/specs/task.md'); git('commit', '-m', 'fix the reviewed boundary')
+    writeFileSync(commentsFile, JSON.stringify([[...comments[0], { id: 102, body: 'new confirmed requirement' }, { id: 103, body: 'actual correction evidence' }]]))
+    process.env.PR_REVIEW_FOLLOWUP = parentDirectory
+    process.env.REVIEW_FIXTURE_MODE = 'missing-resolution'
+    await assert.rejects(review(root, body), /未逐项复核原审查问题/)
+    const incompleteDirectory = join(reviewRoot, readdirSync(reviewRoot).filter(name => existsSync(join(reviewRoot, name, 'receipt.json')))
+      .sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))[0])
+    const beforeIncompleteBaseline = calls()
+    process.env.PR_REVIEW_FOLLOWUP = incompleteDirectory
+    await assert.rejects(review(root, body), /未逐项复核原审查问题/)
+    assert.equal(calls(), beforeIncompleteBaseline, 'a rejected follow-up cannot discard ancestor findings by becoming the next baseline')
+    process.env.PR_REVIEW_FOLLOWUP = parentDirectory
+    process.env.REVIEW_FIXTURE_MODE = 'pass'
+    const beforeFollowUp = calls(), followUpReceipt = await review(root, body)
+    assert.equal(calls(), beforeFollowUp + 2)
+    const followUp = JSON.parse(readFileSync(join(followUpReceipt, '../requirements.json'), 'utf8')).followUp
+    assert.equal(followUp.parent.spec.verdict, 'fail')
+    assert.equal(followUp.parent.spec.findings[0].priority, 'P1')
+    assert.match(followUp.sourceDelta, /Correction: verify the public response/)
+    assert.deepEqual(followUp.requirementsDelta.issues[0].comments, [{ id: 103, before: null, after: { id: 103, body: 'actual correction evidence' } }])
+    assert.equal(await review(root, body), followUpReceipt)
+    assert.equal(calls(), beforeFollowUp + 2, 'a matching incremental result must be reused')
+    const baselineSpec = readFileSync(join(parentDirectory, 'spec.json'), 'utf8')
+    writeFileSync(join(parentDirectory, 'spec.json'), '{}')
+    await assert.rejects(review(root, body), /增量复核基线/)
+    assert.equal(calls(), beforeFollowUp + 2, 'damaged baseline must stop before launching or falling back to full review')
+    writeFileSync(join(parentDirectory, 'spec.json'), baselineSpec)
+    const followUpFile = join(followUpReceipt, '../follow-up.json'), followUpBytes = readFileSync(followUpFile, 'utf8')
+    rmSync(followUpFile); writeFileSync(followUpFile, '{}')
+    assert.throws(() => verify(root, body, followUpReceipt), /最新/)
+    rmSync(followUpFile); writeFileSync(followUpFile, followUpBytes, { mode: 0o400 })
+    assert.doesNotThrow(() => verify(root, body, followUpReceipt))
+    delete process.env.PR_REVIEW_FOLLOWUP
+    current = await review(root, body)
     writeFileSync(join(root, 'bin/git'), `#!/usr/bin/env node
 if(process.argv[2]==='show'&&process.argv[3]===${JSON.stringify(`${baseWithLessons}:${lessonsPath}`)}){process.stderr.write('fixture baseline lesson read failed');process.exit(73);}
 require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.argv.slice(2),{stdio:'inherit'});
@@ -309,6 +357,7 @@ require('node:child_process').execFileSync(${JSON.stringify(gitBinary)},process.
     if (previousVersion === undefined) delete process.env.REVIEW_FIXTURE_VERSION; else process.env.REVIEW_FIXTURE_VERSION = previousVersion
     if (previousBinary === undefined) delete process.env.PR_REVIEW_CODEX_BIN; else process.env.PR_REVIEW_CODEX_BIN = previousBinary
     if (previousComments === undefined) delete process.env.REVIEW_FIXTURE_COMMENTS_FILE; else process.env.REVIEW_FIXTURE_COMMENTS_FILE = previousComments
+    if (previousFollowUp === undefined) delete process.env.PR_REVIEW_FOLLOWUP; else process.env.PR_REVIEW_FOLLOWUP = previousFollowUp
     rmSync(root, { recursive: true, force: true })
   }
 })

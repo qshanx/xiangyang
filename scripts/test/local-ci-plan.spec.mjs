@@ -31,6 +31,16 @@ test('Agent synthetic visual evidence is limited to the reviewed screenshot path
   assert.equal(classify(['docs/acceptance/issue1082-local-agent/run.mjs']), 'full')
 })
 
+test('whole-page Agent visual evidence is restricted to registered synthetic viewports and themes', () => {
+  const prefix = 'docs/acceptance/issue1109-photo-agent/'
+  for (const width of [320, 390, 430, 1024, 1440]) assert.equal(classify([`${prefix}review-garden-${width}.png`]), 'docs')
+  for (const width of [390, 1440]) {
+    assert.equal(classify([`${prefix}review-smart-blue-${width}.png`]), 'docs')
+    for (const theme of ['garden', 'smart-blue']) assert.equal(classify([`${prefix}edit-focus-${theme}-${width}.png`]), 'docs')
+  }
+  for (const file of ['review-garden-999.png', 'unregistered.png', 'run.mjs', 'other.json']) assert.equal(classify([prefix + file]), 'full')
+})
+
 test('quality tools stay in config while runtime and unknown changes retain their actual scope', () => {
   assert.equal(classify(['scripts/pr-agent-review.mjs', 'scripts/local-staging-lease.mjs', 'scripts/product-usage-review.mjs', 'scripts/wrongbook-eval/teaching-cases.json']), 'config')
   assert.equal(classify(['docs/product/product-function-map.json']), 'docs')
@@ -380,6 +390,7 @@ test('textbook ingestion maps only textbook-owned changes to textbook plus confi
 })
 
 test('shared, schema and dependency changes select components; unknown paths block', () => {
+  assert.equal(classify(['backend/src/student/photo-study/photo-agent-contract.ts']), 'partial', 'photo wire contract changes cover both consumers')
   assert.equal(classify(['tests/e2e/helpers/target.mjs', 'tests/e2e/evals/RUBRIC.md']), 'config')
   assert.equal(classify(['tests/e2e/PRODUCTION-ACCEPTANCE.md']), 'config')
   assert.equal(classify(['tests/e2e/package.json']), 'partial')

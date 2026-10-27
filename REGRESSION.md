@@ -4,6 +4,12 @@
 
 ## 模块到下游
 
+### #1109 整页拍题 Agent
+
+- `PhotoPageAgentService` 复用 `CoachAgentRunner` 与拍题官方模型 Port；公开契约由 `photo-agent-contract.ts` 供前后端共享。新增 source/review/agentState 为可空字段，旧 region 候选及辅导保持旧路径。
+- 对应 TEST-PHOTO-PAGE-AGENT-001：整页候选只能经人工核对和既有收录 owner 写入错题；改题干/选项/原作答清空当前判定但保留模型原始判定。取消、超时、撤销能力、过期结果与重复提交不得产生收录。
+- 改 collect 默认路径须同时覆盖旧人工框选、teacher/solve/manual_single、普通教练、错题辅导及原语音浏览器保护。默认 local-ci 依实际文件规划 backend/frontend/config；真实模型质量另验，不把受控上游测试写成模型准确率。
+
 ### #1082 AI 教练 Agent 与自主 UI
 
 - A0 独立复核资产与经 local-ci 复跑步骤见 [A0 记录](docs/acceptance/2026-10-23-issue1082-a0-review.md)，对应 TEST-COACH-AGENT-A0-001；补齐主备独立探针、原子证明保存、证据来源与失效，并覆盖普通/错题实际 owner 的恢复绑定；不替代真实供应商和教学质量验收。
