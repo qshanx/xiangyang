@@ -2,6 +2,7 @@
 
 ## 项目导航
 
+- 实施、验证、审核与交付 → 按 [AI 任务工作流](docs/agents/ai-task-workflow.md) 推进；默认一轮完整审核，后续只复核修复差异与未解决项。
 - 首次实质工作前读取 `CLAUDE.md` 与 `PROJECT_STATUS.md` 顶部红线块；架构规则以 `CLAUDE.md` 为指南，协作流程与 CI 授权以本文件为准。
 - 定位非显然路径，或新建、删除、重命名文件前，读取 `CLAUDE_MAP.md`；改变 Module 权责、状态、Interface、依赖或核心流转前，读取 `ARCHITECTURE.md`。
 - 修改模块页面、服务、共享组件或对应测试前，先读取适用模块入口及其术语/契约指针；跨模块读取受影响双方。这是显式读取约定，不依赖宿主自动发现，也不代表已安装读取门禁。
@@ -40,7 +41,7 @@
 
 - 功能 Spec 使用 `docs/agents/spec-contract.md`：每项功能必须写最低保证、保护行为和可执行验证合同；本期 AC 不因实现困难自行延期。
 - 产品功能编号和业务衔接维护在 `docs/product/function-map.md` 及同源 JSON，代码架构独立维护，不把源码存在写成验收通过。
-- 正式 PR 入口自动执行 `docs/agents/pr-agent-review.md` 的独立 Standards / Spec 审查；正文必须有 `Spec: docs/路径.md` 与 `验收范围: AC-编号`。缺源、缺证据、审查失败或版本变化时修复后重审，不能直接用 gh 绕过。
+- 正式 PR 入口自动执行 `docs/agents/pr-agent-review.md` 的独立 Standards / Spec 审查；正文必须有 `Spec: docs/路径.md` 与 `验收范围: AC-编号`。缺源、缺证据或审查失败时停止；修复及版本变化按工作流核对实际影响和复核范围，正式凭据仍须匹配当前输入，不能直接用 gh 绕过。
 
 - 创建 PR 前核对关联 Issue 已存在且 PR 描述包含关联编号。
 - PR 描述说明最终行为、影响范围、验证结果和仍未完成的验收；不把聊天历史当作 PR 描述。
