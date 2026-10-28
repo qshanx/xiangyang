@@ -56,26 +56,46 @@ process exit: 0
 
 $ node --test --require ./node_modules/ts-node/register test/grade9-upper-math-private-review-candidate.spec.ts
 TAP version 13
-1..2
-# tests 2
-# pass 2
-# fail 0
+ # Subtest: 九上数学待复核包锁定原书目录，待复核不阻断教材读取
+ ok 1 - 九上数学待复核包锁定原书目录，待复核不阻断教材读取
+ # Subtest: 九上数学私有复核包拒绝目录或原书身份漂移
+ ok 2 - 九上数学私有复核包拒绝目录或原书身份漂移
+ 1..2
+ # tests 2
+ # pass 2
+ # fail 0
+ # cancelled 0
+ # skipped 0
+ # todo 0
+ # duration_ms 1803.881666
 
 $ bash scripts/local-ci.sh   # HEAD 1116323d8a4f5124d5742ebb9dcac32d799b3cee
-PASS repository-safety
-PASS install-backend
-PASS prisma
-PASS backend-textbook
-PASS backend-build
-PASS configuration
-PASS configuration-archive
-PASS configuration-postgres
+检查范围：partial；计划：.runtime/local-ci/20261028-235131-22952/plan.json
+PASS repository-safety (10s)
+PASS install-backend (0s)
+PASS prisma (3s)
+PASS backend-textbook (79s)
+PASS backend-build (1s)
+PASS install-backend (0s)
+PASS configuration (197s)
+PASS configuration-archive (3s)
+PASS configuration-postgres (4s)
 CI 通过：1116323d8a4f5124d5742ebb9dcac32d799b3cee
+原始阶段日志：`.runtime/local-ci/20261028-235131-22952/backend-textbook.log`（1..493，459 pass，34 skipped，0 fail）；`.runtime/local-ci/20261028-235131-22952/summary.txt`
 
 $ bash scripts/local-ci.sh   # HEAD d11612583ca288cc08d73d7e7c101db5a3dd54c6（证据文档 docs 门禁）
+检查范围：docs；计划：.runtime/local-ci/20261029-000046-88358/plan.json
 PASS repository-safety
 PASS whitespace
 CI 通过：d11612583ca288cc08d73d7e7c101db5a3dd54c6
+原始阶段日志：`.runtime/local-ci/20261029-000046-88358/repository-safety.log`、`.runtime/local-ci/20261029-000046-88358/whitespace.log`
+
+$ bash scripts/local-ci.sh   # HEAD f0625fe71e73d312ccdcb0dd777d814cd83097d7（本证据文档提交）
+检查范围：docs；计划：.runtime/local-ci/20261029-000511-36602/plan.json
+PASS repository-safety (11s)
+PASS whitespace (0s)
+CI 通过：f0625fe71e73d312ccdcb0dd777d814cd83097d7
+原始阶段日志：`.runtime/local-ci/20261029-000511-36602/repository-safety.log`、`.runtime/local-ci/20261029-000511-36602/whitespace.log`
 ```
 
 ## CI
