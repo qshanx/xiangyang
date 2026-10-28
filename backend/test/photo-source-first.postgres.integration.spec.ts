@@ -374,11 +374,11 @@ test('manual source edits survive reference and provider failures through retry 
 })
 
 test('durable source-first services preserve PostgreSQL state, ownership and concurrent commands', { skip: !url, timeout: 90_000 }, async t => {
-  await scenario(t, 'non-Flash empty-analysis crop and page sources wait for one durable reference before teaching and collection', async f => {
+  await scenario(t, 'DeepSeek empty-analysis crop and page sources wait for one durable reference before teaching and collection', async f => {
     for (const path of ['crop', 'page'] as const) {
       const staged = await f.stage(path, false, { analysis: '' })
       const task = await f.task(staged.candidate.id)
-      assert.equal(task.source.model.provider, 'zhipu')
+      assert.equal(task.source.model.provider, 'deepseek')
       assert.equal(task.source.rawCard.correctAnswer, '')
       assert.equal(task.source.rawCard.analysis, '')
       const checked = await f.verify(staged.batch), candidate = checked.candidates[0]
@@ -400,7 +400,7 @@ test('durable source-first services preserve PostgreSQL state, ownership and con
       assert.equal(f.referenceRequests.length, requestCount)
       assert.equal((await f.task(candidate.id)).sourceEpoch, task.sourceEpoch)
     }
-  }, 'zhipu')
+  })
 
   await scenario(t, 'crop source commits before reference; early verification and repeated teaching reuse the same result through solve and collection', async f => {
     const staged = await f.stage()

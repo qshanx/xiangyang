@@ -49,7 +49,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
   let onAiRequest: (() => Promise<void>) | undefined
   let variantRequest = ''
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, new AdapterRegistry(), {} as any, ChatGatewayRouting.disabled(), async (destination, options) => {
-    assert.equal(destination, 'https://open.bigmodel.cn/api/paas/v4/chat/completions')
+    assert.equal(destination, 'https://api.deepseek.com/v1/chat/completions')
     aiCalls++
     if (variantsMode) variantRequest = String(options?.body || '')
     if (onAiRequest) await onAiRequest()
@@ -85,7 +85,7 @@ test('student edits private knowledge tags and refreshes without changing anothe
     const mistakes = await Promise.all(userIds.map(userId => prisma.wrongQuestion.create({ data: { userId, questionId, sourceType: 'upload', userAnswer: '', correctAnswer: '(x-3)²', uploadCoachCard: { knowledgePoints: ['完全平方公式'], title: question.title }, coachingState: { version: 2 } } })))
     await prisma.studentWrongQuestionSourceImage.create({ data: { wrongQuestionId: mistakes[0].id, ...sourceImageData('image/png', await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="180"><rect width="360" height="180" fill="white"/><text x="20" y="65" font-size="26">x² − 6x + 9 = ?</text><text x="20" y="120" font-size="20">A. (x−3)²   B. (x+3)²</text></svg>')).resize(2400, 1200).png().toBuffer()) } })
     process.env.ENCRYPTION_KEY ||= 'isolated-knowledge-test-key-32-characters'
-    modelId = (await prisma.aiModel.create({ data: { name: suffix, provider: 'zhipu', modelCode: 'glm-5.3-flash', encryptedApiKey: encrypt('synthetic-no-real-key'), apiEndpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', maxTokensLimit: 4096, connectionStatus: 1, isDefault: 1 } })).id
+    modelId = (await prisma.aiModel.create({ data: { name: suffix, provider: 'deepseek', modelCode: 'deepseek-flash', encryptedApiKey: encrypt('synthetic-no-real-key'), apiEndpoint: 'https://api.deepseek.com/v1/chat/completions', maxTokensLimit: 4096, connectionStatus: 1, isDefault: 1 } })).id
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     const token = (id: number) => new JwtService({ secret }).sign({ sub: id, username: suffix, type: 'access', activeRole: 'student', tver: 1 })

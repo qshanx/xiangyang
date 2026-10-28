@@ -195,7 +195,7 @@ export class StudentWrongQuestionAiAnalysisService {
   /** Photo study only sends image data to the two explicitly approved official endpoints. */
   async recognizePhotoStudyQuestionImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal, useIntakeModel = false): Promise<UploadedWrongQuestionCard> {
     this.assertRecognizableImage(image)
-    const model = useIntakeModel ? await this.photoStudyRecognitionModel() : await this.uploadedCoachRecognitionModel(true)
+    const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     this.assertPhotoStudyOfficialDestination(model)
     const independentReference = useIntakeModel && model.provider === 'deepseek' && model.modelCode === 'deepseek-flash'
@@ -328,7 +328,7 @@ export class StudentWrongQuestionAiAnalysisService {
   }
 
   async reviewPhotoStudyQuestion(card: UploadedWrongQuestionCard, signal?: AbortSignal): Promise<{ correctAnswer: string; analysis: string }> {
-    const model = await this.uploadedCoachRecognitionModel(true)
+    const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     return this.reviewPhotoStudyQuestionWithModel(card, model, '用户有来源地补录并核对题面。仅依据给出的题干、选项及图形说明独立求解，不能沿用旧答案、猜造缺失条件。条件不足、缺必要材料或图表、选项无正确项时返回 {"solvable":false}；可解时返回 {"solvable":true,"correctAnswer":"标准答案","analysis":"解题依据"}。多选答案只用已有标签以逗号分隔，不批改学生答案。', signal)
   }
@@ -363,7 +363,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const dimensions = await sharp(image.data).metadata()
     const pageWidth = dimensions.width, pageHeight = dimensions.height
     if (!pageWidth || !pageHeight || !Number.isSafeInteger(pageWidth) || !Number.isSafeInteger(pageHeight)) throw new WrongQuestionAnalysisUnavailableError('题图尺寸无效，请重新上传')
-    const model = recognizeSingle ? await this.photoStudyRecognitionModel() : await this.uploadedCoachRecognitionModel(true)
+    const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 定位暂时不可用（无可用模型）')
     this.assertPhotoStudyOfficialDestination(model)
     const independentReference = recognizeSingle && model.provider === 'deepseek' && model.modelCode === 'deepseek-flash'
@@ -593,7 +593,9 @@ export class StudentWrongQuestionAiAnalysisService {
 
   private async learningJson<T>(operation: string, instruction: string, data: unknown, validate: (value: any) => T, repair?: 'collection', maxTokens = 6000, photoStudyOfficialOnly = false): Promise<T> {
     let lastValidationError: WrongQuestionAnalysisUnavailableError | null = null
-    for (const model of await this.uploadedCoachModels(photoStudyOfficialOnly)) {
+    const models = photoStudyOfficialOnly && operation === 'recognition_review'
+      ? [await this.photoStudyRecognitionModel()] : await this.uploadedCoachModels(photoStudyOfficialOnly)
+    for (const model of models) {
       if (photoStudyOfficialOnly) this.assertPhotoStudyOfficialDestination(model)
       try {
         return await measureAiCall(this.prisma, callIdentity(operation, model, !photoStudyOfficialOnly && !!this.gatewayRouting.resolve(model)), async () => {
@@ -1208,10 +1210,12 @@ export class StudentWrongQuestionAiAnalysisService {
     return model && (allowGateway && this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode }) || model.connectionStatus === 1 || model.connectionStatus === undefined) ? [model] : []
   }
 
-  private async photoStudyRecognitionModel(): Promise<any | null> {
+  /** Photo input mode changes the output contract, never the selected provider. */
+  private async photoStudyRecognitionModel(): Promise<any> {
     const flash = await this.findUploadedCoachModels({ isActive: 1, provider: 'deepseek', modelCode: 'deepseek-flash' }, { allowStaleConnection: true })
     const model = this.photoRequests.candidates(flash)[0]
-    return model || this.uploadedCoachRecognitionModel(true)
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('未配置可用的拍题 DeepSeek Flash，请管理员检查模型配置后重试。', 'model_unconfigured')
+    return model
   }
 
   /** The selected official model and its independently verified photo proof stay bound for the whole run. */

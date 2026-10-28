@@ -70,7 +70,7 @@ test('photo reference and photo-only streaming keep the checked official model s
 for (const [destination, provider] of [['https://unapproved.invalid/chat/completions', 'deepseek'], [endpoint, 'openai']]) {
   test(`photo routing rejects an unapproved model before any dispatch: ${provider}`, async () => {
     const f = fixture(destination, provider)
-    await assert.rejects(f.service.recognizePhotoStudyQuestionSource({ mimeType: 'image/png', data: Buffer.from('synthetic-image') }), /官方接口|未配置可用的图片模型/)
+    await assert.rejects(f.service.recognizePhotoStudyQuestionSource({ mimeType: 'image/png', data: Buffer.from('synthetic-image') }), /官方接口|未配置可用的拍题 DeepSeek/)
     assert.equal(f.stats().gatewayCalls, 0)
     assert.equal(f.stats().directCalls, 0)
   })

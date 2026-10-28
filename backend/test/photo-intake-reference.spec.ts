@@ -52,22 +52,24 @@ test('single full-page V2 path waits for independent reference before returning 
   assert.deepEqual(regions[0].rect, { x: 0, y: 0, width: 12, height: 10 })
 })
 
-test('legacy recognition and subsequent edited-card review retain their original model', async () => {
+test('legacy recognition and edited-card review use the same DeepSeek route as intake', async () => {
   const { service, requests } = fixture()
   await service.recognizePhotoStudyQuestionImage(image)
   await service.reviewPhotoStudyQuestion(source() as any)
-  assert.deepEqual(requests.map(request => request.model.id), [glm.id, glm.id])
+  assert.deepEqual(requests.map(request => request.model.id), [flash.id, flash.id])
   assert.doesNotMatch(requests[0].messages[0].content, /本次只转录题面/)
   assert.match(requests[1].messages[0].content, /^用户有来源地补录并核对题面/)
 })
 
-test('V2 intake preserves original protocol when Flash is absent or inactive', async () => {
+test('photo recognition does not silently switch to GLM when Flash is absent or inactive', async () => {
   for (const models of [[glm], [glm, { ...flash, isActive: 0 }]]) {
     const { service, requests } = fixture(models)
-    const card = await service.recognizePhotoStudyQuestionImage(image, undefined, true)
-    assert.equal(requests.length, 1)
-    assert.equal(requests[0].model.id, glm.id)
-    assert.equal(card.correctAnswer, source().correctAnswer)
+    await assert.rejects(service.recognizePhotoStudyQuestionImage(image, undefined, true), /DeepSeek/)
+    await assert.rejects(service.recognizePhotoStudyQuestionImage(image), /DeepSeek/)
+    await assert.rejects(service.recognizePhotoStudyQuestionSource(image), /DeepSeek/)
+    await assert.rejects(service.reviewPhotoStudyQuestion(source() as any), /DeepSeek/)
+    await assert.rejects(service.reviewUploadedQuestion(source() as any, true), /DeepSeek/)
+    assert.equal(requests.length, 0)
   }
 })
 
