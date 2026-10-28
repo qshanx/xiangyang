@@ -675,3 +675,12 @@ test('grade-eight raw evidence has exact docs scope without admitting neighbouri
   assert.equal(classify([...files, 'backend/src/knowledge-admin/structured-textbook-package-v3.ts']), 'backend-textbook')
   assert.equal(classify([...files, root + 'unregistered.json']), 'full')
 })
+
+ test('single photo capture evidence has exact docs scope and preserves runtime gates', () => {
+  const prefix = 'docs/acceptance/issue1109-photo-agent/single-fast-path-20261029/'
+  const evidence = ['320-crop.png', '1440-review.png', 'final-boundaries.log', 'source-sha256.json'].map(name => prefix + name)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'frontend/src/views/student/PhotoStudy.vue']), 'frontend-photo-study')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  for (const file of ['unknown.log', '1441-crop.png', 'runner.mjs']) assert.equal(classify([prefix + file]), 'full')
+ })
