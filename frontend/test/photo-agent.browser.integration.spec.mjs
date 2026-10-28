@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
-const image = readFileSync(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+const imagePath = fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
+const image = readFileSync(imagePath)
 const verification = { complete: true, structureConfirmed: true, missing: [], answerStatus: 'readable', source: 'user' }
 const assessment = verdict => ({ verdict, correctAnswer: verdict === 'pending' ? '' : '2', analysis: verdict === 'pending' ? '' : '把两个单位相加得到 2。' })
 function candidate(n, verdict) {
@@ -30,10 +33,15 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     const path = new URL(request.url()).pathname
     if (!path.startsWith('/api/')) return void request.continue()
     const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
-    const body = request.postData() ? JSON.parse(request.postData()) : {}
+    const body = request.headers()['content-type']?.includes('application/json') && request.postData() ? JSON.parse(request.postData()) : {}
     if (request.method() !== 'GET') writes.push({ path, body })
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+    if (path.endsWith('/wrong-question-notebooks')) return void reply([{ id: 7, name: '数学', count: 0 }])
+    if (path.endsWith('/drafts')) return void reply({ items: [], nextOffset: null })
+    if (path.endsWith('/draft')) return void reply(null)
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+    if (path.endsWith('/batches') && request.method() === 'POST') { batch.mode = body.mode; batch.collectionStyle = body.collectionStyle || 'batch'; batch.targetNotebookId = body.targetNotebookId; return void reply(batch) }
+    if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; return void reply(batch) }
     if (path.endsWith('/agent-batch')) return void reply(batch)
     if (path.endsWith('/presentation')) { batch.viewState = body.viewState; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
@@ -85,20 +93,38 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     }
     assert.fail(`unreachable button: ${text} at ${width}px`)
   }
-  await fixture.open()
+  if (fixture.fromWrongbook) {
+    await page.goto(`${base}/student/wrong-book?notebook=7&status=pending`)
+    await fixture.click(null, width < 769 ? '.mobile-capture-button' : '.header-actions .capture-action.upload')
+    await page.waitForFunction(() => location.pathname === '/student/photo-study')
+    await page.waitForSelector(width < 769 ? '.photo-camera button[aria-label="从相册选图"]:not(:disabled)' : '.desktop-upload button:not(:disabled)', { visible: true })
+    const input = await page.$(width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]')
+    await input.uploadFile(imagePath)
+    await page.waitForSelector('.capture-recognize:not(:disabled)', { visible: true })
+    fixture.url = page.url()
+    assert.equal(batch.collectionStyle, 'batch')
+    assert.equal(batch.targetNotebookId, 7)
+    assert.equal(batch.candidates.length, 0, 'upload does not pre-create a full-page single question')
+  } else await fixture.open()
   return fixture
 }
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`whole-page review, explicit collection and refresh at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
-  const f = await openFixture(width, fixture => { fixture.loseCollectionResponse = width === 390 })
+for (const width of [320, 390, 430, 1024, 1440]) test(`wrongbook upload, whole-page review, explicit collection and refresh at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+  const f = await openFixture(width, fixture => { fixture.fromWrongbook = true; fixture.batch.pages = []; fixture.loseCollectionResponse = width === 390 })
   try {
     await f.click('识别全部题目')
     await f.page.waitForSelector('.whole-page-original img').catch(async cause => { throw new Error(`${cause.message}; ${JSON.stringify({ writes: f.writes, errors: f.errors, page: await f.page.$eval('.photo-study', node => node.textContent) })}`) })
     assert.equal(f.writes.filter(write => write.path.endsWith('/transcribe')).length, 1)
+    assert.equal(f.writes.filter(write => write.path.endsWith('/agent-batch/pages')).length, 1)
     assert.equal(f.writes.some(write => /\/(locate|recognize|verify)$/.test(write.path)), false)
+    assert.equal(await f.page.$$eval('.candidate-card', nodes => nodes.length), 3, 'all separately returned questions remain visible')
+    assert.ok(await f.page.$('.whole-page-review .katex'), 'mathematical text is rendered on the existing review card')
     assert.equal(await f.page.$eval('.collection-primary', node => node.disabled), true, 'model wrong does not authorize collection')
     assert.equal(await f.page.$('.original-panel .region-stage'), null, 'whole-page candidates are not represented by fake rectangles')
     assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
+    const evidenceDir = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-harness-diagnosis', 'photo-harness-entry')
+    mkdirSync(evidenceDir, { recursive: true })
+    await f.page.screenshot({ path: resolve(evidenceDir, `whole-page-review-${width}.png`) })
     await f.click('确认错题，准备收录')
     await f.page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent.includes('1道') && !document.querySelector('.collection-primary').disabled)
     await f.reload(); await f.page.waitForSelector('.whole-page-review')
@@ -112,6 +138,8 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`whole-page review, explic
     await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认本次不收录')
     await f.click('加入错题本（1道）')
     await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    assert.equal(new URL(f.page.url()).searchParams.get('notebook'), '7')
+    assert.equal(new URL(f.page.url()).searchParams.get('status'), 'pending')
     assert.deepEqual(f.writes.find(write => write.path.endsWith('/collect')).body.candidates.map(item => item.id), ['agent-c1'])
     await f.open(); await f.page.waitForSelector('.photo-study')
     assert.equal(f.writes.filter(write => write.path.endsWith('/collect')).length, 1, 'refresh must not repeat collection after a lost response')

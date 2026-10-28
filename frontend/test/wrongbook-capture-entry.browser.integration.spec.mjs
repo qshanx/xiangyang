@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
-test('错题本录入进入学生单题拍题路径并保留上下文', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 45_000 }, async () => {
+test('错题本录入进入整页拍题路径并保留上下文', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 45_000 }, async () => {
   const { createServer, optimizeDeps } = await import('vite')
   const { default: vue } = await import('@vitejs/plugin-vue')
   const { default: puppeteer } = await import('puppeteer-core')
@@ -63,11 +63,11 @@ test('错题本录入进入学生单题拍题路径并保留上下文', { skip: 
     const target = new URL(page.url())
     assert.equal(target.pathname, '/student/photo-study')
     assert.equal(target.searchParams.get('mode'), 'collect')
-    assert.equal(target.searchParams.get('collectionStyle'), 'manual_single')
+    assert.equal(target.searchParams.get('collectionStyle'), null)
     assert.equal(target.searchParams.get('notebook'), '7')
     assert.equal(target.searchParams.get('returnTo'), '/student/wrong-book?notebook=7&status=pending')
-    assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), false, '单题收录不得开启多选上传')
-    assert.equal(await page.$('.capture-intent'), null, '单题收录不显示教师拍题用途切换')
+    assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, '新录入允许整页多图上传')
+    assert.equal(await page.$eval('.capture-intent button[aria-pressed="true"]', button => button.textContent), '识别题目')
   } finally {
     await browser?.close()
     await server.close()

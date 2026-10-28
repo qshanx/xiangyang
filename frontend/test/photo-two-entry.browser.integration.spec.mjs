@@ -311,9 +311,9 @@ test('new WrongBook capture enters manual collection before and after choosing a
       assert.equal(target.searchParams.get('notebook'), chooseNotebook ? '7' : null, 'the selected notebook context survives the actual new-capture entry')
       assert.equal(target.searchParams.get('returnTo'), returnTo)
       assert.equal(target.searchParams.get('mode'), 'collect')
-      assert.equal(target.searchParams.get('collectionStyle'), 'manual_single')
+      assert.equal(target.searchParams.get('collectionStyle'), null)
       assert.equal(target.searchParams.has('batch'), false)
-      assert.equal(await page.$('.capture-intent'), null, 'manual collection skips the teacher-or-collection intent chooser')
+      assert.equal(await page.$eval('.capture-intent button[aria-pressed="true"]', button => button.textContent), '识别题目', 'new collection starts in whole-page recognition')
       assert.deepEqual(photoWrites, [], 'opening capture cannot create, recognize, verify or teach a question')
     }
   } finally { await browser.close() }
