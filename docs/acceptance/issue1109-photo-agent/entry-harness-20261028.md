@@ -9,6 +9,50 @@
 原始文件 `.runtime/local-ci/20261028-175628-77540/student-learning-browser.log`；SHA256 `5fdcbdbcf99fb7a810eeb7b3f21709eb7f0c37ff25a33f4727ff0d41407f0a16`。
 
 ```text
+# Subtest: harness diagnosis: direct-collect reaches the page Agent
+ok 12 - harness diagnosis: direct-collect reaches the page Agent
+  ---
+  duration_ms: 1320.595541
+  type: 'test'
+  ...
+# Subtest: harness diagnosis: wrongbook-button reaches the page Agent
+not ok 13 - harness diagnosis: wrongbook-button reaches the page Agent
+  ---
+  duration_ms: 1142.484792
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/test/photo-harness-entry.browser.integration.spec.mjs:12:61'
+  failureType: 'testCodeFailure'
+  error: |-
+    {"entry":"wrongbook-button","url":"http://127.0.0.1:64658/student/photo-study?mode=collect&notebook=7&returnTo=/student/wrong-book?notebook=7%26status=pending&collectionStyle=manual_single&batch=harness-batch","collectionStyle":"manual_single","recognitionRequests":["/api/student/photo-study/candidates/harness-candidate/recognize"],"writes":[{"path":"/api/product-analytics/events","body":{"eventId":"d38b291a-cdd6-401d-8a39-59b644708787","module":"wrong_book","action":"module_viewed"}},{"path":"/api/student/photo-study/batches","body":{"mode":"collect","targetNotebookId":7,"collectionStyle":"manual_single","requestId":"f1975ff8-05b6-49a1-ab99-bfbeb656741f"}},{"path":"/api/student/photo-study/batches/harness-batch/pages","body":{}},{"path":"/api/student/photo-study/batches/harness-batch/candidates","body":{"regions":[{"pageId":"harness-page","rect":{"x":0,"y":0,"width":1024,"height":1536}}],"expectedRevision":2,"requestId":"2f189cea-e72a-4bdc-adf9-d79937acca53"}},{"path":"/api/student/photo-study/candidates/harness-candidate/recognize","body":{"expectedRevision":1}}],"errors":[],"scope":"Actual frontend request routing only; API storage is synthetic; no model called."}
+    + actual - expected
+
+      [
+    +   '/api/student/photo-study/candidates/harness-candidate/recognize'
+    -   '/api/student/photo-study/pages/harness-page/transcribe'
+      ]
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: '/api/student/photo-study/pages/harness-page/transcribe'
+  actual:
+    0: '/api/student/photo-study/candidates/harness-candidate/recognize'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/test/photo-harness-entry.browser.integration.spec.mjs:67:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# PHOTO_CARD_CONTRAST {"width":320,"theme":"garden","border":"color(srgb 0.37098 0.462745 0.366275)","background":"rgb(255, 255, 255)","ratio":4.957489211754736}
+# PHOTO_CARD_CONTRAST {"width":320,"theme":"smart-blue","border":"color(srgb 0.483922 0.578824 0.655686)","background":"rgb(255, 255, 255)","ratio":3.164482249220966}
+# PHOTO_CARD_CONTRAST {"width":390,"theme":"garden","border":"color(srgb 0.37098 0.462745 0.366275)","background":"rgb(255, 255, 255)","ratio":4.957489211754736}
+# PHOTO_CARD_CONTRAST {"width":390,"theme":"smart-blue","border":"color(srgb 0.483922 0.578824 0.655686)","background":"rgb(255, 255, 255)","ratio":3.164482249220966}
+# PHOTO_CARD_CONTRAST {"width":430,"theme":"garden","border":"color(srgb 0.37098 0.462745 0.366275)","background":"rgb(255, 255, 255)","ratio":4.957489211754736}
+# PHOTO_CARD_CONTRAST {"width":430,"theme":"smart-blue","border":"color(srgb 0.483922 0.578824 0.655686)","background":"rgb(255, 255, 255)","ratio":3.164482249220966}
+# PHOTO_CARD_CONTRAST {"width":1024,"theme":"garden","border":"color(srgb 0.37098 0.462745 0.366275)","background":"rgb(255, 255, 255)","ratio":4.957489211754736}
+# PHOTO_CARD_CONTRAST {"width":1024,"theme":"smart-blue","border":"color(srgb 0.472157 0.569412 0.670588)","background":"rgb(255, 255, 255)","ratio":3.262476297853533}
+# PHOTO_CARD_CONTRAST {"width":1440,"theme":"garden","border":"color(srgb 0.37098 0.462745 0.366275)","background":"rgb(255, 255, 255)","ratio":4.957489211754736}
+# PHOTO_CARD_CONTRAST {"width":1440,"theme":"smart-blue","border":"color(srgb 0.472157 0.569412 0.670588)","background":"rgb(255, 255, 255)","ratio":3.262476297853533}
 
 ```
 
@@ -1181,3 +1225,35 @@ ok 411 - 拍题语音连接失败可直接重试恢复，原文字草稿不丢�
 - `artifacts/core-learning/photo-harness-entry/whole-page-review-390.png` SHA256 `58d56c901b78f59acde7cdd15361a14f533d42e2a8aa1c0c3c5b2153ba2e66b3`
 
 - `artifacts/core-learning/photo-harness-entry/whole-page-review-1440.png` SHA256 `6a161802fe97b79faf0baf2242b4b020e08900ad9ef65bb43da94af2fa45a6ba`
+
+## 9a02449b 本轮真实 HTTP/PostgreSQL 截图
+
+以下更新既有验收图片为本轮实际错题本按钮路径截图；历史版本仍可在 Git 历史查看。模型响应与数据为合成，仅验证本地业务链路。
+
+![review-garden-1024](review-garden-1024.png)
+
+SHA256 `029399af7b5d8415249ca810e037fc5c9fb2fde13fbe549f86786a14dc13acba`
+
+![review-garden-1440](review-garden-1440.png)
+
+SHA256 `16299fec5950bf53bfe640e33b8847e94fa5ce25dd45e0e939a17056676d8bd0`
+
+![review-garden-320](review-garden-320.png)
+
+SHA256 `7092d1881c62f3b8e8f1e9bfd6162587f0afee00cf8e7c6bae6540dbdd32291d`
+
+![review-garden-390](review-garden-390.png)
+
+SHA256 `955575f1d4c43f00b4706af5fe6609e844cecac8271fb61da6a173699769ccdf`
+
+![review-garden-430](review-garden-430.png)
+
+SHA256 `211e0bd3dab6c5a8eb3f6ed458061553435fa03ab2496980c24ca4b3a7f972f1`
+
+![review-smart-blue-1440](review-smart-blue-1440.png)
+
+SHA256 `f9d59b491b8dc30cf0a72fed91ff59015c8c6daa885a2552422e395c4f57500a`
+
+![review-smart-blue-390](review-smart-blue-390.png)
+
+SHA256 `6ce0ff1486b49bf1957b97c9a2c3ba5536ec01cfb5bec4e0074a8542539a3366`
