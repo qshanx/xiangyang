@@ -18,7 +18,7 @@
 - V-01 / AC-01：运行 `node --test --require ./node_modules/ts-node/register test/grade9-upper-math-private-review-candidate.spec.ts`，断言全部发布边界字段。
 - V-02 / AC-02：同一测试覆盖原书页数漂移、目录标题漂移和非 `pending` review 状态拒绝。
 - V-03 / AC-01~02：运行默认 `bash scripts/local-ci.sh`，记录实际受影响 backend 与配置检查结果。
-- V-04 / AC-01：在父提交 `83534e9^` 的同一固定输入上复现旧实现边界，再用当前提交的 2/2 回归测试确认旧的学生/RAG/AI 教练暴露行为被阻止；原始结果见 `docs/acceptance/issue1030-grade9-math-review-boundary-regression.md`。
+- V-04 / AC-01：用同一个 `backend/scripts/grade9-upper-math-private-review-boundary-regression.ts`、同一固定输入和同一组六字段断言，分别加载父提交旧实现与当前实现；旧实现必须失败，当前实现必须通过。原始结果见 `docs/acceptance/issue1030-grade9-math-review-boundary-regression.md`。
 
 ## Out of Scope
 
