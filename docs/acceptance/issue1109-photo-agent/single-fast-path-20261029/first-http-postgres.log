@@ -1,0 +1,35 @@
+TAP version 13
+# [Nest] 70963  - 10/29/2026, 12:12:42 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# Subtest: whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+  ---
+  duration_ms: 21693.361
+  type: 'test'
+  ...
+# single-fast real HTTP/PostgreSQL 390px garden: one persisted V2 candidate, source/card read back, no auto collection
+# single-fast real HTTP/PostgreSQL 1440px smart-blue: one persisted V2 candidate, source/card read back, no auto collection
+# garden 320px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 390px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 430px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 1024px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 1440px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# smart-blue 390px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# smart-blue 1440px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/artifacts/core-learning/photo-page-agent
+# mixed ready/failed pages: real manual rectangle, recognition, collection, final correct/excluded review, completion and refresh passed
+# real Controller collection guards: unreviewed and edited-after-review commands rejected with no formal wrong-question writes
+# {"boundary":"real-http-duplicate","status":200,"batchId":"cb5d35ac-8c9f-4abe-ab6e-4a8aeafe5351","targetNotebookId":4,"result":[{"candidateId":"d036493d-2f8f-4b9f-aa5d-74c471ef8523","wrongQuestionId":9,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"361c4dc0-8876-4f0e-b270-f40e9dbbc444","targetNotebookId":5,"result":[{"candidateId":"a8bf4522-5287-461a-8010-86fd1ad66ab0","wrongQuestionId":null,"error":"已有相同题目，请保留原记录并排除此候选"}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"a6d0309e-bf4d-4804-b617-d83c81188867","targetNotebookId":5,"result":[{"candidateId":"c8ba58aa-de9a-4ca3-8762-3ac7525668c7","wrongQuestionId":10,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"b3ca50d7-ab48-458e-8ec3-a0657783dd36","targetNotebookId":5,"result":[{"candidateId":"94a207ca-96a4-4ec4-8d61-d129b50bfd75","wrongQuestionId":11,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"2530a795-cd12-4891-96e0-8df18664048a","targetNotebookId":4,"result":[{"candidateId":"3fc69855-4eb0-4e3a-9acd-15ad6e33d12e","wrongQuestionId":12,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"aa054e2d-5388-41b4-a0b2-25e16b7fd51a","targetNotebookId":5,"result":[{"candidateId":"44e8415f-1f09-48b5-babd-e64d421882fd","wrongQuestionId":null,"error":"已有相同题目，请保留原记录并排除此候选"}]}
+# real HTTP duplicate verification: cross-batch/book and changed answers rejected; original/candidate unchanged; explicit exclusion completes; changed symbols/options remain distinct; concurrent requests create exactly one record; PostgreSQL and GET projections read back
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 32983.743084

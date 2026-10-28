@@ -56,7 +56,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
       // The existing coach opens its guide automatically. Keep that external
       // model reply synthetic while exercising its real controller and store.
-      const content = sample === 'mixed-fallback' ? JSON.stringify({ solvable: true, title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3', correctAnswer: '2', analysis: '1 加 1 得 2。', stepHints: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }) : '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
+      const content = sample === 'mixed-fallback' || sample.startsWith('single-fast') ? JSON.stringify({ solvable: true, title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3', correctAnswer: '2', analysis: '1 加 1 得 2。', stepHints: [], recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }) : '请先对照左侧原题图片核对题目和原作答。计算 1 加 1 得 2，再比较原作答。'
       return body.stream ? photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }]) : Response.json({ model: 'deepseek-flash-reported', choices: [{ message: { content }, finish_reason: 'stop' }] })
     }
     pageCalls++
@@ -195,6 +195,42 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         const image = document.querySelector<HTMLImageElement>('.capture-pages .region-stage img'), button = document.querySelector<HTMLButtonElement>('.capture-recognize')
         return document.querySelector('.photo-header span')?.textContent?.trim() === `${count} 页` && image?.complete && image.naturalWidth > 0 && button && !button.disabled
       }, {}, files.length)
+    }
+    // New single-question capture still uses the actual V2 owner and database.
+    for (const [width, theme] of [[390, 'garden'], [1440, 'smart-blue']] as const) {
+      currentWidth = width; sample = `single-fast-${width}`
+      const beforeTransport = transport.length
+      await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      const range = width < 769 ? '.photo-camera [aria-label="识别范围"] button:first-child' : '.desktop-upload [aria-label="识别范围"] button:first-child'
+      await page.waitForSelector(`${range}:not(:disabled)`); await page.click(range)
+      const input = width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]'
+      await (await page.$(input)).uploadFile(imageFile)
+      await page.waitForSelector('.single-crop .camera-crop-frame', { visible: true })
+      await page.waitForFunction(() => document.querySelector('.single-crop-image')!.getBoundingClientRect().width > 100)
+      await page.focus('.single-crop .camera-crop-move'); await page.keyboard.press('ArrowRight')
+      await page.screenshot({ path: join(evidence, `single-crop-${theme}-${width}.png`), fullPage: true })
+      const beforeWrites = writes.length
+      await page.click('.single-crop-confirm')
+      await page.waitForFunction(() => !document.querySelector('.single-crop') && document.body.textContent?.includes('人工框选题'))
+      const batchId = new URL(page.url()).searchParams.get('batch')!
+      const saved = await call(`photo-study/batches/${batchId}`)
+      assert.equal(saved.contractVersion, 2); assert.equal(saved.collectionStyle, 'batch')
+      assert.equal(saved.candidates.length, 1); assert.equal(saved.pages.length, 1)
+      assert.deepEqual(saved.candidates[0].regions[0].rect, { x: 9, y: 17, width: 84, height: 67 })
+      assert.match(saved.candidates[0].card.title, /人工框选题/)
+      assert.equal(saved.candidates[0].wrongQuestionId, null)
+      assert.deepEqual(writes.slice(beforeWrites).filter(item => /\/(recognize|locate|transcribe)$/.test(item.path)).map(item => item.path.split('/').at(-1)), ['recognize'])
+      assert.equal(transport.slice(beforeTransport).filter(item => item.event === 'request' && String(item.path).endsWith('/image')).length, 0, 'decoded original upload is reused before refresh without a second full-image download')
+      const persisted = await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: saved.candidates[0].id } })
+      assert.deepEqual(persisted.regions, saved.candidates[0].regions)
+      const restored = await reload(batchId)
+      assert.equal(restored.candidates[0].id, saved.candidates[0].id)
+      await page.waitForFunction(() => document.body.textContent?.includes('人工框选题'))
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
+      await writeFile(join(evidence, `single-result-${theme}-${width}.json`), JSON.stringify({ saved, restored, writes: writes.slice(beforeWrites) }, null, 2))
+      await page.screenshot({ path: join(evidence, `single-review-${theme}-${width}.png`), fullPage: true })
+      t.diagnostic(`single-fast real HTTP/PostgreSQL ${width}px ${theme}: one persisted V2 candidate, source/card read back, no auto collection`)
     }
     const scenarios = [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]
     for (const { width, theme } of scenarios) {

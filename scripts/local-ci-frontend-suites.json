@@ -49,6 +49,7 @@
         "frontend/src/components/photo-study/PhotoWholePageReview.vue",
         "frontend/src/components/photo-study/PhotoCamera.vue",
         "frontend/src/components/photo-study/PhotoCameraCrop.vue",
+        "frontend/src/components/photo-study/PhotoSingleCrop.vue",
         "frontend/src/components/photo-study/PhotoCollectionArchive.vue",
         "frontend/src/components/photo-study/PhotoRegionPicker.vue",
         "frontend/src/composables/usePhotoCamera.ts",

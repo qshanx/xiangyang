@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Rect } from '@/modules/photo-study'
-const props = defineProps<{ modelValue: Rect; disabled: boolean }>()
+const props = defineProps<{ modelValue: Rect; disabled: boolean; minSize?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [Rect] }>()
 const surface = ref<HTMLElement | null>(null)
 const corners = [{ key: 'tl', label: '调整拍摄范围左上角' }, { key: 'tr', label: '调整拍摄范围右上角' }, { key: 'bl', label: '调整拍摄范围左下角' }, { key: 'br', label: '调整拍摄范围右下角' }] as const
@@ -19,10 +19,11 @@ const frameStyle = computed(() => ({ left: `${props.modelValue.x * 100}%`, top: 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 function adjust(rect: Rect, kind: Kind, dx: number, dy: number) {
   if (kind === 'move') return { ...rect, x: clamp(rect.x + dx, 0, 1 - rect.width), y: clamp(rect.y + dy, 0, 1 - rect.height) }
+  const minimum = props.minSize ?? .15
   const left = kind.endsWith('l'), top = kind.startsWith('t')
-  const x = left ? clamp(rect.x + dx, 0, rect.x + rect.width - .15) : rect.x
-  const y = top ? clamp(rect.y + dy, 0, rect.y + rect.height - .15) : rect.y
-  return { x, y, width: left ? rect.x + rect.width - x : clamp(rect.width + dx, .15, 1 - x), height: top ? rect.y + rect.height - y : clamp(rect.height + dy, .15, 1 - y) }
+  const x = left ? clamp(rect.x + dx, 0, rect.x + rect.width - minimum) : rect.x
+  const y = top ? clamp(rect.y + dy, 0, rect.y + rect.height - minimum) : rect.y
+  return { x, y, width: left ? rect.x + rect.width - x : clamp(rect.width + dx, minimum, 1 - x), height: top ? rect.y + rect.height - y : clamp(rect.height + dy, minimum, 1 - y) }
 }
 function start(event: PointerEvent, kind: Kind) {
   if (props.disabled || gesture || !surface.value) return

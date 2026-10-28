@@ -136,3 +136,120 @@ test('splitting a merged automatic frame replaces it with two editable successor
   assert.equal(await page.$eval('.candidate-card:first-child .candidate-title', node => node.getAttribute('aria-pressed')), 'true', 'the first successor must be selected for immediate adjustment')
  } finally { await browser.close() }
 })
+
+for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }]) test(`single crop overlaps upload and preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const { readFileSync, mkdirSync, writeFileSync } = await import('node:fs')
+ const { fileURLToPath } = await import('node:url')
+ const { resolve } = await import('node:path')
+ const fixture = fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)), image = readFileSync(fixture)
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const batch = { id: 'single-fast', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [], candidates: [] }
+ const calls = [], errors = [], uploads = [], creates = []
+ let heldUpload, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss'
+ const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `single-${width}-${kind}`)
+ mkdirSync(directory, { recursive: true })
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 1000, hasTouch: width < 769 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`); localStorage.setItem('xy-role', 'student') })
+  page.on('pageerror', e => errors.push(e.message))
+  await page.setRequestInterception(true)
+  page.on('request', async request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+   const body = request.headers()['content-type']?.includes('application/json') && request.postData() ? JSON.parse(request.postData()) : {}
+   calls.push({ path, method: request.method(), at: Date.now() })
+   if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
+   if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
+   if (path.endsWith('/draft')) return reply(null)
+   if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(body.collectionStyle, undefined); return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { uploads.push(request.postData()); heldUpload = () => { if (failUpload) { failUpload = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控上传失败' }) }) }; batch.pages = [{ id: 'single-page', order: 0, width: 1024, height: 1536 }]; batch.revision++; return reply(batch) }; return }
+   if (path.endsWith('/candidates') && request.method() === 'POST') {
+    creates.push(body)
+    if (!batch.candidates.length) { batch.candidates.push({ id: 'single-candidate', revision: 1, regions: body.regions, selected: true, status: 'located', card: null, wrongQuestionId: null, sessionId: null }); batch.revision++ }
+    if (loseCandidate) { loseCandidate = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控题框回执丢失' }) }) }
+    return reply(batch)
+   }
+   if (path.endsWith('/acquisition')) {
+    if (body.expectedRevision !== batch.revision) return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 409, message: '内容已更新，请重新加载' }) })
+    batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++
+    if (loseAcquisition) { loseAcquisition = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控结束采集回执丢失' }) }) }
+    return reply(batch)
+   }
+   if (path.endsWith('/recognize')) {
+    recognitionCalls++
+    const c = batch.candidates[0]; c.status = 'source_ready'; c.revision++; c.referenceStatus = 'pending'; c.card = { title: '计算：$(-48)\\div 8-(-5)\\times(-6)$', subject: '数学', type: 'short_answer', options: [], userAnswer: '' }; c.recognitionEvidence = { complete: true, missing: [], answerStatus: 'unanswered', source: 'vision' }; batch.revision++
+    return reply(c)
+   }
+   if (path.endsWith('/presentation')) { batch.viewState = body.viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/single-fast')) return reply(batch)
+   if (/\/(locate|transcribe|collect)$/.test(path)) { errors.push(`unexpected ${path}`); return reply([]) }
+   return reply([])
+  })
+  await page.goto(`${base}/student/photo-study?mode=collect`)
+  const scope = width < 769 ? '.photo-camera [aria-label="识别范围"] button:first-child' : '.desktop-upload [aria-label="识别范围"] button:first-child'
+  await page.waitForSelector(`${scope}:not(:disabled)`); await page.click(scope)
+  const input = await page.$(width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]')
+  await input.uploadFile(fixture)
+  await page.waitForSelector('.single-crop .camera-crop-frame', { visible: true })
+  await page.waitForFunction(() => document.querySelector('.single-crop-image')?.getBoundingClientRect().width > 100)
+  assert.equal(batch.pages.length, 0, 'crop is interactive before upload acknowledgment')
+  const frame = await page.$eval('.camera-crop-frame', node => node.getAttribute('style'))
+  await page.focus('.camera-crop-move'); await page.keyboard.press('ArrowRight')
+  assert.notEqual(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), frame)
+  if (width === 1024) { await page.locator('.single-crop-actions button:last-child').click(); await page.focus('.camera-crop-move'); await page.keyboard.press('ArrowDown') }
+  if (width === 320 && kind === 'normal') {
+   const corner = await page.$('.single-crop .camera-crop-corner.br'), box = await corner.boundingBox()
+   const beforeDrag = await page.$eval('.camera-crop-frame', node => node.getAttribute('style'))
+   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down()
+   await page.mouse.move(box.x + box.width / 2 - 30, box.y + box.height / 2 - 40, { steps: 4 }); await page.mouse.up()
+   assert.notEqual(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), beforeDrag, 'drag resizes the static crop at the smallest mobile width')
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
+  const chosenFrame = await page.$eval('.camera-crop-frame', node => node.getAttribute('style'))
+  await page.screenshot({ path: resolve(directory, 'crop.png') })
+  // Exercise both await orders without timing guesses.
+  while (!heldUpload) await new Promise(resolve => setTimeout(resolve, 20))
+  if (kind === 'cancel') {
+   await page.click('.single-crop header button'); await heldUpload(); heldUpload = null
+   await page.waitForSelector('.capture-recognize:not(:disabled)')
+   assert.equal(await page.$('.single-crop'), null); assert.equal(creates.length, 0); assert.equal(recognitionCalls, 0)
+   assert.deepEqual(errors, []); return
+  }
+  if (width === 1440) { await heldUpload(); heldUpload = null; await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('拖动四角')) }
+  await page.locator('.single-crop-confirm').click()
+  await page.$eval('.single-crop-confirm', node => node.click())
+  if (kind === 'identity') await page.evaluate(() => localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 202, activeRole: 'student' }))}.signature`))
+  if (heldUpload) { const release = heldUpload; heldUpload = null; await release() }
+  if (kind === 'identity') {
+   await page.waitForSelector('.single-crop-confirm:not(:disabled)')
+   await page.click('.single-crop-confirm')
+   assert.equal(creates.length, 0); assert.equal(recognitionCalls, 0); assert.deepEqual(errors, []); return
+  }
+  if (kind === 'normal' && width === 390) {
+   await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控上传失败'))
+   assert.equal(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), chosenFrame, 'upload failure preserves the edited selection')
+   await page.locator('.single-crop-confirm').click()
+   while (!heldUpload) await new Promise(resolve => setTimeout(resolve, 20))
+   await heldUpload(); heldUpload = null
+  }
+  if (kind === 'normal' && width === 430) { await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控题框回执丢失')); assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), true); await page.locator('.single-crop-confirm').click() }
+  if (kind === 'acquisition-loss') {
+   await page.waitForFunction(() => !document.querySelector('.single-crop') || document.querySelector('.single-crop footer p')?.textContent.includes('受控结束采集回执丢失'))
+   assert.equal(await page.$eval('body', node => node.textContent.includes('受控结束采集回执丢失')), false, 'acknowledged server state must recover the lost end-acquisition response instead of trapping the crop dialog')
+  }
+  await page.waitForFunction(() => !document.querySelector('.single-crop') && document.body.textContent.includes('(-48)'))
+  assert.equal(recognitionCalls, 1); assert.equal(batch.candidates.length, 1)
+  assert.equal(batch.candidates[0].status, 'source_ready'); assert.equal(batch.candidates[0].referenceStatus, 'pending')
+  assert.equal(calls.filter(item => item.path.endsWith('/image')).length, 0, 'reuse the normalized upload until refresh')
+  assert.ok(batch.candidates[0].regions[0].rect.width < 1024)
+  if (kind === 'normal' && width === 430) assert.deepEqual(creates[0], creates[1], 'unknown create replays the exact request')
+  assert.deepEqual(errors, [])
+  await page.screenshot({ path: resolve(directory, 'review.png') })
+  await page.reload(); await page.waitForFunction(() => document.body.textContent.includes('(-48)'))
+  assert.equal(recognitionCalls, 1, 'refresh reads saved source without a second recognition')
+  writeFileSync(resolve(directory, 'result.json'), JSON.stringify({ width, calls, creates, recognitionCalls, batch, errors }, null, 2))
+ } finally { await browser.close() }
+})
