@@ -20,3 +20,14 @@ test('matching aspect ratios preserve the selected normalized rectangle', () => 
   const rect = { x: .1, y: .2, width: .8, height: .4 }
   assert.deepEqual(cameraCropToSource(rect, 900, 1200, 300, 400), rect)
 })
+
+test('rotating a non-square preview maps each selected quarter back to original pixels', async () => {
+  const { rotatedCropToSource } = await import('../src/modules/photo-camera-crop.ts')
+  const rect = { x: .125, y: .25, width: .5, height: .25 }
+  const expected = [rect, { x: .25, y: .375, width: .25, height: .5 }, { x: .375, y: .5, width: .5, height: .25 }, { x: .5, y: .125, width: .25, height: .5 }]
+  for (let turn = 0; turn < 4; turn++) {
+    assert.deepEqual(rotatedCropToSource(rect, turn), expected[turn])
+    const area = rotatedCropToSource({ x: 0, y: 0, width: 1, height: 1 }, turn)
+    assert.deepEqual(area, { x: 0, y: 0, width: 1, height: 1 })
+  }
+})

@@ -1,0 +1,85 @@
+TAP version 13
+# Subtest: single crop overlaps upload and preserves V2 source-first 320px normal
+ok 1 - single crop overlaps upload and preserves V2 source-first 320px normal
+  ---
+  duration_ms: 1808.771125
+  type: 'test'
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 390px normal
+ok 2 - single crop overlaps upload and preserves V2 source-first 390px normal
+  ---
+  duration_ms: 1845.19475
+  type: 'test'
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 430px normal
+ok 3 - single crop overlaps upload and preserves V2 source-first 430px normal
+  ---
+  duration_ms: 1413.1205
+  type: 'test'
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 1024px normal
+ok 4 - single crop overlaps upload and preserves V2 source-first 1024px normal
+  ---
+  duration_ms: 1463.498709
+  type: 'test'
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 1440px normal
+ok 5 - single crop overlaps upload and preserves V2 source-first 1440px normal
+  ---
+  duration_ms: 1255.473584
+  type: 'test'
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 1440px acquisition-loss
+not ok 6 - single crop overlaps upload and preserves V2 source-first 1440px acquisition-loss
+  ---
+  duration_ms: 1138.382875
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/test/photo-region-selection.browser.integration.spec.mjs:140:216'
+  failureType: 'testCodeFailure'
+  error: |-
+    acknowledged server state must recover the lost end-acquisition response instead of trapping the crop dialog
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/test/photo-region-selection.browser.integration.spec.mjs:234:11)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 320px cancel
+ok 7 - single crop overlaps upload and preserves V2 source-first 320px cancel
+  ---
+  duration_ms: 1250.905959
+  type: 'test'
+  ...
+# Subtest: single crop overlaps upload and preserves V2 source-first 390px identity
+not ok 8 - single crop overlaps upload and preserves V2 source-first 390px identity
+  ---
+  duration_ms: 9081.064625
+  type: 'test'
+  location: '/Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/test/photo-region-selection.browser.integration.spec.mjs:140:216'
+  failureType: 'testCodeFailure'
+  error: 'Waiting for selector `.single-crop-confirm:not(:disabled)` failed'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    CSSQueryHandler.waitFor (file:///Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/common/QueryHandler.js:211:46)
+    async CdpFrame.waitForSelector (file:///Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:541:21)
+    async CdpPage.waitForSelector (file:///Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1387:20)
+    async TestContext.<anonymous> (file:///Users/daoer/.codex/worktrees/photo-harness-diagnosis/xiangyang/frontend/test/photo-region-selection.browser.integration.spec.mjs:220:4)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 6
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19384.808291

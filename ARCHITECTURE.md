@@ -600,3 +600,7 @@ V2 正常整页单题在同一次视觉请求完成页内定位与题面转录�
 八上数学 native-v3 当前来源切流（#1117）：仅 KB56/Doc392/固定 aa361d… 来源的新问答采用当前 ready native-v3 快照，背景、正文与引用排除同库旧稿；来源不符失败关闭，历史引用不改写。该登记不改变生产 Embedding provider 或代表向量已生成。
 
 八上单册向量（#1117）：RAG的精确textbook-embedding-policy仅选择固定来源；Import继续拥有候选编译、机器质量门禁与owner版本/向量发布，Gateway仅计算，无数据库状态。当前版snapshot钉住目标与完整generation，查询经EmbeddingPort选择相同alias/维度，非scope仍使用原全局provider。verified-import回执包含索引策略，旧generation不可原地改写；VersionReader仅增加安全索引摘要。
+
+### 单题本地选框与上传重叠（#1109）
+
+PhotoStudy 的显式“框选单题”采集选择复用当前 V2 批次，不创建旧 manual_single。规范化后的同一图片先供 PhotoSingleCrop 显示，再由既有持久上传意图提交；上传等待期间可调整选框。确认与上传回执汇合后才按原图坐标新增候选并调用现有 recognize；跳过整页 locate/transcribe，题干与后台 reference 仍由原服务拥有。旋转只影响显示，选框逆变换回已保存原图，不改上传字节或请求身份。未知创建回执保留固定请求重试，身份变化或离开拒绝迟到响应；未确认本地选框不成为领域事实。无新 API、表或任务 owner，前端可独立回滚。
