@@ -1,6 +1,6 @@
 # DeepSeek 路由原始回归证据
 
-关联 #1109；本文件补齐独立审查要求的原始结果。日志选段注明原始行号，不替换历史失败。
+关联 #1109；本文件补齐独立审查要求的原始结果。日志选段注明原始行号，不替换历史失败。为满足仓库格式门禁，仅移除日志行尾空白；断言、错误、耗时和结果未改写。
 
 受测已提交版本 `3671fb02061b05668ffe4cd72fbba8687bfc9f83`。业务源码和所有本次修改测试的完整 SHA-256 如下；其余代码/测试由该 Git 提交绑定。前端没有改动，最后一次五宽浏览器及 HTTP/PG 运行使用相同前端树和业务源码。
 
@@ -96,14 +96,14 @@ not ok 3 - legacy recognition and edited-card review use the same DeepSeek route
   error: |-
     Expected values to be strictly deep-equal:
     + actual - expected
-    
+
       [
     +   1,
     +   1
     -   2,
     -   2
       ]
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -996,10 +996,10 @@ PASS backend-build (0s)
       error: |-
         Expected values to be strictly equal:
         + actual - expected
-        
+
         + 'failed'
         - 'source_ready'
-        
+
       code: 'ERR_ASSERTION'
       name: 'AssertionError'
       expected: 'source_ready'
@@ -1111,10 +1111,10 @@ not ok 853 - failed photo recognition propagates the original model error despit
   error: |-
     Expected "actual" to be reference-equal to "expected":
     + actual - expected
-    
+
     + [TypeError: Cannot read properties of undefined (reading 'findMany')]
     - [Error: synthetic model failure]
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected:
@@ -1202,9 +1202,9 @@ not ok 953 - student edits private knowledge tags and refreshes without changing
   failureType: 'testCodeFailure'
   error: |-
     {"message":"知识点识别暂未完成，原标签已保留，请稍后重试或手动编辑","error":"Service Unavailable","statusCode":503}
-    
+
     503 !== 201
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 201
@@ -1229,9 +1229,9 @@ not ok 953 - student edits private knowledge tags and refreshes without changing
   failureType: 'testCodeFailure'
   error: |-
     {"message":"知识点识别暂未完成，原标签已保留，请稍后重试或手动编辑","error":"Service Unavailable","statusCode":503}
-    
+
     503 !== 201
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 201
