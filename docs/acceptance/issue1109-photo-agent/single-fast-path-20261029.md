@@ -29,3 +29,9 @@ CEO 选择 HOLD_SCOPE，用户已授权评审后直接执行；方案已登记�
 ## 最终定向验证（2026-10-29）
 
 最新构建通过（local-ci.sh --build frontend，非发布证明）。同一结束采集回执丢失测试在修复后通过，8/8 边界用例、0 失败/跳过；原图复用断言通过。坐标 4/4。原始输出 final-boundaries.log、coordinates.log，五宽 crop/review 截图在同名目录。核对了 390 与 1440 实图的标题对比、首屏操作、暗底选框与双端布局。源文件哈希见 source-sha256.json，便于与之后提交比较；首次 CI 的后端持久化证据保留，正式入口将再核对最新缓存/执行范围。
+
+## 正式部分 CI 通过
+
+受测提交 ea759d420c18596489b5020768104b67f1a82c4f，2026-10-29，入口 `bash scripts/local-ci.sh` 退出 0 并生成本地提交证明。范围 backend-student-learning/config/frontend-photo-study，基线 c62bf8cd，baselineVerified:false；未执行全量或其他业务验收。前端浏览器 328/328、0 失败、0 跳过；真实 HTTP/PG 通过，包含新增的原图零重复下载断言。语音确定性接收器的保护场景均在该浏览器组实际执行。
+
+最新原始输出见 [final-ci-results.md](single-fast-path-20261029/final-ci-results.md)，包含计划、阶段汇总、浏览器完整日志及真实 HTTP/PG 完整日志。该证据提交仅增加验收文件，不改受测生产代码。1440 的两张截图更新为本轮真实 HTTP/PG 的 smart-blue 页面（纯白合成输入图）；320/390/430/1024 截图来自受控网络、真实 Vue 的手写题测试图。两类输入均为明确合成样本，不代表真实模型效果。
