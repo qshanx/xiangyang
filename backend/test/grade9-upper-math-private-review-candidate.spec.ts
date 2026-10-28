@@ -38,6 +38,8 @@ test('九上数学待复核包锁定原书目录，待复核不阻断教材读�
   assert.equal(candidate.publicationBoundary.studentVisible, false)
   assert.equal(candidate.publicationBoundary.rag, false)
   assert.equal(candidate.publicationBoundary.aiCoach, false)
+  assert.equal(candidate.publicationBoundary.questionBank, false)
+  assert.equal(candidate.publicationBoundary.requiresHumanReview, true)
   assert.match(candidate.packageHash, /^[a-f0-9]{64}$/)
 })
 
