@@ -63,7 +63,7 @@ for (const { entry, width } of scenarios) test(`photo entry preserves recognitio
     await page.$eval(action, node => node.scrollIntoView({ block: 'center' }))
     await Promise.all([
       page.waitForResponse(response => /\/(recognize|transcribe|locate)$/.test(new URL(response.url()).pathname)),
-      page.click(action),
+      page.locator(action).click(),
     ])
     const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-harness-diagnosis', 'photo-harness-entry')
     mkdirSync(directory, { recursive: true })
