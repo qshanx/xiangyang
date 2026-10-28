@@ -40,4 +40,6 @@ CEO 选择 HOLD_SCOPE，用户已授权评审后直接执行；方案已登记�
 
 6c2b7ba9 的完整 Standards/Spec 审查未通过，未创建 PR/部署。新增普通操作已切换 Element Plus，候选创建确定 409 的恢复与相机快门/重置已在新构建10/10定向用例中通过，详见 [review-fixes.md](single-fast-path-20261029/review-fixes.md)。未知回执仍保留原请求；明确拒绝才读回权威批次并请求再次确认。既有 AC-13 后端持久化结论继续按未变代码/新前端影响核对。增量复核引用第一次完整审查，不重开无关范围。
 
-修复后的正式前端部分 CI 尚待执行；先前 ea759d42 的正式业务检查属于修复基线，不能充当修复后的新证明。source-sha256.json 已更新为本次定向验证后的文件，旧指纹仍在基线提交及 review-fixes.md 中保留。
+修复后的正式前端部分 CI 已在 2c17059380455733929e056b8fa211b7ae4af767 通过，330/330 浏览器零失败/跳过，原始输出见 [review-ci-results.md](single-fast-path-20261029/review-ci-results.md)。先前 ea759d42 的后端/配置检查按无新差异复用，不声称重新执行。source-sha256.json 已更新为本次定向验证后的文件，旧指纹仍在基线提交及 review-fixes.md 中保留。
+
+新版按钮的 smart-blue 1440 专项也通过，最新1440截图已改用该真实Vue/受控网络测试，不再是前一轮纯白HTTP/PG图；历史后端截图仍在6c2b7ba9中。相机用例是真实快门与canvas摄像头流，不是物理真机。
