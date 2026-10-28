@@ -203,7 +203,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const beforeCalls = pageCalls, beforeWrites = writes.length
       await setTheme(theme)
       await page.setViewport({ width, height: 900, hasTouch: width < 769 })
-      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${base}/student/wrong-book`, { waitUntil: 'domcontentloaded' })
+      await click(null, width < 769 ? '.mobile-capture-button' : '.header-actions .capture-action.upload')
+      await page.waitForFunction(() => location.pathname === '/student/photo-study')
+      assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
+      assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/student/wrong-book')
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await uploadPages([imageFile])
       await click('识别全部题目')
