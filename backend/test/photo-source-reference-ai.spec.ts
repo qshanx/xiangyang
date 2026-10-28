@@ -411,12 +411,19 @@ test('source evidence and strict independent protocol retain separate failure me
   }
 })
 
-test('absence of Flash preserves single-call complete-card fallback', async () => {
+test('absence of Flash rejects new source recognition without a GLM fallback', async () => {
   const { service, requests } = fixture(() => source(), { ...flash, provider: 'zhipu', modelCode: 'glm-5.3-flash', apiEndpoint: null })
-  const result = await service.recognizePhotoStudyQuestionSource(image)
-  assert.equal(result.requiresReference, false)
-  assert.equal(result.displayCard.correctAnswer, source().correctAnswer)
+  await assert.rejects(service.recognizePhotoStudyQuestionSource(image), /DeepSeek/)
+  assert.equal(requests.length, 0)
+})
+
+test('an existing reference keeps its saved GLM binding after new recognition moves to DeepSeek', async () => {
+  const model = { ...flash, provider: 'zhipu', modelCode: 'glm-5.3-flash', apiEndpoint: null }
+  const { service, requests } = fixture(() => answer, model)
+  const identity = { id: model.id, provider: model.provider, modelCode: model.modelCode, apiEndpoint: null, updatedAt: model.updatedAt.toISOString() }
+  assert.deepEqual(await service.reviewPhotoStudySource(source() as any, identity), { correctAnswer: answer.correctAnswer, analysis: answer.analysis })
   assert.equal(requests.length, 1)
+  assert.equal(requests[0].model.provider, 'zhipu')
 })
 
 
@@ -427,24 +434,22 @@ test('missing cropped title cannot be disguised by the readable recovery placeho
   assert.deepEqual(result.rawCard.recognitionEvidence?.missing, ['题干未提供'])
 })
 
-test('non-Flash protocol with empty analysis creates source for the same durable reference on crop and page paths', async () => {
+test('DeepSeek source with empty analysis uses the durable reference on crop and page paths', async () => {
   const data = await sharp({ create: { width: 20, height: 30, channels: 3, background: '#fff' } }).png().toBuffer()
-  const glm = { ...flash, provider: 'zhipu', modelCode: 'glm-5.3-flash', apiEndpoint: null }
   for (const path of ['crop', 'page']) {
     const recognized = { ...source(), analysis: '' }
-    const { service, requests } = fixture(count => count === 1 ? (path === 'page' ? { kind: 'single', questionCount: 1, question: recognized } : recognized) : answer, glm)
+    const { service, requests } = fixture(count => count === 1 ? (path === 'page' ? { kind: 'single', questionCount: 1, question: recognized } : recognized) : answer)
     const result = path === 'page' ? (await service.locatePhotoStudyQuestionSource({ mimeType: 'image/png', data }))[0].source! : await service.recognizePhotoStudyQuestionSource(image)
     assert.equal(requests.length, 1)
-    assert.doesNotMatch(requests[0].messages[0].content, /本次只转录题面/)
-    assert.match(requests[0].messages[0].content, /analysis 固定为空字符串/)
+    assert.match(requests[0].messages[0].content, /本次只转录题面/)
     assert.equal(result.requiresReference, true, `${path}: empty analysis must not become a ready card`)
     assert.equal(result.rawCard.correctAnswer, '')
     assert.equal(result.rawCard.analysis, '')
     assert.deepEqual(result.rawCard.stepHints, [])
-    assert.equal(result.model.provider, 'zhipu')
+    assert.equal(result.model.provider, 'deepseek')
     assert.deepEqual(await service.reviewPhotoStudySource(result.rawCard, result.model), { correctAnswer: answer.correctAnswer, analysis: answer.analysis })
     assert.deepEqual(JSON.parse(requests[1].messages[1].content), { title: source().title, type: source().type, options: [], diagramDescription: source().diagramDescription })
-    assert.equal(requests[1].model.id, glm.id)
+    assert.equal(requests[1].model.id, flash.id)
     assert.equal(requests.length, 2)
   }
 })

@@ -94,7 +94,7 @@ test('manual candidate creation checks owned pages and batch revision before per
   assert.equal(writes, 2)
 })
 
-test('photo location sends synthetic image only to approved official endpoints', async () => {
+test('photo location uses official DeepSeek and rejects a GLM-only configuration', async () => {
   const synthetic = await sharp({ create: { width: 1000, height: 650, channels: 3, background: '#ffffff' } }).png().toBuffer()
   for (const [provider, modelCode, destination] of [
     ['deepseek', 'deepseek-flash', 'https://api.deepseek.com/v1/chat/completions'],
@@ -109,6 +109,11 @@ test('photo location sends synthetic image only to approved official endpoints',
         urls.push(url); prompts.push(JSON.stringify(JSON.parse(options!.body as string).messages))
         return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(response) } }] }), { status: 200 })
       })
+    if (provider === 'zhipu') {
+      await assert.rejects(service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic }), /DeepSeek/)
+      assert.deepEqual(urls, [])
+      continue
+    }
     const result = await service.locateUploadedQuestionImage({ mimeType: 'image/png', data: synthetic })
     assert.deepEqual(operations, ['photo_question_locate'])
     assert.equal(result.length, 1)
