@@ -1,6 +1,6 @@
 # Issue #1030｜九上数学待复核边界回归证据
 
-版本：`06da8af8f54b8147b3f38fcb1ae68954e1b75085`
+版本：`6aecdf1227b3465fe5476ebb9be7dd7ac8a9140c`
 
 ## 当前实现
 
@@ -45,7 +45,7 @@ node --require ./node_modules/ts-node/register scripts/grade9-upper-math-private
 
 完整阶段原始日志已随本证据提交，位于 `docs/acceptance/issue1030-grade9-math-review-boundary-regression.raw/`：`backend-textbook.raw.md`、`configuration.raw.md`、`summary.md` 以及 docs 门禁的 `docs-repository-safety.raw.md` / `docs-whitespace.raw.md`。这些文件可直接按本节的计划与 head 复核。
 
-当前 head `06da8af8f54b8147b3f38fcb1ae68954e1b75085` 的定向复核已重新执行：同一 harness 输出 `status=passed`、`chapterCount=5`、`sectionCount=30`；同一单测输出 `2/2 pass`、`0 fail`。这两份输出已随本证据提交，避免把历史提交的结果当作当前 head 的唯一依据。
+当前 head `6aecdf1227b3465fe5476ebb9be7dd7ac8a9140c` 的定向复核已重新执行：同一 harness 输出 `status=passed`、`chapterCount=5`、`sectionCount=30`；同一单测输出 `2/2 pass`、`0 fail`。这两份输出已随本证据提交，避免把历史提交的结果当作当前 head 的唯一依据。
 
 ```text
 $ node --require ./node_modules/ts-node/register scripts/grade9-upper-math-private-review-boundary-regression.ts /private/tmp/grade9-upper-math-private-review-candidate-legacy.ts
@@ -106,6 +106,6 @@ CI 通过：f0625fe71e73d312ccdcb0dd777d814cd83097d7
 
 提交 `1116323d8a4f5124d5742ebb9dcac32d799b3cee` 后的默认 `bash scripts/local-ci.sh` 已通过：`backend-textbook`、`backend-build`、`configuration`、`configuration-archive`、`configuration-postgres`、`repository-safety`、`prisma`、`install-backend` 均 PASS。
 
-当前 head 的 docs 范围 `bash scripts/local-ci.sh` 复用成功记录：`06da8af8f54b8147b3f38fcb1ae68954e1b75085`，`repository-safety` 与 `whitespace` 均 PASS。教材代码未在 docs-only 提交中改变；上面的当前 head 定向 harness/单测原始输出覆盖边界实现本身。
+当前 head 的 docs 范围 `bash scripts/local-ci.sh` 实际执行记录：`6aecdf1227b3465fe5476ebb9be7dd7ac8a9140c`，`repository-safety` 与 `whitespace` 均 PASS。教材代码未在 docs-only 提交中改变；上面的当前 head 定向 harness/单测原始输出覆盖边界实现本身。
 
 本证据仅覆盖候选包发布边界，不代表教材逐页人工复核、staging/生产导入或学生 RAG/AI 教练验收完成。
