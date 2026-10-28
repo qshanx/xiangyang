@@ -12,7 +12,7 @@
     <section v-if="structureConfirmation" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="确认纠正识别"><p>纠正后保留旧题与学习历史，新题面需要重新识别和核对。旧版本收录与完成结果退出当前有效统计，不增加一次答错。</p><button type="button" :disabled="busy" @click="structureConfirmation=null">取消，保留当前版本</button><button type="button" :disabled="busy" @click="confirmStructureRevision">确认纠正，建立新版本</button></section>
     <section v-if="leaveTarget" ref="leaveDialog" class="notice leave-choice" role="alertdialog" aria-modal="true" aria-label="离开拍题" @keydown="onLeaveKeydown"><p>{{ leaveTarget.kind === 'mode' ? (unsaved ? '请先保存题面修改，再切换模式。本次图片与核对内容会保留。' : '切换模式后将保留本次图片，并按新模式继续核对。') : saving || activeOperation ? '正在保存，请等待完成后再离开。' : unsaved ? '本地修改尚未保存。继续编辑，或放弃未保存修改后离开。' : '修改已保存，可以离开。' }}</p><button type="button" @click="leaveTarget=null">继续编辑</button><button type="button" :disabled="saving || activeOperation || (leaveTarget.kind === 'mode' && (busy || unsaved))" @click="discardAndLeave">{{ leaveTarget.kind === 'mode' ? '确认切换，保留图片' : unsaved ? '放弃未保存修改' : '离开' }}</button></section>
     <input ref="fileInput" type="file" :multiple="!manualSingle && !singleQuestion" accept="image/jpeg,image/png,image/webp" hidden :disabled="uploadLocked" aria-label="选择题图" @change="chooseFiles" />
-    <section v-if="stage === 'capture' && !batch?.pages.length && !initializing && !batchLoadFailed" class="desktop-upload" aria-label="上传题图"><div class="upload-target"><UploadFilled class="upload-icon" aria-hidden="true" /><strong>拍照或上传题图</strong><div v-if="!manualSingle && mode !== 'solve'" class="capture-intent" role="group" aria-label="识别范围"><button type="button" :aria-pressed="singleQuestion" :disabled="busy" @click="singleQuestion=true">框选单题</button><button type="button" :aria-pressed="!singleQuestion" :disabled="busy" @click="singleQuestion=false">整页题目</button></div><p v-if="manualSingle">也可粘贴图片 · JPEG、PNG、WebP · 较大图片将自动优化</p><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError" @click="fileInput?.click()">选择图片</button></div></section>
+    <section v-if="stage === 'capture' && !batch?.pages.length && !initializing && !batchLoadFailed" class="desktop-upload" aria-label="上传题图"><div class="upload-target"><UploadFilled class="upload-icon" aria-hidden="true" /><strong>拍照或上传题图</strong><div v-if="!manualSingle && mode !== 'solve'" class="capture-intent" role="group" aria-label="识别范围"><ElButton native-type="button" :aria-pressed="singleQuestion" :disabled="busy" @click="singleQuestion=true">框选单题</ElButton><ElButton native-type="button" :aria-pressed="!singleQuestion" :disabled="busy" @click="singleQuestion=false">整页题目</ElButton></div><p v-if="manualSingle">也可粘贴图片 · JPEG、PNG、WebP · 较大图片将自动优化</p><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError" @click="fileInput?.click()">选择图片</button></div></section>
     <section v-if="stage === 'capture' && batch?.pages.length && !manualSingle && !inlineTeacher" class="capture-pages" aria-label="本次图片">
       <div class="capture-toolbar"><div v-if="batch.pages.length > 1" class="capture-thumbnails" role="group" aria-label="切换题图"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :aria-pressed="pageId === page.id" :aria-label="`查看第 ${index + 1} 张图片`" @click="selectPage(page.id)"><img :src="imageUrls[page.id]" :alt="`第 ${index + 1} 张图片`" /><span>{{ index + 1 }}</span></button></div><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError || !!failedUploads.length" @click="openCaptureInput">{{ mobile ? '继续拍' : '继续添加图片' }}</button></div>
       <p v-if="activeOperation" role="status" class="capture-progress">{{ activity }}</p>
@@ -175,7 +175,20 @@ async function confirmSingleCrop(rect: Rect) {
         draft.intent = { view: batch.value, requestId: crypto.randomUUID(), previousIds: batch.value.candidates.map(item => item.id), regions: [{ pageId: page.id, rect: { x, y, width: Math.max(1, Math.min(page.width - x, Math.round(area.width * page.width))), height: Math.max(1, Math.min(page.height - y, Math.round(area.height * page.height))) } }] }
       }
       const intent = draft.intent
-      const view = await photoStudyApi.addCandidate(intent.view, intent.regions, intent.requestId)
+      let view: BatchView
+      try { view = await photoStudyApi.addCandidate(intent.view, intent.regions, intent.requestId) }
+      catch (cause) {
+        if (!current()) return
+        if ((cause as { response?: { status?: number } }).response?.status !== 409) throw cause
+        // A definite rejection did not create this candidate. Unknown replies
+        // keep the original intent; only a confirmed conflict refreshes it.
+        const latest = await photoStudyApi.batch(draft.batchId)
+        if (!current()) return
+        setBatch(latest)
+        if (latest.status !== 'draft' || !latest.pages.some(page => page.id === draft.pageId)) throw cause
+        draft.intent = undefined
+        throw new Error('题图已更新，已保留选框，请再次确认。')
+      }
       if (!current()) return
       const added = view.candidates.filter(item => !intent.previousIds.includes(item.id) && item.regions.some(region => region.pageId === draft.pageId))
       if (added.length !== 1) throw new Error('题框结果尚未确认，请重试读取，避免重复创建。')

@@ -137,7 +137,7 @@ test('splitting a merged automatic frame replaces it with two editable successor
  } finally { await browser.close() }
 })
 
-for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }]) test(`single crop overlaps upload and preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
+for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }, { width: 430, kind: 'conflict' }, { width: 390, kind: 'camera' }]) test(`single crop overlaps upload and preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const { readFileSync, mkdirSync, writeFileSync } = await import('node:fs')
  const { fileURLToPath } = await import('node:url')
@@ -146,12 +146,19 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const batch = { id: 'single-fast', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [], candidates: [] }
  const calls = [], errors = [], uploads = [], creates = []
- let heldUpload, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss'
+ let heldUpload, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict'
  const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `single-${width}-${kind}`)
  mkdirSync(directory, { recursive: true })
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 1000, hasTouch: width < 769 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`); localStorage.setItem('xy-role', 'student') })
+  if (kind === 'camera') await page.evaluateOnNewDocument(() => {
+   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 640, 480); ctx.fillStyle = '#111'; ctx.font = '30px sans-serif'; ctx.fillText('12 + 8 = ?', 180, 220)
+    return canvas.captureStream(10)
+   } } })
+  })
   page.on('pageerror', e => errors.push(e.message))
   await page.setRequestInterception(true)
   page.on('request', async request => {
@@ -165,9 +172,11 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
    if (path.endsWith('/draft')) return reply(null)
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(body.collectionStyle, undefined); return reply(batch) }
-   if (path.endsWith('/pages') && request.method() === 'POST') { uploads.push(request.postData()); heldUpload = () => { if (failUpload) { failUpload = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控上传失败' }) }) }; batch.pages = [{ id: 'single-page', order: 0, width: 1024, height: 1536 }]; batch.revision++; return reply(batch) }; return }
+   if (path.endsWith('/pages') && request.method() === 'POST') { uploads.push(request.postData()); heldUpload = () => { if (failUpload) { failUpload = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控上传失败' }) }) }; batch.pages = [{ id: 'single-page', order: 0, width: kind === 'camera' ? 640 : 1024, height: kind === 'camera' ? 480 : 1536 }]; batch.revision++; return reply(batch) }; return }
    if (path.endsWith('/candidates') && request.method() === 'POST') {
     creates.push(body)
+    if (conflict) { conflict = false; batch.revision++ }
+    if (!batch.candidates.length && body.expectedRevision !== batch.revision) return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 409, message: '受控候选版本冲突' }) })
     if (!batch.candidates.length) { batch.candidates.push({ id: 'single-candidate', revision: 1, regions: body.regions, selected: true, status: 'located', card: null, wrongQuestionId: null, sessionId: null }); batch.revision++ }
     if (loseCandidate) { loseCandidate = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控题框回执丢失' }) }) }
     return reply(batch)
@@ -192,13 +201,14 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   const scope = width < 769 ? '.photo-camera [aria-label="识别范围"] button:first-child' : '.desktop-upload [aria-label="识别范围"] button:first-child'
   await page.waitForSelector(`${scope}:not(:disabled)`); await page.click(scope)
   const input = await page.$(width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]')
-  await input.uploadFile(fixture)
+  if (kind === 'camera') { await page.waitForSelector('.shutter:not(:disabled)'); await page.click('.shutter') } else await input.uploadFile(fixture)
   await page.waitForSelector('.single-crop .camera-crop-frame', { visible: true })
   await page.waitForFunction(() => document.querySelector('.single-crop-image')?.getBoundingClientRect().width > 100)
   assert.equal(batch.pages.length, 0, 'crop is interactive before upload acknowledgment')
   const frame = await page.$eval('.camera-crop-frame', node => node.getAttribute('style'))
   await page.focus('.camera-crop-move'); await page.keyboard.press('ArrowRight')
   assert.notEqual(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), frame)
+  if (kind === 'camera') { await page.click('.single-crop-actions button:first-child'); assert.equal(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), frame, 'reset restores the initial selection after a real shutter capture') }
   if (width === 1024) { await page.locator('.single-crop-actions button:last-child').click(); await page.focus('.camera-crop-move'); await page.keyboard.press('ArrowDown') }
   if (width === 320 && kind === 'normal') {
    const corner = await page.$('.single-crop .camera-crop-corner.br'), box = await corner.boundingBox()
@@ -236,6 +246,12 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    await heldUpload(); heldUpload = null
   }
   if (kind === 'normal' && width === 430) { await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控题框回执丢失')); assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), true); await page.locator('.single-crop-confirm').click() }
+  if (kind === 'conflict') {
+   await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('请再次确认') || document.querySelector('.single-crop footer p')?.textContent.includes('受控候选版本冲突'))
+   assert.equal(await page.$eval('.single-crop footer p', node => node.textContent.includes('请再次确认')), true, 'a definite conflict reads the current batch and offers a fresh confirmation')
+   assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), false)
+   await page.click('.single-crop-confirm')
+  }
   if (kind === 'acquisition-loss') {
    await page.waitForFunction(() => !document.querySelector('.single-crop') || document.querySelector('.single-crop footer p')?.textContent.includes('受控结束采集回执丢失'))
    assert.equal(await page.$eval('body', node => node.textContent.includes('受控结束采集回执丢失')), false, 'acknowledged server state must recover the lost end-acquisition response instead of trapping the crop dialog')
@@ -246,6 +262,12 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   assert.equal(calls.filter(item => item.path.endsWith('/image')).length, 0, 'reuse the normalized upload until refresh')
   assert.ok(batch.candidates[0].regions[0].rect.width < 1024)
   if (kind === 'normal' && width === 430) assert.deepEqual(creates[0], creates[1], 'unknown create replays the exact request')
+  if (kind === 'conflict') {
+   assert.equal(creates.length, 2); assert.notEqual(creates[0].requestId, creates[1].requestId)
+   assert.equal(creates[1].expectedRevision, creates[0].expectedRevision + 1)
+   const first = calls.findIndex(item => item.path.endsWith('/candidates')), second = calls.findIndex((item, index) => index > first && item.path.endsWith('/candidates'))
+   assert.ok(calls.slice(first + 1, second).some(item => item.method === 'GET' && item.path.endsWith('/single-fast')), 'refresh authority between rejected and fresh commands')
+  }
   assert.deepEqual(errors, [])
   await page.screenshot({ path: resolve(directory, 'review.png') })
   await page.reload(); await page.waitForFunction(() => document.body.textContent.includes('(-48)'))

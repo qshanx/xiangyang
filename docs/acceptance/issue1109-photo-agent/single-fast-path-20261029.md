@@ -12,7 +12,7 @@ CEO 选择 HOLD_SCOPE，用户已授权评审后直接执行；方案已登记�
 
 第一轮自动分流 partial：backend-student-learning、config、frontend-photo-study，入口退出 0；脏树没有签发提交证明。浏览器 325/325、零跳过，含语音；真实 HTTP/PostgreSQL 浏览器测试通过，390 garden/1440 smart-blue 各保存一个 V2 候选，区域与刷新后 ID 一致。原始输出在同名目录 first-browser.log、first-http-postgres.log。该轮早于结束采集回执恢复及原图复用修复，不能替代最终代码专项检查。
 
-新增弱网测试在旧构建上明确复现“服务端已结束采集但丢回执，界面仍报错”的目标断言失败，原始结果 acquisition-response-loss-before.log。随后添加权威批次读回。排队中的新构建尚未完成时曾提前运行 8 个边界用例，6 过 2 败，保留 old-build-boundary-run.log；其中回执失败属于旧代码，账号用例则错误地使用两个均无法解析身份的占位 token。测试已改为不同 sub 的合成 JWT，单独通过；不删除原失败，不将其算成最新构建通过。
+新增弱网测试曾在旧构建上出现“服务端已结束采集但丢回执，界面仍报错”的目标断言失败，原始结果 acquisition-response-loss-before.log。随后添加权威批次读回。该历史失败运行未保存当时旧构建/源码指纹，精确旧版本对照未验证，不能由后来的成功回推补签；保留日志只作为历史故障线索。当前实现的恢复行为由后续实际通过用例证明。排队中的新构建尚未完成时曾提前运行 8 个边界用例，6 过 2 败，保留 old-build-boundary-run.log；其中回执失败属于旧代码，账号用例则错误地使用两个均无法解析身份的占位 token。测试已改为不同 sub 的合成 JWT，单独通过；不删除原失败，不将其算成最新构建通过。
 
 ## 验收映射
 
@@ -35,3 +35,9 @@ CEO 选择 HOLD_SCOPE，用户已授权评审后直接执行；方案已登记�
 受测提交 ea759d420c18596489b5020768104b67f1a82c4f，2026-10-29，入口 `bash scripts/local-ci.sh` 退出 0 并生成本地提交证明。范围 backend-student-learning/config/frontend-photo-study，基线 c62bf8cd，baselineVerified:false；未执行全量或其他业务验收。前端浏览器 328/328、0 失败、0 跳过；真实 HTTP/PG 通过，包含新增的原图零重复下载断言。语音确定性接收器的保护场景均在该浏览器组实际执行。
 
 最新原始输出见 [final-ci-results.md](single-fast-path-20261029/final-ci-results.md)，包含计划、阶段汇总、浏览器完整日志及真实 HTTP/PG 完整日志。该证据提交仅增加验收文件，不改受测生产代码。1440 的两张截图更新为本轮真实 HTTP/PG 的 smart-blue 页面（纯白合成输入图）；320/390/430/1024 截图来自受控网络、真实 Vue 的手写题测试图。两类输入均为明确合成样本，不代表真实模型效果。
+
+## 独立审核后的修复范围
+
+6c2b7ba9 的完整 Standards/Spec 审查未通过，未创建 PR/部署。新增普通操作已切换 Element Plus，候选创建确定 409 的恢复与相机快门/重置已在新构建10/10定向用例中通过，详见 [review-fixes.md](single-fast-path-20261029/review-fixes.md)。未知回执仍保留原请求；明确拒绝才读回权威批次并请求再次确认。既有 AC-13 后端持久化结论继续按未变代码/新前端影响核对。增量复核引用第一次完整审查，不重开无关范围。
+
+修复后的正式前端部分 CI 尚待执行；先前 ea759d42 的正式业务检查属于修复基线，不能充当修复后的新证明。source-sha256.json 已更新为本次定向验证后的文件，旧指纹仍在基线提交及 review-fixes.md 中保留。
