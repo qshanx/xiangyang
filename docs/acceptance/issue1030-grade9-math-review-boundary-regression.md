@@ -43,7 +43,7 @@ node --require ./node_modules/ts-node/register scripts/grade9-upper-math-private
 
 以下记录来自同一工作树、同一输入和同一 harness；没有用截图或手工摘要替代命令输出。
 
-完整阶段原始日志已随本证据提交，位于 `docs/acceptance/issue1030-grade9-math-review-boundary-regression.raw/`：`backend-textbook.log`、`configuration.log`、`summary.txt` 以及 docs 门禁的 `docs-repository-safety.log` / `docs-whitespace.log`。这些文件可直接按本节的计划与 head 复核。
+完整阶段原始日志已随本证据提交，位于 `docs/acceptance/issue1030-grade9-math-review-boundary-regression.raw/`：`backend-textbook.raw.txt`、`configuration.raw.txt`、`summary.txt` 以及 docs 门禁的 `docs-repository-safety.raw.txt` / `docs-whitespace.raw.txt`。这些文件可直接按本节的计划与 head 复核。
 
 ```text
 $ node --require ./node_modules/ts-node/register scripts/grade9-upper-math-private-review-boundary-regression.ts /private/tmp/grade9-upper-math-private-review-candidate-legacy.ts
