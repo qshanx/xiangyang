@@ -22,6 +22,10 @@ test('rejects invalid summaries and escapes labels, including equal values', () 
   assert.equal(decodeCoachBoxPlot(invalid), null)
   assert.match(render(invalid), /图示数据暂时无法显示/)
   assert.equal(decodeCoachBoxPlot({ kind: 'box-plot', groups: [{ label: '甲', values: [1, 2, '3', 4, 5] }] }), null)
+  for (const values of [[1, 2, 3, 4], [1, 2, 3, 4, Infinity], [1, 2, 3, 4, 1000001]]) {
+    assert.equal(decodeCoachBoxPlot({ kind: 'box-plot', groups: [{ label: '甲', values }] }), null)
+  }
+  assert.ok(decodeCoachBoxPlot({ kind: 'box-plot', groups: [{ label: '甲', values: [-2.5, -1, 0, 1.5, 3] }] }))
   const html = render({ kind: 'box-plot', groups: [{ label: '<script>', values: [5, 5, 5, 5, 5] }] })
   assert.ok(!html.includes('<script>'))
   assert.match(html, /&lt;script&gt;/)
