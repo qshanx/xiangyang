@@ -40,7 +40,7 @@
       error: |-
         v1 SSE must return the same readable projection as the saved GET, including pure UI
         + actual - expected
-        
+
         + ''
         - '\n' +
         -   '卡在哪一步？\n' +
@@ -58,27 +58,27 @@
         -   '1. 观察已知：保留这一步的解释。\n' +
         -   '\n' +
         -   '恢复图形唯一标题（图形请使用新版页面查看）\n'
-        
+
       code: 'ERR_ASSERTION'
       name: 'AssertionError'
       expected: |-
-        
+
         卡在哪一步？
         • 读题
         • 条件
         • 公式
         • 计算
         • 检查
-        
+
         恢复流程唯一标题
         读取原始条件；检查对应关系
         读取原始条件 → 检查对应关系
-        
+
         恢复步骤唯一标题
         1. 观察已知：保留这一步的解释。
-        
+
         恢复图形唯一标题（图形请使用新版页面查看）
-        
+
       actual: ''
       operator: 'strictEqual'
       stack: |-
@@ -98,7 +98,7 @@
       error: |-
         non-streaming first recovery must return the same safe text as GET
         + actual - expected
-        
+
         + ''
         - '\n' +
         -   '卡在哪一步？\n' +
@@ -116,27 +116,27 @@
         -   '1. 观察已知：保留这一步的解释。\n' +
         -   '\n' +
         -   '非流式恢复图形唯一标题（图形请使用新版页面查看）\n'
-        
+
       code: 'ERR_ASSERTION'
       name: 'AssertionError'
       expected: |-
-        
+
         卡在哪一步？
         • 读题
         • 条件
         • 公式
         • 计算
         • 检查
-        
+
         非流式恢复流程唯一标题
         读取原始条件；检查对应关系
         读取原始条件 → 检查对应关系
-        
+
         非流式恢复步骤唯一标题
         1. 观察已知：保留这一步的解释。
-        
+
         非流式恢复图形唯一标题（图形请使用新版页面查看）
-        
+
       actual: ''
       operator: 'strictEqual'
       stack: |-
@@ -350,9 +350,9 @@ not ok 65 - parallel card pre-reads returning in reverse order cannot erase the 
   failureType: 'testCodeFailure'
   error: |-
     only the later card has submitted so far
-    
+
     2 !== 1
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 1
@@ -413,7 +413,7 @@ not ok 133 - \#1101 同题卡ID的旧收据不锁新题，完成资格未确认�
       error: |-
         v1 SSE must return the same readable projection as the saved GET, including pure UI
         + actual - expected
-        
+
         + ''
         - '\n' +
         -   '卡在哪一步？\n' +
@@ -431,27 +431,27 @@ not ok 133 - \#1101 同题卡ID的旧收据不锁新题，完成资格未确认�
         -   '1. 观察已知：保留这一步的解释。\n' +
         -   '\n' +
         -   '恢复图形唯一标题（图形请使用新版页面查看）\n'
-        
+
       code: 'ERR_ASSERTION'
       name: 'AssertionError'
       expected: |-
-        
+
         卡在哪一步？
         • 读题
         • 条件
         • 公式
         • 计算
         • 检查
-        
+
         恢复流程唯一标题
         读取原始条件；检查对应关系
         读取原始条件 → 检查对应关系
-        
+
         恢复步骤唯一标题
         1. 观察已知：保留这一步的解释。
-        
+
         恢复图形唯一标题（图形请使用新版页面查看）
-        
+
       actual: ''
       operator: 'strictEqual'
       stack: |-
@@ -471,7 +471,7 @@ not ok 133 - \#1101 同题卡ID的旧收据不锁新题，完成资格未确认�
       error: |-
         non-streaming first recovery must return the same safe text as GET
         + actual - expected
-        
+
         + ''
         - '\n' +
         -   '卡在哪一步？\n' +
@@ -489,27 +489,27 @@ not ok 133 - \#1101 同题卡ID的旧收据不锁新题，完成资格未确认�
         -   '1. 观察已知：保留这一步的解释。\n' +
         -   '\n' +
         -   '非流式恢复图形唯一标题（图形请使用新版页面查看）\n'
-        
+
       code: 'ERR_ASSERTION'
       name: 'AssertionError'
       expected: |-
-        
+
         卡在哪一步？
         • 读题
         • 条件
         • 公式
         • 计算
         • 检查
-        
+
         非流式恢复流程唯一标题
         读取原始条件；检查对应关系
         读取原始条件 → 检查对应关系
-        
+
         非流式恢复步骤唯一标题
         1. 观察已知：保留这一步的解释。
-        
+
         非流式恢复图形唯一标题（图形请使用新版页面查看）
-        
+
       actual: ''
       operator: 'strictEqual'
       stack: |-
@@ -743,3 +743,65 @@ ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and 
 # duration_ms 34336.833916
 Core learning browser-postgres: PASS — {"name":"browser-postgres","status":0,"signal":null,"tests":2,"passed":2,"failed":0,"skipped":0,"cancelled":0,"todo":0,"success":true}
 ```
+
+
+## 541b正式CI后的测试接入修正
+
+正式入口报告20261030-012720-30533在541b04c9的干净树执行backend/config/frontend部分范围：后端、数据库、配置、前端1263项（772通过/491条件跳过）及构建通过；浏览器480项479通过、1个组合矩阵选中数量断言失败。真实普通/原生错题owner/PG浏览器2/2通过；随后拍题浏览器在显式单题阶段失败，因为受控提供商没有响应新注册的propose_question_source工具。整轮退出1、无CI证明，没有将任何已通过阶段拼接签证。
+
+矩阵原始失败：
+
+```text
+# Subtest: v2 two independent questions use one form and request across five widths and both themes
+not ok 67 - v2 two independent questions use one form and request across five widths and both themes
+  ---
+  duration_ms: 13812.713541
+  type: 'test'
+  location: '/private/tmp/coach-group-cards-release/frontend/test/coach-agent-ui.browser.integration.spec.mjs:298:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    radio groups select independently
+
+    1 !== 2
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/tmp/coach-group-cards-release/frontend/test/coach-agent-ui.browser.integration.spec.mjs:311:14)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+```
+
+矩阵测试此前用page.click，未确认第一个选项选中，也未等待上方图形/字体就绪。沿同文件既有v1测试使用Puppeteer Locator，补图形/字体就绪、两组原生name独立及每次点击后的具体checked状态，仍实际点击、键盘提交并刷新回读；原答案数量/完整请求/一次提交等断言不删、超时不增、产品源码未改。新增逐入口/主题/宽度诊断，避免失败位置不明。不能将本次称为产品radio缺陷的已证实修复。
+
+定向标准入口20261030-021531-38892中，本组合矩阵20个场景全部通过。该细组217项216通过、另1项在Chrome启动11ms时退出、未进入页面（拍题语音用例），0跳过；整体仍失败，不称217项通过。未发现本任务目录的孤立headless浏览器，未停止其他浏览器；该语音用例在前述正式480项中实际通过，最终新提交仍再次执行。原始启动失败保留如下：
+
+```text
+# Subtest: 拍题输入框在双主题手机、电脑和横屏均可录音回填且不自动发送
+not ok 209 - 拍题输入框在双主题手机、电脑和横屏均可录音回填且不自动发送
+  ---
+  duration_ms: 10.65175
+  type: 'test'
+  location: '/private/tmp/coach-group-cards-release/frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs:1019:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Failed to launch the browser process:  Code: null
+
+    stderr:
+
+
+    TROUBLESHOOTING: https://pptr.dev/troubleshooting
+
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    ChildProcess.onClose (file:///private/tmp/coach-group-cards-release/frontend/node_modules/@puppeteer/browsers/lib/launch.js:339:24)
+    ChildProcess.emit (node:events:531:35)
+    ChildProcess._handle.onexit (node:internal/child_process:293:12)
+  ...
+```
+
+当前矩阵测试SHA256：`3ea045887430d00e76bcad06cebc6fc617b22b686eac17fd984372df2c1adebf`。上述为测试场景同步修正与执行记录，不是新的产品行为变更或当前提交CI证明。

@@ -316,3 +316,71 @@ ok 10 - single-source invalid_response returns a safe actionable failure through
 # todo 0
 # duration_ms 8013.974333
 ```
+
+
+## 真实HTTP浏览器受控模型协议修正
+
+541b正式CI的拍题HTTP浏览器失败保留：photo-page-agent.browser.postgres.integration.spec.ts:215等待题干超时，候选读回failed/“模型没有返回完整题目”。该夹具已通过管理员独立photo能力核验，单题应直接调用新工具；旧fetcher只识别propose_page_questions，其他请求一律回普通文字/旧JSON，因此没有提供单题工具结果。修正仅为受控提供商补propose_question_source SSE，保持真实官方Port、Runner、Controller和数据库，新增显式单题及人工框选恢复每次恰好一次source工具调用断言；不变更生产实现或原收录/刷新结果。
+
+标准--check browser-postgres报告20261030-021321-26676退出0：普通/原生错题owner浏览器2/2通过，拍题实际HTTP/PG浏览器1/1通过；含390/1440单题、五宽双主题整页、混合页人工框选、回读/收录/原图恢复，0失败/跳过，提供商仍为合成响应。该夹具SHA256：`2b1b7d2d136f708b7027877019bab9163f9c4c9cc392ed52437327f4041fb25b`。诊断不签发证明，后续新提交正式检查仍须通过。
+
+拍题原始失败：
+
+```text
+not ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+  ---
+  duration_ms: 13115.621875
+  type: 'test'
+  location: '/private/tmp/coach-group-cards-release/backend/test/photo-page-agent.browser.postgres.integration.spec.ts:52:22'
+  failureType: 'testCodeFailure'
+  error: 'Waiting failed: 12000ms exceeded'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    new WaitTask (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/src/common/WaitTask.ts:77:28)
+    IsolatedWorld.waitForFunction (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/src/api/Realm.ts:170:22)
+    CdpFrame.waitForFunction (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/src/api/Frame.ts:806:36)
+    CdpFrame.<anonymous> (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/src/util/decorators.ts:63:21)
+    CdpPage.waitForFunction (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/src/api/Page.ts:3187:29)
+    TestContext.<anonymous> (/private/tmp/coach-group-cards-release/backend/test/photo-page-agent.browser.postgres.integration.spec.ts:215:18)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+```
+
+修正后的原始拍题通过结果：
+
+```text
+# Subtest: whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+  ---
+  duration_ms: 22833.718208
+  type: 'test'
+  ...
+# single-fast real HTTP/PostgreSQL 390px garden: one persisted V2 candidate, source/card read back, no auto collection
+# single-fast real HTTP/PostgreSQL 1440px smart-blue: one persisted V2 candidate, source/card read back, no auto collection
+# garden 320px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# garden 390px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# garden 430px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# garden 1024px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# garden 1440px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# smart-blue 390px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# smart-blue 1440px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /private/tmp/coach-group-cards-release/artifacts/core-learning/photo-page-agent
+# mixed ready/failed pages: real manual rectangle, recognition, collection, final correct/excluded review, completion and refresh passed
+# real Controller collection guards: unreviewed and edited-after-review commands rejected with no formal wrong-question writes
+# {"boundary":"real-http-duplicate","status":200,"batchId":"fe3448fc-de22-42ad-8ed1-314c9e15d43a","targetNotebookId":4,"result":[{"candidateId":"1a2ea7a0-1571-4155-a766-dae0b5fff68f","wrongQuestionId":9,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"b2688ff9-ee54-40ed-82c2-127dd067cade","targetNotebookId":5,"result":[{"candidateId":"f94a4c74-473a-4f0c-a6d2-978d7ccc859d","wrongQuestionId":null,"error":"已有相同题目，请保留原记录并排除此候选"}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"ecfe412d-1e3f-46a1-8097-ecac760353d5","targetNotebookId":5,"result":[{"candidateId":"fad9332a-42e9-41bb-b830-4c87e72c3c79","wrongQuestionId":10,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"de72f7a2-0c51-4095-8c17-decb5d62ea53","targetNotebookId":5,"result":[{"candidateId":"3a77c764-1993-4794-9b35-e52eae002882","wrongQuestionId":11,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"ef5cff6a-f608-483c-9468-6ee742cf6523","targetNotebookId":4,"result":[{"candidateId":"ea82c537-174c-453b-803d-52622b4e0b71","wrongQuestionId":12,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"1741294d-83c4-4540-8270-5486b1071c91","targetNotebookId":5,"result":[{"candidateId":"614551cb-bfd4-4973-a996-be94d80111c7","wrongQuestionId":null,"error":"已有相同题目，请保留原记录并排除此候选"}]}
+# real HTTP duplicate verification: cross-batch/book and changed answers rejected; original/candidate unchanged; explicit exclusion completes; changed symbols/options remain distinct; concurrent requests create exactly one record; PostgreSQL and GET projections read back
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 50348.20475
+```

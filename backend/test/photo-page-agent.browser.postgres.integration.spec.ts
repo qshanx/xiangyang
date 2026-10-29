@@ -47,12 +47,19 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
   const evidence = process.env.CORE_CI_ARTIFACTS ? join(process.env.CORE_CI_ARTIFACTS, 'photo-page-agent') : temporary
   await mkdir(evidence, { recursive: true })
   const synthetic = syntheticPhotoModel(), adapters = new AdapterRegistry(), probe = syntheticPhotoProbeFetcher()
-  let pageCalls = 0, sample = '', mixedPageCalls = 0
+  let pageCalls = 0, sourceCalls = 0, sample = '', mixedPageCalls = 0
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
+    if (body.tools?.some((tool: any) => tool.function.name === 'propose_question_source')) {
+      sourceCalls++
+      assert.equal(body.stream, true)
+      assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
+      const input = { card: { title: '人工框选题：计算 1+1。', type: 'fill_blank', subject: '数学', options: [], userAnswer: '3' }, answerStatus: 'readable', complete: true, missing: [] }
+      return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `source-call-${sourceCalls}`, type: 'function', function: { name: 'propose_question_source', arguments: JSON.stringify(input) } }] }, finish_reason: 'tool_calls' }] }])
+    }
     if (!body.tools?.some((tool: any) => tool.function.name === 'propose_page_questions')) {
       // The existing coach opens its guide automatically. Keep that external
       // model reply synthetic while exercising its real controller and store.
@@ -199,7 +206,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     // New single-question capture still uses the actual V2 owner and database.
     for (const [width, theme] of [[390, 'garden'], [1440, 'smart-blue']] as const) {
       currentWidth = width; sample = `single-fast-${width}`
-      const beforeTransport = transport.length
+      const beforeTransport = transport.length, beforeSourceCalls = sourceCalls
       await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
       const range = width < 769 ? '.photo-camera [aria-label="识别范围"] button:first-child' : '.desktop-upload [aria-label="识别范围"] button:first-child'
@@ -219,6 +226,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(saved.candidates.length, 1); assert.equal(saved.pages.length, 1)
       assert.deepEqual(saved.candidates[0].regions[0].rect, { x: 9, y: 17, width: 84, height: 67 })
       assert.match(saved.candidates[0].card.title, /人工框选题/)
+      assert.equal(sourceCalls, beforeSourceCalls + 1, 'verified single-question intake executes one source Agent call without a legacy request')
       assert.equal(saved.candidates[0].wrongQuestionId, null)
       assert.deepEqual(writes.slice(beforeWrites).filter(item => /\/(recognize|locate|transcribe)$/.test(item.path)).map(item => item.path.split('/').at(-1)), ['recognize'])
       assert.equal(transport.slice(beforeTransport).filter(item => item.event === 'request' && String(item.path).endsWith('/image')).length, 0, 'decoded original upload is reused before refresh without a second full-image download')
@@ -402,9 +410,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const framed = await call(`photo-study/batches/${batchId}`), manual = framed.candidates.find((item: any) => !item.source)
       assert.ok(manual); assert.equal(manual.regions[0].pageId, failed.pages[1].id)
       assert.ok(manual.regions[0].rect.width < failed.pages[1].width, 'real drag must save the chosen region')
+      const beforeManualSource = sourceCalls
       await click(null, '.candidate-detail > .card-actions:last-child button')
       await page.waitForSelector('.collection-primary:not(:disabled)')
       const recognized = await call(`photo-study/batches/${batchId}`), readyManual = recognized.candidates.find((item: any) => item.id === manual.id)
+      assert.equal(sourceCalls, beforeManualSource + 1, 'manual rectangle recovery uses the verified single-source Agent')
       const solved = await call(`photo-study/candidates/${manual.id}/solve`, 'POST', { expectedRevision: readyManual.revision, requestId: randomUUID() })
       assert.equal(solved.answer, '2'); assert.equal(solved.explanation, '1 加 1 得 2。')
       assert.equal((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: manual.id } })).wrongQuestionId, null, 'legacy solve must not collect the manually selected question')

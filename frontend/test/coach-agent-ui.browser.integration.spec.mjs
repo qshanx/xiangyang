@@ -295,20 +295,26 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
   } finally { await browser.close() }
 })
 
-test('v2 two independent questions use one form and request across five widths and both themes', { skip: !enabled, timeout: 180000 }, async () => {
+test('v2 two independent questions use one form and request across five widths and both themes', { skip: !enabled, timeout: 180000 }, async t => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+      t.diagnostic(`group matrix ${surface}/${theme}/${width}`)
       const { page, requests, errors } = await openFixture(browser, surface, width, theme, true)
       const card = '[data-presentation-id="question"]', first = `${card} [data-block-id="toString"]`, second = `${card} [data-block-id="pace"]`
+      await assertMixedRendering(page)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      assert.equal(await page.$$eval(`${card} input[type=radio]`, nodes => new Set(nodes.map(node => node.name)).size), 2, 'each question keeps a distinct native radio group')
       assert.equal(await page.$$eval(`${card} .agent-submit`, nodes => nodes.length), 1)
       assert.equal(await page.$eval(card, node => node.tagName), 'FORM')
       for (const id of ['diagram', 'steps', 'math']) assert.equal(await page.$(`[data-presentation-id="${id}"] .agent-submit`), null, 'read-only v2 presentation has no empty submit')
-      await page.click(`${first} .coach-options label:nth-of-type(5)`)
+      await page.locator(`${first} .coach-options label:nth-of-type(5)`).click()
+      await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${first} input[value=E]`)
       assert.equal(await page.$eval(`${card} .agent-submit`, node => node.disabled), true)
-      await page.click(`${second} .coach-options label:nth-of-type(2)`)
-      assert.equal(await page.$$eval(`${card} input:checked`, nodes => nodes.length), 2, 'radio groups select independently')
+      await page.locator(`${second} .coach-options label:nth-of-type(2)`).click()
+      await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${second} input[value=B]`)
+      assert.equal(await page.$$eval(`${card} input:checked`, nodes => nodes.length), 2, `${surface}/${theme}/${width}: radio groups select independently`)
       await page.type(`${first} textarea`, '先讲清我的疑问')
       await page.type(`${second} textarea`, '然后自己验证')
       assert.equal(requests.length, 0)
