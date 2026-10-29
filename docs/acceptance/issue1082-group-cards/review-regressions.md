@@ -805,3 +805,45 @@ not ok 209 - 拍题输入框在双主题手机、电脑和横屏均可录音回�
 ```
 
 当前矩阵测试SHA256：`3ea045887430d00e76bcad06cebc6fc617b22b686eac17fd984372df2c1adebf`。上述为测试场景同步修正与执行记录，不是新的产品行为变更或当前提交CI证明。
+
+
+## 4380正式CI与手机补拍坐标点击诊断
+
+正式入口20261030-022651-59426在干净4380d330执行backend/config/frontend部分范围；后端、配置、前端1263项及构建通过，浏览器480项479通过、手机补拍1项失败。普通/原生错题owner/PG浏览器2/2及拍题HTTP/PG浏览器1/1通过；整轮失败，不生成发布证明。原增加的上传响应检查通过，但不足以消除这次点击竞争，保留该事实。
+
+使用同一构建、同一真实Vue页面、同一合成夹具建立临时单用例诊断，只按名称选中`saved region crop layout mobile 1 images`；诊断不生成CI证明、不接模型或生产。命令形态：`TEST_BASE_URL=<任务随机静态端口> CHROME_EXECUTABLE_PATH=<已安装Chrome> node --experimental-strip-types --test --test-name-pattern='^saved region crop layout mobile 1 images$' /tmp/photo-crop-diagnostic.mjs`。复制测试的相对资源仍锚定原文件，仅加入被动click事件记录与失败快照。串行第2轮实际失败：
+
+```text
+TAP version 13
+# [DEBUG-photo] {"calls":["resume","upload"],"batch":{"id":"layout-batch","revision":8,"contractVersion":2,"acquisitionStatus":"collecting","decisionRevision":1,"mode":"collect","collectionStyle":"batch","targetNotebookId":null,"status":"draft","pages":[{"id":"p1","order":0,"width":1024,"height":1536},{"id":"p2","order":1,"width":1024,"height":1536}],"candidates":[{"id":"p1-q1","revision":4,"regions":[{"pageId":"p1","rect":{"x":153,"y":209,"width":766,"height":477}}],"selected":true,"status":"located","card":{"title":"试卷题 p1-1","type":"short_answer","subject":"数学","options":[],"userAnswer":""},"recognitionEvidence":null,"wrongQuestionId":null,"error":null,"verification":null},{"id":"p1-q2","revision":1,"regions":[{"pageId":"p1","rect":{"x":60,"y":650,"width":720,"height":400}}],"selected":true,"status":"ready","card":{"title":"试卷题 p1-2","type":"short_answer","subject":"数学","options":[],"userAnswer":""},"recognitionEvidence":{"complete":true,"missing":[],"answerStatus":"blank","source":"image"},"wrongQuestionId":null,"error":null}],"viewState":{"selectedCandidateId":"p1-q1","pageId":"p1","filter":"all","scrollTop":0}},"dom":{"clicks":[{"tag":"BUTTON","cls":"region-box active","text":""},{"tag":"BUTTON","cls":"collection-capture","text":"继续补拍"},{"tag":"svg","cls":{},"text":""},{"tag":"INPUT","cls":"","text":""},{"tag":"IMG","cls":"","text":""}],"camera":false,"body":"← 返回\\n拍题\\n2 页\\n解题\\n识别题目\\n1\\n2\\n继续拍\\n1\\n2\\n＋ 手动加框\\n拆成两题\\n\\n模型框不对时：先拆分或加框，再拖动边框微调；不需要的题取消收录即可。\\n\\n识别全部题目","button":"<button data-v-9fb227f1=\\"\\" type=\\"button\\" class=\\"capture-recognize\\">识别全部题目</button>","switches":0}}
+# Subtest: saved region crop layout mobile 1 images
+not ok 1 - saved region crop layout mobile 1 images
+  ---
+  duration_ms: 9378.458708
+  type: 'test'
+  location: '/private/tmp/photo-crop-diagnostic.mjs:673:72'
+  failureType: 'testCodeFailure'
+  error: 'Waiting failed: 8000ms exceeded'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    new WaitTask (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/lib/puppeteer/common/WaitTask.js:46:34)
+    IsolatedWorld.waitForFunction (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Realm.js:49:26)
+    CdpFrame.waitForFunction (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:580:43)
+    CdpFrame.<anonymous> (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/lib/puppeteer/util/decorators.js:101:27)
+    CdpPage.waitForFunction (file:///private/tmp/coach-group-cards-release/frontend/node_modules/puppeteer-core/lib/puppeteer/api/Page.js:1447:37)
+    TestContext.<anonymous> (file:///private/tmp/photo-crop-diagnostic.mjs:775:15)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9487.747333
+```
+
+证据区分：calls仅resume/upload、没有end，最后一次实际点击落在IMG；相机已关闭，按钮最终存在且未禁用。故本次8秒等待是原page.click在页面布局变化中按旧坐标点到图片，不能据此宣称后端识别或Agent失败。只将本例点击改为项目既有Puppeteer Locator，等待按钮位置稳定后真实鼠标点击；没有增加延时/超时、删断言、DOM代点或改产品源码。相同临时诊断仅换这一行，15轮均退出0，实际完成识别、回旧缩略图及原裁区保持断言。正式新提交仍须经标准入口，不把重复诊断拼为发布证明。

@@ -770,7 +770,7 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`sav
   if (initialCount === 1) {
    assert.equal((await savedUpload).status(), 200, 'the selected image is saved before requesting recognition')
    assert.equal(batch.pages.length, 2, 'the recognition action includes the newly selected page')
-   await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+   await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.locator('.capture-recognize').click()
    await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !document.querySelector('.region-box.active')?.disabled)
    assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2)
    await page.click('.page-switch button:first-child'); await page.waitForFunction(() => document.querySelector('.photo-workspace .region-index.active')?.textContent === '1')
