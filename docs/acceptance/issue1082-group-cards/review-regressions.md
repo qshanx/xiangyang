@@ -695,3 +695,51 @@ Core learning browser-postgres: FAIL — {"name":"browser-postgres","status":1,"
 ## 当前主干集成后的前端评审回归
 
 基于main `1fc043c0` 的当前集成源码，`--check frontend` 报告 `20261030-000842-44893`：前端1263项772通过、491条件跳过、0失败；浏览器480项中新增历史预读竞态两个用例均通过（stale group history / parallel card pre-reads）。该轮总计479通过、1个无产品代码变化的拍题补拍布局超时，因此不称整轮通过。拍题后续两个测试同步失败、改动和原始记录见[图片回归记录](../issue1109-photo-agent/image-recovery-20261029.md)，最终拍题细组335/335通过、0跳过。当前提交正式部分CI及实际owner浏览器仍由正式入口再核验，不能拼接诊断结果伪造通过证明。
+
+
+## 修正postData后的实际owner/PG原始通过结果
+
+正式评审指出此前只声明通过，没有归档修正后的原始结果。本节补齐已有原始文件，不重写之前postDataJSON失败，也不伪造正式凭据。标准 `--check browser-postgres` 报告20261029-225730-37358，退出0；当时恢复worktree的HEAD为c50e38f9、工作树含已整合main1fc及未提交的修复，属于诊断。下面列出的实际测试及关键生产文件，在该恢复worktree和已提交27ca65dd当前分支逐字节一致；本次新增photo-only源码不在此组回执/续聊分支。正式当前提交的完整部分CI/owner浏览器仍须独立通过。
+
+```text
+frontend/test/coach-agent-owner.browser.integration.spec.mjs 864800128a884f1fffa39c464800ed302d7c535c40c70f72d9aa0e8d8f942059
+frontend/src/views/student/AiTeacher.vue 7ad4ed68096d1b790b508e1bedae07127544da2004f5ba2a9cb4063549eda514
+frontend/src/views/student/WrongQuestionCoach.vue b9e761c194e4371b099505469b8e6ff3e30bc5648c5119b482d229aeefa947f1
+frontend/src/components/student/CoachAgentCard.vue 06ff8b7a5b23efa668a820d37ffa06f550dc4dfa8df747f073ff969c2f74c17f
+backend/src/student/student.service.ts 8cb64de5827d931b0df655896ce7efb273b357d0c66a06028f3a7dc9f36a0e56
+backend/src/student/wrong-question-conversation.ts 895f795b4028ed3f94f56f54f569927f57fa8b5b21c8e6b31f538f26a09945d2
+backend/test/fixtures/coach-agent-ui-server.ts 8365633d5f22650331b1f7ba0cf73a10ff01ca0354976e6fd95040428362225f
+```
+
+原始实际Vue/Controller/owner/PostgreSQL结果（含两入口部分旧v1卡提交剩余项及再次刷新回读）：
+
+```text
+TAP version 13
+# Subtest: Agent actual pages persist choices through real controllers and PostgreSQL in both entries
+ok 1 - Agent actual pages persist choices through real controllers and PostgreSQL in both entries
+  ---
+  duration_ms: 27663.56425
+  type: 'test'
+  ...
+# Agent real owner browser: ordinary
+# Agent real owner browser: wrong
+# verified: ordinary real owner v1 partial receipt reloads on v2 page, remaining block submits version1, and both original per-block receipts survive another reload
+# verified: wrong real owner v1 partial receipt reloads on v2 page, remaining block submits version1, and both original per-block receipts survive another reload
+# verified: real PG guide Agent map keeps one composer step entry at 390/1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt
+# Subtest: real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload
+ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload
+  ---
+  duration_ms: 6274.542125
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 34336.833916
+Core learning browser-postgres: PASS — {"name":"browser-postgres","status":0,"signal":null,"tests":2,"passed":2,"failed":0,"skipped":0,"cancelled":0,"todo":0,"success":true}
+```

@@ -61,9 +61,9 @@ not ok 467 - verified single-question intake uses the existing official Agent wi
   failureType: 'testCodeFailure'
   error: |-
     Expected values to be strictly equal:
-    
+
     1 !== 0
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 0
@@ -176,3 +176,143 @@ not ok 171 - new WrongBook capture enters manual collection before and after cho
 ## 拍题浏览器定向绿色结果
 
 `20261030-003834-96045` 经标准 `--check frontend-photo-study` 退出0：拍题单测与构建通过，真实Vue浏览器335/335通过、0失败/跳过。两个既有时序用例均通过；原手势/键盘调框、补拍页数与保存坐标、个人错题本URL选择和页面返回断言全部保留。未修改拍题产品UI，未增加超时、跳过或历史豁免。该检查仍为诊断，不代替当前提交最终部分CI签证、真实供应商图像质量或线上验收。
+
+
+## AC-15/16正式评审修复回归
+
+正式两轴原始结果见[当前评审](../issue1082-group-cards/review-20261030.md)。仅新增真实PG/Port/Runner回归后、修复前，标准入口报告20261030-010711-39169退出1：source-first组34项31通过3失败；单题report_uncertain已执行并持久化needs_review、具体缺失原因，刷新回读一致，零参考入队/正式错题。三个错误提示用例分别在model_unconfigured、empty_response和invalid_response返回旧泛化提示上失败。不是编译或依赖失败。
+
+同例测试SHA256：`307f5bf7a2c593bd8267ebafce8eaf9fcaeed623ac7876b8c37132f56a889096`。原始业务失败：
+
+```text
+not ok 8 - single-source unconfigured returns a safe actionable failure through the actual owner and PostgreSQL
+  ---
+  duration_ms: 57.882208
+  type: 'test'
+  location: '/private/tmp/coach-group-cards-release/backend/test/photo-source-first.postgres.integration.spec.ts:814:26'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + '识别失败，请重试'
+    - '识别服务的模型配置未通过，请联系管理员检查；原图已保留'
+         ^
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '识别服务的模型配置未通过，请联系管理员检查；原图已保留'
+  actual: '识别失败，请重试'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/private/tmp/coach-group-cards-release/backend/test/photo-source-first.postgres.integration.spec.ts:783:51)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Nest] 50245  - 10/30/2026, 1:08:01 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# [Nest] 50245  - 10/30/2026, 1:08:01 AM     LOG [StudentWrongQuestionAiAnalysisService] {"event":"wrong_question_ai_attempt","operation":"photo_question_recognize","traceId":"fa718bad-3a4c-447c-af66-474951fe27d5","attempt":1,"modelId":30,"elapsedMs":1,"outcome":"gateway_or_internal_failure"}
+# Subtest: single-source empty_response returns a safe actionable failure through the actual owner and PostgreSQL
+not ok 9 - single-source empty_response returns a safe actionable failure through the actual owner and PostgreSQL
+  ---
+  duration_ms: 58.712083
+  type: 'test'
+  location: '/private/tmp/coach-group-cards-release/backend/test/photo-source-first.postgres.integration.spec.ts:814:26'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + '识别失败，请重试'
+    - '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
+  actual: '识别失败，请重试'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/private/tmp/coach-group-cards-release/backend/test/photo-source-first.postgres.integration.spec.ts:783:51)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# [Nest] 50245  - 10/30/2026, 1:08:01 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# [Nest] 50245  - 10/30/2026, 1:08:01 AM     LOG [StudentWrongQuestionAiAnalysisService] {"event":"wrong_question_ai_attempt","operation":"photo_question_recognize","traceId":"d5168cef-c768-4708-91b9-d3edcadcb48e","attempt":1,"modelId":31,"elapsedMs":2,"outcome":"gateway_or_internal_failure"}
+# Subtest: single-source invalid_response returns a safe actionable failure through the actual owner and PostgreSQL
+not ok 10 - single-source invalid_response returns a safe actionable failure through the actual owner and PostgreSQL
+  ---
+  duration_ms: 58.885958
+  type: 'test'
+  location: '/private/tmp/coach-group-cards-release/backend/test/photo-source-first.postgres.integration.spec.ts:814:26'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+
+    + '识别失败，请重试'
+    - '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
+  actual: '识别失败，请重试'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (/private/tmp/coach-group-cards-release/backend/test/photo-source-first.postgres.integration.spec.ts:783:51)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..10
+# tests 34
+# suites 0
+# pass 31
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 7921.177625
+
+```
+
+
+修复后相同测试文件的标准入口 `20261030-011016-51730` 退出0：source-first真实PG组34/34通过、0跳过，含report_uncertain回读、配置缺失和Runner空/非法输出三类恢复提示，无参考入队或正式收录；拍题PG阶段整体77项76通过、1真实图片条件跳过。模块974项928通过、46环境条件跳过，0失败；后端构建通过。测试SHA256仍为 `307f5bf7a2c593bd8267ebafce8eaf9fcaeed623ac7876b8c37132f56a889096`，未改红例断言。下面保留新增四个实际链路用例原始结果；完整当前提交证明与线上质量分别记录。
+
+```text
+# Subtest: single-source report_uncertain uses the actual Runner and official Port then restores the review reason without reference enrollment
+ok 7 - single-source report_uncertain uses the actual Runner and official Port then restores the review reason without reference enrollment
+  ---
+  duration_ms: 73.89575
+  type: 'test'
+  ...
+# [Nest] 62807  - 10/30/2026, 1:11:07 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# Subtest: single-source unconfigured returns a safe actionable failure through the actual owner and PostgreSQL
+ok 8 - single-source unconfigured returns a safe actionable failure through the actual owner and PostgreSQL
+  ---
+  duration_ms: 61.095583
+  type: 'test'
+  ...
+# [Nest] 62807  - 10/30/2026, 1:11:07 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# [Nest] 62807  - 10/30/2026, 1:11:07 AM     LOG [StudentWrongQuestionAiAnalysisService] {"event":"wrong_question_ai_attempt","operation":"photo_question_recognize","traceId":"e066ac5a-97a0-417f-b1ce-0cb842e01552","attempt":1,"modelId":30,"elapsedMs":1,"outcome":"gateway_or_internal_failure"}
+# Subtest: single-source empty_response returns a safe actionable failure through the actual owner and PostgreSQL
+ok 9 - single-source empty_response returns a safe actionable failure through the actual owner and PostgreSQL
+  ---
+  duration_ms: 63.919333
+  type: 'test'
+  ...
+# [Nest] 62807  - 10/30/2026, 1:11:07 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# [Nest] 62807  - 10/30/2026, 1:11:07 AM     LOG [StudentWrongQuestionAiAnalysisService] {"event":"wrong_question_ai_attempt","operation":"photo_question_recognize","traceId":"4e651a39-2671-416d-bc70-92f5b9f31ce4","attempt":1,"modelId":31,"elapsedMs":2,"outcome":"gateway_or_internal_failure"}
+# Subtest: single-source invalid_response returns a safe actionable failure through the actual owner and PostgreSQL
+ok 10 - single-source invalid_response returns a safe actionable failure through the actual owner and PostgreSQL
+  ---
+  duration_ms: 89.970958
+  type: 'test'
+  ...
+1..10
+# tests 34
+# suites 0
+# pass 34
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8013.974333
+```

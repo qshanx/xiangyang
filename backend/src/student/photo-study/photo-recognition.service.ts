@@ -178,11 +178,11 @@ export class PhotoRecognitionService {
       }
     } catch (error) {
       const diagnostic = wrongQuestionRequestError(error)
-      const failureMessage = diagnostic.upstreamStatus === 401 || diagnostic.upstreamStatus === 403
+      const failureMessage = diagnostic.upstreamStatus === 401 || diagnostic.upstreamStatus === 403 || ['model_unconfigured', 'agent_route_unavailable'].includes(diagnostic.failure)
         ? '识别服务的模型配置未通过，请联系管理员检查；原图已保留'
         : diagnostic.upstreamStatus === 429 ? '识别服务繁忙，请稍后重试；原图已保留'
         : ['timeout', 'upstream_timeout', 'first_content_timeout'].includes(diagnostic.failure) ? '识别超时，原图已保留，请重试识别'
-        : ['invalid_response', 'invalid_provider_response', 'invalid_gateway_response', 'empty_content'].includes(diagnostic.failure)
+        : ['invalid_response', 'invalid_provider_response', 'invalid_gateway_response', 'empty_content', 'empty_response', 'budget_exceeded'].includes(diagnostic.failure)
           ? '模型没有返回完整题目，原图已保留，可重试识别或调整题框'
           : '识别失败，请重试'
       const message = error instanceof BadRequestException || error instanceof ConflictException || error instanceof WrongQuestionAnalysisUnavailableError && (/官方接口|未配置可用的图片模型|^拍题模型配置(?:或能力)?已改变|^拍题模型的图像与工具能力尚未验证/.test(error.message) || ['核对参考答案阶段：correctAnswer与options标签不匹配', '题面仍缺必要条件，请补拍或补录', PHOTO_CHOICE_OPTIONS_ERROR].includes(error.message))
