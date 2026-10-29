@@ -98,6 +98,7 @@
 .message-row.user .msg-att-size { color: var(--workspace-muted); font-size: 12px; }
 .message-row.assistant .msg-bubble { padding: 8px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; max-width: 100%; }
 .msg-text, .message-row.user .msg-text { max-width: none; color: var(--workspace-ink); overflow-wrap: anywhere; overflow: visible; font-size: 17px; line-height: 1.8; }
+.message-row.assistant .msg-text { max-width: 44em; letter-spacing: .01em; }
 .message-row.user .msg-bubble { position: relative; padding-right: 58px; background: #edf1f4; color: var(--workspace-ink); max-width: 85%; border-radius: 16px 16px 4px 16px; }
 .message-row.user .msg-row-actions { position: absolute; right: 8px; bottom: 6px; margin: 0; }
 .msg-action-btn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--workspace-muted); }
@@ -132,9 +133,10 @@
 .msg-text :deep(blockquote p) { margin: 0; }
 .msg-text :deep(hr) { margin: 24px 0; height: 1px; border: 0; background: var(--workspace-line); }
 .msg-text :deep(.katex-display) { margin: 18px 0; padding: 6px 0; background: transparent; border: 0; border-radius: 0; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
-.msg-text :deep(table) { display: block; max-width: 100%; min-width: 0; width: max-content; overflow-x: auto; margin: 18px 0; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-panel); box-shadow: none; font-size: 14px; }
+.msg-text :deep(table) { display: block; max-width: 100%; min-width: 0; width: max-content; overflow-x: auto; margin: 20px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 1em; }
 .msg-text :deep(th), .msg-text :deep(td) { min-width: 100px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--workspace-line); color: var(--workspace-ink); }
-.msg-text :deep(th) { background: var(--workspace-tint); font-weight: 600; text-align: left; }
+.msg-text :deep(thead) { background: transparent; }
+.msg-text :deep(th) { background: transparent; font-weight: 700; text-align: left; }
 .msg-text :deep(tr:last-child td) { border-bottom: 0; }
 .msg-text :deep(pre) { max-width: 100%; overflow-x: auto; padding: 18px; border: 1px solid var(--workspace-line); border-radius: 8px; background: var(--workspace-sidebar); color: var(--workspace-ink); }
 .msg-text :deep(code) { background: var(--workspace-tint); color: var(--workspace-green); font-size: .88em; }
@@ -185,7 +187,8 @@
 .create-project-button, .composer-toolbar .model-name, .composer-toolbar .model-arrow { color: var(--workspace-green); }
 .learning-project-item .project-conversation.active { background: var(--workspace-tint); color: var(--workspace-green); }
 .input-area > :deep(.conversation-help .prompts button), .composer-shell .chat-input::placeholder { color: var(--workspace-muted); }
-.message-row.assistant .msg-text :deep(tr:nth-child(even)) { background: var(--workspace-sidebar); }
+.message-row.assistant .msg-text :deep(tr:nth-child(even)),
+.message-row.assistant .msg-text :deep(tbody tr:hover) { background: transparent; }
 .ai-teacher-page :focus-visible { outline: 2px solid var(--workspace-green); outline-offset: 2px; }
 @media (max-width: 768px) {
   .coach-workspace-brand { display: none; }
