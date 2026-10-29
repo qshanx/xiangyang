@@ -7,7 +7,7 @@ import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
-import { coachAgentText } from './coach-agent-state'
+import { coachAgentText, supportsCoachAgentUi } from './coach-agent-state'
 import { coachLatencyTrace } from './ai-coach-client-latency'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentReadAloudService } from './student-read-aloud.service'
@@ -321,7 +321,7 @@ export class StudentController {
   async getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query() rawQuery: unknown) {
     try {
       const query = this.readMessageQuery(rawQuery)
-      const agentUiVersion = (rawQuery as any)?.agentUiVersion === '1' ? 1 : undefined
+      const agentUiVersion = (rawQuery as any)?.agentUiVersion === '2' ? 2 : (rawQuery as any)?.agentUiVersion === '1' ? 1 : undefined
       const base = {
         view: 'tutor_conversation_messages' as const,
         actor: { actorId: `student:${req.user.id}`, role: 'student' as const },
@@ -413,7 +413,7 @@ export class StudentController {
     if (raw === undefined) return { paginated: false }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) this.invalidMessageQuery()
     const query = raw as Record<string, unknown>
-    if (query.agentUiVersion !== undefined && query.agentUiVersion !== '1') this.invalidMessageQuery()
+    if (query.agentUiVersion !== undefined && query.agentUiVersion !== '1' && query.agentUiVersion !== '2') this.invalidMessageQuery()
     const keys = Object.keys(query).filter(key => key !== 'agentUiVersion')
     if (keys.length === 0) return { paginated: false }
     if (keys.some(key => key !== 'cursor' && key !== 'limit' && key !== 'direction')) this.invalidMessageQuery()
@@ -434,14 +434,14 @@ export class StudentController {
     throw new LearningCoreError('invalid_command', '会话消息查询无效')
   }
 
-  private toLegacyMessage(sessionId: number, message: TutorConversationMessagesProjection['messages'][number], agentUiVersion?: 1) {
+  private toLegacyMessage(sessionId: number, message: TutorConversationMessagesProjection['messages'][number], agentUiVersion?: 1 | 2) {
     return {
       id: Number(message.messageRef.slice('student-v1-message:'.length)),
       sessionId,
       role: message.role,
-      content: agentUiVersion === 1 || !message.agentUi ? message.content : coachAgentText(message.content, message.agentUi),
-      ...(agentUiVersion === 1 && message.agentUi ? { agentUi: message.agentUi } : {}),
-      ...(agentUiVersion === 1 && message.agentRetry ? { agentRetry: message.agentRetry } : {}),
+      content: supportsCoachAgentUi(message.agentUi, agentUiVersion) || !message.agentUi ? message.content : coachAgentText(message.content, message.agentUi),
+      ...(supportsCoachAgentUi(message.agentUi, agentUiVersion) && message.agentUi ? { agentUi: message.agentUi } : {}),
+      ...(message.agentRetry && (agentUiVersion === 2 || agentUiVersion === 1 && message.agentRetry.version === 1) ? { agentRetry: message.agentRetry } : {}),
       attachments: message.attachments,
       sources: message.sources,
       contentType: message.contentType,
@@ -454,7 +454,7 @@ export class StudentController {
     }
   }
 
-  private async overlayTutorFeedback(sessionId: number, learnerId: number, messages: TutorConversationMessagesProjection['messages'], agentUiVersion?: 1) {
+  private async overlayTutorFeedback(sessionId: number, learnerId: number, messages: TutorConversationMessagesProjection['messages'], agentUiVersion?: 1 | 2) {
     const answerRefs = messages.flatMap(message => message.answerRef ? [message.answerRef] : [])
     let overlay: Map<string, any> | null = null
     try { overlay = this.tutorQualityFeedback ? await this.tutorQualityFeedback.history({ learnerRef: `student:${learnerId}`, answerRefs }) : null } catch { overlay = null }
@@ -766,7 +766,9 @@ export class StudentController {
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req), { signal: abort.signal })) {
         if (abort.signal.aborted) return
         if (event.type === 'agent_ui') {
-          res.write('event: agent_ui\ndata: ' + JSON.stringify({ agentUi: event.agentUi, ...(event.agentUiUpdates ? { agentUiUpdates: event.agentUiUpdates } : {}) }) + '\n\n')
+          if (!supportsCoachAgentUi(event.agentUi, dto.agentUiVersion)) continue
+          const agentUiUpdates = event.agentUiUpdates?.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion))
+          res.write('event: agent_ui\ndata: ' + JSON.stringify({ agentUi: event.agentUi, ...(agentUiUpdates?.length ? { agentUiUpdates } : {}) }) + '\n\n')
           continue
         }
         if (event.type === 'text_delta') {
@@ -787,8 +789,8 @@ export class StudentController {
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
-          ...(legacyResponse?.agentUi ? { agentUi: legacyResponse.agentUi } : {}),
-          ...(legacyResponse?.agentUiUpdates ? { agentUiUpdates: legacyResponse.agentUiUpdates } : {}),
+          ...(supportsCoachAgentUi(legacyResponse?.agentUi, dto.agentUiVersion) ? { agentUi: legacyResponse!.agentUi } : {}),
+          ...(Array.isArray(legacyResponse?.agentUiUpdates) ? { agentUiUpdates: legacyResponse.agentUiUpdates.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion)) } : {}),
           ...(legacyResponse?.attachments ? { attachments: legacyResponse.attachments } : {}),
           ...this.toLegacyReplyIdentity(event.outcome),
           ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),

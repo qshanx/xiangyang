@@ -624,7 +624,7 @@ test('历史模块按最近页打开，更早页失败可重试且不重复消�
     await request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) }); return true
   } }, async page => {
     await page.waitForSelector('.load-earlier')
-    assert.deepEqual(reads[0], { limit: '30', direction: 'older', agentUiVersion: '1' })
+    assert.deepEqual(reads[0], { limit: '30', direction: 'older', agentUiVersion: '2' })
     assert.equal(await page.$$eval('.message-row', rows => rows.length), 30)
     await page.$eval('.messages-area', el => { el.scrollTo({ top: 0, behavior: 'instant' }) })
     await page.click('.load-earlier')

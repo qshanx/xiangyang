@@ -296,7 +296,13 @@ test('new WrongBook capture enters manual collection before and after choosing a
       if (chooseNotebook) {
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-        const personalOption = await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].find(option => option.getBoundingClientRect().height && option.textContent.trim() === '数学（个人本）'))
+        const personalOption = await page.waitForFunction(() => {
+          const option = [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].find(option => option.getBoundingClientRect().height && option.textContent.trim() === '数学（个人本）')
+          const menu = option?.closest('.wrongbook-picker-menu')
+          if (!option || !menu || menu.getAnimations().some(animation => animation.playState === 'running')) return false
+          const rect = option.getBoundingClientRect(), target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          return target === option || option.contains(target) ? option : false
+        })
         await personalOption.asElement().click(); await personalOption.dispose()
         await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
         assert.match(await page.$eval('.notebook-picker', node => node.textContent), /数学/)
@@ -756,12 +762,15 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`sav
   if (initialCount === 3) { await page.click('.page-switch button:first-child'); await page.waitForFunction(() => document.querySelector('.photo-workspace .region-index.active')?.textContent === '1'); assert.equal(await page.$$eval('.photo-workspace .region-box', boxes => boxes.length), 2); assert.equal(await page.$eval('.page-switch button:first-child', button => button.getAttribute('aria-pressed')), 'true') }
   await page.click('.collection-capture')
   await page.waitForSelector(mobile ? '.photo-camera' : '.capture-toolbar > button:not(:disabled)')
+  const savedUpload = initialCount === 1 ? page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/pages')) : null
   if (mobile) {
    assert.equal(await page.$('.camera-next'), null, 'camera only captures; business actions stay below the crop')
    const chooser = page.waitForFileChooser(); await page.click('.photo-camera [aria-label="从相册选图"]'); await (await chooser).accept([fileURLToPath(fixture)])
   } else { const chooser = page.waitForFileChooser(); await page.click('.capture-toolbar > button'); await (await chooser).accept([fileURLToPath(fixture)]) }
   if (initialCount === 1) {
-   await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+   assert.equal((await savedUpload).status(), 200, 'the selected image is saved before requesting recognition')
+   assert.equal(batch.pages.length, 2, 'the recognition action includes the newly selected page')
+   await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.locator('.capture-recognize').click()
    await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !document.querySelector('.region-box.active')?.disabled)
    assert.equal(batch.pages.length, 2); assert.equal(await page.$('.photo-camera'), null); assert.equal(await page.$$eval('.page-switch button', buttons => buttons.length), 2)
    await page.click('.page-switch button:first-child'); await page.waitForFunction(() => document.querySelector('.photo-workspace .region-index.active')?.textContent === '1')

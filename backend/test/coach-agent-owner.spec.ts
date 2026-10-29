@@ -2,11 +2,11 @@ import 'reflect-metadata'
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { StudentCoachAgentOwner } from '../src/student/student-coach-agent'
-import { applyAgentSubmission, coachAgentHistory, newCoachAgentState, publicCoachAgentMessage } from '../src/student/coach-agent-state'
+import { applyAgentSubmission, coachAgentHistory, newCoachAgentState, publicCoachAgentMessage, readCoachAgentState, submissionFingerprint } from '../src/student/coach-agent-state'
 import { CoachAgentRunner, coachToolFingerprint, type CoachAgentExecution } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { WrongQuestionConversationSession } from '../src/student/wrong-question-conversation'
-import type { CoachUiInput } from '../src/learning-core/public/v1/coach-agent-ui'
+import type { CoachUiInput, CoachUiSubmission } from '../src/learning-core/public/v1/coach-agent-ui'
 
 const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
   options: ['读题', '条件', '公式', '计算', '检查'].map((label, index) => ({ id: `o${index}`, label })), allowNotes: true }] }
@@ -16,8 +16,8 @@ function call(signal = new AbortController().signal): CoachAgentExecution {
   return { runId: 'run-1', callId: tool.id, name: COACH_UI_TOOL.name, input: card, inputFingerprint: coachToolFingerprint(COACH_UI_TOOL.name, card),
     call: tool, assistantMessage: assistant, transcript: [assistant], afterTextOffset: 0, signal }
 }
-function ownerFixture() {
-  let rows: any[] = [{ id: 11, sessionId: 7, role: 'assistant', content: '', contentType: 'process_pending', agentState: newCoachAgentState('run-1') }]
+function ownerFixture(uiVersion: 1 | 2 = 1) {
+  let rows: any[] = [{ id: 11, sessionId: 7, role: 'assistant', content: '', contentType: 'process_pending', agentState: newCoachAgentState('run-1', uiVersion) }]
   let failCommit = false
   const table = (values: any[]) => ({
     findFirst: async ({ where }: any) => values.find(row => row.sessionId === where.sessionId && (!where.id || row.id === where.id)
@@ -140,7 +140,7 @@ test('提交从持久卡片还原原话，同键重放且异输入/失效版本/
   assert.throws(() => applyAgentSubmission(f.rows()[0].agentState, { ...submission, requestId: 'submission-2', version: 2 as any }), /已变化/)
 })
 
-function wrongFixture() {
+function wrongFixture(input: CoachUiInput = card) {
   const row: any = { id: 7, userId: 8, coachingState: null, userAnswer: '', question: { title: '合成数学题', options: [] } }
   const prisma: any = { wrongQuestion: {
     findFirst: async ({ where }: any) => where.id === 7 && where.userId === 8 ? structuredClone(row) : null,
@@ -156,7 +156,7 @@ function wrongFixture() {
     calls++; inputs.push(request)
     yield { content: '', model: 'test-model' }
     if (calls === 1) {
-      yield { content: '', toolCallDeltas: [{ index: 0, id: 'call-1', function: { name: COACH_UI_TOOL.name, arguments: JSON.stringify(card) } }] }
+      yield { content: '', toolCallDeltas: [{ index: 0, id: 'call-1', function: { name: COACH_UI_TOOL.name, arguments: JSON.stringify(input) } }] }
       yield { content: '', finishReason: 'tool_calls' }
     } else { yield { content: '我们一起检查符号。' }; yield { content: '', finishReason: 'stop' } }
   } }
@@ -205,4 +205,72 @@ test('错题停止和过期恢复同步私有运行状态，保留已提交工�
   assistant = f.row.coachingState.conversation.messages[1]
   assert.equal(assistant.status, 'failed'); assert.equal(assistant.agentState.status, 'failed')
   assert.equal(assistant.agentState.receipts.length, 1)
+})
+
+const groupCard: CoachUiInput = { layout: 'grid', blocks: [...card.blocks,
+  { id: 'plan', type: 'fill_blank', purpose: 'diagnostic', prompt: '准备如何检查？', fields: [{ id: 'method', label: '方法' }, { id: 'why', label: '理由' }], allowNotes: true },
+  { id: 'steps', type: 'steps', title: '检查', items: [{ title: '读题', description: '先看条件。' }] },
+] }
+function groupSubmission(presentationId: string, requestId = 'group-submit'): CoachUiSubmission & { version: 2 } {
+  return { presentationId, version: 2, requestId, answers: [
+    { blockId: 'difficulty', optionId: 'o3', notes: '负号' },
+    { blockId: 'plan', values: { method: '逐步代入', why: '核对条件' }, notes: '保留原话' },
+  ] }
+}
+test('v2 group owner saves one complete receipt, replays order independent answers, and rejects all partial/extra/stale/conflicting writes', async () => {
+  const f = ownerFixture(2), input = groupCard
+  const created = await f.owner.execute({ ...call(), input, inputFingerprint: coachToolFingerprint(COACH_UI_TOOL.name, input) }, async () => null)
+  assert.equal(created.presentation!.version, 2)
+  const submission = groupSubmission(created.presentation!.id)
+  for (const invalid of [
+    { ...submission, answers: submission.answers.slice(0, 1) },
+    { ...submission, answers: [...submission.answers, { blockId: 'steps', optionId: 'o3' }] },
+    { ...submission, answers: [submission.answers[0], submission.answers[0]] },
+    { ...submission, answers: [submission.answers[0], { ...submission.answers[1], values: { method: '逐步代入' } }] },
+    { ...submission, version: 1, blockId: 'difficulty', optionId: 'o3', answers: undefined },
+  ]) {
+    await assert.rejects(StudentCoachAgentOwner.submit(f.tx(), 7, invalid as any))
+    assert.equal(f.rows()[0].agentState.ui.presentations[0].submissions.length, 0)
+  }
+  const first = await StudentCoachAgentOwner.submit(f.tx(), 7, submission)
+  assert.match(first.content, /我的回答：计算/); assert.match(first.content, /方法：逐步代入；理由：核对条件/); assert.match(first.content, /保留原话/)
+  const reordered = { ...submission, answers: [
+    { ...submission.answers[1], values: { why: '核对条件', method: '逐步代入' } }, submission.answers[0],
+  ] }
+  assert.equal(submissionFingerprint(submission), submissionFingerprint(reordered))
+  assert.deepEqual(await StudentCoachAgentOwner.submit(f.tx(), 7, reordered), first)
+  await assert.rejects(StudentCoachAgentOwner.submit(f.tx(), 7, { ...submission, answers: [submission.answers[0], { ...submission.answers[1], notes: 'changed' }] }), /不同回答/)
+  await assert.rejects(StudentCoachAgentOwner.submit(f.tx(), 7, { ...submission, requestId: 'another-group' }), /已变化/)
+  await assert.rejects(StudentCoachAgentOwner.submit(f.tx(), 9, submission), /无权/)
+  const state = f.rows()[0].agentState
+  assert.equal(state.ui.presentations[0].submissions.length, 1); assert.ok(readCoachAgentState(state))
+  state.status = 'failed'; state.submission = submission
+  for (const version of [false, 1] as const) {
+    const plain = publicCoachAgentMessage(f.rows()[0], version)
+    assert.equal('agentUi' in plain, false); assert.equal('agentRetry' in plain, false)
+    assert.match(plain.content!, /逐步代入/); assert.match(plain.content!, /保留原话/)
+  }
+  assert.deepEqual(publicCoachAgentMessage(f.rows()[0], 2).agentRetry, submission)
+})
+
+test('v2 wrong conversation validates complete group before CAS, saves one logical turn and restores all original answers', async () => {
+  const f = wrongFixture(groupCard)
+  const request = { action: 'conversation_send', stage: 'guide', message: '一起看看', requestId: 'group-first', agentUiVersion: 2 }
+  await f.service.action(8, 7, request)
+  const initial = await f.service.read(8, 7), presentation = initial.messages[1].agentUi!.presentations[0]
+  assert.equal(presentation.version, 2)
+  const submission = groupSubmission(presentation.id)
+  const before = structuredClone(f.row.coachingState)
+  await assert.rejects(f.service.action(8, 7, { ...request, requestId: submission.requestId, message: '', agentSubmission: { ...submission, answers: submission.answers.slice(1) } }))
+  assert.deepEqual(f.row.coachingState, before)
+  const submit = { ...request, requestId: submission.requestId, message: '', agentSubmission: submission }
+  await f.service.action(8, 7, submit)
+  const saved = await f.service.read(8, 7)
+  assert.equal(saved.messages.length, 4); assert.equal(saved.messages[1].agentUi!.presentations[0].submissions.length, 1)
+  assert.match(saved.messages[2].content, /逐步代入/); assert.match(saved.messages[2].content, /保留原话/)
+  assert.match(JSON.stringify(f.inputs[1]), /逐步代入/); assert.match(JSON.stringify(f.inputs[1]), /核对条件/)
+  const calls = f.calls(); await f.service.action(8, 7, { ...submit, agentSubmission: { ...submission, answers: [...submission.answers].reverse() } })
+  assert.equal(f.calls(), calls); assert.equal((await f.service.read(8, 7)).messages.length, 4)
+  await assert.rejects(f.service.action(8, 7, { ...submit, agentSubmission: { ...submission, answers: [submission.answers[0], { ...submission.answers[1], notes: 'changed' }] } }), /不同回答/)
+  assert.equal(f.row.coachingState.conversation.practiceSubmissions, undefined)
 })

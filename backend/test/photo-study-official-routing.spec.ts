@@ -1,4 +1,8 @@
 import { test } from 'node:test'
+import { photoOfficialRoute } from '../src/ai-models/adapters/photo-official-chat-completion.adapter'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
+import sharp = require('sharp')
 import * as assert from 'node:assert/strict'
 import { encrypt } from '../src/common/crypto.util'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -38,7 +42,7 @@ function fixture(apiEndpoint = endpoint, provider = 'deepseek') {
         ? card : { solvable: true, correctAnswer: 'x=4', analysis: '等式两边减3，再除以2。' }
       return new Response(JSON.stringify({ content: JSON.stringify(content) }))
     })
-  return { service, stats: () => ({ gatewayCalls, directCalls, destinations }), fail: () => { failDirect = true } }
+  return { service, stats: () => ({ gatewayCalls, directCalls, destinations }), fail: () => { failDirect = true }, model }
 }
 
 test('photo source recognition keeps the official transport while the coach gateway is enabled', async () => {
@@ -81,4 +85,46 @@ test('an official photo failure does not fall back to the coach gateway', async 
   await assert.rejects(f.service.recognizePhotoStudyQuestionSource({ mimeType: 'image/png', data: Buffer.from('synthetic-image') }))
   assert.equal(f.stats().directCalls, 1)
   assert.equal(f.stats().gatewayCalls, 0)
+})
+
+
+function verifyPhotoModel(model: any) {
+  const route = photoOfficialRoute(model)
+  model.photoAgentCapability = { protocolVersion: 1, ...{ alias: route.modelAlias, routeRevision: route.routeRevision }, configFingerprint: modelAgentFingerprint(model),
+    verifiedAt: new Date().toISOString(), tools: true, streaming: true, vision: true, actualModel: model.modelCode,
+    evidence: { ...syntheticAgentEvidence(model.modelCode), environment: 'configured-photo-official' } }
+  return route
+}
+
+test('verified single-question intake uses the existing official Agent without a legacy JSON dispatch or premature answer', async () => {
+  const f = fixture(), route = verifyPhotoModel(f.model)
+  let agentCalls = 0, checks = 0
+  f.service.preparePhotoPageAgent = async () => ({ ...route, actualModel: 'deepseek-flash', binding: { modelId: f.model.id },
+    assertActive: async (signal: AbortSignal) => { signal.throwIfAborted(); checks++ },
+    port: { stream: async function* (input: any) {
+      agentCalls++
+      assert.equal(input.modelAlias, route.modelAlias); assert.equal(input.expectedRouteRevision, route.routeRevision)
+      assert.equal(input.toolChoice, 'auto')
+      assert.ok(input.tools.some((tool: any) => tool.function.name === 'propose_question_source'))
+      yield { model: 'deepseek-flash', content: '', finishReason: 'tool_calls', toolCallDeltas: [{ index: 0, id: 'source-repair', type: 'function', function: {
+        name: 'propose_question_source', arguments: JSON.stringify({ card: { title: card.title, type: card.type, subject: card.subject, options: card.options, userAnswer: card.userAnswer }, complete: true, missing: [], answerStatus: 'readable' }),
+      } }] }
+    } } } as any)
+  const data = await sharp({ create: { width: 600, height: 100, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  const source = await f.service.recognizePhotoStudyQuestionSource({ mimeType: 'image/png', data }, new AbortController().signal)
+  assert.equal(source.displayCard.title, card.title); assert.equal(source.rawCard.userAnswer, card.userAnswer)
+  assert.equal(source.rawCard.correctAnswer, ''); assert.equal(source.rawCard.analysis, ''); assert.equal(source.requiresReference, true)
+  assert.equal(source.rawCard.recognitionEvidence?.complete, true)
+  assert.equal(f.stats().directCalls, 0); assert.equal(f.stats().gatewayCalls, 0); assert.equal(agentCalls, 1)
+  assert.ok(checks > 0, 'the selected model binding is checked before returning a result')
+})
+
+test('a verified Agent transport failure never falls back to legacy JSON or another model', async () => {
+  const f = fixture(), route = verifyPhotoModel(f.model)
+  let calls = 0
+  f.service.preparePhotoPageAgent = async () => ({ ...route, actualModel: 'deepseek-flash', binding: { modelId: f.model.id }, assertActive: async () => {},
+    port: { stream: async function* () { calls++; throw new Error('synthetic upstream rejected'); } } } as any)
+  const data = await sharp({ create: { width: 30, height: 30, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  await assert.rejects(f.service.recognizePhotoStudyQuestionSource({ mimeType: 'image/png', data }), /synthetic upstream rejected/)
+  assert.equal(calls, 1); assert.equal(f.stats().directCalls, 0); assert.equal(f.stats().gatewayCalls, 0)
 })

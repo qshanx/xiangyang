@@ -65,6 +65,27 @@ export async function cropRegions(regions: Region[], pages: Array<{ id: string; 
     top += region.rect.height
   }
   const data = await sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).composite(layers).jpeg({ quality: 88 }).toBuffer()
-  if (data.length > 10 * 1024 * 1024) throw new BadRequestException('题目图片过大，请缩小范围')
-  return { mimeType: 'image/jpeg', data }
+  return preparePhotoModelImage({ mimeType: 'image/jpeg', data })
+}
+
+
+/** Model-only copy. Official limits: https://api-docs.deepseek.com/guides/vision/ . */
+export async function preparePhotoModelImage(image: { mimeType: string; data: Buffer }, signal?: AbortSignal): Promise<{ mimeType: 'image/jpeg'; data: Buffer }> {
+  signal?.throwIfAborted()
+  try {
+    const metadata = await sharp(image.data, { limitInputPixels: 100_000_000, failOn: 'warning' }).metadata()
+    if (!['jpeg', 'png', 'webp'].includes(metadata.format || '') || !metadata.width || !metadata.height
+      || metadata.width > 20000 || metadata.height > 20000 || (metadata.pages || 1) !== 1) throw new Error('unsupported image')
+    signal?.throwIfAborted()
+    if (metadata.format === 'jpeg' && (!metadata.orientation || metadata.orientation === 1)
+      && metadata.width <= 8192 && metadata.height <= 8192 && image.data.length <= 10 * 1024 * 1024) return { mimeType: 'image/jpeg', data: image.data }
+    // Bounded passes retain the most detailed copy that fits. Never enlarge or stretch a narrow question.
+    for (const [side, quality] of [[8192, 88], [4096, 80], [2048, 80]]) {
+      const data = await sharp(image.data, { limitInputPixels: 100_000_000, failOn: 'warning' }).rotate().flatten({ background: '#ffffff' })
+        .resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true }).jpeg({ quality }).toBuffer()
+      signal?.throwIfAborted()
+      if (data.length <= 10 * 1024 * 1024) return { mimeType: 'image/jpeg', data }
+    }
+  } catch (error) { signal?.throwIfAborted(); throw new BadRequestException('题图无法读取，请换一张清晰的 JPEG、PNG 或 WebP 图片') }
+  throw new BadRequestException('题图处理后仍过大，请分题拍摄')
 }

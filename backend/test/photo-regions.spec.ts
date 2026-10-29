@@ -125,3 +125,25 @@ for (const fixture of [
   assert.ok(countColor(0, 144, 200, 64, [194, 65, 12]) >= 80, 'question text remains after the complete material')
   assert.equal(countColor(0, 0, 216, 144, [194, 65, 12]), 0, 'question text is not substituted for the diagram')
 })
+
+
+for (const [width, height] of [[9000, 120], [120, 9000]]) {
+  test(`model image copy fits official limits without changing ${width}x${height} source coordinates`, async () => {
+    const data = await sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).png().toBuffer()
+    const original = Buffer.from(data), rect = { x: 0, y: 0, width, height }
+    const result = await cropRegions([{ pageId: 'original', rect }], [{ id: 'original', width, height, data }])
+    const metadata = await sharp(result.data).metadata()
+    assert.ok(metadata.width! <= 8192 && metadata.height! <= 8192, 'model input must fit the official per-side limit')
+    assert.ok(Math.abs(metadata.width! / metadata.height! - width / height) / (width / height) < 0.01, 'the model copy preserves the aspect ratio')
+    assert.deepEqual(data, original, 'saved source bytes remain untouched')
+    assert.deepEqual(rect, { x: 0, y: 0, width, height }, 'the saved source coordinate system is not scaled')
+  })
+}
+
+test('a valid narrow question remains its original proportions and is never stretched to a guessed minimum', async () => {
+  const width = 689, height = 92
+  const data = await sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).png().toBuffer()
+  const result = await cropRegions([{ pageId: 'p', rect: { x: 0, y: 0, width, height } }], [{ id: 'p', width, height, data }])
+  const meta = await sharp(result.data).metadata()
+  assert.deepEqual([meta.width, meta.height], [width, height])
+})

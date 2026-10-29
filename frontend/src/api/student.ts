@@ -30,7 +30,7 @@ export function clearAllChatSessions() {
   return request.delete('/student/chat-sessions')
 }
 
-export function getChatMessages(sessionId: number, page?: { limit: number; cursor?: string; direction: 'older'; agentUiVersion?: 1 }) {
+export function getChatMessages(sessionId: number, page?: { limit?: number; cursor?: string; direction?: 'older'; agentUiVersion?: 1 | 2 }) {
   return request.get(`/student/chat-sessions/${sessionId}/messages`, { params: page })
 }
 

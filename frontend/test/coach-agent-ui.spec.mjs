@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coachAgentParts, decodeCoachAgentUi, coachAgentDraftKey, readCoachAgentDraft, writeCoachAgentDraft, coachAgentSubmission, applyCoachAgentUpdates } from '../src/modules/coach-agent-ui.ts'
+import { coachAgentParts, decodeCoachAgentUi, coachAgentDraftKey, readCoachAgentDraft, writeCoachAgentDraft, coachAgentSubmission, coachAgentGroupSubmission, readCoachAgentGroupDraft, applyCoachAgentUpdates } from '../src/modules/coach-agent-ui.ts'
 import { coachUiAnswerText, coachUiText } from '../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 import { renderRichMarkdown } from '../src/utils/richMarkdown.ts'
 import { sendChatTurn } from '../src/modules/chat-turn.ts'
@@ -113,4 +113,35 @@ test('submission echo and legacy projection cannot activate inline or reference 
   assert.deepEqual({ card, answer }, original, 'raw labels and submitted notes remain intact')
   block.prompt = '$n!$ 与 $x^2$'
   assert.match(coachUiAnswerText(card, answer), /\$n!\$/)
+})
+
+
+test('v2 keeps two independent answers and one stable request in an isolated group draft', () => {
+  const card = { ...presentation(), version: 2, blocks: [...presentation().blocks,
+    { id: 'next-step', type: 'fill_blank', purpose: 'diagnostic', prompt: '准备怎么检查？', fields: [{ id: 'plan', label: '方法' }], allowNotes: true }] }
+  const saved = new Map(), storage = { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) }
+  const key = coachAgentDraftKey('1:student', 'chat:7', card, '$group')
+  const draft = { answers: { 'choice-1': { optionId: 'option-2', notes: '先看条件' }, 'next-step': { values: { plan: '代回验证' }, notes: '补充想法' } }, requestId: 'group-request' }
+  assert.equal(writeCoachAgentDraft(storage, key, draft), true)
+  const restored = readCoachAgentGroupDraft(storage, key)
+  assert.equal(restored.requestId, 'group-request')
+  const rawNotes = '  保留我的原话\n'
+  assert.equal(coachAgentGroupSubmission(card, { ...restored, answers: { ...restored.answers, 'choice-1': { optionId: 'option-2', notes: rawNotes } } }).answers[0].notes, rawNotes)
+  assert.equal(coachAgentSubmission({ ...card, version: 1 }, 'choice-1', { optionId: 'option-2', notes: rawNotes }).notes, rawNotes.trim(), 'v1 keeps its original pending-request payload')
+  const submission = coachAgentGroupSubmission(card, restored)
+  assert.deepEqual(submission, { presentationId: card.id, version: 2, requestId: 'group-request', answers: [
+    { blockId: 'choice-1', optionId: 'option-2', notes: '先看条件' }, { blockId: 'next-step', values: { plan: '代回验证' }, notes: '补充想法' },
+  ] })
+  assert.deepEqual(coachAgentGroupSubmission(card, readCoachAgentGroupDraft(storage, key)), submission)
+  for (const other of [coachAgentDraftKey('2:student', 'chat:7', card, '$group'), coachAgentDraftKey('1:student', 'chat:8', card, '$group'), coachAgentDraftKey('1:student', 'chat:7', { ...card, version: 1 }, '$group')]) assert.deepEqual(readCoachAgentGroupDraft(storage, other), { answers: {} })
+  const receipt = { ...submission, savedAt: '2026-10-28T00:00:00Z' }
+  assert.ok(decodeCoachAgentUi({ version: 2, presentations: [{ ...card, submissions: [receipt] }] }))
+  assert.equal(decodeCoachAgentUi({ version: 2, presentations: [{ ...card, submissions: [{ ...receipt, answers: receipt.answers.slice(0, 1) }] }] }), null)
+  writeCoachAgentDraft(storage, key, null)
+  assert.deepEqual(readCoachAgentGroupDraft(storage, key), { answers: {} })
+})
+
+test('group drafts fail closed on corrupt storage and report unavailable writes', () => {
+  for (const value of ['null', '{"answers":[]}', '{"answers":{"__proto__":{"optionId":"x"}}}', '{"answers":{"choice":{"optionId":9}}}', '{"answers":{},"requestId":99}']) assert.deepEqual(readCoachAgentGroupDraft({ getItem: () => value }, 'group'), { answers: {} })
+  assert.equal(writeCoachAgentDraft({ setItem() { throw new Error('unavailable') }, removeItem() {} }, 'group', { answers: {} }), false)
 })
