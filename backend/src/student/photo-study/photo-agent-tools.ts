@@ -1,0 +1,51 @@
+import type { CoachAgentTool } from '../../learning-core/coach-agent/coach-agent-runner'
+import { decodePhotoAssessment, decodePhotoReviewCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, type PhotoAssessment, type PhotoReviewCard } from './photo-agent-contract'
+import { validPhotoChoiceOptions } from './photo-choice-options'
+
+export type PhotoPageProposal = { questionKey: string; questionNo: string; card: PhotoReviewCard; assessment: PhotoAssessment; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'; complete: boolean; missing: string[] }
+type Proposal = PhotoPageProposal
+const exact = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
+const proposalSchema = {
+  ...exact({ questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: { type: 'string', minLength: 1, maxLength: 80 }, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA,
+    answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'], description: '学生作答状态：可读、空白、无法辨认或未完成；不影响题面是否完整。' },
+    complete: { type: 'boolean', description: '仅指题干、条件、选项等题面是否完整可解；学生未作答或未写完不等于题面缺失。' },
+    missing: { type: 'array', maxItems: 20, description: '仅列题面缺失或不支持的内容。complete=true 时必须为 []；学生作答问题写入 answerStatus 和 assessment.analysis。', items: { type: 'string', minLength: 1, maxLength: 500 } } }),
+  if: { properties: { complete: { const: true } } }, then: { properties: { missing: { maxItems: 0 } } },
+}
+function decodeQuestions(value: unknown): { questions: Proposal[] } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).join() !== 'questions') return null
+  const questions = (value as { questions: Proposal[] }).questions
+  if (!Array.isArray(questions) || !questions.length || questions.length > 20) return null
+  for (const item of questions) {
+    if (!item || typeof item !== 'object' || Object.keys(item).sort().join() !== ['questionKey', 'questionNo', 'card', 'assessment', 'answerStatus', 'complete', 'missing'].sort().join()) return null
+    if (typeof item.questionKey !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(item.questionKey) || typeof item.questionNo !== 'string' || !item.questionNo.trim() || item.questionNo.length > 80 || !decodePhotoReviewCard(item.card) || !decodePhotoAssessment(item.assessment) || !['readable', 'blank', 'unreadable', 'partial'].includes(item.answerStatus) || typeof item.complete !== 'boolean' || !Array.isArray(item.missing) || item.missing.length > 20 || item.missing.some(reason => typeof reason !== 'string' || !reason.trim() || reason.length > 500)) return null
+    if (!['short_answer', 'fill_blank', 'single_choice', 'multiple_choice', 'true_false'].includes(item.card.type) || !validPhotoChoiceOptions(item.card.options)) return null
+    if (['single_choice', 'multiple_choice'].includes(item.card.type) && item.card.options.length < 2) return null
+    if (item.complete && item.missing.length) return null
+  }
+  return new Set(questions.map(item => item.questionKey)).size === questions.length ? { questions } : null
+}
+export const PHOTO_PAGE_AGENT_TOOLS: CoachAgentTool[] = [
+  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。不能创建正式错题。', parameters: exact({ questions: { type: 'array', minItems: 1, maxItems: 20, items: proposalSchema } }), decode: decodeQuestions },
+  { name: 'report_uncertain', description: '整页无法可靠转录时记录原因，提示学生人工框选。', parameters: exact({ reason: { type: 'string', minLength: 1, maxLength: 500 } }), decode: value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).join() !== 'reason') return null
+    const reason = (value as { reason: unknown }).reason
+    return typeof reason === 'string' && !!reason.trim() && reason.length <= 500 ? { reason } : null
+  } },
+]
+
+
+/** Transcription only: references and collection remain with their existing owners. */
+export type PhotoQuestionSourceProposal = Pick<PhotoPageProposal, 'card' | 'answerStatus' | 'complete' | 'missing'> & { diagramDescription?: string }
+function decodeQuestionSource(value: unknown): PhotoQuestionSourceProposal | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).filter(key => key !== 'diagramDescription').sort().join() !== 'answerStatus,card,complete,missing') return null
+  const source = value as PhotoQuestionSourceProposal
+  if (source.diagramDescription !== undefined && (typeof source.diagramDescription !== 'string' || source.diagramDescription.length > 8000)) return null
+  const { diagramDescription, ...question } = source
+  return decodeQuestions({ questions: [{ ...question, questionKey: 'source', questionNo: 'source', assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }] }) ? source : null
+}
+export const PHOTO_SOURCE_AGENT_TOOLS: CoachAgentTool[] = [
+  { name: 'propose_question_source', description: '提交当前框选题的原始题干、选项和学生作答。必要图形关系填写diagramDescription，无法准确转录则报告不确定；不填写参考答案，不正式收录。',
+    parameters: { ...exact({ card: PHOTO_REVIEW_CARD_SCHEMA, answerStatus: proposalSchema.properties.answerStatus, complete: proposalSchema.properties.complete, missing: proposalSchema.properties.missing, diagramDescription: { type: 'string', maxLength: 8000 } }), required: ['card', 'answerStatus', 'complete', 'missing'] }, decode: decodeQuestionSource },
+  { ...PHOTO_PAGE_AGENT_TOOLS[1], description: '当前框选题无法可靠转录时报告不确定之处，不猜造缺失条件或学生答案。' },
+]

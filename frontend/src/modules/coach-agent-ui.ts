@@ -1,8 +1,8 @@
-import { decodeCoachAgentUi, type CoachAgentUi, type CoachUiPresentation, type CoachUiSubmission } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+import { decodeCoachAgentUi, type CoachAgentUi, type CoachUiPresentation, type CoachUiSubmission, type CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 import { subscribeSessionEpoch } from './auth-session.ts'
 
-export { decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
-export type { CoachAgentUi, CoachUiBlock, CoachUiPresentation, CoachUiSubmission, CoachUiReceipt } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+export { decodeCoachAgentUi, decodeCoachUiSubmission, coachUiAnswerText, validateCoachUiSubmission, coachUiAnswerableBlocks, coachUiSubmissionAnswers } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+export type { CoachAgentUi, CoachUiBlock, CoachUiPresentation, CoachUiSubmission, CoachUiReceipt, CoachUiAnswer } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 export type CoachAgentPart = { kind: 'text'; text: string; key: string } | { kind: 'ui'; presentation: CoachUiPresentation; key: string }
 
 /** Offsets refer to the original assistant text, before Markdown rendering. */
@@ -35,6 +35,7 @@ export function applyCoachAgentUpdates(messages: Array<Record<string, any>>, upd
 }
 
 export type CoachAgentDraft = { optionId?: string; values?: Record<string, string>; notes?: string; requestId?: string }
+export type CoachAgentGroupDraft = { answers: Record<string, CoachAgentDraft>; requestId?: string }
 const draftPrefix = 'coach-agent-draft:'
 /** Local identity only partitions drafts; authorization remains on the server. */
 export function coachAgentDraftActor(): string | null {
@@ -58,13 +59,37 @@ export function readCoachAgentDraft(storage: Pick<Storage, 'getItem'>, key: stri
     return draft
   } catch { return {} }
 }
-export function writeCoachAgentDraft(storage: Pick<Storage, 'setItem' | 'removeItem'>, key: string | null, value: CoachAgentDraft | null): boolean {
+export function writeCoachAgentDraft(storage: Pick<Storage, 'setItem' | 'removeItem'>, key: string | null, value: CoachAgentDraft | CoachAgentGroupDraft | null): boolean {
   if (!key) return false
   try { if (value) storage.setItem(key, JSON.stringify(value)); else storage.removeItem(key); return true } catch { return false }
 }
+export function readCoachAgentGroupDraft(storage: Pick<Storage, 'getItem'>, key: string | null): CoachAgentGroupDraft {
+  if (!key) return { answers: {} }
+  try {
+    const value = JSON.parse(storage.getItem(key) || '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(name => !['answers', 'requestId'].includes(name))
+      || (value.requestId !== undefined && (typeof value.requestId !== 'string' || value.requestId.length > 100))
+      || !value.answers || typeof value.answers !== 'object' || Array.isArray(value.answers) || Object.keys(value.answers).length > 8) return { answers: {} }
+    const answers: Record<string, CoachAgentDraft> = Object.create(null)
+    for (const [id, answer] of Object.entries(value.answers)) {
+      if (['__proto__', 'constructor', 'prototype'].includes(id)) return { answers: {} }
+      const decoded = readCoachAgentDraft({ getItem: () => JSON.stringify(answer) }, 'answer')
+      if (JSON.stringify(decoded) !== JSON.stringify(answer)) return { answers: {} }
+      answers[id] = decoded
+    }
+    return { answers, ...(value.requestId ? { requestId: value.requestId } : {}) }
+  } catch { return { answers: {} } }
+}
+function draftAnswer(blockId: string, draft: CoachAgentDraft, preserveNotes = false): CoachUiAnswer {
+  return { blockId, ...(draft.optionId ? { optionId: draft.optionId } : {}), ...(draft.values ? { values: { ...draft.values } } : {}),
+    ...(preserveNotes && draft.notes !== undefined ? { notes: draft.notes } : draft.notes?.trim() ? { notes: draft.notes.trim() } : {}) }
+}
 export function coachAgentSubmission(presentation: CoachUiPresentation, blockId: string, draft: CoachAgentDraft): CoachUiSubmission {
-  return { presentationId: presentation.id, blockId, version: presentation.version, requestId: draft.requestId || crypto.randomUUID(),
-    ...(draft.optionId ? { optionId: draft.optionId } : {}), ...(draft.values ? { values: { ...draft.values } } : {}), ...(draft.notes?.trim() ? { notes: draft.notes.trim() } : {}) }
+  return { presentationId: presentation.id, version: 1, requestId: draft.requestId || crypto.randomUUID(), ...draftAnswer(blockId, draft) }
+}
+export function coachAgentGroupSubmission(presentation: CoachUiPresentation, draft: CoachAgentGroupDraft): CoachUiSubmission {
+  return { presentationId: presentation.id, version: 2, requestId: draft.requestId || crypto.randomUUID(),
+    answers: presentation.blocks.filter(block => block.type === 'choice' || block.type === 'fill_blank').map(block => draftAnswer(block.id, draft.answers[block.id] || {}, true)) }
 }
 subscribeSessionEpoch(() => {
   try { for (const key of Object.keys(sessionStorage)) if (key.startsWith(draftPrefix)) sessionStorage.removeItem(key) } catch { /* Storage may be unavailable. */ }

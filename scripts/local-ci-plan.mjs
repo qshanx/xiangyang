@@ -168,6 +168,15 @@ const photoPracticeEvidenceFiles = new Set([
   'docs/acceptance/issue1055/cards-1440.png',
   'docs/acceptance/issue1055/manifest.json',
 ])
+// #1082 fixed synthetic screenshots and raw receipts; neighbouring files stay unknown.
+const coachGroupEvidenceFiles = new Set([
+  ...['ordinary', 'wrong'].flatMap(surface => ['garden', 'smart-blue'].flatMap(theme =>
+    [320, 390, 430, 1024, 1440].map(width => `docs/acceptance/issue1082-group-cards/images/agent-group-${surface}-${theme}-${width}.png`))),
+  ...['ordinary', 'wrong', 'map-390', 'map-1440'].map(name => `docs/acceptance/issue1082-group-cards/images/agent-real-owner-${name}.png`),
+  ...['screenshots.json', 'raw/first-run-backend-compile-failure.txt', 'raw/first-run-browser.json',
+    'raw/first-run-formula-capture-failures.tap', 'raw/first-run-owner-browser.tap',
+    'raw/first-run-selected-browser.tap', 'raw/first-run-summary.txt'].map(name => `docs/acceptance/issue1082-group-cards/${name}`),
+])
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
 const issue984TextbookReviewEvidenceFiles = new Set([
@@ -340,6 +349,7 @@ export function photoIntegrationComponent(file, before, after) {
 }
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
   if (issue1117LocalProcessingEvidenceFiles.has(file)) return []
+  if (coachGroupEvidenceFiles.has(file)) return []
   if (integrationComponents.has(file)) return [integrationComponents.get(file)]
   if (/^docs\/verification\/(?:coach-composer-spacing|photo-composer-compact)\/(?:desktop|mobile)\.png$/.test(file)) return []
 

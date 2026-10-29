@@ -551,7 +551,9 @@ test('private persisted photo batches, idempotency and revision', { skip: !url }
     diagnosticBatch = await (await send(studentToken, `/batches/${recognitionBatch.id}`)).json() as any
     diagnosticCandidate = diagnosticBatch.candidates.find((item: any) => item.id === manualCandidate.id)
     const privateFailure = await recognize(manualCandidate.id, diagnosticCandidate.revision)
-    assert.equal((await privateFailure.json() as any).error, '识别失败，请重试')
+    const privateFailureResult = await privateFailure.json() as any
+    assert.equal(privateFailureResult.error, '模型没有返回完整题目，原图已保留，可重试识别或调整题框')
+    assert.doesNotMatch(JSON.stringify(privateFailureResult), /provider secret|sk-private-token/, 'safe error categories must never expose upstream text')
     recognizeImage = async () => ({ title: '可识别的题目', type: 'short_answer', subject: '数学', options: [], userAnswer: '未填写', correctAnswer: 'x=4', analysis: '', variants: [] })
     const actualNow = Date.now
     try {

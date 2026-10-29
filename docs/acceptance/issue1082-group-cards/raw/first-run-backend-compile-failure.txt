@@ -1,0 +1,15 @@
+# TSError: ⨯ Unable to compile TypeScript:
+# test/coach-agent.postgres.integration.spec.ts(195,11): error TS2451: Cannot redeclare block-scoped variable 'otherSession'.
+# test/coach-agent.postgres.integration.spec.ts(266,11): error TS2451: Cannot redeclare block-scoped variable 'otherSession'.
+#     at createTSError (/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/backend/node_modules/ts-node/src/index.ts:859:12)
+#     at reportTSError (/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/backend/node_modules/ts-node/src/index.ts:863:19)
+#     at getOutput (/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/backend/node_modules/ts-node/src/index.ts:1077:36)
+#     at Object.compile (/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/backend/node_modules/ts-node/src/index.ts:1433:41)
+#     at Module.m._compile (/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/backend/node_modules/ts-node/src/index.ts:1617:30)
+#     at node:internal/modules/cjs/loader:1913:10
+#     at Object.require.extensions.<computed> [as .ts] (/Users/daoer/.codex/worktrees/coach-group-cards/xiangyang/backend/node_modules/ts-node/src/index.ts:1621:12)
+#     at Module.load (node:internal/modules/cjs/loader:1505:32)
+#     at Function._load (node:internal/modules/cjs/loader:1309:12)
+#     at wrapModuleLoad (node:internal/modules/cjs/loader:254:19) {
+#   diagnosticCodes: [ 2451, 2451 ]
+# }

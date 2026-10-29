@@ -162,7 +162,18 @@ function renderAgentText(text:string,streaming=false){const visible=flowingCoach
 async function submitAgentAnswer(submission:CoachUiSubmission){
  const presentation=chat.value.messages.flatMap(message=>decodeCoachAgentUi(message.agentUi)?.presentations||[]).find(item=>item.id===submission.presentationId)
  if(!presentation||agentUiDisabled.value)return
- await send(coachUiAnswerText(presentation,submission),undefined,submission.requestId,false,submission)
+ const ticket=session.capture()
+ if(!await load(true,true))throw new Error('暂时无法同步回答记录，请重试。')
+ if(!session.current(ticket)||agentUiDisabled.value) return
+ const current=chat.value.messages.flatMap(message=>decodeCoachAgentUi(message.agentUi)?.presentations||[]).find(item=>item.id===submission.presentationId&&item.version===submission.version)
+ if(!current)return
+ if(current.submissions.some(receipt=>receipt.requestId===submission.requestId)){
+  const user=chat.value.messages.find(message=>message.agentSubmission?.requestId===submission.requestId)
+  const reply=user&&chat.value.messages.find(message=>message.replyTo===user.id&&message.status!=='complete')
+  if(reply)await retry(reply)
+  return
+ }
+ await send(coachUiAnswerText(current,submission),undefined,submission.requestId,false,submission)
 }
 const wideScreen=window.matchMedia('(min-width:900px)').matches
 const viewportHeight=ref(window.visualViewport?.height||window.innerHeight)
@@ -266,8 +277,8 @@ function trackScroll(){const el=conversationElement.value;if(el)followBottom=el.
 async function scroll(force=false){await nextTick();if((force||followBottom)&&conversationElement.value)conversationElement.value.scrollTop=mobilePractice.value&&!mobileHistoryOpen.value&&(force||visibleMessages.value.length===1)?0:conversationElement.value.scrollHeight}
 function remember(){if(snapshot.value)session.remember(chat.value.stage,input.value)}
 watch(input,()=>{voiceDraftRevision.value++;remember();const el=composerInput.value;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,140)+'px'}},{flush:'sync'})
-async function load(silent=false,allowBusy=false){if(!silent)loading.value=!snapshot.value;await session.perform(signal=>request.get(base,{signal,params:{agentUiVersion:1}}),{async complete(value){if(silent&&!allowBusy&&(busy.value||controlling.value))return;const resolved:any=(value as any).data||value;if(resolved.wrongQuestionId===id&&typeof resolved.sessionId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(resolved.sessionId)){photoSessionId.value=resolved.sessionId;return}const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);if(!analyticsOpened){analyticsOpened=true;trackProductEvent('wrong_book','coaching_opened',id)}if(!silent||previousStage!==chat.value.stage){input.value=composerDraft(session.draft(chat.value.stage,chat.value.drafts[chat.value.stage]??''));if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=composerDraft(pendingSend.message);error.value='';followBottom=true}await scroll(!silent)},failed(e){if(!silent)error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'},settled(){if(!disposed)loading.value=false}})}
-async function control(action:LearningAction,targetStage?:Phase){if(!snapshot.value||controlling.value)return false;controlling.value=true;const ticket=session.capture();try{const response=await request.post(base+'/action',{...session.command(action,input.value,{targetStage}),agentUiVersion:1});if(!session.current(ticket))return false;apply(response);return true}catch(e:any){if(!disposed)error.value=e?.response?.data?.message||'操作未保存，请重试。';return false}finally{controlling.value=false}}
+async function load(silent=false,allowBusy=false){let synchronized=false;if(!silent)loading.value=!snapshot.value;await session.perform(signal=>request.get(base,{signal,params:{agentUiVersion:2}}),{async complete(value){if(silent&&!allowBusy&&(busy.value||controlling.value))return;const resolved:any=(value as any).data||value;if(resolved.wrongQuestionId===id&&typeof resolved.sessionId==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(resolved.sessionId)){photoSessionId.value=resolved.sessionId;return}const previousStage=snapshot.value?.conversation.stage;if(previousStage)remember();apply(value);synchronized=true;if(!analyticsOpened){analyticsOpened=true;trackProductEvent('wrong_book','coaching_opened',id)}if(!silent||previousStage!==chat.value.stage){input.value=composerDraft(session.draft(chat.value.stage,chat.value.drafts[chat.value.stage]??''));if(!input.value&&pendingSend?.stage===chat.value.stage&&!chat.value.messages.some(m=>m.requestId===pendingSend?.requestId))input.value=composerDraft(pendingSend.message);error.value='';followBottom=true}await scroll(!silent)},failed(e){if(!silent)error.value=e?.response?.data?.message||'学习记录暂时无法读取，请重试。'},settled(){if(!disposed)loading.value=false}});return synchronized}
+async function control(action:LearningAction,targetStage?:Phase){if(!snapshot.value||controlling.value)return false;controlling.value=true;const ticket=session.capture();try{const response=await request.post(base+'/action',{...session.command(action,input.value,{targetStage}),agentUiVersion:2});if(!session.current(ticket))return false;apply(response);return true}catch(e:any){if(!disposed)error.value=e?.response?.data?.message||'操作未保存，请重试。';return false}finally{controlling.value=false}}
 function abort(){session.stop();replyStream.cancel();busy.value=false;for(const message of snapshot.value?.conversation.messages||[])if(message.status==='streaming')message.status='stopped'}
 async function navigateStage(stage:Phase){
  if(!snapshot.value||controlling.value||stage===chat.value.stage)return
@@ -284,7 +295,7 @@ async function completeQuestion(){
  if(chat.value.completion){await router.push(bookReturnPath());return}
  if(!chat.value.canComplete){error.value='先完成并答对一道变式题';return}
  remember();controlling.value=true;error.value=''
- await session.perform(signal=>request.post(base+'/action',{...session.completionCommand(),agentUiVersion:1},{signal}),{async complete(value){apply(value);if(!chat.value.completion)throw new Error('完成状态尚未确认，请同步记录后重试。');session.clearCompletion();if(await router.push(bookReturnPath())||router.currentRoute.value.path!=='/student/wrong-book')return;ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body});showCoachingCompletionFireworks()},failed(e){if([400,409].includes(e?.response?.status))session.clearCompletion();error.value=e?.response?.data?.message||e?.message||'完成状态未保存，请重试。'},settled(){controlling.value=false}})
+ await session.perform(signal=>request.post(base+'/action',{...session.completionCommand(),agentUiVersion:2},{signal}),{async complete(value){apply(value);if(!chat.value.completion)throw new Error('完成状态尚未确认，请同步记录后重试。');session.clearCompletion();if(await router.push(bookReturnPath())||router.currentRoute.value.path!=='/student/wrong-book')return;ElMessage({message:questionLearningCompletionMessage,type:'success',duration:7000,showClose:true,customClass:'coaching-completion-feedback',appendTo:document.querySelector<HTMLElement>('[data-student-garden]')||document.body});showCoachingCompletionFireworks()},failed(e){if([400,409].includes(e?.response?.status))session.clearCompletion();error.value=e?.response?.data?.message||e?.message||'完成状态未保存，请重试。'},settled(){controlling.value=false}})
 }
 async function finish(){remember();abort();if(await control('end'))await router.push(bookReturnPath())}
 async function back(){if(snapshot.value)await finish();else await router.push(bookReturnPath())}
@@ -338,7 +349,7 @@ async function send(quick?:string,replay?:Message,stableRequestId?:string,includ
    let imageId=includeImage?(replay?.imageId??(pendingSend?.requestId===requestId?pendingSend.imageId:undefined)??savedImageId):undefined
    if(includeImage&&pendingImage.value&&!imageId)imageId=await uploadAttachment(signal,requestId,text,stage)
    signal.throwIfAborted()
-   const body={...session.command('send',agentSubmission?'我的回答已通过卡片提交。':text,{stage,requestId,...(imageId?{imageId}:{})}),agentUiVersion:1,...(agentSubmission?{agentSubmission}:{})}
+   const body={...session.command('send',agentSubmission?'我的回答已通过卡片提交。':text,{stage,requestId,...(imageId?{imageId}:{})}),agentUiVersion:2,...(agentSubmission?{agentSubmission}:{})}
    if(imageId){
     // Replace multipart only after action metadata commits, also when an
     // explicit caption edit reuses an already confirmed imageId.

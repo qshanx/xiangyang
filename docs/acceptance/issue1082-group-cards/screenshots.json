@@ -1,0 +1,130 @@
+{
+  "source": "actual Vue routes; controlled API fixtures; synthetic text; not production or model evidence",
+  "files": [
+    {
+      "file": "images/agent-group-ordinary-garden-1024.png",
+      "sha256": "23e9c9ebc5cfb663d020335f3673bc1cdf9d6444aeaf95865a459fe0408709eb",
+      "bytes": 43175
+    },
+    {
+      "file": "images/agent-group-ordinary-garden-1440.png",
+      "sha256": "98fd2ba8bdb4b4fd9a9713533f530aadb085b555aeb55a231ef516fb62ed5c1b",
+      "bytes": 44397
+    },
+    {
+      "file": "images/agent-group-ordinary-garden-320.png",
+      "sha256": "5be2258984f0ce8c4131966122190ac4457e8813699a34faffbaa69ebb2e4e08",
+      "bytes": 35845
+    },
+    {
+      "file": "images/agent-group-ordinary-garden-390.png",
+      "sha256": "f53da1355892b605c7f116603cc086dca93cc19930c0136704085e3634337ee1",
+      "bytes": 41860
+    },
+    {
+      "file": "images/agent-group-ordinary-garden-430.png",
+      "sha256": "717bda49159c6c38e857a61055305d6076d5ff3e538ebb5223e1749fcfa3ad5e",
+      "bytes": 42498
+    },
+    {
+      "file": "images/agent-group-ordinary-smart-blue-1024.png",
+      "sha256": "d1757ef2c99f56e1fe478b0d599c9f3fb0bfd1b7bbd513f47b86f71f9f348097",
+      "bytes": 42899
+    },
+    {
+      "file": "images/agent-group-ordinary-smart-blue-1440.png",
+      "sha256": "954a014c4846c5cdac97274b47a812f5377b85ba97f69cfff33416a8f5685841",
+      "bytes": 44244
+    },
+    {
+      "file": "images/agent-group-ordinary-smart-blue-320.png",
+      "sha256": "9504bded012856c439b416ffec091b5bcb9f850db79d74f5f22bcebd9cc3dc43",
+      "bytes": 35731
+    },
+    {
+      "file": "images/agent-group-ordinary-smart-blue-390.png",
+      "sha256": "43dbb94a4ee76050daea3d9e92ee929851f981bd9da7925acdf6ddedcb8972e2",
+      "bytes": 41484
+    },
+    {
+      "file": "images/agent-group-ordinary-smart-blue-430.png",
+      "sha256": "474d823d19449415dd0a1a5704f845645bee637d8d0a837bd9f58cb777d8f5be",
+      "bytes": 42170
+    },
+    {
+      "file": "images/agent-group-wrong-garden-1024.png",
+      "sha256": "bfd658006406af4935ef89f800158f63cf6276bb777df8d881a3cbd6ab2abe37",
+      "bytes": 48676
+    },
+    {
+      "file": "images/agent-group-wrong-garden-1440.png",
+      "sha256": "ffb1a1c82023e49344fcffd868810a68e85a1448f9d7088434a791999f8de682",
+      "bytes": 50538
+    },
+    {
+      "file": "images/agent-group-wrong-garden-320.png",
+      "sha256": "48a014d1dc5ba831d45c41cd432beb1a1279c9e6f3f22205a7707a9a6cf43074",
+      "bytes": 47545
+    },
+    {
+      "file": "images/agent-group-wrong-garden-390.png",
+      "sha256": "28840b0f878d57580be8dbc30fb645f7962712266d5b9e11e6896f6a6e5cef6a",
+      "bytes": 47171
+    },
+    {
+      "file": "images/agent-group-wrong-garden-430.png",
+      "sha256": "9cf8e3f024775039973248eb6775f25922eaacfd705c0011652a18964d7e243e",
+      "bytes": 47591
+    },
+    {
+      "file": "images/agent-group-wrong-smart-blue-1024.png",
+      "sha256": "520684fa65826dfea7088e7c888525074d2ec33b0f87cba0223ac21af2965238",
+      "bytes": 48619
+    },
+    {
+      "file": "images/agent-group-wrong-smart-blue-1440.png",
+      "sha256": "c585f01de64d2368d8dfb6cba303fc219dd6fd56edbb4465c1cfcd7fea575d82",
+      "bytes": 50506
+    },
+    {
+      "file": "images/agent-group-wrong-smart-blue-320.png",
+      "sha256": "6cc4a56e466a3708e51573dd4abd74a29f2cacf52a63e830cf8afcbbb404d549",
+      "bytes": 47578
+    },
+    {
+      "file": "images/agent-group-wrong-smart-blue-390.png",
+      "sha256": "61502f2e837bda7555ec03891bd5b48705b4ac4507bef92f348070bbd7f372aa",
+      "bytes": 47213
+    },
+    {
+      "file": "images/agent-group-wrong-smart-blue-430.png",
+      "sha256": "4de47c45f49513791d5de009dc81941139856f8219b8d372c94656bd2b589372",
+      "bytes": 47609
+    }
+  ],
+  "ownerScreenshots": {
+    "source": "actual Vue + Controller + owner + isolated PostgreSQL; deterministic model; not production/provider evidence",
+    "files": [
+      {
+        "file": "images/agent-real-owner-map-1440.png",
+        "sha256": "90abe8bce5625e390d0e391eef9a72daee81740fde2ce2aef86ba97e8cb786f6",
+        "bytes": 79993
+      },
+      {
+        "file": "images/agent-real-owner-map-390.png",
+        "sha256": "58e9d9e2b3a285b56be78c216e36973b83d1019bb464ed2ed61182018bbd3502",
+        "bytes": 56619
+      },
+      {
+        "file": "images/agent-real-owner-ordinary.png",
+        "sha256": "2a9403e126af77f7d712564a2211a46cc81f98fe01ca262afcf51f6dfbba8265",
+        "bytes": 197005
+      },
+      {
+        "file": "images/agent-real-owner-wrong.png",
+        "sha256": "a907f35dac27f85caa28d71a4f294aa9a21d1aa6dd5f2f211d8bb7adc9369b69",
+        "bytes": 72545
+      }
+    ]
+  }
+}

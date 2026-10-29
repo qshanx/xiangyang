@@ -31,6 +31,19 @@ test('Agent synthetic visual evidence is limited to the reviewed screenshot path
   assert.equal(classify(['docs/acceptance/issue1082-local-agent/run.mjs']), 'full')
 })
 
+test('group card receipts and screenshots have exact evidence scope without weakening runtime gates', () => {
+  const prefix = 'docs/acceptance/issue1082-group-cards/'
+  const files = ['screenshots.json', 'raw/first-run-backend-compile-failure.txt', 'raw/first-run-browser.json',
+    'raw/first-run-formula-capture-failures.tap', 'raw/first-run-owner-browser.tap', 'raw/first-run-selected-browser.tap', 'raw/first-run-summary.txt']
+  for (const surface of ['ordinary', 'wrong']) for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) files.push(`images/agent-group-${surface}-${theme}-${width}.png`)
+  for (const name of ['ordinary', 'wrong', 'map-390', 'map-1440']) files.push(`images/agent-real-owner-${name}.png`)
+  const evidence = files.map(file => prefix + file)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'backend/src/learning-core/public/v1/coach-agent-ui.ts']), 'partial')
+  for (const file of ['run.mjs', 'screenshots.mjs', 'raw/unregistered.tap', 'raw/first-run-browser.yaml', 'images/agent-group-ordinary-garden-999.png', 'images/agent-real-owner-map-430.png']) assert.equal(classify([prefix + file]), 'full')
+})
+
 test('whole-page Agent visual evidence is restricted to registered synthetic viewports and themes', () => {
   const prefix = 'docs/acceptance/issue1109-photo-agent/'
   for (const width of [320, 390, 430, 1024, 1440]) assert.equal(classify([`${prefix}review-garden-${width}.png`]), 'docs')

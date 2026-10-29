@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import type { CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionMessage } from '../learning-core/ports/chat-completion.port'
 import type { SourceCitation } from '../rag/source-citation.service'
-import { coachUiAnswerText, coachUiText, decodeCoachAgentUi, decodeCoachUiSubmission, validateCoachUiSubmission, type CoachAgentUi, type CoachUiInput, type CoachUiPresentation, type CoachUiSubmission } from '../learning-core/public/v1/coach-agent-ui'
+import { coachUiAnswerText, coachUiSubmissionAnswers, coachUiText, decodeCoachAgentUi, decodeCoachUiSubmission, validateCoachUiSubmission, type CoachAgentUi, type CoachUiInput, type CoachUiPresentation, type CoachUiSubmission, type CoachUiVersion } from '../learning-core/public/v1/coach-agent-ui'
 
 /** Private transcript stored by the existing conversation owner, never sent to the browser. */
 export type CoachAgentJson = string | number | boolean | null | CoachAgentJson[] | { [key: string]: CoachAgentJson }
@@ -26,8 +26,8 @@ export type CoachAgentState = {
   ui: CoachAgentUi
   receipts: Array<{ callId: string; name: string; fingerprint: string; input: CoachAgentJson; output: CoachAgentJson; afterTextOffset: number; presentationId?: string; waiting?: boolean }>
 }
-export function newCoachAgentState(runId: string): CoachAgentState {
-  return { version: 1, runId, status: 'running', ui: { version: 1, presentations: [] }, receipts: [] }
+export function newCoachAgentState(runId: string, uiVersion: CoachUiVersion = 1): CoachAgentState {
+  return { version: 1, runId, status: 'running', ui: { version: uiVersion, presentations: [] }, receipts: [] }
 }
 export function readCoachAgentState(value: unknown): CoachAgentState | null {
   const state = value as CoachAgentState | undefined
@@ -39,11 +39,15 @@ export function readCoachAgentState(value: unknown): CoachAgentState | null {
   return structuredClone(state)
 }
 export function publicCoachAgentUi(value: unknown): CoachAgentUi | undefined { return readCoachAgentState(value)?.ui }
-export function publicCoachAgentMessage<T extends { agentState?: unknown; content?: string }>(row: T, includeUi = true): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
+export function supportsCoachAgentUi(value: unknown, version: unknown): value is CoachAgentUi {
+  const ui = decodeCoachAgentUi(value)
+  return !!ui && (version === 2 || version === 1 && ui.version === 1)
+}
+export function publicCoachAgentMessage<T extends { agentState?: unknown; content?: string }>(row: T, includeUi: boolean | CoachUiVersion = true): Omit<T, 'agentState'> & { agentUi?: CoachAgentUi; agentRetry?: CoachUiSubmission } {
   const { agentState, ...message } = row
   const agentUi = publicCoachAgentUi(agentState)
   const state = readCoachAgentState(agentState)
-  if (!includeUi) return { ...message, ...(agentUi && typeof row.content === 'string' ? { content: coachAgentText(row.content, agentUi) } : {}) }
+  if (!includeUi || includeUi === 1 && agentUi?.version === 2) return { ...message, ...(agentUi && typeof row.content === 'string' ? { content: coachAgentText(row.content, agentUi) } : {}) }
   return { ...message, ...(agentUi ? { agentUi } : {}),
     ...(state?.submission && ['failed', 'stopped'].includes(state.status) ? { agentRetry: state.submission } : {}) }
 }
@@ -54,6 +58,7 @@ export function coachAgentText(content: string, value: unknown): string {
   for (const card of ui.presentations) {
     const boundary = Math.min(content.length, Math.max(offset, card.afterTextOffset))
     text += content.slice(offset, boundary) + '\n' + coachUiText(card) + '\n'
+    if (card.version === 2) for (const receipt of card.submissions) text += coachUiAnswerText(card, receipt) + '\n'
     offset = boundary
   }
   return text + content.slice(offset)
@@ -64,8 +69,12 @@ export function readAgentSubmission(value: unknown): CoachUiSubmission {
   return submission
 }
 export function submissionFingerprint(value: CoachUiSubmission): string {
-  return createHash('sha256').update(JSON.stringify([value.presentationId, value.blockId, value.version, value.optionId || null,
+  if (value.version === 1) return createHash('sha256').update(JSON.stringify([value.presentationId, value.blockId, value.version, value.optionId || null,
     value.values ? Object.entries(value.values).sort(([a], [b]) => a.localeCompare(b)) : null, value.notes || ''])).digest('hex')
+  const answers = coachUiSubmissionAnswers(value).map(answer => [answer.blockId, answer.optionId || null,
+    answer.values ? Object.entries(answer.values).sort(([a], [b]) => a.localeCompare(b)) : null, answer.notes || ''])
+    .sort(([a], [b]) => String(a).localeCompare(String(b)))
+  return createHash('sha256').update(JSON.stringify([value.presentationId, value.version, answers])).digest('hex')
 }
 export function applyAgentSubmission(state: CoachAgentState, submission: CoachUiSubmission): { content: string; replay: boolean } {
   const card = state.ui.presentations.find(item => item.id === submission.presentationId)
@@ -76,12 +85,12 @@ export function applyAgentSubmission(state: CoachAgentState, submission: CoachUi
     return { content: coachUiAnswerText(card, previous), replay: true }
   }
   if (!validateCoachUiSubmission(card, submission)) throw new ConflictException('互动卡片已变化或已提交，请刷新后查看')
-  card.submissions.push({ ...submission, savedAt: new Date().toISOString() })
+  card.submissions.push({ ...structuredClone(submission), savedAt: new Date().toISOString() })
   return { content: coachUiAnswerText(card, submission), replay: false }
 }
 export function createAgentPresentation(state: CoachAgentState, callId: string, input: CoachUiInput, afterTextOffset: number): CoachUiPresentation {
   if (state.ui.presentations.length >= 16) throw new BadRequestException('本轮卡片数量已达上限')
-  return { ...input, id: `ui-${createHash('sha256').update(`${state.runId}:${callId}`).digest('hex').slice(0, 32)}`, version: 1,
+  return { ...input, id: `ui-${createHash('sha256').update(`${state.runId}:${callId}`).digest('hex').slice(0, 32)}`, version: state.ui.version,
     afterTextOffset, status: 'active', submissions: [] }
 }
 

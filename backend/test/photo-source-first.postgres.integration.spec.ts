@@ -2,7 +2,10 @@ import 'reflect-metadata'
 import { test, type TestContext } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
+import { photoOfficialRoute } from '../src/ai-models/adapters/photo-official-chat-completion.adapter'
+import { modelAgentFingerprint } from '../src/learning-core/coach-agent/coach-agent-capability'
+import { syntheticAgentEvidence } from './fixtures/coach-agent-evidence'
 import sharp = require('sharp')
 import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
@@ -687,4 +690,36 @@ test('durable source-first services preserve PostgreSQL state, ownership and con
     assert.equal(f.referenceRequests.length, 2)
     assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
   })
+})
+
+
+test('single-source owner rejects a revoked Agent binding before publishing or enqueueing reference in PostgreSQL', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const model = await f.prisma.aiModel.findFirstOrThrow({ where: { name: `source-first-${f.user.id}` } })
+    const route = photoOfficialRoute(model)
+    const capability = { protocolVersion: 1 as const, alias: route.modelAlias, routeRevision: route.routeRevision, configFingerprint: modelAgentFingerprint(model),
+      verifiedAt: new Date().toISOString(), tools: true as const, streaming: true as const, vision: true, actualModel: model.modelCode,
+      evidence: { ...syntheticAgentEvidence(model.modelCode), environment: 'configured-photo-official' as const } }
+    await f.prisma.aiModel.update({ where: { id: model.id }, data: { photoAgentCapability: capability as unknown as Prisma.InputJsonValue } })
+    f.ai.recognizePhotoStudyQuestionSource = async () => {
+      // Revoke after the controlled provider returns, immediately before the real owner's transaction.
+      await f.prisma.aiModel.update({ where: { id: model.id }, data: { photoAgentCapability: Prisma.DbNull } })
+      const card: any = { title: '合成撤销后禁止发布的题干', type: 'short_answer', subject: '数学', options: [], userAnswer: '原作答', correctAnswer: '', analysis: '',
+        recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'image' } }
+      return { rawCard: card, displayCard: card, model: { id: model.id, provider: model.provider, modelCode: model.modelCode, apiEndpoint: model.apiEndpoint, updatedAt: model.updatedAt.toISOString() }, requiresReference: true, agentBinding: { modelId: model.id, capability } }
+    }
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), f.book.id)
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    batch = await f.photos.createCandidate(f.user.id, batch.id, [{ pageId: batch.pages[0].id, rect: { x: 0, y: 0, width: 80, height: 60 } }], batch.revision, randomUUID())
+    const candidate = batch.candidates[0]
+    await assert.rejects(f.recognition.recognize(f.user.id, candidate.id, candidate.revision), /改变|更新/)
+    const persisted = await f.prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: candidate.id } })
+    assert.equal(persisted.status, 'failed'); assert.equal(persisted.card, null); assert.equal(persisted.rawCard, null)
+    assert.equal(await f.prisma.photoStudyReceipt.findUnique({ where: receiptWhere(f.user.id, candidate.id) }), null)
+    assert.equal(f.referenceRequests.length, 0, 'revoked output must never start a reference or collection action')
+    const publicView = await f.photos.readBatch(f.user.id, batch.id)
+    assert.doesNotMatch(JSON.stringify(publicView), /合成撤销后禁止发布的题干|agentBinding|configFingerprint/)
+  } finally { await f.close() }
 })

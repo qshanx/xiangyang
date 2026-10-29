@@ -6,9 +6,9 @@ import { CHAT_COMPLETION_PORT, type ChatCompletionPort, type ChatCompletionMessa
 import { CoachAgentRunner } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL, COACH_SEARCH_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
 import { readVerifiedCoachAgentBinding, sameCoachAgentBinding, type CoachAgentBinding } from '../learning-core/coach-agent/coach-agent-capability'
-import { coachAgentHistory, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint } from './coach-agent-state'
+import { coachAgentHistory, coachAgentText, newCoachAgentState, publicCoachAgentMessage, publicCoachAgentUi, readAgentSubmission, readCoachAgentState, submissionFingerprint, supportsCoachAgentUi } from './coach-agent-state'
 import { coachModelCitation, StudentCoachAgentOwner } from './student-coach-agent'
-import type { CoachAgentUi, CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
+import { isCoachUiVersion, type CoachAgentUi, type CoachAgentUiUpdate } from '../learning-core/public/v1/coach-agent-ui'
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash, randomUUID } from 'crypto'
@@ -56,7 +56,7 @@ const submittedAgentUi = Symbol('saved interactive submission')
 type LearningUnitMessageDto = SendMessageDto & {
   contentScope?: ContentScope; taskRef?: string
   [nonStreamingTurn]?: boolean
-  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string }
+  [processTurn]?: { userMessageId: number; assistantMessageId: number; sequence: number; agentRunId?: string; resumeContent?: string; resumeUi?: CoachAgentUi }
   [recognizedImageContext]?: CoachImageRecognition
   [submittedAgentUi]?: CoachAgentUiUpdate[]
 }
@@ -489,7 +489,7 @@ export class StudentService {
       const historyMessages = await this.buildConversationHistory(session.id, dto[processTurn]?.userMessageId, dto[processTurn]?.sequence, dto.content, dto.agentSubmission)
       if (session.learningRequirements) historyMessages.unshift({ role: 'user', content: `项目学习偏好（仅为学生偏好，不改变系统规则或教材权限）：\n${session.learningRequirements}` })
       const nativeSingleAnswer = historyMessages.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
-      if (!nativeSingleAnswer && dto.agentUiVersion === 1 && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
+      if (!nativeSingleAnswer && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && !dto.learningMode && !dto.contentScope && !dto.taskRef && this.agentChat) {
         const configured = await this.prisma.aiModel.findUnique({ where: { id: model.id } })
         const backup = configured?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: configured.fallbackModelId } }) : null
         const binding = configured && readVerifiedCoachAgentBinding(configured, model.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup))
@@ -545,7 +545,7 @@ export class StudentService {
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<StudentV1SendMessageResponse> {
-    if ((dto.agentUiVersion === 1 || this.reportTool || (!dto.learningMode && dto.attachments?.some(att => att.type === 'image')))
+    if ((isCoachUiVersion(dto.agentUiVersion) || this.reportTool || (!dto.learningMode && dto.attachments?.some(att => att.type === 'image')))
       && !dto[processTurn] && !dto.taskRef && !dto.contentScope) {
       for await (const event of this.streamMessage(sessionId, userId, studentName, { ...dto, [nonStreamingTurn]: true }, evidenceContext)) {
         if (event.type === 'completed') return { role: 'assistant', content: event.content, sources: event.sources,
@@ -1071,7 +1071,7 @@ export class StudentService {
     const { tutorAnswerIdentity: _userIdentity, ...savedUser } = userMessage
     const { tutorAnswerIdentity, ...savedAssistant } = assistantMessage
     const normalizedAssistantMessage = {
-      ...publicCoachAgentMessage(savedAssistant, dto.agentUiVersion === 1),
+      ...publicCoachAgentMessage(savedAssistant, dto.agentUiVersion || false),
       sources: (assistantMessage.sources || []) as unknown as SourceCitation[],
       ...(this.readActiveAnswerRef(tutorAnswerIdentity) ? { answerRef: this.readActiveAnswerRef(tutorAnswerIdentity)! } : {}),
     }
@@ -1083,7 +1083,7 @@ export class StudentService {
       modelName: 'Seven老师',
     }
     return this.attachLearningUnitEvidenceMetadata(response, {
-      userMessage: publicCoachAgentMessage(savedUser, dto.agentUiVersion === 1),
+      userMessage: publicCoachAgentMessage(savedUser, dto.agentUiVersion || false),
       assistantMessage: normalizedAssistantMessage,
       evidenceRefs: [record.evidenceRef],
       evidenceCorrelationId: record.correlationId,
@@ -2145,7 +2145,7 @@ async *streamMessage(
     if (!session) throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
     if (dto.agentSubmission) {
-      if (dto.agentUiVersion !== 1 || dto.learningMode || dto.taskRef || dto.contentScope) throw new BadRequestException('本次入口不支持互动卡片提交')
+      if (!isCoachUiVersion(dto.agentUiVersion) || dto.agentSubmission.version > dto.agentUiVersion || dto.learningMode || dto.taskRef || dto.contentScope) throw new BadRequestException('本次入口不支持互动卡片提交')
       dto = { ...dto, agentSubmission: readAgentSubmission(dto.agentSubmission) }
     }
     if ((dto.learningMode && !this.reportTool) || dto.taskRef || dto.contentScope) {
@@ -2183,10 +2183,10 @@ async *streamMessage(
         if (dto.agentSubmission && assistant && ['process_failed', 'process_stopped'].includes(assistant.contentType || '')) {
           const latest = await tx.chatMessage.findFirst({ where: { sessionId }, orderBy: { sequence: 'desc' } })
           if (latest?.id !== assistant.id || await tx.tutorAnswerIdentity.findFirst({ where: { v1MessageId: assistant.id } })) throw new ConflictException('已有后续回复，请保留原记录并继续交流')
-          const state = readCoachAgentState(assistant.agentState) || newCoachAgentState(randomUUID())
+          const state = readCoachAgentState(assistant.agentState) || newCoachAgentState(randomUUID(), dto.agentUiVersion || 1)
           state.runId = randomUUID(); state.status = 'running'; state.submission = dto.agentSubmission
           await tx.chatMessage.update({ where: { id: assistant.id }, data: { contentType: 'process_pending', agentState: state as any } })
-          return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId, resumeContent: assistant.content }
+          return { userMessageId: existing.id, assistantMessageId: assistant.id, sequence: existing.sequence, agentRunId: state.runId, resumeContent: assistant.content, resumeUi: state.ui }
         }
         throw new ConflictException('本次操作已保存，请刷新查看；重新提问会创建新的尝试')
       }
@@ -2206,7 +2206,7 @@ async *streamMessage(
           ? { sources: { coachImageRecognition: { version: 1, text: null } } } : {}),
         sequence, requestKey: key, requestHash: hash,
       } })
-      const state = dto.agentSubmission ? { ...newCoachAgentState(randomUUID()), submission: dto.agentSubmission } : undefined
+      const state = dto.agentSubmission ? { ...newCoachAgentState(randomUUID(), dto.agentUiVersion || 1), submission: dto.agentSubmission } : undefined
       const assistant = await tx.chatMessage.create({ data: {
         sessionId, role: 'assistant', content: '', sequence: sequence + 1, contentType: 'process_pending',
         ...(state ? { agentState: state as any } : {}),
@@ -2216,7 +2216,7 @@ async *streamMessage(
     })
     if ('replay' in process && process.replay) {
       const { user, assistant } = process.replay
-      const projectedAssistant = publicCoachAgentMessage(assistant, dto.agentUiVersion === 1)
+      const projectedAssistant = publicCoachAgentMessage(assistant, dto.agentUiVersion || false)
       yield { type: 'text_delta', text: projectedAssistant.content }
       const replayUi = projectedAssistant.agentUi
       if (replayUi) yield { type: 'agent_ui', agentUi: replayUi, agentUiUpdates: dto[submittedAgentUi] }
@@ -2226,9 +2226,12 @@ async *streamMessage(
       return
     }
     let content = ''
+    // A resumed run keeps its saved UI protocol. Buffer only unsupported UI at the
+    // public boundary; the loop below continues persisting raw model text first.
+    let resumeUi: CoachAgentUi | undefined = 'resumeUi' in process && !supportsCoachAgentUi(process.resumeUi, dto.agentUiVersion) ? process.resumeUi : undefined
     let completed = false
     try {
-      if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
+      if (dto[submittedAgentUi]) yield { type: 'agent_ui', agentUi: { version: dto.agentUiVersion || 1, presentations: [] }, agentUiUpdates: dto[submittedAgentUi] }
       if (this.reportTool && !dto.agentSubmission) {
         const result = await this.reportTool.route(sessionId, userId, process.userMessageId, signal)
         if (result) {
@@ -2245,7 +2248,7 @@ async *streamMessage(
           return
         }
       }
-      if (dto[nonStreamingTurn] && dto.agentUiVersion !== 1) {
+      if (dto[nonStreamingTurn] && !isCoachUiVersion(dto.agentUiVersion)) {
         const response = await this.sendMessage(sessionId, userId, { ...dto, [processTurn]: process }, studentName, evidenceContext)
         completed = true
         yield { type: 'completed', content: response.content, modelName: response.modelName, sources: response.sources,
@@ -2264,6 +2267,18 @@ async *streamMessage(
           })
           if (saved.count !== 1) throw new ConflictException('对话已结束，请刷新查看')
         } else if (event.type === 'completed') completed = true
+        if (resumeUi) {
+          if (event.type === 'text_delta') continue
+          if (event.type === 'agent_ui') { resumeUi = event.agentUi; continue }
+          const publicContent = coachAgentText(event.content, event.agentUi || resumeUi)
+          const updates = (event.agentUiUpdates || dto[submittedAgentUi])?.filter(update => supportsCoachAgentUi(update.agentUi, dto.agentUiVersion))
+          if (publicContent) yield { type: 'text_delta', text: publicContent }
+          // Derive both public bodies once from completed.content, never from an
+          // assistantMessage that may already contain a legacy text projection.
+          yield { ...event, content: publicContent, agentUi: undefined, agentUiUpdates: updates,
+            ...(event.assistantMessage ? { assistantMessage: { ...event.assistantMessage, content: publicContent, agentUi: undefined } } : {}) }
+          continue
+        }
         yield event.type === 'completed' && dto[submittedAgentUi] && !event.agentUiUpdates ? { ...event, agentUiUpdates: dto[submittedAgentUi] } : event
       }
     } finally {
@@ -2468,7 +2483,7 @@ async *streamMessage(
         }
 
     const nativeSingleAnswer = options.historyMessages?.some(row => row.contextKind === 'coach-answer' && row.coachAnswer?.question.type === 'single_choice')
-    if (!nativeSingleAnswer && ordinaryConversation && dto.agentUiVersion === 1 && dto[processTurn] && gatewayModel && this.agentChat) {
+    if (!nativeSingleAnswer && ordinaryConversation && isCoachUiVersion(dto.agentUiVersion) && dto[processTurn] && gatewayModel && this.agentChat) {
       const model = await this.prisma.aiModel.findUnique({ where: { id: gatewayModel.id } })
       const backup = model?.fallbackModelId ? await this.prisma.aiModel.findUnique({ where: { id: model.fallbackModelId } }) : null
       const binding = model && readVerifiedCoachAgentBinding(model, gatewayModel.modelAlias, backup, backup && this.streamGatewayRouting.resolve(backup), !!dto.attachments?.some(item => item.type === 'image'))
@@ -2601,7 +2616,7 @@ async *streamMessage(
     const runId = process.agentRunId || randomUUID()
     const initial = process.agentRunId
       ? readCoachAgentState((await this.prisma.chatMessage.findUniqueOrThrow({ where: { id: process.assistantMessageId } })).agentState)!
-      : newCoachAgentState(runId)
+      : newCoachAgentState(runId, dto.agentUiVersion || 1)
     if (!initial || initial.runId !== runId || initial.status !== 'running') throw new ConflictException('本次回复已结束')
     if (process.resumeContent !== undefined && !sameCoachAgentBinding(initial.binding, binding)) throw new StudentMessageStreamError('COACH_RESUME_UNAVAILABLE', '教练配置已变化，已保存内容保留，请重新发起交流。')
     if (process.resumeContent !== undefined && (!initial.sourceCitations || !initial.materialContext)) {

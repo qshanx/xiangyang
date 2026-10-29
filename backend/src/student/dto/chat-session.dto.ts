@@ -57,8 +57,8 @@ export class AttachmentDto {
 }
 
 export class SendMessageDto {
-  @IsOptional() @IsIn([1])
-  agentUiVersion?: 1
+  @IsOptional() @IsIn([1, 2])
+  agentUiVersion?: 1 | 2
 
   @IsOptional() @IsObject()
   agentSubmission?: CoachUiSubmission
