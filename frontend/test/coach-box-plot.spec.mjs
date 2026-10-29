@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeCoachBoxPlot } from '../../backend/src/learning-core/public/v1/coach-box-plot.ts'
+import { decodeCoachBoxPlot } from '../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 import { renderRichMarkdown } from '../src/utils/richMarkdown.ts'
 
 const render = plot => renderRichMarkdown(`\`\`\`math-diagram\n${JSON.stringify(plot)}\n\`\`\``)

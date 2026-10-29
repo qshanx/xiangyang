@@ -1,4 +1,4 @@
-import { decodeCoachBoxPlot, type CoachBoxPlot } from '../../../backend/src/learning-core/public/v1/coach-box-plot.ts'
+import { decodeCoachBoxPlot, type CoachBoxPlot } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
 
 type PointTuple = [number, number]
 
