@@ -1,18 +1,18 @@
 TAP version 13
-# (node:25761) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/backend/src/learning-core/public/v1/coach-agent-ui.ts is not specified and it doesn't parse as CommonJS.
+# (node:63548) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/backend/src/learning-core/public/v1/coach-agent-ui.ts is not specified and it doesn't parse as CommonJS.
 # Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 # To eliminate this warning, add "type": "module" to /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/backend/package.json.
 # (Use `node --trace-warnings ...` to show where the warning was created)
 # Subtest: box plot renders two groups with the same data in an accessible table
 ok 1 - box plot renders two groups with the same data in an accessible table
   ---
-  duration_ms: 7.419834
+  duration_ms: 3.22125
   type: 'test'
   ...
 # Subtest: rejects invalid summaries and escapes labels, including equal values
 ok 2 - rejects invalid summaries and escapes labels, including equal values
   ---
-  duration_ms: 2.652833
+  duration_ms: 1.86125
   type: 'test'
   ...
 1..2
@@ -23,4 +23,4 @@ ok 2 - rejects invalid summaries and escapes labels, including equal values
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 302.479042
+# duration_ms 128.771375

@@ -25,9 +25,17 @@ test('rejects invalid summaries and escapes labels, including equal values', () 
   for (const values of [[1, 2, 3, 4], [1, 2, 3, 4, Infinity], [1, 2, 3, 4, 1000001]]) {
     assert.equal(decodeCoachBoxPlot({ kind: 'box-plot', groups: [{ label: '甲', values }] }), null)
   }
-  assert.ok(decodeCoachBoxPlot({ kind: 'box-plot', groups: [{ label: '甲', values: [-2.5, -1, 0, 1.5, 3] }] }))
+  const fractional = { kind: 'box-plot', groups: [{ label: '甲', values: [-2.5, -1, 0, 1.5, 3] }] }
+  assert.ok(decodeCoachBoxPlot(fractional))
+  const fractionalHtml = render(fractional)
+  assert.match(fractionalHtml, /<th scope="row">甲<\/th><td>-2\.5<\/td><td>-1<\/td><td>0<\/td><td>1\.5<\/td><td>3<\/td>/)
+  assert.match(fractionalHtml, /class="box-whisker" x1="100"[^>]*x2="510"/)
+  const fractionalMedian = Number(fractionalHtml.match(/class="box-median" x1="([\d.]+)"/)[1])
+  assert.ok(Math.abs(fractionalMedian - (100 + 410 * 2.5 / 5.5)) < 1e-6)
   const html = render({ kind: 'box-plot', groups: [{ label: '<script>', values: [5, 5, 5, 5, 5] }] })
   assert.ok(!html.includes('<script>'))
   assert.match(html, /&lt;script&gt;/)
   assert.match(html, /5\.5/)
+  assert.match(html, /class="box-median" x1="305"[^>]*y1="30"[^>]*y2="70"/)
+  assert.match(html, /<td>5<\/td><td>5<\/td><td>5<\/td><td>5<\/td><td>5<\/td>/)
 })

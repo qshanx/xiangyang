@@ -86,15 +86,15 @@ function renderBoxPlot(plot: CoachBoxPlot): string {
     const y = 50 + i * 85
     const label = [...group.label]
     const shortLabel = label.length > 6 ? `${label.slice(0, 6).join('')}…` : group.label
-    return `<text x="90" y="${y + 5}" text-anchor="end">${escapeHtml(shortLabel)}</text><line x1="${x(low)}" y1="${y}" x2="${x(high)}" y2="${y}" stroke="#52665a" stroke-width="2"/><line x1="${x(low)}" y1="${y - 12}" x2="${x(low)}" y2="${y + 12}" stroke="#52665a" stroke-width="2"/><line x1="${x(high)}" y1="${y - 12}" x2="${x(high)}" y2="${y + 12}" stroke="#52665a" stroke-width="2"/><rect x="${x(q1)}" y="${y - 20}" width="${x(q3) - x(q1)}" height="40" fill="#dcebf8" stroke="#3375b9" stroke-width="2"/><line x1="${x(median)}" y1="${y - 20}" x2="${x(median)}" y2="${y + 20}" stroke="#1e538d" stroke-width="3"/>`
+    return `<text x="90" y="${y + 5}" text-anchor="end" fill="var(--color-text-primary)">${escapeHtml(shortLabel)}</text><line class="box-whisker" x1="${x(low)}" y1="${y}" x2="${x(high)}" y2="${y}" stroke="var(--color-text-secondary)" stroke-width="2"/><line x1="${x(low)}" y1="${y - 12}" x2="${x(low)}" y2="${y + 12}" stroke="var(--color-text-secondary)" stroke-width="2"/><line x1="${x(high)}" y1="${y - 12}" x2="${x(high)}" y2="${y + 12}" stroke="var(--color-text-secondary)" stroke-width="2"/><rect x="${x(q1)}" y="${y - 20}" width="${x(q3) - x(q1)}" height="40" fill="var(--color-primary-bg)" stroke="var(--color-primary-dark)" stroke-width="2"/><line class="box-median" x1="${x(median)}" y1="${y - 20}" x2="${x(median)}" y2="${y + 20}" stroke="var(--color-primary-dark)" stroke-width="3"/>`
   }).join('')
   const yAxis = 50 + plot.groups.length * 85
   const ticks = Array.from({ length: 5 }, (_, i) => {
     const value = min + span * i / 4
-    return `<line x1="${x(value)}" y1="${yAxis}" x2="${x(value)}" y2="${yAxis + 5}" stroke="#52665a"/><text x="${x(value)}" y="${yAxis + 22}" text-anchor="middle">${value}</text>`
+    return `<line x1="${x(value)}" y1="${yAxis}" x2="${x(value)}" y2="${yAxis + 5}" stroke="var(--color-text-secondary)"/><text x="${x(value)}" y="${yAxis + 22}" text-anchor="middle" fill="var(--color-text-primary)">${value}</text>`
   }).join('')
   const table = plot.groups.map(group => `<tr><th scope="row">${escapeHtml(group.label)}</th>${group.values.map(value => `<td>${value}</td>`).join('')}</tr>`).join('')
-  return `<figure class="math-diagram"><svg viewBox="0 0 560 ${yAxis + 35}" role="img" aria-label="箱线图，具体数值见下表">${rows}<line x1="${left}" y1="${yAxis}" x2="${right}" y2="${yAxis}" stroke="#52665a"/>${ticks}</svg><table><thead><tr><th>组别</th><th>最小值</th><th>Q1</th><th>中位数</th><th>Q3</th><th>最大值</th></tr></thead><tbody>${table}</tbody></table><figcaption>须表示最小值和最大值。</figcaption></figure>`
+  return `<figure class="math-diagram"><svg viewBox="0 0 560 ${yAxis + 35}" role="img" aria-label="箱线图，具体数值见下表">${rows}<line x1="${left}" y1="${yAxis}" x2="${right}" y2="${yAxis}" stroke="var(--color-text-secondary)"/>${ticks}</svg><table><thead><tr><th>组别</th><th>最小值</th><th>Q1</th><th>中位数</th><th>Q3</th><th>最大值</th></tr></thead><tbody>${table}</tbody></table><figcaption>须表示最小值和最大值。</figcaption></figure>`
 }
 
 function renderDiagram(raw: string): string | null {

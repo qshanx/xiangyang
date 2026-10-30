@@ -251,8 +251,8 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     await page.waitForSelector(`${plot} svg[role="img"]`)
     const geometry = await page.$eval(`${plot} svg`, svg => ({
       boxes: [...svg.querySelectorAll('rect')].map(rect => [Number(rect.getAttribute('x')), Number(rect.getAttribute('width'))]),
-      medians: [...svg.querySelectorAll('line[stroke="#1e538d"]')].map(line => Number(line.getAttribute('x1'))),
-      whiskers: [...svg.querySelectorAll('line[stroke="#52665a"][stroke-width="2"]')].filter((_, i) => i % 3 === 0).map(line => [Number(line.getAttribute('x1')), Number(line.getAttribute('x2'))]),
+      medians: [...svg.querySelectorAll('.box-median')].map(line => Number(line.getAttribute('x1'))),
+      whiskers: [...svg.querySelectorAll('.box-whisker')].map(line => [Number(line.getAttribute('x1')), Number(line.getAttribute('x2'))]),
       ticks: [...svg.querySelectorAll('text')].slice(-5).map(text => text.textContent),
     }))
     assert.deepEqual(geometry.boxes, [[223, 164], [264, 164]])
@@ -280,6 +280,19 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       assert.equal(single.length, 2)
       assert.equal(await single[1].$$eval('rect', elements => elements.length), 1)
       assert.deepEqual(await single[1].$$eval('text', elements => elements.slice(-5).map(element => element.textContent)), ['50', '62.5', '75', '87.5', '100'])
+      const colors = []
+      for (const theme of ['garden', 'smart-blue']) {
+        await page.evaluate(theme => localStorage.setItem('xy-student-style-theme', theme), theme)
+        await page.reload(); await page.waitForSelector(`${plot} .box-median`)
+        colors.push(await page.$eval(`${plot} .box-median`, line => {
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--color-primary-dark)'; line.parentElement.append(probe)
+          const expected = getComputedStyle(probe).color, actual = getComputedStyle(line).stroke
+          probe.remove(); return { expected, actual }
+        }))
+      }
+      assert.ok(colors.every(({ expected, actual }) => expected === actual), 'plot consumes the active theme')
+      assert.notEqual(colors[0].actual, colors[1].actual, 'theme switch changes plot colors')
     }
     } catch (error) {
       const [pageText, saved] = await Promise.all([
