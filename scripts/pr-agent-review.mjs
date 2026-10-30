@@ -148,12 +148,16 @@ function followUpContext(cwd, selection, state) {
     requirementsDelta: reviewRequirementDelta(requirements, state.requirements) }
 }
 
+export function followUpFindingIds(context) {
+  return ['standards', 'spec'].flatMap(axis => context.parent[axis].findings.map((_, index) => `${axis}:${index}`))
+}
+
 export function validateFollowUp(report, context) {
   if (!context) return
   for (const axis of ['standards', 'spec']) {
     const expected = context.parent[axis].findings.map((_, index) => `${axis}:${index}`)
     const resolutions = report[axis].resolutions
-    const known = ['standards', 'spec'].flatMap(source => context.parent[source].findings.map((_, index) => `${source}:${index}`))
+    const known = followUpFindingIds(context)
     if (!Array.isArray(resolutions) || new Set(resolutions.map(item => item.id)).size !== resolutions.length
       || resolutions.some(item => !known.includes(item.id) || typeof item.evidence !== 'string' || !item.evidence.trim())
       || expected.some(id => !resolutions.some(item => item.id === id))) {
@@ -332,7 +336,7 @@ export async function review(cwd, bodyFile, receiptFile) {
       const contextText = JSON.stringify(followUp)
       for (const target of [inputDirectory, directory]) writeFileSync(join(target, 'follow-up.json'), contextText, { flag: 'wx', mode: 0o400 })
       const start = common.indexOf('必须读取快照内'), end = common.indexOf('本次PR范围只包含')
-      common = common.slice(0, start) + `本轮是增量复核，不是重新完整审核。先读 .pr-review-input/follow-up.json 中经过版本与原始材料校验的两轴既有结论、全部原问题、sourceDelta、mainDelta 和 requirementsDelta；完整当前原始材料仍在 requirements.json/diff.patch，按影响需要定位读取。requirements.json 中 followUp 与独立文件必须完全相等，不能把摘要当成新的通过证据。\n复用未受变化影响且已有充分证据的结论；逐项核对原问题的修复及新证据，并审查修复差异、主干实际变化、需求/标准变化和它们影响的行为。只有具体证据显示影响扩大时才扩展读取；不要重新遍历无变化的历史日志、源码或整套验收。无相关影响的主干前移只记录依据，不重做完整语义审核。standards/baselineStandards 与 LESSON-001 等规则保持有效，候选条目仅是风险线索；Done right 可继承但不冒充本轮执行。\n原轴 findings 的每项都须在 resolutions 中以 standards:0 或 spec:0 等原始索引给出具体修复/证据结论；未解决问题继续放入 findings 并维持失败门槛。不得因旧结论是 fail/not_verified 就丢弃其中已通过项目，也不得将旧未通过项目直接继承为通过。Spec 仍输出所有本次 AC；继承项注明原审查身份及未受影响依据，受影响项给当前实际证据。\n` + common.slice(end)
+      common = common.slice(0, start) + `本轮是增量复核，不是重新完整审核。先读 .pr-review-input/follow-up.json 中经过版本与原始材料校验的两轴既有结论、全部原问题、sourceDelta、mainDelta 和 requirementsDelta；完整当前原始材料仍在 requirements.json/diff.patch，按影响需要定位读取。requirements.json 中 followUp 与独立文件必须完全相等，不能把摘要当成新的通过证据。\n复用未受变化影响且已有充分证据的结论；逐项核对原问题的修复及新证据，并审查修复差异、主干实际变化、需求/标准变化和它们影响的行为。只有具体证据显示影响扩大时才扩展读取；不要重新遍历无变化的历史日志、源码或整套验收。无相关影响的主干前移只记录依据，不重做完整语义审核。standards/baselineStandards 与 LESSON-001 等规则保持有效，候选条目仅是风险线索；Done right 可继承但不冒充本轮执行。\n只以 follow-up.json 的 parent.standards.findings 和 parent.spec.findings 为本轮原问题；resolutions 的 id 只能引用这两个直接基线列表的索引，不能引用更早审查中的已解决问题。允许的 id：${JSON.stringify(followUpFindingIds(followUp))}。本轴 findings 的每项都须给出具体修复/证据结论；未解决问题继续放入 findings 并维持失败门槛。不得因旧结论是 fail/not_verified 就丢弃其中已通过项目，也不得将旧未通过项目直接继承为通过。Spec 仍输出所有本次 AC；继承项注明原审查身份及未受影响依据，受影响项给当前实际证据。\n` + common.slice(end)
     }
     console.log(`${followUp ? '增量复核' : '自动启动独立 Standards / Spec 审查'}：${state.identity.head}；${state.runtime.binary} / ${state.runtime.cliVersion} / ${state.runtime.model} / ${state.runtime.reasoningEffort}；报告 ${directory}`)
     const results = await Promise.allSettled([

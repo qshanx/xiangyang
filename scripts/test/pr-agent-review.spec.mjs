@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseReviewSources, validateReview, reviewBinary, reviewSelection, reviewRequirementDelta, validateFollowUp } from '../pr-agent-review.mjs'
+import { parseReviewSources, validateReview, reviewBinary, reviewSelection, reviewRequirementDelta, validateFollowUp, followUpFindingIds } from '../pr-agent-review.mjs'
 
 const identity = { head: 'a'.repeat(40), tree: 'b'.repeat(40), base: 'c'.repeat(40), requirementsHash: 'd'.repeat(64) }
 const pass = () => ({ ...identity, standards: { verdict: 'pass', findings: [] }, spec: { verdict: 'pass', findings: [] }, criteria: [{ id: 'AC-01', verdict: 'pass', evidence: 'fixture public command output' }], limitations: [] })
@@ -50,8 +50,12 @@ test('follow-up deltas preserve changed and removed requirements while omitting 
   assert.deepEqual(delta.issues[0].comments.map(item => item.id), [2, 3])
   assert.equal(delta.issues[0].comments[1].after, null)
   const context = { parent: { standards: { findings: [] }, spec: { findings: [{ priority: 'P1' }] } } }
+  assert.deepEqual(followUpFindingIds(context), ['spec:0'])
   const report = { standards: { resolutions: [] }, spec: { resolutions: [{ id: 'spec:0', evidence: 'actual fixed HTTP response' }] } }
   assert.doesNotThrow(() => validateFollowUp(report, context))
   assert.doesNotThrow(() => validateFollowUp({ ...report, standards: { resolutions: report.spec.resolutions } }, context), 'an additional known cross-axis finding does not omit required own-axis evidence')
   for (const resolutions of [[], [{ id: 'spec:1', evidence: 'wrong finding' }], [{ id: 'spec:0', evidence: '' }], [report.spec.resolutions[0], report.spec.resolutions[0]]]) assert.throws(() => validateFollowUp({ ...report, spec: { resolutions } }, context), /未逐项/)
+  const standardsOnly = { parent: { standards: { findings: [{ priority: 'P1' }] }, spec: { findings: [] } } }
+  assert.deepEqual(followUpFindingIds(standardsOnly), ['standards:0'])
+  assert.throws(() => validateFollowUp({ standards: { resolutions: [{ id: 'standards:0', evidence: 'fixed' }] }, spec: { resolutions: [{ id: 'spec:0', evidence: 'older issue' }] } }, standardsOnly), /未逐项/)
 })
