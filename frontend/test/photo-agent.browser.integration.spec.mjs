@@ -18,6 +18,30 @@ function candidate(n, verdict) {
 function initialBatch() {
   return { id: 'agent-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: null, status: 'draft', pages: [{ id: 'agent-page', order: 0, width: 1024, height: 1536 }], candidates: [] }
 }
+
+test('ten separate whole-page candidates remain individually reviewable after reload', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const realPath = process.env.PHOTO_TEN_CANDIDATE_EVIDENCE
+  const actual = realPath ? JSON.parse(readFileSync(realPath, 'utf8')).result.candidates : null
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.candidates = Array.from({ length: 10 }, (_, i) => {
+      const standard = candidate(i + 1, 'pending'), original = actual?.[i]
+      return original ? { ...standard, card: original.card, review: original.review, source: { ...original.source, pageId: 'agent-page' }, selected: false } : standard
+    })
+  })
+  try {
+    await f.page.waitForSelector('.whole-page-review')
+    assert.equal(await f.page.$$('.candidate-card').then(cards => cards.length), 10)
+    const first = await f.page.$eval('.whole-page-review .rich-question', node => node.textContent)
+    await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
+    assert.notEqual(await f.page.$eval('.whole-page-review .rich-question', node => node.textContent), first)
+    await f.reload(); await f.page.waitForSelector('.whole-page-review')
+    assert.equal(await f.page.$$('.candidate-card').then(cards => cards.length), 10)
+    assert.equal(f.writes.some(write => write.path.endsWith('/collect')), false)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
 async function openFixture(width, configure = () => {}, theme = 'garden') {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })

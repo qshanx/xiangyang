@@ -26,7 +26,18 @@ function decodeQuestions(value: unknown): { questions: Proposal[] } | null {
   return new Set(questions.map(item => item.questionKey)).size === questions.length ? { questions } : null
 }
 export const PHOTO_PAGE_AGENT_TOOLS: CoachAgentTool[] = [
-  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。不能创建正式错题。', parameters: exact({ questions: { type: 'array', minItems: 1, maxItems: 20, items: proposalSchema } }), decode: decodeQuestions },
+  { name: 'propose_page_questions', description: '保存整页全部题目的候选草稿，包含判对、判错和待判断题，等待学生核对。试卷中独立编号的计算小题各为一张候选卡；依赖同一题目条件的分问保留共同题干。不能创建正式错题。', parameters: exact({ questions: { type: 'array', minItems: 1, maxItems: 20, items: proposalSchema } }), decode: decodeQuestions,
+    validate(value) {
+      const questions = (value as { questions: Proposal[] }).questions
+      for (const item of questions) {
+        const title = item.card.title
+        if (!/每\s*小\s*题/.test(title)) continue
+        const numbered = title.split(/\r?\n/).filter(line => /^\s*[（(]\s*\d+\s*[）)]/.test(line) && /[+＋\-−×÷*\/]/.test(line))
+        if (numbered.length >= 2) return { error: 'combined_questions', questionKey: item.questionKey,
+          message: '这张计算卷的多个独立编号小题被合在一张卡中。请按小题分别提供完整题面、作答和判定，并在一次调用中提交全部候选；共享条件的分问仍需保留共同题干。' }
+      }
+      return null
+    } },
   { name: 'report_uncertain', description: '整页无法可靠转录时记录原因，提示学生人工框选。', parameters: exact({ reason: { type: 'string', minLength: 1, maxLength: 500 } }), decode: value => {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).join() !== 'reason') return null
     const reason = (value as { reason: unknown }).reason
