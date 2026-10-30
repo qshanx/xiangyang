@@ -783,7 +783,7 @@ async function openCropCoach(candidate: CandidateView) {
     if (result.status === 'failed') throw new Error(result.error || '识别不完整，请调整题框后重试。')
     recognized = batch.value?.candidates.find(item => item.id === candidate.id) || result
   }
-  if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error('题目识别尚未完成，请重试。')
+  if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error(recognized.error || '题目识别尚未完成，请重试。')
   activity.value = '正在进入 AI 教练…'
   const saved = await photoStudyApi.conversation(recognized)
   const target = wrongQuestionCoachRoute(saved.wrongQuestionId)
@@ -810,7 +810,7 @@ async function prepareManualReview(candidate: CandidateView) {
     if (result.status === 'failed') throw new Error(result.error || '识别不完整，请调整题框后重试。')
     recognized = batch.value?.candidates.find(item => item.id === candidate.id) || result
   }
-  if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error('题目识别尚未完成，请重试。')
+  if (recognized.status !== 'ready' && recognized.status !== 'collected') throw new Error(recognized.error || '题目识别尚未完成，请重试。')
   candidateId.value = recognized.id
   stage.value = 'review'
 }

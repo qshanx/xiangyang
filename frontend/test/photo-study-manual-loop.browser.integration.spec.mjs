@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 const base = process.env.PHOTO_STUDY_BROWSER_BASE
 const enabled = process.env.PHOTO_STUDY_BROWSER_ACCEPTANCE === '1' && !!base
-for (const scenario of ['album', 'retry', 'ready-draft', 'completed-draft', 'navigation-retry']) test(`single crop directly opens map: ${scenario}`, { skip: !enabled, timeout: 30000 }, async () => {
+for (const scenario of ['album', 'retry', 'ready-draft', 'completed-draft', 'navigation-retry', 'needs-review-draft']) test(`single crop directly opens map: ${scenario}`, { skip: !enabled, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage()
@@ -23,6 +23,11 @@ for (const scenario of ['album', 'retry', 'ready-draft', 'completed-draft', 'nav
     if (path.endsWith('/pages/page/image')) return void request.respond({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="white"/></svg>' })
     if (path.endsWith('/batches/saved') || path.endsWith('/batches')) return void reply(request, batch)
     if (path.endsWith('/batches/saved/pages')) { uploads++; return void reply(request, batch) }
+    if (path.endsWith('/candidates/crop/recognize') && scenario === 'needs-review-draft') {
+      const candidate = { ...batch.candidates[0], revision: 2, status: 'needs_review', error: '当前范围包含多道独立题，需要先拆题' }
+      batch = { ...batch, revision: batch.revision + 1, candidates: [candidate] }
+      return void reply(request, candidate)
+    }
     if (path.endsWith('/candidates/crop/conversation')) {
       handoffs++; calls.push(JSON.parse(request.postData()))
       if (scenario === 'retry' && handoffs === 1) return void reply(request, null, 503)
@@ -34,6 +39,20 @@ for (const scenario of ['album', 'retry', 'ready-draft', 'completed-draft', 'nav
   try {
     const old = scenario.endsWith('-draft')
     await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single${old ? '&batch=saved' : ''}`)
+    if (scenario === 'needs-review-draft') {
+      for (const width of [320, 390, 430, 1024, 1440]) {
+        batch = { ...batch, candidates: [{ ...batch.candidates[0], status: 'located', error: null }] }
+        await page.setViewport({ width, height: 900, isMobile: width < 500, hasTouch: width < 500 })
+        await page.reload()
+        await page.waitForSelector('.manual-primary:not(:disabled)')
+        await page.click('.manual-primary')
+        await page.waitForFunction(() => document.querySelector('.notice.error')?.textContent.includes('当前范围包含多道独立题，需要先拆题'))
+        assert.equal(handoffs, 0)
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+        await page.screenshot({ path: `/private/tmp/photo-1139-needs-review-${width}.png` })
+      }
+      return
+    }
     if (!old) {
       await page.waitForSelector('input[aria-label="选择题目图片"]')
       await page.evaluate(async () => {
