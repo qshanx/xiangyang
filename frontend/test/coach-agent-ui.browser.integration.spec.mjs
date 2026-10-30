@@ -421,10 +421,19 @@ async function groupedDraft(page) {
 async function fillWaitingGroup(page) {
   const card = '[data-presentation-id="question"]'
   await page.click(`${card} [data-block-id="toString"] .coach-options label:nth-of-type(1)`)
+  await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${card} [data-block-id="toString"] input[type="radio"]:nth-of-type(1)`)
   await page.click(`${card} [data-block-id="pace"] .coach-options label:nth-of-type(2)`)
+  await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${card} [data-block-id="pace"] label:nth-of-type(2) input[type="radio"]`)
   await page.type(`${card} [data-block-id="pace"] textarea`, '保留这组原始补充')
+  await page.waitForFunction(selector => { const button = document.querySelector(selector); return button && !button.disabled }, {}, `${card} .agent-submit`)
 }
 const historyResponse = page => page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/student/chat-sessions/7/messages')
+async function waitForHistoryCapture(captured, timeoutMs = 30000) {
+  let timer
+  try {
+    return await Promise.race([captured, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('history request was not captured')), timeoutMs) })])
+  } finally { clearTimeout(timer) }
+}
 
 test('stale group history cannot erase a newer completed free chat or its pending group identity', { skip: !enabled, timeout: 90000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
@@ -435,7 +444,7 @@ test('stale group history cannot erase a newer completed free chat or its pendin
     try {
       await fillWaitingGroup(page)
       await page.click(`${card} .agent-submit`)
-      await hold.captured
+      await waitForHistoryCapture(hold.captured)
       const original = await groupedDraft(page)
       assert.ok(original.requestId, 'the submitted group identity exists before the delayed pre-read')
       await page.type('.chat-input', '这条新消息必须保留')
@@ -478,10 +487,10 @@ test('parallel card pre-reads returning in reverse order cannot erase the newer 
       await fillWaitingGroup(page)
       await page.type(`${fill} [aria-label="第一个数"]`, '12')
       await page.type(`${fill} [aria-label="第二个数"]`, '24')
-      await page.click(`${card} .agent-submit`); await first.captured
+      await page.click(`${card} .agent-submit`); await waitForHistoryCapture(first.captured)
       const original = await groupedDraft(page)
       second = holdNextHistory()
-      await page.click(`${fill} .agent-submit`); await second.captured
+      await page.click(`${fill} .agent-submit`); await waitForHistoryCapture(second.captured)
       const newerResponse = historyResponse(page)
       second.release(); await (await newerResponse).text()
       await page.waitForSelector(`${fill} .agent-saved`)
@@ -603,4 +612,9 @@ test('Model management keeps official photo proof separate and requires vision',
     assert.ok(await page.$eval('.model-table-card', element => element.textContent.includes('教练工具与流式已验证')), 'photo revoke preserves coach proof')
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
+})
+
+test('missing held history capture fails promptly instead of leaving the browser process hanging', async () => {
+  assert.equal(await waitForHistoryCapture(Promise.resolve('captured'), 20), 'captured')
+  await assert.rejects(waitForHistoryCapture(new Promise(() => {}), 20), /history request was not captured/)
 })
