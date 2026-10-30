@@ -36,6 +36,25 @@ test('page tools distinguish incomplete student answers from missing question co
   assert.deepEqual(tool.decode(incomplete), incomplete)
 })
 
+test('whole-page calculation questions receive correction feedback when grouped into one card', () => {
+  const tool = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === 'propose_page_questions')!
+  const question = { questionKey: 'q1', questionNo: '1', card: { ...review.card, title: '计算（每小题10分）\n(1) (-48)÷8-(-5)×(-6)\n(2) (-3)×1/3÷(-1/3)×3-3' }, assessment: review.assessment, answerStatus: 'readable', complete: true, missing: [] }
+  const grouped = { questions: [question] }
+  assert.ok(tool.decode(grouped))
+  assert.equal((tool.validate!(grouped) as any).error, 'combined_questions')
+  const separate = { questions: Array.from({ length: 10 }, (_, i) => ({ ...question, questionKey: `q${i + 1}`, questionNo: `${i + 1}`, card: { ...question.card, title: `(${i + 1}) ${i + 1}+2` } })) }
+  assert.ok(tool.decode(separate))
+  assert.equal(tool.validate!(separate), null)
+  const shared = { questions: [{ ...question, card: { ...question.card, title: '已知 x=3，解答下列问题：\n(1) 计算 x+1\n(2) 求 2x' } }] }
+  assert.equal(tool.validate!(shared), null)
+  const dependent = { questions: [{ ...question, card: { ...question.card, title: '已知 a=2，b=3（每小题5分）\n(1) 计算 a+b\n(2) 用(1)的结果计算 (a+b)×2' } }] }
+  assert.equal(tool.validate!(dependent), null, '共享条件和前问依赖不得强制拆分')
+  const sharedNumbers = { questions: [{ ...question, card: { ...question.card, title: '已知总数为10（每小题5分）\n(1) 10÷2\n(2) 10-2' } }] }
+  assert.equal(tool.validate!(sharedNumbers), null, '共享条件不能仅因小题是算式就被丢弃')
+  const ambiguousReference = { questions: [{ ...question, card: { ...question.card, title: '计算（每小题5分）\n(1) 2+3\n(2) (1)×2' } }] }
+  assert.equal(tool.validate!(ambiguousReference), null, '含可能的前问引用时不强制拆分')
+})
+
 test('photo wire schemas compile and accept all serialized public commands and view fields', () => {
   for (const [schema, value] of [
     [PHOTO_TRANSCRIBE_COMMAND_SCHEMA, transcribe], [PHOTO_REVIEW_COMMAND_SCHEMA, review],

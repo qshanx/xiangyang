@@ -1,0 +1,80 @@
+TAP version 13
+# (node:63827) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/backend/src/learning-core/coach-agent/diagram/geometry-dsl/index.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/backend/package.json.
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: midpoints, projections and intersections are computed from geometry
+ok 1 - midpoints, projections and intersections are computed from geometry
+  ---
+  duration_ms: 10.072
+  type: 'test'
+  ...
+# Subtest: known lengths, auxiliary lines and equal midpoint marks render safely together
+ok 2 - known lengths, auxiliary lines and equal midpoint marks render safely together
+  ---
+  duration_ms: 3.111708
+  type: 'test'
+  ...
+# Subtest: saved Agent triangle with point-anchored text renders visible labels on replay
+ok 3 - saved Agent triangle with point-anchored text renders visible labels on replay
+  ---
+  duration_ms: 1.486542
+  type: 'test'
+  ...
+# Subtest: model labels placed beside vertices do not duplicate automatic point labels
+ok 4 - model labels placed beside vertices do not duplicate automatic point labels
+  ---
+  duration_ms: 0.512875
+  type: 'test'
+  ...
+# Subtest: point text compatibility preserves type, label and executable-input rejection
+ok 5 - point text compatibility preserves type, label and executable-input rejection
+  ---
+  duration_ms: 1.84675
+  type: 'test'
+  ...
+# Subtest: the original midpoint and extension-line parallelogram scene renders as a diagram
+ok 6 - the original midpoint and extension-line parallelogram scene renders as a diagram
+  ---
+  duration_ms: 4.35475
+  type: 'test'
+  ...
+# Subtest: model-generated midpoint marks repair only their omitted segment declarations
+ok 7 - model-generated midpoint marks repair only their omitted segment declarations
+  ---
+  duration_ms: 3.555583
+  type: 'test'
+  ...
+# Subtest: mixed answer renders SVG image, formula and following explanation; replay is stable
+ok 8 - mixed answer renders SVG image, formula and following explanation; replay is stable
+  ---
+  duration_ms: 11.871166
+  type: 'test'
+  ...
+# Subtest: invalid marks are omitted while invalid point and line constructions fail closed
+ok 9 - invalid marks are omitted while invalid point and line constructions fail closed
+  ---
+  duration_ms: 1.516458
+  type: 'test'
+  ...
+# Subtest: unfinished streaming geometry never exposes its source, final failure is explicit
+ok 10 - unfinished streaming geometry never exposes its source, final failure is explicit
+  ---
+  duration_ms: 1.071333
+  type: 'test'
+  ...
+# Subtest: rejects executable input, unsafe colors, deep or oversized input
+ok 11 - rejects executable input, unsafe colors, deep or oversized input
+  ---
+  duration_ms: 2.4975
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 254.322292

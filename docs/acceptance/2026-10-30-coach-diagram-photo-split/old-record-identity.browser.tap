@@ -1,0 +1,17 @@
+TAP version 13
+# Subtest: 旧整页错题可用原图进入逐题核对，保留原记录并复用整理批次
+ok 1 - 旧整页错题可用原图进入逐题核对，保留原记录并复用整理批次
+  ---
+  duration_ms: 6235.24125
+  type: 'test'
+  ...
+# 身份退出后释放原图响应：无新增批次或上传
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6380.955833

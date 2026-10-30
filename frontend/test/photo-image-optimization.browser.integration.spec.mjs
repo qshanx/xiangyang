@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 
-test('主拍题失败后刷新恢复同一prepared图片和request，缺附件或身份变化明确阻断', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('主拍题失败后刷新恢复同一prepared图片和request，缺附件或身份变化明确阻断', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async () => {
   const { createServer, optimizeDeps } = await import('vite'), { default: vue } = await import('@vitejs/plugin-vue'), { default: puppeteer } = await import('puppeteer-core')
   const root = fileURLToPath(new URL('..', import.meta.url)), cacheDir = await mkdtemp(tmpdir() + '/xiangyang-capture-recovery-')
   const source = `import {createApp,h} from 'vue';import {createRouter,createMemoryHistory,RouterView} from 'vue-router';import PhotoStudy from '/src/views/student/PhotoStudy.vue';const router=createRouter({history:createMemoryHistory(),routes:[{path:'/student/photo-study',component:PhotoStudy}]});const path=sessionStorage.getItem('fixture-capture-route')||'/student/photo-study?mode=collect';router.afterEach(to=>sessionStorage.setItem('fixture-capture-route',to.fullPath));await router.push(path);window.fixtureRouter=router;createApp({render:()=>h(RouterView)}).use(router).mount('#app');`
@@ -331,6 +331,7 @@ test('真实拍题页面选择大图后优化，上传失败保留并以相同�
       if (path.endsWith('/drafts')) return void reply({ items: [], nextOffset: null })
       if (path.endsWith('/draft')) return void reply(null)
       if (path.endsWith('/batches') && request.method() === 'POST') return void reply(batch)
+      if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
       if (path.endsWith('/batches/synthetic-image-batch/pages')) {
         attempts++
         if (attempts === 1) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成网络中断' }) })

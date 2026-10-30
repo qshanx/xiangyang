@@ -4,6 +4,87 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const base = process.env.TEST_BASE_URL
+test('旧整页错题可用原图进入逐题核对，保留原记录并复用整理批次', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 120000 }, async t => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
+  try {
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64')
+    for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]) {
+      const page = await browser.newPage(), writes = [], errors = []
+      let failRepairImage = false, pauseRepairImage = false, pausedImageRequest
+      const batch = { id: 'repair-batch', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: 'batch', targetNotebookId: 1, status: 'draft', pages: [], candidates: [] }
+      await page.setViewport({ width, height: 900 }); await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'split-fixture'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
+      await page.setRequestInterception(true); page.on('pageerror', error => errors.push(error.message))
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname
+        if (!path.startsWith('/api/')) return void request.continue()
+        if (path.endsWith('/source-image') && pauseRepairImage) { pausedImageRequest = request; return }
+        if (path.endsWith('/source-image') && failRepairImage) return void request.respond({ status: 503, contentType: 'application/json', body: '{}' })
+        if (path.endsWith('/source-image') || path.endsWith('/thumbnail') || path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+        const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+        if (request.method() !== 'GET') writes.push({ path, method: request.method(), body: request.headers()['content-type']?.includes('application/json') ? JSON.parse(request.postData()) : null })
+        if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
+        if (path === '/api/student/wrong-question-notebooks') return void reply([{ id: 1, name: '数学', count: 1 }])
+        if (path === '/api/student/wrong-questions') return void reply([{ id: 1, questionId: 1, notebookId: 1, hasSourceImage: true, title: '计算（每小题10分）\n(1) 1+1\n(2) 2+2', knowledgePoints: [], wrongCount: 1, resolved: false }])
+        if (path.endsWith('/batches') && request.method() === 'POST') return void reply(batch)
+        if (path.endsWith('/repair-batch/pages') && request.method() === 'POST') { batch.pages = [{ id: 'page-1', order: 0, width: 1, height: 1 }]; batch.revision++; return void reply(batch) }
+        if (path.endsWith('/repair-batch')) return void reply(batch)
+        if (path.endsWith('/draft')) return void reply(null)
+        if (path.endsWith('/drafts')) return void reply({ items: [], nextOffset: null })
+        return void reply([])
+      })
+      await page.goto(base + '/student/wrong-book?book=list&status=pending')
+      await page.waitForSelector('.question-row', { visible: true }); await page.click('.question-row')
+      await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+      await page.waitForFunction(() => { const drawer = document.querySelector('[aria-label="查看错题"]'); const box = drawer?.getBoundingClientRect(); return box && box.left >= -1 && box.right <= innerWidth + 1 })
+      const split = await page.$('[aria-label="查看错题"] button:not([disabled])::-p-text(按小题重新整理)')
+      assert.ok(split)
+      if (process.env.CORE_CI_ARTIFACTS) { await mkdir(process.env.CORE_CI_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.CORE_CI_ARTIFACTS, `wrongbook-split-${theme}-${width}.png`) }) }
+      if (width === 1024) {
+        failRepairImage = true; await split.click()
+        await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="查看错题"] [role=alert]')].some(node => node.textContent.includes('原记录和学习历史未改变')))
+        assert.equal(writes.filter(write => write.path.endsWith('/batches')).length, 0, '原图读取失败时不创建整理批次')
+        failRepairImage = false
+      }
+      await split.click()
+      try { await page.waitForFunction(() => location.pathname === '/student/photo-study' && location.search.includes('repair-batch'), { timeout: 10000 }) }
+      catch (error) { throw new Error(`width=${width} url=${page.url()} writes=${JSON.stringify(writes)} alert=${await page.$$eval('[role=alert]', nodes => nodes.map(node => node.textContent))}: ${error}`) }
+      assert.equal(writes.filter(write => write.path.endsWith('/batches')).length, 1)
+      assert.equal(writes.find(write => write.path.endsWith('/batches')).body.requestId, 'split-old-1-1')
+      assert.equal(writes.filter(write => write.path.endsWith('/pages')).length, 1)
+      assert.equal(writes.some(write => /wrong-questions.*(DELETE|PATCH)/.test(`${write.path} ${write.method}`)), false)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
+      if (width === 1440) {
+        page.on('dialog', dialog => void dialog.accept())
+        await page.goto(base + '/student/wrong-book?book=list&status=pending')
+        await page.waitForSelector('.question-row', { visible: true }); await page.click('.question-row')
+        await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+        await page.click('[aria-label="查看错题"] button:not([disabled])::-p-text(按小题重新整理)')
+        await page.waitForFunction(() => location.pathname === '/student/photo-study' && location.search.includes('repair-batch'))
+        assert.equal(writes.filter(write => write.path.endsWith('/batches')).length, 2)
+        assert.equal(writes.filter(write => write.path.endsWith('/pages')).length, 1, '重新进入复用已保存的原图')
+      }
+      if (width === 430) {
+        page.on('dialog', dialog => void dialog.accept())
+        await page.goto(base + '/student/wrong-book?book=list&status=pending')
+        await page.waitForSelector('.question-row', { visible: true }); await page.click('.question-row')
+        await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+        const before = writes.length
+        pauseRepairImage = true
+        await page.click('[aria-label="查看错题"] button:not([disabled])::-p-text(按小题重新整理)')
+        while (!pausedImageRequest) await new Promise(resolve => setTimeout(resolve, 20))
+        await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('auth').logout())
+        const returned = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/source-image'))
+        await pausedImageRequest.respond({ status: 200, contentType: 'image/png', body: image })
+        await returned
+        await page.waitForFunction(() => !document.querySelector('[aria-label="查看错题"] button[disabled]'))
+        assert.equal(writes.length, before, '原图响应迟到时身份已退出，不能创建批次或上传图片')
+        t.diagnostic('身份退出后释放原图响应：无新增批次或上传')
+      }
+      assert.deepEqual(errors, []); await page.close()
+    }
+  } finally { await browser.close() }
+})
 test('题卡两端显示真实知识点，手机两列桌面自适应，点题仍看原详情', { skip: !base || !process.env.CHROME_EXECUTABLE_PATH, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })

@@ -6,7 +6,7 @@ const key = () => crypto.randomUUID()
 const base = '/student/photo-study'
 const data = async <T>(promise: Promise<unknown>): Promise<T> => unwrapPhotoResponse<T>(await promise)
 export const photoStudyApi = {
-  create: (mode: PhotoMode, targetNotebookId: number | null, collectionStyle?: 'manual_single') => data<BatchView>(request.post(`${base}/batches`, { mode, targetNotebookId, collectionStyle, requestId: key() })),
+  create: (mode: PhotoMode, targetNotebookId: number | null, collectionStyle?: 'manual_single', requestId: string = key()) => data<BatchView>(request.post(`${base}/batches`, { mode, targetNotebookId, collectionStyle, requestId })),
   intention: (batch: BatchView, mode: PhotoMode) => data<BatchView>(request.post(`${base}/batches/${batch.id}/intention`, { mode, expectedRevision: batch.revision, requestId: key() })),
   acquisition: (batch: BatchView, action: 'end' | 'resume') => data<BatchView>(request.post(`${base}/batches/${batch.id}/acquisition`, { action, expectedRevision: batch.revision, requestId: key() })),
   reorder: (batch: BatchView, pageIds: string[]) => data<BatchView>(request.post(`${base}/batches/${batch.id}/pages/reorder`, { pageIds, expectedRevision: batch.revision, requestId: key() })),

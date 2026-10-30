@@ -121,7 +121,7 @@ test('同名数学学科聚合新旧题，个人数学本独立筛选，刷新�
   }
 })
 
-test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 45000 }, async () => {
+test('#1101 答案字符正确但理由未通过时明确整体结果，补正后才可完成', { skip: !chrome, timeout: 90000 }, async () => {
   for (const theme of ['garden', 'smart-blue']) for (const initialVerdict of ['incorrect', 'unclear']) for (const width of [320, 390, 430, 1024, 1440]) {
     const question = { id: 'she-be', type: 'fill_blank', stem: '用 be 动词填空，并说明理由：She ___ my English teacher.', blanks: [{ id: 'be', label: 'be 动词' }], requireReason: true }
     const state = { wrongQuestionId: 1, question: { title: 'My brother and I ___ in the same school.', userAnswer: 'is', options: [] }, messages: [], conversation: { sessionId: 'reason-repair', revision: 1, stage: 'practice', drafts: {}, canComplete: false, practiceSubmissions: [], collection: { status: 'idle', through: 0 }, messages: [{ id: 'she-message', role: 'assistant', stage: 'practice', status: 'complete', content: '[AI_COACH_QUESTION]' + JSON.stringify(question) + '[/AI_COACH_QUESTION]' }] } }

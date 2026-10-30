@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { ChatCompletionMessage, ChatCompletionPort, ChatToolCall, ChatToolCallDelta } from '../ports/chat-completion.port'
 import type { CoachUiPresentation } from '../public/v1/coach-agent-ui'
 
-export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null }
+export type CoachAgentTool = { name: string; description: string; parameters: Record<string, unknown>; decode(value: unknown): unknown | null; validate?(value: unknown): unknown | null }
 export type CoachAgentExecution = {
   runId: string; callId: string; name: string; input: unknown; inputFingerprint: string
   /** Save with the receipt so cancellation before completed cannot lose the matching call. */
@@ -125,7 +125,9 @@ export class CoachAgentRunner {
           let decoded: unknown = null
           try { if (tool) decoded = tool.decode(JSON.parse(call.function.arguments)) } catch { /* invalid arguments are model-visible, never executed */ }
           let result: CoachAgentToolResult
+          const validation = tool && decoded !== null ? tool.validate?.(decoded) : null
           if (!tool || decoded === null) result = { output: { error: !tool ? 'unknown_tool' : 'invalid_arguments' } }
+          else if (validation) result = { output: validation }
           else {
             yield { type: 'tool_status', callId: call.id, name: tool.name, status: 'executing' }
             result = await bounded(input.execute({ runId: input.runId, callId: call.id, name: tool.name, input: decoded,
@@ -138,7 +140,7 @@ export class CoachAgentRunner {
           const reply: ChatCompletionMessage = { role: 'tool', tool_call_id: call.id, content: output }
           messages.push(reply); transcript.push(reply)
           if (result.presentation) { presentations++; yield { type: 'ui', presentation: result.presentation } }
-          if (tool && decoded !== null) yield { type: 'tool_status', callId: call.id, name: tool.name, status: 'completed' }
+          if (tool && decoded !== null && !validation) yield { type: 'tool_status', callId: call.id, name: tool.name, status: 'completed' }
           waiting ||= result.waiting === true
         }
         if (waiting) { yield { type: 'completed', messages: transcript, waiting: true, content }; return }

@@ -383,6 +383,31 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await reload(batchId); await page.waitForSelector('[aria-label="整理已完成"]')
       assert.equal(writes.slice(beforeWrites).filter(item => item.path.endsWith('/collect')).length, 1)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id, id: wrongId } }), 1)
+      if (width === 1440 && theme === 'garden') {
+        // Preserve an existing answer and coaching history across the actual old-record entry.
+        await prisma.wrongQuestion.update({ where: { id: wrongId }, data: { coachingState: { version: 0, phase: 'guide', messages: [{ role: 'user', content: '合成历史：我先算乘法。' }] } } })
+        const old = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrongId } })
+        const oldCount = await prisma.wrongQuestion.count({ where: { userId: user.id } })
+        await page.goto(`${base}/student/wrong-book?book=list&status=all&detail=${wrongId}`, { waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('[aria-label="查看错题"]', { visible: true })
+        await click('按小题重新整理')
+        await page.waitForFunction(() => location.pathname === '/student/photo-study' && !!new URL(location.href).searchParams.get('batch'))
+        const repairId = new URL(page.url()).searchParams.get('batch')!
+        assert.notEqual(repairId, batchId)
+        await click('识别全部题目')
+        await page.waitForSelector('.whole-page-review')
+        await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 3)
+        const repair = await call(`photo-study/batches/${repairId}`)
+        assert.equal(repair.candidates.length, 3)
+        assert.ok(repair.candidates.every((item: any) => item.review.decision === 'pending' && !item.wrongQuestionId))
+        await click(null, '.candidate-card:nth-child(2) .candidate-summary'); await click('确认判对')
+        await reload(repairId); await page.waitForSelector('.whole-page-review')
+        const recovered = await call(`photo-study/batches/${repairId}`)
+        assert.equal(recovered.candidates[1].review.decision, 'correct')
+        assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrongId } }), old)
+        assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), oldCount)
+        t.diagnostic('old question: actual browser -> original image -> Agent -> review -> reload, original answer and coaching JSON retained; provider response synthetic')
+      }
       t.diagnostic(`${theme} ${width}px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
     }
     // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy

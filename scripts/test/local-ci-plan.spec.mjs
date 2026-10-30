@@ -44,6 +44,14 @@ test('group card receipts and screenshots have exact evidence scope without weak
   for (const file of ['run.mjs', 'screenshots.mjs', 'raw/unregistered.tap', 'raw/first-run-browser.yaml', 'images/agent-group-ordinary-garden-999.png', 'images/agent-real-owner-map-430.png']) assert.equal(classify([prefix + file]), 'full')
 })
 
+test('coach diagram and photo split evidence is limited to the reviewed files', () => {
+  const prefix = 'docs/acceptance/2026-10-30-coach-diagram-photo-split/'
+  const files = ['coach-agent-backend.tap', 'diagram-natural-real-model.json', 'diagram-real-model.json', 'diagram-render.png', 'old-record-browser-postgres.tap', 'old-record-identity.browser.tap', 'photo-real-redacted.json', 'diagram-with-feedback.json', 'photo-283-redacted.json', 'shared-before.tap', 'shared-after.tap', 'geometry-compat.tap', 'geometry-legacy.browser.tap', 'photo-283-question-comparison.json', ...[320, 390, 430, 1024, 1440].map(width => `wrongbook-split-garden-${width}.png`), ...[390, 1440].map(width => `wrongbook-split-smart-blue-${width}.png`)].map(name => prefix + name)
+  assert.equal(classify(files), 'docs')
+  assert.equal(classify([...files, 'backend/src/student/photo-study/photo-agent-tools.ts']), 'backend-student-learning')
+  for (const name of ['run.mjs', 'unreviewed.json', 'extra.png', 'extra.tap']) assert.equal(classify([prefix + name]), 'full')
+})
+
 test('whole-page Agent visual evidence is restricted to registered synthetic viewports and themes', () => {
   const prefix = 'docs/acceptance/issue1109-photo-agent/'
   for (const width of [320, 390, 430, 1024, 1440]) assert.equal(classify([`${prefix}review-garden-${width}.png`]), 'docs')

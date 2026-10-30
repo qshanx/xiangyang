@@ -40,6 +40,8 @@ const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type:
 const boxPlot: CoachUiInput = { layout: 'stack', blocks: [{ id: 'comparison', type: 'math', title: '成绩箱线图', format: 'math-diagram', source: JSON.stringify({ kind: 'box-plot', groups: [
   { label: '甲班', values: [50, 65, 75, 85, 100] }, { label: '乙班', values: [55, 70, 80, 90, 100] },
 ] }) }] }
+const geometry: CoachUiInput = { layout: 'stack', blocks: [{ id: 'triangle', type: 'math', title: '三角形', format: 'geometry', source: 'A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)\nmark(right,A,C,B)' }] }
+const invalidGeometry: CoachUiInput = { layout: 'stack', blocks: [{ ...geometry.blocks[0], source: (geometry.blocks[0] as any).source.replace('mark(right,A,C,B)', 'mark(right,C,A,B)') } as any] }
 
 const groupedCard: CoachUiInput = { layout: 'grid', blocks: [...card.blocks,
   { id: 'plan', type: 'fill_blank', purpose: 'diagnostic', prompt: '下一步怎么检查？', fields: [{ id: 'method', label: '检查方法' }], allowNotes: true },
@@ -141,6 +143,13 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     if (response === 'fail') throw new Error('synthetic upstream interruption')
     if (response === 'partial-fail') { yield { content: '先检查条件。' }; throw new Error('synthetic partial interruption') }
     if (response === 'card') {
+      if (toolCard === geometry) {
+        const toolResults = request.messages.filter((message: any) => message.role === 'tool')
+        if (toolResults.some((message: any) => !String(message.content).includes('invalid_diagram'))) { yield { content: '图形已修正。' }; yield { content: '', finishReason: 'stop' }; return }
+        const candidate = toolResults.some((message: any) => String(message.content).includes('invalid_diagram')) ? geometry : invalidGeometry
+        yield { content: '', toolCallDeltas: [{ index: 0, id: `geometry-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(candidate) } }] }
+        yield { content: '', finishReason: 'tool_calls' }; return
+      }
       if (toolCard === boxPlot && request.messages.some((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('call-'))) {
         yield { content: '乙班的中位数更高。' }; yield { content: '', finishReason: 'stop' }; return
       }
@@ -502,6 +511,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       assert.equal(generated.at(-1).content, replyText)
       assert.match(requests.at(-1).messages[0].content, /multiple_choice/)
       assert.match(requests.at(-1).messages[0].content, /true_false/)
+      assert.match(requests.at(-1).messages[0].content, /需要画图时必须调用 present_learning_ui/)
+      assert.doesNotMatch(requests.at(-1).messages[0].content, /先在普通引导文字中输出一张完整的 `geometry`/)
       const answer = `[AI_COACH_ANSWER]${JSON.stringify({ questionId: question.id, questionMessageId: String(generated.at(-1).assistantMessage.id), questionType: question.type, answer: question.type === 'multiple_choice' ? 'A,B' : '正确' })}[/AI_COACH_ANSWER]`
       replyText = '已核对你的作答。'
       await send(legacy.id, { content: answer, agentUiVersion: 1 })
@@ -993,6 +1004,21 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const submission = { ...answer, presentationId: source.messages[1].agentState.ui.presentations[0].id, requestId: randomUUID() }
       return { id: item.id, send: sendWrong, stored, submission, body: { requestId: submission.requestId, agentSubmission: submission } }
     }
+    toolCard = geometry; response = 'card'
+    const geometrySession = await session(), ordinaryStart = requests.length
+    await send(geometrySession.id, { content: '画一个直角三角形', agentUiVersion: 1 })
+    assert.ok(requests.slice(ordinaryStart).some(request => request.messages.some((message: any) => message.role === 'tool' && String(message.content).includes('invalid_diagram'))))
+    const geometryOrdinary = await new StudentChatSessionService(observer, {} as any).listMessages(geometrySession.id, student.id)
+    assert.deepEqual(geometryOrdinary[1].agentUi!.presentations.map(item => item.blocks), [geometry.blocks])
+    const ordinaryState = (await read(geometrySession.id))[1].agentState as any
+    assert.equal(ordinaryState.ui.presentations.length, 1); assert.equal(ordinaryState.receipts.length, 1)
+    const wrongStart = requests.length, geometryWrong = await wrongFixture()
+    assert.ok(requests.slice(wrongStart).some(request => request.messages.some((message: any) => message.role === 'tool' && String(message.content).includes('invalid_diagram'))))
+    const geometryWrongRead = await new WrongQuestionConversationSession(observer, ai).read(student.id, geometryWrong.id)
+    assert.deepEqual(geometryWrongRead.messages[1].agentUi!.presentations.map(item => item.blocks), [geometry.blocks])
+    const wrongState = (await geometryWrong.stored()).messages[1].agentState
+    assert.equal(wrongState.ui.presentations.length, 1); assert.equal(wrongState.receipts.length, 1)
+    t.diagnostic('verified: both real PG owners reject invalid geometry, send feedback and persist only the corrected presentation on fresh read')
     // Exercise the new diagram through each real persistence owner, not just the shared decoder.
     toolCard = boxPlot; response = 'card'
     const plotSession = await session()
