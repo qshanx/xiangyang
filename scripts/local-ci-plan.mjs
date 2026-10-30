@@ -177,6 +177,11 @@ const coachGroupEvidenceFiles = new Set([
     'raw/first-run-formula-capture-failures.tap', 'raw/first-run-owner-browser.tap',
     'raw/first-run-selected-browser.tap', 'raw/first-run-summary.txt'].map(name => `docs/acceptance/issue1082-group-cards/${name}`),
 ])
+// Fixed redacted #1082/#1109 results; adjacent and executable files stay unknown.
+const coachDiagramPhotoEvidenceFiles = new Set([
+  'coach-agent-backend.tap', 'diagram-natural-real-model.json', 'diagram-real-model.json',
+  'diagram-render.png', 'old-record-browser-postgres.tap', 'old-record-identity.browser.tap', 'photo-real-redacted.json',
+].map(name => `docs/acceptance/2026-10-30-coach-diagram-photo-split/${name}`))
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。
 const issue984TextbookReviewEvidenceFiles = new Set([
@@ -350,6 +355,7 @@ export function photoIntegrationComponent(file, before, after) {
 function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integrationComponents = new Map()) {
   if (issue1117LocalProcessingEvidenceFiles.has(file)) return []
   if (coachGroupEvidenceFiles.has(file)) return []
+  if (coachDiagramPhotoEvidenceFiles.has(file)) return []
   if (integrationComponents.has(file)) return [integrationComponents.get(file)]
   if (/^docs\/verification\/(?:coach-composer-spacing|photo-composer-compact)\/(?:desktop|mobile)\.png$/.test(file)) return []
 
