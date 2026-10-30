@@ -1,6 +1,7 @@
 <template>
   <section class="whole-page-review" aria-label="整页题目核对">
     <p class="model-verdict">模型初判：{{ verdictLabel(candidate.review?.model.verdict) }}。请对照整页原图核对。</p>
+    <p v-if="collectGuidance" ref="guidanceEl" class="review-guidance" role="status" tabindex="-1">{{ collectGuidance }}</p>
     <div v-if="!editing" class="question-preview">
       <div class="rich-question" v-html="renderRichMarkdown(card.title)" />
       <div v-for="option in card.options" :key="option.label" class="option"><b>{{ option.label }}</b><span v-html="renderRichInline(option.content)" /></div>
@@ -22,7 +23,6 @@
       <label>解题说明<ElInput v-model="assessment.analysis" type="textarea" :rows="3" :maxlength="8000" :disabled="locked" /></label>
     </div>
     <p class="review-decision" role="status">{{ decisionLabel }}</p>
-    <p v-if="collectGuidance" class="review-guidance" role="status">{{ collectGuidance }}</p>
     <div v-if="!readonly" class="review-actions">
       <ElButton native-type="button" :disabled="busy" @click="editing = !editing">{{ editing ? '收起编辑' : '修改题目与判定' }}</ElButton>
       <ElButton native-type="button" :disabled="locked" @click="requestCollect">确认错题，准备收录</ElButton>
@@ -32,7 +32,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 import { decodePhotoReviewCard, type CandidateView, type EditableCard, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
@@ -40,7 +40,7 @@ const props = defineProps<{ candidate: CandidateView; busy: boolean; readonly: b
 const emit = defineEmits<{ review: [string, EditableCard, PhotoAssessment, PhotoReviewCommand['decision']]; dirty: [boolean] }>()
 const copyCard = () => structuredClone({ ...props.candidate.card!, options: props.candidate.card!.options.map(option => ({ ...option })) })
 const card = ref<EditableCard>(copyCard()), assessment = ref<PhotoAssessment>({ ...props.candidate.review!.current })
-const editing = ref(false), sourceChanged = ref(false), collectGuidance = ref('')
+const editing = ref(false), sourceChanged = ref(false), collectGuidance = ref(''), guidanceEl = ref<HTMLElement | null>(null)
 const locked = computed(() => props.busy || props.readonly)
 const validCard = computed(() => !!decodePhotoReviewCard(card.value) && new Set(card.value.options.map(option => option.label.trim())).size === card.value.options.length && (!['single_choice', 'multiple_choice'].includes(card.value.type) || card.value.options.length >= 2))
 const canCollect = computed(() => validCard.value && assessment.value.verdict === 'wrong' && !!card.value.userAnswer.trim() && !!assessment.value.correctAnswer.trim() && !!assessment.value.analysis.trim())
@@ -63,6 +63,7 @@ function requestCollect() {
   if (!assessment.value.analysis.trim()) missing.push('补充解题说明')
   collectGuidance.value = `请先${missing.join('、')}，再确认收录。`
   editing.value = true
+  void nextTick(() => guidanceEl.value?.focus())
 }
 function confirm(decision: PhotoReviewCommand['decision']) {
   if (locked.value || !validCard.value || decision === 'collect' && !canCollect.value || decision === 'correct' && assessment.value.verdict !== 'correct') return

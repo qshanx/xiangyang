@@ -187,6 +187,7 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`correct whole-page questi
     await f.click('确认错题，准备收录')
     await f.page.waitForFunction(() => document.querySelector('.review-guidance')?.textContent.includes('判定改为答错'))
     assert.ok(await f.page.$('.review-fields'), 'guidance opens the review form')
+    assert.equal(await f.page.$eval('.review-guidance', node => { const rect = node.getBoundingClientRect(); return document.activeElement === node && rect.top >= 0 && rect.bottom <= innerHeight }), true, 'guidance is focused and visible after the form expands')
     assert.equal(f.writes.filter(write => /\/(review|collect)$/.test(write.path)).length, before, 'guidance does not change review or collect')
     assert.equal(f.batch.candidates[1].review.decision, 'excluded')
     assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
