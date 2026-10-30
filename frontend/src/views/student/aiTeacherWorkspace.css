@@ -186,6 +186,14 @@
 .learning-project-item .project-conversation.active { background: var(--workspace-tint); color: var(--workspace-green); }
 .input-area > :deep(.conversation-help .prompts button), .composer-shell .chat-input::placeholder { color: var(--workspace-muted); }
 .message-row.assistant .msg-text :deep(tr:nth-child(even)) { background: var(--workspace-sidebar); }
+@media (min-width: 769px) {
+  .message-row.assistant .msg-text { max-width: 44em; letter-spacing: .01em; }
+  .msg-text :deep(table) { margin: 20px 0; border: 0; border-radius: 0; background: transparent; font-size: 1em; }
+  .msg-text :deep(thead), .msg-text :deep(th) { background: transparent; }
+  .msg-text :deep(th) { font-weight: 700; }
+  .message-row.assistant .msg-text :deep(tr:nth-child(even)),
+  .message-row.assistant .msg-text :deep(tbody tr:hover) { background: transparent; }
+}
 .ai-teacher-page :focus-visible { outline: 2px solid var(--workspace-green); outline-offset: 2px; }
 @media (max-width: 768px) {
   .coach-workspace-brand { display: none; }

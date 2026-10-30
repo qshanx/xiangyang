@@ -1,3 +1,5 @@
+import { decodeCoachBoxPlot, type CoachBoxPlot } from '../../../backend/src/learning-core/public/v1/coach-agent-ui.ts'
+
 type PointTuple = [number, number]
 
 interface DiagramPoint {
@@ -72,6 +74,29 @@ function color(value: unknown): string {
   return typeof value === 'string' && SAFE_COLORS.has(value.toLowerCase()) ? value.toLowerCase() : '#248454'
 }
 
+function renderBoxPlot(plot: CoachBoxPlot): string {
+  const numbers = plot.groups.flatMap(group => group.values)
+  const dataMin = Math.min(...numbers), dataMax = Math.max(...numbers)
+  const min = dataMin === dataMax ? dataMin - 0.5 : dataMin
+  const span = dataMin === dataMax ? 1 : dataMax - dataMin
+  const left = 100, right = 510
+  const x = (value: number) => left + ((value - min) / span) * (right - left)
+  const rows = plot.groups.map((group, i) => {
+    const [low, q1, median, q3, high] = group.values
+    const y = 50 + i * 85
+    const label = [...group.label]
+    const shortLabel = label.length > 6 ? `${label.slice(0, 6).join('')}…` : group.label
+    return `<text x="90" y="${y + 5}" text-anchor="end" fill="var(--color-text-primary)">${escapeHtml(shortLabel)}</text><line class="box-whisker" x1="${x(low)}" y1="${y}" x2="${x(high)}" y2="${y}" stroke="var(--color-text-secondary)" stroke-width="2"/><line x1="${x(low)}" y1="${y - 12}" x2="${x(low)}" y2="${y + 12}" stroke="var(--color-text-secondary)" stroke-width="2"/><line x1="${x(high)}" y1="${y - 12}" x2="${x(high)}" y2="${y + 12}" stroke="var(--color-text-secondary)" stroke-width="2"/><rect x="${x(q1)}" y="${y - 20}" width="${x(q3) - x(q1)}" height="40" fill="var(--color-primary-bg)" stroke="var(--color-primary-dark)" stroke-width="2"/><line class="box-median" x1="${x(median)}" y1="${y - 20}" x2="${x(median)}" y2="${y + 20}" stroke="var(--color-primary-dark)" stroke-width="3"/>`
+  }).join('')
+  const yAxis = 50 + plot.groups.length * 85
+  const ticks = Array.from({ length: 5 }, (_, i) => {
+    const value = min + span * i / 4
+    return `<line x1="${x(value)}" y1="${yAxis}" x2="${x(value)}" y2="${yAxis + 5}" stroke="var(--color-text-secondary)"/><text x="${x(value)}" y="${yAxis + 22}" text-anchor="middle" fill="var(--color-text-primary)">${value}</text>`
+  }).join('')
+  const table = plot.groups.map(group => `<tr><th scope="row">${escapeHtml(group.label)}</th>${group.values.map(value => `<td>${value}</td>`).join('')}</tr>`).join('')
+  return `<figure class="math-diagram"><svg viewBox="0 0 560 ${yAxis + 35}" role="img" aria-label="箱线图，具体数值见下表">${rows}<line x1="${left}" y1="${yAxis}" x2="${right}" y2="${yAxis}" stroke="var(--color-text-secondary)"/>${ticks}</svg><table><thead><tr><th>组别</th><th>最小值</th><th>Q1</th><th>中位数</th><th>Q3</th><th>最大值</th></tr></thead><tbody>${table}</tbody></table><figcaption>须表示最小值和最大值。</figcaption></figure>`
+}
+
 function renderDiagram(raw: string): string | null {
   let spec: MathDiagramSpec
   try {
@@ -80,6 +105,11 @@ function renderDiagram(raw: string): string | null {
     return null
   }
   if (!record(spec)) return null
+
+  if ((spec as unknown as Record<string, unknown>).kind === 'box-plot') {
+    const plot = decodeCoachBoxPlot(spec)
+    return plot ? renderBoxPlot(plot) : null
+  }
 
   const xRange = tuple(spec.xRange) && spec.xRange[0] < spec.xRange[1] ? spec.xRange : [-5, 5]
   const yRange = tuple(spec.yRange) && spec.yRange[0] < spec.yRange[1] ? spec.yRange : [-4, 4]

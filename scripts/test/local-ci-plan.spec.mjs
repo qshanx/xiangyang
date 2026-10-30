@@ -672,6 +672,15 @@ test('composer spacing screenshots are fixed evidence and do not narrow runtime 
   for (const path of [prefix + 'other.png', prefix + 'nested/desktop.png', prefix + 'desktop.mjs']) assert.equal(classify([path]), 'full', path)
 })
 
+test('box plot evidence is bounded and retains runtime component checks', () => {
+  const prefix = 'docs/acceptance/issue1082-box-plot/'
+  const evidence = ['ordinary.png', 'wrong.png', 'reading-top.png', 'reading-bottom.png', 'boundaries.tap', 'owner-backend.tap', 'owner-browser.tap', 'legacy-service.tap', 'reading.tap', 'existing-diagrams.tap', 'legacy-replay.txt'].map(name => prefix + name)
+  assert.equal(classify(evidence), 'docs')
+  assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
+  assert.equal(classify([...evidence, 'frontend/src/components/student/CoachAgentCard.vue']), 'frontend')
+  assert.equal(classify([prefix + 'unknown.png']), 'full')
+})
+
 test('photo compact composer screenshots are fixed evidence and preserve runtime gates', () => {
   const prefix = 'docs/verification/photo-composer-compact/'
   const evidence = [prefix + 'desktop.png', prefix + 'mobile.png']

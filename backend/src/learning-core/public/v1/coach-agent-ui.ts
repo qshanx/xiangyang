@@ -1,3 +1,22 @@
+/** Five-number summaries only: whiskers denote the minimum and maximum. */
+export type CoachBoxPlot = { kind: 'box-plot'; groups: Array<{ label: string; values: [number, number, number, number, number] }> }
+
+export function decodeCoachBoxPlot(value: unknown): CoachBoxPlot | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const input = value as Record<string, unknown>
+  if (input.kind !== 'box-plot' || Object.keys(input).some(key => key !== 'kind' && key !== 'groups')) return null
+  if (!Array.isArray(input.groups) || input.groups.length < 1 || input.groups.length > 2) return null
+  for (const group of input.groups) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) return null
+    const item = group as Record<string, unknown>
+    if (Object.keys(item).some(key => key !== 'label' && key !== 'values') || typeof item.label !== 'string' || !item.label.trim() || item.label.length > 40) return null
+    const values = item.values
+    if (!Array.isArray(values) || values.length !== 5 || values.some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 1000000)) return null
+    if (values.some((n, i) => i > 0 && n < values[i - 1])) return null
+  }
+  return input as CoachBoxPlot
+}
+
 /** Portable wire contract shared by the business owner and Vue. No runtime service imports. */
 export const COACH_AGENT_UI_VERSION = 2 as const
 export type CoachUiVersion = 1 | 2
@@ -113,6 +132,12 @@ export function decodeCoachUiInput(value: unknown): CoachUiInput | null {
   const input = value as CoachUiInput
   if (!unique(input.blocks.map(block => block.id))) return null
   for (const block of input.blocks) {
+    if (block.type === 'math' && block.format === 'math-diagram') {
+      try {
+        const source = JSON.parse(block.source)
+        if (source && typeof source === 'object' && source.kind === 'box-plot' && !decodeCoachBoxPlot(source)) return null
+      } catch { /* Existing math-diagram sources retain their previous behavior. */ }
+    }
     if (block.type === 'choice' && !unique(block.options.map(option => option.id))) return null
     if (block.type === 'fill_blank' && !unique(block.fields.map(field => field.id))) return null
     if (block.type === 'flow' && (!unique(block.nodes.map(node => node.id)) || block.edges.some(edge => !block.nodes.some(node => node.id === edge.from) || !block.nodes.some(node => node.id === edge.to)))) return null
@@ -187,6 +212,12 @@ export function coachUiText(input: CoachUiInput): string {
     if (block.type === 'fill_blank') return `${block.prompt}\n${block.fields.map(field => `${field.label}：____`).join('\n')}`
     if (block.type === 'steps') return `${block.title}\n${block.items.map((item, index) => `${index + 1}. ${item.title}：${item.description}`).join('\n')}`
     if (block.type === 'flow') return `${block.title}\n${block.nodes.map(node => node.label).join('；')}\n${block.edges.map(edge => `${block.nodes.find(node => node.id === edge.from)?.label} → ${block.nodes.find(node => node.id === edge.to)?.label}${edge.label ? `（${edge.label}）` : ''}`).join('\n')}`
+    if (block.format === 'math-diagram') {
+      try {
+        const plot = decodeCoachBoxPlot(JSON.parse(block.source))
+        if (plot) return `${block.title}\n${plot.groups.map(group => `${group.label}：最小值、Q1、中位数、Q3、最大值分别为 ${group.values.join('、')}`).join('\n')}`
+      } catch { /* Preserve existing fallback. */ }
+    }
     return `${block.title}（图形请使用新版页面查看）`
   }).join('\n\n'))
 }

@@ -3,7 +3,7 @@ import type { CoachAgentTool } from './coach-agent-runner'
 
 export const COACH_UI_TOOL: CoachAgentTool = {
   name: 'present_learning_ui',
-  description: '在确实有助理解时呈现选择、填空、流程、步骤或数学图形，可组合。不要复述已经呈现的内容。诊断选择没有标准答案，不把证明或开放题改成选择题。含待答卡时本轮结束，学生仍可自由提问。结果只表示已保存排入输出，不表示学生看见或回答。',
+  description: '在确实有助理解时呈现选择、填空、流程、步骤或数学图形，可组合。箱线图使用 math 块、format=math-diagram，source 为 JSON 字符串 {"kind":"box-plot","groups":[{"label":"组名","values":[最小值,Q1,中位数,Q3,最大值]}]}；可放一或两组，五数按顺序且须为最小值和最大值。只使用题目已给或可靠算出的数值，遵循题目规定的四分位方法。不要复述已经呈现的内容。诊断选择没有标准答案，不把证明或开放题改成选择题。含待答卡时本轮结束，学生仍可自由提问。结果只表示已保存排入输出，不表示学生看见或回答。',
   parameters: coachUiInputSchema, decode: decodeCoachUiInput,
 }
 export const COACH_SEARCH_TOOL: CoachAgentTool = {
