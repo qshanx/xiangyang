@@ -32,8 +32,15 @@ export const PHOTO_PAGE_AGENT_TOOLS: CoachAgentTool[] = [
       for (const item of questions) {
         const title = item.card.title
         if (!/每\s*小\s*题/.test(title)) continue
-        const numbered = title.split(/\r?\n/).filter(line => /^\s*[（(]\s*\d+\s*[）)]/.test(line) && /[+＋\-−×÷*\/]/.test(line))
-        if (numbered.length >= 2) return { error: 'combined_questions', questionKey: item.questionKey,
+        const lines = title.split(/\r?\n/)
+        const numbered = lines.filter(line => /^\s*[（(]\s*\d+\s*[）)]/.test(line))
+        const preamble = lines.slice(0, lines.findIndex(line => /^\s*[（(]\s*\d+\s*[）)]/.test(line))).join(' ')
+        const plainCalculations = numbered.every(line => {
+          const expression = line.replace(/^\s*[（(]\s*\d+\s*[）)]/, '').trim()
+          return /^[\d\s.＋+\-−×÷*/()（）\[\]【】;；,，]+$/.test(expression) && /[+＋\-−×÷*/]/.test(expression) && !/[（(]\s*[1-9]\d*\s*[）)]/.test(expression)
+        })
+        const genericPreamble = preamble.replace(/限时|计算|有理数|的|加|减|乘|除|混合运算|每小题|分|共|[\d\s：:、，,；;（）()]/g, '') === ''
+        if (numbered.length >= 2 && plainCalculations && genericPreamble) return { error: 'combined_questions', questionKey: item.questionKey,
           message: '这张计算卷的多个独立编号小题被合在一张卡中。请按小题分别提供完整题面、作答和判定，并在一次调用中提交全部候选；共享条件的分问仍需保留共同题干。' }
       }
       return null
