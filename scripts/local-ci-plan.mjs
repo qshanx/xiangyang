@@ -181,6 +181,9 @@ const coachGroupEvidenceFiles = new Set([
 const coachDiagramPhotoEvidenceFiles = new Set([
   'coach-agent-backend.tap', 'diagram-natural-real-model.json', 'diagram-real-model.json',
   'diagram-render.png', 'old-record-browser-postgres.tap', 'old-record-identity.browser.tap', 'photo-real-redacted.json',
+  'diagram-with-feedback.json', 'photo-283-redacted.json', 'shared-before.tap', 'shared-after.tap',
+  ...[320, 390, 430, 1024, 1440].map(width => `wrongbook-split-garden-${width}.png`),
+  ...[390, 1440].map(width => `wrongbook-split-smart-blue-${width}.png`),
 ].map(name => `docs/acceptance/2026-10-30-coach-diagram-photo-split/${name}`))
 // #984 的教材复核证据仅限于下列脱敏读回和截图。不要把整个目录视为文档，
 // 以免未复核的教材内容或可执行文件绕过完整 CI。

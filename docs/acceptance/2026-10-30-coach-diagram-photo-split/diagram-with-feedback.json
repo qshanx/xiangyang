@@ -1,0 +1,101 @@
+{
+  "model": "deepseek-flash",
+  "reports": [
+    {
+      "prompt": "请画直角三角形 ABC：角 C 为直角，AC=4，BC=6，标出顶点、直角和已知边长。",
+      "feedbackMessages": [],
+      "case": "real-natural",
+      "upstream": 2,
+      "feedback": false,
+      "executions": [
+        {
+          "layout": "stack",
+          "blocks": [
+            {
+              "id": "rt-triangle-1",
+              "type": "math",
+              "title": "直角三角形 ABC（∠C=90°，AC=4，BC=6）",
+              "format": "geometry",
+              "source": "C=point(0,0)\nA=point(0,4)\nB=point(6,0)\nCA=line(C,A)\nCB=line(C,B)\nAB=line(A,B)\nmark(right,A,C,B)\nT1=text(-0.9,2,\"4\")\nT2=text(3,-0.7,\"6\")"
+            }
+          ]
+        }
+      ],
+      "labels": [
+        [
+          "A",
+          1
+        ],
+        [
+          "B",
+          1
+        ],
+        [
+          "C",
+          1
+        ],
+        [
+          "4",
+          1
+        ],
+        [
+          "6",
+          1
+        ]
+      ],
+      "rightAngle": true,
+      "completed": true,
+      "text": "图已画好：C 为直角顶点，AC=4 是竖直直角边，BC=6 是水平直角边，AB 为斜边。\n\n需要的话，我可以接着带你算斜边 AB 的长度，或者求 ∠A、∠B 的三角函数值。"
+    },
+    {
+      "prompt": "请画直角三角形 ABC：角 C 为直角，AC=4，BC=6，标出顶点、直角和已知边长。",
+      "feedbackMessages": [
+        "{\"error\":\"invalid_diagram\",\"blockId\":\"triangle\",\"format\":\"geometry\",\"message\":\"mark(right,C,A,B) 中间点 A 为角的顶点，但按当前坐标该角不是直角。按当前坐标，点 C 处为直角，可检查并使用 mark(right,A,C,B)；仍须与题目条件核对。请核对题目后重新调用，并用 text 标注已给出的边长。\"}",
+        "{\"error\":\"invalid_diagram\",\"blockId\":\"triangle\",\"format\":\"geometry\",\"message\":\"mark(right,C,A,B) 中间点 A 为角的顶点，但按当前坐标该角不是直角。按当前坐标，点 C 处为直角，可检查并使用 mark(right,A,C,B)；仍须与题目条件核对。请核对题目后重新调用，并用 text 标注已给出的边长。\"}",
+        "{\"error\":\"invalid_diagram\",\"blockId\":\"triangle\",\"format\":\"geometry\",\"message\":\"mark(right,C,A,B) 中间点 A 为角的顶点，但按当前坐标该角不是直角。按当前坐标，点 C 处为直角，可检查并使用 mark(right,A,C,B)；仍须与题目条件核对。请核对题目后重新调用，并用 text 标注已给出的边长。\"}"
+      ],
+      "case": "synthetic-invalid-then-real-repair",
+      "upstream": 2,
+      "feedback": true,
+      "executions": [
+        {
+          "layout": "stack",
+          "blocks": [
+            {
+              "format": "geometry",
+              "id": "triangle",
+              "source": "A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)\nmark(right,A,C,B)\nT1=text(-0.6,2,\"4\")\nT2=text(3,-0.6,\"6\")",
+              "title": "直角三角形",
+              "type": "math"
+            }
+          ]
+        }
+      ],
+      "labels": [
+        [
+          "A",
+          1
+        ],
+        [
+          "B",
+          1
+        ],
+        [
+          "C",
+          1
+        ],
+        [
+          "4",
+          1
+        ],
+        [
+          "6",
+          1
+        ]
+      ],
+      "rightAngle": true,
+      "completed": true,
+      "text": "图已画好：C 在直角顶点处，AC 竖直、BC 水平，AC=4、BC=6 已标注，直角符号标在 ∠C 上。\n\n顺带一提，这个三角形的斜边 AB=√(4²+6²)=√52=2√13。需要我出几道关于它的练习吗？"
+    }
+  ]
+}
