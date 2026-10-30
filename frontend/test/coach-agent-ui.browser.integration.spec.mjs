@@ -420,9 +420,9 @@ async function groupedDraft(page) {
 }
 async function fillWaitingGroup(page) {
   const card = '[data-presentation-id="question"]'
-  await page.click(`${card} [data-block-id="toString"] .coach-options label:nth-of-type(1)`)
+  await page.locator(`${card} [data-block-id="toString"] .coach-options label:nth-of-type(1)`).click()
   await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${card} [data-block-id="toString"] input[type="radio"]:nth-of-type(1)`)
-  await page.click(`${card} [data-block-id="pace"] .coach-options label:nth-of-type(2)`)
+  await page.locator(`${card} [data-block-id="pace"] .coach-options label:nth-of-type(2)`).click()
   await page.waitForFunction(selector => document.querySelector(selector)?.checked, {}, `${card} [data-block-id="pace"] label:nth-of-type(2) input[type="radio"]`)
   await page.type(`${card} [data-block-id="pace"] textarea`, '保留这组原始补充')
   await page.waitForFunction(selector => { const button = document.querySelector(selector); return button && !button.disabled }, {}, `${card} .agent-submit`)
@@ -443,7 +443,7 @@ test('stale group history cannot erase a newer completed free chat or its pendin
     const card = '[data-presentation-id="question"]', hold = holdNextHistory()
     try {
       await fillWaitingGroup(page)
-      await page.click(`${card} .agent-submit`)
+      await page.locator(`${card} .agent-submit`).click()
       await waitForHistoryCapture(hold.captured)
       const original = await groupedDraft(page)
       assert.ok(original.requestId, 'the submitted group identity exists before the delayed pre-read')
@@ -462,7 +462,7 @@ test('stale group history cannot erase a newer completed free chat or its pendin
       assert.equal(requests.length, 1, 'the invalidated pre-read cannot silently submit the waiting group')
       assert.deepEqual(await groupedDraft(page), original, 'the unsubmitted group and original request remain intact')
       assert.equal(await page.$eval(`${card} [data-block-id="pace"] textarea`, node => node.value), '保留这组原始补充')
-      await page.click(`${card} .agent-submit`)
+      await page.locator(`${card} .agent-submit`).click()
       await page.waitForSelector(`${card} .agent-saved`)
       assert.equal(requests.length, 2)
       assert.equal(requests[1].agentSubmission.requestId, original.requestId)
