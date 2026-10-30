@@ -45,6 +45,9 @@ const groupCard: CoachUiInput = { ...card, blocks: [...card.blocks,
   { id: 'next-step', type: 'fill_blank', purpose: 'diagnostic', prompt: '下一步准备怎么检查？', fields: [{ id: 'plan', label: '我的检查方法' }], allowNotes: true },
 ] }
 const messageValidation = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true })
+const boxPlot: CoachUiInput = { layout: 'stack', blocks: [{ id: 'box-plot', type: 'math', title: '两班成绩箱线图', format: 'math-diagram', source: JSON.stringify({ kind: 'box-plot', groups: [
+  { label: '甲班', values: [50, 65, 75, 85, 100] }, { label: '乙班', values: [55, 70, 80, 90, 100] },
+] }) }] }
 const modelRequests: any[] = [], apiRequests: any[] = [], apiResponses: any[] = []
 let failContinuation = false, failPreparation = false, failInitialFinal = false
 let nextCard: CoachUiInput | undefined
@@ -66,6 +69,9 @@ const modelServer = createServer(async (request, response) => {
       ? { id: 'native-multiple', type: 'multiple_choice', stem: '选出所有偶数', options: [{ label: 'A', text: '2' }, { label: 'B', text: '4' }, { label: 'C', text: '3' }] }
       : { id: 'native-judgment', type: 'true_false', stem: '2是偶数' }
     write({ content: `[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]` }); write({}, 'stop')
+  } else if (last.role === 'user' && String(last.content).includes('画箱线图')) {
+    write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(boxPlot) } }] })
+    write({}, 'tool_calls')
   } else if (nextCard || last.role === 'user' && String(last.content).includes('生成互动卡')) {
     const presented = nextCard || (apiRequests.filter(item => item.method === 'POST').at(-1)?.body?.agentUiVersion === 2 ? groupCard : card)
     nextCard = undefined

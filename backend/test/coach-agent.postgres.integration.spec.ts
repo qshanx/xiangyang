@@ -33,6 +33,9 @@ import { TutorQualityFeedbackDeletionParticipant } from '../src/learning-core/tu
 const url = process.env.COACH_AGENT_TEST_DATABASE_URL
 const card: CoachUiInput = { layout: 'stack', blocks: [{ id: 'difficulty', type: 'choice', purpose: 'diagnostic', prompt: '卡在哪一步？',
   options: ['读题', '条件', '公式', '计算', '检查'].map((label, i) => ({ id: `o${i}`, label })), allowNotes: true }] }
+const boxPlot: CoachUiInput = { layout: 'stack', blocks: [{ id: 'comparison', type: 'math', title: '成绩箱线图', format: 'math-diagram', source: JSON.stringify({ kind: 'box-plot', groups: [
+  { label: '甲班', values: [50, 65, 75, 85, 100] }, { label: '乙班', values: [55, 70, 80, 90, 100] },
+] }) }] }
 
 const groupedCard: CoachUiInput = { layout: 'grid', blocks: [...card.blocks,
   { id: 'plan', type: 'fill_blank', purpose: 'diagnostic', prompt: '下一步怎么检查？', fields: [{ id: 'method', label: '检查方法' }], allowNotes: true },
@@ -134,6 +137,9 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     if (response === 'fail') throw new Error('synthetic upstream interruption')
     if (response === 'partial-fail') { yield { content: '先检查条件。' }; throw new Error('synthetic partial interruption') }
     if (response === 'card') {
+      if (toolCard === boxPlot && request.messages.some((message: any) => message.role === 'tool' && message.tool_call_id?.startsWith('call-'))) {
+        yield { content: '乙班的中位数更高。' }; yield { content: '', finishReason: 'stop' }; return
+      }
       yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls}`, function: { name: 'present_learning_ui', arguments: JSON.stringify(toolCard) } }] }
       yield { content: '', finishReason: 'tool_calls' }
     } else { yield { content: replyText }; yield { content: '', finishReason: 'stop' } }
@@ -983,6 +989,24 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       const submission = { ...answer, presentationId: source.messages[1].agentState.ui.presentations[0].id, requestId: randomUUID() }
       return { id: item.id, send: sendWrong, stored, submission, body: { requestId: submission.requestId, agentSubmission: submission } }
     }
+    // Exercise the new diagram through each real persistence owner, not just the shared decoder.
+    toolCard = boxPlot; response = 'card'
+    const plotSession = await session()
+    await send(plotSession.id, { content: '比较两班成绩', agentUiVersion: 1 })
+    const plotOrdinary = await new StudentChatSessionService(observer, {} as any).listMessages(plotSession.id, student.id)
+    assert.deepEqual(plotOrdinary[1].agentUi!.presentations[0].blocks, boxPlot.blocks)
+    const plotOrdinaryLegacy = await controller.getMessages(plotSession.id, req, undefined) as any[]
+    assert.match(plotOrdinaryLegacy[1].content, /甲班.*50.*65.*75.*85.*100/)
+    assertPublicProjection(plotOrdinaryLegacy)
+    const plotWrong = await wrongFixture()
+    const plotWrongRead = await new WrongQuestionConversationSession(observer, ai).read(student.id, plotWrong.id)
+    assert.deepEqual(plotWrongRead.messages[1].agentUi!.presentations[0].blocks, boxPlot.blocks)
+    const plotWrongLegacy = await wrongController.coaching(plotWrong.id, req)
+    assert.match(plotWrongLegacy.conversation.messages[1].content, /乙班.*55.*70.*80.*90.*100/)
+    assertPublicProjection(plotWrongLegacy)
+    await assert.rejects(new WrongQuestionConversationSession(observer, ai).read(other.id, plotWrong.id), /不存在/)
+    toolCard = card
+    t.diagnostic('verified: synthetic tool box plot persists and projects through both real PostgreSQL owners with fresh readers')
     const wrongMultiple = await wrongFixture()
     await wrongMultiple.send({ requestId: randomUUID(), message: '再问我另一个问题' })
     const wrongActive = (await wrongMultiple.stored()).messages.filter((m: any) => m.role === 'assistant').map((m: any) => m.agentState.ui.presentations[0])

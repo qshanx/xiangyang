@@ -245,6 +245,24 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
       assert.ok(legacySaved.modelRequests.at(-1).messages[0].content.includes('multiple_choice'))
       assert.ok(legacySaved.modelRequests.at(-1).messages[0].content.includes('true_false'))
     }
+    await page.type(composer, '画箱线图，比较甲乙两班')
+    const plotStream = awaitStream(); await page.keyboard.press('Enter'); await checkStreamDone(plotStream)
+    const plot = '[data-block-id="box-plot"]'
+    await page.waitForSelector(`${plot} svg[role="img"]`)
+    assert.match(await page.$eval(plot, element => element.innerText), /甲班[\s\S]*50[\s\S]*65[\s\S]*75[\s\S]*85[\s\S]*100/)
+    assert.match(await page.$eval(plot, element => element.innerText), /乙班[\s\S]*55[\s\S]*70[\s\S]*80[\s\S]*90/)
+    await page.reload(); await page.waitForSelector(`${plot} svg[role="img"]`)
+    assert.match(await page.$eval(plot, element => element.innerText), /甲班[\s\S]*75/)
+    if (surface === 'wrong') {
+      const reachable = await page.$eval(`${plot} .agent-math`, element => {
+        element.scrollLeft = element.scrollWidth
+        const cell = element.querySelector('thead th:last-child')?.getBoundingClientRect(), bounds = element.getBoundingClientRect()
+        return !!cell && cell.right <= bounds.right + 1
+      })
+      assert.equal(reachable, true, 'narrow-screen table scroll exposes the maximum column')
+    }
+    await page.$eval(plot, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-box-plot-${surface}.png`), fullPage: true })
     } catch (error) {
       const [pageText, saved] = await Promise.all([
         page.evaluate(() => document.body.innerText).catch(cause => `Page unavailable: ${cause.message}`),
