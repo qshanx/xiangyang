@@ -89,7 +89,7 @@ test('protected merge and explicit whole-page supplement retain successor review
   assert.match(await page.$eval('.batch-review', node => node.textContent), /合并后的完整题面/); assert.match(await page.$eval('.batch-review', node => node.textContent), /补拍题面/)
   assert.deepEqual(recognizedIds, ['successor']); assert.deepEqual(transcribedPages, ['p2']); assert.equal(batch.acquisitionStatus, 'ended'); assert.equal(verifications, 2, 'recognition does not confirm or collect successor questions')
   assert.ok(batch.candidates.every(item => item.verification === null && item.wrongQuestionId === null)); assert.equal(batch.candidates[0].status, 'ready'); assert.equal(batch.candidates[1].review.decision, 'pending')
-  await page.click('.candidate-card:last-child .candidate-summary'); await page.waitForSelector('.whole-page-review')
+  await page.click('[data-testid=photo-next-question]'); await page.waitForSelector('.whole-page-review')
   assert.equal(await page.$('.original-panel .region-stage'), null, 'the supplemental whole-page source has no fabricated question rectangle')
   await page.$$eval('.review-actions button', buttons => buttons.find(button => button.textContent === '确认错题，准备收录').click())
   await page.waitForFunction(() => document.querySelector('.review-footer button.primary')?.textContent === '加入错题本（2道）')
