@@ -1,0 +1,77 @@
+{
+  "description": "仅保留题目算式，去除作答、解析与身份；第10题以又表示原题带分数。",
+  "imageSha256": "6d029e150fc0c466e7396c36590a9fbf8085a6dfdf71508d0f186d335c3d5744",
+  "testedCommit": "2cd0b08e2ec37c55948f5be514d2be6066c1c353",
+  "questions": [
+    {
+      "number": 1,
+      "expectedExpression": "(-48)÷8-(-5)×(-6)",
+      "modelExpression": "(-48)÷8-(-5)×(-6)",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 2,
+      "expectedExpression": "(-3)×1/3÷(-1/3)×3-3",
+      "modelExpression": "(-3)×1/3÷(-1/3)×3-3",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 3,
+      "expectedExpression": "(-7/6+3/4-1/12)×(-24)",
+      "modelExpression": "(-7/6+3/4-1/12)×(-24)",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 4,
+      "expectedExpression": "(1+2)÷(1/6-1/3)×(-1/2)",
+      "modelExpression": "(1+2)÷(1/6-1/3)×(-1/2)",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 5,
+      "expectedExpression": "-1-|-10|×1/2-(-9)÷3",
+      "modelExpression": "-1-|-10|×1/2-(-9)÷3",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 6,
+      "expectedExpression": "15×3/4-(-15)÷2+15×(-1/4)",
+      "modelExpression": "15×3/4-(-15)÷2+15×(-1/4)",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 7,
+      "expectedExpression": "0.125×(-2/3)+(-1/3)×1/8+3×1/8",
+      "modelExpression": "0.125×(-2/3)+(-1/3)×1/8+3×1/8",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 8,
+      "expectedExpression": "(-24)÷(-2/3)-4/3×(-0.25)",
+      "modelExpression": "(-24)÷(-2/3)-4/3×(-0.25)",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 9,
+      "expectedExpression": "5×(-79/9)-7×(+79/9)-12÷(-9/79)",
+      "modelExpression": "5×(-79/9)-7×(+79/9)-12÷(-9/79)",
+      "match": true,
+      "decision": "pending"
+    },
+    {
+      "number": 10,
+      "expectedExpression": "29又23/24×(-24)",
+      "modelExpression": "29又23/24×(-24)",
+      "match": true,
+      "decision": "pending"
+    }
+  ]
+}

@@ -109,6 +109,11 @@ test('unfinished streaming geometry never exposes its source, final failure is e
   assert.doesNotMatch(renderStreamingMarkdown('```geometry\nA=point(0,'), /A=point/)
   assert.match(renderRichMarkdown('```geometry\nA=point(0,'), /图示未完成/)
   assert.match(renderStreamingMarkdown(fence(triangle)), /data:image\/svg\+xml/)
+  const failed = renderRichMarkdown('图前讲解仍可读。\n\n' + fence('A=point(0,0)\nL=line(A,A)') + '\n\n图后讲解仍可读。')
+  assert.match(failed, /图前讲解仍可读/)
+  assert.match(failed, /未通过校验/)
+  assert.match(failed, /图后讲解仍可读/)
+  assert.doesNotMatch(failed, /<img/)
 })
 
 test('rejects executable input, unsafe colors, deep or oversized input', () => {
