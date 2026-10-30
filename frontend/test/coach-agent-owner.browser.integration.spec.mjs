@@ -249,6 +249,16 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     const plotStream = awaitStream(); await page.keyboard.press('Enter'); await checkStreamDone(plotStream)
     const plot = '[data-block-id="box-plot"]'
     await page.waitForSelector(`${plot} svg[role="img"]`)
+    const geometry = await page.$eval(`${plot} svg`, svg => ({
+      boxes: [...svg.querySelectorAll('rect')].map(rect => [Number(rect.getAttribute('x')), Number(rect.getAttribute('width'))]),
+      medians: [...svg.querySelectorAll('line[stroke="#1e538d"]')].map(line => Number(line.getAttribute('x1'))),
+      whiskers: [...svg.querySelectorAll('line[stroke="#52665a"][stroke-width="2"]')].filter((_, i) => i % 3 === 0).map(line => [Number(line.getAttribute('x1')), Number(line.getAttribute('x2'))]),
+      ticks: [...svg.querySelectorAll('text')].slice(-5).map(text => text.textContent),
+    }))
+    assert.deepEqual(geometry.boxes, [[223, 164], [264, 164]])
+    assert.deepEqual(geometry.medians, [305, 346])
+    assert.deepEqual(geometry.whiskers, [[100, 510], [141, 510]])
+    assert.deepEqual(geometry.ticks, ['50', '62.5', '75', '87.5', '100'])
     assert.match(await page.$eval(plot, element => element.innerText), /甲班[\s\S]*50[\s\S]*65[\s\S]*75[\s\S]*85[\s\S]*100/)
     assert.match(await page.$eval(plot, element => element.innerText), /乙班[\s\S]*55[\s\S]*70[\s\S]*80[\s\S]*90/)
     await page.reload(); await page.waitForSelector(`${plot} svg[role="img"]`)
@@ -263,6 +273,14 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     }
     await page.$eval(plot, element => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `agent-box-plot-${surface}.png`), fullPage: true })
+    if (surface === 'ordinary') {
+      await page.type(composer, '画箱线图，只画单组甲班')
+      const singleStream = awaitStream(); await page.keyboard.press('Enter'); await checkStreamDone(singleStream)
+      const single = await page.$$(`${plot} svg[role="img"]`)
+      assert.equal(single.length, 2)
+      assert.equal(await single[1].$$eval('rect', elements => elements.length), 1)
+      assert.deepEqual(await single[1].$$eval('text', elements => elements.slice(-5).map(element => element.textContent)), ['50', '62.5', '75', '87.5', '100'])
+    }
     } catch (error) {
       const [pageText, saved] = await Promise.all([
         page.evaluate(() => document.body.innerText).catch(cause => `Page unavailable: ${cause.message}`),

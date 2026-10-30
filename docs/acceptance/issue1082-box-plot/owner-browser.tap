@@ -1,0 +1,118 @@
+The files belonging to this database system will be owned by user "daoer".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "C.UTF-8".
+The default database encoding has accordingly been set to "UTF8".
+The default text search configuration will be set to "english".
+
+Data page checksums are disabled.
+
+fixing permissions on existing directory /tmp/xiangyang-core-ci.HXvoEV ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default max_connections ... 100
+selecting default shared_buffers ... 128MB
+selecting default time zone ... Asia/Shanghai
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    pg_ctl -D /tmp/xiangyang-core-ci.HXvoEV -l logfile start
+
+waiting for server to start.... done
+server started
+npm notice run xiangyang-backend@1.0.0 npx
+npm notice run 'prisma' db push --skip-generate
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "natural_conversation", schemas "public, rag, telemetry" at "127.0.0.1:60685"
+
+🚀  Your database is now in sync with your Prisma schema. Done in 477ms
+
+npm notice run xiangyang-backend@1.0.0 npx
+npm notice run 'prisma' db push --skip-generate
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "learning_projects_test", schemas "public, rag, telemetry" at "127.0.0.1:60685"
+
+🚀  Your database is now in sync with your Prisma schema. Done in 501ms
+
+npm notice run xiangyang-backend@1.0.0 npx
+npm notice run 'prisma' db push --skip-generate
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "coach_agent_browser", schemas "public, rag, telemetry" at "127.0.0.1:60685"
+
+🚀  Your database is now in sync with your Prisma schema. Done in 512ms
+
+npm notice run xiangyang-backend@1.0.0 npx
+npm notice run 'prisma' db push --skip-generate
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "photo_agent_browser_test", schemas "public, rag, telemetry" at "127.0.0.1:60685"
+
+🚀  Your database is now in sync with your Prisma schema. Done in 571ms
+
+TAP version 13
+# Subtest: Agent actual pages persist choices through real controllers and PostgreSQL in both entries
+ok 1 - Agent actual pages persist choices through real controllers and PostgreSQL in both entries
+  ---
+  duration_ms: 11412.794
+  type: 'test'
+  ...
+# Agent real owner browser: ordinary
+# Agent real owner browser: wrong
+# verified: ordinary real owner v1 partial receipt reloads on v2 page, remaining block submits version1, and both original per-block receipts survive another reload
+# verified: wrong real owner v1 partial receipt reloads on v2 page, remaining block submits version1, and both original per-block receipts survive another reload
+# verified: real PG guide Agent map keeps one composer step entry at 390/1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt
+# Subtest: real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload
+ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload
+  ---
+  duration_ms: 4961.501583
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16660.75025
+Core learning browser-postgres: PASS — {"name":"browser-postgres","status":0,"signal":null,"tests":2,"passed":2,"failed":0,"skipped":0,"cancelled":0,"todo":0,"success":true}
+TAP version 13
+# [Nest] 38985  - 10/30/2026, 9:36:38 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# Subtest: whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+  ---
+  duration_ms: 24860.687292
+  type: 'test'
+  ...
+# single-fast real HTTP/PostgreSQL 390px garden: one persisted V2 candidate, source/card read back, no auto collection
+# single-fast real HTTP/PostgreSQL 1440px smart-blue: one persisted V2 candidate, source/card read back, no auto collection
+# garden 320px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 390px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 430px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 1024px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# garden 1440px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# smart-blue 390px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# smart-blue 1440px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning/photo-page-agent
+# mixed ready/failed pages: real manual rectangle, recognition, collection, final correct/excluded review, completion and refresh passed
+# real Controller collection guards: unreviewed and edited-after-review commands rejected with no formal wrong-question writes
+# {"boundary":"real-http-duplicate","status":200,"batchId":"53413711-bd23-4417-a60c-c13cbc8597c7","targetNotebookId":4,"result":[{"candidateId":"13b4dbea-9498-4e2e-94ad-d62fa96c6e97","wrongQuestionId":9,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"b2f54cd0-f152-400d-a27f-be1497931f0e","targetNotebookId":5,"result":[{"candidateId":"425d96f3-6827-4493-8b06-7ba9ceda366b","wrongQuestionId":null,"error":"已有相同题目，请保留原记录并排除此候选"}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"2e13d4cb-557d-4f69-8c23-e53cfdc0b4a6","targetNotebookId":5,"result":[{"candidateId":"d158ba6d-e100-4d60-b21e-dd09407d3b5b","wrongQuestionId":10,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"1314d30f-b858-444a-9ecc-d549e11b4fe8","targetNotebookId":5,"result":[{"candidateId":"c11f9e76-072c-4ab1-8dd7-7438f9c24f97","wrongQuestionId":11,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"216795c6-9fa3-4bf4-965f-95f7d375d947","targetNotebookId":4,"result":[{"candidateId":"f77e916f-a892-4800-8b20-44e1f20ad2d4","wrongQuestionId":12,"error":null}]}
+# {"boundary":"real-http-duplicate","status":200,"batchId":"ad9f306e-1972-4104-b33e-e78d08c2b91d","targetNotebookId":5,"result":[{"candidateId":"3fc4b462-75ae-4e8b-bedf-bbdfbd0f2c6b","wrongQuestionId":null,"error":"已有相同题目，请保留原记录并排除此候选"}]}
+# real HTTP duplicate verification: cross-batch/book and changed answers rejected; original/candidate unchanged; explicit exclusion completes; changed symbols/options remain distinct; concurrent requests create exactly one record; PostgreSQL and GET projections read back
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 35079.204
+Local core-learning PostgreSQL browser gate passed. Logs: /Users/daoer/.codex/worktrees/coach-reading-layout/xiangyang/artifacts/core-learning

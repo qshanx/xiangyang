@@ -70,7 +70,8 @@ const modelServer = createServer(async (request, response) => {
       : { id: 'native-judgment', type: 'true_false', stem: '2是偶数' }
     write({ content: `[AI_COACH_QUESTION]${JSON.stringify(question)}[/AI_COACH_QUESTION]` }); write({}, 'stop')
   } else if (last.role === 'user' && String(last.content).includes('画箱线图')) {
-    write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(boxPlot) } }] })
+    const plot = String(last.content).includes('单组') ? { ...boxPlot, blocks: [{ ...boxPlot.blocks[0], source: JSON.stringify({ kind: 'box-plot', groups: [{ label: '甲班', values: [50, 65, 75, 85, 100] }] }) }] } : boxPlot
+    write({ tool_calls: [{ index: 0, id: `call-${modelRequests.length}`, type: 'function', function: { name: 'present_learning_ui', arguments: JSON.stringify(plot) } }] })
     write({}, 'tool_calls')
   } else if (nextCard || last.role === 'user' && String(last.content).includes('生成互动卡')) {
     const presented = nextCard || (apiRequests.filter(item => item.method === 'POST').at(-1)?.body?.agentUiVersion === 2 ? groupCard : card)

@@ -1,0 +1,544 @@
+npm notice run xiangyang-backend@1.0.0 test:ci
+npm notice run node scripts/run-ci-tests.js
+CI 代码回归: 5 个文件；教材数据验收: 10 个文件转交发布后门禁
+TAP version 13
+# Subtest: UI 内容、调用凭证同事务保存；同一工具调用重放不新增卡片
+ok 1 - UI 内容、调用凭证同事务保存；同一工具调用重放不新增卡片
+  ---
+  duration_ms: 2.614125
+  type: 'test'
+  ...
+# Subtest: saved search receipts replay and conflicting identities reject before another search
+ok 2 - saved search receipts replay and conflicting identities reject before another search
+  ---
+  duration_ms: 0.2585
+  type: 'test'
+  ...
+# Subtest: repeated searches reuse immutable source labels but preserve distinct versions and pages
+ok 3 - repeated searches reuse immutable source labels but preserve distinct versions and pages
+  ---
+  duration_ms: 0.397375
+  type: 'test'
+  ...
+# Subtest: figure tool context is bounded and replayed privately, and requires a resolved source
+ok 4 - figure tool context is bounded and replayed privately, and requires a resolved source
+  ---
+  duration_ms: 0.315292
+  type: 'test'
+  ...
+# Subtest: 提交事务失败或运行失效时，不留下卡片或执行凭证
+ok 5 - 提交事务失败或运行失效时，不留下卡片或执行凭证
+  ---
+  duration_ms: 0.232916
+  type: 'test'
+  ...
+# Subtest: 同一 run 不能再次替换已被替代的卡片，也不新增凭证
+ok 6 - 同一 run 不能再次替换已被替代的卡片，也不新增凭证
+  ---
+  duration_ms: 0.517334
+  type: 'test'
+  ...
+# Subtest: 提交从持久卡片还原原话，同键重放且异输入/失效版本/跨会话拒绝
+ok 7 - 提交从持久卡片还原原话，同键重放且异输入/失效版本/跨会话拒绝
+  ---
+  duration_ms: 1.138334
+  type: 'test'
+  ...
+# Subtest: 错题自然对话支持零正文卡片、原始提交接续、刷新与重复提交，不泄露内部账本
+ok 8 - 错题自然对话支持零正文卡片、原始提交接续、刷新与重复提交，不泄露内部账本
+  ---
+  duration_ms: 4.011625
+  type: 'test'
+  ...
+# Subtest: 错题停止和过期恢复同步私有运行状态，保留已提交工具凭证
+ok 9 - 错题停止和过期恢复同步私有运行状态，保留已提交工具凭证
+  ---
+  duration_ms: 2.2055
+  type: 'test'
+  ...
+# Subtest: v2 group owner saves one complete receipt, replays order independent answers, and rejects all partial/extra/stale/conflicting writes
+ok 10 - v2 group owner saves one complete receipt, replays order independent answers, and rejects all partial/extra/stale/conflicting writes
+  ---
+  duration_ms: 4.057584
+  type: 'test'
+  ...
+# Subtest: v2 wrong conversation validates complete group before CAS, saves one logical turn and restores all original answers
+ok 11 - v2 wrong conversation validates complete group before CAS, saves one logical turn and restores all original answers
+  ---
+  duration_ms: 4.009541
+  type: 'test'
+  ...
+# (node:37541) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Agent allows zero tools and returns only this turn transcript
+ok 12 - Agent allows zero tools and returns only this turn transcript
+  ---
+  duration_ms: 1.257083
+  type: 'test'
+  ...
+# Subtest: Agent recovery retains saved text in completion and subsequent UI offsets without emitting it twice
+ok 13 - Agent recovery retains saved text in completion and subsequent UI offsets without emitting it twice
+  ---
+  duration_ms: 1.111083
+  type: 'test'
+  ...
+# Subtest: Agent persists before publishing pure UI and ends waiting without invented text
+ok 14 - Agent persists before publishing pure UI and ends waiting without invented text
+  ---
+  duration_ms: 0.411875
+  type: 'test'
+  ...
+# Subtest: Agent returns search result to model and continues mixed text without early completion
+ok 15 - Agent returns search result to model and continues mixed text without early completion
+  ---
+  duration_ms: 0.474
+  type: 'test'
+  ...
+# Subtest: Agent rejects truncated calls before any execution
+ok 16 - Agent rejects truncated calls before any execution
+  ---
+  duration_ms: 0.390167
+  type: 'test'
+  ...
+# Subtest: Agent invalid/unknown tools return correction data without executing
+ok 17 - Agent invalid/unknown tools return correction data without executing
+  ---
+  duration_ms: 0.414417
+  type: 'test'
+  ...
+# Subtest: Agent cancellation after asynchronous tool cannot publish late UI
+ok 18 - Agent cancellation after asynchronous tool cannot publish late UI
+  ---
+  duration_ms: 0.28075
+  type: 'test'
+  ...
+# Subtest: Agent total deadline rejects a blocked tool and never publishes its late UI
+ok 19 - Agent total deadline rejects a blocked tool and never publishes its late UI
+  ---
+  duration_ms: 0.801083
+  type: 'test'
+  ...
+# Subtest: Agent executes multiple calls sequentially and preserves their result identities
+ok 20 - Agent executes multiple calls sequentially and preserves their result identities
+  ---
+  duration_ms: 0.421833
+  type: 'test'
+  ...
+# Subtest: Agent collector rejects duplicate IDs and oversized fragmented parameters
+ok 21 - Agent collector rejects duplicate IDs and oversized fragmented parameters
+  ---
+  duration_ms: 0.328709
+  type: 'test'
+  ...
+# Subtest: Agent refuses a changed actual model before calling tools or emitting text
+ok 22 - Agent refuses a changed actual model before calling tools or emitting text
+  ---
+  duration_ms: 0.188791
+  type: 'test'
+  ...
+# Subtest: Agent ends a repeated correction loop within the round budget
+ok 23 - Agent ends a repeated correction loop within the round budget
+  ---
+  duration_ms: 0.542625
+  type: 'test'
+  ...
+# Subtest: Agent capabilities fail closed on protocol, model configuration, alias or vision mismatch
+ok 24 - Agent capabilities fail closed on protocol, model configuration, alias or vision mismatch
+  ---
+  duration_ms: 0.410709
+  type: 'test'
+  ...
+# Subtest: HTTP Agent transport preserves fragments, terminal reason and route lock
+ok 25 - HTTP Agent transport preserves fragments, terminal reason and route lock
+  ---
+  duration_ms: 6.469167
+  type: 'test'
+  ...
+# Subtest: HTTP transport accepts pure tool completion and rejects stale gateway route
+ok 26 - HTTP transport accepts pure tool completion and rejects stale gateway route
+  ---
+  duration_ms: 0.715959
+  type: 'test'
+  ...
+# Subtest: Capability probe verifies text or image together with streaming tool roundtrip
+ok 27 - Capability probe verifies text or image together with streaming tool roundtrip
+  ---
+  duration_ms: 0.840625
+  type: 'test'
+  ...
+# Subtest: Capability probe rejects a provider supporting vision and tools only separately
+ok 28 - Capability probe rejects a provider supporting vision and tools only separately
+  ---
+  duration_ms: 0.337125
+  type: 'test'
+  ...
+# Subtest: Agent capability revocation is restricted to the active super administrator
+ok 29 - Agent capability revocation is restricted to the active super administrator
+  ---
+  duration_ms: 0.288375
+  type: 'test'
+  ...
+# Subtest: Agent capability revocation clears only model evidence and audits in the same transaction
+ok 30 - Agent capability revocation clears only model evidence and audits in the same transaction
+  ---
+  duration_ms: 0.195
+  type: 'test'
+  ...
+# Subtest: A0 actual Adapter/Gateway HTTP contracts with independent synthetic primary and backup
+ok 31 - A0 actual Adapter/Gateway HTTP contracts with independent synthetic primary and backup
+  ---
+  duration_ms: 2925.952042
+  type: 'test'
+  ...
+# TAP version 13\\n\# Subtest: A0 real HTTP: primary and backup independently round-trip tools, results and optional images\\nok 1 - A0 real HTTP: primary and backup independently round-trip tools, results and optional images\\n  ---\\n  duration_ms: 139.190584\\n  type: 'test'\\n  ...\\n\# {"environment":"local-synthetic-http-only","capability":{"protocolVersion":1,"alias":"coach-primary","routeRevision":"69f02f30acf6f31540f9832f339147ea4342e2937e5c0cb0c68e6ee4d3fac0cf","configFingerprint":"abf1c27c671474962b83621048e5fcd1da75f37380f4242c233d019581b77b87","verifiedAt":"2026-10-30T01:35:15.281Z","tools":true,"streaming":true,"vision":false,"actualModel":"synthetic-primary-v1","evidence":{"version":2,"id":"4a198652-6af4-4595-ba5b-8edb99c63297","probeVersion":"stream-tool-roundtrip-v2","sampleVersion":"nonce-echo-red-square-v1","configuredModel":"synthetic-primary-v1","environment":"local-synthetic-http-only","modelVersion":{"source":"response.model","assurance":"reported-identifier-only","value":"synthetic-primary-v1"}}}}\\n\# {"environment":"local-synthetic-http-only","capability":{"protocolVersion":1,"alias":"coach-primary","routeRevision":"69f02f30acf6f31540f9832f339147ea4342e2937e5c0cb0c68e6ee4d3fac0cf","configFingerprint":"abf1c27c671474962b83621048e5fcd1da75f37380f4242c233d019581b77b87","verifiedAt":"2026-10-30T01:35:15.291Z","tools":true,"streaming":true,"vision":true,"actualModel":"synthetic-primary-v1","evidence":{"version":2,"id":"0214bde5-ab90-4c12-9190-b52b2bbf9918","probeVersion":"stream-tool-roundtrip-v2","sampleVersion":"nonce-echo-red-square-v1","configuredModel":"synthetic-primary-v1","environment":"local-synthetic-http-only","modelVersion":{"source":"response.model","assurance":"reported-identifier-only","value":"synthetic-primary-v1"}}}}\\n\# {"environment":"local-synthetic-http-only","capability":{"protocolVersion":1,"alias":"coach-backup","routeRevision":"ad7c5e182eb934bdc81907a2fa678fe9f1e6abacab99e87f07d890571cd2bf35","configFingerprint":"e3e79cc78fa31f9eac2df466a33132b197a8fd8ce4adbb96ea59be2bdf0b2758","verifiedAt":"2026-10-30T01:35:15.303Z","tools":true,"streaming":true,"vision":false,"actualModel":"synthetic-backup-v2","evidence":{"version":2,"id":"3775fea8-5353-45b1-9208-4758e23c8f61","probeVersion":"stream-tool-roundtrip-v2","sampleVersion":"nonce-echo-red-square-v1","configuredModel":"synthetic-backup-v2","environment":"local-synthetic-http-only","modelVersion":{"source":"response.model","assurance":"reported-identifier-only","value":"synthetic-backup-v2"}}}}\\n\# {"environment":"local-synthetic-http-only","capability":{"protocolVersion":1,"alias":"coach-backup","routeRevision":"ad7c5e182eb934bdc81907a2fa678fe9f1e6abacab99e87f07d890571cd2bf35","configFingerprint":"e3e79cc78fa31f9eac2df466a33132b197a8fd8ce4adbb96ea59be2bdf0b2758","verifiedAt":"2026-10-30T01:35:15.314Z","tools":true,"streaming":true,"vision":true,"actualModel":"synthetic-backup-v2","evidence":{"version":2,"id":"6efbfb10-1ad9-4498-b2fe-a2542c01472f","probeVersion":"stream-tool-roundtrip-v2","sampleVersion":"nonce-echo-red-square-v1","configuredModel":"synthetic-backup-v2","environment":"local-synthetic-http-only","modelVersion":{"source":"response.model","assurance":"reported-identifier-only","value":"synthetic-backup-v2"}}}}\\n\# Subtest: A0 real HTTP: interleaved calls, UTF-8/SSE fragments, finish reason and sampling parameters survive\\nok 2 - A0 real HTTP: interleaved calls, UTF-8/SSE fragments, finish reason and sampling parameters survive\\n  ---\\n  duration_ms: 65.369458\\n  type: 'test'\\n  ...\\n\# Subtest: A0 real HTTP: pure nonstream tool reply is valid only for Agent requests\\nok 3 - A0 real HTTP: pure nonstream tool reply is valid only for Agent requests\\n  ---\\n  duration_ms: 70.51975\\n  type: 'test'\\n  ...\\n\# Subtest: A0 real HTTP: stale route and gateway restart invalidate proof before upstream; Agent never silently falls back\\nok 4 - A0 real HTTP: stale route and gateway restart invalidate proof before upstream; Agent never silently falls back\\n  ---\\n  duration_ms: 123.94275\\n  type: 'test'\\n  ...\\n\# Subtest: A0 real HTTP: truncation, missing DONE, cancellation and no-progress timeout are rejected\\nok 5 - A0 real HTTP: truncation, missing DONE, cancellation and no-progress timeout are rejected\\n  ---\\n  duration_ms: 2118.264833\\n  type: 'test'\\n  ...\\n\# Subtest: A0 evidence: each model configuration and alias/protocol/vision mismatch fails closed\\nok 6 - A0 evidence: each model configuration and alias/protocol/vision mismatch fails closed\\n  ---\\n  duration_ms: 1.031417\\n  type: 'test'\\n  ...\\n\# Subtest: A0 real HTTP: changed actual model during result roundtrip cannot issue a capability proof\\nok 7 - A0 real HTTP: changed actual model during result roundtrip cannot issue a capability proof\\n  ---\\n  duration_ms: 57.605541\\n  type: 'test'\\n  ...\\n\# Subtest: A0 evidence limitation: primary proof does not attest backup configuration\\nok 8 - A0 evidence limitation: primary proof does not attest backup configuration\\n  ---\\n  duration_ms: 0.181958\\n  type: 'test'\\n  ...\\n1..8\\n\# tests 8\\n\# suites 0\\n\# pass 8\\n\# fail 0\\n\# cancelled 0\\n\# skipped 0\\n\# todo 0\\n\# duration_ms 2893.682709\\n
+# Subtest: A0 provenance and independent backup proof gate admission and recovery snapshots
+ok 32 - A0 provenance and independent backup proof gate admission and recovery snapshots
+  ---
+  duration_ms: 0.599125
+  type: 'test'
+  ...
+# Subtest: A0 pair shares one probe deadline and does not start another upstream after budget expiry
+ok 33 - A0 pair shares one probe deadline and does not start another upstream after budget expiry
+  ---
+  duration_ms: 0.12775
+  type: 'test'
+  ...
+# Subtest: Agent admission rejects a non-chat primary or backup even with a fresh matching proof
+ok 34 - Agent admission rejects a non-chat primary or backup even with a fresh matching proof
+  ---
+  duration_ms: 0.263167
+  type: 'test'
+  ...
+# Subtest: Agent UI wire definitions compile as standard JSON Schema and accept the serialized five-choice mixed answer
+ok 35 - Agent UI wire definitions compile as standard JSON Schema and accept the serialized five-choice mixed answer
+  ---
+  duration_ms: 74.583042
+  type: 'test'
+  ...
+# Subtest: Agent UI rejects extra executable fields, excessive size, unknown components, and incomplete input
+ok 36 - Agent UI rejects extra executable fields, excessive size, unknown components, and incomplete input
+  ---
+  duration_ms: 10.276959
+  type: 'test'
+  ...
+# Subtest: Agent UI rejects duplicate identities and dangling flow edges beyond structural schema
+ok 37 - Agent UI rejects duplicate identities and dangling flow edges beyond structural schema
+  ---
+  duration_ms: 0.15025
+  type: 'test'
+  ...
+# Subtest: answers bind to stored option identities and never accept client labels or a different card/version
+ok 38 - answers bind to stored option identities and never accept client labels or a different card/version
+  ---
+  duration_ms: 0.319375
+  type: 'test'
+  ...
+# Subtest: a saved receipt renders after reload but cannot be submitted twice or applied to a superseded card
+ok 39 - a saved receipt renders after reload but cannot be submitted twice or applied to a superseded card
+  ---
+  duration_ms: 0.28
+  type: 'test'
+  ...
+# Subtest: fill answers require exactly the stored fields and do not accept prototype keys
+ok 40 - fill answers require exactly the stored fields and do not accept prototype keys
+  ---
+  duration_ms: 0.14075
+  type: 'test'
+  ...
+# Subtest: public UI decoding rejects receipts referring to another card or duplicate submitted blocks
+ok 41 - public UI decoding rejects receipts referring to another card or duplicate submitted blocks
+  ---
+  duration_ms: 0.165542
+  type: 'test'
+  ...
+# Subtest: legacy text projection contains human-readable content without private geometry source or tool JSON
+ok 42 - legacy text projection contains human-readable content without private geometry source or tool JSON
+  ---
+  duration_ms: 0.160417
+  type: 'test'
+  ...
+# Subtest: v2 groups serialize one complete answer set while v1 requests keep single-block semantics
+ok 43 - v2 groups serialize one complete answer set while v1 requests keep single-block semantics
+  ---
+  duration_ms: 13.916917
+  type: 'test'
+  ...
+# Subtest: v2 group rejects incomplete, duplicated, foreign and stale answers without mutating the card
+ok 44 - v2 group rejects incomplete, duplicated, foreign and stale answers without mutating the card
+  ---
+  duration_ms: 0.672458
+  type: 'test'
+  ...
+# Subtest: saved v2 group is one complete receipt and legacy partial receipts remain unchanged
+ok 45 - saved v2 group is one complete receipt and legacy partial receipts remain unchanged
+  ---
+  duration_ms: 10.648625
+  type: 'test'
+  ...
+# [Nest] 37614  - 10/30/2026, 9:35:21 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# Subtest: Agent owners: real PostgreSQL receipts, Controller compatibility, recovery, replacement, capability revoke, replay and cancellation
+    # Subtest: v1 HTTP SSE retry of a v2 pure-UI continuation keeps the original v1 submission and returns one safe readable projection
+    ok 1 - v1 HTTP SSE retry of a v2 pure-UI continuation keeps the original v1 submission and returns one safe readable projection
+      ---
+      duration_ms: 135.008875
+      type: 'test'
+      ...
+    # Subtest: v1 non-streaming first recovery of a v2 pure-UI continuation returns a safe public projection without altering the saved body
+    ok 2 - v1 non-streaming first recovery of a v2 pure-UI continuation returns a safe public projection without altering the saved body
+      ---
+      duration_ms: 66.229958
+      type: 'test'
+      ...
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=14 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=14 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=14 mode=stream stage=model_complete elapsedMs=0 chars=32 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 32 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=15 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=15 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=15 mode=stream stage=model_complete elapsedMs=0 chars=56 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 56 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=16 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=16 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=16 mode=stream stage=model_complete elapsedMs=0 chars=311 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 311 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=17 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=17 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=17 mode=stream stage=model_complete elapsedMs=0 chars=311 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 311 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=18 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=18 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=18 mode=stream stage=model_complete elapsedMs=0 chars=311 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 311 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=19 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=19 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=19 mode=stream stage=model_complete elapsedMs=0 chars=32 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 32 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=20 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=20 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=20 mode=stream stage=model_complete elapsedMs=0 chars=56 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 56 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=21 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=21 mode=stream stage=first_content elapsedMs=1 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=21 mode=stream stage=model_complete elapsedMs=1 chars=332 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 332 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=22 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=22 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=22 mode=stream stage=model_complete elapsedMs=1 chars=332 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 332 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=23 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=23 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=23 mode=stream stage=model_complete elapsedMs=1 chars=332 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 332 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=24 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=24 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=24 mode=stream stage=model_complete elapsedMs=1 chars=32 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 32 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=25 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=25 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=25 mode=stream stage=model_complete elapsedMs=1 chars=56 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 56 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=26 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=26 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=26 mode=stream stage=model_complete elapsedMs=0 chars=412 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 412 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=27 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=27 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=27 mode=stream stage=model_complete elapsedMs=1 chars=412 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 412 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=28 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=28 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=28 mode=stream stage=model_complete elapsedMs=1 chars=412 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [sendMessageStream] 完成: 412 字符
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=29 messageCount=3 totalChars=658
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=30 messageCount=3 totalChars=658
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=31 messageCount=3 totalChars=658
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=32 messageCount=3 totalChars=658
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=33 messageCount=3 totalChars=658
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=34 messageCount=3 totalChars=772
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=35 messageCount=3 totalChars=772
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=36 messageCount=3 totalChars=772
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=37 messageCount=3 totalChars=772
+# [Nest] 37614  - 10/30/2026, 9:35:22 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=38 messageCount=3 totalChars=772
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=39 messageCount=3 totalChars=861
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=40 messageCount=3 totalChars=860
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=41 messageCount=3 totalChars=861
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=42 messageCount=3 totalChars=861
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=43 messageCount=3 totalChars=861
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=47 messageCount=4 totalChars=1115
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=47 messageCount=4 totalChars=1115
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=48 messageCount=4 totalChars=1122
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=48 messageCount=4 totalChars=1122
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=49 messageCount=4 totalChars=977
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=49 messageCount=4 totalChars=977
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=0 totalChars=0
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=2 totalChars=1505
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=4 totalChars=1517
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=6 totalChars=1529
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=8 totalChars=1541
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=10 totalChars=1553
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=12 totalChars=1565
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=12 totalChars=72
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=12 totalChars=72
+# [Nest] 37614  - 10/30/2026, 9:35:23 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=12 totalChars=72
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=13 totalChars=14015
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=52 messageCount=13 totalChars=14015
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=53 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [LlmService] [RAG_CONTEXT_DEBUG] chunks=0 chars=0 sourceFiles=[]
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=53 mode=stream stage=first_content elapsedMs=1 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=53 mode=stream stage=model_complete elapsedMs=2 chars=7 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [sendMessageStream] 完成: 7 字符
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=0 totalChars=0
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=2 totalChars=1505
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=4 totalChars=1519
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=6 totalChars=1533
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=8 totalChars=1547
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=10 totalChars=1561
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=12 totalChars=1575
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=12 totalChars=84
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=12 totalChars=84
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=12 totalChars=84
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=54 messageCount=13 totalChars=15784
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [LlmService] [RAG_CONTEXT_DEBUG] chunks=0 chars=0 sourceFiles=[]
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=0 totalChars=0
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [CONTEXT_HISTORY] sessionId=60 messageCount=2 totalChars=746
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=61 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [LlmService] [RAG_CONTEXT_DEBUG] chunks=0 chars=0 sourceFiles=[]
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=61 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=61 mode=stream stage=model_complete elapsedMs=2 chars=12 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:24 AM     LOG [StudentService] [sendMessageStream] 完成: 12 字符
+# [Nest] 37614  - 10/30/2026, 9:35:36 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=6 mode=stream stage=model_request_started elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:36 AM     LOG [LlmService] [RAG_CONTEXT_DEBUG] chunks=0 chars=0 sourceFiles=[]
+# [Nest] 37614  - 10/30/2026, 9:35:36 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=6 mode=stream stage=first_content elapsedMs=0 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:36 AM     LOG [StudentService] [STUDENT_AI_LATENCY] sessionId=6 mode=stream stage=model_complete elapsedMs=1 chars=7 route=gateway
+# [Nest] 37614  - 10/30/2026, 9:35:36 AM     LOG [StudentService] [sendMessageStream] 完成: 7 字符
+    1..2
+ok 46 - Agent owners: real PostgreSQL receipts, Controller compatibility, recovery, replacement, capability revoke, replay and cancellation
+  ---
+  duration_ms: 15409.271083
+  type: 'test'
+  ...
+# verified: request-key and evidence replay project pure UI to legacy text without model calls, duplicate messages or lost answerRef
+# A0 verified: ordinary PG recovery rejects reverified config/proof and missing legacy binding without model calls or history loss
+# verified: saved receipt recovery, partial prefix, concurrent claim, stable message IDs and one active answer identity
+# verified: tool/UI receipt survives final transaction failure and restores without duplicate calls or cards
+# verified: stopped continuation resumes same rows; later discussion blocks stale continuation
+# verified: Agent native-text multi-choice/judgment generation, original answer submission and continuation
+# verified: Agent-enabled ordinary/configured native single answers retain independent solving, deterministic comparison and pending fallback without conversational/tool calls
+# verified: ordinary/configured diagnostic notes preserve valid, missing and malformed legacy answer markers as data through failure and same-message recovery, without solver calls
+# verified: ordinary two simultaneously active cards submit independently with exact PG receipts, refresh and same-key replay retain original active answerRef without model calls
+# verified: ordinary/configured old cards retain complete tool pairs, options, flow, steps and raw receipts past 12 messages, including same-message recovery and no-call replay
+# verified: ordinary/configured revoked-Agent submissions retain full saved UI over 12000 characters and raw notes without native parsing, solver calls or replay calls
+# verified: configured=false real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, replayed tool call and conflicting identity cause no initial/tool searches, revoked and unidentified legacy sources rejected
+# verified: configured=true real PG initial S1 and independent searches S2/S3, full metadata and initial context survive failure with unavailable initial retrieval, replayed tool call and conflicting identity cause no initial/tool searches, revoked and unidentified legacy sources rejected
+# verified: ordinary image Agent requests require vision evidence, text-only proofs retain non-Agent compatibility, configured teaching rejects attachments without model calls
+# verified: deleting the real PG session or expiring the tool deadline before a blocked search returns prevents late receipts/UI
+# verified: Agent=true native card repaired persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=true native card fallback persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=true native card valid persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=true native card cancelled persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=false native card repaired persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=false native card fallback persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=false native card valid persisted through fresh PG owner read, no formal practice facts
+# verified: Agent=false native card cancelled persisted through fresh PG owner read, no formal practice facts
+# synthetic persisted box plot: {"id":"comparison","type":"math","title":"成绩箱线图","format":"math-diagram","source":"{\\"kind\\":\\"box-plot\\",\\"groups\\":[{\\"label\\":\\"甲班\\",\\"values\\":[50,65,75,85,100]},{\\"label\\":\\"乙班\\",\\"values\\":[55,70,80,90,100]}]}"}
+# verified: synthetic tool box plot persists and projects through both real PostgreSQL owners with fresh readers
+# verified: wrong-question two simultaneously active cards retain independent original PG receipts across submission, fresh owner read and no-call replay without formal practice facts
+# verified: wrong-question old card context survives over 14 messages with full tool pairs, UI and raw submission through recovery and replay
+# verified: wrong-question revoked-Agent text continuation retains the complete old UI and raw receipt past 14 messages without parsing diagnostic notes as exercise commands
+# A0 verified: wrong-question PG recovery rejects reverified config/proof and missing legacy binding without model calls or history loss
+# verified: wrong-question saved-answer resume retains message IDs/prefix/receipts, revocation fails closed, final UI is not regenerated, and stopped old runs cannot overwrite concurrent recovery
+# [Nest] 37614  - 10/30/2026, 9:35:36 AM     LOG [AdapterRegistry] AdapterRegistry initialized: 16 adapters
+# Subtest: A0 model owner atomically verifies independent primary/backup and rejects concurrent config edits
+ok 47 - A0 model owner atomically verifies independent primary/backup and rejects concurrent config edits
+  ---
+  duration_ms: 86.691167
+  type: 'test'
+  ...
+# A0 verified: independent main/backup failures, atomic pair persistence, provenance, backup revoke/reprobe and concurrent config/relationship invalidation in isolated PG
+# Subtest: a native card answer pins its stored source and selected option beyond the ordinary history window
+ok 48 - a native card answer pins its stored source and selected option beyond the ordinary history window
+  ---
+  duration_ms: 1.997375
+  type: 'test'
+  ...
+# Subtest: a native answer cannot select a card from a different session or an unknown option
+ok 49 - a native answer cannot select a card from a different session or an unknown option
+  ---
+  duration_ms: 0.837375
+  type: 'test'
+  ...
+# Subtest: a source card with reused ID but different type cannot be rebound to the submitted type
+ok 50 - a source card with reused ID but different type cannot be rebound to the submitted type
+  ---
+  duration_ms: 0.101083
+  type: 'test'
+  ...
+# Subtest: ordinary conversation does not query a source card
+ok 51 - ordinary conversation does not query a source card
+  ---
+  duration_ms: 0.135709
+  type: 'test'
+  ...
+# Subtest: legacy native answers bind only an unambiguous saved card
+ok 52 - legacy native answers bind only an unambiguous saved card
+  ---
+  duration_ms: 0.171834
+  type: 'test'
+  ...
+# Subtest: fill blank answers preserve the exact saved stem and student expression
+ok 53 - fill blank answers preserve the exact saved stem and student expression
+  ---
+  duration_ms: 0.263416
+  type: 'test'
+  ...
+# Subtest: a future or incomplete assistant message is not a usable source card
+ok 54 - a future or incomplete assistant message is not a usable source card
+  ---
+  duration_ms: 0.229208
+  type: 'test'
+  ...
+# Subtest: native multiple-choice, judgment and multi-blank answers retain the full saved card and answer
+ok 55 - native multiple-choice, judgment and multi-blank answers retain the full saved card and answer
+  ---
+  duration_ms: 0.38775
+  type: 'test'
+  ...
+# Subtest: legacy duplicate question IDs outside recent history are never guessed
+ok 56 - legacy duplicate question IDs outside recent history are never guessed
+  ---
+  duration_ms: 0.257292
+  type: 'test'
+  ...
+# Subtest: legacy binding rejects 201 queried cards even when only one matches the submitted ID
+ok 57 - legacy binding rejects 201 queried cards even when only one matches the submitted ID
+  ---
+  duration_ms: 0.384166
+  type: 'test'
+  ...
+# Subtest: legacy binding accepts a unique legal card at the end of exactly 200 queried cards
+ok 58 - legacy binding accepts a unique legal card at the end of exactly 200 queried cards
+  ---
+  duration_ms: 0.415167
+  type: 'test'
+  ...
+# Subtest: an explicit source message ID binds directly even when over 200 saved cards exist
+ok 59 - an explicit source message ID binds directly even when over 200 saved cards exist
+  ---
+  duration_ms: 0.122208
+  type: 'test'
+  ...
+1..59
+# tests 61
+# suites 0
+# pass 61
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 24117.891

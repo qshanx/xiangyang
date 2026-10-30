@@ -1005,6 +1005,7 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.match(plotWrongLegacy.conversation.messages[1].content, /乙班.*55.*70.*80.*90.*100/)
     assertPublicProjection(plotWrongLegacy)
     await assert.rejects(new WrongQuestionConversationSession(observer, ai).read(other.id, plotWrong.id), /不存在/)
+    t.diagnostic(`synthetic persisted box plot: ${JSON.stringify(plotOrdinary[1].agentUi!.presentations[0].blocks[0])}`)
     toolCard = card
     t.diagnostic('verified: synthetic tool box plot persists and projects through both real PostgreSQL owners with fresh readers')
     const wrongMultiple = await wrongFixture()

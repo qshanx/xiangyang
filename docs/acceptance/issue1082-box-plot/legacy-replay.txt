@@ -1,0 +1,4 @@
+旧版 1fc043c0 读取实际 owner 回读的合成消息:
+{"id":"comparison","type":"math","title":"成绩箱线图","format":"math-diagram","source":"{\"kind\":\"box-plot\",\"groups\":[{\"label\":\"甲班\",\"values\":[50,65,75,85,100]},{\"label\":\"乙班\",\"values\":[55,70,80,90,100]}]}"}
+旧前端: > 图示数据暂时无法显示，请让 Seven 老师重新绘制。
+旧服务端: 成绩箱线图（图形请使用新版页面查看）
