@@ -155,6 +155,11 @@
       <div v-for="option in viewedQuestion.options" :key="option.label" class="rich-copy"><strong>{{ option.label }}</strong><div v-html="renderRichMarkdown(option.content)" /></div>
       <p v-if="viewedQuestion.sourceCourseName || viewedQuestion.sourceLessonTitle">{{ viewedQuestion.sourceCourseName }} {{ viewedQuestion.sourceLessonTitle }}</p>
       <details v-if="viewedQuestion.hasSourceImage" class="detail-fold source-image-fold"><summary>原题图片<WrongQuestionThumbnail class="fold-thumb" :wrong-question-id="viewedQuestion.id" /></summary><WrongQuestionSourceImage :wrong-question-id="viewedQuestion.id" :has-source-image="true" /></details>
+      <div v-if="viewedQuestion.hasSourceImage && !isPreview" class="detail-fold split-repair">
+        <ElButton native-type="button" :disabled="splittingQuestion" @click="splitViewedQuestion">{{ splittingQuestion ? '正在准备原图…' : '按小题重新整理' }}</ElButton>
+        <p>原题和已有学习记录会保留；重新识别后可逐题核对。</p>
+        <p v-if="splitQuestionError" role="alert">{{ splitQuestionError }}</p>
+      </div>
       <details v-if="!isPreview" class="detail-fold knowledge-fold"><summary>知识点<span class="fold-status" :class="'status-' + viewedQuestion.knowledgePointStatus">{{ knowledgePointStatusLabel(viewedQuestion) }}</span><span v-if="viewedQuestion.knowledgePoints.length" class="fold-tags">{{ viewedQuestion.knowledgePoints.slice(0, 2).join(' · ') }}{{ viewedQuestion.knowledgePoints.length > 2 ? '…' : '' }}</span></summary><WrongQuestionKnowledgeTags :key="viewedQuestion.id" :wrong-question-id="viewedQuestion.id" :has-source-image="viewedQuestion.hasSourceImage" @updated="updateKnowledgeTags(viewedQuestion.id, $event)" /></details>
       <details class="detail-fold desktop-original-answer"><summary>原作答</summary><div class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.userAnswer || '未记录作答')" /></details>
       <details v-if="viewedQuestion.analysis || viewedQuestion.correctAnswer" class="detail-fold notebook-analysis" aria-label="答案解析"><summary>答案解析</summary><div v-if="viewedQuestion.correctAnswer" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.correctAnswer)" /><div v-if="viewedQuestion.analysis" class="rich-copy" v-html="renderRichMarkdown(viewedQuestion.analysis)" /></details>
@@ -291,6 +296,32 @@ function openBook(book: {id?: number; key:string; subject?:string}) {
   void router.push({query:{...route.query,book:'list',notebook:book.id ? String(book.id) : book.key === 'unfiled' ? 'unfiled' : undefined,subject:book.subject || undefined,status:'all',detail:undefined}})
 }
 const viewedQuestion = computed(() => wrongList.value.find(q => String(q.id) === route.query.detail))
+const splittingQuestion = ref(false), splitQuestionError = ref('')
+async function splitViewedQuestion() {
+  const question = viewedQuestion.value
+  if (!question?.hasSourceImage || splittingQuestion.value || isPreview.value) return
+  const epoch = captureSessionEpoch(), questionId = question.id, notebookId = question.notebookId || null
+  const requestId = `split-old-${questionId}-${notebookId || 'unfiled'}`
+  const stillCurrent = () => current(epoch) && viewedQuestion.value?.id === questionId
+  splittingQuestion.value = true; splitQuestionError.value = ''
+  try {
+    const image = await request.get(`/student/wrong-questions/${questionId}/source-image`, { responseType: 'blob' }) as unknown as Blob
+    if (!stillCurrent()) return
+    if (!(image instanceof Blob) || !image.size || image.size > 10 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type)) throw new Error('invalid image')
+    const created = await photoStudyApi.create('collect', notebookId, undefined, requestId)
+    if (!stillCurrent()) return
+    let batch = await photoStudyApi.batch(created.id)
+    if (!stillCurrent()) return
+    if (!batch.pages.length && batch.status === 'draft') {
+      const file = new File([image], '原题图片', { type: image.type })
+      batch = await photoStudyApi.page(batch.id, file, `${requestId}-page`)
+    }
+    if (!stillCurrent()) return
+    if (!batch.pages.length) throw new Error('image not saved')
+    await router.push({ path: '/student/photo-study', query: { mode: 'collect', batch: batch.id, returnTo: route.fullPath } })
+  } catch { if (stillCurrent()) splitQuestionError.value = '原题暂时无法重新整理，请重试；原记录和学习历史未改变。' }
+  finally { splittingQuestion.value = false }
+}
 function updateKnowledgeTags(id: number, value: { labels: string[]; status: 'matched' | 'pending' | 'missing' }) {
   wrongList.value = wrongList.value.map(question => question.id === id ? { ...question, knowledgePoints: value.labels, knowledgePointStatus: value.status } : question)
 }
@@ -304,7 +335,7 @@ function closeDetailMore(event: KeyboardEvent) {
   detailMoreOpen.value = false
   detailMoreTrigger.value?.focus()
 }
-watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = ''; detailMoreOpen.value = false })
+watch(() => route.query.detail, () => { moveTarget.value = ''; moveError.value = ''; detailMoreOpen.value = false; splitQuestionError.value = '' })
 async function moveQuestion() {
   const question = viewedQuestion.value, target = Number(moveTarget.value)
   if (!question || moving.value || !Number.isSafeInteger(target) || target < 1) return
@@ -620,6 +651,8 @@ onUnmounted(() => { window.removeEventListener('resize', updateMobileViewport); 
 .notebook-detail-more button { min-height:44px; }
 .notebook-learn { width:100%; min-height:50px; border-radius:14px; }
 /* 折叠区：原题图片 / 知识点 / 答案解析 默认收起，保持详情首屏轻量 */
+.split-repair { padding: 14px 16px; }
+.split-repair p { margin: 8px 0 0; line-height: 1.5; }
 .detail-fold { border:1px solid var(--color-border); border-radius:14px; background:var(--color-bg-card,#fff); overflow:hidden; transition:border-color .16s ease; }
 .detail-fold[open] { border-color:color-mix(in srgb, var(--color-secondary) 40%, var(--color-border)); }
 .detail-fold > summary { display:flex; align-items:center; gap:10px; min-height:56px; padding:10px 16px; font-size:15px; font-weight:600; cursor:pointer; list-style:none; }
