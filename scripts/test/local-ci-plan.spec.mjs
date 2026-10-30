@@ -674,7 +674,7 @@ test('composer spacing screenshots are fixed evidence and do not narrow runtime 
 
 test('box plot evidence is bounded and retains runtime component checks', () => {
   const prefix = 'docs/acceptance/issue1082-box-plot/'
-  const evidence = ['ordinary.png', 'wrong.png', 'boundaries.tap', 'owner-backend.tap', 'owner-browser.tap', 'legacy-replay.txt'].map(name => prefix + name)
+  const evidence = ['ordinary.png', 'wrong.png', 'reading-top.png', 'reading-bottom.png', 'boundaries.tap', 'owner-backend.tap', 'owner-browser.tap', 'legacy-service.tap', 'reading.tap', 'legacy-replay.txt'].map(name => prefix + name)
   assert.equal(classify(evidence), 'docs')
   assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
   assert.equal(classify([...evidence, 'frontend/src/components/student/CoachAgentCard.vue']), 'frontend')

@@ -3,6 +3,10 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
 import { RoutedLearningUnit } from '../src/learning-core/implementation/routed-learning-unit'
@@ -1005,6 +1009,19 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
     assert.match(plotWrongLegacy.conversation.messages[1].content, /乙班.*55.*70.*80.*90.*100/)
     assertPublicProjection(plotWrongLegacy)
     await assert.rejects(new WrongQuestionConversationSession(observer, ai).read(other.id, plotWrong.id), /不存在/)
+    const legacyRoot = mkdtempSync(join(tmpdir(), 'coach-legacy-reader-'))
+    try {
+      const archive = execFileSync('git', ['archive', '1fc043c0', 'backend'], { cwd: resolve(__dirname, '../..'), maxBuffer: 100 * 1024 * 1024 })
+      execFileSync('tar', ['-xf', '-', '-C', legacyRoot], { input: archive })
+      const legacyBackend = join(legacyRoot, 'backend')
+      symlinkSync(realpathSync(resolve(__dirname, '../node_modules')), join(legacyBackend, 'node_modules'))
+      copyFileSync(resolve(__dirname, 'fixtures/coach-legacy-reader.ts'), join(legacyBackend, 'test/fixtures/coach-legacy-reader.ts'))
+      const output = execFileSync(process.execPath, ['--require', 'ts-node/register', 'test/fixtures/coach-legacy-reader.ts'], {
+        cwd: legacyBackend, env: { ...process.env, COACH_LEGACY_USER: String(student.id), COACH_LEGACY_SESSION: String(plotSession.id) }, encoding: 'utf8', timeout: 30000,
+      })
+      assert.match(output, /OLD_SERVICE_READ/)
+      t.diagnostic(output.trim())
+    } finally { rmSync(legacyRoot, { recursive: true, force: true }) }
     t.diagnostic(`synthetic persisted box plot: ${JSON.stringify(plotOrdinary[1].agentUi!.presentations[0].blocks[0])}`)
     toolCard = card
     t.diagnostic('verified: synthetic tool box plot persists and projects through both real PostgreSQL owners with fresh readers')

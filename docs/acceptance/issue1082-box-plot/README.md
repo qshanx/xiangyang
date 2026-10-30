@@ -5,5 +5,5 @@
 - `bash scripts/local-ci.sh --check coach-agent` 的原始输出见 `owner-backend.tap`、`owner-browser.tap`；命令通过，但诊断不签发 CI 证明。测试使用隔离 PostgreSQL、合成学生与受控模型；普通教练和错题辅导经实际 Vue、控制器、owner 保存、刷新，读取相同箱线图。浏览器测试在 1440px 普通教练与 390px 错题辅导检查五数表及双组箱体、中线、须和刻度位置，并验证单组；390px 验证表格最后一列可通过滚动看到。
 - `ordinary.png` 与 `wrong.png` 为相同测试中的双组图截图。目视核对：50–100 共用刻度；甲组箱体 65–85、中线 75，乙组箱体 70–90、中线 80；表格各行数据一致。
 - `boundaries.tap` 是直接运行 `node --experimental-strip-types --test frontend/test/coach-box-plot.spec.mjs` 的结果，覆盖非法、等值、负数和标签转义样本；这是单元验证，不代表模型质量。
-- `legacy-replay.txt` 用 `owner-backend.tap` 里新 owner 回读的合成消息作为输入，运行 `1fc043c0` 版图形解析器和文字投影函数，记录两种旧版降级提示。这是旧版函数回放，未启动完整旧版服务；旧服务端不能保证输出五数。
-- 排版方面，前一轮合成会话在电脑端通过 Chrome 人工目视正文、公式、表格、分割线与阅读宽度；本次截图重点核对箱线图，不能替代完整生产环境验收。
+- `legacy-replay.txt` 用新 owner 回读的合成消息运行 `1fc043c0` 版图形解析器和文字投影函数。`legacy-service.tap` 记录额外的隔离 PostgreSQL 测试：新服务保存消息后，归档的 `1fc043c0` 旧控制器和服务直接读取同一个数据库，旧客户端收到新版页面提示，声明 v1 的客户端保留原始五数。此测试未启动完整旧版 Nest 服务器或旧版浏览器；旧服务端不能保证输出五数文字。
+- `reading.tap` 记录 `ai-coach-presentation.browser.integration.spec.mjs` 对 1920、1440、390、320 宽度的合成会话检查，使用本地构建和隔离预览，包含公式、表格、正文、滚动、输入及导航。`reading-top.png` 和 `reading-bottom.png` 为 1440px 实际页面滚动前后截图，目视核对标题、居中公式、段落、轻分隔表格与输入入口。截图构建源为 `dc48b5d6`，此后仅修改测试和证据，未改变页面实现；本验证不代表生产环境验收。

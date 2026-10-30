@@ -361,7 +361,7 @@ function fileComponents(file, readAloudVersionOnly, diagramOnlyFiles, integratio
   if (/^docs\/acceptance\/photo-two-entry\/.*\.(?:json|png|jpe?g|webp)$/.test(file) || file === 'docs/research/2026-10-02-photo-multi-question-baseline.json' || /^docs\/research\/photo-question-samples-2026-10-02\/.*\.(?:json|png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1066-synthetic-evidence\/(?:(?:structured-output|structured-content-review|long-geometry)\.json|(?:long-full-map-(?:1440|390)|long-last-step-390|long-source-diagram-1440)\.png)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1082-local-agent\/(?:ordinary-choice-390|wrong-flow-390|ordinary-saved|wrong-saved)\.png$/.test(file)) return []
-  if (/^docs\/acceptance\/issue1082-box-plot\/(?:(?:ordinary|wrong)\.png|(?:boundaries|owner-backend|owner-browser)\.tap|legacy-replay\.txt)$/.test(file)) return []
+  if (/^docs\/acceptance\/issue1082-box-plot\/(?:(?:ordinary|wrong|reading-top|reading-bottom)\.png|(?:boundaries|owner-backend|owner-browser|legacy-service|reading)\.tap|legacy-replay\.txt)$/.test(file)) return []
   // Fixed synthetic UI evidence for #1109 single capture; adjacent files stay unknown.
   if (/^docs\/acceptance\/issue1109-photo-agent\/single-fast-path-20261029\/(?:(?:320|390|430|1024|1440)-(?:crop|review)\.png|(?:acquisition-response-loss-before|coordinates|final-boundaries|first-browser|first-http-postgres|old-build-boundary-run)\.log|source-sha256\.json)$/.test(file)) return []
   if (/^docs\/acceptance\/issue1109-photo-agent\/(?:review-garden-(?:320|390|430|1024|1440)|review-smart-blue-(?:390|1440)|edit-focus-(?:garden|smart-blue)-(?:390|1440))\.png$/.test(file)) return []

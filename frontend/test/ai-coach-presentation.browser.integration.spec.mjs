@@ -135,8 +135,10 @@ test('teaching output has readable rich blocks and responsive workspace', { skip
         const style = getComputedStyle(bubble)
         const available = bubble.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
         const readingLimit = parseFloat(getComputedStyle(bubble.closest('.ai-teacher-page')).getPropertyValue('--workspace-content-width'))
-        return Math.abs(bubble.querySelector('.msg-text').getBoundingClientRect().width - available) < 2 && bubble.getBoundingClientRect().width <= readingLimit + 1
-      }), 'reading content fills its bounded response area without a stale narrow column')
+        const text = bubble.querySelector('.msg-text')
+        const expected = window.innerWidth >= 769 ? Math.min(available, 44 * parseFloat(getComputedStyle(text).fontSize)) : available
+        return Math.abs(text.getBoundingClientRect().width - expected) < 2 && bubble.getBoundingClientRect().width <= readingLimit + 1
+      }), 'desktop reading width stays bounded while mobile uses the available response area')
       assert.equal(await page.$eval('.msg-text h2', el => getComputedStyle(el).borderBottomWidth), '0px')
       assert.equal(await page.$eval('.message-row.assistant .msg-bubble', el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'current explanation flows on the reading canvas without an extra answer-card background')
       assert.ok(await page.$eval('.ai-teacher-page', el => el.scrollWidth <= el.clientWidth), 'no horizontal workspace overflow')
