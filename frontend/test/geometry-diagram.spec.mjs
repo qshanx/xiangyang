@@ -42,7 +42,7 @@ test('saved Agent triangle with point-anchored text renders visible labels on re
 })
 
 test('model labels placed beside vertices do not duplicate automatic point labels', () => {
-  const source = 'A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)\nmark(right,A,C,B)\nT1=text(-0.5,4,"A")\nT2=text(6.3,-0.3,"B")\nT3=text(-0.5,-0.4,"C")\nT4=text(-0.6,2,"4")\nT5=text(3,-0.6,"6")'
+  const source = 'A=point(0,4)\nB=point(6,0)\nC=point(0,0)\nAC=line(A,C)\nBC=line(B,C)\nAB=line(A,B)\nmark(right,A,C,B)\nT1=text(-0.9,4.2,"A")\nT2=text(6.3,-0.4,"B")\nT3=text(-0.9,-0.5,"C")\nT4=text(-1.5,2.2,"4")\nT5=text(3,-0.9,"6")'
   const html = renderGeometryDiagram(source)
   const svg = decodeURIComponent(html.match(/src="data:image\/svg\+xml,([^"]+)"/)[1])
   for (const label of ['A', 'B', 'C', '4', '6']) assert.equal((svg.match(new RegExp(`>${label}</text>`, 'g')) || []).length, 1)

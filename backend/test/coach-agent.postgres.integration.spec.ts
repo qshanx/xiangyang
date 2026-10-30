@@ -502,6 +502,8 @@ test('Agent owners: real PostgreSQL receipts, Controller compatibility, recovery
       assert.equal(generated.at(-1).content, replyText)
       assert.match(requests.at(-1).messages[0].content, /multiple_choice/)
       assert.match(requests.at(-1).messages[0].content, /true_false/)
+      assert.match(requests.at(-1).messages[0].content, /需要画图时必须调用 present_learning_ui/)
+      assert.doesNotMatch(requests.at(-1).messages[0].content, /先在普通引导文字中输出一张完整的 `geometry`/)
       const answer = `[AI_COACH_ANSWER]${JSON.stringify({ questionId: question.id, questionMessageId: String(generated.at(-1).assistantMessage.id), questionType: question.type, answer: question.type === 'multiple_choice' ? 'A,B' : '正确' })}[/AI_COACH_ANSWER]`
       replyText = '已核对你的作答。'
       await send(legacy.id, { content: answer, agentUiVersion: 1 })

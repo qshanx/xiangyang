@@ -15,12 +15,18 @@ import { PERMISSION_KEY } from '../src/auth/decorators/permission.decorator'
 import { CoachAgentRunner, CoachToolCallCollector, COACH_AGENT_LIMITS, coachToolFingerprint, type CoachAgentRun, type CoachAgentEvent } from '../src/learning-core/coach-agent/coach-agent-runner'
 import { COACH_SEARCH_TOOL, COACH_UI_TOOL } from '../src/learning-core/coach-agent/coach-agent-tools'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-agent-tools'
+import { AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, AI_COACH_INTERACTIVE_QUESTION_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { modelAgentFingerprint, readVerifiedCoachAgentCapability, readVerifiedCoachAgentBinding, sameCoachAgentBinding } from '../src/learning-core/coach-agent/coach-agent-capability'
 import type { ChatCompletionPort, ChatCompletionRequest, ChatCompletionStreamEvent } from '../src/learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
 import { probeCoachAgentCapability } from '../src/ai-models/coach-agent-capability-probe'
 
 const revision = 'a'.repeat(64)
+test('Agent practice instructions route diagrams through the tool while legacy prompts keep fenced diagrams', () => {
+  assert.match(AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, /先通过 present_learning_ui 工具绘制图形/)
+  assert.doesNotMatch(AI_COACH_AGENT_INTERACTIVE_QUESTION_PROMPT, /输出一张完整的 `geometry`/)
+  assert.match(AI_COACH_INTERACTIVE_QUESTION_PROMPT, /输出一张完整的 `geometry`/)
+})
 const card = { layout: 'stack' as const, blocks: [{ id: 'choice', type: 'choice' as const, purpose: 'diagnostic' as const, prompt: '哪里卡住了？', options: [{ id: 'one', label: '题意' }, { id: 'two', label: '步骤' }] }] }
 const presentation = { ...card, id: 'present-1', version: 1 as const, afterTextOffset: 0, status: 'active' as const, submissions: [] }
 const callEvents = (name: string, input: unknown, id = 'call-1'): ChatCompletionStreamEvent[] => [
@@ -114,6 +120,7 @@ test('invalid geometry returns feedback without saving, then accepts a corrected
   assert.deepEqual(executed, ['good'])
   assert.match(String(fake.requests[1].messages.at(-1)?.content), /invalid_diagram/)
   assert.match(String(fake.requests[1].messages.at(-1)?.content), /中间点 A 为角的顶点/)
+  assert.match(String(fake.requests[1].messages.at(-1)?.content), /mark\(right,A,C,B\)/)
   assert.equal(events.filter(event => event.type === 'ui').length, 1)
   assert.equal((events.at(-1) as any).type, 'completed')
 })
@@ -123,6 +130,18 @@ test('Agent rejects chart payloads which would silently omit invalid shapes', ()
   assert.equal(COACH_UI_TOOL.validate!(chart({ xRange: [0, 5], yRange: [0, 5], lines: [{ from: [0, 0], to: [2, 2] }] })), null)
   assert.equal((COACH_UI_TOOL.validate!(chart({ xRange: [0, 5], yRange: [0, 5], lines: [{ from: [0, 0], to: [2, 2] }, { from: [0, 0], to: [9, 9] }] })) as any).error, 'invalid_diagram')
   assert.equal((COACH_UI_TOOL.validate!(chart({ points: [{ x: 1, y: 2 }], unexpected: true })) as any).error, 'invalid_diagram')
+})
+
+test('Agent tells the model that geometry source is a DSL rather than JSON', () => {
+  const value = { layout: 'stack', blocks: [{ id: 'g', type: 'math', title: '三角形', format: 'geometry', source: '{"points":{"A":[0,0]}}' }] }
+  assert.match(String((COACH_UI_TOOL.validate!(value) as any).message), /逐行几何语句，不能是 JSON/)
+  assert.match(COACH_UI_TOOL.description, /A=point\(0,3\)/)
+})
+
+test('Agent points out repeated geometry variable names', () => {
+  const source = 'A=point(0,0)\nT=text(0,1,"4")\nT=text(1,0,"6")'
+  const value = { layout: 'stack', blocks: [{ id: 'g', type: 'math', title: '图', format: 'geometry', source }] }
+  assert.match(String((COACH_UI_TOOL.validate!(value) as any).message), /名称 T 已定义/)
 })
 
 test('whole-page grouped calculations are not committed and the model can resubmit separate candidates', async () => {
