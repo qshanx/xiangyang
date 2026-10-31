@@ -69,7 +69,7 @@ function confirm(decision: PhotoReviewCommand['decision']) {
   if (locked.value || !validCard.value || decision === 'collect' && !canCollect.value || decision === 'correct' && assessment.value.verdict !== 'correct') return
   emit('review', props.candidate.id, JSON.parse(JSON.stringify(card.value)), { ...assessment.value }, decision)
 }
-watch(() => [props.candidate.id, props.candidate.revision], () => { card.value = copyCard(); assessment.value = { ...props.candidate.review!.current }; sourceChanged.value = false; collectGuidance.value = '' })
+watch([() => props.candidate.id, () => props.candidate.revision], () => { card.value = copyCard(); assessment.value = { ...props.candidate.review!.current }; sourceChanged.value = false; collectGuidance.value = '' })
 watch(dirty, value => emit('dirty', value), { immediate: true })
 </script>
 <style scoped>

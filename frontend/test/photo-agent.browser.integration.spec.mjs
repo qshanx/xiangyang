@@ -338,3 +338,22 @@ test('a fully reviewed page with no wrong answers completes without collecting a
     assert.equal(f.batch.status, 'completed'); assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
 })
+
+test('whole-page review guidance survives background view-position save', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.candidates = [candidate(1, 'correct'), candidate(2, 'correct')]
+  })
+  try {
+    await f.page.waitForSelector('.whole-page-review')
+    await f.click('确认错题，准备收录')
+    await f.page.waitForSelector('.review-guidance')
+    const response = f.page.waitForResponse(response => response.url().includes('/presentation'), { timeout: 5000 })
+    await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = 0; node.dispatchEvent(new Event('scroll')) })
+    await response
+    await f.page.waitForFunction(() => !document.querySelector('[data-testid=photo-next-question]')?.disabled)
+    assert.match(await f.page.$eval('.review-guidance', node => node.textContent), /判定改为答错/)
+    assert.equal(f.writes.some(write => /\/(review|collect)$/.test(write.path)), false)
+  } finally { await f.browser.close() }
+})
