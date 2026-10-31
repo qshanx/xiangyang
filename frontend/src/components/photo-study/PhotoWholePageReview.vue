@@ -1,6 +1,7 @@
 <template>
   <section class="whole-page-review" aria-label="整页题目核对">
     <p class="model-verdict">模型初判：{{ verdictLabel(candidate.review?.model.verdict) }}。请对照整页原图核对。</p>
+    <p v-if="collectGuidance" ref="guidanceEl" class="review-guidance" role="status" tabindex="-1">{{ collectGuidance }}</p>
     <div v-if="!editing" class="question-preview">
       <div class="rich-question" v-html="renderRichMarkdown(card.title)" />
       <div v-for="option in card.options" :key="option.label" class="option"><b>{{ option.label }}</b><span v-html="renderRichInline(option.content)" /></div>
@@ -24,14 +25,14 @@
     <p class="review-decision" role="status">{{ decisionLabel }}</p>
     <div v-if="!readonly" class="review-actions">
       <ElButton native-type="button" :disabled="busy" @click="editing = !editing">{{ editing ? '收起编辑' : '修改题目与判定' }}</ElButton>
-      <ElButton native-type="button" :disabled="locked || !canCollect" @click="confirm('collect')">确认错题，准备收录</ElButton>
+      <ElButton native-type="button" :disabled="locked" @click="requestCollect">确认错题，准备收录</ElButton>
       <ElButton native-type="button" :disabled="locked || !validCard || assessment.verdict !== 'correct'" @click="confirm('correct')">确认判对</ElButton>
       <ElButton native-type="button" :disabled="locked || !validCard" @click="confirm('excluded')">本次不收录</ElButton>
     </div>
   </section>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 import { decodePhotoReviewCard, type CandidateView, type EditableCard, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
@@ -39,7 +40,7 @@ const props = defineProps<{ candidate: CandidateView; busy: boolean; readonly: b
 const emit = defineEmits<{ review: [string, EditableCard, PhotoAssessment, PhotoReviewCommand['decision']]; dirty: [boolean] }>()
 const copyCard = () => structuredClone({ ...props.candidate.card!, options: props.candidate.card!.options.map(option => ({ ...option })) })
 const card = ref<EditableCard>(copyCard()), assessment = ref<PhotoAssessment>({ ...props.candidate.review!.current })
-const editing = ref(false), sourceChanged = ref(false)
+const editing = ref(false), sourceChanged = ref(false), collectGuidance = ref(''), guidanceEl = ref<HTMLElement | null>(null)
 const locked = computed(() => props.busy || props.readonly)
 const validCard = computed(() => !!decodePhotoReviewCard(card.value) && new Set(card.value.options.map(option => option.label.trim())).size === card.value.options.length && (!['single_choice', 'multiple_choice'].includes(card.value.type) || card.value.options.length >= 2))
 const canCollect = computed(() => validCard.value && assessment.value.verdict === 'wrong' && !!card.value.userAnswer.trim() && !!assessment.value.correctAnswer.trim() && !!assessment.value.analysis.trim())
@@ -51,13 +52,26 @@ function editCard(key: 'title' | 'userAnswer' | 'type', value: string) { if (loc
 function editOption(index: number, key: 'label' | 'content', value: string) { if (locked.value || card.value.options[index][key] === value) return; card.value.options[index][key] = value; invalidateAssessment() }
 function addOption() { if (locked.value || card.value.options.length >= 8) return; card.value.options.push({ label: String.fromCharCode(65 + card.value.options.length), content: '' }); invalidateAssessment() }
 function removeOption(index: number) { if (locked.value) return; card.value.options.splice(index, 1); invalidateAssessment() }
+function requestCollect() {
+  if (locked.value) return
+  if (canCollect.value) { collectGuidance.value = ''; confirm('collect'); return }
+  const missing = []
+  if (!validCard.value) missing.push('补全题干和选项')
+  if (assessment.value.verdict !== 'wrong') missing.push('核对并将判定改为答错')
+  if (!card.value.userAnswer.trim()) missing.push('补充原作答')
+  if (!assessment.value.correctAnswer.trim()) missing.push('补充参考答案')
+  if (!assessment.value.analysis.trim()) missing.push('补充解题说明')
+  collectGuidance.value = `请先${missing.join('、')}，再确认收录。`
+  editing.value = true
+  void nextTick(() => guidanceEl.value?.focus())
+}
 function confirm(decision: PhotoReviewCommand['decision']) {
   if (locked.value || !validCard.value || decision === 'collect' && !canCollect.value || decision === 'correct' && assessment.value.verdict !== 'correct') return
   emit('review', props.candidate.id, JSON.parse(JSON.stringify(card.value)), { ...assessment.value }, decision)
 }
-watch(() => [props.candidate.id, props.candidate.revision], () => { card.value = copyCard(); assessment.value = { ...props.candidate.review!.current }; sourceChanged.value = false })
+watch(() => [props.candidate.id, props.candidate.revision], () => { card.value = copyCard(); assessment.value = { ...props.candidate.review!.current }; sourceChanged.value = false; collectGuidance.value = '' })
 watch(dirty, value => emit('dirty', value), { immediate: true })
 </script>
 <style scoped>
-.whole-page-review,.question-preview,.review-fields,.review-fields label{display:grid;gap:10px;min-width:0}.whole-page-review p{margin:0;line-height:1.65;overflow-wrap:anywhere}.model-verdict,.review-hint{color:var(--color-text-secondary)}.rich-question{min-width:0;max-width:100%;overflow-wrap:anywhere;overflow-x:auto;line-height:1.7}.option{display:flex;gap:10px;min-width:0}.option>span{min-width:0;overflow-wrap:anywhere}.review-fields :deep(.el-input__wrapper),.review-fields :deep(.el-select__wrapper){min-height:44px;box-sizing:border-box}.review-fields :deep(.el-textarea__inner){min-height:44px;font:inherit;resize:vertical}.review-fields :deep(.el-input__inner),.review-fields :deep(.el-select__input){font:inherit}.review-fields .el-input,.review-fields .el-select{width:100%;min-width:0}.option-fields{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px}.review-actions{display:flex;flex-wrap:wrap;gap:8px}.review-actions button,.review-fields button{min-height:44px;height:auto;margin:0;white-space:normal;padding:8px 12px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.review-actions button:disabled,.review-fields button:disabled{opacity:.5;cursor:not-allowed}.review-decision{font-weight:600;color:var(--color-secondary-dark)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}@media(max-width:480px){.review-actions button,.review-fields button{flex:1 1 130px}.whole-page-review{font-size:16px}}
+.whole-page-review,.question-preview,.review-fields,.review-fields label{display:grid;gap:10px;min-width:0}.whole-page-review p{margin:0;line-height:1.65;overflow-wrap:anywhere}.model-verdict,.review-hint{color:var(--color-text-secondary)}.review-guidance{color:var(--color-text-primary)}.rich-question{min-width:0;max-width:100%;overflow-wrap:anywhere;overflow-x:auto;line-height:1.7}.option{display:flex;gap:10px;min-width:0}.option>span{min-width:0;overflow-wrap:anywhere}.review-fields :deep(.el-input__wrapper),.review-fields :deep(.el-select__wrapper){min-height:44px;box-sizing:border-box}.review-fields :deep(.el-textarea__inner){min-height:44px;font:inherit;resize:vertical}.review-fields :deep(.el-input__inner),.review-fields :deep(.el-select__input){font:inherit}.review-fields .el-input,.review-fields .el-select{width:100%;min-width:0}.option-fields{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px}.review-actions{display:flex;flex-wrap:wrap;gap:8px}.review-actions button,.review-fields button{min-height:44px;height:auto;margin:0;white-space:normal;padding:8px 12px;border:1px solid var(--color-control-border);border-radius:10px;background:var(--color-bg-card);color:var(--color-text-primary);font:inherit;cursor:pointer}.review-actions button:disabled,.review-fields button:disabled{opacity:.5;cursor:not-allowed}.review-decision{font-weight:600;color:var(--color-secondary-dark)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}@media(max-width:480px){.review-actions button,.review-fields button{flex:1 1 130px}.whole-page-review{font-size:16px}}
 </style>

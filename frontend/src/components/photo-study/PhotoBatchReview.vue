@@ -4,7 +4,13 @@
     <p v-if="simple && Object.keys(dirty).length" class="save-status" role="status">修改尚未保存</p>
     <label v-if="!manualSingle && !compactCollection && (!simple || advanced)" class="source-filter">显示题目<select :value="filter || 'all'" :disabled="busy" @change="$emit('filter', ($event.target as HTMLSelectElement).value as PhotoFilter)"><option value="all">全部题目</option><option value="needs_review">待识别或核对</option><option value="learned">已开始学习</option><option value="collected">已收录</option></select></label>
     <section v-if="!manualSingle && (!simple || advanced) && regionCandidates.length > 1" class="structure-tools" aria-label="合并跨页题目"><div class="structure-choices"><label v-for="(item,index) in regionCandidates" :key="item.id"><input v-model="structureIds" type="checkbox" :value="item.id" :disabled="busy" />第 {{ index + 1 }} 题</label></div><button data-testid="merge-photo-questions" type="button" :disabled="busy || structureIds.length < 2" @click="merge">合并为同一道题</button></section>
-    <div class="candidate-list"><article v-for="(item, index) in visibleCandidates" :key="item.id" class="candidate-card" :class="{ active: item.id === candidateId }">
+    <nav v-if="desktopWholePage" class="desktop-question-navigation" aria-label="切换题目">
+      <ElButton data-testid="photo-previous-question" native-type="button" :disabled="busy || hasDirty || currentQuestionIndex <= 0" @click="switchQuestion(-1)">上一题</ElButton>
+      <span aria-live="polite">{{ currentQuestionIndex + 1 }} / {{ visibleCandidates.length }}</span>
+      <ElButton data-testid="photo-next-question" native-type="button" :disabled="busy || hasDirty || currentQuestionIndex >= visibleCandidates.length - 1" @click="switchQuestion(1)">下一题</ElButton>
+      <span v-if="hasDirty" class="navigation-hint" role="status">请先确认当前题的修改</span>
+    </nav>
+    <div class="candidate-list" :class="{ 'desktop-whole-page': desktopWholePage }"><article v-for="(item, index) in visibleCandidates" :key="item.id" class="candidate-card" :class="{ active: item.id === candidateId }">
       <div v-if="!simple || visibleCandidates.length > 1 || batch.mode === 'collect'" class="candidate-top"><button v-if="compactCollection" type="button" class="candidate-title candidate-summary" :disabled="busy" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)"><strong>第 {{ batch.candidates.findIndex(candidate => candidate.id === item.id) + 1 }} 题</strong><span class="candidate-summary-text" v-html="renderRichInline(cardDraft(item)?.title || statusLabel(item))" /></button><button v-else-if="!simple || visibleCandidates.length > 1" type="button" class="candidate-title" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)">{{ manualSingle ? '当前题' : `第 ${index + 1} 题` }}<template v-if="!simple"> · {{ statusLabel(item) }}</template></button><label v-if="!manualSingle && batch.mode === 'collect'"><input type="checkbox" :checked="item.selected" :disabled="busy || hasWholeDirty || item.status === 'collected' || !!item.source && item.review?.decision !== 'collect'" @change="$emit('toggle', item.id, ($event.target as HTMLInputElement).checked)" />收录此题</label></div>
       <div v-if="!manualSingle && (!simple || advanced)" class="card-actions"><button type="button" :disabled="busy || index === 0" @click="$emit('reorder', item.id, -1)">题序上移</button><button type="button" :disabled="busy || index === visibleCandidates.length - 1" @click="$emit('reorder', item.id, 1)">题序下移</button></div>
       <p v-if="item.error && (!compactCollection || item.id === candidateId)" class="item-error" role="alert">{{ item.error }}</p>
@@ -115,6 +121,13 @@ function finishConfirmation() {
 function confirmSimple(item: CandidateView) { if (!canConfirm(item)) return; pendingConfirmation = { kind: 'learn', id: item.id }; finishConfirmation() }
 function collectConfirmed() { if (props.busy || hasWholeDirty.value || !readyIds.value.length) return; const ids = readyIds.value; pendingConfirmation = { kind: 'collect', ids }; finishConfirmation() }
 const visibleCandidates = computed(() => compactCollection.value ? props.batch.candidates.filter(item => item.status !== 'collected' && !item.wrongQuestionId) : props.manualSingle ? props.batch.candidates.filter(item => item.id === props.candidateId) : props.batch.candidates.filter(item => (!props.simple || advanced.value) && props.filter === 'learned' ? !!item.sessionId : (!props.simple || advanced.value) && props.filter === 'collected' ? item.status === 'collected' : (!props.simple || advanced.value) && props.filter === 'needs_review' ? !item.verification?.complete && item.status !== 'collected' : true))
+const currentQuestionIndex = computed(() => visibleCandidates.value.findIndex(item => item.id === props.candidateId))
+const desktopWholePage = computed(() => compactCollection.value && currentQuestionIndex.value >= 0 && visibleCandidates.value.some(item => item.source?.kind === 'whole_page'))
+function switchQuestion(direction: number) {
+  if (props.busy || hasDirty.value) return
+  const item = visibleCandidates.value[currentQuestionIndex.value + direction]
+  if (item) emit('select', item.id)
+}
 const readyIds = computed(() => visibleCandidates.value.filter(item => (!props.manualSingle || item.id === props.candidateId) && item.selected && (item.source?.kind === 'whole_page' ? photoReferenceReady(item) && !wholeDirty[item.id] : props.simple && !props.manualSingle && props.batch.mode === 'collect' ? readyForReview(item) : photoReferenceReady(item) && !dirty[item.id] && (props.manualSingle || item.verification?.complete && item.verification.structureConfirmed && !item.verification.missing.length))).map(item => item.id))
 function statusLabel(item: CandidateView) { return ({ located: '待识别', recognizing: '识别中', source_ready: '已识别', ready: '已识别', failed: '识别失败', needs_review: '需补充核对', collected: '已收录' })[item.status] }
 function cardDraft(item: CandidateView) { return dirty[item.id] || item.card || item.rawCard! }
@@ -129,6 +142,9 @@ watch(hasDirty, value => emit('dirty-state', value))
 watch([() => props.busy, () => Object.keys(dirty).length], finishConfirmation, { flush: 'post' })
 </script>
 <style scoped>
+.desktop-question-navigation{display:none}
+@media(min-width:769px){.desktop-question-navigation{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:8px;background:var(--color-bg-card);border-radius:10px}.desktop-question-navigation [data-testid=photo-previous-question]::before{content:"←";margin-right:6px}.desktop-question-navigation [data-testid=photo-next-question]::after{content:"→";margin-left:6px}.desktop-question-navigation .navigation-hint{flex-basis:100%;text-align:center;color:var(--color-text-secondary)}.desktop-whole-page>.candidate-card:not(.active){display:none}}
+
 .correction-toggle,.advanced-toggle{justify-self:start;padding:8px 14px;background:var(--color-bg-card);color:var(--color-text-regular);font-size:16px}
 .structure-tools{display:grid;gap:10px;padding:12px;border:1px solid var(--color-border);border-radius:10px}.structure-choices,.region-relation{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.structure-tools label{display:flex;align-items:center;gap:8px}.structure-tools p{margin:0;font-size:14px;line-height:1.6}
 .verification{display:grid;gap:12px}.verification label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.verification p{margin:0;font-size:14px;line-height:1.6}
