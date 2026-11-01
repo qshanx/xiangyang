@@ -368,6 +368,7 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`compact multi-choice coll
     fixture.batch.candidates = [item]
   })
   try {
+    await f.page.setViewport({ width, height: 650, hasTouch: width < 769 })
     await f.page.waitForSelector('.question-preview')
     const preview = await f.page.$eval('.question-preview', node => node.textContent)
     for (const n of [1, 2, 3, 4]) assert.equal(preview.split(`选项 ${n}`).length - 1, 1, 'each option is displayed once')
