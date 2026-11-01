@@ -203,7 +203,7 @@ export class PhotoStudyController {
   completeSelection(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
     const command = decodePhotoCompleteSelection(body)
     if (!command) throw new BadRequestException('完成请求无效')
-    return this.photos.complete(this.studentId(req), id, command.expectedRevision, command.requestId, true)
+    return this.photos.complete(this.studentId(req), id, command.expectedRevision, command.requestId, true, command.discardRemaining === true)
   }
 
   @Post('batches/:id/complete')

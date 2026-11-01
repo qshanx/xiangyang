@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-// Successful collection returns immediately. Reopen the saved batch explicitly
-// only to retain the existing recovery/remaining-candidate assertions below.
+// A successful subset remains a draft. Explicitly pause it before reopening;
+// an entirely collected batch may still return immediately.
 async function reopenCollectedBatch(page, batchId) {
+ await page.waitForFunction(() => location.pathname === '/student/wrong-book' || !!document.querySelector('.collection-result [data-testid="photo-pause-collection"]:not(:disabled)'))
+ if (new URL(page.url()).pathname === '/student/photo-study') await page.locator('.collection-result [data-testid="photo-pause-collection"]').click()
  await page.waitForFunction(() => location.pathname === '/student/wrong-book')
  assert.equal(await page.$('[aria-label="归档已收录错题"]'), null)
  await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`, { waitUntil: 'domcontentloaded' })
@@ -1044,7 +1046,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
     assert.equal(body.expectedBatchRevision, batch.revision); assert.equal(body.targetNotebookId, 7)
     assert.deepEqual(body.candidates, selected.map(item => ({ id: item.id, expectedRevision: item.revision })))
     assert.ok(selected.every(item => item.verification?.complete && item.verification.structureConfirmed))
-    calls.push('collect'); selected.forEach((item, index) => { item.status = 'collected'; item.wrongQuestionId = 42 + index; item.revision++ }); batch.status = 'completed'; batch.revision++
+    calls.push('collect'); selected.forEach((item, index) => { item.status = 'collected'; item.wrongQuestionId = 42 + index; item.revision++ }); batch.status = candidates.every(item => item.status === 'collected') ? 'completed' : 'draft'; batch.revision++
     return reply(selected.map(item => ({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null })))
    }
    if (path.endsWith('/teacher') || path.endsWith('/map/stream')) assert.fail('text edits and final collection cannot start learning')
@@ -1078,6 +1080,7 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
    assert.ok(candidates.every(item => item.verification === null && item.wrongQuestionId === null))
   } else {
    const selectedIds = outcome === 'second-unselected' ? ['dirty-c1'] : ['dirty-c1', 'dirty-c2']
+   if (outcome === 'second-unselected') { await page.waitForSelector('[aria-label="收录结果"]'); assert.equal(batch.status, 'draft') }
    await reopenCollectedBatch(page,batch.id)
    await page.waitForFunction(count => document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes(`已加入${count}题`), {}, selectedIds.length)
    assert.deepEqual(calls, [...prefix, 'patch:dirty-c1', 'patch:dirty-c2', ...selectedIds.map(id => `recognize:${id}`), ...selectedIds.map(id => `verify:${id}`), 'collect'], 'the single final click saves every draft serially, then rechecks and confirms only the original selection')
@@ -1089,10 +1092,10 @@ for (const outcome of ['complete', 'second-incomplete', 'second-unselected']) te
 
 
 // Collection API replies are controlled; these checks cover real component actions and receipts, not a live recognizer.
-for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,outcome:'selected'})), ...['partial','all','read-failed'].map(outcome=>({width:390,outcome}))]) test(`compact collection keeps notebook and durable receipt ${width} ${outcome}`, { skip:!base||!chrome,timeout:40000 }, async()=>{
+for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,outcome:'selected'})), ...['partial','all','read-failed','read-view'].map(outcome=>({width:390,outcome}))]) test(`compact collection keeps notebook and durable receipt ${width} ${outcome}`, { skip:!base||!chrome,timeout:40000 }, async()=>{
  const {default:puppeteer}=await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
- const calls=[],manifests=[],savedWrites=[],handlerErrors=[],hasUnselected=outcome==='selected'||outcome==='read-failed',height=width===320?700:width<769?844:width===1024?768:900
+ const calls=[],manifests=[],savedWrites=[],handlerErrors=[],hasUnselected=outcome==='selected'||outcome==='read-failed'||outcome==='read-view',height=width===320?700:width<769?844:width===1024?768:900
  const candidates=[1,2,3,4].map(n=>({id:`compact-c${n}`,revision:1,regions:[{pageId:'compact-p1',rect:{x:80,y:100+n*250,width:860,height:200}}],selected:true,status:'ready',wrongQuestionId:null,sessionId:null,error:null,verification:null,recognitionEvidence:{complete:true,missing:[],answerStatus:'readable',source:'image'},card:{title:`第 ${n} 题：解方程 $x+${n}=8$，写出解题过程。`,type:'short_answer',subject:'数学',options:[],userAnswer:String(8-n)}}))
  const pausedBudget=width===390&&outcome==='selected'?{startedAt:'2026-10-05T00:00:00.000Z',deadlineAt:'2026-10-05T00:10:00.000Z',paused:true,busy:false}:null
  const batch={id:'compact-batch',revision:1,contractVersion:2,acquisitionStatus:'ended',decisionRevision:1,mode:'collect',collectionStyle:'batch',targetNotebookId:7,status:'draft',pages:[{id:'compact-p1',order:0,width:1024,height:1536}],candidates,...(pausedBudget?{modelBudget:pausedBudget}:{})}
@@ -1132,7 +1135,7 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
       if(item.status!=='collected'){assert.equal(savedWrites.includes(id),false,'a successful question is never written twice');savedWrites.push(id);item.status='collected';item.wrongQuestionId=70+Number(id.at(-1));item.error=null;item.revision++}
       return{candidateId:id,wrongQuestionId:item.wrongQuestionId,error:null}
      })
-     batch.status=candidates.every(item=>item.status==='collected')?'completed':'draft';batch.revision++;if(first&&outcome==='read-failed')readsBlocked=true;return reply(results)
+     batch.status=candidates.every(item=>item.status==='collected')?'completed':'draft';batch.revision++;if(first&&(outcome==='read-failed'||outcome==='read-view'))readsBlocked=true;return reply(results)
     }
     if(path.endsWith('/compact-batch')&&request.method()==='GET'){if(readsBlocked)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({code:503,message:'测试：收录已完成，列表暂时无法读取'})});return reply(batch)}
     if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
@@ -1145,7 +1148,8 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   async function wheelTo(selector){for(let attempt=0;attempt<30;attempt++){const rect=await bounds(selector);if(rect.visible&&rect.unobscured)return rect;const deltaY=rect.y<rect.top?Math.max(-400,rect.y-rect.top-20):Math.min(400,rect.y+rect.height-rect.bottom+20);await page.mouse.move(width-20,Math.min(height-100,300));await page.mouse.wheel({deltaY});await new Promise(resolve=>setTimeout(resolve,60))}assert.fail(`ordinary wheel cannot reach ${selector} without the footer covering it`)}
   async function assertReceipt(count,remaining,pendingRead=false){
    await page.waitForSelector('.collection-result[aria-label="收录结果"]');await page.waitForFunction(count=>document.querySelector('.collection-result')?.textContent.replace(/\s/g,'').includes(`已加入${count}题`),{},count)
-   assert.equal(await page.$('.candidate-list,.collection-primary'),null,'completion replaces the editable selection with a durable receipt');assert.equal(await page.$('.capture-intent,[aria-label="识别已暂停"]'),null,'completion offers receipt actions without capture modes or a stale recognition-budget notice');assert.ok(await page.$$eval('.collection-result button',buttons=>buttons.some(button=>button.textContent.trim()==='查看错题本')))
+   assert.equal(await page.$('.candidate-list,.collection-primary'),null,'completion replaces the editable selection with a durable receipt');assert.equal(await page.$('.capture-intent,[aria-label="识别已暂停"]'),null,'completion offers receipt actions without capture modes or a stale recognition-budget notice');assert.equal(await page.$$eval('.collection-result button',buttons=>buttons.some(button=>button.textContent.trim()==='查看错题本')),pendingRead||!remaining,'completed and unsynchronized durable receipts retain their direct view action')
+   if(remaining){assert.ok(await page.$('[data-testid="photo-pause-collection"]'));assert.ok(await page.$('[data-testid="photo-end-collection"]'))}
    if(pendingRead){await page.waitForSelector('.collection-retry-read:not(:disabled)');assert.equal(await page.$('.collection-continue'),null,'an unsynchronized receipt offers only a read retry')}
    else if(remaining){await page.waitForSelector('.collection-continue:not(:disabled)');assert.match(await page.$eval('.collection-continue',button=>button.textContent.replace(/\s/g,'')),new RegExp(outcome==='partial'?`继续核对并重试${remaining}题`:`继续核对剩余${remaining}题`))}
    else{await page.waitForSelector('.collection-result-actions button:first-child:not(:disabled)');assert.equal(await page.$('.collection-continue'),null,'no review detour remains after all four receipts')}
@@ -1167,13 +1171,14 @@ for (const { width, outcome } of [...[320,390,430,1024,1440].map(width=>({width,
   assert.deepEqual(calls,hasUnselected?['select:compact-c3:false']:[],'selection and inherited notebook cannot imply verification or collection')
   checkpoint='collect-click';await screenshot('review');await page.mouse.click(primary.x+primary.width/2,primary.y+primary.height/2)
   checkpoint='collect-receipt'
-  if(outcome!=='partial'&&outcome!=='read-failed')await reopenCollectedBatch(page,batch.id)
-  await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed')
+  if(outcome!=='partial'&&outcome!=='read-failed'&&outcome!=='read-view')await reopenCollectedBatch(page,batch.id)
+  await assertReceipt(outcome==='all'?4:3,outcome==='all'?0:1,outcome==='read-failed'||outcome==='read-view')
   const firstIds=hasUnselected?['compact-c1','compact-c2','compact-c4']:candidates.map(item=>item.id)
   assert.deepEqual(calls.slice(-(firstIds.length+1)),[...firstIds.map(id=>`verify:${id}`),`collect:${firstIds.join(',')}`]);assert.equal(manifests.length,1)
   if(hasUnselected){assert.equal(candidates[2].status,'ready');assert.equal(candidates[2].verification,null)}
   if(outcome==='partial'){assert.match(await page.$eval('.collection-result [role=alert]',node=>node.textContent),/1题未加入/);assert.equal(candidates[1].wrongQuestionId,null);assert.equal(candidates[1].status,'ready')}
   await screenshot(outcome==='read-failed'?'read-failed':'receipt')
+  if(outcome==='read-view'){const view=await wheelTo('.collection-result-actions button:first-child');assert.equal(await page.$eval('.collection-result-actions button:first-child',button=>button.textContent.trim()),'查看错题本');await page.mouse.click(view.x+view.width/2,view.y+view.height/2);await page.waitForFunction(()=>location.pathname==='/student/wrong-book');assert.equal(manifests.length,1,'viewing durable successes does not retry collection');assert.equal(candidates.filter(item=>item.status==='collected').length,3);assert.equal(candidates[2].selected,false);return}
   if(outcome==='read-failed'){checkpoint='retry-read';readsBlocked=false;const retryRead=await wheelTo('.collection-retry-read');await page.mouse.click(retryRead.x+retryRead.width/2,retryRead.y+retryRead.height/2);await reopenCollectedBatch(page,batch.id);await assertReceipt(3,1);assert.equal(manifests.length,1,'retrying receipt synchronization cannot repeat POST collect')}
   if(hasUnselected){
    const refreshDialogs=[],acceptRefresh=dialog=>{refreshDialogs.push(dialog.type());void dialog.accept()}
@@ -1253,7 +1258,8 @@ for (const size of [{ width: 1440, height: 600 }, { width: 1024, height: 768 }, 
    }
    assert.fail(`ordinary wheel cannot reach ${selector}`)
   }
-  const source = await page.$eval('.region-stage', node => { const rect = node.getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + Math.min(50, rect.height / 2) } })
+  const source = await page.$eval('.region-stage', node => { const rect = node.getBoundingClientRect(),body=document.querySelector('.content-body').getBoundingClientRect(),footer=document.querySelector('.review-footer'),limit=footer&&getComputedStyle(footer).position==='fixed'?footer.getBoundingClientRect().top:innerHeight,x=Math.min(body.right-20,Math.max(body.left+20,rect.x+rect.width/2)),y=Math.max(body.top+20,Math.min(limit-20,rect.y+Math.min(50,rect.height/2))),hit=document.elementFromPoint(x,y);return{x,y,inBody:!!hit?.closest('.content-body'),underFooter:!!footer?.contains(hit)} })
+  assert.equal(source.inBody,true);assert.equal(source.underFooter,false,'the initial wheel point must reach the real scroll owner above the fixed actions')
   await page.mouse.move(source.x, source.y); await page.mouse.wheel({ deltaY: 600 })
   await page.waitForFunction(() => document.querySelector('.content-body').scrollTop > 0, { timeout: 2000 })
   await wheelTo('.review-footer button.primary')
@@ -1474,6 +1480,19 @@ test('photo wait state: an open leave dialog unlocks after recognition succeeds 
   await page.click('[aria-label="离开拍题"] button:last-of-type')
   await page.waitForFunction(() => location.pathname === '/student/wrong-book')
   assert.equal(state.calls.filter(call => call === 'recognize').length, 1, 'leaving cannot repeat the completed model request')
+ })
+})
+
+test('photo wait state: return remains available after a completed recognition loses its canonical read', { skip: !base || !chrome, timeout: 30000 }, async () => {
+ await withPhotoSlowFixture({ restored: true, delayRecognition: true, failReadAfterRecognition: true }, async ({ page, state }) => {
+  await page.click('.candidate-detail > .card-actions:last-child button'); await state.recognition.entered
+  state.recognition.release(); await state.readFailed.entered
+  await page.waitForFunction(() => document.querySelector('[aria-label="识别结果同步失败"] button')?.disabled === false)
+  await page.click('.photo-header > button')
+  await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+  assert.equal(state.calls.filter(call => call === 'recognize').length, 1)
+  assert.equal(state.verifyBodies.length, 0)
+  assert.equal(state.calls.filter(call => call === 'collect').length, 0)
  })
 })
 

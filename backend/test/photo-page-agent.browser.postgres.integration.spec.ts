@@ -89,6 +89,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       Object.assign(questions[0].card, { title: '第7题：下列结论正确的是（ ）\n' + options.map(item => `${item.label}. ${item.content}`).join('\n'), type: 'multiple_choice', options, userAnswer: 'AC' })
       questions[0].assessment.correctAnswer = 'ACD'
     }
+    if (sample.startsWith('exit-flow-')) {
+      questions[2].card = { ...questions[0].card }
+      questions[2].assessment = { ...questions[0].assessment }
+      questions[2].answerStatus = 'readable'
+    }
     return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `page-call-${pageCalls}`, type: 'function', function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) } }] }, finish_reason: 'tool_calls' }] }])
   }
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, adapters, {} as any, ChatGatewayRouting.disabled(), fetcher)
@@ -165,7 +170,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     }
     const writes: Array<{ path: string; body: any }> = []
     page.on('pageerror', (error: Error) => errors.push(error.message))
-    page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe|locate|recognize|verify|save-to-book)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
+    page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe|locate|recognize|verify|save-to-book|complete-selection)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
     page.on('request', (request: any) => {
       const path = new URL(request.url()).pathname
       if (path.startsWith('/api/student/photo-study/')) transport.push({ event: 'request', method: request.method(), path })
@@ -371,7 +376,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       failFavoriteOnce = expectedSavedVerdict === 'pending'
       await click('收录已选题目（2道）')
       if (expectedSavedVerdict === 'pending') {
-        await page.waitForFunction(() => document.querySelector('.notice.error')?.textContent?.includes('合成收藏失败'))
+        await page.waitForFunction(() => document.querySelector('[aria-label="收录结果"]')?.textContent?.includes('合成收藏失败'))
         const partial = await reload(batchId)
         assert.equal(partial.candidates[0].status, 'collected')
         assert.equal(partial.candidates[1].selected, true)
@@ -379,6 +384,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         await click('继续核对剩余2题')
         await click('收录已选题目（1道）')
       }
+      await page.waitForSelector('[aria-label="收录结果"]')
+      const awaitingEnd = await call(`photo-study/batches/${batchId}`)
+      assert.equal(awaitingEnd.status, 'draft', 'successful selected questions do not silently exclude the unselected remainder')
+      assert.equal(awaitingEnd.candidates[2].review.decision, 'pending')
+      await click(null, '[data-testid="photo-end-collection"]')
+      await click(null, '[data-testid="photo-confirm-end-collection"]')
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       const completed = await call(`photo-study/batches/${batchId}`)
       assert.equal(completed.status, 'completed')
@@ -515,6 +526,78 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       }
       t.diagnostic(`${theme} ${width}px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
     }
+    for (const [width, theme] of [[390, 'garden'], [1440, 'smart-blue']] as const) {
+      currentWidth = width; sample = `exit-flow-${width}`
+      await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await uploadPages([imageFile]); await click('识别全部题目')
+      await page.waitForSelector('.question-preview')
+      const batchId = new URL(page.url()).searchParams.get('batch')!
+      const photoUrl = page.url()
+      const recognized = await call(`photo-study/batches/${batchId}`)
+      assert.equal(recognized.candidates.length, 3)
+      if (width < 769) await click(null, '.candidate-card:nth-child(2) .candidate-title')
+      else await click('下一题')
+      await page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+      await page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent?.includes('3道') && !(document.querySelector('.collection-primary') as HTMLButtonElement).disabled)
+      await click('收录已选题目（3道）')
+      await page.waitForSelector('[aria-label="收录结果"]')
+      await page.waitForFunction(() => document.querySelector('.collection-result h2')?.textContent?.includes('2题'))
+      const partial = await call(`photo-study/batches/${batchId}`)
+      assert.equal(partial.status, 'draft')
+      assert.equal(partial.candidates[0].status, 'collected')
+      assert.equal(partial.candidates[1].status, 'collected')
+      assert.notEqual(partial.candidates[2].status, 'collected')
+      assert.equal(partial.candidates[2].selected, true)
+      const wrong = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: partial.candidates[0].wrongQuestionId } })
+      const saved = await prisma.photoSavedQuestion.findUniqueOrThrow({ where: { candidateId: partial.candidates[1].id } })
+      const formalCandidates = await prisma.photoStudyCandidate.findMany({ where: { id: { in: partial.candidates.slice(0, 2).map((item: any) => item.id) } }, orderBy: { id: 'asc' } })
+      assert.match(await page.$eval('[aria-label="收录结果"]', (node: Element) => node.textContent), /已有相同题目/)
+      await page.screenshot({ path: join(evidence, `exit-partial-${width}.png`), fullPage: true })
+      const beforePause = writes.length
+      await click(null, '[data-testid="photo-pause-collection"]')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(writes.slice(beforePause).some(item => /\/(collect|save-to-book|complete-selection)$/.test(item.path)), false)
+      await page.goto(photoUrl, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('[aria-label="收录结果"]')
+      const restored = await reload(batchId)
+      await page.waitForSelector('[aria-label="收录结果"]')
+      assert.equal(restored.status, 'draft')
+      assert.deepEqual(restored.candidates.map((item: any) => [item.id, item.status, item.selected, item.card]), partial.candidates.map((item: any) => [item.id, item.status, item.selected, item.card]))
+      assert.ok(restored.viewState)
+      await page.screenshot({ path: join(evidence, `exit-restored-${width}.png`), fullPage: true })
+      await click(null, '[data-testid="photo-end-collection"]')
+      await page.waitForSelector('[aria-label="结束本次收录"]')
+      await page.click('[aria-label="结束本次收录"] .el-dialog__footer button:first-of-type')
+      await page.waitForSelector('[aria-label="结束本次收录"]', { hidden: true })
+      assert.equal((await call(`photo-study/batches/${batchId}`)).status, 'draft')
+      await click(null, '[data-testid="photo-end-collection"]')
+      await click(null, '[data-testid="photo-confirm-end-collection"]')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      const completed = await call(`photo-study/batches/${batchId}`)
+      assert.equal(completed.status, 'completed')
+      assert.equal(completed.candidates[2].selected, false)
+      assert.equal(completed.candidates[2].review.decision, 'excluded')
+      assert.equal(completed.candidates[2].wrongQuestionId, null)
+      assert.equal(completed.candidates[2].savedQuestionId, null)
+      assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } }), wrong)
+      assert.deepEqual(await prisma.photoSavedQuestion.findUniqueOrThrow({ where: { candidateId: saved.candidateId } }), saved)
+      assert.deepEqual(await prisma.photoStudyCandidate.findMany({ where: { id: { in: formalCandidates.map(item => item.id) } }, orderBy: { id: 'asc' } }), formalCandidates)
+      const command = writes.find(item => item.path.endsWith(`/batches/${batchId}/complete-selection`) && item.body.discardRemaining === true)!
+      assert.ok(command)
+      assert.equal((await call(command.path.replace('/api/student/', ''), 'POST', command.body)).status, 'completed')
+      await page.goto(photoUrl, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('[aria-label="整理已完成"]')
+      assert.equal((await reload(batchId)).status, 'completed')
+      await page.screenshot({ path: join(evidence, `exit-ended-${width}.png`), fullPage: true })
+      const wrongCoach = await call(`wrong-questions/${wrong.id}/coaching`)
+      assert.equal(wrongCoach.wrongQuestionId, wrong.id)
+      const favorite = completed.candidates[1]
+      const coach = await call(`photo-study/candidates/${favorite.id}/teacher`, 'POST', { expectedRevision: favorite.revision, expectedBatchRevision: completed.revision, requestId: randomUUID() })
+      assert.ok(coach.sessionId); assert.equal(coach.wrongQuestionId, null)
+      assert.equal(await prisma.photoSavedQuestion.count({ where: { candidateId: saved.candidateId } }), 1)
+      assert.equal(await prisma.wrongQuestion.count({ where: { id: wrong.id } }), 1)
+      t.diagnostic(`exit flow ${width}px ${theme}: actual partial wrong/favorite collection and duplicate failure, pause/reopen/full refresh, cancel/confirm ending, replay, unchanged formal records and both coaching entries passed`)
+    }
     {
       sample = 'compact-choice'; currentWidth = 1440
       await setTheme('garden'); await page.setViewport({ width: 1440, height: 650 })
@@ -591,7 +674,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const solved = await call(`photo-study/candidates/${manual.id}/solve`, 'POST', { expectedRevision: readyManual.revision, requestId: randomUUID() })
       assert.equal(solved.answer, '2'); assert.equal(solved.explanation, '1 加 1 得 2。')
       assert.equal((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: manual.id } })).wrongQuestionId, null, 'legacy solve must not collect the manually selected question')
-      await click('收录已选题目（1道）'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      await click('收录已选题目（1道）')
+      await page.waitForSelector('[aria-label="收录结果"]')
+      assert.equal((await call(`photo-study/batches/${batchId}`)).status, 'draft')
+      await click(null, '[data-testid="photo-end-collection"]')
+      await click(null, '[data-testid="photo-confirm-end-collection"]')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       const completed = await call(`photo-study/batches/${batchId}`)
       assert.equal(completed.status, 'completed'); assert.equal(completed.pages[1].agent.status, 'uncertain')
       assert.equal(completed.candidates.filter((item: any) => item.wrongQuestionId).length, 1)

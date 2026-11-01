@@ -8,6 +8,8 @@
 
 整页来源使用显式 source，regions 为空；旧候选 source/review 为空时沿旧管线。正式 collect 仍由原 owner 执行，只消费已核对的当前整页候选，不再为该来源启动独立参考任务。模型建议、勾选及用户处理决定分别保存；改题面/作答使旧确认失效。旧 `complete` 保持逐题处理条件；新 `complete-selection` 明确将未选候选排除并在所选候选均已收录后完成。`review` 允许保存待核对草稿，保留原勾选；显式收录错题仍要求核对完整。
 
+#1145 收尾增量：`complete-selection` 命令新增可选 `discardRemaining` 布尔值，机器类型、Schema 与解码仍只维护在上述契约文件。缺省或 false 保持原条件；仅显式 true 允许 collect 批量批次在停止采集、无在途识别时原子排除全部尚未收录候选并完成，即使候选缺信息、重复或某些页面尚未识别。已收录的错题/收藏、原题、判定及学习事实不变；仍核验本人、期望版本、候选锁与同载荷幂等回执。不同结束意图不能复用同一回执。暂存退出不调用完成接口，确认题面、选择和查看位置已保存后保持 draft；未保存编辑须先保存或取消。无数据库迁移；旧客户端兼容，新前后端一起发布，回滚应用保留已写事实，不删除原图/记录。
+
 PhotoCollectionOwner 新增事务内的本人完整题重复检查；collect 沿用逐候选结果中的 error 返回“已有相同题目”提示，拒绝新收录并保留原错题、作答、掌握状态及本归属。跨本人不同错题本同样检查，用户须排除新候选才完成处理；不做模糊合并，不自动关联旧错题。完整题身份与必要图形边界见 Spec。本人完整题去重同时覆盖独立收藏和错题；不做模糊合并，不自动关联旧题。
 
 #1145 本地变更（未发布、待完整验收）：`POST /student/photo-study/candidates/:id/save-to-book` 接受候选及批次期望版本和 requestId，将已选的答对/待判断整页题保存为独立收藏；`GET /student/photo-study/saved-questions` 只返回本人收藏；`POST /student/photo-study/batches/:id/complete-selection` 完成已选题的收录并排除未选题。新增 BatchView 的可空 `savedQuestionId` 区分收藏和既有 `wrongQuestionId`。原错题 collect 不接受非错题，旧接口保持既有语义；收藏与错题共享完整题去重锁。收藏不写错误次数、订正或成绩，辅导复用本人拍题 session，保留原图和判定。所有新接口私有 no-store，候选和本均核验本人权限，写入以版本、行锁和回执保护。

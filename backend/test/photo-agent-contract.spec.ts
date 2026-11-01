@@ -49,6 +49,19 @@ test('saved-question wire commands, receipts and lists share exact schemas and d
   }
 })
 
+test('finishing the remaining selection is an explicit optional boolean on the shared wire contract', () => {
+  const validate = ajv.compile(PHOTO_COMPLETE_SELECTION_SCHEMA)
+  const base = { expectedRevision: 2, requestId: 'finish-remaining-1' }
+  for (const command of [base, { ...base, discardRemaining: false }, { ...base, discardRemaining: true }]) {
+    assert.equal(validate(wire(command)), true, JSON.stringify(validate.errors))
+    assert.deepEqual(decodePhotoCompleteSelection(wire(command)), command)
+  }
+  for (const command of [{ ...base, discardRemaining: null }, { ...base, discardRemaining: 'true' }, { ...base, discardRemaining: 1 }, { ...base, discardRemaining: true, extra: true }, { requestId: base.requestId, discardRemaining: true }]) {
+    assert.equal(validate(wire(command)), false)
+    assert.equal(decodePhotoCompleteSelection(wire(command)), null)
+  }
+})
+
 test('page tools distinguish incomplete student answers from missing question conditions', () => {
   const tool = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === 'propose_page_questions')!
   const validate = ajv.compile(tool.parameters)

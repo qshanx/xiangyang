@@ -494,6 +494,98 @@ test('crashed expired page runs recover on reload and a new request; old receipt
   } finally { await f.close() }
 })
 
+test('explicit finish preserves collected wrong questions and favorites while excluding incomplete, duplicate and unprocessed work', { skip: !url, timeout: 25_000 }, async () => {
+  const f = await fixture()
+  try {
+    const wrong = question('q1'), favorite = question('q2', 'correct', '4'), incomplete = question('q3', 'pending', '')
+    favorite.card.title = '计算 2+2'; favorite.assessment.correctAnswer = '4'; favorite.assessment.analysis = '2 加 2 得 4。'
+    incomplete.card.title = '计算 3+3'; incomplete.assessment.correctAnswer = '6'
+    f.setResponse({ questions: [wrong, favorite, incomplete, { ...wrong, questionKey: 'q4', questionNo: '4' }] })
+    let batch = await f.transcribe(await f.stage())
+    batch = await f.photos.reviewWholePageCandidate(f.user.id, batch.candidates[0].id, f.reviewCommand(batch, 0, 'collect'))
+    const [collected] = await f.collection.collect(f.user.id, batch.id, f.collectCommand(batch), randomUUID())
+    assert.ok(collected.wrongQuestionId); assert.equal(collected.error, null)
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    batch = await f.photos.saveCandidate(f.user.id, batch.id, batch.candidates[1].id, batch.candidates[1].revision, { selected: true }, randomUUID())
+    const saved = await f.photos.saveFavorite(f.user.id, batch.candidates[1].id, batch.candidates[1].revision, batch.revision, randomUUID())
+    await f.prisma.wrongQuestion.update({ where: { id: collected.wrongQuestionId! }, data: { coachingState: { version: 0, messages: [{ role: 'user', content: '合成原有辅导记录' }] } } })
+    const session = await f.prisma.photoStudySession.create({ data: { userId: f.user.id, candidateId: saved.candidateId, coachingState: { version: 0, messages: [{ role: 'user', content: '合成收藏辅导记录' }] } } })
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    batch = await f.photos.saveCandidate(f.user.id, batch.id, batch.candidates[2].id, batch.candidates[2].revision, { selected: true }, randomUUID())
+    batch = await f.photos.reviewWholePageCandidate(f.user.id, batch.candidates[3].id, f.reviewCommand(batch, 3, 'collect'))
+    const duplicate = await f.collection.collect(f.user.id, batch.id, f.collectCommand(batch, 3), randomUUID())
+    assert.match(duplicate[0].error!, /已有相同题目/)
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'resume', batch.revision, randomUUID())
+    const extraImage = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#eee' } }).png().toBuffer()
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: extraImage } as Express.Multer.File, randomUUID())
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    assert.equal(batch.pages.length, 2)
+    assert.equal(batch.candidates.every(candidate => candidate.source?.pageId !== batch.pages[1].id), true)
+    const keptIds = batch.candidates.slice(0, 2).map(candidate => candidate.id)
+    const keptCandidates = await f.prisma.photoStudyCandidate.findMany({ where: { id: { in: keptIds } }, orderBy: { id: 'asc' } })
+    const keptWrong = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: collected.wrongQuestionId! } })
+    const keptFavorite = await f.prisma.photoSavedQuestion.findUniqueOrThrow({ where: { candidateId: saved.candidateId } })
+    const originals = batch.candidates.slice(2).map(candidate => ({ card: candidate.card, assessment: candidate.review!.current, model: candidate.review!.model }))
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID()), /逐题核对/)
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true), /逐题核对/)
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true, false), /逐题核对/)
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), false, true), /不能结束剩余/)
+    await assert.rejects(f.photos.complete(f.other.id, batch.id, batch.revision, randomUUID(), true, true), /不存在/)
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision + 1, randomUUID(), true, true), /内容已更新/)
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true, 'true' as any), /结束方式无效/)
+    const expectedRevision = batch.revision, requestId = randomUUID()
+    const completed = await f.photos.complete(f.user.id, batch.id, expectedRevision, requestId, true, true)
+    assert.equal(completed.status, 'completed')
+    assert.deepEqual(await f.photos.complete(f.user.id, batch.id, expectedRevision, requestId, true, true), JSON.parse(JSON.stringify(completed)))
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, expectedRevision, requestId, true), /请求编号已用于其他内容/)
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, expectedRevision, requestId, true, false), /请求编号已用于其他内容/)
+    assert.deepEqual(await f.prisma.photoStudyCandidate.findMany({ where: { id: { in: keptIds } }, orderBy: { id: 'asc' } }), keptCandidates)
+    assert.deepEqual(await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: keptWrong.id } }), keptWrong)
+    assert.deepEqual(await f.prisma.photoSavedQuestion.findUniqueOrThrow({ where: { candidateId: saved.candidateId } }), keptFavorite)
+    assert.deepEqual(await f.prisma.photoStudySession.findUniqueOrThrow({ where: { id: session.id } }), session)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 1)
+    assert.equal(await f.prisma.photoSavedQuestion.count({ where: { userId: f.user.id } }), 1)
+    for (const [index, candidate] of completed.candidates.slice(2).entries()) {
+      assert.equal(candidate.selected, false); assert.equal(candidate.review!.decision, 'excluded')
+      assert.deepEqual({ card: candidate.card, assessment: candidate.review!.current, model: candidate.review!.model }, originals[index])
+    }
+    const restarted = new PhotoStudyService(f.prisma, f.notebooks, f.owner, undefined, new PhotoReferenceService(f.prisma, f.ai))
+    assert.equal((await restarted.readBatch(f.user.id, batch.id)).status, 'completed')
+    await assert.rejects(f.photos.saveCandidate(f.user.id, batch.id, completed.candidates[2].id, completed.candidates[2].revision, { selected: true }, randomUUID()), /批次已结束/)
+    assert.equal(f.calls.length, 1, 'finishing remaining work does not call a model')
+  } finally { await f.close() }
+})
+
+test('explicit finish can close an empty unrecognized batch but rejects active recognition and other collection modes', { skip: !url, timeout: 20_000 }, async () => {
+  const f = await fixture()
+  try {
+    const empty = await f.stage()
+    assert.equal((await f.photos.complete(f.user.id, empty.id, empty.revision, randomUUID(), true, true)).status, 'completed')
+    for (const [mode, style] of [['teacher', 'batch'], ['collect', 'manual_single']] as const) {
+      const otherMode = await f.photos.createBatch(f.user.id, mode, randomUUID(), null, style)
+      await assert.rejects(f.photos.complete(f.user.id, otherMode.id, otherMode.revision, randomUUID(), true, true), /不能/)
+    }
+    let batch = await f.stage()
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'resume', batch.revision, randomUUID())
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true, true), /逐题核对/)
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    await f.prisma.photoStudyPage.update({ where: { id: batch.pages[0].id }, data: { agentState: { version: 1, runId: randomUUID(), requestId: randomUUID(), status: 'running', deadlineAt: new Date(Date.now() + 30_000).toISOString(), batchRevision: batch.revision, message: null } } })
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true, true), /逐题核对/)
+    assert.equal((await f.photos.readBatch(f.user.id, batch.id)).status, 'draft')
+    await f.prisma.photoStudyPage.update({ where: { id: batch.pages[0].id }, data: { agentState: { version: 1, runId: randomUUID(), requestId: randomUUID(), status: 'failed', deadlineAt: new Date().toISOString(), batchRevision: batch.revision, message: '合成识别失败' } } })
+    batch = await f.photos.createCandidate(f.user.id, batch.id, [{ pageId: batch.pages[0].id, rect: { x: 0, y: 0, width: 30, height: 20 } }], batch.revision, randomUUID())
+    await f.prisma.photoStudyCandidate.update({ where: { id: batch.candidates[0].id }, data: { status: 'recognizing' } })
+    await assert.rejects(f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true, true), /逐题核对/)
+    await f.prisma.photoStudyCandidate.update({ where: { id: batch.candidates[0].id }, data: { status: 'failed' } })
+    const completed = await f.photos.complete(f.user.id, batch.id, batch.revision, randomUUID(), true, true)
+    assert.equal(completed.candidates[0].status, 'excluded'); assert.equal(completed.candidates[0].selected, false)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.equal(await f.prisma.photoSavedQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.equal(f.calls.length, 0)
+  } finally { await f.close() }
+})
+
 test('uncertain, malformed and plain-text model results preserve the page and offer manual selection', { skip: !url, timeout: 20_000 }, async () => {
   const f = await fixture()
   try {

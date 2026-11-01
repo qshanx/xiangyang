@@ -36,12 +36,13 @@ import { computed, ref, watch } from 'vue'
 import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus'
 import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 import { decodePhotoReviewCard, validPhotoChoiceOptions, type CandidateView, type EditableCard, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
-const props = defineProps<{ candidate: CandidateView; busy: boolean; readonly: boolean }>()
+const props = defineProps<{ candidate: CandidateView; busy: boolean; readonly: boolean; editRequest?: number }>()
 const emit = defineEmits<{ review: [string, EditableCard, PhotoAssessment, PhotoReviewCommand['decision']]; dirty: [boolean] }>()
 const copyCard = () => structuredClone({ ...props.candidate.card!, options: props.candidate.card!.options.map(option => ({ ...option })) })
 const card = ref<EditableCard>(copyCard()), assessment = ref<PhotoAssessment>({ ...props.candidate.review!.current })
 const editing = ref(false), sourceChanged = ref(false)
 const locked = computed(() => props.busy || props.readonly)
+watch(() => props.editRequest, value => { if (value && !locked.value) editing.value = true }, { immediate: true })
 // Suppress only an exact trailing copy of all structured options; keep source/edit text intact.
 const previewTitle = computed(() => {
   if (!card.value.options.length || !validPhotoChoiceOptions(card.value.options)) return card.value.title

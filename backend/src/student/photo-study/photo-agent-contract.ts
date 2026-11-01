@@ -18,7 +18,7 @@ export type PhotoReviewCommand = {
   card: PhotoReviewCard; assessment: PhotoAssessment; decision: PhotoReviewDecision
 }
 export type PhotoSaveCommand = { expectedRevision: number; expectedBatchRevision: number; requestId: string }
-export type PhotoCompleteSelectionCommand = { expectedRevision: number; requestId: string }
+export type PhotoCompleteSelectionCommand = { expectedRevision: number; requestId: string; discardRemaining?: boolean }
 export type PhotoSavedResult = { candidateId: string; savedQuestionId: string }
 export type PhotoSavedQuestion = {
   id: string; notebookId: number | null; createdAt: string; batchId: string; batchRevision: number
@@ -36,7 +36,7 @@ export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: re
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
 const nullableUuid = { anyOf: [uuid, { type: 'null' }] }
 export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
-export const PHOTO_COMPLETE_SELECTION_SCHEMA = exact({ expectedRevision: revision, requestId })
+export const PHOTO_COMPLETE_SELECTION_SCHEMA = { ...exact({ expectedRevision: revision, requestId }), properties: { expectedRevision: revision, requestId, discardRemaining: { type: 'boolean' } } }
 export const PHOTO_SAVED_RESULT_SCHEMA = exact({ candidateId: uuid, savedQuestionId: uuid })
 export const PHOTO_SAVED_QUESTION_SCHEMA = exact({ id: uuid, notebookId: { anyOf: [revision, { type: 'null' }] }, createdAt: text(40, 1), batchId: uuid, batchRevision: revision, revision, sessionId: nullableUuid, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA })
 export const PHOTO_SAVED_LIST_SCHEMA = { type: 'array', items: PHOTO_SAVED_QUESTION_SCHEMA }
@@ -64,7 +64,9 @@ export function decodePhotoSaveCommand(value: unknown): PhotoSaveCommand | null 
   return value as PhotoSaveCommand
 }
 export function decodePhotoCompleteSelection(value: unknown): PhotoCompleteSelectionCommand | null {
-  if (!object(value) || !keys(value, ['expectedRevision', 'requestId']) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedRevision, requestId: value.requestId })) return null
+  if (!object(value)) return null
+  const fields = Object.prototype.hasOwnProperty.call(value, 'discardRemaining') ? ['expectedRevision', 'requestId', 'discardRemaining'] : ['expectedRevision', 'requestId']
+  if (!keys(value, fields) || fields.length === 3 && typeof value.discardRemaining !== 'boolean' || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedRevision, requestId: value.requestId })) return null
   return value as PhotoCompleteSelectionCommand
 }
 export function decodePhotoSavedResult(value: unknown): PhotoSavedResult | null {
