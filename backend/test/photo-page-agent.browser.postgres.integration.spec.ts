@@ -719,7 +719,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     t.diagnostic(JSON.stringify(failure))
     throw error
   } finally {
-    resumePresentation?.(); resumePresentation = null
+    ;(resumePresentation as (() => void) | null)?.(); resumePresentation = null
     if (browser) await browser.close()
     await refs.onModuleDestroy(); await app.close(); await prisma.$disconnect(); await rm(temporary, { recursive: true, force: true })
   }

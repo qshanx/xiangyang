@@ -405,6 +405,31 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`compact multi-choice coll
   } finally { if (f.releasePresentation) await f.releasePresentation().catch(() => {}); await f.browser.close() }
 })
 
+test('an explicit edit save locks its submitted draft while waiting for the position revision', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.candidates = [candidate(1, 'wrong')]
+  })
+  try {
+    await f.page.waitForSelector('.question-preview')
+    f.holdPresentation = true
+    const blocked = f.page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/presentation') && request.method() === 'POST')
+    await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = node.scrollTop > 0 ? 0 : 100; node.dispatchEvent(new Event('scroll')) })
+    await blocked; await f.click('修改')
+    await f.page.type('.review-fields > label:nth-of-type(2) input', '-修订')
+    await f.click('保存修改')
+    assert.equal(await f.page.$eval('.review-fields > label:nth-of-type(2) input', node => node.disabled), true)
+    assert.equal(await f.page.$eval('.review-actions button:last-child', node => node.disabled), true)
+    assert.equal(f.writes.some(write => write.path.endsWith('/review')), false)
+    f.holdPresentation = false; await f.releasePresentation()
+    await f.page.waitForSelector('.question-preview')
+    assert.equal(f.batch.candidates[0].card.subject, '数学-修订')
+    await f.reload(); await f.page.waitForSelector('.question-preview')
+    assert.equal(f.batch.candidates[0].card.subject, '数学-修订')
+  } finally { if (f.releasePresentation) await f.releasePresentation().catch(() => {}); await f.browser.close() }
+})
+
 test('a changed learner cannot resume collection after a held background save', { skip: !base || !chrome, timeout: 30000 }, async () => {
   const f = await openFixture(390, fixture => {
     fixture.batch.acquisitionStatus = 'ended'

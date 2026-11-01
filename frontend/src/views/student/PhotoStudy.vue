@@ -553,15 +553,18 @@ async function manualFallback() {
 }
 const wholeReviewIntents = new Map<string, PhotoReviewCommand>()
 async function reviewWholePage(id: string, card: EditableCard, assessment: PhotoAssessment, decision: PhotoReviewCommand['decision']) {
-  if (!await waitForViewSave()) return
-  const candidate = batch.value?.candidates.find(item => item.id === id)
-  if (!batch.value || !candidate?.source || busy.value || pending.length || saveError.value) return
-  const previous = wholeReviewIntents.get(id)
-  const same = previous && previous.expectedRevision === candidate.revision && JSON.stringify([previous.card, previous.assessment, previous.decision]) === JSON.stringify([card, assessment, decision])
-  const command: PhotoReviewCommand = same ? previous : { expectedRevision: candidate.revision, expectedBatchRevision: batch.value.revision, requestId: crypto.randomUUID(), card, assessment, decision }
-  wholeReviewIntents.set(id, command)
+  if (!batch.value || busy.value || pending.length || saveError.value) return
   busy.value = true; error.value = ''; activity.value = '正在保存本题核对…'
-  try { setBatch(await photoStudyApi.review(id, command)); wholeReviewIntents.delete(id) }
+  try {
+    if (!await waitForViewSave()) return
+    const candidate = batch.value?.candidates.find(item => item.id === id)
+    if (!batch.value || !candidate?.source) return
+    const previous = wholeReviewIntents.get(id)
+    const same = previous && previous.expectedRevision === candidate.revision && previous.expectedBatchRevision === batch.value.revision && JSON.stringify([previous.card, previous.assessment, previous.decision]) === JSON.stringify([card, assessment, decision])
+    const command: PhotoReviewCommand = same ? previous : { expectedRevision: candidate.revision, expectedBatchRevision: batch.value.revision, requestId: crypto.randomUUID(), card, assessment, decision }
+    wholeReviewIntents.set(id, command)
+    setBatch(await photoStudyApi.review(id, command)); wholeReviewIntents.delete(id)
+  }
   catch (cause) {
     error.value = photoError(cause)
     if (/更新|重新加载/.test(error.value)) { wholeReviewIntents.delete(id); await checkLatest() }
@@ -747,6 +750,7 @@ async function confirmStructureRevision() {
 }
 async function directSolve(id: string) {
   await persistViewState()
+  if (!await waitForViewSave()) return
   const candidate = batch.value?.candidates.find(item => item.id === id)
   if (!candidate || busy.value || hasLocalChanges()) return
   busy.value = true; error.value = ''; activity.value = '正在解答原题…'
@@ -756,6 +760,7 @@ async function directSolve(id: string) {
 }
 async function confirmForCollection(id: string, verification: PhotoVerification) {
   await persistViewState()
+  if (!await waitForViewSave()) return
   const candidate = batch.value?.candidates.find(item => item.id === id)
   if (!batch.value || !candidate || busy.value || hasLocalChanges()) return
   busy.value = true; error.value = ''; activity.value = '正在保存本题核对…'
@@ -765,6 +770,7 @@ async function confirmForCollection(id: string, verification: PhotoVerification)
 }
 async function resumeLearning(id: string) {
   await persistViewState()
+  if (!await waitForViewSave()) return
   const candidate = batch.value?.candidates.find(item => item.id === id)
   if (!batch.value || !candidate || busy.value || hasLocalChanges()) return
   busy.value = true; error.value = ''; activity.value = '正在恢复这道题的学习…'
@@ -782,6 +788,7 @@ async function openSessionRoute(id: string, sessionId: string) {
 let learningIntent: { id: string; revision: number; batchRevision: number; verification: PhotoVerification; verifyRequestId: string; teacherRequestId: string; verified?: CandidateView } | null = null
 async function confirmLearning(id: string, verification: PhotoVerification) {
   await persistViewState()
+  if (!await waitForViewSave()) return false
   let candidate = batch.value?.candidates.find(item => item.id === id)
   if (!batch.value || !candidate || busy.value || hasLocalChanges()) return false
   busy.value = true; error.value = ''; activity.value = '正在确认题目…'
@@ -928,7 +935,7 @@ async function collectWholePage(ids: string[]) {
   if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   await persistViewState()
-  if (!batch.value || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  if (disposed || !captureIdentityCurrent() || !batch.value || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
   const problems = ids.flatMap(id => {
     const item = batch.value!.candidates.find(candidate => candidate.id === id)
     if (!item) return [{ id, fields: ['题目'] }]
@@ -1001,7 +1008,7 @@ async function collect(ids: string[]) {
   if (batch.value?.candidates.some(item => item.source?.kind === 'whole_page')) { await collectWholePage(ids); return }
   if (collectionReceipt.value?.pendingRead) return
   await persistViewState()
-  if (!batch.value || !ids.length || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  if (disposed || !captureIdentityCurrent() || !batch.value || !ids.length || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
   if (!manualSingle.value || (batch.value.contractVersion || 1) >= 2) {
     const selected = ids.map(id => batch.value!.candidates.find(item => item.id === id))
     if (selected.some(item => !item || !item.selected || (!needsEditedRecheck(item) && !collectionVerification(item)))) return
@@ -1071,6 +1078,7 @@ async function goNotebook() {
   await router.push({ path: '/student/wrong-book', query: { book: 'list', status: batch.value?.candidates.some(item => item.savedQuestionId) ? (ids.length ? 'all' : 'saved') : 'pending', collected: ids.length ? ids.join(',') : undefined, notebook: batch.value?.targetNotebookId ? String(batch.value.targetNotebookId) : undefined } })
 }
 async function completeModeSwitch(value: PhotoMode) {
+  if (!await waitForViewSave()) return
   if (busy.value || hasLocalChanges()) return
   busy.value = true; error.value = ''
   try {
