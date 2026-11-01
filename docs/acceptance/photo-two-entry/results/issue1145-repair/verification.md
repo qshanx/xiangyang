@@ -142,4 +142,3 @@ ok 1 - whole-page intake on five widths and two themes: real browser upload, ver
 
 ![真实 HTTP/PG 后台保存现场](compact-choice-background-save.png)
 
-
