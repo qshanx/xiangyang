@@ -7,7 +7,7 @@
     "AC-28"
   ],
   "base": "cb5f0531509608bb2f7a636cfbd2c79ff9d26875",
-  "status": "Local end-to-end verification passed; independent review and production acceptance recorded separately in Issue #1145",
+  "status": "Local end-to-end verification passed after first review corrections; targeted follow-up review and production acceptance recorded separately in Issue #1145",
   "behavior": [
     "Any remaining uncollected candidate keeps the batch draft after a subset succeeds.",
     "Pause waits for acknowledged or authoritatively reconciled draft/position saves, preserves records and remaining candidates, and returns to the notebook.",
@@ -80,10 +80,10 @@
     "platform": "Local CI and review gates do not claim GitHub server-side branch protection.",
     "issueClosure": "Keep Issue open pending independent human acceptance."
   },
-  "codeCommit": "c8a4bf9b12413ecf8fb1707646da375ecce4408f",
-  "codeTree": "d952358aa75c1361ff116481c97c12d0c024bba9",
-  "checkedAt": "2026-11-01T10:46:05.652Z",
-  "finalCi": ".runtime/local-ci/20261101-183848-55144",
+  "codeCommit": "97aafa0ac211189812c6b14a4bb0d846e491c3c6",
+  "codeTree": "358781d76e21dafdfd092f1f8933233ceb88ba0b",
+  "checkedAt": "2026-11-01T11:31:23.217Z",
+  "finalCi": ".runtime/local-ci/20261101-192343-35829",
   "sourceHashes": {
     "ARCHITECTURE.md": "cf9788c0661e7d09000a6c86c1ec16ccfb759a45c04dfac9c1e3b680d9013a27",
     "CONTRACT.md": "a2e10c246e3bd81127ef8d9c3aa65707ce4e6e25e111d91bbbb376e68946434c",
@@ -92,14 +92,14 @@
     "backend/src/student/photo-study/photo-study.controller.ts": "2bd793302a7a1bacc56dd81741a4731d6f398a5258ffa29f0e8a50ad0bd33e11",
     "backend/src/student/photo-study/photo-study.service.ts": "1c6a2978e388f1c5172c70ada065f2ab4f31d107cbdde251ec9b20df697a4dba",
     "backend/test/photo-agent-contract.spec.ts": "1f98806a5732adc772b0f08c4035f4fefa408b67ce8ac7acfd84449136a10f25",
-    "backend/test/photo-page-agent.browser.postgres.integration.spec.ts": "4d2164f639b7ff4d418e00600dc80e1594e4606eab823208149b2acef7a4ac49",
+    "backend/test/photo-page-agent.browser.postgres.integration.spec.ts": "2102c4ed8543b2bd68aedbccbe0d845769437e5341a53131375e05d907372363",
     "backend/test/photo-page-agent.postgres.integration.spec.ts": "fe6523c6c3633931536ea2be981c5646257c56ef81879b585ff2c24830682358",
     "docs/specs/2026-10-26-photo-page-agent.md": "014bebf14da22cac29af727208f6c134a41fd94cef26a3ada72498f192a76ce2",
     "frontend/src/api/photo-study.ts": "3b4377a85de5c7cdf3d2584b362c25d37c46711f7fd08dd7a41fb9de67f42ce7",
     "frontend/src/components/photo-study/PhotoBatchReview.vue": "9f398b764b1c3906ef813eea7746a9f2178649f0a5224b68b08b868f141c214c",
     "frontend/src/components/photo-study/PhotoWholePageReview.vue": "fc96625f9a0fe5eefdc83cd5af88652a75e1c9315ab47d2244c6a9084114c425",
-    "frontend/src/views/student/PhotoStudy.vue": "0eb0a23e8e94d1851053cf4ece5fc17e9f286527b0ab7c63f7dc063d194e624a",
-    "frontend/test/photo-agent.browser.integration.spec.mjs": "4031023e9d52482d2a3084b66538efe366ffd692c9cccd9f196d5dadabf7aac9",
+    "frontend/src/views/student/PhotoStudy.vue": "cd4560037da7dc1991a67536c090c42a249d31b4764081e35e63843f724cc16c",
+    "frontend/test/photo-agent.browser.integration.spec.mjs": "1da642f47bc49c9101e803ccda12ad88a038058ff3c79b53fef740c5363b9098",
     "frontend/test/photo-two-entry.browser.integration.spec.mjs": "515785c0c6422d0e1db8179c8607242071b6d7012b920a676897b1b4b0c8ee4b"
   },
   "screenshots": [
@@ -156,33 +156,36 @@
     {
       "path": "images/exit-ended-1440.png",
       "sha256": "5cd2069cba7cb890b8ab0c478d52ba9b3dee50a01ad3988dd757cdc95ad424af",
-      "scope": "Real browser/HTTP/isolated PostgreSQL, synthetic model"
+      "scope": "Actual browser/HTTP/isolated PostgreSQL, synthetic model"
     },
     {
       "path": "images/exit-ended-390.png",
       "sha256": "4352112748bb457e9b96793eb28c8373dc1cb4518719dfed8a514cf8daa1ffa2",
-      "scope": "Real browser/HTTP/isolated PostgreSQL, synthetic model"
+      "scope": "Actual browser/HTTP/isolated PostgreSQL, synthetic model"
     },
     {
       "path": "images/exit-partial-1440.png",
       "sha256": "bb4c3177545fa4692c288cb8fa60d74b837778e78759d5f70542a04772c05267",
-      "scope": "Real browser/HTTP/isolated PostgreSQL, synthetic model"
+      "scope": "Actual browser/HTTP/isolated PostgreSQL, synthetic model"
     },
     {
       "path": "images/exit-partial-390.png",
       "sha256": "e6ee150045d44b1400a4daa006df0e95f72ce435a601aed7ad2f7723752359ae",
-      "scope": "Real browser/HTTP/isolated PostgreSQL, synthetic model"
+      "scope": "Actual browser/HTTP/isolated PostgreSQL, synthetic model"
     },
     {
       "path": "images/exit-restored-1440.png",
-      "sha256": "78005c173e85c38fe479c1a2aab8b902e3ac3e84f963739224c086ed74b60502",
-      "scope": "Real browser/HTTP/isolated PostgreSQL, synthetic model"
+      "sha256": "f2596334993260bed7bdb4b0ad33909fc38ce6a9c0fff57fce178ecb83695185",
+      "scope": "Actual browser/HTTP/isolated PostgreSQL, synthetic model"
     },
     {
       "path": "images/exit-restored-390.png",
-      "sha256": "2a3685fc768719e7ed9773342736494a185619b1c556aa4b99f4c8685cb09e60",
-      "scope": "Real browser/HTTP/isolated PostgreSQL, synthetic model"
+      "sha256": "b250f6b4532ac6285fa5a8610c04ef837f3173835d06caa0b34df40ce4854926",
+      "scope": "Actual browser/HTTP/isolated PostgreSQL, synthetic model"
     }
   ],
-  "beforeAfter": "raw/before-after.json"
+  "beforeAfter": "raw/before-after.json",
+  "initialCodeCommit": "c8a4bf9b12413ecf8fb1707646da375ecce4408f",
+  "initialCodeTree": "d952358aa75c1361ff116481c97c12d0c024bba9",
+  "reviewCorrections": "review-correction.json"
 }

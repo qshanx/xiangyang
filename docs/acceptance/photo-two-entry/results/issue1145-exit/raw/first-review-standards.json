@@ -1,0 +1,30 @@
+{
+  "head": "127dc945afa2e1124e2919b51a8a00beace1b7cc",
+  "tree": "23427f1786d4242b8e3c777a86d32bef9a227b23",
+  "base": "cb5f0531509608bb2f7a636cfbd2c79ff9d26875",
+  "requirementsHash": "bc877cd49982997952df3d309097ecad5dd6a587b576b63721a4fe5530e8e467",
+  "reviewPolicyHash": "79c01feb4e6cefd4cba497b402c639c59c73266f8a1c12e403974e1f5a78c398",
+  "verdict": "not_verified",
+  "findings": [
+    {
+      "priority": "P1",
+      "message": "补齐显式结束的真实 HTTP 异常分支证据。AC-27 要求的版本、权限、异载荷及运行中识别拒绝，目前只在服务/PG 层执行；不能据此确认 HTTP 边界符合合同，标记 not_verified。",
+      "evidence": "docs/specs/2026-10-26-photo-page-agent.md:167 明确要求服务/PG及真实HTTP验证。backend/test/photo-page-agent.postgres.integration.spec.ts:530、:574 直接调用 f.photos.complete 验证拒绝；backend/test/photo-page-agent.browser.postgres.integration.spec.ts:574、:588 仅覆盖真实HTTP成功结束及相同命令重放。依据 docs/agents/spec-contract.md:65、:69。"
+    },
+    {
+      "priority": "P1",
+      "message": "补充真实后端暂存恢复后的具体位置断言。当前仅确认 viewState 存在，未比较保存前后题目、页面及滚动位置，无法证明 AC-26 的位置恢复保证，标记 not_verified。",
+      "evidence": "docs/specs/2026-10-26-photo-page-agent.md:166 要求重开、整页刷新后重读位置。backend/test/photo-page-agent.browser.postgres.integration.spec.ts:563 至 :567 比较候选内容后仅 assert.ok(restored.viewState)，没有具体位置值或浏览器恢复位置断言；frontend/test/photo-agent.browser.integration.spec.mjs:50 的候选位置断言属于受控HTTP夹具。依据 docs/agents/spec-contract.md:66。"
+    }
+  ],
+  "criteria": [],
+  "limitations": [
+    "阿磊，本次仅审查 Standards 轴及 AC-25～28。已读取完整捕获需求、全部18条评论及固定差异；重复日志逐项结构化比对，requirements 原始字节 SHA256 匹配。未运行CI或业务接口。",
+    "standards 与 baselineStandards 四份材料内容一致，未发现本次删除或弱化既有标准；旧自动完成预期的调整有 Issue 后续明确决定支持。",
+    "LESSON-001：not_verified，原因见 findings。Done right：保留两轮11项、34项历史失败，同名场景均出现在最终491项通过记录中；正式记录、收藏及辅导数据有动作后数据库比较。16份源码哈希和16张截图哈希均匹配。VM红绿对照仅证明所提取函数，不扩大为浏览器或数据库证明。",
+    "LESSON-002：结束等待期间身份变化及收录/暂存互斥已有浏览器证据；暂存本身的身份/批次切换场景未见直接执行证据，not_verified。LESSON-003：稳定结束命令重试通过，见 frontend/test/photo-agent.browser.integration.spec.mjs:156。",
+    "LESSON-005：服务层本人权限检查有证据，新增结束意图的HTTP拒绝路径未验证。LESSON-006：受控丢回执恢复与真实PG幂等重放已有证据；具体位置恢复仍未验证。",
+    "LESSON-007：缺省/false保持旧指纹的源码逻辑成立，但未见升级前成功回执的实际重放证据，候选线索记 not_verified，不单独阻断。LESSON-009：共享端点兼容已有服务测试，真实交付包未验证；本次未涉及发布实现。LESSON-004、008：固定差异未改变共享判重规则或Provider请求，不适用。",
+    "最终CI复用了前端阶段；对应完整实跑记录已核对。模型与ASR为受控响应，不证明真实识别质量；生产实际试卷和人工验收仍待完成，不据本审查宣称父Issue整体交付。"
+  ]
+}

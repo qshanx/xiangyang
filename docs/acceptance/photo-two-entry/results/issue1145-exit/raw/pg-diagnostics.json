@@ -1,0 +1,51 @@
+[
+  {
+    "report": ".runtime/local-ci/20261101-191712-11411",
+    "summary": "PASS repository-safety (10s)\nPASS install-backend (0s)\nPASS install-frontend (1s)\nPASS prisma (2s)\nPASS backend-build (12s)\nPASS frontend-build (13s)\nFAIL core-learning-browser-postgres (78s)\n",
+    "logSha256": "c9e47a4b3ed678ec6c5befc2433a95bec74c6b714ffba786dfa10464f0ae2561",
+    "outcomes": [
+      "ok 1 - Agent actual pages persist choices through real controllers and PostgreSQL in both entries",
+      "ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload",
+      "# tests 2",
+      "# pass 2",
+      "# fail 0",
+      "# skipped 0",
+      "not ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image",
+      "  error: 'Timed out after waiting 12000ms'",
+      "# exit position 390px reopen: saved=40, actual=0, max=0, height=360/360; transient error cards are not recreated on reopen",
+      "# tests 1",
+      "# pass 0",
+      "# fail 1",
+      "# skipped 0"
+    ],
+    "note": "Failed on an unrelated whole-page network-idle wait after the specific viewport assertion succeeded. Removed the generic idle wait; the test instead synchronizes actual business reads and the existing fresh-document reload helper."
+  },
+  {
+    "report": ".runtime/local-ci/20261101-192119-23895",
+    "summary": "PASS repository-safety (11s)\nPASS install-backend (0s)\nPASS install-frontend (0s)\nPASS prisma (3s)\nPASS backend-build (11s)\nPASS frontend-build (14s)\nPASS core-learning-browser-postgres (61s)\n",
+    "logSha256": "c01878d7d3ced8011e37b0b9bad9c0d8562b543e24c6567da1db979fbdef7313",
+    "outcomes": [
+      "ok 1 - Agent actual pages persist choices through real controllers and PostgreSQL in both entries",
+      "ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload",
+      "# tests 2",
+      "# pass 2",
+      "# fail 0",
+      "# skipped 0",
+      "ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image",
+      "# exit position 390px reopen: saved=40, actual=0, max=0, height=360/360; transient error cards are not recreated on reopen",
+      "# exit position 390px: authoritative saved view read; starting full document refresh",
+      "# exit position 390px full-refresh: saved=40, actual=0, max=0, height=360/360; transient error cards are not recreated on reopen",
+      "# exit flow 390px garden: actual partial wrong/favorite collection and duplicate failure, pause/reopen/full refresh with exact candidate/page/filter/nonzero scroll 40, cancel/confirm ending, replay and different-intent rejection, unchanged formal records and both coaching entries passed",
+      "# exit position 1440px reopen: saved=40, actual=0, max=0, height=360/360; transient error cards are not recreated on reopen",
+      "# exit position 1440px: authoritative saved view read; starting full document refresh",
+      "# exit position 1440px full-refresh: saved=40, actual=0, max=0, height=360/360; transient error cards are not recreated on reopen",
+      "# exit flow 1440px smart-blue: actual partial wrong/favorite collection and duplicate failure, pause/reopen/full refresh with exact candidate/page/filter/nonzero scroll 40, cancel/confirm ending, replay and different-intent rejection, unchanged formal records and both coaching entries passed",
+      "# explicit finish HTTP boundary: foreign actor 404, stale revision 409, malformed boolean 400, active page recognition 409, unrecognized page completion and exact replay passed",
+      "# tests 1",
+      "# pass 1",
+      "# fail 0",
+      "# skipped 0"
+    ],
+    "note": "Corrected final test bytes passed before the repair source commit; formal clean-commit evidence remains separate."
+  }
+]
