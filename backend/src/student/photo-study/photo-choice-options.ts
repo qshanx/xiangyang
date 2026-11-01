@@ -3,10 +3,13 @@ export const PHOTO_CHOICE_ANSWER_ERROR = '参考答案与选项标签或题型�
 
 export function validPhotoChoiceAnswer(card: { type: string; options: { label: string }[] }, answer: unknown): boolean {
   if (!['choice', 'single_choice', 'multiple_choice'].includes(card.type)) return true
-  const labels = typeof answer === 'string' ? answer.toUpperCase().split(/[,，、\s]+/).filter(Boolean) : []
+  const optionLabels = card.options.map(option => option.label.trim().toUpperCase())
+  const compact = card.type === 'multiple_choice' && optionLabels.every(label => /^[A-Z]$/.test(label))
+  const labels = typeof answer === 'string' ? answer.trim().toUpperCase().split(/[,，、\s]+/).filter(Boolean)
+    .flatMap(label => compact && !optionLabels.includes(label) ? [...label] : [label]) : []
   return labels.length > 0 && new Set(labels).size === labels.length
     && (card.type === 'multiple_choice' || labels.length === 1)
-    && labels.every(label => card.options.some(option => option.label.toUpperCase() === label))
+    && labels.every(label => optionLabels.includes(label))
 }
 
 /** A photo card holds one answerable task; never hide mixed tasks by truncating or deduplicating options. */

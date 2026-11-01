@@ -54,6 +54,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
   await mkdir(evidence, { recursive: true })
   const synthetic = syntheticPhotoModel(), adapters = new AdapterRegistry(), probe = syntheticPhotoProbeFetcher()
   let pageCalls = 0, sourceCalls = 0, sample = '', mixedPageCalls = 0, failFavoriteOnce = false, pendingContextSeen = false
+  let pausePresentation: (() => void) | null = null, resumePresentation: (() => void) | null = null
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
   const fetcher: typeof probe.fetcher = async (destination, options) => {
@@ -82,6 +83,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     assert.equal(body.stream, true)
     assert.ok(body.messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url')))
     const questions = (sample === 'mixed-fallback' ? ['correct', 'pending'] : ['wrong', 'correct', 'pending']).map((verdict, index) => ({ questionKey: `q${index + 1}`, questionNo: String(index + 1), card: { title: `${sample} 第 ${index + 1} 题：计算 $1+1$。`, type: 'fill_blank', subject: '数学', options: [], userAnswer: verdict === 'pending' ? '' : verdict === 'correct' ? '2' : '3' }, assessment: { verdict, correctAnswer: '2', analysis: '1 加 1 得 2。' }, answerStatus: verdict === 'pending' ? 'blank' : 'readable', complete: true, missing: [] }))
+    if (sample === 'compact-choice') {
+      const options = ['A', 'B', 'C', 'D'].map((label, index) => ({ label, content: `合成结论 ${index + 1}` }))
+      questions.splice(1)
+      Object.assign(questions[0].card, { title: '第7题：下列结论正确的是（ ）\n' + options.map(item => `${item.label}. ${item.content}`).join('\n'), type: 'multiple_choice', options, userAnswer: 'AC' })
+      questions[0].assessment.correctAnswer = 'ACD'
+    }
     return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `page-call-${pageCalls}`, type: 'function', function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) } }] }, finish_reason: 'tool_calls' }] }])
   }
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, adapters, {} as any, ChatGatewayRouting.disabled(), fetcher)
@@ -105,6 +112,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
   ] }) class FixtureModule {}
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
   app.use((req: any, res: any, next: () => void) => {
+    if (pausePresentation && req.method === 'POST' && req.url.endsWith('/presentation')) {
+      resumePresentation = next
+      const ready = pausePresentation; pausePresentation = null; ready()
+      return
+    }
     if (failFavoriteOnce && req.method === 'POST' && req.url.endsWith('/save-to-book')) {
       failFavoriteOnce = false
       res.status(503).json({ message: '合成收藏失败，请重试' })
@@ -503,6 +515,45 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       }
       t.diagnostic(`${theme} ${width}px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
     }
+    {
+      sample = 'compact-choice'; currentWidth = 1440
+      await setTheme('garden'); await page.setViewport({ width: 1440, height: 650 })
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await uploadPages([imageFile]); await click('识别全部题目')
+      await page.waitForSelector('.question-preview')
+      const batchId = new URL(page.url()).searchParams.get('batch')!
+      const recognized = await call(`photo-study/batches/${batchId}`)
+      const preview = await page.$eval('.question-preview', (node: Element) => node.textContent)
+      for (const n of [1, 2, 3, 4]) assert.equal(preview.split(`合成结论 ${n}`).length - 1, 1)
+      const blocked = new Promise<void>((resolve, reject) => { const timer = setTimeout(() => reject(new Error('position save did not reach the actual HTTP middleware')), 12_000); pausePresentation = () => { clearTimeout(timer); resolve() } })
+      await page.evaluate(() => { const node = document.querySelector('.content-body')!; node.scrollTop = node.scrollTop > 0 ? 0 : 100; node.dispatchEvent(new Event('scroll')) })
+      await blocked
+      assert.equal(await page.$eval('.collection-primary', (node: HTMLButtonElement) => node.disabled), false)
+      await page.screenshot({ path: join(evidence, 'compact-choice-background-save.png'), fullPage: true })
+      const before = writes.length
+      await click('收录已选题目（1道）')
+      assert.equal(writes.slice(before).some(item => /\/(collect|review)$/.test(item.path)), false)
+      resumePresentation!(); resumePresentation = null
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      const completed = await call(`photo-study/batches/${batchId}`)
+      assert.equal(completed.status, 'completed')
+      assert.equal(completed.candidates[0].card.title, recognized.candidates[0].card.title)
+      assert.equal(completed.candidates[0].review.current.correctAnswer, 'ACD')
+      const saved = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: completed.candidates[0].wrongQuestionId } })
+      assert.equal(saved.correctAnswer, 'ACD')
+      const collectionCount = writes.filter(item => item.path.endsWith('/collect')).length
+      await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('[aria-label="整理已完成"]')
+      const restored = await reload(batchId)
+      await page.waitForSelector('[aria-label="整理已完成"]')
+      assert.equal(restored.status, 'completed')
+      assert.equal(restored.candidates[0].review.current.correctAnswer, 'ACD')
+      assert.equal(restored.candidates[0].card.title, recognized.candidates[0].card.title)
+      assert.equal(writes.filter(item => item.path.endsWith('/collect')).length, collectionCount)
+      assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: saved.id } }), saved)
+      t.diagnostic('compact ACD: actual Runner/HTTP/PostgreSQL recognition, duplicate-free preview, stable controls during held position save, collection, full document refresh and authoritative answer/source readback passed')
+    }
     // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy
     // recognition/collection path before resolving the remaining whole-page cards.
     {
@@ -678,6 +729,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     t.diagnostic(JSON.stringify(failure))
     throw error
   } finally {
+    ;(resumePresentation as (() => void) | null)?.(); resumePresentation = null
     if (browser) await browser.close()
     await refs.onModuleDestroy(); await app.close(); await prisma.$disconnect(); await rm(temporary, { recursive: true, force: true })
   }

@@ -166,7 +166,7 @@ test('whole-page choice review and collection enforce answer labels and single-c
       const item = question(`q${index + 1}`)
       return { ...item,
         card: { ...item.card, title: index === 2 ? '核对缓存：计算 1+1' : item.card.title, type, options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], userAnswer: 'B' },
-        assessment: { ...item.assessment, correctAnswer: type === 'multiple_choice' ? 'A,B' : 'A' },
+        assessment: { ...item.assessment, correctAnswer: type === 'multiple_choice' ? 'AB' : 'A' },
       }
     })
     f.setResponse({ questions })
@@ -211,7 +211,7 @@ test('whole-page choice review and collection enforce answer labels and single-c
       const result = await f.collection.collect(f.user.id, batch.id, f.collectCommand(batch, index), randomUUID())
       assert.equal(result[0].error, null)
       const stored = await f.prisma.wrongQuestion.findUniqueOrThrow({ where: { id: result[0].wrongQuestionId! } })
-      assert.equal(stored.correctAnswer, index === 1 ? 'A,B' : 'A')
+      assert.equal(stored.correctAnswer, index === 1 ? 'AB' : 'A')
       batch = await f.photos.readBatch(f.user.id, batch.id)
     }
     assert.equal(batch.status, 'completed')
