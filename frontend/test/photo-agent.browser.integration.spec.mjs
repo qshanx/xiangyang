@@ -392,7 +392,9 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`compact multi-choice coll
     await f.click('取消')
     f.holdPresentation = true
     const nextBlocked = f.page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/presentation') && request.method() === 'POST')
-    await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = node.scrollTop > 0 ? 0 : 100; node.dispatchEvent(new Event('scroll')) })
+    const savedTop = f.batch.viewState.scrollTop
+    await f.page.evaluate(savedTop => { const node = document.querySelector('.content-body'); node.scrollTop = savedTop > 0 ? 0 : 100; node.dispatchEvent(new Event('scroll')) }, savedTop)
+    assert.notEqual(await f.page.$eval('.content-body', node => Math.round(node.scrollTop)), savedTop, 'second save must request a position different from the acknowledged one')
     await nextBlocked
     await f.click('收录已选题目（1道）')
     assert.equal(f.writes.some(write => /\/(collect|review)$/.test(write.path)), false, 'collection waits for the position revision while controls stay stable')
