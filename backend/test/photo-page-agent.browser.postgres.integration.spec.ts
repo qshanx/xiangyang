@@ -12,6 +12,8 @@ import { JwtService } from '@nestjs/jwt'
 import { PrismaClient } from '@prisma/client'
 import express = require('express')
 import sharp = require('sharp')
+import Ajv from 'ajv'
+import { PHOTO_SAVED_LIST_SCHEMA, PHOTO_SAVED_RESULT_SCHEMA } from '../src/student/photo-study/photo-agent-contract'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
 import { TransformInterceptor } from '../src/common/interceptors/transform.interceptor'
@@ -374,9 +376,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(completed.candidates[2].review.decision, 'excluded')
       assert.equal(await prisma.photoSavedQuestion.count({ where: { userId: user.id, candidateId: completed.candidates[1].id } }), 1)
       const savedRequest = writes.slice(beforeWrites).find(item => item.path.endsWith('/save-to-book'))!
-      assert.equal((await call(savedRequest.path.replace('/api/student/', ''), 'POST', savedRequest.body)).savedQuestionId, completed.candidates[1].id)
+      const savedResponse = await call(savedRequest.path.replace('/api/student/', ''), 'POST', savedRequest.body)
+      assert.equal(new Ajv({ strict: false }).validate(PHOTO_SAVED_RESULT_SCHEMA, savedResponse), true)
+      assert.equal(savedResponse.savedQuestionId, completed.candidates[1].id)
       assert.equal(await prisma.photoSavedQuestion.count({ where: { userId: user.id, candidateId: completed.candidates[1].id } }), 1)
       const favorites = await call('photo-study/saved-questions')
+      assert.equal(new Ajv({ strict: false }).validate(PHOTO_SAVED_LIST_SCHEMA, favorites), true)
       const saved = favorites.find((item: any) => item.id === completed.candidates[1].id)
       assert.equal(saved.assessment.verdict, expectedSavedVerdict)
       const beforeFavoriteCoach = await prisma.wrongQuestion.count({ where: { userId: user.id } })
