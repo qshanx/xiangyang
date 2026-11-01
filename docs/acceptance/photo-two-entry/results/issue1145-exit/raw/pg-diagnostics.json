@@ -46,6 +46,34 @@
       "# fail 0",
       "# skipped 0"
     ],
-    "note": "Corrected final test bytes passed before the repair source commit; formal clean-commit evidence remains separate."
+    "note": "Historical clamped-DOM scenario passed; it did not prove positive DOM restoration and was superseded by the stronger193852 case."
+  },
+  {
+    "report": ".runtime/local-ci/20261101-193852-64288",
+    "summary": "PASS repository-safety (11s)\nPASS install-backend (1s)\nPASS install-frontend (0s)\nPASS prisma (2s)\nPASS backend-build (12s)\nPASS frontend-build (14s)\nPASS core-learning-browser-postgres (67s)\n",
+    "logSha256": "2be1544f6961d3b626f04f850e9121d47ec43bc7be662101f3c79e91cd9dd6a2",
+    "outcomes": [
+      "ok 1 - Agent actual pages persist choices through real controllers and PostgreSQL in both entries",
+      "ok 2 - real HTTP + PostgreSQL: image-backed streamed guide, retry, practice and reload",
+      "# tests 2",
+      "# pass 2",
+      "# fail 0",
+      "# skipped 0",
+      "ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image",
+      "# exit position 390px reopen: saved=61, actual=61, max=61, height=261/200; duplicate explicitly skipped before saving, restored page remains scrollable",
+      "# exit position 390px: authoritative saved view read; starting full document refresh",
+      "# exit position 390px full-refresh: saved=61, actual=61, max=61, height=261/200; duplicate explicitly skipped before saving, restored page remains scrollable",
+      "# exit flow 390px garden: actual partial wrong/favorite collection and duplicate failure, pause/reopen/full refresh with exact candidate/page/filter/nonzero scroll 61, cancel/confirm ending, replay and different-intent rejection, unchanged formal records and both coaching entries passed",
+      "# exit position 1440px reopen: saved=77, actual=77, max=77, height=277/200; duplicate explicitly skipped before saving, restored page remains scrollable",
+      "# exit position 1440px: authoritative saved view read; starting full document refresh",
+      "# exit position 1440px full-refresh: saved=77, actual=77, max=77, height=277/200; duplicate explicitly skipped before saving, restored page remains scrollable",
+      "# exit flow 1440px smart-blue: actual partial wrong/favorite collection and duplicate failure, pause/reopen/full refresh with exact candidate/page/filter/nonzero scroll 77, cancel/confirm ending, replay and different-intent rejection, unchanged formal records and both coaching entries passed",
+      "# explicit finish HTTP boundary: foreign actor 404, stale revision 409, malformed boolean 400, active page recognition 409, unrecognized page completion and exact replay passed",
+      "# tests 1",
+      "# pass 1",
+      "# fail 0",
+      "# skipped 0"
+    ],
+    "note": "The stronger positive restoration case passed before its test commit; original nonzero viewState and restored nonzero DOM positions match directly."
   }
 ]

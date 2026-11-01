@@ -1,8 +1,8 @@
 {
   "baselineReview": ".runtime/pr-agent-review/127dc945afa2e1124e2919b51a8a00beace1b7cc-1793530032165",
   "baselineHead": "127dc945afa2e1124e2919b51a8a00beace1b7cc",
-  "codeCommit": "97aafa0ac211189812c6b14a4bb0d846e491c3c6",
-  "report": ".runtime/local-ci/20261101-192343-35829",
+  "codeCommit": "12b7ac7d20b215738b6a6f386aafdfc22353539b",
+  "report": ".runtime/local-ci/20261101-194952-90900",
   "resolutions": [
     {
       "finding": "Standards P1 / Spec AC-27: HTTP refusal and unrecognized-page evidence",
@@ -11,7 +11,7 @@
     },
     {
       "finding": "Standards P1 / Spec AC-26: specific restored position evidence",
-      "change": "Both390/garden and1440/smart-blue save a real nonzero measured position in a360px-high viewport. Pause compares the exact stored candidate/page/filter/nonzero scroll. Reopen and full document refresh compare the authoritative current viewState; DOM position must equal min(savedScroll,maxScroll) after two animation frames. Real height/max/actual values are logged because transient error cards disappear on reopen.",
+      "change": "After observing the real duplicate failure, the user explicitly skips that candidate. The result content is then stable across reopen. In a real200px-high viewport, the test scrolls the actual pause button into view, captures the independent DOM position, and requires it to be positive. Complete authoritative viewState is directly compared against that original value after pause, reopen and full refresh, without overwriting scrollTop. Both restored DOMs must remain scrollable, have maxScroll>=savedTop, and exactly restore savedTop within1px.",
       "evidence": "backend/test/photo-page-agent.browser.postgres.integration.spec.ts; images/exit-restored-390.png; images/exit-restored-1440.png"
     },
     {
@@ -25,5 +25,18 @@
       "evidence": "frontend/test/photo-agent.browser.integration.spec.mjs; final-ci.json browser outcomes"
     }
   ],
-  "validationScope": "This is a correction record, not an independent approval. The fresh complete review is retained and follow-up must reassess these findings and affected behavior."
+  "validationScope": "This is a correction record, not an independent approval. The fresh complete review is retained and follow-up must reassess these findings and affected behavior.",
+  "firstFollowup": {
+    "report": ".runtime/pr-agent-review/a03442b354050cea88eb95f9e417acf5bcd739ca-1793532738774",
+    "standards": "pass",
+    "spec": "not_verified",
+    "remainingFinding": "AC-26 direct nonzero restoration still not proved by a shortened non-scrollable result page"
+  },
+  "latestFindingResolution": {
+    "axis": "spec",
+    "index": 0,
+    "baselineHead": "a03442b354050cea88eb95f9e417acf5bcd739ca",
+    "change": "After observing the real duplicate failure, the user explicitly skips that candidate. The result content is then stable across reopen. In a real200px-high viewport, the test scrolls the actual pause button into view, captures the independent DOM position, and requires it to be positive. Complete authoritative viewState is directly compared against that original value after pause, reopen and full refresh, without overwriting scrollTop. Both restored DOMs must remain scrollable, have maxScroll>=savedTop, and exactly restore savedTop within1px.",
+    "evidence": "Current final-ci.json exit position/exit flow diagnostics and backend/test/photo-page-agent.browser.postgres.integration.spec.ts. The first positive diagnostic observed390px saved/actual61 and1440px saved/actual77, including full document refresh."
+  }
 }
