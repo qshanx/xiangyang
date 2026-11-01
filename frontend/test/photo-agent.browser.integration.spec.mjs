@@ -75,10 +75,13 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
       batch.revision++; return void reply(batch)
     }
     if (path.endsWith('/transcribe/cancel')) { assert.equal(body.requestId, batch.pages[0].agent.requestId); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/saved-questions')) return void reply([])
+    if (request.method() === 'PATCH' && path.includes('/candidates/')) { const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}`)); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/save-to-book')) { if (fixture.failFavoriteOnce) { fixture.failFavoriteOnce = false; return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '合成收藏失败，请重试' }) }) } const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`)); item.status = 'collected'; item.savedQuestionId = item.id; item.revision++; batch.revision++; return void reply({ candidateId: item.id, savedQuestionId: item.id }) }
     if (path.endsWith('/review')) {
       const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`))
       assert.equal(body.expectedRevision, item.revision)
-      item.card = body.card; item.review.current = body.assessment; item.review.decision = body.decision; item.selected = body.decision === 'collect'; item.verification = verification; item.revision++; batch.revision++
+      item.card = body.card; item.review.current = body.assessment; item.review.decision = body.decision; if (body.decision !== 'pending') item.selected = body.decision === 'collect'; item.verification = verification; item.revision++; batch.revision++
       return void reply(batch)
     }
     if (path.endsWith('/candidates') && request.method() === 'POST') { batch.candidates.push({ ...candidate(4, 'pending'), source: null, review: null, regions: body.regions, card: null, selected: true, status: 'located' }); batch.revision++; return void reply(batch) }
@@ -88,7 +91,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
       if (fixture.loseCollectionResponse) return void request.abort('failed')
       return void reply(results)
     }
-    if (path.endsWith('/complete')) { batch.status = 'completed'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/complete') || path.endsWith('/complete-selection')) { batch.candidates.filter(item => !item.selected && item.status !== 'collected').forEach(item => { if (item.review) item.review.decision = 'excluded' }); batch.status = 'completed'; batch.revision++; return void reply(batch) }
     return void reply([])
   })
   fixture.url = `${base}/student/photo-study?mode=collect&batch=agent-batch&returnTo=${encodeURIComponent('/student/wrong-book?book=list&status=all')}`
@@ -143,70 +146,54 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`wrongbook upload, whole-p
     assert.equal(f.writes.some(write => /\/(locate|recognize|verify)$/.test(write.path)), false)
     assert.equal(await f.page.$$eval('.candidate-card', nodes => nodes.length), 3, 'all separately returned questions remain visible')
     assert.ok(await f.page.$('.whole-page-review .katex'), 'mathematical text is rendered on the existing review card')
-    assert.equal(await f.page.$eval('.collection-primary', node => node.disabled), true, 'model wrong does not authorize collection')
-    assert.equal(await f.page.$('.original-panel .region-stage'), null, 'whole-page candidates are not represented by fake rectangles')
+    assert.equal(await f.page.$eval('.collection-primary', node => node.disabled), false, 'model-wrong candidate is preselected but not yet collected')
+    assert.equal(f.writes.some(write => write.path.endsWith('/collect')), false)
+    assert.equal(await f.page.$('.original-panel .region-stage'), null)
     assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
-    const evidenceDir = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-harness-diagnosis', 'photo-harness-entry')
-    mkdirSync(evidenceDir, { recursive: true })
-    await f.page.screenshot({ path: resolve(evidenceDir, `whole-page-review-${width}.png`) })
-    await f.click('确认错题，准备收录')
-    await f.page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent.includes('1道') && !document.querySelector('.collection-primary').disabled)
     await f.reload(); await f.page.waitForSelector('.whole-page-review')
-    assert.equal(await f.page.$eval('.review-decision', node => node.textContent), '已确认，待提交收录')
-    if (width >= 769) await f.click('下一题'); else await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
-    await f.click('确认判对'); await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认判对')
-    if (width >= 769) await f.click('下一题'); else await f.click(null, '.candidate-card:nth-child(3) .candidate-summary')
-    await f.page.waitForFunction(() => document.querySelector('.whole-page-review')?.textContent.includes('模型初判：待判断'))
-    assert.equal(await f.page.$$eval('.review-actions button', nodes => nodes.find(node => node.textContent === '确认错题，准备收录').disabled), false, 'blank answer can open the review guidance')
-    const beforeGuidance = f.writes.filter(write => /\/(review|collect)$/.test(write.path)).length
-    await f.click('确认错题，准备收录')
-    assert.match(await f.page.$eval('.review-guidance', node => node.textContent), /原作答.*参考答案.*解题说明/)
-    assert.equal(f.writes.filter(write => /\/(review|collect)$/.test(write.path)).length, beforeGuidance, 'missing fields cannot cause a review or collection write')
-    await f.click('本次不收录')
-    await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认本次不收录')
-    await f.click('加入错题本（1道）')
+    await f.click('收录已选题目（1道）')
     await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
     assert.equal(new URL(f.page.url()).searchParams.get('notebook'), '7')
-    assert.equal(new URL(f.page.url()).searchParams.get('status'), 'pending')
     assert.deepEqual(f.writes.find(write => write.path.endsWith('/collect')).body.candidates.map(item => item.id), ['agent-c1'])
-    await f.open(); await f.page.waitForSelector('.photo-study')
-    assert.equal(f.writes.filter(write => write.path.endsWith('/collect')).length, 1, 'refresh must not repeat collection after a lost response')
+    assert.equal(f.batch.candidates[1].review.decision, 'excluded')
+    assert.equal(f.batch.candidates[2].review.decision, 'excluded')
     assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`correct whole-page question explains collection and keeps confirmation explicit at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+for (const width of [320, 390, 430, 1024, 1440]) test(`correct whole-page question can be saved without changing its verdict at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
   const f = await openFixture(width)
   try {
     await f.click('识别全部题目')
     if (width >= 769) await f.click('下一题'); else await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
     await f.page.waitForFunction(() => document.querySelector('.whole-page-review')?.textContent.includes('当前判定：答对'))
-    await f.click('本次不收录')
-    await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认本次不收录')
-    const before = f.writes.filter(write => /\/(review|collect)$/.test(write.path)).length
-    await f.click('确认错题，准备收录')
-    await f.page.waitForFunction(() => document.querySelector('.review-guidance')?.textContent.includes('判定改为答错'))
-    assert.ok(await f.page.$('.review-fields'), 'guidance opens the review form')
-    assert.equal(await f.page.$eval('.review-guidance', node => { const rect = node.getBoundingClientRect(); return document.activeElement === node && rect.top >= 0 && rect.bottom <= innerHeight }), true, 'guidance is focused and visible after the form expands')
-    assert.equal(f.writes.filter(write => /\/(review|collect)$/.test(write.path)).length, before, 'guidance does not change review or collect')
-    assert.equal(f.batch.candidates[1].review.decision, 'excluded')
-    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
-    const evidenceDir = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-harness-diagnosis', 'photo-review-guidance')
-    mkdirSync(evidenceDir, { recursive: true }); await f.page.screenshot({ path: resolve(evidenceDir, `review-guidance-${width}.png`) })
-    await f.click(null, '[data-testid=photo-review-verdict] .el-select__wrapper')
-    await f.page.keyboard.press('ArrowUp'); await f.page.keyboard.press('Enter')
-    await f.page.waitForFunction(() => document.querySelector('[data-testid=photo-review-verdict]')?.textContent.includes('答错'))
-    await f.click('确认错题，准备收录')
-    await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认，待提交收录')
-    assert.equal(f.batch.candidates[1].review.current.verdict, 'wrong')
-    await f.reload(); await f.page.waitForSelector('.whole-page-review')
-    assert.equal(f.batch.candidates[1].review.decision, 'collect')
-    await f.click('加入错题本（1道）')
+    await f.page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+    await f.page.waitForFunction(() => !document.querySelector('.collection-primary')?.disabled && document.querySelector('.collection-primary')?.textContent.includes('2道'))
+    await f.click('收录已选题目（2道）')
     await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
-    assert.deepEqual(f.writes.find(write => write.path.endsWith('/collect')).body.candidates.map(item => item.id), ['agent-c2'])
-    await f.open(); await f.page.waitForSelector('.photo-study')
-    assert.equal(f.batch.candidates[1].status, 'collected')
+    assert.equal(f.batch.candidates[1].review.current.verdict, 'correct')
+    assert.equal(f.batch.candidates[1].savedQuestionId, 'agent-c2')
+    assert.equal(f.batch.candidates[1].wrongQuestionId, null)
+    assert.equal(f.writes.filter(write => write.path.endsWith('/save-to-book')).length, 1)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+test('partial collection failure keeps the failed question visible and retries only the remainder', { skip: !base || !chrome, timeout: 45000 }, async () => {
+  const f = await openFixture(1440, fixture => { fixture.failFavoriteOnce = true })
+  try {
+    await f.click('识别全部题目'); await f.click('下一题')
+    await f.page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+    await f.page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent.includes('2道') && !document.querySelector('.collection-primary').disabled)
+    await f.click('收录已选题目（2道）')
+    await f.page.waitForFunction(() => document.querySelector('.notice.error')?.textContent.includes('合成收藏失败'))
+    assert.match(await f.page.$eval('.candidate-card.active .candidate-summary strong', node => node.textContent), /第 2 题/)
+    assert.equal(f.batch.candidates[0].status, 'collected')
+    assert.equal(f.batch.candidates[1].status, 'source_ready')
+    await f.click('收录已选题目（1道）')
+    await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
     assert.equal(f.writes.filter(write => write.path.endsWith('/collect')).length, 1)
+    assert.equal(f.writes.filter(write => write.path.endsWith('/save-to-book')).length, 2)
     assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
 })
@@ -222,7 +209,7 @@ for (const width of [1024, 1440]) test(`desktop whole-page review switches one q
     await f.click('下一题')
     await f.page.waitForFunction(() => document.querySelector('.candidate-card.active .candidate-summary strong')?.textContent.includes('第 2 题'))
     assert.match(await f.page.$eval('.desktop-question-navigation', node => node.textContent), /2\s*\/\s*3/)
-    await f.click('修改题目与判定')
+    await f.click('修改')
     await f.page.type('.review-fields textarea', ' 修改')
     await f.page.waitForFunction(() => document.querySelector('[data-testid=photo-next-question]')?.disabled)
     assert.equal(await f.page.$eval('[data-testid=photo-next-question]', node => node.disabled), true, 'unsaved edits protect the current question')
@@ -266,18 +253,18 @@ test('failed whole-page recognition stays manual until the user explicitly adds 
 test('editing a whole-page source clears its old answer and retains the original model judgment after review', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const f = await openFixture(390)
   try {
-    await f.click('识别全部题目'); await f.click('修改题目与判定')
+    await f.click('识别全部题目'); await f.click('修改')
     const title = await f.page.$('.review-fields textarea')
     await title.click({ clickCount: 3 }); await title.press('Backspace'); await title.type('重新核对：计算 1+2。')
     assert.deepEqual(await f.page.$$eval('.review-fields textarea', nodes => nodes.slice(2).map(node => node.value)), ['', ''])
     assert.equal(await f.page.$eval('[data-testid=photo-review-verdict]', node => node.textContent.trim()), '待判断')
-    assert.equal(await f.page.$$eval('.review-actions button', nodes => nodes.find(node => node.textContent === '确认错题，准备收录').disabled), false)
+    assert.equal(await f.page.$$eval('.review-actions button', nodes => nodes.some(node => node.textContent.trim() === '保存修改')), true)
     await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
     assert.equal(await f.page.$eval('.candidate-card.active .candidate-summary strong', node => node.textContent), '第 1 题', 'an unsaved review cannot disappear by selecting a different question')
     await f.click(null, '[data-testid=photo-review-verdict] .el-select__wrapper'); await f.page.keyboard.press('ArrowDown'); await f.page.keyboard.press('Enter'); await f.page.waitForFunction(() => document.querySelector('[data-testid=photo-review-verdict]')?.textContent.includes('答错'))
     const fields = await f.page.$$('.review-fields textarea'); await fields[2].type('3'); await fields[3].type('先确认题面是 1+2，再将两个数相加。')
-    await f.click('确认错题，准备收录')
-    await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认，待提交收录')
+    await f.click('保存修改')
+    await f.page.waitForFunction(() => !document.querySelector('.review-fields'))
     await f.reload(); await f.page.waitForSelector('.whole-page-review')
     assert.match(await f.page.$eval('.whole-page-review', node => node.textContent), /重新核对：计算 1\+2/)
     assert.equal(f.batch.candidates[0].review.model.correctAnswer, '2')
@@ -322,24 +309,42 @@ for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ w
   } finally { await f.browser.close() }
 })
 
-test('a fully reviewed page with no wrong answers completes without collecting anything', { skip: !base || !chrome, timeout: 30_000 }, async () => {
-  const f = await openFixture(320, fixture => {
+for (const width of [320, 1440]) test(`choice editing replaces the preview and keeps controls together at ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(width, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
-    fixture.batch.candidates = [candidate(1, 'correct'), candidate(2, 'pending')]
-    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.candidates = [{ ...candidate(1, 'wrong'), card: { title: '选择答案', type: 'single_choice', subject: '数学', userAnswer: 'B', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }] } }]
   })
   try {
-    await f.click('确认判对'); await f.page.waitForFunction(() => document.querySelector('.review-decision')?.textContent === '已确认判对')
-    await f.click(null, '.candidate-card:nth-child(2) .candidate-summary'); await f.click('本次不收录')
-    await f.click('完成本次核对'); await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
-    await f.open(); await f.page.waitForSelector('[aria-label=整理已完成]')
-    assert.equal(f.writes.some(write => /\/(collect|transcribe|verify)$/.test(write.path)), false)
-    assert.equal(f.writes.filter(write => write.path.endsWith('/complete')).length, 1)
-    assert.equal(f.batch.status, 'completed'); assert.deepEqual(f.errors, [])
+    await f.page.waitForSelector('.question-preview')
+    await f.click('修改')
+    assert.equal(await f.page.$('.question-preview'), null)
+    assert.equal(await f.page.$$eval('.option-fields', rows => rows.length), 2)
+    const geometry = await f.page.$eval('.option-fields', row => { const input = row.querySelector('input')?.closest('.el-input'), button = row.querySelector('button'); return { input: input.getBoundingClientRect().top, button: button.getBoundingClientRect().top } })
+    assert.ok(Math.abs(geometry.input - geometry.button) < 4)
+    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
+    assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
 })
 
-test('whole-page review guidance survives background view-position save', { skip: !base || !chrome, timeout: 30000 }, async () => {
+test('missing selected information reports the question without collecting it', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(320, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.candidates = [candidate(1, 'pending')]
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
+  })
+  try {
+    await f.page.waitForSelector('.whole-page-review')
+    await f.page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+    await f.page.waitForSelector('.collection-primary:not(:disabled)')
+    await f.click('收录已选题目（1道）')
+    await f.page.waitForFunction(() => document.body.textContent.includes('第 1 题信息不完整'))
+    assert.match(await f.page.$eval('.notice.error', node => node.textContent), /原作答.*参考答案.*解题说明/)
+    assert.equal(f.writes.some(write => /\/(collect|save-to-book)$/.test(write.path)), false)
+  } finally { await f.browser.close() }
+})
+
+test('selection survives background view-position save', { skip: !base || !chrome, timeout: 30000 }, async () => {
   const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
@@ -347,13 +352,12 @@ test('whole-page review guidance survives background view-position save', { skip
   })
   try {
     await f.page.waitForSelector('.whole-page-review')
-    await f.click('确认错题，准备收录')
-    await f.page.waitForSelector('.review-guidance')
+    await f.page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+    await f.page.waitForSelector('.collection-primary:not(:disabled)')
     const response = f.page.waitForResponse(response => response.url().includes('/presentation'), { timeout: 5000 })
     await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = 0; node.dispatchEvent(new Event('scroll')) })
     await response
-    await f.page.waitForFunction(() => !document.querySelector('[data-testid=photo-next-question]')?.disabled)
-    assert.match(await f.page.$eval('.review-guidance', node => node.textContent), /判定改为答错/)
-    assert.equal(f.writes.some(write => /\/(review|collect)$/.test(write.path)), false)
+    assert.equal(f.batch.candidates[0].selected, true)
+    assert.equal(f.writes.some(write => /\/(collect|save-to-book)$/.test(write.path)), false)
   } finally { await f.browser.close() }
 })

@@ -80,7 +80,7 @@ test('photo commands reject unexpected, incomplete, malformed and unbounded inpu
   }
   const reviewCheck = ajv.compile(PHOTO_REVIEW_COMMAND_SCHEMA)
   for (const value of [
-    { ...review, expectedRevision: -1 }, { ...review, decision: 'pending' }, { ...review, decision: ['excluded'] },
+    { ...review, expectedRevision: -1 }, { ...review, decision: ['excluded'] },
     { ...review, assessment: { ...review.assessment, verdict: ['wrong'] } },
     { ...review, card: { ...review.card, html: '<script/>' } },
     { ...review, card: { ...review.card, title: 'x'.repeat(16001) } },
@@ -112,6 +112,8 @@ test('photo review decoder enforces human collection evidence beyond the structu
   assert.deepEqual(decodePhotoReviewCommand(correct), correct)
   const excluded = { ...review, decision: 'excluded', card: { ...review.card, userAnswer: '' }, assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
   assert.deepEqual(decodePhotoReviewCommand(excluded), excluded)
+  const pending = { ...review, decision: 'pending', assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
+  assert.deepEqual(decodePhotoReviewCommand(pending), pending)
 })
 
 test('photo public projections reject private run state and unsupported statuses or source identities', () => {

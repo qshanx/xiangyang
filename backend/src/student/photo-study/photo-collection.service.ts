@@ -112,7 +112,7 @@ export class PhotoCollectionService {
       const remaining = await tx.photoStudyCandidate.findMany({ where: { batchId: candidate.batchId, ...(initial.batch.contractVersion >= 2 ? { status: { not: 'superseded' } } : {}) }, select: { selected: true, status: true, regions: true, source: true, review: true } })
       const pages = await tx.photoStudyPage.findMany({ where: { batchId: candidate.batchId }, select: { id: true } })
       const processedPages = new Set(remaining.flatMap(candidatePageIds))
-      if (initial.batch.collectionStyle !== 'manual_single' && remaining.every(item => wholePageResolved(item) || (initial.batch.contractVersion < 2 && !item.selected)) && pages.every(page => processedPages.has(page.id))) {
+      if (initial.batch.collectionStyle !== 'manual_single' && remaining.every(item => item.selected && item.status !== 'collected' ? false : wholePageResolved(item) || (initial.batch.contractVersion < 2 && !item.selected)) && pages.every(page => processedPages.has(page.id))) {
         await tx.photoStudyBatch.update({ where: { id: candidate.batchId }, data: { status: 'completed' } })
       }
       const result = { candidateId, wrongQuestionId: wrong.id, error: null }

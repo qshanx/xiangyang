@@ -86,7 +86,7 @@ import { canEditPhotoRegion, loadDecodedPhotoImage } from '@/modules/photo-study
 import { preparePhotoUpload } from '@/modules/photo-upload-image'
 import { captureImageTransferIdentity, createPhotoCaptureUploads, type PhotoCaptureUpload } from '@/modules/wrong-question-learning-session'
 import { photoRouteDecision } from '@/modules/photo-study-navigation'
-import { photoCandidateOnPage, photoCollectionIntent, photoError, photoEntryMode, photoSourceReady, photoReferenceReady, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type PhotoFilter, type Rect, type Region, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
+import { decodePhotoReviewCard, validPhotoChoiceAnswer, validPhotoChoiceOptions, photoCandidateOnPage, photoCollectionIntent, photoError, photoEntryMode, photoSourceReady, photoReferenceReady, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type PhotoFilter, type Rect, type Region, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
 import { decodeNotebooks, type WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 const route = useRoute(), router = useRouter()
 const mobileQuery = window.matchMedia('(max-width: 768px)')
@@ -271,12 +271,12 @@ const pageCandidates = computed(() => batch.value?.candidates.filter(item => pho
 const wholePageVisible = computed(() => pageCandidates.value.some(item => item.source?.kind === 'whole_page') && !adjusting.value)
 const inlineTeacher = computed(() => !manualSingle.value && mode.value === 'teacher')
 const showInlineStudy = computed(() => stage.value === 'review' && !!currentCandidate.value)
-const collectedCount = computed(() => batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).length || 0)
-const collectionSavedIds = computed(() => new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).map(item => item.id) || []), ...(collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.candidateId) : [])]))
+const collectedCount = computed(() => batch.value?.candidates.filter(item => item.status === 'collected' && (item.wrongQuestionId || item.savedQuestionId)).length || 0)
+const collectionSavedIds = computed(() => new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && (item.wrongQuestionId || item.savedQuestionId)).map(item => item.id) || []), ...(collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.candidateId) : [])]))
 const collectionSavedCount = computed(() => collectionSavedIds.value.size)
 const collectionFailedCount = computed(() => collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.error).length : 0)
 const collectionUnconfirmedCount = computed(() => collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.candidateIds.filter(id => !collectionReceipt.value!.results.some(item => item.candidateId === id && (item.wrongQuestionId || item.error))).length : 0)
-const remainingCollectionCandidates = computed(() => batch.value?.candidates.filter(item => !collectionSavedIds.value.has(item.id)) || [])
+const remainingCollectionCandidates = computed(() => batch.value?.candidates.filter(item => !collectionSavedIds.value.has(item.id) && item.status !== 'excluded' && item.review?.decision !== 'excluded') || [])
 const showCollectionResult = computed(() => (compactCollection.value || manualSingle.value && collectionReceipt.value?.pendingRead) && stage.value === 'review' && !adjusting.value && !collectionReviewOpen.value && (collectionSavedCount.value > 0 || !!collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id))
 function continueCollectionReview() { if (busy.value || collectionReceipt.value?.pendingRead) return; collectionReviewOpen.value = true; const next = remainingCollectionCandidates.value[0]; if (next) selectCandidate(next.id); reviewFilter.value = 'all' }
 async function retryReadCollection() {
@@ -568,7 +568,7 @@ async function completeReviewed() {
   if (completionIntent?.batchId !== batch.value.id || completionIntent.revision !== batch.value.revision) completionIntent = { batchId: batch.value.id, revision: batch.value.revision, requestId: crypto.randomUUID() }
   const intent = completionIntent
   busy.value = true; error.value = ''; activity.value = '正在完成本次核对…'
-  try { setBatch(await photoStudyApi.complete(intent.batchId, intent.revision, intent.requestId)); completionIntent = null }
+  try { setBatch(await (batch.value?.candidates.some(item => item.source?.kind === 'whole_page') ? photoStudyApi.completeSelection(intent.batchId, intent.revision, intent.requestId) : photoStudyApi.complete(intent.batchId, intent.revision, intent.requestId))); completionIntent = null }
   catch (cause) {
     error.value = photoError(cause)
     try { const view = await photoStudyApi.batch(intent.batchId); setBatch(view); if (view.status === 'completed') { completionIntent = null; error.value = '' } } catch { /* Keep the command identity until the server confirms completion. */ }
@@ -833,7 +833,7 @@ async function completeManual() {
   const intent = completionIntent
   busy.value = true; activity.value = '正在完成整理…'; error.value = ''
   let completed = false
-  try { setBatch(await photoStudyApi.complete(intent.batchId, intent.revision, intent.requestId)); completionIntent = null; completed = true }
+  try { setBatch(await (batch.value?.candidates.some(item => item.source?.kind === 'whole_page') ? photoStudyApi.completeSelection(intent.batchId, intent.revision, intent.requestId) : photoStudyApi.complete(intent.batchId, intent.revision, intent.requestId))); completionIntent = null; completed = true }
   catch (cause) {
     error.value = photoError(cause)
     try { const view = await photoStudyApi.batch(intent.batchId); if (!hasLocalChanges()) { setBatch(view); if (view.status === 'completed') { completionIntent = null; completed = true } else if (view.revision !== intent.revision) completionIntent = null } }
@@ -897,7 +897,80 @@ async function createNotebook(name: string) { if (busy.value || pending.length |
 // A final collection click is the human check. Unknown verify outcomes keep their
 // original request identity, so a retry cannot accidentally create a second check.
 const collectionChecks = new Map<string, { candidate: CandidateView; batchRevision: number; verification: PhotoVerification; requestId: string }>()
+const wholeSubmitKeys = new Map<string, { revision: number; batchRevision: number; key: string }>()
+async function collectWholePage(ids: string[]) {
+  if (!batch.value || busy.value || hasLocalChanges()) return
+  await persistViewState()
+  if (!batch.value || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  const problems = ids.flatMap(id => {
+    const item = batch.value!.candidates.find(candidate => candidate.id === id)
+    if (!item) return [{ id, fields: ['题目'] }]
+    if (item.source?.kind !== 'whole_page') return !needsEditedRecheck(item) && !collectionVerification(item) ? [{ id, fields: ['完整题面'] }] : []
+    const card = item.card, review = item.review, fields: string[] = []
+    if (!card?.title?.trim()) fields.push('题干')
+    if (!card?.type) fields.push('题型')
+    if (card && ['single_choice', 'multiple_choice'].includes(card.type) && (card.options.length < 2 || !validPhotoChoiceOptions(card.options))) fields.push('选项')
+    if (!card?.userAnswer?.trim()) fields.push('原作答')
+    if (!review?.current.correctAnswer.trim()) fields.push('参考答案')
+    else if (card && !validPhotoChoiceAnswer(card, review.current.correctAnswer)) fields.push('与选项不匹配的参考答案')
+    if (!review?.current.analysis.trim()) fields.push('解题说明')
+    if (card && !decodePhotoReviewCard(card) && !fields.length) fields.push('题目信息')
+    return fields.length ? [{ id, fields }] : []
+  })
+  if (problems.length) {
+    selectCandidate(problems[0].id)
+    error.value = problems.map(problem => `第 ${batch.value!.candidates.findIndex(item => item.id === problem.id) + 1} 题信息不完整：${problem.fields.join('、')}`).join('；') + '。请修改后再收录。'
+    return
+  }
+  collectionReviewOpen.value = true
+  const selectRemaining = () => { const next = batch.value?.candidates.find(item => ids.includes(item.id) && item.status !== 'collected'); if (next) selectCandidate(next.id, false) }
+  busy.value = true; error.value = ''; activity.value = '正在收录所选题目…'
+  try {
+    for (const id of ids) {
+      let candidate = batch.value!.candidates.find(item => item.id === id)!
+      if (candidate.status === 'collected') continue
+      if (candidate.source?.kind !== 'whole_page' || candidate.review!.current.verdict === 'wrong') {
+        if (candidate.source?.kind !== 'whole_page') {
+          await recheckEdited(candidate)
+          candidate = batch.value!.candidates.find(item => item.id === id)!
+          if (!candidate.verification?.complete || !candidate.verification.structureConfirmed || candidate.verification.missing.length) {
+            const verification = sourceVerification(candidate)
+            if (!verification) throw new Error('题目信息仍不完整，请修改或补拍。')
+            setBatch(await photoStudyApi.verify(batch.value!, candidate, verification, crypto.randomUUID()))
+            candidate = batch.value!.candidates.find(item => item.id === id)!
+          }
+        } else if (candidate.review!.decision !== 'collect') {
+          const command = { expectedRevision: candidate.revision, expectedBatchRevision: batch.value!.revision, requestId: crypto.randomUUID(), card: candidate.card!, assessment: candidate.review!.current, decision: 'collect' as const }
+          setBatch(await photoStudyApi.review(id, command))
+          candidate = batch.value!.candidates.find(item => item.id === id)!
+        }
+        const intent = photoCollectionIntent(batch.value!, [id], null)!
+        const results = await photoStudyApi.collect(intent)
+        if (!results[0]?.wrongQuestionId || results[0].error) throw new Error(results[0]?.error || '收录未完成，请重试')
+      } else {
+        const previous = wholeSubmitKeys.get(id)
+        const intent = previous?.revision === candidate.revision && previous.batchRevision === batch.value!.revision ? previous : { revision: candidate.revision, batchRevision: batch.value!.revision, key: crypto.randomUUID() }
+        wholeSubmitKeys.set(id, intent)
+        await photoStudyApi.saveFavorite(candidate, batch.value!, intent.key)
+        wholeSubmitKeys.delete(id)
+      }
+      setBatch(await photoStudyApi.batch(batch.value!.id))
+    }
+    if (batch.value!.status !== 'completed') setBatch(await photoStudyApi.completeSelection(batch.value!.id, batch.value!.revision, crypto.randomUUID()))
+  } catch (cause) {
+    error.value = photoError(cause)
+    try {
+      if (!batch.value) return
+      setBatch(await photoStudyApi.batch(batch.value.id))
+      if (!ids.every(id => batch.value!.candidates.some(item => item.id === id && item.status === 'collected'))) { selectRemaining(); return }
+      if (batch.value.status !== 'completed') setBatch(await photoStudyApi.completeSelection(batch.value.id, batch.value.revision, crypto.randomUUID()))
+      error.value = ''
+    } catch { selectRemaining(); return /* Preserve the last confirmed view for retry. */ }
+  } finally { busy.value = false; activity.value = '' }
+  if (batch.value?.status === 'completed') await goNotebook()
+}
 async function collect(ids: string[]) {
+  if (batch.value?.candidates.some(item => item.source?.kind === 'whole_page')) { await collectWholePage(ids); return }
   if (collectionReceipt.value?.pendingRead) return
   await persistViewState()
   if (!batch.value || !ids.length || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
@@ -967,7 +1040,7 @@ async function collect(ids: string[]) {
 async function goNotebook() {
   const receipt = collectionReceipt.value
   const ids = [...new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).map(item => item.wrongQuestionId!) || []), ...(receipt && receipt.batchId === batch.value?.id ? receipt.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.wrongQuestionId!) : [])])]
-  await router.push({ path: '/student/wrong-book', query: { book: 'list', status: 'pending', collected: ids.length ? ids.join(',') : undefined, notebook: batch.value?.targetNotebookId ? String(batch.value.targetNotebookId) : undefined } })
+  await router.push({ path: '/student/wrong-book', query: { book: 'list', status: batch.value?.candidates.some(item => item.savedQuestionId) ? (ids.length ? 'all' : 'saved') : 'pending', collected: ids.length ? ids.join(',') : undefined, notebook: batch.value?.targetNotebookId ? String(batch.value.targetNotebookId) : undefined } })
 }
 async function completeModeSwitch(value: PhotoMode) {
   if (busy.value || hasLocalChanges()) return

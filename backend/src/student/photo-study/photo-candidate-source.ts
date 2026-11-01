@@ -22,7 +22,7 @@ export function candidatePageIds(candidate: CandidateSource): string[] {
   return source ? [source.pageId] : (Array.isArray(candidate.regions) ? candidate.regions as Region[] : []).map(region => region.pageId)
 }
 export function wholePageResolved(candidate: CandidateSource): boolean {
-  if (candidate.status === 'collected') return true
+  if (candidate.status === 'collected' || candidate.status === 'excluded') return true
   const review = wholePageReview(candidate)
   return review?.decision === 'correct' || review?.decision === 'excluded'
 }

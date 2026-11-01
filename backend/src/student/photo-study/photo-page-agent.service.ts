@@ -141,7 +141,7 @@ export class PhotoPageAgentService {
           const evidence = { complete, missing: item.missing, answerStatus: item.answerStatus, source: 'image' }
           const card = { ...item.card, correctAnswer: current.correctAnswer, analysis: current.analysis, difficulty: 2, knowledgePoints: [], stepHints: [], pitfalls: [], variants: [], errorReason: '', remediation: '', recognitionEvidence: evidence }
           await tx.photoStudyCandidate.create({ data: { batchId: page.batchId, regions: [], displayOrder: page.order * 20 + index, source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, review: json({ model: item.assessment, current, decision: 'pending' }), card: json(card), rawCard: json({ ...card, correctAnswer: item.assessment.correctAnswer, analysis: item.assessment.analysis }), recognitionEvidence: evidence,
-            selected: ready && current.verdict === 'wrong', status: ready ? 'ready' : 'needs_review', error: complete ? null : item.missing.join('；') || '题面不完整，请人工框选或补录。' } })
+            selected: current.verdict === 'wrong', status: ready ? 'ready' : 'needs_review', error: complete ? null : item.missing.join('；') || '题面不完整，请人工框选或补录。' } })
         }
       }
       input.signal.throwIfAborted()

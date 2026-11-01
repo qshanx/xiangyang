@@ -190,6 +190,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
           for (const [index, item] of candidates.entries()) { item.status = 'collected'; item.wrongQuestionId = 80 + index; item.revision++; receipts.push({ candidateId: item.id, wrongQuestionId: item.wrongQuestionId, error: null }) }
           batch.status = 'completed'; batch.revision++; return void reply(receipts)
         }
+        if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
         if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
         return void reply([])
       } catch (error) { errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
@@ -357,7 +358,8 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
     if (path.endsWith('/collect')) { const body = JSON.parse(request.postData()); assert.equal(body.targetNotebookId, chooseNotebook ? 7 : null); assert.equal(body.expectedBatchRevision, batch.revision); assert.deepEqual(body.candidates, [{ id: candidate.id, expectedRevision: candidate.revision }]); assert.ok(body.requestId); assert.ok(candidate.verification?.structureConfirmed); assert.equal(manifests.length, 0, 'one explicit final action writes one collection'); manifests.push(body); calls.push('collect'); candidate.status = 'collected'; candidate.wrongQuestionId = 42; candidate.revision++; batch.status = 'completed'; batch.revision++; return reply([{ candidateId: candidate.id, wrongQuestionId: 42, error: null }]) }
     if (path.endsWith(`/${batch.id}`) && request.method() === 'GET') return reply(batch)
     if (path.endsWith('/presentation')) { const body = JSON.parse(request.postData()); assert.equal(body.expectedRevision, batch.revision); batch.viewState = body.viewState; batch.revision++; return reply(batch) }
-    if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
+    if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
+        if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
     return reply([])
    } catch (error) { handlerErrors.push(error.message); return request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }
   })

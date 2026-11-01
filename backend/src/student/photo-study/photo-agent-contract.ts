@@ -15,7 +15,7 @@ export type PhotoReviewCard = {
 }
 export type PhotoReviewCommand = {
   expectedRevision: number; expectedBatchRevision: number; requestId: string
-  card: PhotoReviewCard; assessment: PhotoAssessment; decision: Exclude<PhotoReviewDecision, 'pending'>
+  card: PhotoReviewCard; assessment: PhotoAssessment; decision: PhotoReviewDecision
 }
 
 const text = (maxLength: number, minLength = 0) => ({ type: 'string', minLength, maxLength })
@@ -26,7 +26,7 @@ const photoQuestionTypes = ['short_answer', 'fill_blank', 'single_choice', 'mult
 export const PHOTO_ASSESSMENT_SCHEMA = exact({ analysis: text(8000), correctAnswer: text(4000), verdict: { enum: ['correct', 'wrong', 'pending'] } })
 export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { type: 'string', enum: photoQuestionTypes }, subject: { anyOf: [text(80), { type: 'null' }] }, options: { type: 'array', maxItems: 8, items: exact({ label: text(10, 1), content: text(4000, 1) }) }, userAnswer: text(8000) })
 export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: revision, requestId })
-export const PHOTO_REVIEW_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['collect', 'correct', 'excluded'] } })
+export const PHOTO_REVIEW_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
 export const PHOTO_SOURCE_SCHEMA = exact({ kind: { const: 'whole_page' }, pageId: text(36, 36), questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: text(80, 1) })
 export const PHOTO_REVIEW_SCHEMA = exact({ model: PHOTO_ASSESSMENT_SCHEMA, current: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
 export const PHOTO_PAGE_AGENT_SCHEMA = exact({ status: { enum: ['running', 'ready', 'failed', 'uncertain', 'cancelled'] }, requestId, deadlineAt: text(40, 1), message: { anyOf: [text(1000), { type: 'null' }] } })
@@ -58,7 +58,7 @@ export function decodePhotoReviewCard(value: unknown): PhotoReviewCard | null {
   return value as PhotoReviewCard
 }
 export function decodePhotoReviewCommand(value: unknown): PhotoReviewCommand | null {
-  if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'card', 'assessment', 'decision']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId }) || !decodePhotoReviewCard(value.card) || !decodePhotoAssessment(value.assessment) || typeof value.decision !== 'string' || !['collect', 'correct', 'excluded'].includes(value.decision)) return null
+  if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'card', 'assessment', 'decision']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId }) || !decodePhotoReviewCard(value.card) || !decodePhotoAssessment(value.assessment) || typeof value.decision !== 'string' || !['pending', 'collect', 'correct', 'excluded'].includes(value.decision)) return null
   const assessment = decodePhotoAssessment(value.assessment)!, card = decodePhotoReviewCard(value.card)!
   if (value.decision === 'collect' && (assessment.verdict !== 'wrong' || !assessment.correctAnswer.trim() || !assessment.analysis.trim() || !card.userAnswer.trim())) return null
   if (value.decision === 'correct' && assessment.verdict !== 'correct') return null

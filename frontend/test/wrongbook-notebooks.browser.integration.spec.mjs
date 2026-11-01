@@ -207,7 +207,7 @@ test('一个下拉框选择与搜索错题本，搜索不改变题目范围，�
       await page.waitForSelector(picker, { visible: true })
       await page.waitForFunction(() => document.querySelectorAll('.question-row').length === 2)
       assert.doesNotMatch(await page.$eval('.question-list', e => e.textContent), /\d+ 道错题|最近收录在前/, '列表不重复显示数量与不可操作的排序提示')
-      assert.deepEqual(await page.$$eval('.statuses button', es => es.map(e => e.textContent.trim())), ['待订正 2', '已订正 0', '全部 2'], '保留顶部状态数量')
+      assert.deepEqual(await page.$$eval('.statuses button', es => es.map(e => e.textContent.trim())), ['待订正 2', '已订正 0', '收藏题 0', '全部 2'], '保留错题状态数量并区分收藏题')
       assert.equal(await page.$eval('.question-list', e => e.firstElementChild.classList.contains('question-row')), true, '卡片前没有标题占位')
       assert.equal(await page.$('.advanced-filters'), null)
       assert.equal(await page.$('.mobile-search-row'), null)

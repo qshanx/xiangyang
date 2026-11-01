@@ -20,6 +20,18 @@ export class PhotoStudyController {
     return id
   }
 
+  @Get('saved-questions')
+  @Header('Cache-Control', 'private, no-store')
+  savedQuestions(@Req() req: any) { return this.photos.listFavorites(this.studentId(req)) }
+
+  @Post('candidates/:id/save-to-book')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  saveFavorite(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; expectedBatchRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'expectedBatchRevision', 'requestId'].includes(key))) throw new BadRequestException('收藏请求无效')
+    return this.photos.saveFavorite(this.studentId(req), id, body.expectedRevision, body.expectedBatchRevision, body.requestId)
+  }
+
   @Post('batches')
   @Header('Cache-Control', 'private, no-store')
   create(@Req() req: any, @Body() body: { mode?: PhotoMode; requestId: string; targetNotebookId?: number | null; collectionStyle?: CollectionStyle }) {
@@ -182,6 +194,14 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   abandon(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
     return this.photos.abandon(this.studentId(req), id, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/complete-selection')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  completeSelection(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
+    if (!body || Object.keys(body).some(key => !['expectedRevision', 'requestId'].includes(key))) throw new BadRequestException('完成请求无效')
+    return this.photos.complete(this.studentId(req), id, body.expectedRevision, body.requestId, true)
   }
 
   @Post('batches/:id/complete')
