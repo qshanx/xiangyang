@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import Ajv from 'ajv'
+import { validPhotoChoiceAnswer } from '../src/student/photo-study/photo-choice-options'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
 import {
   PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
@@ -22,6 +23,15 @@ const source: WholePageSource = { kind: 'whole_page', pageId: '11111111-1111-411
 const assessment: WholePageReview = { model: review.assessment, current: review.assessment, decision: 'pending' }
 const agent: PhotoPageAgentView = { status: 'ready', requestId: transcribe.requestId, deadlineAt: '2026-10-26T00:00:00.000Z', message: null }
 const wire = (value: unknown) => JSON.parse(JSON.stringify(value))
+
+test('compact multiple-choice references match individual labels without weakening cardinality or identity', () => {
+  const card = { type: 'multiple_choice', options: ['A', 'B', 'C', 'D'].map(label => ({ label })) }
+  for (const answer of ['ACD', 'acd', 'A,C,D', 'A C D', 'A、C、D']) assert.equal(validPhotoChoiceAnswer(card, answer), true, answer)
+  for (const answer of ['AAC', 'A,A', 'ACE', '', null]) assert.equal(validPhotoChoiceAnswer(card, answer), false, String(answer))
+  assert.equal(validPhotoChoiceAnswer({ ...card, type: 'single_choice' }, 'ACD'), false)
+  assert.equal(validPhotoChoiceAnswer({ ...card, options: [{ label: 'AB' }, { label: 'CD' }] }, 'AB,CD'), true)
+  assert.equal(validPhotoChoiceAnswer({ ...card, options: [{ label: 'AB' }, { label: 'CD' }] }, 'ABCD'), false)
+})
 
 test('saved-question wire commands, receipts and lists share exact schemas and decoders', () => {
   const id = source.pageId

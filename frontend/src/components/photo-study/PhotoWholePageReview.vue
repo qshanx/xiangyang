@@ -2,7 +2,7 @@
   <section class="whole-page-review" aria-label="整页题目核对">
     <p class="model-verdict">模型初判：{{ verdictLabel(candidate.review?.model.verdict) }}。请对照整页原图核对。</p>
     <div v-if="!editing" class="question-preview">
-      <div class="rich-question" v-html="renderRichMarkdown(card.title)" />
+      <div class="rich-question" v-html="renderRichMarkdown(previewTitle)" />
       <div v-for="option in card.options" :key="option.label" class="option"><b>{{ option.label }}</b><span v-html="renderRichInline(option.content)" /></div>
       <p>原作答：<span v-if="card.userAnswer.trim()" v-html="renderRichInline(card.userAnswer)" /><span v-else>未识别到，请核对或补录</span></p>
       <p>当前判定：{{ verdictLabel(assessment.verdict) }}</p>
@@ -42,6 +42,14 @@ const copyCard = () => structuredClone({ ...props.candidate.card!, options: prop
 const card = ref<EditableCard>(copyCard()), assessment = ref<PhotoAssessment>({ ...props.candidate.review!.current })
 const editing = ref(false), sourceChanged = ref(false)
 const locked = computed(() => props.busy || props.readonly)
+// Suppress only an exact trailing copy of all structured options; keep source/edit text intact.
+const previewTitle = computed(() => {
+  if (!card.value.options.length || !validPhotoChoiceOptions(card.value.options)) return card.value.title
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')
+  const options = card.value.options.map(option => `${escape(option.label)}\\s*[.．、:：)）]\\s*${escape(option.content.trim())}`).join('\\s*')
+  const repeated = new RegExp(`(?:^|\\n)${options}\\s*$`, 'u').exec(card.value.title)
+  return repeated ? card.value.title.slice(0, repeated.index).trimEnd() : card.value.title
+})
 const validCard = computed(() => !!decodePhotoReviewCard(card.value) && validPhotoChoiceOptions(card.value.options) && (!['single_choice', 'multiple_choice'].includes(card.value.type) || card.value.options.length >= 2))
 const dirty = computed(() => JSON.stringify(card.value) !== JSON.stringify(props.candidate.card) || JSON.stringify(assessment.value) !== JSON.stringify(props.candidate.review!.current))
 function verdictLabel(value: string | undefined) { return value === 'wrong' ? '答错' : value === 'correct' ? '答对' : '待判断' }

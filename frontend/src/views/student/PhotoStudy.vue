@@ -118,7 +118,7 @@ const busy = computed({ get: () => activeOperation.value || recognitionSyncPendi
 const reviewBatch = computed<BatchView | null>(() => batch.value && ({ ...batch.value, candidates: batch.value.candidates.map(item => recognizedCandidate.value?.id === item.id ? recognizedCandidate.value : recognizingCandidateId.value === item.id ? { ...item, status: 'recognizing' as const } : item) }))
 const collectionReceipt = ref<{ batchId: string; results: CollectionResult[]; candidateIds: string[]; pendingRead: boolean } | null>(null), collectionReviewOpen = ref(false)
 const initializing = ref(true), activity = ref(''), error = ref(''), saveError = ref(''), collectionMessage = ref(''), cardDirty = ref(false), saving = ref(false)
-const patchQueue = createPhotoSaveQueue((batchId, candidate, intent) => photoStudyApi.patchCandidate(batchId, candidate, intent.patch, intent.requestId).catch(cause => { throw new Error(photoError(cause)) }), view => { batch.value = view }, message => { saveError.value = message; if (message) error.value = message }, () => { saving.value = patchQueue.saving })
+const patchQueue = createPhotoSaveQueue(async (batchId, candidate, intent) => { await viewSavePromise; if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId) throw new Error('页面或登录身份已变化，已停止保存。'); return photoStudyApi.patchCandidate(batchId, candidate, intent.patch, intent.requestId).catch(cause => { throw new Error(photoError(cause)) }) }, view => { batch.value = view }, message => { saveError.value = message; if (message) error.value = message }, () => { saving.value = patchQueue.saving })
 const pending = patchQueue.pending
 const unsaved = computed(() => !!singleDraft.value || saving.value || !!saveError.value || cardDirty.value || !!pending.length || viewPending.value)
 const hasLocalChanges = () => patchQueue.hasUnsaved || cardDirty.value || !!singleDraft.value
@@ -258,6 +258,7 @@ const workspaceElement = ref<HTMLElement | null>(null)
 let scrollContainer: HTMLElement | null = null
 const reviewFilter = ref<PhotoFilter>('all')
 let viewTimer: ReturnType<typeof setTimeout> | null = null
+let viewSavePromise: Promise<void> | null = null
 let referenceTimer: ReturnType<typeof setTimeout> | null = null
 let referenceGeneration = 0, referenceReading = false
 const referenceRouteChanging = ref(false)
@@ -289,6 +290,7 @@ async function retryReadCollection() {
   if (!receipt.pendingRead && !receipt.results.some(item => item.error) && !collectionUnconfirmedCount.value) await goNotebook()
 }
 async function createManualCandidate(pageId: string, fresh = false) {
+  if (!await waitForViewSave()) return
   if (!batch.value) return
   if (fresh && !manualCandidateIntent) manualCandidateIntent = { pageId, revision: batch.value.revision, requestId: crypto.randomUUID(), previousIds: batch.value.candidates.map(item => item.id) }
   const latestView = await photoStudyApi.batch(batch.value.id)
@@ -378,6 +380,7 @@ async function updateRoute(view: BatchView) {
 async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, requestedNotebook.value, manualSingle.value ? 'manual_single' : undefined); if (disposed || !captureIdentityCurrent()) throw new Error('登录身份已变化，已停止上传。'); setBatch(created); await updateRoute(created); return created }
 function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type)) { error.value = '请选择 JPEG、PNG 或 WebP 图片。'; return false }; return true }
 async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
+  if (!await waitForViewSave()) return
   if (!captureIdentityCurrent() || uploadRecoveryBlocked.value || uploadLocked.value || batchLoadFailed.value || initializing.value || busy.value || pending.length || saveError.value || (!retry && failedUploads.value.length) || !files.length || (manualSingle.value && stage.value !== 'capture')) return
   const uploads = files
   const singleUpload = !manualSingle.value && mode.value !== 'solve' && (singleQuestion.value || !!singleDraft.value)
@@ -550,6 +553,7 @@ async function manualFallback() {
 }
 const wholeReviewIntents = new Map<string, PhotoReviewCommand>()
 async function reviewWholePage(id: string, card: EditableCard, assessment: PhotoAssessment, decision: PhotoReviewCommand['decision']) {
+  if (!await waitForViewSave()) return
   const candidate = batch.value?.candidates.find(item => item.id === id)
   if (!batch.value || !candidate?.source || busy.value || pending.length || saveError.value) return
   const previous = wholeReviewIntents.get(id)
@@ -564,6 +568,7 @@ async function reviewWholePage(id: string, card: EditableCard, assessment: Photo
   } finally { busy.value = false; activity.value = '' }
 }
 async function completeReviewed() {
+  if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   if (completionIntent?.batchId !== batch.value.id || completionIntent.revision !== batch.value.revision) completionIntent = { batchId: batch.value.id, revision: batch.value.revision, requestId: crypto.randomUUID() }
   const intent = completionIntent
@@ -586,6 +591,7 @@ async function locatePages(pageIds: string[]) {
   }
 }
 async function finishCapture(explicitCandidateId?: string) {
+  if (!await waitForViewSave()) return
   if (initializing.value || !batch.value?.pages.length || busy.value || hasLocalChanges() || failedUploads.value.length || uploadRecoveryBlocked.value) return
   busy.value = true; error.value = ''; activity.value = '正在准备题目…'
   try {
@@ -637,6 +643,7 @@ async function recheckEdited(candidate: CandidateView): Promise<CandidateView> {
   return current
 }
 async function resumeCapture() {
+  if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   busy.value = true
   try { setBatch(await photoStudyApi.acquisition(batch.value, 'resume')); collectionReviewOpen.value = true; stage.value = 'capture'; cameraVisible.value = mobile.value }
@@ -644,6 +651,7 @@ async function resumeCapture() {
   finally { busy.value = false }
 }
 async function changePages(index: number, action: 'remove' | 'up' | 'down') {
+  if (!await waitForViewSave()) return
   if (!batch.value || batch.value.candidates.length || busy.value || hasLocalChanges()) return
   const ids = batch.value.pages.map(page => page.id)
   if (action === 'remove') ids.splice(index, 1)
@@ -661,7 +669,7 @@ function sameViewState(left: BatchViewState, right?: BatchViewState | null) {
 }
 function scheduleViewState() {
   if (!batch.value || manualSingle.value || disposed) return
-  if (!busy.value && sameViewState(currentViewState(), batch.value.viewState)) { viewPending.value = false; if (viewTimer) clearTimeout(viewTimer); viewTimer = null; return }
+  if (!viewSavePromise && !busy.value && sameViewState(currentViewState(), batch.value.viewState)) { viewPending.value = false; if (viewTimer) clearTimeout(viewTimer); viewTimer = null; return }
   viewPending.value = true
   if (viewTimer) clearTimeout(viewTimer)
   viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
@@ -682,18 +690,33 @@ async function selectAndLearn(id: string) {
 function closeCamera() { if (!manualSingle.value && batch.value?.pages.length) cameraVisible.value = false; else close() }
 function previewCapturedPage(index: number) { const page = batch.value?.pages[index]; if (!page) return; if (manualSingle.value) previewIndex.value = index; else { cameraVisible.value = false; selectPage(page.id) } }
 function setReviewFilter(value: PhotoFilter) { reviewFilter.value = value; scheduleViewState() }
+async function waitForViewSave() {
+  const id = batch.value?.id
+  await viewSavePromise
+  return !disposed && captureIdentityCurrent() && batch.value?.id === id
+}
 async function persistViewState() {
-  if (!batch.value || !viewPending.value || busy.value || hasLocalChanges()) return
+  if (viewSavePromise) await viewSavePromise
+  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || hasLocalChanges()) return
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null }
   const viewState = currentViewState()
   if (sameViewState(viewState, batch.value.viewState)) { viewPending.value = false; return }
-  busy.value = true; activity.value = '正在保存本次上传的查看位置…'
-  try { const view = await photoStudyApi.presentation(batch.value, { viewState }); setBatch(view); viewPending.value = !sameViewState(currentViewState(), viewState) }
-  catch (cause) { error.value = '查看位置未保存：' + photoError(cause) }
-  finally { busy.value = false; activity.value = ''; if (viewPending.value && !error.value) scheduleViewState() }
+  const current = batch.value
+  const stillCurrent = () => !disposed && captureIdentityCurrent() && batch.value?.id === current.id
+  viewSavePromise = (async () => {
+    try {
+      const view = await photoStudyApi.presentation(current, { viewState })
+      if (!stillCurrent()) return
+      patchQueue.reconcile(view)
+      viewPending.value = !sameViewState(currentViewState(), viewState)
+    } catch (cause) { if (stillCurrent()) error.value = '查看位置未保存：' + photoError(cause) }
+  })()
+  try { await viewSavePromise }
+  finally { viewSavePromise = null; if (stillCurrent() && viewPending.value && !error.value) scheduleViewState() }
 }
 function recordScroll() { if (stage.value === 'review') scheduleViewState() }
 async function reorderQuestions(id: string, direction: number) {
+  if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   const ids = batch.value.candidates.map(item => item.id), index = ids.indexOf(id), next = index + direction
   if (index < 0 || next < 0 || next >= ids.length) return
@@ -704,6 +727,7 @@ async function reorderQuestions(id: string, direction: number) {
   finally { busy.value = false }
 }
 async function changeStructure(ids: string[], groups: Array<{ regions: Region[] }>) {
+  if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   const candidates = batch.value.candidates.filter(item => ids.includes(item.id))
   if (candidates.some(item => item.sessionId || item.wrongQuestionId)) { structureConfirmation.value = { batch: JSON.parse(JSON.stringify(batch.value)), candidates: JSON.parse(JSON.stringify(candidates)), groups: JSON.parse(JSON.stringify(groups)), requestId: crypto.randomUUID() }; return }
@@ -713,6 +737,7 @@ async function changeStructure(ids: string[], groups: Array<{ regions: Region[] 
   finally { busy.value = false; activity.value = '' }
 }
 async function confirmStructureRevision() {
+  if (!await waitForViewSave()) return
   const intent = structureConfirmation.value
   if (!intent || busy.value || hasLocalChanges()) return
   busy.value = true; error.value = ''; activity.value = '正在建立后继题面…'
@@ -845,8 +870,9 @@ async function retryLocate() { if (mode.value === 'collect' && !manualSingle.val
 function chooseFiles(event: Event) { const input = event.target as HTMLInputElement; const files = [...(input.files || [])]; input.value = ''; void uploadFiles(files) }
 function dropFiles(event: DragEvent) { const files = [...(event.dataTransfer?.files || [])].filter(file => file.type.startsWith('image/')); void uploadFiles(files) }
 function pasteFile(event: ClipboardEvent) { const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file').map(item => item.getAsFile()).filter((file): file is File => !!file); if (files.length) { event.preventDefault(); void uploadFiles(files) } }
-async function addRegion() { if (!batch.value || !currentPage.value || !canEditPhotoRegion(imageStates[currentPage.value.id]) || busy.value || hasLocalChanges()) return; busy.value = true; try { const page = currentPage.value, previousIds = new Set(batch.value.candidates.map(item => item.id)); const view = await photoStudyApi.addCandidate(batch.value, [{ pageId: page.id, rect: { x: 0, y: 0, width: page.width, height: page.height } }]); const added = view.candidates.filter(item => !previousIds.has(item.id)); setBatch(view); if (added.length !== 1) { candidateId.value = null; throw new Error('新题框未能唯一确认，请重新选择题目区域。') }; selectCandidate(added[0].id) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
+async function addRegion() { if (!await waitForViewSave()) return; if (!batch.value || !currentPage.value || !canEditPhotoRegion(imageStates[currentPage.value.id]) || busy.value || hasLocalChanges()) return; busy.value = true; try { const page = currentPage.value, previousIds = new Set(batch.value.candidates.map(item => item.id)); const view = await photoStudyApi.addCandidate(batch.value, [{ pageId: page.id, rect: { x: 0, y: 0, width: page.width, height: page.height } }]); const added = view.candidates.filter(item => !previousIds.has(item.id)); setBatch(view); if (added.length !== 1) { candidateId.value = null; throw new Error('新题框未能唯一确认，请重新选择题目区域。') }; selectCandidate(added[0].id) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 async function splitCandidateFrame(id: string) {
+  if (!await waitForViewSave()) return
   if (!batch.value || !currentPage.value || busy.value || hasLocalChanges()) return
   const candidate = batch.value.candidates.find(item => item.id === id)
   const stems = candidate?.regions.filter(region => region.pageId === currentPage.value!.id && (!region.role || region.role === 'stem')) || []
@@ -891,14 +917,15 @@ async function retryReadRecognition() {
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
-async function recognize(id: string) { const item = batch.value?.candidates.find(candidate => candidate.id === id); if (!item || busy.value || pending.length || saveError.value) return; busy.value = true; activity.value = '正在识别题目…'; error.value = ''; try { const result = await recognizeCandidate(item); if (result.status === 'failed') error.value = result.error || '识别不完整，请调整题框后重试。' } catch (cause) { error.value = photoError(cause); if (!recognitionSyncPending.value) await checkLatest() } finally { busy.value = false; activity.value = '' } }
-async function setTarget(id: number | null) { if (!batch.value || busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const view = await photoStudyApi.target(batch.value, id); setBatch(view); await updateRoute(view) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
-async function createNotebook(name: string) { if (busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const book = await photoStudyApi.createNotebook(name); notebooks.value = [...notebooks.value, book]; if (batch.value) { const view = await photoStudyApi.target(batch.value, book.id); setBatch(view); await updateRoute(view) } } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
+async function recognize(id: string) { if (!await waitForViewSave()) return; const item = batch.value?.candidates.find(candidate => candidate.id === id); if (!item || busy.value || pending.length || saveError.value) return; busy.value = true; activity.value = '正在识别题目…'; error.value = ''; try { const result = await recognizeCandidate(item); if (result.status === 'failed') error.value = result.error || '识别不完整，请调整题框后重试。' } catch (cause) { error.value = photoError(cause); if (!recognitionSyncPending.value) await checkLatest() } finally { busy.value = false; activity.value = '' } }
+async function setTarget(id: number | null) { if (!await waitForViewSave()) return; if (!batch.value || busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const view = await photoStudyApi.target(batch.value, id); setBatch(view); await updateRoute(view) } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
+async function createNotebook(name: string) { if (!await waitForViewSave()) return; if (busy.value || pending.length || saveError.value || collectedCount.value) return; busy.value = true; try { const book = await photoStudyApi.createNotebook(name); notebooks.value = [...notebooks.value, book]; if (batch.value) { const view = await photoStudyApi.target(batch.value, book.id); setBatch(view); await updateRoute(view) } } catch (cause) { error.value = photoError(cause) } finally { busy.value = false } }
 // A final collection click is the human check. Unknown verify outcomes keep their
 // original request identity, so a retry cannot accidentally create a second check.
 const collectionChecks = new Map<string, { candidate: CandidateView; batchRevision: number; verification: PhotoVerification; requestId: string }>()
 const wholeSubmitKeys = new Map<string, { revision: number; batchRevision: number; key: string }>()
 async function collectWholePage(ids: string[]) {
+  if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   await persistViewState()
   if (!batch.value || busy.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
@@ -970,6 +997,7 @@ async function collectWholePage(ids: string[]) {
   if (batch.value?.status === 'completed') await goNotebook()
 }
 async function collect(ids: string[]) {
+  if (!await waitForViewSave()) return
   if (batch.value?.candidates.some(item => item.source?.kind === 'whole_page')) { await collectWholePage(ids); return }
   if (collectionReceipt.value?.pendingRead) return
   await persistViewState()
