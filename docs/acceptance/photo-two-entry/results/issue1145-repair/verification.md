@@ -1,6 +1,6 @@
 # #1145 拍题试用问题修复证据
 
-本地受测版本：`2eed06807d500cb44865f2a69eb817610327f908`，tree `9d4700995410d6b4102fc1d28b8f2e1ab9ca1f9c`，基线 `efb0c73fd626262f7882e5610ea684ef0ac68cb1`。
+第一轮受测版本：`2eed06807d500cb44865f2a69eb817610327f908`，tree `9d4700995410d6b4102fc1d28b8f2e1ab9ca1f9c`，基线 `efb0c73fd626262f7882e5610ea684ef0ac68cb1`。当前交付版本及审核后补修证据见末节。
 命令：`bash scripts/local-ci.sh`；自动规划 `partial`，组件 `backend-student-learning,frontend-photo-study`。报告：`.runtime/local-ci/20261101-150059-90669`。其他无关业务、网关与全量 CI 未执行。
 
 ## 精确复现与修复
@@ -34,7 +34,7 @@ b71baf9a345276dbde105ec4129d18c27a114658be3187ae6c21887d3645ecc1 frontend/test/p
 
 早期验证先纠正 PostgreSQL 夹具的期望值（存储保留紧连 `AB`，不能还期望 `A,B`），随后修正受控 HTTP 暂停回调的 TypeScript 类型。第一次完整浏览器结果 354/359：新增五档第二次等待位置请求超时；改为与服务器已确认位置不同后，手机三档通过，357/359。电脑两档当时 900px 高度能容纳完整合成题，根本没有可滚动空间，触发断言及关闭页面时的未处理请求等待；当前改为 650px 高度，实际产生滚动，保留不同位置断言。所有失败/取消报告留存，均未签作通过；业务源码自 `e158f1df` 后没有变化。
 
-## 正式执行结果
+## 第一轮正式执行结果
 
 统一入口退出码 0。后端学生学习：983 项，937 通过，46 项按既有拆分规则转独立专项（不是本轮新跳过），失败 0；前端单测 330/330；浏览器 359/359，失败/跳过/取消均为 0。隔离数据库浏览器 gate 也通过。本机报告保留原始分类日志；以下摘录对应上述受测提交。本证据提交仅添加本文件和合成截图，不更改受测业务或测试。
 
@@ -142,3 +142,63 @@ ok 1 - whole-page intake on five widths and two themes: real browser upload, ver
 
 ![真实 HTTP/PG 后台保存现场](compact-choice-background-save.png)
 以上仅为本地验收；生产实际试卷试用结果继续记录在 #1145。
+
+## 审核后补修与最终验证
+
+当前交付的业务/测试版本为 `c5ba3c0141b04d4fa4ff071edae524846a65b44e`，tree `8d096ecb49223c5dc06d5c34662317d52e5718d8`。上文是第一轮已通过版本的历史证据，不能覆盖本段新增改动；本段结果为最终依据。沿用原统一入口 `bash scripts/local-ci.sh`，报告 `.runtime/local-ci/20261101-152805-50249`，相同受影响组件，退出码 0。
+
+独立完整审核基线 `f425a49cb29b733f569336a782982dac937151f7` 两轴未通过，原始结果保存在 `.runtime/pr-agent-review/f425a49cb29b733f569336a782982dac937151f7-1793517602508`。对应修复及补证：
+
+- Standards:0：内容空格由可省略改为至少一个排版空白；`not able` 不再匹配 `notable`，实际浏览器保留不同含义的原文与结构化选项。
+- Standards:1、Spec:0：完整重复尾部允许同行和缩进的排版，实际浏览器核对预览仅一份、编辑源完整保留。
+- AC-23 未验证项：新增真实 Vue Router 批次切换，旧位置回执释放后不发送任一批次的迟到收录，仍展示新批次；实际 Runner/HTTP/PG 在 ACD 收录后返回同一批次，再整页刷新，等待新文档 GET 并检查完成状态、原题/答案、数据库记录不变以及未重复收录。
+
+同一旧/新真实计算的最小内存探针：
+
+```text
+notable / not able：旧结果仅题干；新结果保留不匹配原文（符合预期）
+同行完整尾部：旧结果仍含全部选项；新结果仅题干（符合预期）
+缩进完整尾部：旧结果仍含全部选项；新结果仅题干（符合预期）
+```
+
+当前变更文件 SHA256：
+
+```text
+20a0b01a8ca016bc2a6611c540077af5506895d148a188be0e6a618c2113e17c frontend/src/components/photo-study/PhotoWholePageReview.vue
+a39aa2804103ab8ca4ce658ad8d4f78c5bb499a9defa967ce8166eeac9a8ef24 frontend/test/photo-agent.browser.integration.spec.mjs
+f6823172eabb5d7a2cc356ace4eab41ceed7600828d2192aaafdf7171b98c695 backend/test/photo-page-agent.browser.postgres.integration.spec.ts
+```
+
+最终原始摘录：
+
+```text
+PASS repository-safety (11s)
+PASS install-backend (1s)
+PASS install-frontend (0s)
+PASS prisma (2s)
+PASS photo-study-migration (103s)
+PASS backend-student-learning (212s)
+PASS backend-build (1s)
+PASS install-frontend (0s)
+PASS frontend-student-learning (5s)
+PASS frontend-build (13s)
+PASS student-learning-browser (481s)
+PASS core-learning-browser-postgres (75s)
+ok 59 - preview deduplicates complete trailing options with layout "选择正确项 A. 正数 B. 负数"
+ok 60 - preview deduplicates complete trailing options with layout "选择正确项\\n  A. 正数\\n  B. 负数"
+ok 61 - preview preserves a word boundary that changes the option meaning
+ok 62 - switching batches while a position save is held cannot resume collection into either batch
+# tests 363
+# pass 363
+# fail 0
+# cancelled 0
+# skipped 0
+ok 1 - whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image
+# compact ACD: actual Runner/HTTP/PostgreSQL recognition, duplicate-free preview, stable controls during held position save, collection, full document refresh and authoritative answer/source readback passed
+# tests 1
+# pass 1
+# fail 0
+# skipped 0
+```
+
+后端仍为937通过、46既有分流跳过、0失败，前端单测330通过。截图已以当前受测版本重拷；旧/新最小探针和受控模型/ASR、真实浏览器与真实后端、生产人工试卷的边界仍如上文。最终证据提交不改变本段受测源码及测试。
