@@ -89,6 +89,11 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       Object.assign(questions[0].card, { title: '第7题：下列结论正确的是（ ）\n' + options.map(item => `${item.label}. ${item.content}`).join('\n'), type: 'multiple_choice', options, userAnswer: 'AC' })
       questions[0].assessment.correctAnswer = 'ACD'
     }
+    if (sample.startsWith('exit-flow-')) {
+      questions[2].card = { ...questions[0].card }
+      questions[2].assessment = { ...questions[0].assessment }
+      questions[2].answerStatus = 'readable'
+    }
     return photoSse([{ model: 'deepseek-flash-reported', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `page-call-${pageCalls}`, type: 'function', function: { name: 'propose_page_questions', arguments: JSON.stringify({ questions }) } }] }, finish_reason: 'tool_calls' }] }])
   }
   const ai = new StudentWrongQuestionAiAnalysisService(prisma, adapters, {} as any, ChatGatewayRouting.disabled(), fetcher)
@@ -140,7 +145,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     app.use((req: express.Request, res: express.Response, next: express.NextFunction) => req.path.startsWith('/api/') ? next() : res.sendFile(join(dist, 'index.html')))
     app.setGlobalPrefix('api'); await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
-    const request = (path: string, method = 'GET', body?: unknown) => fetch(`${base}/api/student/${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
+    const request = (path: string, method = 'GET', body?: unknown, actor = token) => fetch(`${base}/api/student/${path}`, { method, headers: { Authorization: `Bearer ${actor}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
     const call = async (path: string, method = 'GET', body?: unknown) => { const response = await request(path, method, body); assert.ok(response.ok, `${path}: ${response.status} ${await response.clone().text()}`); return (await response.json() as any).data }
     const image = await sharp({ create: { width: 100, height: 140, channels: 3, background: 'white' } }).png().toBuffer()
     const imageFile = join(temporary, 'synthetic-page.png'); await writeFile(imageFile, image)
@@ -165,7 +170,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     }
     const writes: Array<{ path: string; body: any }> = []
     page.on('pageerror', (error: Error) => errors.push(error.message))
-    page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe|locate|recognize|verify|save-to-book)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
+    page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe|locate|recognize|verify|save-to-book|complete-selection)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
     page.on('request', (request: any) => {
       const path = new URL(request.url()).pathname
       if (path.startsWith('/api/student/photo-study/')) transport.push({ event: 'request', method: request.method(), path })
@@ -371,7 +376,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       failFavoriteOnce = expectedSavedVerdict === 'pending'
       await click('收录已选题目（2道）')
       if (expectedSavedVerdict === 'pending') {
-        await page.waitForFunction(() => document.querySelector('.notice.error')?.textContent?.includes('合成收藏失败'))
+        await page.waitForFunction(() => document.querySelector('[aria-label="收录结果"]')?.textContent?.includes('合成收藏失败'))
         const partial = await reload(batchId)
         assert.equal(partial.candidates[0].status, 'collected')
         assert.equal(partial.candidates[1].selected, true)
@@ -379,6 +384,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         await click('继续核对剩余2题')
         await click('收录已选题目（1道）')
       }
+      await page.waitForSelector('[aria-label="收录结果"]')
+      const awaitingEnd = await call(`photo-study/batches/${batchId}`)
+      assert.equal(awaitingEnd.status, 'draft', 'successful selected questions do not silently exclude the unselected remainder')
+      assert.equal(awaitingEnd.candidates[2].review.decision, 'pending')
+      await click(null, '[data-testid="photo-end-collection"]')
+      await click(null, '[data-testid="photo-confirm-end-collection"]')
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       const completed = await call(`photo-study/batches/${batchId}`)
       assert.equal(completed.status, 'completed')
@@ -515,6 +526,135 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       }
       t.diagnostic(`${theme} ${width}px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
     }
+    for (const [width, theme] of [[390, 'garden'], [1440, 'smart-blue']] as const) {
+      currentWidth = width; sample = `exit-flow-${width}`
+      await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await uploadPages([imageFile]); await click('识别全部题目')
+      await page.waitForSelector('.question-preview')
+      const batchId = new URL(page.url()).searchParams.get('batch')!
+      const photoUrl = page.url()
+      const recognized = await call(`photo-study/batches/${batchId}`)
+      assert.equal(recognized.candidates.length, 3)
+      if (width < 769) await click(null, '.candidate-card:nth-child(2) .candidate-title')
+      else await click('下一题')
+      await page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+      await page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent?.includes('3道') && !(document.querySelector('.collection-primary') as HTMLButtonElement).disabled)
+      await click('收录已选题目（3道）')
+      await page.waitForSelector('[aria-label="收录结果"]')
+      await page.waitForFunction(() => document.querySelector('.collection-result h2')?.textContent?.includes('2题'))
+      const partial = await call(`photo-study/batches/${batchId}`)
+      assert.equal(partial.status, 'draft')
+      assert.equal(partial.candidates[0].status, 'collected')
+      assert.equal(partial.candidates[1].status, 'collected')
+      assert.notEqual(partial.candidates[2].status, 'collected')
+      assert.equal(partial.candidates[2].selected, true)
+      const wrong = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: partial.candidates[0].wrongQuestionId } })
+      const saved = await prisma.photoSavedQuestion.findUniqueOrThrow({ where: { candidateId: partial.candidates[1].id } })
+      const formalCandidates = await prisma.photoStudyCandidate.findMany({ where: { id: { in: partial.candidates.slice(0, 2).map((item: any) => item.id) } }, orderBy: { id: 'asc' } })
+      assert.match(await page.$eval('[aria-label="收录结果"]', (node: Element) => node.textContent), /已有相同题目/)
+      await page.screenshot({ path: join(evidence, `exit-partial-${width}.png`), fullPage: true })
+      const skipped = page.waitForResponse((response: any) => response.request().method() === 'PATCH' && new URL(response.url()).pathname.endsWith(`/candidates/${partial.candidates[2].id}`) && response.status() === 200)
+      await click('跳过此题'); await skipped
+      await page.waitForSelector('[data-testid="photo-pause-collection"]:not(:disabled)')
+      const pausedBatch = await call(`photo-study/batches/${batchId}`)
+      assert.equal(pausedBatch.candidates[2].selected, false)
+      // After explicitly skipping the duplicate, both result pages have the same
+      // content. A short real viewport keeps the restored page scrollable.
+      await page.setViewport({ width, height: 200, hasTouch: width < 769 })
+      await page.$eval('[data-testid="photo-pause-collection"]', (node: HTMLElement) => node.scrollIntoView({ block: 'center' }))
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const pausedPosition = await page.$eval('.content-body', (node: HTMLElement) => Math.round(node.scrollTop))
+      assert.ok(pausedPosition > 0, 'pause must exercise a real nonzero viewport position')
+      const expectedPosition = { selectedCandidateId: partial.candidates[2].id, pageId: partial.pages[0].id, filter: 'all', scrollTop: pausedPosition }
+      const assertRestoredPosition = async (phase: string, savedTop: number) => {
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        await page.waitForFunction((top: number) => { const node = document.querySelector('.content-body')!; return node.scrollHeight > node.clientHeight && node.scrollHeight - node.clientHeight >= top && Math.abs(node.scrollTop - top) <= 1 }, {}, savedTop)
+        const position = await page.$eval('.content-body', (node: HTMLElement) => ({ actualScroll: node.scrollTop, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight, maxScroll: Math.max(0, node.scrollHeight - node.clientHeight) }))
+        assert.ok(savedTop > 0 && position.maxScroll >= savedTop)
+        assert.ok(Math.abs(position.actualScroll - savedTop) <= 1)
+        t.diagnostic(`exit position ${width}px ${phase}: saved=${savedTop}, actual=${position.actualScroll}, max=${position.maxScroll}, height=${position.scrollHeight}/${position.clientHeight}; duplicate explicitly skipped before saving, restored page remains scrollable`)
+      }
+      const beforePause = writes.length
+      await click(null, '[data-testid="photo-pause-collection"]')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      assert.equal(writes.slice(beforePause).some(item => /\/(collect|save-to-book|complete-selection)$/.test(item.path)), false)
+      assert.deepEqual((await call(`photo-study/batches/${batchId}`)).viewState, expectedPosition)
+      await page.goto(photoUrl, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('[aria-label="收录结果"]')
+      await assertRestoredPosition('reopen', pausedPosition)
+      const beforeRefresh = await call(`photo-study/batches/${batchId}`)
+      assert.deepEqual(beforeRefresh.viewState, expectedPosition)
+      t.diagnostic(`exit position ${width}px: authoritative saved view read; starting full document refresh`)
+      const restored = await reload(batchId)
+      await page.waitForSelector('[aria-label="收录结果"]')
+      assert.equal(restored.status, 'draft')
+      assert.deepEqual(restored.candidates.map((item: any) => [item.id, item.status, item.selected, item.card]), pausedBatch.candidates.map((item: any) => [item.id, item.status, item.selected, item.card]))
+      assert.deepEqual(restored.viewState, expectedPosition)
+      await assertRestoredPosition('full-refresh', pausedPosition)
+      await page.screenshot({ path: join(evidence, `exit-restored-${width}.png`), fullPage: true })
+      await page.setViewport({ width, height: 900, hasTouch: width < 769 })
+      await click(null, '[data-testid="photo-end-collection"]')
+      await page.waitForSelector('[aria-label="结束本次收录"]')
+      await page.click('[aria-label="结束本次收录"] .el-dialog__footer button:first-of-type')
+      await page.waitForSelector('[aria-label="结束本次收录"]', { hidden: true })
+      assert.equal((await call(`photo-study/batches/${batchId}`)).status, 'draft')
+      await click(null, '[data-testid="photo-end-collection"]')
+      await click(null, '[data-testid="photo-confirm-end-collection"]')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      const completed = await call(`photo-study/batches/${batchId}`)
+      assert.equal(completed.status, 'completed')
+      assert.equal(completed.candidates[2].selected, false)
+      assert.equal(completed.candidates[2].review.decision, 'excluded')
+      assert.equal(completed.candidates[2].wrongQuestionId, null)
+      assert.equal(completed.candidates[2].savedQuestionId, null)
+      assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: wrong.id } }), wrong)
+      assert.deepEqual(await prisma.photoSavedQuestion.findUniqueOrThrow({ where: { candidateId: saved.candidateId } }), saved)
+      assert.deepEqual(await prisma.photoStudyCandidate.findMany({ where: { id: { in: formalCandidates.map(item => item.id) } }, orderBy: { id: 'asc' } }), formalCandidates)
+      const command = writes.find(item => item.path.endsWith(`/batches/${batchId}/complete-selection`) && item.body.discardRemaining === true)!
+      assert.ok(command)
+      assert.equal((await call(command.path.replace('/api/student/', ''), 'POST', command.body)).status, 'completed')
+      const differentIntent = await request(command.path.replace('/api/student/', ''), 'POST', { ...command.body, discardRemaining: false })
+      assert.equal(differentIntent.status, 409); assert.match(await differentIntent.text(), /请求编号已用于其他内容/)
+      await page.goto(photoUrl, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('[aria-label="整理已完成"]')
+      assert.equal((await reload(batchId)).status, 'completed')
+      await page.screenshot({ path: join(evidence, `exit-ended-${width}.png`), fullPage: true })
+      const wrongCoach = await call(`wrong-questions/${wrong.id}/coaching`)
+      assert.equal(wrongCoach.wrongQuestionId, wrong.id)
+      const favorite = completed.candidates[1]
+      const coach = await call(`photo-study/candidates/${favorite.id}/teacher`, 'POST', { expectedRevision: favorite.revision, expectedBatchRevision: completed.revision, requestId: randomUUID() })
+      assert.ok(coach.sessionId); assert.equal(coach.wrongQuestionId, null)
+      assert.equal(await prisma.photoSavedQuestion.count({ where: { candidateId: saved.candidateId } }), 1)
+      assert.equal(await prisma.wrongQuestion.count({ where: { id: wrong.id } }), 1)
+      t.diagnostic(`exit flow ${width}px ${theme}: actual partial wrong/favorite collection and duplicate failure, pause/reopen/full refresh with exact candidate/page/filter/nonzero scroll ${pausedPosition}, cancel/confirm ending, replay and different-intent rejection, unchanged formal records and both coaching entries passed`)
+    }
+    {
+      let unrecognized = await call('photo-study/batches', 'POST', { mode: 'collect', collectionStyle: 'batch', requestId: randomUUID() })
+      const form = new FormData(); form.append('file', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'unrecognized.png'); form.append('requestId', randomUUID())
+      const uploaded = await fetch(`${base}/api/student/photo-study/batches/${unrecognized.id}/pages`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+      assert.equal(uploaded.status, 201); unrecognized = (await uploaded.json() as any).data
+      unrecognized = await call(`photo-study/batches/${unrecognized.id}/acquisition`, 'POST', { action: 'end', expectedRevision: unrecognized.revision, requestId: randomUUID() })
+      assert.equal(unrecognized.candidates.length, 0); assert.equal(unrecognized.pages.length, 1)
+      const endpoint = `photo-study/batches/${unrecognized.id}/complete-selection`
+      const command = { expectedRevision: unrecognized.revision, requestId: randomUUID(), discardRemaining: true }
+      const foreign = await request(endpoint, 'POST', command, outsiderToken)
+      assert.equal(foreign.status, 404); assert.match(await foreign.text(), /不存在/)
+      const stale = await request(endpoint, 'POST', { ...command, expectedRevision: unrecognized.revision + 1, requestId: randomUUID() })
+      assert.equal(stale.status, 409); assert.match(await stale.text(), /内容已更新/)
+      const malformed = await request(endpoint, 'POST', { ...command, requestId: randomUUID(), discardRemaining: 'true' })
+      assert.equal(malformed.status, 400); assert.match(await malformed.text(), /完成请求无效/)
+      const running = { version: 1, runId: randomUUID(), requestId: randomUUID(), status: 'running', deadlineAt: new Date(Date.now() + 30_000).toISOString(), batchRevision: unrecognized.revision, message: null }
+      await prisma.photoStudyPage.update({ where: { id: unrecognized.pages[0].id }, data: { agentState: running } })
+      const active = await request(endpoint, 'POST', { ...command, requestId: randomUUID() })
+      assert.equal(active.status, 409); assert.match(await active.text(), /逐题核对/)
+      const refused = await call(`photo-study/batches/${unrecognized.id}`)
+      assert.equal(refused.status, 'draft'); assert.equal(refused.revision, unrecognized.revision); assert.equal(refused.candidates.length, 0)
+      await prisma.photoStudyPage.update({ where: { id: unrecognized.pages[0].id }, data: { agentState: { ...running, status: 'failed', message: '合成未识别页面' } } })
+      const ended = await call(endpoint, 'POST', command)
+      assert.equal(ended.status, 'completed'); assert.equal(ended.candidates.length, 0); assert.equal(ended.pages.length, 1)
+      assert.deepEqual(await call(endpoint, 'POST', command), ended)
+      t.diagnostic('explicit finish HTTP boundary: foreign actor 404, stale revision 409, malformed boolean 400, active page recognition 409, unrecognized page completion and exact replay passed')
+    }
     {
       sample = 'compact-choice'; currentWidth = 1440
       await setTheme('garden'); await page.setViewport({ width: 1440, height: 650 })
@@ -591,7 +731,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const solved = await call(`photo-study/candidates/${manual.id}/solve`, 'POST', { expectedRevision: readyManual.revision, requestId: randomUUID() })
       assert.equal(solved.answer, '2'); assert.equal(solved.explanation, '1 加 1 得 2。')
       assert.equal((await prisma.photoStudyCandidate.findUniqueOrThrow({ where: { id: manual.id } })).wrongQuestionId, null, 'legacy solve must not collect the manually selected question')
-      await click('收录已选题目（1道）'); await page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      await click('收录已选题目（1道）')
+      await page.waitForSelector('[aria-label="收录结果"]')
+      assert.equal((await call(`photo-study/batches/${batchId}`)).status, 'draft')
+      await click(null, '[data-testid="photo-end-collection"]')
+      await click(null, '[data-testid="photo-confirm-end-collection"]')
+      await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       const completed = await call(`photo-study/batches/${batchId}`)
       assert.equal(completed.status, 'completed'); assert.equal(completed.pages[1].agent.status, 'uncertain')
       assert.equal(completed.candidates.filter((item: any) => item.wrongQuestionId).length, 1)

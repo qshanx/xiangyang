@@ -42,7 +42,7 @@ export const photoStudyApi = {
     requestId: intent.requestId,
   })),
   complete: (batchId: string, expectedRevision: number, requestId: string) => data<BatchView>(request.post(`${base}/batches/${batchId}/complete`, { expectedRevision, requestId })),
-  completeSelection: (batchId: string, expectedRevision: number, requestId: string) => data<BatchView>(request.post(`${base}/batches/${batchId}/complete-selection`, { expectedRevision, requestId } satisfies PhotoCompleteSelectionCommand)),
+  completeSelection: (batchId: string, expectedRevision: number, requestId: string, discardRemaining = false) => data<BatchView>(request.post(`${base}/batches/${batchId}/complete-selection`, { expectedRevision, requestId, ...(discardRemaining ? { discardRemaining: true } : {}) } satisfies PhotoCompleteSelectionCommand)),
   notebooks: () => data<WrongQuestionNotebook[]>(request.get('/student/wrong-question-notebooks')),
   createNotebook: (name: string) => data<WrongQuestionNotebook>(request.post('/student/wrong-question-notebooks', { name })),
 }

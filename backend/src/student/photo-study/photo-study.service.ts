@@ -535,23 +535,29 @@ export class PhotoStudyService {
     })
   }
 
-  async complete(userId: number, id: string, expectedRevision: number, requestId: string, finishUnselected = false): Promise<BatchView> {
+  async complete(userId: number, id: string, expectedRevision: number, requestId: string, finishUnselected = false, discardRemaining = false): Promise<BatchView> {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
-    return this.receipt(userId, `batch:complete:${validId(id)}`, requestId, digest({ expectedRevision, ...(finishUnselected ? { finishUnselected } : {}) }), async tx => {
+    if (typeof discardRemaining !== 'boolean') throw new BadRequestException('结束方式无效')
+    return this.receipt(userId, `batch:complete:${validId(id)}`, requestId, digest({ expectedRevision, ...(finishUnselected ? { finishUnselected } : {}), ...(discardRemaining ? { discardRemaining } : {}) }), async tx => {
       await this.owned(userId, id, tx)
       // Collection takes candidate locks before updating the batch; keep the same order.
       await tx.$queryRaw`SELECT id FROM "photo_study_candidates" WHERE batch_id = ${id}::uuid ORDER BY id FOR UPDATE`
       const batch = await this.owned(userId, id, tx)
-      const wholePageBatch = batch.collectionStyle === 'batch' && batch.candidates.some(candidate => wholePageSource(candidate))
+      if (discardRemaining && (!finishUnselected || batch.collectionStyle !== 'batch')) throw new ConflictException('此批次不能结束剩余题目')
+      const wholePageBatch = batch.collectionStyle === 'batch' && (discardRemaining || batch.candidates.some(candidate => wholePageSource(candidate)))
       if (batch.mode !== 'collect' || batch.collectionStyle !== 'manual_single' && !wholePageBatch) throw new ConflictException('此批次不能手动完成')
       if (batch.status !== 'draft') throw new ConflictException('批次已结束')
       if (batch.revision !== expectedRevision) throw new ConflictException('内容已更新，请重新加载')
       if (wholePageBatch) {
         const processed = new Set(batch.candidates.flatMap(candidatePageIds))
-        if (batch.acquisitionStatus !== 'ended' || batch.candidates.some(candidate => finishUnselected ? candidate.selected && candidate.status !== 'collected' : !wholePageResolved(candidate)) || batch.pages.some(page => !processed.has(page.id) || photoPageAgentView(page.agentState)?.status === 'running')) throw new ConflictException('请先逐题核对并处理所有页面')
-        if (finishUnselected) for (const candidate of batch.candidates) {
+        const blockedRemaining = discardRemaining ? batch.candidates.some(candidate => candidate.status === 'recognizing')
+          : batch.candidates.some(candidate => finishUnselected ? candidate.selected && candidate.status !== 'collected' : !wholePageResolved(candidate)) || batch.pages.some(page => !processed.has(page.id))
+        if (batch.acquisitionStatus !== 'ended' || batch.pages.some(page => photoPageAgentView(page.agentState)?.status === 'running') || blockedRemaining) throw new ConflictException('请先逐题核对并处理所有页面')
+        const remaining = batch.candidates.filter(candidate => candidate.status !== 'collected' && (!discardRemaining || candidate.wrongQuestionId === null && !candidate.savedQuestion))
+        if (discardRemaining) await this.references?.cancel(tx, remaining.map(candidate => candidate.id))
+        if (finishUnselected) for (const candidate of remaining) {
           const review = wholePageReview(candidate)
-          if (!candidate.selected && candidate.status !== 'collected') await tx.photoStudyCandidate.update({ where: { id: candidate.id }, data: { ...(review ? { review: { ...review, decision: 'excluded' } } : { status: 'excluded' }), revision: { increment: 1 } } })
+          if (discardRemaining || !candidate.selected) await tx.photoStudyCandidate.update({ where: { id: candidate.id }, data: { ...(review ? { review: { ...review, decision: 'excluded' } } : { status: 'excluded' }), ...(discardRemaining ? { selected: false } : {}), revision: { increment: 1 } } })
         }
       } else {
         if (!batch.candidates.some(candidate => candidate.status === 'collected')) throw new ConflictException('请先收录至少一道题')

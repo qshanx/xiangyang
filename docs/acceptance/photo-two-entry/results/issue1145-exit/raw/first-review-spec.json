@@ -1,0 +1,47 @@
+{
+  "head": "127dc945afa2e1124e2919b51a8a00beace1b7cc",
+  "tree": "23427f1786d4242b8e3c777a86d32bef9a227b23",
+  "base": "cb5f0531509608bb2f7a636cfbd2c79ff9d26875",
+  "requirementsHash": "bc877cd49982997952df3d309097ecad5dd6a587b576b63721a4fe5530e8e467",
+  "reviewPolicyHash": "79c01feb4e6cefd4cba497b402c639c59c73266f8a1c12e403974e1f5a78c398",
+  "verdict": "fail",
+  "findings": [
+    {
+      "priority": "P1",
+      "message": "整页收录必须保留已确认成功回执，不能因后续读取失败而显示为未确认。当前收到 collect 或 saveFavorite 成功回执后，若连续两次批次 GET 失败，会显示错误的已收录数量，并缺少独立于暂存成功的“查看错题本”入口。",
+      "evidence": "frontend/src/views/student/PhotoStudy.vue:1014 接收成功回执但未保存到结果投影；:1020 同样丢弃收藏回执；:1036 将该题标为 unknown。:290 仅统计批次快照和 collectionReceipt，而整页路径未建立该 receipt；:57 的直接查看入口也依赖它。只读提取实际 collectWholePage 函数并使用内存桩复核：collect 返回 wrongQuestionId=42，随后两次 GET 失败，最终显示已收录数为0且该题 unknown。该复核未发出网络请求。违反 docs/specs/2026-10-26-photo-page-agent.md:161 的成功回执恢复保护和 :165 的准确结果要求；对应 LESSON-006 风险。"
+    }
+  ],
+  "criteria": [
+    {
+      "id": "AC-25",
+      "verdict": "fail",
+      "evidence": "五档双主题结果、数量、修改/跳过及部分成功已有实际浏览器记录；backend/test/photo-page-agent.browser.postgres.integration.spec.ts:526 的真实 Runner/HTTP/PG 路径创建错题和收藏，并核对第三题重复失败。final-ci.json 记录该专项通过。但成功回执后批次读取失败的整页路径违反明确保护要求，见 P1，不能整体通过。"
+    },
+    {
+      "id": "AC-26",
+      "verdict": "not_verified",
+      "evidence": "frontend/test/photo-agent.browser.integration.spec.mjs:76、:138、:193 覆盖 dirty 编辑、位置保存失败/丢响应及等待保存后退出，归档记录通过。真实HTTP/PG在 backend/test/photo-page-agent.browser.postgres.integration.spec.ts:558 完成暂存、重开和整页刷新，并比较题面、选择及状态；但 :567 只断言 viewState 存在，未核对退出前后具体位置一致。身份切换用例 :172 执行的是显式结束，未提供暂存等待期间身份/批次变化后不跳转的实际操作证据。"
+    },
+    {
+      "id": "AC-27",
+      "verdict": "not_verified",
+      "evidence": "实现由原 owner 同事务排除剩余并完成，保持候选锁序和回执。photo-page-agent.postgres.integration.spec.ts:496 的直接服务/PG测试覆盖正式记录保留、权限/版本拒绝、异载荷、未识别页及运行识别拒绝；归档专项通过。浏览器覆盖确认/取消、双击、失败稳定重试，真实HTTP在 photo-page-agent.browser.postgres.integration.spec.ts:576 验证完成、原记录不变及同命令重放。但未找到合同要求的真实HTTP层权限/版本拒绝、异载荷拒绝、运行识别拒绝和未识别页结束证据，直接服务测试不能代替该层。"
+    },
+    {
+      "id": "AC-28",
+      "verdict": "pass",
+      "evidence": "frontend/test/photo-agent.browser.integration.spec.mjs:30 起覆盖320/390/430/1024/1440及双主题实际操作，检查底栏、溢出并截图；16张归档截图与清单一致。真实HTTP/PG分别完成390/garden和1440/smart-blue的部分收录、暂存刷新、取消/确认结束、原记录及辅导回读。final-ci.json及raw/20261101-182807-32695.json记录491项浏览器通过，包括旧单题、teacher/solve、录音上传、转写回填、手动发送及取消/切阶段草稿保护。"
+    }
+  ],
+  "limitations": [
+    "阿磊，本次仅审查固定快照和归档证据；未修改文件、运行CI、访问外部服务或调用模型。额外缺陷复核仅执行内存桩中的提取函数，不代表浏览器或数据库实测。",
+    "已完整核对PR、Spec、18条捕获评论、全部固定差异及项目标准。requirements.json原始字节SHA256匹配；差异新侧与快照一致。standards中的spec-contract.md、pr-review-lessons.md及其他标准与baselineStandards一致，没有以修改后的规则自证合规。",
+    "已保留并核对首轮11项、第二轮34项历史失败及最终对应通过记录。正式CI的前端阶段为复用；491项实际执行结果来自raw/20261101-182807-32695.json，不能称正式CI重新实跑了这些阶段。",
+    "LESSON-001：部分通过，整体仍not_verified。Done right包括确定性暂停请求、失败后状态断言、整页刷新、数据库原记录比较，以及before-after.json保留的同例旧失败/新通过。后者仅为受控VM对照；AC-26的位置结果和AC-27的HTTP拒绝分支仍缺必需证据。",
+    "LESSON-002：not_verified；新增退出链有身份/批次/代次保护，且结束等待时换身份已有浏览器证据，但暂存等待时的对应操作未验证。LESSON-003：pass；稳定重试比较同一结束请求正文，双击不额外提交。LESSON-004：pass；最终owner执行结束判定，PG验证已收录错题、收藏及来源保持。",
+    "LESSON-005：not_verified；服务/PG权限拒绝已有证据，新结束意图的真实HTTP拒绝证据缺失。LESSON-006：发现实际Spec违反，见P1。LESSON-007：not_verified；缺省/false保持原指纹计算，但未提供升级前持久回执的历史重放记录；候选条目本身不新增阻断。",
+    "LESSON-008：不适用，未修改模型请求、路由或提示。LESSON-009：共享端点兼容部分通过，缺省/false及新布尔值有契约和服务测试；未审查发布包或执行发布，不据此宣称生产消费者验收完成。",
+    "模型和ASR均为受控响应，不证明真实识别质量。其余AC不在本轮验收范围；生产实际试卷试用及指定人工验收仍未完成，不能宣称整个父Issue交付或关闭。"
+  ]
+}
