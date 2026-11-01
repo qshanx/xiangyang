@@ -38,6 +38,8 @@ A0 补齐（2026-10-23，PR 候选，未发布）：模型 owner 在配置了备
 
 ## 整页拍题 Agent（#1109，实施分支，未发布）
 
+#1145 本地变更（未发布、待完整验收）：整页核对保留同一页面和拍题候选 owner；答错题仍由 WrongQuestion owner 保存，答对或待判断的显式收藏由 `photo_saved_questions` 独立引用本人候选及目标错题本。收藏不创建错题生命周期和错误次数；错题本投影将其标为收藏题，辅导复用本人 PhotoStudySession 与原图，不把辅导显示当作订正或掌握。批次、回执、版本检查和本人授权仍由拍题业务服务负责。新旧接口、迁移和回滚见 [CONTRACT](CONTRACT.md) 的整页拍题 Agent。
+
 collect 批量录入复用 CoachAgentRunner，模型通过拍题工具提交全页候选或无法处理的原因；该入口直接替换自动定位，失败提示人工框选。错题本桌面、手机和空列表的新录入按钮统一进入此 collect 批量路径；继续草稿及上传记录按保存的 collectionStyle 恢复，显式 manual_single 链接仍走原单题流程。原 solve/teacher/manual_single 和拍题专属学习阶段保留原流程。页面仍是 PhotoStudyEntry → PhotoStudy 与 PhotoBatchReview，没有新增聊天会话或另造学习 owner。
 
 拍题页运行、模型绑定和工具回执由 PhotoStudy 批次服务持有。整页候选使用显式 source，不生成伪裁图；原图、候选、原始模型评估、人工核对和正式错题保留各自身份。用户核对命令与正式收录分别受版本和幂等保护，题面/作答修改使旧确认失效。原收录 owner 消费已经核对的整页参考，不再额外调用旧独立参考；旧 regions 来源仍按原时序。

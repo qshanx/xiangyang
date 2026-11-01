@@ -5,6 +5,8 @@ import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-ag
 import {
   PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
   PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
+  PHOTO_SAVE_COMMAND_SCHEMA, PHOTO_COMPLETE_SELECTION_SCHEMA, PHOTO_SAVED_RESULT_SCHEMA, PHOTO_SAVED_LIST_SCHEMA,
+  decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoSavedResult, decodePhotoSavedList,
   decodePhotoTranscribeCommand, decodePhotoAssessment, decodePhotoReviewCard, decodePhotoReviewCommand,
   type PhotoTranscribeCommand, type PhotoReviewCommand, type WholePageSource, type WholePageReview, type PhotoPageAgentView,
 } from '../src/student/photo-study/photo-agent-contract'
@@ -20,6 +22,22 @@ const source: WholePageSource = { kind: 'whole_page', pageId: '11111111-1111-411
 const assessment: WholePageReview = { model: review.assessment, current: review.assessment, decision: 'pending' }
 const agent: PhotoPageAgentView = { status: 'ready', requestId: transcribe.requestId, deadlineAt: '2026-10-26T00:00:00.000Z', message: null }
 const wire = (value: unknown) => JSON.parse(JSON.stringify(value))
+
+test('saved-question wire commands, receipts and lists share exact schemas and decoders', () => {
+  const id = source.pageId
+  const command = { ...transcribe, expectedRevision: 1 }
+  const complete = { expectedRevision: 1, requestId: transcribe.requestId }
+  const result = { candidateId: id, savedQuestionId: id }
+  const list = [{ id, notebookId: null, createdAt: agent.deadlineAt, batchId: id, batchRevision: 1, revision: 1, sessionId: null, card: review.card, assessment: review.assessment }]
+  for (const [schema, decoder, value] of [[PHOTO_SAVE_COMMAND_SCHEMA, decodePhotoSaveCommand, command], [PHOTO_COMPLETE_SELECTION_SCHEMA, decodePhotoCompleteSelection, complete], [PHOTO_SAVED_RESULT_SCHEMA, decodePhotoSavedResult, result], [PHOTO_SAVED_LIST_SCHEMA, decodePhotoSavedList, list]] as const) {
+    const validate = ajv.compile(schema)
+    assert.equal(validate(wire(value)), true)
+    assert.deepEqual(decoder(wire(value)), value)
+    const invalid = Array.isArray(value) ? [{ ...value[0], privateBinding: {} }] : { ...value, privateBinding: {} }
+    assert.equal(validate(invalid), false)
+    assert.equal(decoder(invalid), null)
+  }
+})
 
 test('page tools distinguish incomplete student answers from missing question conditions', () => {
   const tool = PHOTO_PAGE_AGENT_TOOLS.find(item => item.name === 'propose_page_questions')!
@@ -80,7 +98,7 @@ test('photo commands reject unexpected, incomplete, malformed and unbounded inpu
   }
   const reviewCheck = ajv.compile(PHOTO_REVIEW_COMMAND_SCHEMA)
   for (const value of [
-    { ...review, expectedRevision: -1 }, { ...review, decision: 'pending' }, { ...review, decision: ['excluded'] },
+    { ...review, expectedRevision: -1 }, { ...review, decision: ['excluded'] },
     { ...review, assessment: { ...review.assessment, verdict: ['wrong'] } },
     { ...review, card: { ...review.card, html: '<script/>' } },
     { ...review, card: { ...review.card, title: 'x'.repeat(16001) } },
@@ -112,6 +130,8 @@ test('photo review decoder enforces human collection evidence beyond the structu
   assert.deepEqual(decodePhotoReviewCommand(correct), correct)
   const excluded = { ...review, decision: 'excluded', card: { ...review.card, userAnswer: '' }, assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
   assert.deepEqual(decodePhotoReviewCommand(excluded), excluded)
+  const pending = { ...review, decision: 'pending', assessment: { verdict: 'pending', correctAnswer: '', analysis: '' } }
+  assert.deepEqual(decodePhotoReviewCommand(pending), pending)
 })
 
 test('photo public projections reject private run state and unsupported statuses or source identities', () => {

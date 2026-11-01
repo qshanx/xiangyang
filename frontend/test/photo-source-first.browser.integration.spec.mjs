@@ -79,6 +79,7 @@ async function withSourcePage(mode, run) {
         }
         if (path.endsWith('/coaching')) return void reply({ sessionId, version: 1, phase: 'guide', question: { title: candidate.card.title, hasSourceImage: true }, learningMap: { content: '两边同时减去 3，得到 x=5。' }, messages: [] })
         if (path.endsWith('/voice-input/availability')) return void reply({ enabled: false })
+        if (path === '/api/student/photo-study/saved-questions' && request.method() === 'GET') return reply([])
         if (path.startsWith('/api/student/photo-study/')) assert.fail(`unexpected photo request ${request.method()} ${path}`)
         return void reply([])
       } catch (error) { state.errors.push(error.message); return void request.respond({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: error.message }) }) }

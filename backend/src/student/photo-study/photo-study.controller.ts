@@ -6,7 +6,7 @@ import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
 import { PhotoPageAgentService } from './photo-page-agent.service'
-import type { PhotoReviewCommand, PhotoTranscribeCommand } from './photo-agent-contract'
+import { decodePhotoSaveCommand, decodePhotoCompleteSelection, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
 import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
 @Controller('student/photo-study')
@@ -18,6 +18,19 @@ export class PhotoStudyController {
     const id = Number(req.user?.id)
     if (!req.user?.roles?.includes('student') || !Number.isSafeInteger(id) || id < 1) throw new ForbiddenException('仅学生可操作本人拍题')
     return id
+  }
+
+  @Get('saved-questions')
+  @Header('Cache-Control', 'private, no-store')
+  savedQuestions(@Req() req: any) { return this.photos.listFavorites(this.studentId(req)) }
+
+  @Post('candidates/:id/save-to-book')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  saveFavorite(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoSaveCommand(body)
+    if (!command) throw new BadRequestException('收藏请求无效')
+    return this.photos.saveFavorite(this.studentId(req), id, command.expectedRevision, command.expectedBatchRevision, command.requestId)
   }
 
   @Post('batches')
@@ -182,6 +195,15 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   abandon(@Req() req: any, @Param('id') id: string, @Body() body: { expectedRevision: number; requestId: string }) {
     return this.photos.abandon(this.studentId(req), id, body?.expectedRevision, body?.requestId)
+  }
+
+  @Post('batches/:id/complete-selection')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  completeSelection(@Req() req: any, @Param('id') id: string, @Body() body: unknown) {
+    const command = decodePhotoCompleteSelection(body)
+    if (!command) throw new BadRequestException('完成请求无效')
+    return this.photos.complete(this.studentId(req), id, command.expectedRevision, command.requestId, true)
   }
 
   @Post('batches/:id/complete')

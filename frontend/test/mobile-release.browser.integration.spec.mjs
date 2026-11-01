@@ -46,7 +46,7 @@ test('错题本首屏加载失败可重试，窄屏和桌面各自保留入口',
     await page.setViewport({width,height:1000})
     assert.equal(await page.$eval('.mobile-book-overview', e => getComputedStyle(e).display), 'none')
     await page.waitForSelector('.book-toolbar .upload', {visible:true})
-    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 3)
+    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 4)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 桌面无横向溢出`)
     }
   } finally { await browser.close() }
@@ -121,7 +121,7 @@ test('手机错题首屏拍照、状态、学科分本，进入列表后点题�
     assert.equal(await page.$eval('.question-row', e => getComputedStyle(e).backgroundColor), 'rgb(255, 255, 255)', '手机题卡不继承桌面绿色选中底色')
     assert.equal(await page.$eval('.book-toolbar', e => getComputedStyle(e).borderTopWidth), '0px', '筛选区不再套桌面卡片边框')
     if (process.env.MOBILE_RELEASE_ARTIFACTS) { await mkdir(process.env.MOBILE_RELEASE_ARTIFACTS, { recursive: true }); await page.screenshot({ path: join(process.env.MOBILE_RELEASE_ARTIFACTS, 'student-wrongbook.png') }) }
-    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 2)
+    assert.equal(await page.$$eval('.statuses button', els => els.filter(e => e.getBoundingClientRect().width > 0).length), 3)
     assert.equal(await page.$('.header-actions .subject-filter'), null)
     await page.click('.notebook-picker input')
     await page.type('.notebook-picker input', '数学')
@@ -355,7 +355,9 @@ test('手机错题本进入整页收录，独立多图拍题保持原图和刷�
       const photoPath = path.replace('/api/student/photo-study', '')
       if(path.startsWith('/api/student/photo-study/')){
         if(r.method() === 'POST' || r.method() === 'PATCH') writes.push({ path: photoPath, body: photoPath.endsWith('/pages') ? null : JSON.parse(r.postData()) })
-        if(photoPath==='/draft' && r.method()==='GET'){
+        if(photoPath==='/saved-questions' && r.method()==='GET'){
+          data=[]
+        }else if(photoPath==='/draft' && r.method()==='GET'){
           data=null
         }else if(photoPath==='/drafts' && r.method()==='GET'){
           data={items:[],nextOffset:null}
