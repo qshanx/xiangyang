@@ -141,4 +141,4 @@ ok 1 - whole-page intake on five widths and two themes: real browser upload, ver
 ![1440px 后台保存现场](collection-stable-1440.png)
 
 ![真实 HTTP/PG 后台保存现场](compact-choice-background-save.png)
-
+以上仅为本地验收；生产实际试卷试用结果继续记录在 #1145。
