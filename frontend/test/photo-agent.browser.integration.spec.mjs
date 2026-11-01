@@ -153,6 +153,80 @@ test('pause does not leave on failed position save and reconciles a committed lo
   } finally { await f.browser.close() }
 })
 
+for (const verdict of ['wrong', 'correct']) for (const action of ['view', 'retry']) test(`whole-page ${verdict} receipt survives failed reads and allows ${action}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.candidates = [candidate(1, verdict), candidate(2, 'wrong')]
+    fixture.batch.candidates[0].selected = true; fixture.batch.candidates[1].selected = false
+    if (action === 'view') fixture.batch.candidates[0].card.title = Array.from({ length: 30 }, (_, index) => `第${index + 1}行题面条件。`).join('\n')
+    fixture.blockReadAfterCollection = true
+  })
+  try {
+    await f.click('收录已选题目（1道）')
+    await f.page.waitForSelector('.collection-retry-read:not(:disabled)')
+    assert.equal(f.failedBatchReads, 2)
+    assert.match(await f.page.$eval('.collection-result h2', node => node.textContent), /已加入1题/)
+    assert.match(await f.page.$eval('.collection-progress', node => node.textContent), /已收录 1 道.*待处理 1 道/)
+    assert.equal(await f.page.$('.collection-problems'), null)
+    const formalWrites = () => f.writes.filter(write => /\/(collect|review|save-to-book|complete-selection)$/.test(write.path))
+    assert.equal(formalWrites().filter(write => /\/(collect|save-to-book)$/.test(write.path)).length, 1)
+    const confirmedWrites = structuredClone(formalWrites())
+    if (action === 'view') {
+      f.failPresentation = true
+      assert.ok(f.batch.viewState.scrollTop > 0, 'collecting a long question saved its actual review position before the result shortened the page')
+      const failedPosition = f.page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/presentation') && response.status() === 503)
+      await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = 0; node.dispatchEvent(new Event('scroll')) })
+      await failedPosition
+      await f.click('查看错题本', '.collection-result-actions')
+      await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
+      const query = new URL(f.page.url()).searchParams
+      assert.equal(query.get('status'), verdict === 'correct' ? 'saved' : 'pending')
+      assert.equal(query.get('collected'), verdict === 'correct' ? null : '987')
+      assert.equal(f.batch.status, 'draft')
+    } else {
+      await f.click('重试读取收录结果')
+      await f.page.waitForFunction(() => document.querySelector('.collection-retry-read:not(:disabled)'))
+      assert.equal(f.failedBatchReads, 3)
+      assert.match(await f.page.$eval('.collection-result h2', node => node.textContent), /已加入1题/)
+      f.blockBatchRead = false
+      const reads = f.batchReads
+      await f.click('重试读取收录结果')
+      await f.page.waitForSelector('.collection-continue:not(:disabled)')
+      assert.equal(f.batchReads, reads + 1)
+      assert.equal(await f.page.$('.collection-retry-read'), null)
+      assert.match(await f.page.$eval('.collection-result h2', node => node.textContent), /已加入1题/)
+      assert.equal(f.batch.candidates[0].status, 'collected')
+      assert.equal(f.batch.candidates[1].status, 'source_ready')
+      assert.match(f.page.url(), /photo-study/)
+    }
+    assert.deepEqual(formalWrites(), confirmedWrites)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+test('read retry resolves an unknown result alongside an earlier confirmed receipt without resubmitting either', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong'), candidate(2, 'correct'), candidate(3, 'wrong')]
+    fixture.batch.candidates[1].selected = true; fixture.batch.candidates[2].selected = false
+    fixture.loseFavoriteResponse = true
+  })
+  try {
+    await f.click('收录已选题目（2道）')
+    await f.page.waitForSelector('.collection-retry-read:not(:disabled)')
+    assert.match(await f.page.$eval('.collection-result h2', node => node.textContent), /已加入1题/)
+    assert.match(await f.page.$eval('.collection-problems', node => node.textContent), /第 2 题.*暂未确认/)
+    assert.equal(await f.page.$$eval('.collection-result-actions button', nodes => nodes.some(node => node.textContent.trim() === '查看错题本' && !node.disabled)), true)
+    const writes = structuredClone(f.writes.filter(write => /\/(collect|review|save-to-book|complete-selection)$/.test(write.path)))
+    f.blockBatchRead = false
+    await f.click('重试读取收录结果')
+    await f.page.waitForSelector('.collection-continue:not(:disabled)')
+    assert.equal(await f.page.$('.collection-problems'), null)
+    assert.equal(await f.page.$('.collection-retry-read'), null)
+    assert.match(await f.page.$eval('.collection-result h2', node => node.textContent), /已加入2题/)
+    assert.deepEqual(f.writes.filter(write => /\/(collect|review|save-to-book|complete-selection)$/.test(write.path)), writes)
+  } finally { await f.browser.close() }
+})
+
 test('explicit finish keeps its command identity after a failed request and blocks duplicate clicks', { skip: !base || !chrome, timeout: 30000 }, async () => {
   const f = await openFixture(1440, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')]; fixture.failCompleteOnce = true })
   try {
@@ -187,6 +261,39 @@ test('identity changes stop an explicit finish waiting on a position save', { sk
     assert.equal(f.writes.some(write => write.path.endsWith('/complete-selection')), false)
     assert.equal(f.batch.status, 'draft')
     assert.match(f.page.url(), /photo-study/)
+  } finally { if (f.releasePresentation) await f.releasePresentation().catch(() => {}); await f.browser.close() }
+})
+
+for (const change of ['identity', 'batch']) test(`${change} changes stop a pause waiting on its position save`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')]
+    fixture.otherBatch = structuredClone(fixture.batch); fixture.otherBatch.id = 'next-agent-batch'
+    fixture.otherBatch.candidates[0].id = 'next-candidate'; fixture.otherBatch.candidates[0].card.title = '另一批次的题目'
+  })
+  try {
+    await f.page.waitForSelector('.whole-page-review')
+    f.holdPresentation = true
+    const blocked = f.page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/presentation') && request.method() === 'POST')
+    await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = 100; node.dispatchEvent(new Event('scroll')) })
+    await blocked; await f.click('暂存退出')
+    assert.equal(await f.page.$eval('[data-testid="photo-pause-collection"]', node => node.disabled), true)
+    if (change === 'identity') await f.page.evaluate(() => localStorage.setItem('xy-token', 'synthetic.' + btoa(JSON.stringify({ sub: 999, activeRole: 'student' })) + '.synthetic'))
+    else {
+      await f.page.evaluate(() => { history.pushState(history.state, '', location.href.replace('batch=agent-batch', 'batch=next-agent-batch')); dispatchEvent(new PopStateEvent('popstate', { state: history.state })) })
+      await f.page.waitForFunction(() => document.querySelector('.question-preview .rich-question')?.textContent.includes('另一批次的题目'))
+    }
+    f.holdPresentation = false; await f.releasePresentation()
+    await f.page.waitForNetworkIdle({ idleTime: 100 })
+    assert.match(f.page.url(), /photo-study/)
+    if (change === 'batch') {
+      assert.equal(new URL(f.page.url()).searchParams.get('batch'), 'next-agent-batch')
+      assert.match(await f.page.$eval('.question-preview .rich-question', node => node.textContent), /另一批次的题目/)
+      assert.equal(await f.page.$eval('[data-testid="photo-pause-collection"]', node => node.disabled), false)
+    }
+    assert.equal(f.batch.status, 'draft'); assert.equal(f.otherBatch.status, 'draft')
+    assert.equal(f.batch.candidates[0].wrongQuestionId, null); assert.equal(f.otherBatch.candidates[0].wrongQuestionId, null)
+    assert.equal(f.writes.some(write => /\/(collect|review|save-to-book|complete-selection)$/.test(write.path)), false)
+    assert.deepEqual(f.errors, [])
   } finally { if (f.releasePresentation) await f.releasePresentation().catch(() => {}); await f.browser.close() }
 })
 
@@ -258,7 +365,11 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (path.endsWith('/batches') && request.method() === 'POST') { batch.mode = body.mode; batch.collectionStyle = body.collectionStyle || 'batch'; batch.targetNotebookId = body.targetNotebookId; return void reply(batch) }
     if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; return void reply(batch) }
     if (fixture.otherBatch && path.endsWith('/' + fixture.otherBatch.id)) return void reply(fixture.otherBatch)
-    if (path.endsWith('/agent-batch')) return void reply(batch)
+    if (path.endsWith('/agent-batch')) {
+      fixture.batchReads = (fixture.batchReads || 0) + 1
+      if (fixture.blockBatchRead) { fixture.failedBatchReads = (fixture.failedBatchReads || 0) + 1; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成批次读取失败' }) }) }
+      return void reply(batch)
+    }
     if (path.endsWith('/presentation')) {
       if (fixture.failPresentation) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成查看位置未保存' }) })
       if (body.expectedRevision !== undefined && body.expectedRevision !== batch.revision) return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '内容已更新，请重新加载' }) })
@@ -276,7 +387,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (path.endsWith('/transcribe/cancel')) { assert.equal(body.requestId, batch.pages[0].agent.requestId); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/saved-questions')) return void reply([])
     if (request.method() === 'PATCH' && path.includes('/candidates/')) { const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}`)); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
-    if (path.endsWith('/save-to-book')) { if (fixture.failFavoriteOnce) { fixture.failFavoriteOnce = false; return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '合成收藏失败，请重试' }) }) } const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`)); item.status = 'collected'; item.savedQuestionId = item.id; item.revision++; batch.revision++; return void reply({ candidateId: item.id, savedQuestionId: item.id }) }
+    if (path.endsWith('/save-to-book')) { if (fixture.failFavoriteOnce) { fixture.failFavoriteOnce = false; return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '合成收藏失败，请重试' }) }) } const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`)); item.status = 'collected'; item.savedQuestionId = item.id; item.revision++; batch.revision++; if (fixture.blockReadAfterCollection || fixture.loseFavoriteResponse) fixture.blockBatchRead = true; if (fixture.loseFavoriteResponse) return void request.abort('failed'); return void reply({ candidateId: item.id, savedQuestionId: item.id }) }
     if (path.endsWith('/review')) {
       const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`))
       assert.equal(body.expectedBatchRevision, batch.revision)
@@ -288,6 +399,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (path.endsWith('/collect')) {
       const results = body.candidates.map(({ id }) => { const item = batch.candidates.find(candidate => candidate.id === id); assert.equal(item.review.decision, 'collect'); if (id === fixture.duplicateId) return { candidateId: id, wrongQuestionId: null, error: '已有相同题目，请保留原记录并排除此候选' }; item.status = 'collected'; item.wrongQuestionId = 987; item.revision++; return { candidateId: id, wrongQuestionId: 987, error: null } })
       batch.revision++
+      if (fixture.blockReadAfterCollection) fixture.blockBatchRead = true
       if (fixture.loseCollectionResponse) return void request.abort('failed')
       return void reply(results)
     }

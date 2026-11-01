@@ -54,7 +54,7 @@
       <p v-if="collectionFailedCount" role="alert">{{ collectionFailedCount }}题未加入<template v-if="!collectionReceipt?.pendingRead && error">：{{ error }}</template></p>
       <p v-else-if="collectionUnconfirmedCount" role="alert">{{ collectionUnconfirmedCount }}题收录结果尚未确认</p>
       <p v-if="collectionReceipt?.pendingRead" role="status">收录结果已保留，列表暂未同步。</p>
-      <div class="collection-result-actions"><button v-if="!compactCollection || batch?.status !== 'draft' || collectionReceipt?.pendingRead" type="button" :disabled="busy || !!collectionExitAction" @click="collectionReceipt?.pendingRead ? goNotebook() : pauseCollection()">查看错题本</button><button v-if="collectionReceipt?.pendingRead || collectionProblems.some(item => item.unknown)" class="collection-retry-read" type="button" :disabled="busy" @click="retryReadCollection">重试读取收录结果</button><button v-else-if="remainingCollectionCandidates.length && !collectionProblems.some(item => item.unknown)" class="collection-continue" type="button" :disabled="busy || !!collectionExitAction || !!pending.length || !!saveError" @click="continueCollectionReview">{{ collectionFailedCount || collectionUnconfirmedCount ? `继续核对并重试${remainingCollectionCandidates.length}题` : `继续核对剩余${remainingCollectionCandidates.length}题` }}</button><ElButton v-if="!collectionReceipt?.pendingRead && batch?.status === 'completed'" class="collection-view" native-type="button" :disabled="busy" @click="continueCollectionReview">查看本次上传</ElButton><template v-if="compactCollection && batch?.status === 'draft'"><ElButton data-testid="photo-pause-collection" native-type="button" :disabled="busy || !!collectionExitAction" @click="pauseCollection">暂存退出</ElButton><ElButton data-testid="photo-end-collection" native-type="button" :disabled="busy || !!collectionExitAction || saving" @click="requestEndCollection">结束本次</ElButton></template></div>
+      <div class="collection-result-actions"><button v-if="!compactCollection || batch?.status !== 'draft' || collectionReceipt?.pendingRead" type="button" :disabled="busy || !!collectionExitAction" @click="collectionReceipt?.pendingRead ? goNotebook(true) : pauseCollection()">查看错题本</button><button v-if="collectionReceipt?.pendingRead || collectionProblems.some(item => item.unknown)" class="collection-retry-read" type="button" :disabled="busy" @click="retryReadCollection">重试读取收录结果</button><button v-else-if="remainingCollectionCandidates.length && !collectionProblems.some(item => item.unknown)" class="collection-continue" type="button" :disabled="busy || !!collectionExitAction || !!pending.length || !!saveError" @click="continueCollectionReview">{{ collectionFailedCount || collectionUnconfirmedCount ? `继续核对并重试${remainingCollectionCandidates.length}题` : `继续核对剩余${remainingCollectionCandidates.length}题` }}</button><ElButton v-if="!collectionReceipt?.pendingRead && batch?.status === 'completed'" class="collection-view" native-type="button" :disabled="busy" @click="continueCollectionReview">查看本次上传</ElButton><template v-if="compactCollection && batch?.status === 'draft'"><ElButton data-testid="photo-pause-collection" native-type="button" :disabled="busy || !!collectionExitAction" @click="pauseCollection">暂存退出</ElButton><ElButton data-testid="photo-end-collection" native-type="button" :disabled="busy || !!collectionExitAction || saving" @click="requestEndCollection">结束本次</ElButton></template></div>
     </section>
     <section v-if="collectionProblems.length" class="notice collection-problems" aria-label="待处理题目">
       <div v-for="problem in collectionProblems" :key="problem.id"><p role="alert">第 {{ batch?.candidates.findIndex(item => item.id === problem.id)! + 1 }} 题{{ problem.message }}</p><div class="collection-problem-actions"><ElButton native-type="button" :disabled="busy || !!collectionExitAction || cardDirty || problem.unknown" @click="editCollectionProblem(problem.id)">修改此题</ElButton><ElButton native-type="button" :disabled="busy || !!collectionExitAction || cardDirty || !!pending.length || !!saveError || problem.unknown" @click="skipCollectionProblem(problem.id)">跳过此题</ElButton><ElButton v-if="problem.duplicate" native-type="button" :disabled="busy || !!collectionExitAction" @click="pauseCollection">查看错题本</ElButton></div></div>
@@ -125,7 +125,7 @@ const recognizingCandidateId = ref<string | null>(null), recognizedCandidate = r
 const serverAgentRunning = computed(() => batch.value?.pages.some(page => page.agent?.status === 'running') === true)
 const busy = computed({ get: () => activeOperation.value || recognitionSyncPending.value || serverAgentRunning.value, set: (value: boolean) => { activeOperation.value = value } })
 const reviewBatch = computed<BatchView | null>(() => batch.value && ({ ...batch.value, candidates: batch.value.candidates.map(item => recognizedCandidate.value?.id === item.id ? recognizedCandidate.value : recognizingCandidateId.value === item.id ? { ...item, status: 'recognizing' as const } : item) }))
-const collectionReceipt = ref<{ batchId: string; results: CollectionResult[]; candidateIds: string[]; pendingRead: boolean } | null>(null), collectionReviewOpen = ref(false)
+const collectionReceipt = ref<{ batchId: string; results: Array<CollectionResult & { savedQuestionId?: string }>; candidateIds: string[]; pendingRead: boolean } | null>(null), collectionReviewOpen = ref(false)
 const collectionProblems = ref<Array<{ id: string; message: string; duplicate?: boolean; unknown?: boolean }>>([]), collectionAttempted = ref(false)
 const collectionEditRequest = ref<{ id: string; key: number }>(), collectionExitAction = ref<'pause' | 'end' | null>(null), endCollectionVisible = ref(false)
 const collectionExitError = ref('')
@@ -287,11 +287,11 @@ const wholePageVisible = computed(() => pageCandidates.value.some(item => item.s
 const inlineTeacher = computed(() => !manualSingle.value && mode.value === 'teacher')
 const showInlineStudy = computed(() => stage.value === 'review' && !!currentCandidate.value)
 const collectedCount = computed(() => batch.value?.candidates.filter(item => item.status === 'collected' && (item.wrongQuestionId || item.savedQuestionId)).length || 0)
-const collectionSavedIds = computed(() => new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && (item.wrongQuestionId || item.savedQuestionId)).map(item => item.id) || []), ...(collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.candidateId) : [])]))
+const collectionSavedIds = computed(() => new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && (item.wrongQuestionId || item.savedQuestionId)).map(item => item.id) || []), ...(collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => (item.wrongQuestionId || item.savedQuestionId) && !item.error).map(item => item.candidateId) : [])]))
 const collectionSavedCount = computed(() => collectionSavedIds.value.size)
 const collectionUncollectedCount = computed(() => batch.value?.candidates.filter(item => item.status !== 'collected' && !item.wrongQuestionId && !item.savedQuestionId).length || 0)
 const collectionFailedCount = computed(() => collectionProblems.value.filter(item => !item.unknown).length || (collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.results.filter(item => item.error).length : 0))
-const collectionUnconfirmedCount = computed(() => collectionProblems.value.filter(item => item.unknown).length + (collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.candidateIds.filter(id => !collectionReceipt.value!.results.some(item => item.candidateId === id && (item.wrongQuestionId || item.error))).length : 0))
+const collectionUnconfirmedCount = computed(() => collectionProblems.value.filter(item => item.unknown).length + (collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.candidateIds.filter(id => !collectionReceipt.value!.results.some(item => item.candidateId === id && (item.wrongQuestionId || item.savedQuestionId || item.error))).length : 0))
 const remainingCollectionCandidates = computed(() => batch.value?.candidates.filter(item => !collectionSavedIds.value.has(item.id) && item.status !== 'excluded' && item.review?.decision !== 'excluded') || [])
 const showCollectionResult = computed(() => (compactCollection.value || manualSingle.value && collectionReceipt.value?.pendingRead) && stage.value === 'review' && !adjusting.value && !collectionReviewOpen.value && (collectionAttempted.value || collectionSavedCount.value > 0 || !!collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id))
 function continueCollectionReview() { if (busy.value || collectionExitAction.value || collectionReceipt.value?.pendingRead) return; collectionEditRequest.value = undefined; collectionReviewOpen.value = true; const next = remainingCollectionCandidates.value.find(item => collectionProblems.value.some(problem => problem.id === item.id)) || remainingCollectionCandidates.value[0]; if (next) selectCandidate(next.id); reviewFilter.value = 'all' }
@@ -299,22 +299,20 @@ async function editCollectionProblem(id: string) { if (busy.value || collectionE
 function skipCollectionProblem(id: string) { if (busy.value || collectionExitAction.value || hasLocalChanges()) return; toggleSelected(id, false); collectionProblems.value = collectionProblems.value.filter(item => item.id !== id); error.value = '' }
 async function retryReadCollection() {
   const receipt = collectionReceipt.value
-  if (!receipt && collectionProblems.value.some(item => item.unknown)) {
-    if (!batch.value || busy.value || collectionExitAction.value) return
-    const id = batch.value.id, current = () => !disposed && captureIdentityCurrent() && batch.value?.id === id
-    busy.value = true
-    try { const view = await photoStudyApi.batch(id); if (!current()) return; setBatch(view); collectionProblems.value = collectionProblems.value.filter(problem => !view.candidates.some(item => item.id === problem.id && item.status === 'collected')).map(problem => problem.unknown ? { id: problem.id, message: '尚未收录，请继续核对后重试。' } : problem); error.value = '' }
-    catch (cause) { if (current()) error.value = photoError(cause) }
-    finally { if (current()) busy.value = false }
-    if (current() && batch.value?.status === 'completed') await goNotebook()
-    return
-  }
-  if (!receipt || !receipt.pendingRead || busy.value) return
+  if (!batch.value || busy.value || collectionExitAction.value || (!receipt?.pendingRead && !collectionProblems.value.some(item => item.unknown))) return
+  const id = batch.value.id, current = () => !disposed && captureIdentityCurrent() && batch.value?.id === id
   busy.value = true
-  try { setBatch(await photoStudyApi.batch(receipt.batchId)); receipt.pendingRead = false; error.value = ''; if (!receipt.results.some(item => item.error) && !collectionUnconfirmedCount.value) collectionIntent = null }
-  catch (cause) { error.value = photoError(cause) }
-  finally { busy.value = false }
-  if (!receipt.pendingRead && !receipt.results.some(item => item.error) && !collectionUnconfirmedCount.value && (!compactCollection.value || !remainingCollectionCandidates.value.length)) await goNotebook()
+  try {
+    const view = await photoStudyApi.batch(id)
+    if (!current()) return
+    setBatch(view)
+    if (receipt?.batchId === id) receipt.pendingRead = false
+    collectionProblems.value = collectionProblems.value.filter(problem => !collectionSavedIds.value.has(problem.id)).map(problem => problem.unknown ? { id: problem.id, message: '尚未收录，请继续核对后重试。' } : problem)
+    error.value = ''
+    if (!receipt?.results.some(item => item.error) && !collectionUnconfirmedCount.value) collectionIntent = null
+  } catch (cause) { if (current()) error.value = photoError(cause) }
+  finally { if (current()) busy.value = false }
+  if (current() && (batch.value?.status === 'completed' || receipt && !receipt.pendingRead && !receipt.results.some(item => item.error) && !collectionUnconfirmedCount.value && (!compactCollection.value || !remainingCollectionCandidates.value.length))) await goNotebook()
 }
 async function createManualCandidate(pageId: string, fresh = false) {
   if (!await waitForViewSave()) return
@@ -960,9 +958,14 @@ const collectionChecks = new Map<string, { candidate: CandidateView; batchRevisi
 const wholeSubmitKeys = new Map<string, { revision: number; batchRevision: number; key: string }>()
 async function collectWholePage(ids: string[]) {
   if (!await waitForViewSave() || collectionExitAction.value) return
-  if (!batch.value || busy.value || collectionExitAction.value || hasLocalChanges()) return
+  if (!batch.value || busy.value || collectionExitAction.value || hasLocalChanges() || collectionReceipt.value?.pendingRead) return
   await persistViewState()
   if (disposed || !captureIdentityCurrent() || !batch.value || busy.value || collectionExitAction.value || hasLocalChanges() || recognitionSyncPending.value || latest.value) return
+  const batchId = batch.value.id, current = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId
+  const keepReceipt = (result: CollectionResult & { savedQuestionId?: string }) => {
+    const previous = collectionReceipt.value?.batchId === batchId ? collectionReceipt.value : null
+    collectionReceipt.value = { batchId, results: [...(previous?.results.filter(item => item.candidateId !== result.candidateId) || []), result], candidateIds: [...new Set([...(previous?.candidateIds || []), result.candidateId])], pendingRead: true }
+  }
   collectionProblems.value = []; collectionAttempted.value = true
   const problems = ids.flatMap(id => {
     const item = batch.value!.candidates.find(candidate => candidate.id === id)
@@ -998,43 +1001,59 @@ async function collectWholePage(ids: string[]) {
       if (candidate.source?.kind !== 'whole_page' || candidate.review!.current.verdict === 'wrong') {
         if (candidate.source?.kind !== 'whole_page') {
           await recheckEdited(candidate)
+          if (!current()) return
           candidate = batch.value!.candidates.find(item => item.id === id)!
           if (!candidate.verification?.complete || !candidate.verification.structureConfirmed || candidate.verification.missing.length) {
             const verification = sourceVerification(candidate)
             if (!verification) throw new Error('题目信息仍不完整，请修改或补拍。')
-            setBatch(await photoStudyApi.verify(batch.value!, candidate, verification, crypto.randomUUID()))
+            const view = await photoStudyApi.verify(batch.value!, candidate, verification, crypto.randomUUID())
+            if (!current()) return
+            setBatch(view)
             candidate = batch.value!.candidates.find(item => item.id === id)!
           }
         } else if (candidate.review!.decision !== 'collect') {
           const command = { expectedRevision: candidate.revision, expectedBatchRevision: batch.value!.revision, requestId: crypto.randomUUID(), card: candidate.card!, assessment: candidate.review!.current, decision: 'collect' as const }
-          setBatch(await photoStudyApi.review(id, command))
+          const view = await photoStudyApi.review(id, command)
+          if (!current()) return
+          setBatch(view)
           candidate = batch.value!.candidates.find(item => item.id === id)!
         }
         const intent = photoCollectionIntent(batch.value!, [id], null)!
         const results = await photoStudyApi.collect(intent)
+        if (!current()) return
         if (!results[0]?.wrongQuestionId || results[0].error) throw new Error(results[0]?.error || '收录未完成，请重试')
+        keepReceipt(results[0])
       } else {
         const previous = wholeSubmitKeys.get(id)
         const intent = previous?.revision === candidate.revision && previous.batchRevision === batch.value!.revision ? previous : { revision: candidate.revision, batchRevision: batch.value!.revision, key: crypto.randomUUID() }
         wholeSubmitKeys.set(id, intent)
-        await photoStudyApi.saveFavorite(candidate, batch.value!, intent.key)
+        const result = await photoStudyApi.saveFavorite(candidate, batch.value!, intent.key)
+        if (!current()) return
+        if (!result.savedQuestionId || result.candidateId !== id) throw new Error('收藏结果暂未确认，请重试读取后再处理。')
+        keepReceipt({ candidateId: id, wrongQuestionId: null, savedQuestionId: result.savedQuestionId, error: null })
         wholeSubmitKeys.delete(id)
       }
-      setBatch(await photoStudyApi.batch(batch.value!.id))
+      const view = await photoStudyApi.batch(batchId)
+      if (!current() || !batch.value) return
+      setBatch(view)
+      if (collectionReceipt.value?.batchId === batchId) collectionReceipt.value.pendingRead = false
     }
     collectionReviewOpen.value = false
     if (!remainingCollectionCandidates.value.length && batch.value!.status !== 'completed') setBatch(await photoStudyApi.completeSelection(batch.value!.id, batch.value!.revision, crypto.randomUUID()))
   } catch (cause) {
+    if (!current()) return
     error.value = photoError(cause)
     try {
-      if (!batch.value) return
-      setBatch(await photoStudyApi.batch(batch.value.id))
+      const view = await photoStudyApi.batch(batchId)
+      if (!current() || !batch.value) return
+      setBatch(view)
+      if (collectionReceipt.value?.batchId === batchId) collectionReceipt.value.pendingRead = false
       if (!ids.every(id => batch.value!.candidates.some(item => item.id === id && item.status === 'collected'))) { const failed = batch.value.candidates.find(item => item.id === attemptingId && item.status !== 'collected'); if (failed) collectionProblems.value = [{ id: failed.id, message: '：' + error.value, duplicate: error.value.includes('已有相同题目') }]; collectionReviewOpen.value = false; selectRemaining(); return }
       collectionReviewOpen.value = false
       if (!remainingCollectionCandidates.value.length && batch.value.status !== 'completed') setBatch(await photoStudyApi.completeSelection(batch.value.id, batch.value.revision, crypto.randomUUID()))
       error.value = ''
-    } catch { if (attemptingId) collectionProblems.value = [{ id: attemptingId, message: '收录结果暂未确认，请重试读取后再处理。', unknown: true }]; collectionReviewOpen.value = false; selectRemaining(); return /* Preserve the last confirmed view for retry. */ }
-  } finally { busy.value = false; activity.value = '' }
+    } catch { if (!current()) return; if (collectionReceipt.value?.batchId === batchId) collectionReceipt.value.pendingRead = true; if (attemptingId && !collectionSavedIds.value.has(attemptingId)) collectionProblems.value = [{ id: attemptingId, message: '收录结果暂未确认，请重试读取后再处理。', unknown: true }]; collectionReviewOpen.value = false; selectRemaining(); return /* Preserve confirmed receipts until an explicit read retry. */ }
+  } finally { if (current()) { busy.value = false; activity.value = '' } }
   if (batch.value?.status === 'completed') await goNotebook()
 }
 async function collect(ids: string[]) {
@@ -1106,10 +1125,18 @@ async function collect(ids: string[]) {
   } finally { busy.value = false; activity.value = '' }
   if (completed && (!compactCollection.value || !remainingCollectionCandidates.value.length)) await goNotebook()
 }
-async function goNotebook() {
+async function goNotebook(viewConfirmedResults: unknown = false) {
+  if (disposed || !captureIdentityCurrent()) return
   const receipt = collectionReceipt.value
   const ids = [...new Set([...(batch.value?.candidates.filter(item => item.status === 'collected' && item.wrongQuestionId).map(item => item.wrongQuestionId!) || []), ...(receipt && receipt.batchId === batch.value?.id ? receipt.results.filter(item => item.wrongQuestionId && !item.error).map(item => item.wrongQuestionId!) : [])])]
-  await router.push({ path: '/student/wrong-book', query: { book: 'list', status: batch.value?.candidates.some(item => item.savedQuestionId) ? (ids.length ? 'all' : 'saved') : 'pending', collected: ids.length ? ids.join(',') : undefined, notebook: batch.value?.targetNotebookId ? String(batch.value.targetNotebookId) : undefined } })
+  const hasSavedQuestion = batch.value?.candidates.some(item => item.savedQuestionId) || receipt && receipt.batchId === batch.value?.id && receipt.results.some(item => item.savedQuestionId && !item.error)
+  const target = { path: '/student/wrong-book', query: { book: 'list', status: hasSavedQuestion ? (ids.length ? 'all' : 'saved') : 'pending', collected: ids.length ? ids.join(',') : undefined, notebook: batch.value?.targetNotebookId ? String(batch.value.targetNotebookId) : undefined } }
+  if (viewConfirmedResults === true && receipt && receipt.batchId === batch.value?.id && receipt.pendingRead && collectionSavedCount.value && !busy.value && !saving.value && !saveError.value && !hasLocalChanges()) {
+    // Viewing a confirmed record does not promise that the current position saved.
+    const path = router.resolve(target).fullPath
+    internalRoutePath = path
+    try { await router.push(target) } finally { if (internalRoutePath === path) internalRoutePath = null }
+  } else await router.push(target)
 }
 async function pauseCollection() {
   if (!batch.value || busy.value || collectionExitAction.value || saving.value) return
