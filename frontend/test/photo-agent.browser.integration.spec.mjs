@@ -66,6 +66,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/batches') && request.method() === 'POST') { batch.mode = body.mode; batch.collectionStyle = body.collectionStyle || 'batch'; batch.targetNotebookId = body.targetNotebookId; return void reply(batch) }
     if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; return void reply(batch) }
+    if (fixture.otherBatch && path.endsWith('/' + fixture.otherBatch.id)) return void reply(fixture.otherBatch)
     if (path.endsWith('/agent-batch')) return void reply(batch)
     if (path.endsWith('/presentation')) { batch.viewState = body.viewState; batch.revision++; const snapshot = structuredClone(batch); if (fixture.holdPresentation) { fixture.releasePresentation = () => reply(snapshot); fixture.onPresentation?.(); return } return void reply(snapshot) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
@@ -468,6 +469,65 @@ test('preview keeps unmatched option text and trailing unique conditions', { ski
     assert.match(await f.page.$eval('.question-preview .rich-question', node => node.textContent), /额外条件：x 必须大于 0/)
     assert.equal(f.batch.candidates[0].card.title, title)
   } finally { await f.browser.close() }
+})
+
+for (const title of ['选择正确项 A. 正数 B. 负数', '选择正确项\n  A. 正数\n  B. 负数']) test(`preview deduplicates complete trailing options with layout ${JSON.stringify(title)}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    const item = candidate(1, 'wrong')
+    item.card = { title, subject: '数学', type: 'single_choice', options: [{ label: 'A', content: '正数' }, { label: 'B', content: '负数' }], userAnswer: 'B' }
+    fixture.batch.candidates = [item]
+  })
+  try {
+    await f.page.waitForSelector('.question-preview')
+    assert.equal(await f.page.$eval('.question-preview .rich-question', node => node.textContent.trim()), '选择正确项')
+    assert.equal((await f.page.$eval('.question-preview', node => node.textContent)).split('正数').length - 1, 1)
+    await f.click('修改')
+    assert.equal(await f.page.$eval('.review-fields textarea', node => node.value), title)
+  } finally { await f.browser.close() }
+})
+
+test('preview preserves a word boundary that changes the option meaning', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const title = 'Choose the phrase\nA. notable\nB. other'
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    const item = candidate(1, 'wrong')
+    item.card = { title, subject: '英语', type: 'single_choice', options: [{ label: 'A', content: 'not able' }, { label: 'B', content: 'other' }], userAnswer: 'B' }
+    fixture.batch.candidates = [item]
+  })
+  try {
+    await f.page.waitForSelector('.question-preview')
+    assert.match(await f.page.$eval('.question-preview .rich-question', node => node.textContent), /notable/)
+    assert.match(await f.page.$eval('.question-preview .option', node => node.textContent), /not able/)
+    assert.equal(f.batch.candidates[0].card.title, title)
+  } finally { await f.browser.close() }
+})
+
+test('switching batches while a position save is held cannot resume collection into either batch', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.candidates = [candidate(1, 'wrong')]
+    fixture.otherBatch = structuredClone(fixture.batch)
+    fixture.otherBatch.id = 'next-agent-batch'
+    fixture.otherBatch.candidates[0].id = 'next-candidate'
+    fixture.otherBatch.candidates[0].card.title = '另一批次的题目'
+  })
+  try {
+    await f.page.waitForSelector('.question-preview')
+    f.holdPresentation = true
+    const blocked = f.page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/presentation') && request.method() === 'POST')
+    await f.page.evaluate(() => { const node = document.querySelector('.content-body'); node.scrollTop = 100; node.dispatchEvent(new Event('scroll')) })
+    await blocked; await f.click('收录已选题目（1道）')
+    await f.page.evaluate(() => { history.pushState(history.state, '', location.href.replace('batch=agent-batch', 'batch=next-agent-batch')); dispatchEvent(new PopStateEvent('popstate', { state: history.state })) })
+    await f.page.waitForFunction(() => document.querySelector('.question-preview .rich-question')?.textContent.includes('另一批次的题目'))
+    f.holdPresentation = false; await f.releasePresentation()
+    await f.page.waitForNetworkIdle({ idleTime: 100 })
+    assert.match(await f.page.$eval('.question-preview .rich-question', node => node.textContent), /另一批次的题目/)
+    assert.equal(f.writes.some(write => /\/(collect|review|save-to-book)$/.test(write.path)), false)
+    assert.equal(f.batch.candidates[0].wrongQuestionId, null)
+    assert.equal(f.otherBatch.candidates[0].wrongQuestionId, null)
+    assert.deepEqual(f.errors, [])
+  } finally { if (f.releasePresentation) await f.releasePresentation().catch(() => {}); await f.browser.close() }
 })
 
 test('selection survives background view-position save', { skip: !base || !chrome, timeout: 30000 }, async () => {

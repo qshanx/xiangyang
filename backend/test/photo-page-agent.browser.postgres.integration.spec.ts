@@ -542,7 +542,17 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(completed.candidates[0].review.current.correctAnswer, 'ACD')
       const saved = await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: completed.candidates[0].wrongQuestionId } })
       assert.equal(saved.correctAnswer, 'ACD')
-      t.diagnostic('compact ACD: actual Runner/HTTP/PostgreSQL recognition, duplicate-free preview, stable controls during held position save, collection and authoritative answer readback passed')
+      const collectionCount = writes.filter(item => item.path.endsWith('/collect')).length
+      await page.goto(`${base}/student/photo-study?mode=collect&batch=${batchId}`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('[aria-label="整理已完成"]')
+      const restored = await reload(batchId)
+      await page.waitForSelector('[aria-label="整理已完成"]')
+      assert.equal(restored.status, 'completed')
+      assert.equal(restored.candidates[0].review.current.correctAnswer, 'ACD')
+      assert.equal(restored.candidates[0].card.title, recognized.candidates[0].card.title)
+      assert.equal(writes.filter(item => item.path.endsWith('/collect')).length, collectionCount)
+      assert.deepEqual(await prisma.wrongQuestion.findUniqueOrThrow({ where: { id: saved.id } }), saved)
+      t.diagnostic('compact ACD: actual Runner/HTTP/PostgreSQL recognition, duplicate-free preview, stable controls during held position save, collection, full document refresh and authoritative answer/source readback passed')
     }
     // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy
     // recognition/collection path before resolving the remaining whole-page cards.

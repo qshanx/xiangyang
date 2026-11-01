@@ -45,9 +45,9 @@ const locked = computed(() => props.busy || props.readonly)
 // Suppress only an exact trailing copy of all structured options; keep source/edit text intact.
 const previewTitle = computed(() => {
   if (!card.value.options.length || !validPhotoChoiceOptions(card.value.options)) return card.value.title
-  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
   const options = card.value.options.map(option => `${escape(option.label)}\\s*[.．、:：)）]\\s*${escape(option.content.trim())}`).join('\\s*')
-  const repeated = new RegExp(`(?:^|\\n)${options}\\s*$`, 'u').exec(card.value.title)
+  const repeated = new RegExp(`(?:^|\\s)${options}\\s*$`, 'u').exec(card.value.title)
   return repeated ? card.value.title.slice(0, repeated.index).trimEnd() : card.value.title
 })
 const validCard = computed(() => !!decodePhotoReviewCard(card.value) && validPhotoChoiceOptions(card.value.options) && (!['single_choice', 'multiple_choice'].includes(card.value.type) || card.value.options.length >= 2))
