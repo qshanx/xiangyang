@@ -326,6 +326,13 @@ for (const width of [320, 1440]) test(`choice editing replaces the preview and k
     assert.equal(await f.page.$$eval('.option-fields', rows => rows.length), 2)
     const geometry = await f.page.$eval('.option-fields', row => { const input = row.querySelector('input')?.closest('.el-input'), button = row.querySelector('button'); return { input: input.getBoundingClientRect().top, button: button.getBoundingClientRect().top } })
     assert.ok(Math.abs(geometry.input - geometry.button) < 4)
+    await f.page.type('.option-fields input[aria-label="选项 A 内容"]', '临时编辑')
+    await f.click('取消')
+    await f.page.waitForSelector('.question-preview')
+    assert.equal(await f.page.$('.review-fields'), null)
+    assert.equal(f.batch.candidates[0].card.options[0].content, '2')
+    assert.doesNotMatch(await f.page.$eval('.question-preview', node => node.textContent), /临时编辑/)
+    assert.equal(f.writes.some(write => write.path.endsWith('/review')), false)
     assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
     assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
