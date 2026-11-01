@@ -14,7 +14,7 @@ import { clientLatency } from '../wrong-question-latency'
 import { PhotoReferenceService, type PhotoReferenceBinding } from './photo-reference.service'
 import { PHOTO_CHOICE_ANSWER_ERROR, PHOTO_CHOICE_OPTIONS_ERROR, validPhotoChoiceAnswer, validPhotoChoiceOptions } from './photo-choice-options'
 import { candidatePageIds, photoCandidateImage, photoPageAgentView, wholePageResolved, wholePageReview, wholePageSource } from './photo-candidate-source'
-import { decodePhotoReviewCommand, type PhotoReviewCommand } from './photo-agent-contract'
+import { decodePhotoReviewCommand, type PhotoReviewCommand, type PhotoSavedQuestion, type PhotoSavedResult } from './photo-agent-contract'
 
 const batchInclude = { pages: { select: { id: true, order: true, width: true, height: true, agentState: true }, orderBy: { order: 'asc' as const } }, candidates: { where: { status: { not: 'superseded' } }, select: { id: true, revision: true, regions: true, source: true, review: true, selected: true, status: true, card: true, wrongQuestionId: true, error: true, verification: true, rawCard: true, recognitionEvidence: true, lineage: true, displayOrder: true, session: { select: { id: true } }, savedQuestion: { select: { candidateId: true } } }, orderBy: { id: 'asc' as const } } }
 const modes = new Set(['solve', 'teacher', 'collect'])
@@ -178,7 +178,7 @@ export class PhotoStudyService {
   }
 
   /** Saves an explicitly selected non-wrong question without creating an error occurrence. */
-  async saveFavorite(userId: number, candidateId: string, expectedRevision: number, expectedBatchRevision: number, requestId: string) {
+  async saveFavorite(userId: number, candidateId: string, expectedRevision: number, expectedBatchRevision: number, requestId: string): Promise<PhotoSavedResult> {
     validId(candidateId); validRequestId(requestId)
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Number.isSafeInteger(expectedBatchRevision) || expectedBatchRevision < 1) throw new BadRequestException('版本号无效')
     return this.receipt(userId, `candidate:favorite:${candidateId}`, requestId, digest({ candidateId, expectedRevision, expectedBatchRevision }), async tx => {
@@ -206,9 +206,9 @@ export class PhotoStudyService {
     })
   }
 
-  async listFavorites(userId: number) {
+  async listFavorites(userId: number): Promise<PhotoSavedQuestion[]> {
     const rows = await this.prisma.photoSavedQuestion.findMany({ where: { userId, candidate: { batch: { userId }, status: 'collected' } }, include: { candidate: { include: { batch: { select: { id: true, revision: true } }, session: { select: { id: true } } } } }, orderBy: { createdAt: 'desc' } })
-    return rows.map(row => ({ id: row.candidateId, notebookId: row.notebookId, createdAt: row.createdAt.toISOString(), batchId: row.candidate.batchId, batchRevision: row.candidate.batch.revision, revision: row.candidate.revision, sessionId: row.candidate.session?.id ?? null, card: this.editableCard(row.candidate.card), assessment: wholePageReview(row.candidate)?.current }))
+    return rows.map(row => ({ id: row.candidateId, notebookId: row.notebookId, createdAt: row.createdAt.toISOString(), batchId: row.candidate.batchId, batchRevision: row.candidate.batch.revision, revision: row.candidate.revision, sessionId: row.candidate.session?.id ?? null, card: this.editableCard(row.candidate.card)!, assessment: wholePageReview(row.candidate)!.current }))
   }
 
   private view(row: any): BatchView {

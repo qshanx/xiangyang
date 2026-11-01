@@ -17,6 +17,13 @@ export type PhotoReviewCommand = {
   expectedRevision: number; expectedBatchRevision: number; requestId: string
   card: PhotoReviewCard; assessment: PhotoAssessment; decision: PhotoReviewDecision
 }
+export type PhotoSaveCommand = { expectedRevision: number; expectedBatchRevision: number; requestId: string }
+export type PhotoCompleteSelectionCommand = { expectedRevision: number; requestId: string }
+export type PhotoSavedResult = { candidateId: string; savedQuestionId: string }
+export type PhotoSavedQuestion = {
+  id: string; notebookId: number | null; createdAt: string; batchId: string; batchRevision: number
+  revision: number; sessionId: string | null; card: PhotoReviewCard; assessment: PhotoAssessment
+}
 
 const text = (maxLength: number, minLength = 0) => ({ type: 'string', minLength, maxLength })
 const exact = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
@@ -26,6 +33,13 @@ const photoQuestionTypes = ['short_answer', 'fill_blank', 'single_choice', 'mult
 export const PHOTO_ASSESSMENT_SCHEMA = exact({ analysis: text(8000), correctAnswer: text(4000), verdict: { enum: ['correct', 'wrong', 'pending'] } })
 export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { type: 'string', enum: photoQuestionTypes }, subject: { anyOf: [text(80), { type: 'null' }] }, options: { type: 'array', maxItems: 8, items: exact({ label: text(10, 1), content: text(4000, 1) }) }, userAnswer: text(8000) })
 export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: revision, requestId })
+const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
+const nullableUuid = { anyOf: [uuid, { type: 'null' }] }
+export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
+export const PHOTO_COMPLETE_SELECTION_SCHEMA = exact({ expectedRevision: revision, requestId })
+export const PHOTO_SAVED_RESULT_SCHEMA = exact({ candidateId: uuid, savedQuestionId: uuid })
+export const PHOTO_SAVED_QUESTION_SCHEMA = exact({ id: uuid, notebookId: { anyOf: [revision, { type: 'null' }] }, createdAt: text(40, 1), batchId: uuid, batchRevision: revision, revision, sessionId: nullableUuid, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA })
+export const PHOTO_SAVED_LIST_SCHEMA = { type: 'array', items: PHOTO_SAVED_QUESTION_SCHEMA }
 export const PHOTO_REVIEW_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
 export const PHOTO_SOURCE_SCHEMA = exact({ kind: { const: 'whole_page' }, pageId: text(36, 36), questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: text(80, 1) })
 export const PHOTO_REVIEW_SCHEMA = exact({ model: PHOTO_ASSESSMENT_SCHEMA, current: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
@@ -36,7 +50,7 @@ export const PHOTO_AGENT_VIEW_SCHEMA = {
   $schema: 'http://json-schema.org/draft-07/schema#', type: 'object', required: ['pages', 'candidates'],
   properties: {
     pages: { type: 'array', items: { type: 'object', properties: { agent: { anyOf: [PHOTO_PAGE_AGENT_SCHEMA, { type: 'null' }] } } } },
-    candidates: { type: 'array', items: { type: 'object', properties: { source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
+    candidates: { type: 'array', items: { type: 'object', properties: { savedQuestionId: nullableUuid, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
   },
 } as const
 
@@ -44,6 +58,22 @@ const object = (value: unknown): value is Record<string, unknown> => !!value && 
 const keys = (value: Record<string, unknown>, names: string[]) => Object.keys(value).length === names.length && names.every(key => Object.prototype.hasOwnProperty.call(value, key))
 const string = (value: unknown, max: number, nonempty = false): value is string => typeof value === 'string' && value.length <= max && (!nonempty || !!value.trim())
 const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0
+const isUuid = (value: unknown): value is string => typeof value === 'string' && new RegExp(uuid.pattern).test(value)
+export function decodePhotoSaveCommand(value: unknown): PhotoSaveCommand | null {
+  if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })) return null
+  return value as PhotoSaveCommand
+}
+export function decodePhotoCompleteSelection(value: unknown): PhotoCompleteSelectionCommand | null {
+  if (!object(value) || !keys(value, ['expectedRevision', 'requestId']) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedRevision, requestId: value.requestId })) return null
+  return value as PhotoCompleteSelectionCommand
+}
+export function decodePhotoSavedResult(value: unknown): PhotoSavedResult | null {
+  return object(value) && keys(value, ['candidateId', 'savedQuestionId']) && isUuid(value.candidateId) && isUuid(value.savedQuestionId) ? value as PhotoSavedResult : null
+}
+export function decodePhotoSavedList(value: unknown): PhotoSavedQuestion[] | null {
+  if (!Array.isArray(value) || !value.every(item => object(item) && keys(item, ['id', 'notebookId', 'createdAt', 'batchId', 'batchRevision', 'revision', 'sessionId', 'card', 'assessment']) && isUuid(item.id) && (item.notebookId === null || positive(item.notebookId)) && string(item.createdAt, 40, true) && isUuid(item.batchId) && positive(item.batchRevision) && positive(item.revision) && (item.sessionId === null || isUuid(item.sessionId)) && decodePhotoReviewCard(item.card) && decodePhotoAssessment(item.assessment))) return null
+  return value as PhotoSavedQuestion[]
+}
 export function decodePhotoTranscribeCommand(value: unknown): PhotoTranscribeCommand | null {
   if (!object(value) || !keys(value, ['expectedBatchRevision', 'requestId']) || !positive(value.expectedBatchRevision) || typeof value.requestId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(value.requestId)) return null
   return value as PhotoTranscribeCommand

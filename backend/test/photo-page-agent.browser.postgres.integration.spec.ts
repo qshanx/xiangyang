@@ -51,11 +51,16 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
   const evidence = process.env.CORE_CI_ARTIFACTS ? join(process.env.CORE_CI_ARTIFACTS, 'photo-page-agent') : temporary
   await mkdir(evidence, { recursive: true })
   const synthetic = syntheticPhotoModel(), adapters = new AdapterRegistry(), probe = syntheticPhotoProbeFetcher()
-  let pageCalls = 0, sourceCalls = 0, sample = '', mixedPageCalls = 0
+  let pageCalls = 0, sourceCalls = 0, sample = '', mixedPageCalls = 0, failFavoriteOnce = false, pendingContextSeen = false
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
   const fetcher: typeof probe.fetcher = async (destination, options) => {
     const body = JSON.parse(String(options?.body))
+    if (JSON.stringify(body.messages).includes('收藏辅导恢复验证')) {
+      assert.match(JSON.stringify(body.messages), /originalVerdict/)
+      assert.match(JSON.stringify(body.messages), /pending/)
+      pendingContextSeen = true
+    }
     if (body.tools?.some((tool: any) => tool.function.name === 'agent_probe_echo')) return probe.fetcher(destination, options)
     if (body.tools?.some((tool: any) => tool.function.name === 'propose_question_source')) {
       sourceCalls++
@@ -97,6 +102,12 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: ActiveRoleGuard }, { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
   ] }) class FixtureModule {}
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
+  app.use((req: any, res: any, next: () => void) => {
+    if (failFavoriteOnce && req.method === 'POST' && req.url.endsWith('/save-to-book')) {
+      failFavoriteOnce = false
+      res.status(503).json({ message: '合成收藏失败，请重试' })
+    } else next()
+  })
   let browser: any, page: any, currentWidth: number | undefined, currentTheme = 'garden'
   const transport: Array<Record<string, unknown>> = [], responseReads: Promise<void>[] = []
   const errors: string[] = []
@@ -334,14 +345,30 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         assert.equal(corrected.candidates[0].review.model.analysis, '1 加 1 得 2。')
       }
       await page.screenshot({ path: join(evidence, `review-${theme}-${width}.png`), fullPage: true })
+      const expectedSavedVerdict = width === 1440 && theme === 'garden' ? 'pending' : 'correct'
+      if (expectedSavedVerdict === 'pending') {
+        const current = await call(`photo-study/batches/${batchId}`), item = current.candidates[1]
+        await call(`photo-study/candidates/${item.id}/review`, 'POST', { expectedRevision: item.revision, expectedBatchRevision: current.revision, requestId: randomUUID(), card: item.card, assessment: { ...item.review.current, verdict: 'pending' }, decision: 'pending' })
+        await reload(batchId); await page.waitForSelector('.whole-page-review')
+      }
       if (width >= 769) await click('下一题'); else await click(null, '.candidate-card:nth-child(2) .candidate-summary')
       await page.click('.candidate-card.active .candidate-top input[type=checkbox]')
       await page.waitForFunction(() => document.querySelector('.collection-primary')?.textContent?.includes('2道') && !(document.querySelector('.collection-primary') as HTMLButtonElement).disabled)
+      failFavoriteOnce = expectedSavedVerdict === 'pending'
       await click('收录已选题目（2道）')
+      if (expectedSavedVerdict === 'pending') {
+        await page.waitForFunction(() => document.querySelector('.notice.error')?.textContent?.includes('合成收藏失败'))
+        const partial = await reload(batchId)
+        assert.equal(partial.candidates[0].status, 'collected')
+        assert.equal(partial.candidates[1].selected, true)
+        assert.equal(partial.candidates[1].savedQuestionId, null)
+        await click('继续核对剩余2题')
+        await click('收录已选题目（1道）')
+      }
       await page.waitForFunction(() => location.pathname === '/student/wrong-book')
       const completed = await call(`photo-study/batches/${batchId}`)
       assert.equal(completed.status, 'completed')
-      assert.equal(completed.candidates[1].review.current.verdict, 'correct')
+      assert.equal(completed.candidates[1].review.current.verdict, expectedSavedVerdict)
       assert.equal(completed.candidates[1].wrongQuestionId, null)
       assert.equal(completed.candidates[1].savedQuestionId, completed.candidates[1].id)
       assert.equal(completed.candidates[2].review.decision, 'excluded')
@@ -351,15 +378,15 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(await prisma.photoSavedQuestion.count({ where: { userId: user.id, candidateId: completed.candidates[1].id } }), 1)
       const favorites = await call('photo-study/saved-questions')
       const saved = favorites.find((item: any) => item.id === completed.candidates[1].id)
-      assert.equal(saved.assessment.verdict, 'correct')
+      assert.equal(saved.assessment.verdict, expectedSavedVerdict)
       const beforeFavoriteCoach = await prisma.wrongQuestion.count({ where: { userId: user.id } })
       const teacherCommand = { expectedRevision: saved.revision, expectedBatchRevision: saved.batchRevision, requestId: randomUUID() }
       const coach = await call(`photo-study/candidates/${saved.id}/teacher`, 'POST', teacherCommand)
       assert.ok(coach.sessionId); assert.equal(coach.wrongQuestionId, null)
       const coachingState = (await prisma.photoStudySession.findUniqueOrThrow({ where: { id: coach.sessionId } })).coachingState as any
-      assert.equal(JSON.parse(coachingState.modelMessages[0].content).originalVerdict, 'correct')
+      assert.equal(JSON.parse(coachingState.modelMessages[0].content).originalVerdict, expectedSavedVerdict)
       const coachRow = await new PrismaQuestionCoachingStore(prisma, createPrismaWrongQuestionCoachingOwner(prisma), new WrongQuestionConversationSession(prisma, ai)).load(user.id, { kind: 'photo-session', id: coach.sessionId })
-      assert.equal((common as any).learningReference(coachRow).originalVerdict, 'correct')
+      assert.equal((common as any).learningReference(coachRow).originalVerdict, expectedSavedVerdict)
       assert.equal((await call(`photo-study/candidates/${saved.id}/teacher`, 'POST', teacherCommand)).sessionId, coach.sessionId)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), beforeFavoriteCoach)
       const outsiderHeaders = { Authorization: `Bearer ${outsiderToken}`, 'Content-Type': 'application/json' }
@@ -380,6 +407,20 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         await page.waitForSelector('[aria-label="原拍题会话"]')
         const resumed = await call(`photo-study/sessions/${coach.sessionId}/coaching`)
         assert.equal(resumed.wrongQuestionId, null); assert.equal(resumed.question.hasSourceImage, true)
+        await page.waitForFunction(() => { const image = document.querySelector<HTMLImageElement>('.original-image .preview img'); return image?.complete && image.naturalWidth === 100 && image.naturalHeight === 140 })
+        const favoriteSource = await request(`photo-study/sessions/${coach.sessionId}/source-image`)
+        assert.equal(favoriteSource.status, 200)
+        const pageSource = await request(`photo-study/pages/${completed.pages[0].id}/image`)
+        assert.deepEqual(Buffer.from(await favoriteSource.arrayBuffer()), Buffer.from(await pageSource.arrayBuffer()))
+        await page.type('textarea[aria-label="给教练的消息"]', '收藏辅导恢复验证')
+        await click('问教练')
+        await page.waitForFunction(() => document.querySelector('.conversation')?.textContent?.includes('请先对照左侧原题图片核对题目和原作答') && !(document.querySelector('textarea[aria-label="给教练的消息"]') as HTMLTextAreaElement)?.readOnly)
+        assert.equal(pendingContextSeen, true, 'provider consumes the original pending verdict')
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.waitForSelector('[aria-label="原拍题会话"]')
+        await page.waitForFunction(() => document.querySelector('.conversation')?.textContent?.includes('收藏辅导恢复验证'))
+        assert.equal(new URL(page.url()).pathname, `/student/photo-study/sessions/${coach.sessionId}`)
+        await page.screenshot({ path: join(evidence, 'pending-favorite-coach-restored.png'), fullPage: true })
       }
       const wrongId = completed.candidates[0].wrongQuestionId
       assert.ok(wrongId)
@@ -604,6 +645,14 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const duplicateWrong = await collect(await prepare(bookB.id, { title: favoriteTitle }))
       assert.equal(duplicateWrong.wrongQuestionId, null); assert.match(duplicateWrong.error, /已有相同题目/)
       assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), startCount + 4)
+      const racingTitle = `${title} 收藏错题并发`
+      const racingFavorite = await asFavorite(await prepare(bookA.id, { title: racingTitle }))
+      const racingWrong = await prepare(bookB.id, { title: racingTitle })
+      const racingItem = racingFavorite.candidates[0]
+      const race = await Promise.all([request(`photo-study/candidates/${racingItem.id}/save-to-book`, 'POST', { expectedRevision: racingItem.revision, expectedBatchRevision: racingFavorite.revision, requestId: randomUUID() }), collect(racingWrong)])
+      assert.equal(Number(race[0].status === 200) + Number(!!race[1].wrongQuestionId), 1)
+      const raceSaved = await prisma.photoSavedQuestion.count({ where: { candidateId: racingItem.id } })
+      assert.equal(raceSaved + Number(!!(await call(`photo-study/batches/${racingWrong.id}`)).candidates[0].wrongQuestionId), 1)
       t.diagnostic('real HTTP duplicate verification: cross-batch/book and changed answers rejected; original/candidate unchanged; explicit exclusion completes; changed symbols/options remain distinct; concurrent requests create exactly one record; PostgreSQL and GET projections read back')
     }
     assert.deepEqual(errors, [])
