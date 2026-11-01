@@ -1,0 +1,74 @@
+{
+  "scope": "Controlled VM comparison of actual extracted collectWholePage/showCollectionResult functions; stubbed HTTP and validation. This is not browser or PostgreSQL acceptance.",
+  "base": "cb5f0531509608bb2f7a636cfbd2c79ff9d26875",
+  "sourceHashes": {
+    "before": "2b060714327033107e989dfb9715da1a45e7a53858099b6bd2a400a2fe2bcab5",
+    "after": "0eb0a23e8e94d1851053cf4ece5fc17e9f286527b0ab7c63f7dc063d194e624a"
+  },
+  "results": [
+    {
+      "scenario": "duplicate-third",
+      "version": "before",
+      "saved": 2,
+      "remaining": 1,
+      "status": "draft",
+      "remainderDecision": "collect",
+      "resultVisible": false,
+      "exited": false,
+      "problems": [],
+      "acceptance": {
+        "passed": false,
+        "assertion": "a durable result must remain visible\n\nfalse !== true\n"
+      }
+    },
+    {
+      "scenario": "duplicate-third",
+      "version": "after",
+      "saved": 2,
+      "remaining": 1,
+      "status": "draft",
+      "remainderDecision": "collect",
+      "resultVisible": true,
+      "exited": false,
+      "problems": [
+        {
+          "id": "c3",
+          "duplicate": true
+        }
+      ],
+      "acceptance": {
+        "passed": true
+      }
+    },
+    {
+      "scenario": "unselected-third",
+      "version": "before",
+      "saved": 2,
+      "remaining": 0,
+      "status": "completed",
+      "remainderDecision": "excluded",
+      "resultVisible": false,
+      "exited": true,
+      "problems": [],
+      "acceptance": {
+        "passed": false,
+        "assertion": "a durable result must remain visible\n\nfalse !== true\n"
+      }
+    },
+    {
+      "scenario": "unselected-third",
+      "version": "after",
+      "saved": 2,
+      "remaining": 1,
+      "status": "draft",
+      "remainderDecision": "pending",
+      "resultVisible": true,
+      "exited": false,
+      "problems": [],
+      "acceptance": {
+        "passed": true
+      }
+    }
+  ],
+  "reproductionSource": "import fs from 'node:fs'\nimport vm from 'node:vm'\nimport assert from 'node:assert/strict'\nimport { stripTypeScriptTypes } from 'node:module'\nimport { execFileSync } from 'node:child_process'\nimport { randomUUID, createHash } from 'node:crypto'\nconst root='/private/tmp/xiangyang-1145-review',file='frontend/src/views/student/PhotoStudy.vue'\nconst base='cb5f0531509608bb2f7a636cfbd2c79ff9d26875'\nconst sources={before:execFileSync('git',['show',`${base}:${file}`],{cwd:root,encoding:'utf8'}),after:fs.readFileSync(`${root}/${file}`,'utf8')}\nconst ref=value=>({value}), computed=get=>({get value(){return get()}})\nconst results=[]\nfor(const scenario of ['duplicate-third','unselected-third']) for(const [version,source] of Object.entries(sources)) {\n const functionSource=source.slice(source.indexOf('async function collectWholePage('),source.indexOf('\\nasync function collect(ids:'))\n const resultSource=source.match(/const showCollectionResult = computed\\([^\\n]+/)[0]\n const candidates=[1,2,3].map(n=>({id:`c${n}`,revision:1,selected:scenario==='duplicate-third'||n<3,status:'ready',wrongQuestionId:null,savedQuestionId:null,source:{kind:'whole_page'},card:{title:`题${n}`,type:'fill_blank',options:[],userAnswer:'3'},review:{decision:'pending',current:{verdict:n===2?'correct':'wrong',correctAnswer:'2',analysis:'计算'}}}))\n let server={id:'batch',revision:1,status:'draft',candidates:structuredClone(candidates)},exited=false\n const batch=ref(structuredClone(server)),problems=ref([]),attempted=ref(false),reviewOpen=ref(false),receipt=ref(null)\n const savedIds=computed(()=>new Set(batch.value.candidates.filter(c=>c.status==='collected').map(c=>c.id)))\n const scope={console,batch,busy:ref(false),collectionExitAction:ref(null),waitForViewSave:async()=>true,hasLocalChanges:()=>false,persistViewState:async()=>{},disposed:false,captureIdentityCurrent:()=>true,recognitionSyncPending:ref(false),latest:ref(null),collectionProblems:problems,collectionAttempted:attempted,error:ref(''),collectionReviewOpen:reviewOpen,activity:ref(''),wholeSubmitKeys:new Map(),crypto:{randomUUID},setBatch:view=>{batch.value=structuredClone(view)},selectCandidate:()=>{},decodePhotoReviewCard:()=>true,validPhotoChoiceOptions:()=>true,validPhotoChoiceAnswer:()=>true,photoCollectionIntent:(b,ids)=>({ids}),photoError:e=>e.message,goNotebook:async()=>{exited=true},remainingCollectionCandidates:computed(()=>batch.value.candidates.filter(c=>!savedIds.value.has(c.id)&&c.status!=='excluded'&&c.review?.decision!=='excluded')),compactCollection:ref(true),manualSingle:ref(false),stage:ref('review'),adjusting:ref(false),collectionSavedCount:computed(()=>savedIds.value.size),collectionReceipt:receipt,computed}\n const mutate=(id,apply)=>{const c=server.candidates.find(c=>c.id===id);apply(c);c.revision++;server.revision++}\n scope.photoStudyApi={review:async(id,command)=>{mutate(id,c=>{c.review.current=command.assessment;c.review.decision=command.decision});return structuredClone(server)},collect:async intent=>intent.ids.map(id=>{if(scenario==='duplicate-third'&&id==='c3')return{candidateId:id,wrongQuestionId:null,error:'已有相同题目'};mutate(id,c=>{c.status='collected';c.wrongQuestionId=11});return{candidateId:id,wrongQuestionId:11,error:null}}),saveFavorite:async candidate=>{mutate(candidate.id,c=>{c.status='collected';c.savedQuestionId='saved2'});return{}},batch:async()=>structuredClone(server),completeSelection:async()=>{server.candidates.filter(c=>!c.selected&&c.status!=='collected').forEach(c=>{c.review.decision='excluded'});server.status='completed';server.revision++;return structuredClone(server)}}\n vm.createContext(scope)\n const executable=stripTypeScriptTypes(`${functionSource}\\n${resultSource}\\nglobalThis.run=collectWholePage;globalThis.resultVisible=showCollectionResult`,{mode:'strip'})\n vm.runInContext(executable,scope)\n await scope.run(candidates.filter(c=>c.selected).map(c=>c.id))\n const output={scenario,version,saved:savedIds.value.size,remaining:scope.remainingCollectionCandidates.value.length,status:batch.value.status,remainderDecision:batch.value.candidates[2].review.decision,resultVisible:scope.resultVisible.value,exited,problems:problems.value.map(p=>({id:p.id,duplicate:!!p.duplicate}))}\n assert.equal(output.saved,2)\n if(scenario==='unselected-third') {assert.equal(output.status,version==='before'?'completed':'draft');assert.equal(output.exited,version==='before');assert.equal(output.resultVisible,version==='after')}\n else {assert.equal(output.remaining,1);assert.equal(output.resultVisible,version==='after');if(version==='after')assert.equal(JSON.stringify(output.problems),JSON.stringify([{id:'c3',duplicate:true}]))}\n try {\n  assert.equal(output.resultVisible,true,'a durable result must remain visible')\n  if(scenario==='unselected-third'){assert.equal(output.status,'draft');assert.equal(output.remainderDecision,'pending');assert.equal(output.exited,false)}\n  output.acceptance={passed:true}\n } catch(error) { output.acceptance={passed:false,assertion:error.message} }\n assert.equal(output.acceptance.passed,version==='after')\n results.push(output)\n}\nconst evidence={scope:'Controlled VM comparison of actual extracted collectWholePage/showCollectionResult functions; stubbed HTTP and validation. This is not browser or PostgreSQL acceptance.',base,sourceHashes:Object.fromEntries(Object.entries(sources).map(([k,v])=>[k,createHash('sha256').update(v).digest('hex')])),results}\nfs.writeFileSync('/private/tmp/xiangyang-1145-exit-compare.json',JSON.stringify(evidence,null,2)+'\\n')\nconsole.log(JSON.stringify(evidence,null,2))\n"
+}
