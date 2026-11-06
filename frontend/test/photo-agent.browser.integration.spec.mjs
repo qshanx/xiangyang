@@ -382,6 +382,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/transcribe')) {
+      if (fixture.succeedSecondPage && path.includes('/agent-page-2/')) { const item = candidate(2, 'wrong'); item.source.pageId = 'agent-page-2'; batch.candidates.push(item); batch.pages[1].agent = { status: 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: null }; batch.revision++; return void reply(batch) }
       if (fixture.failSecondPage && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'failed', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: '第二页识别失败' }; batch.revision++; return void reply(batch) }
       batch.pages[0].agent = { status: fixture.fail ? 'failed' : 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: fixture.fail ? '整页识别未完成，请人工框选题目。' : null }
       if (!fixture.fail) batch.candidates = [candidate(1, 'wrong'), candidate(2, 'correct'), candidate(3, 'pending')]
@@ -900,6 +901,23 @@ test('multi-page draft can resume an unprocessed image after collecting and paus
     assert.equal(await f.page.$eval('.capture-thumbnails button[aria-pressed=true]', node => node.getAttribute('aria-label')), '查看第 2 张图片')
     assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
     assert.equal(f.writes.some(write => write.path.endsWith('/complete-selection')), false)
+  } finally { await f.browser.close() }
+})
+
+test('remaining image recognition opens its new question', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    const saved = candidate(1, 'wrong'); saved.status = 'collected'; saved.wrongQuestionId = 987
+    fixture.batch.candidates = [saved]; fixture.succeedSecondPage = true
+  })
+  try {
+    await f.click('处理剩余图片')
+    await f.page.waitForSelector('.capture-pages')
+    await f.click('识别题框和剩余图片')
+    await f.page.waitForFunction(() => document.querySelector('.whole-page-review')?.textContent.includes('第 2 题'))
+    assert.equal(await f.page.$eval('.page-switch button[aria-pressed=true]', node => node.textContent.trim()), '第 2 页')
+    assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
   } finally { await f.browser.close() }
 })
 

@@ -496,9 +496,12 @@ test('手机错题本进入整页收录，独立多图拍题保持原图和刷�
     assert.ok(await page.$eval('.batch-review',e=>e.getBoundingClientRect().left>=document.querySelector('.original-panel').getBoundingClientRect().right),'桌面保留原图与核对内容并排布局')
     await page.setViewport({width:390,height:844})
     await page.$$eval('.capture-intent button',buttons=>buttons.find(button=>button.textContent.trim()==='识别题目').click())
+    await page.waitForSelector('.capture-recognize:not(:disabled)')
+    assert.equal(writes.filter(item=>item.path.endsWith('/recognize')).length,1,'切换用途不自动识别')
+    await page.click('.capture-recognize')
     await page.waitForFunction(()=>document.querySelectorAll('.photo-workspace .candidate-summary:not(:disabled)').length===2&&document.querySelector('.photo-workspace .manual-question'))
     assert.equal(batch.mode,'collect');assert.equal(batch.acquisitionStatus,'ended')
-    assert.equal(writes.filter(item=>item.path.endsWith('/recognize')).length,2,'切到识别题目自动识别剩余题目，已识别题不重复请求')
+    assert.equal(writes.filter(item=>item.path.endsWith('/recognize')).length,2,'明确点击后识别剩余题目，已识别题不重复请求')
     assert.equal(await page.$('.capture-next'),null,'识别完成直接在原图旁核对，不再要求额外开始按钮')
     assert.deepEqual(await page.$$eval('.candidate-summary-text',els=>els.map(el=>el.textContent.trim())),[card.title,card.title],'两页识别结果均可在题目列表核对')
     for(const index of [1,2]){

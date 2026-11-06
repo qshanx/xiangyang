@@ -151,9 +151,13 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const batch = { id: 'single-fast', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [], candidates: [] }
  const calls = [], errors = [], uploads = [], creates = []
+ let releaseConflict, conflictArrived
+ const conflictRequest = new Promise(resolve => { conflictArrived = resolve })
  let heldUpload, savedPresentation = false, unexpectedDialog = false, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict'
  const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `single-${width}-${kind}`)
  mkdirSync(directory, { recursive: true })
+ const secondFixture = resolve(directory, 'second-page.png'), secondImage = Buffer.from(png, 'base64')
+ if (kind === 'multi') writeFileSync(secondFixture, secondImage)
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 768, hasTouch: width < 769 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`); localStorage.setItem('xy-role', 'student') })
@@ -179,14 +183,19 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    const body = request.headers()['content-type']?.includes('application/json') && request.postData() ? JSON.parse(request.postData()) : {}
    calls.push({ path, method: request.method(), at: Date.now() })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: kind === 'multi' && path.includes('/single-page-2/') ? secondImage : image })
    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
    if (path.endsWith('/draft')) return reply(null)
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(body.collectionStyle, undefined); return reply(batch) }
    if (path.endsWith('/pages') && request.method() === 'POST') { uploads.push(request.postData()); heldUpload = () => { if (failUpload) { failUpload = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控上传失败' }) }) }; const pageIndex = batch.pages.length; batch.pages.push({ id: pageIndex ? `single-page-${pageIndex + 1}` : 'single-page', order: pageIndex, width: kind === 'camera' ? 640 : 1024, height: kind === 'camera' ? 480 : 1536 }); batch.revision++; return reply(batch) }; return }
    if (path.endsWith('/candidates') && request.method() === 'POST') {
     creates.push(body)
-    if (conflict) { conflict = false; batch.revision++ }
+    if (conflict) {
+     conflict = false; batch.revision++
+     releaseConflict = () => request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 409, message: '受控候选版本冲突' }) })
+     conflictArrived()
+     return
+    }
     if (!batch.candidates.length && body.expectedRevision !== batch.revision) return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 409, message: '受控候选版本冲突' }) })
     if (!batch.candidates.length) { batch.candidates.push({ id: 'single-candidate', revision: 1, regions: body.regions, selected: true, status: 'located', card: null, wrongQuestionId: null, sessionId: null }); batch.revision++ }
     if (loseCandidate) { loseCandidate = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控题框回执丢失' }) }) }
@@ -224,14 +233,16 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    await page.waitForSelector('.capture-toolbar > button:not(:disabled)')
    const chooser = page.waitForFileChooser()
    await page.click('.capture-toolbar > button')
-   await (await chooser).accept([fixture])
+   await (await chooser).accept([secondFixture])
    await waitForUpload(() => heldUpload)
    await heldUpload(); heldUpload = null
    await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2)
    assert.equal(batch.pages.length, 2)
    await page.click('.capture-thumbnails button:first-child')
+   await page.waitForFunction(() => document.querySelector('.capture-pages .region-stage img')?.naturalWidth > 1)
    assert.equal(await page.$eval('.capture-thumbnails button:first-child', node => node.getAttribute('aria-pressed')), 'true')
    await page.click('.capture-thumbnails button:last-child')
+   await page.waitForFunction(() => document.querySelector('.capture-pages .region-stage img')?.naturalWidth === 1)
    assert.equal(await page.$eval('.capture-thumbnails button:last-child', node => node.getAttribute('aria-pressed')), 'true')
   }
   await page.waitForSelector('.capture-next button:first-child:not(:disabled)')
@@ -287,6 +298,13 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   if (kind === 'identity') await page.evaluate(() => localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 202, activeRole: 'student' }))}.signature`))
   await page.locator('.single-crop-confirm').click()
   if (kind !== 'identity') await page.$eval('.single-crop-confirm', node => node.click())
+  if (kind === 'conflict') {
+   // Keep the first request in flight while testing the duplicate click.
+   // Otherwise that click can become the explicit retry after a fast 409.
+   await conflictRequest
+   assert.equal(creates.length, 1, 'an in-flight duplicate click does not create another request')
+   await releaseConflict()
+  }
   if (heldUpload) { const release = heldUpload; heldUpload = null; await release() }
   if (kind === 'identity') {
    await page.waitForSelector('.single-crop-confirm:not(:disabled)')

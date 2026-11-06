@@ -191,6 +191,8 @@ async function confirmSingleCrop(rect: Rect) {
   const draft = singleDraft.value
   if (!draft || singleSubmitting.value || disposed || !captureIdentityCurrent()) return
   draft.confirmed = draft.intent ? draft.confirmed : { ...rect }
+  if (!await waitForViewSave()) return
+  if (disposed || !captureIdentityCurrent() || singleDraft.value !== draft || singleSubmitting.value) return
   if (busy.value) return // upload finally resumes this exact intent
   if (failedUploads.value.length) { await retryUploads(); return }
   if (!draft.pageId || !batch.value || batch.value.id !== draft.batchId) { error.value = '原图尚未保存，请重试上传后再识别。'; return }
@@ -330,7 +332,7 @@ async function retryReadCollection() {
     if (!receipt?.results.some(item => item.error) && !collectionUnconfirmedCount.value) collectionIntent = null
   } catch (cause) { if (current()) error.value = photoError(cause) }
   finally { if (current()) busy.value = false }
-  if (current() && (batch.value?.status === 'completed' || receipt && !receipt.pendingRead && !receipt.results.some(item => item.error) && !collectionUnconfirmedCount.value && (!compactCollection.value || !remainingCollectionCandidates.value.length))) await goNotebook()
+  if (current() && (batch.value?.status === 'completed' || receipt && !receipt.pendingRead && !receipt.results.some(item => item.error) && !collectionUnconfirmedCount.value && (!compactCollection.value || !remainingCollectionCandidates.value.length && !unprocessedCollectionPages.value.length))) await goNotebook()
 }
 async function createManualCandidate(pageId: string, fresh = false) {
   if (!await waitForViewSave()) return
@@ -429,7 +431,6 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   const singleUpload = !manualSingle.value && mode.value !== 'solve' && ((mode.value === 'teacher' && singleQuestion.value) || !!singleDraft.value)
   if (singleUpload && files.length !== 1) { error.value = '框选单题一次请选择一张图片。'; return }
   let reviewCandidateId: string | undefined
-  let reviewCollection = false
   if (!retry && !manualSingle.value && (batch.value?.pages.length || 0) + uploads.length > 3) { error.value = '每批最多 3 张图片，请移除多余图片后再添加。'; return }
   if (manualSingle.value && files.length > 1) { error.value = '历史单题整理一次只能添加一张图片。'; return }
   if (!uploads.every(validFile)) return
@@ -490,13 +491,11 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
       const lastPageId = uploadedPageIds.at(-1)
       if (lastPageId) selectPage(lastPageId)
       const uploadedCandidates = batch.value?.candidates.filter(item => !item.sessionId && !item.wrongQuestionId && item.regions.some(region => uploadedPageIds.includes(region.pageId))) || []
-      reviewCollection = mode.value === 'collect' && uploadedCandidates.length > 0 && !error.value
       if (mode.value === 'teacher' && uploadedCandidates.length === 1 && !error.value) reviewCandidateId = uploadedCandidates[0].id
     }
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; cameraSubmitting.value = false; activity.value = '' }
   if (singleUpload && singleDraft.value?.confirmed && !failedUploads.value.length && !error.value) await confirmSingleCrop(singleDraft.value.confirmed)
-  else if (reviewCollection) await finishCapture()
   else if (reviewCandidateId) await finishCapture(reviewCandidateId)
 }
 async function retryUploads() { if (!failedUploads.value.length) return; await uploadFiles(failedUploads.value.map(item => item.file), undefined, true) }
@@ -659,6 +658,11 @@ async function finishCapture(explicitCandidateId?: string) {
       try { const result = await recognizeCandidate(candidate); if (result.error) error.value = result.error; if (result.error?.includes('10分钟预算')) break } catch (cause) { error.value = photoError(cause); if (recognitionSyncPending.value || error.value.includes('10分钟预算')) break }
     }
     if (recognitionSyncPending.value) { stage.value = 'review'; return }
+    if (mode.value === 'collect' && selectedPageId && !error.value) {
+      selectPage(selectedPageId)
+      const next = batch.value?.candidates.find(item => photoCandidateOnPage(item, selectedPageId) && item.status !== 'collected' && !item.wrongQuestionId && !item.savedQuestionId)
+      if (next) selectCandidate(next.id)
+    }
     const selected = mode.value === 'teacher' ? batch.value?.candidates.find(item => item.id === candidateId.value) : null
     if (selected?.sessionId || selected?.wrongQuestionId) { busy.value = false; await resumeLearning(selected.id); return }
     stage.value = 'review'
@@ -733,7 +737,7 @@ function openCaptureInput() { if (busy.value) return; if (mobile.value) { stage.
 async function chooseIntent(value: 'teacher' | 'collect') {
   if (mode.value === value) return
   await completeModeSwitch(value)
-  if (mode.value === 'collect' && value === 'collect' && batch.value?.pages.length && !error.value) await finishCapture()
+  if (mode.value === 'collect' && !error.value && batch.value?.candidates.some(item => !item.source && ['located', 'failed'].includes(item.status))) { stage.value = 'capture'; cameraVisible.value = false }
 }
 async function selectAndLearn(id: string) {
   if (!inlineTeacher.value) { selectCandidate(id); return }
