@@ -5,13 +5,13 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), errors = [], writes = []
-  let receiptStatus = null, holdStopRead = false, heldStopRead, heldJson, jsonCalls = 0
+  let receiptStatus = null, holdStopRead = false, heldStopRead, heldJson, jsonCalls = 0, uploadCalls = 0
   page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
   const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
   page.on('pageerror', error => errors.push(error.message))
@@ -38,7 +38,12 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     if (request.method() === 'POST') writes.push(path)
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
-    if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages.push({ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a115', order: 1, width: 1024, height: 1536 }); batch.revision++; return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
+    if (path.endsWith('/pages') && request.method() === 'POST') {
+      uploadCalls++
+      if (batch.pages.length < 2) { batch.pages.push({ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a115', order: 1, width: 1024, height: 1536 }); batch.revision++ }
+      if (outcome === 'combined_resume_lost_upload' && uploadCalls === 1) return void request.abort('failed')
+      return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id })
+    }
     if (path.endsWith('/transcribe') && request.method() === 'POST' && (outcome.startsWith('legacy_resume') || outcome === 'legacy_stop_hung')) {
       jsonCalls++
       if (outcome === 'legacy_stop_hung' && jsonCalls === 1) { const command = JSON.parse(request.postData()); batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++; heldJson = () => reply(batch); return }
@@ -54,7 +59,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (path.endsWith('/outcome')) return void reply({ status: receiptStatus })
     if (path.endsWith('/transcribe/cancel')) { if (!batch.pages[0].agent) return void reply({ ...batch, transcribeCancelled: true }); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; return void reply(batch) }
-    if (holdStopRead && request.method() === 'GET' && path.endsWith(batch.id)) { holdStopRead = false; heldStopRead = () => reply(batch); return }
+    if (holdStopRead && request.method() === 'GET' && path.endsWith(batch.id)) { holdStopRead = false; heldStopRead = () => outcome === 'legacy_resume_busy_stop_fail' ? request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '停止读取失败' }) }) : reply(batch); return }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
     return void reply([])
   })
@@ -79,7 +84,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
       try { await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2) } catch (error) { console.error('synthetic legacy upload diagnostic:', JSON.stringify({ writes, pages: batch.pages.length, body: (await page.evaluate(() => document.body.innerText)).slice(0, 700), errors })); throw error }
       await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
-      if (outcome === 'legacy_resume_busy_stop') {
+      if (outcome.startsWith('legacy_resume_busy_stop')) {
         const deadline = Date.now() + 3000
         while (jsonCalls < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
         assert.equal(jsonCalls, 2)
@@ -91,7 +96,12 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
         assert.equal(jsonCalls, 2, 'automatic retries pause while the stop read is pending')
         await heldStopRead()
         await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
-        assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 2)
+        if (outcome === 'legacy_resume_busy_stop_fail') {
+          await page.waitForFunction(() => document.body.textContent.includes('停止读取失败'))
+          await new Promise(resolve => setTimeout(resolve, 600))
+          assert.equal(jsonCalls, 2, 'a failed stop must not resume automatic recognition')
+          assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+        } else assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 2)
         return
       }
       await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 2)
@@ -106,12 +116,17 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (outcome.startsWith('combined_resume')) {
       await page.evaluate(() => window.__endPhotoStream())
       await page.waitForSelector('.collection-capture:not(:disabled)')
-      if (outcome === 'combined_resume_drop') {
+      if (outcome === 'combined_resume_drop' || outcome === 'combined_resume_lost_upload') {
         await page.evaluate(data => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(data), char => char.charCodeAt(0))], 'synthetic.png', { type: 'image/png' })); document.querySelector('.photo-study').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: transfer })) }, image.toString('base64'))
       } else {
         await page.click('.collection-capture')
         await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
         await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
+      }
+      if (outcome === 'combined_resume_lost_upload') {
+        await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.includes('重试未完成图片') && !button.disabled))
+        await new Promise(resolve => setTimeout(resolve, 1300))
+        await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('重试未完成图片') && !button.disabled).click())
       }
       await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2)
       await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')

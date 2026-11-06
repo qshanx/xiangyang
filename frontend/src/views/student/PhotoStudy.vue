@@ -462,6 +462,7 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
     const uploadedPageIds: string[] = []
     for (const intent of intents) {
       activity.value = `正在保存图片 ${uploadedPageIds.length + 1} / ${intents.length}…`
+      if (!manualSingle.value && transcribeIntents.size) captureResumed = true
       const beforeUploadRevision = view.revision
       view = await photoStudyApi.page(view.id, intent.file, intent.requestId, uploadTraces.get(intent.requestId))
       if (disposed || !durable.isCurrent() || batch.value?.id !== view.id) return
@@ -534,7 +535,7 @@ async function adjustPreview() {
   if (stage.value !== 'capture') adjusting.value = true
   if (!busy.value && !error.value && !batch.value?.candidates.some(item => item.regions.some(region => region.pageId === pageId.value))) await addRegion()
 }
-const transcribeIntents = new Map<string, { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean }>()
+const transcribeIntents = new Map<string, { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean; stopRequested?: boolean }>()
 const activeTranscribe = ref<{ pageId: string; requestId: string } | null>(null)
 const transcriptionPreview = ref('')
 const transcriptionFirst = ref('')
@@ -564,7 +565,7 @@ async function transcribePages(pageIds: string[]) {
     if (batch.value.candidates.some(item => photoCandidateOnPage(item, id))) continue
     const page = batch.value.pages.find(item => item.id === id)
     if (page?.agent?.status === 'running') { stage.value = 'review'; return }
-    const intent: { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean } = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting', traceIds: [] }
+    const intent: { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean; stopRequested?: boolean } = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting', traceIds: [] }
     transcribeIntents.set(id, intent)
     const attemptTraceId = crypto.randomUUID()
     transcribeAttempt++
@@ -624,6 +625,7 @@ async function transcribePages(pageIds: string[]) {
         await new Promise(resolve => setTimeout(resolve, 250))
         while (cancellingTranscribe.value && !disposed && generation === transcribeGeneration && captureIdentityCurrent()) await new Promise(resolve => setTimeout(resolve, 50))
         if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent()) return
+        if (intent.stopRequested) { pendingTranscribeRecovery.value = true; selectPage(id); break }
         error.value = ''; index--; continue
       }
       intent.rejected ||= status === 409 && /内容已更新|10分钟预算|请在整批收录中结束采集后识别/.test(error.value)
@@ -648,6 +650,8 @@ async function cancelTranscribe() {
   const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
   const batchId = batch.value.id, generation = transcribeGeneration, attempt = transcribeAttempt
+  const trackedIntent = transcribeIntents.get(intent.pageId)
+  if (trackedIntent?.requestId === intent.requestId) trackedIntent.stopRequested = true
   const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && (activeTranscribe.value?.requestId === intent.requestId || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId || batch.value.pages.some(page => page.id === intent.pageId && page.agent?.requestId === intent.requestId && page.agent.status === 'running')) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
   cancellingTranscribe.value = true
   try {
