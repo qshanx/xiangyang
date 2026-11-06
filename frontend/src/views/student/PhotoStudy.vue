@@ -81,7 +81,7 @@
 </template>
 <script setup lang="ts">
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { timePhotoStep, beginPhotoStep, photoResponseTrace } from '@/modules/photo-study-timing'
+import { timePhotoStep, beginPhotoStep, photoResponseTrace, recordPhotoBusinessOutcome } from '@/modules/photo-study-timing'
 import { createPhotoTranscriptionStream, photoCombinedTranscriptionEnabled, photoStreamPreviewEnabled } from '@/modules/photo-study-stream'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { UploadFilled } from '@element-plus/icons-vue'
@@ -463,14 +463,17 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
       activity.value = `正在保存图片 ${uploadedPageIds.length + 1} / ${intents.length}…`
       view = await photoStudyApi.page(view.id, intent.file, intent.requestId, uploadTraces.get(intent.requestId))
       if (disposed || !durable.isCurrent() || batch.value?.id !== view.id) return
+      const draft = singleUpload ? singleDraft.value : null
+      const uploadedPageId = view.uploadedPageId
+      if (uploadedPageId && !view.pages.some(page => page.id === uploadedPageId)) view = await photoStudyApi.batch(view.id)
+      if (disposed || !durable.isCurrent()) return
+      const confirmed = uploadedPageId && view.pages.find(page => page.id === uploadedPageId)
+      const page = confirmed
+      if (!page) throw new Error('无法确认本次上传的原图，请重新读取批次后框选。')
       const remaining = failedUploads.value.filter(item => item.requestId !== intent.requestId)
       await timePhotoStep('local_image_save', () => durable.save(remaining), uploadTraces.get(intent.requestId))
       if (disposed || !durable.isCurrent()) return
       failedUploads.value = remaining
-      const draft = singleUpload ? singleDraft.value : null
-      const confirmed = view.uploadedPageId && view.pages.find(page => page.id === view.uploadedPageId)
-      const page = confirmed || (draft ? view.pages.find(page => page.id === draft.pageId) : view.pages.at(-1))
-      if (!page) throw new Error('无法确认本次上传的原图，请重新读取批次后框选。')
       if (draft) draft.pageId = page.id
       const decoded = draft || preparedPhotoImageSize(intent.file)
       // After acknowledgement, reuse the decoded upload only when its dimensions
@@ -535,6 +538,7 @@ onUnmounted(() => transcriptionStream.dispose())
 let firstTranscriptionContent: ((outcome: string) => void) | undefined
 let firstTranscriptionTraceId: string | undefined
 const cancellingTranscribe = ref(false)
+const pendingTranscribeRecovery = ref(false)
 let transcribeGeneration = 0
 let agentTimer: ReturnType<typeof setTimeout> | null = null
 async function transcribePages(pageIds: string[]) {
@@ -560,16 +564,25 @@ async function transcribePages(pageIds: string[]) {
         if (content && !previewShown) {
           previewShown = true
           void nextTick(() => {
-            if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent()) return
-            workspaceElement.value?.querySelector('.photo-transcription-preview')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
-            firstContent?.('success')
+            if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent() || previewIndex.value !== null) return
+            const element = workspaceElement.value?.querySelector<HTMLElement>('.photo-transcription-preview > div')
+            element?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+            requestAnimationFrame(() => {
+              if (!element?.isConnected || disposed || generation !== transcribeGeneration || !captureIdentityCurrent()) return
+              const rect = element.getBoundingClientRect()
+              const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+              if (rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth && hit && element.contains(hit)) firstContent?.('success')
+            })
           })
         }
       }, intent.endAcquisition, attemptTraceId) : photoStudyApi.transcribe(id, intent.revision, intent.requestId, attemptTraceId))
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+      if (transcriptionPreview.value) { await nextTick(); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())) }
+      if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       setBatch(view, attemptTraceId)
-      if (view.candidates.some(item => photoCandidateOnPage(item, id))) void nextTick(() => { if (!disposed && generation === transcribeGeneration) firstContent?.('success') })
+      recordPhotoBusinessOutcome(attemptTraceId, view.pages.find(page => page.id === id)?.agent?.status || 'unknown')
       transcribeIntents.delete(id)
+      pendingTranscribeRecovery.value = transcribeIntents.size > 0
       const state = view.pages.find(item => item.id === id)?.agent
       if (state?.status !== 'ready' && !view.candidates.some(item => photoCandidateOnPage(item, id))) {
         error.value = state?.message || '整页识别未完成，请在原图上人工框选题目。'
@@ -584,9 +597,10 @@ async function transcribePages(pageIds: string[]) {
         if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
         setBatch(view)
         const state = view.pages.find(item => item.id === id)?.agent
-        if (state?.status !== 'running') transcribeIntents.delete(id)
+        if (state?.requestId === intent.requestId && state.status !== 'running') transcribeIntents.delete(id)
+        if (!state || state.requestId !== intent.requestId || state.status === 'running') { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() }
         if (state?.status === 'ready' && view.candidates.some(item => photoCandidateOnPage(item, id))) { error.value = ''; continue }
-      } catch { /* Unknown response: keep the original request identity for an explicit retry. */ }
+      } catch { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() /* Preserve the original request identity. */ }
       selectPage(id)
       break
     } finally { if (generation === transcribeGeneration) { activeTranscribe.value = null; transcriptionPreview.value = '' } }
@@ -600,29 +614,50 @@ async function cancelTranscribe() {
   const batchId = batch.value.id
   cancellingTranscribe.value = true
   try {
-    const current = await photoStudyApi.batch(batchId)
+    let current = await photoStudyApi.batch(batchId)
+    // The stream can open before the durable run is registered. Wait for its
+    // authoritative state rather than reporting a cancellation that never took effect.
+    const deadline = Date.now() + 45_000
+    while (current.pages.find(page => page.id === intent.pageId)?.agent?.requestId !== intent.requestId && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 250))
+      if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+      current = await photoStudyApi.batch(batchId)
+    }
+    if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    const state = current.pages.find(page => page.id === intent.pageId)?.agent
+    if (!state || state.requestId !== intent.requestId) throw new Error('停止尚未确认，请等待识别状态同步后重试。')
+    if (state.status !== 'running') { setBatch(current); error.value = state.status === 'ready' ? '识别已完成，可核对结果。' : state.message || '识别已经结束。'; return }
     const view = await photoStudyApi.cancelTranscribe(intent.pageId, current.revision, intent.requestId)
-    if (disposed || batch.value?.id !== batchId) return
-    transcribeGeneration++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId)
+    if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    transcribeGeneration++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
     setBatch(view); stage.value = 'review'; error.value = ''
+    const traceId = photoResponseTrace(view)
+    if (traceId) recordPhotoBusinessOutcome(traceId, view.pages.find(page => page.id === intent.pageId)?.agent?.status || 'unknown')
   } catch (cause) { if (!disposed && batch.value?.id === batchId) error.value = photoError(cause) }
   finally { cancellingTranscribe.value = false }
 }
 function scheduleAgentRefresh() {
   if (agentTimer) clearTimeout(agentTimer)
   agentTimer = null
-  if (disposed || !serverAgentRunning.value || activeOperation.value || saving.value || cardDirty.value || !batch.value) return
+  if (disposed || (!serverAgentRunning.value && !pendingTranscribeRecovery.value) || activeOperation.value || saving.value || cardDirty.value || !batch.value) return
   const batchId = batch.value.id
   agentTimer = setTimeout(async () => {
     agentTimer = null
     try {
       const view = await photoStudyApi.batch(batchId)
-      if (!disposed && batch.value?.id === batchId && !activeOperation.value && !hasLocalChanges()) setBatch(view)
+      if (!disposed && batch.value?.id === batchId && !activeOperation.value && !hasLocalChanges()) {
+        setBatch(view)
+        for (const [pageId, intent] of transcribeIntents) {
+          const state = view.pages.find(page => page.id === pageId)?.agent
+          if (state?.requestId === intent.requestId && state.status !== 'running') transcribeIntents.delete(pageId)
+        }
+        pendingTranscribeRecovery.value = transcribeIntents.size > 0
+      }
     } catch { /* Read again without submitting a second recognition request. */ }
     scheduleAgentRefresh()
   }, 1000)
 }
-watch([serverAgentRunning, activeOperation, saving, cardDirty], scheduleAgentRefresh)
+watch([serverAgentRunning, pendingTranscribeRecovery, activeOperation, saving, cardDirty], scheduleAgentRefresh)
 async function manualFallback() {
   if (!batch.value || !currentPage.value || busy.value || hasLocalChanges()) return
   adjusting.value = true; stage.value = 'review'; error.value = ''
@@ -679,8 +714,9 @@ async function finishCapture(explicitCandidateId?: string) {
   try {
     const selectedPageId = pageId.value
     const selectedCandidateId = explicitCandidateId
+    const pendingRetry = mode.value === 'collect' && transcribeIntents.size > 0
     const combineAcquisition = photoCombinedTranscriptionEnabled() && mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && batch.value.pages.some(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id)))
-    let view = combineAcquisition ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
+    let view = combineAcquisition || pendingRetry || batch.value.acquisitionStatus === 'ended' ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
     if (mode.value === 'teacher' && selectedPageId) { selectPage(selectedPageId); if (selectedCandidateId) selectCandidate(selectedCandidateId, false) }
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
     if (mode.value === 'collect' && !manualSingle.value) await transcribePages(pagesToLocate)

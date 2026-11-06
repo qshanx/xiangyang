@@ -43,7 +43,7 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
           const failThisUpload = failUpload && !(scenario === 'partial-upload' && uploads.length === 1)
           if (failThisUpload && scenario !== 'response-lost') return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成上传中断' }) })
           if (!batch.pages.some(item => item.id === actual.requestId)) { storedImage = Buffer.from(await page.evaluate(async () => [...new Uint8Array(await window.__captureUpload.file.arrayBuffer())])); batch.pages.push({ id: actual.requestId, order: batch.pages.length, width: 120, height: 80 }); batch.revision++ }
-          return void (failThisUpload ? request.abort('failed') : reply(batch))
+          return void (failThisUpload ? request.abort('failed') : reply({ ...batch, uploadedPageId: actual.requestId }))
         }
         if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: storedImage })
         if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
@@ -340,7 +340,7 @@ test('真实拍题页面选择大图后优化，上传失败保留并以相同�
         if (attempts === 1) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成网络中断' }) })
         storedImage = Buffer.from(await page.evaluate(async () => [...new Uint8Array(await window.__uploads.at(-1).file.arrayBuffer())]))
         batch.pages = [{ id: 'synthetic-image-page', order: 1, width: 2300, height: 1700 }]; batch.revision++
-        return void reply(batch)
+        return void reply({ ...batch, uploadedPageId: 'synthetic-image-page' })
       }
       if (path.endsWith('/pages/synthetic-image-page/image')) return void request.respond({ status: 200, contentType: 'image/jpeg', body: storedImage })
       if (path.endsWith('/pages/synthetic-image-page/locate') || path.endsWith('/batches/synthetic-image-batch')) return void reply(batch)

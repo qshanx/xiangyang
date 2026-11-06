@@ -187,7 +187,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
    if (path.endsWith('/draft')) return reply(null)
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(body.collectionStyle, undefined); return reply(batch) }
-   if (path.endsWith('/pages') && request.method() === 'POST') { uploads.push(request.postData()); heldUpload = () => { if (failUpload) { failUpload = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控上传失败' }) }) }; const pageIndex = batch.pages.length; batch.pages.push({ id: pageIndex ? `single-page-${pageIndex + 1}` : 'single-page', order: pageIndex, width: kind === 'camera' ? 640 : 1024, height: kind === 'camera' ? 480 : 1536 }); batch.revision++; return reply(batch) }; return }
+   if (path.endsWith('/pages') && request.method() === 'POST') { uploads.push(request.postData()); heldUpload = () => { if (failUpload) { failUpload = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控上传失败' }) }) }; const pageIndex = batch.pages.length; batch.pages.push({ id: pageIndex ? `single-page-${pageIndex + 1}` : 'single-page', order: pageIndex, width: kind === 'camera' ? 640 : 1024, height: kind === 'camera' ? 480 : 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }; return }
    if (path.endsWith('/candidates') && request.method() === 'POST') {
     creates.push(body)
     if (conflict) {

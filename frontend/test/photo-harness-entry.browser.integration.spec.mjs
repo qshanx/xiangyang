@@ -38,7 +38,7 @@ for (const { entry, width } of scenarios) test(`photo entry preserves recognitio
       if (path.endsWith('/drafts')) return void reply({ items: [], nextOffset: null })
       if (path.endsWith('/draft')) return void reply(null)
       if (path.endsWith('/batches') && request.method() === 'POST') { batch.collectionStyle = body.collectionStyle || 'batch'; batch.targetNotebookId = body.targetNotebookId; return void reply(batch) }
-      if (path.endsWith('/harness-batch/pages') && request.method() === 'POST') { batch.pages = [{ id: 'harness-page', order: 0, width: 1024, height: 1536 }]; batch.revision++; return void reply(batch) }
+      if (path.endsWith('/harness-batch/pages') && request.method() === 'POST') { batch.pages = [{ id: 'harness-page', order: 0, width: 1024, height: 1536 }]; batch.revision++; return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
       if (path.endsWith('/harness-batch/candidates') && request.method() === 'POST') { batch.candidates.push({ id: 'harness-candidate', revision: 1, regions: body.regions, selected: true, status: 'located', card: null, error: null, sessionId: null, wrongQuestionId: null }); batch.revision++; return void reply(batch) }
       if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
       if (path.endsWith('/presentation')) { if (body.viewState) batch.viewState = body.viewState; batch.revision++; return void reply(batch) }

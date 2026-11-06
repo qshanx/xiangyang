@@ -1,5 +1,6 @@
 import { decodePhotoReviewCard } from './photo-agent-contract'
 import { validPhotoChoiceOptions } from './photo-choice-options'
+import { PHOTO_PAGE_AGENT_TOOLS } from './photo-agent-tools'
 
 /** Only closed questions that the model marks complete become provisional previews.
  * The full proposal still follows the normal validation and persistence path. */
@@ -26,7 +27,7 @@ export function photoPagePreview(argumentsText: string): string {
         try {
           const question = JSON.parse(argumentsText.slice(start, position + 1))
           const card = decodePhotoReviewCard(question.card)
-          if (question.complete === true && Array.isArray(question.missing) && question.missing.length === 0 && card && validPhotoChoiceOptions(card.options) && (!['single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) {
+          if (!PHOTO_PAGE_AGENT_TOOLS[0].validate?.({ questions: [question] }) && question.complete === true && Array.isArray(question.missing) && question.missing.length === 0 && card && validPhotoChoiceOptions(card.options) && (!['single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) {
             const number = typeof question.questionNo === 'string' && question.questionNo.trim() && question.questionNo.length <= 80 ? question.questionNo : String(index + 1)
             previews[index] = [`第 ${number} 题`, card.title, ...card.options.map(option => `${option.label}. ${option.content}`)].join('\n')
           }

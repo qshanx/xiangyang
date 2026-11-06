@@ -365,7 +365,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (path.endsWith('/draft')) return void reply(null)
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/batches') && request.method() === 'POST') { batch.mode = body.mode; batch.collectionStyle = body.collectionStyle || 'batch'; batch.targetNotebookId = body.targetNotebookId; return void reply(batch) }
-    if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
     if (fixture.otherBatch && path.endsWith('/' + fixture.otherBatch.id)) return void reply(fixture.otherBatch)
     if (path.endsWith('/agent-batch')) {
       fixture.batchReads = (fixture.batchReads || 0) + 1

@@ -15,6 +15,9 @@ function record(value: Timing) {
   } catch { /* Diagnostics must not interrupt learning. */ }
 }
 export const photoTraceHeaders = (traceId: string): Record<string, string> => enabled() ? { 'X-Photo-Trace': traceId } : {}
+export function recordPhotoBusinessOutcome(traceId: string, outcome: string) {
+  if (enabled()) record({ operation: 'recognition_business_outcome', traceId, outcome, elapsedMs: 0 })
+}
 export function recordPhotoStreamTiming(metric: { traceId: string; outcome: string; elapsedMs: number; headersMs: number | null; firstContentMs: number | null }) {
   if (enabled()) record({ operation: 'POST /student/photo-study/pages/:id/transcribe/stream', traceId: metric.traceId, outcome: metric.outcome, elapsedMs: metric.elapsedMs, headersMs: metric.headersMs, firstContentMs: metric.firstContentMs })
 }

@@ -21,7 +21,7 @@ export function photoTimingMilestone(name: string) {
   const context = timing.getStore()
   if (context && context.phases[name] === undefined) context.phases[name] = Math.round(performance.now() - context.started)
 }
-export function photoTimingOutcome(outcome: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running') {
+export function photoTimingOutcome(outcome: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' | 'unknown') {
   const context = timing.getStore()
   if (context) context.businessOutcome = outcome
 }

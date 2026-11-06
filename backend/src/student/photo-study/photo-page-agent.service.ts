@@ -52,7 +52,9 @@ export class PhotoPageAgentService {
     const replay = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } } })
     if (replay) {
       if (replay.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容')
-      return this.photos.readBatch(userId, initial.batchId)
+      const result = await this.photos.readBatch(userId, initial.batchId)
+      photoTimingOutcome(result.pages.find(page => page.id === pageId)?.agent?.status || 'unknown')
+      return result
     }
     this.available(initial, command.expectedBatchRevision)
     return this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, async (budgetSignal, budget) => {
@@ -153,7 +155,9 @@ export class PhotoPageAgentService {
       return { batchId: page.batchId, runId: state.runId }
     })
     this.running.get(result.runId)?.abort(new ConflictException('已取消识别，可人工框选题目。'))
-    return this.photos.readBatch(userId, result.batchId)
+    const batch = await this.photos.readBatch(userId, result.batchId)
+    photoTimingOutcome(batch.pages.find(page => page.id === pageId)?.agent?.status || 'unknown')
+    return batch
   }
 
   private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution) {

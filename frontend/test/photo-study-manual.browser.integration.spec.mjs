@@ -38,7 +38,7 @@ test('manual crop uploads one page, saves and retries one rectangle, then opens 
       batch = { id: 'manual-fixture', revision: 1, mode: 'collect', collectionStyle: 'manual_single', targetNotebookId: 1, status: 'draft', pages: [], candidates: [] }
       return void reply(request, batch, 201)
     }
-    if (endpoint === '/batches/manual-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: 2, pages: [{ id: 'page-manual', order: 1, width: 100, height: 100 }] }; return void reply(request, batch, 201) }
+    if (endpoint === '/batches/manual-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: 2, pages: [{ id: 'page-manual', order: 1, width: 100, height: 100 }] }; return void reply(request, { ...batch, uploadedPageId: batch.pages.at(-1).id }, 201) }
     if (endpoint === '/batches/manual-fixture/candidates' && request.method() === 'POST') {
       candidateCreateAttempts++
       assert.deepEqual(JSON.parse(request.postData()).regions[0].rect, { x: 0, y: 0, width: 100, height: 100 })

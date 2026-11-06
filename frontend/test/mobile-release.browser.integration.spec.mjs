@@ -364,7 +364,7 @@ test('手机错题本进入整页收录，独立多图拍题保持原图和刷�
         }else if(photoPath==='/batches' && r.method()==='POST'){
           batch={id:batchId,revision:1,contractVersion:2,acquisitionStatus:'collecting',decisionRevision:1,collectionStyle:'batch',mode:JSON.parse(r.postData()).mode,targetNotebookId:null,status:'draft',pages:[],candidates:[]};data=batch
         }else if(photoPath===`/batches/${batchId}/pages` && r.method()==='POST'){
-          batch={...batch,revision:batch.revision+1,pages:[...batch.pages,{id:batch.pages.length ? `${pageId}-2` : pageId,order:batch.pages.length+1,width:240,height:160}]};data=batch
+          batch={...batch,revision:batch.revision+1,pages:[...batch.pages,{id:batch.pages.length ? `${pageId}-2` : pageId,order:batch.pages.length+1,width:240,height:160}]};data={...batch,uploadedPageId:batch.pages.at(-1).id}
         }else if(photoPath===`/batches/${batchId}/intention` && r.method()==='POST'){
           const body=JSON.parse(r.postData());assert.equal(body.expectedRevision,batch.revision);assert.ok(body.requestId)
           batch={...batch,revision:batch.revision+1,mode:body.mode};data=batch

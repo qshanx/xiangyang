@@ -453,7 +453,7 @@ export class PhotoStudyService {
       const batch = await this.owned(userId, batchId, tx)
       if (batch.status !== 'draft') throw new ConflictException('批次已结束')
       const duplicate = await tx.photoStudyPage.findFirst({ where: { batchId, sha256 }, select: { id: true } })
-      if (duplicate) return { ...await this.view(batch), uploadedPageId: duplicate.id }
+      if (duplicate) return { ...await this.view(await this.owned(userId, batchId, tx)), uploadedPageId: duplicate.id }
       if (batch.pages.length >= 3) throw new BadRequestException('每批最多3张图片')
       const total = await tx.$queryRaw<Array<{ bytes: bigint }>>`SELECT COALESCE(SUM(octet_length(data)), 0)::bigint AS bytes FROM photo_study_pages WHERE batch_id = ${batchId}::uuid`
       if (Number(total[0].bytes) + normalized.length > 30 * 1024 * 1024) throw new BadRequestException('整批图片不能超过30MiB')

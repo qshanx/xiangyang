@@ -349,7 +349,7 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
     if (path.endsWith('/draft')) return reply(null)
     if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
     if (path.endsWith('/batches') && request.method() === 'POST') { const body = JSON.parse(request.postData()); creates.push(body); calls.push('create'); batch.mode = body.mode; batch.targetNotebookId = body.targetNotebookId; return reply(batch) }
-    if (path.endsWith('/pages') && request.method() === 'POST') { assert.equal(path, `/api/student/photo-study/batches/${batch.id}/pages`); uploads.push({ batchId: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId }); calls.push('upload'); batch.pages.push({ id: 'notebook-entry-p1', order: 0, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+    if (path.endsWith('/pages') && request.method() === 'POST') { assert.equal(path, `/api/student/photo-study/batches/${batch.id}/pages`); uploads.push({ batchId: batch.id, mode: batch.mode, targetNotebookId: batch.targetNotebookId }); calls.push('upload'); batch.pages.push({ id: 'notebook-entry-p1', order: 0, width: 1024, height: 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
     if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/locate')) { assert.equal(JSON.parse(request.postData()).expectedBatchRevision, batch.revision); calls.push('locate'); batch.candidates = [candidate]; batch.revision++; return reply(batch) }
     if (path.endsWith('/acquisition')) { const body = JSON.parse(request.postData()); assert.equal(body.action, 'end'); assert.equal(body.expectedRevision, batch.revision); calls.push('end'); batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
@@ -446,7 +446,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    if (!path.startsWith('/api/')) return request.continue()
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(JSON.parse(request.postData()).mode, initialMode); return reply(batch) }
    if (path.endsWith('/intention')) { calls.push('intention'); batch.mode = JSON.parse(request.postData()).mode; batch.revision++; batch.decisionRevision++; return reply(batch) }
@@ -563,7 +563,7 @@ test('single uploaded question recognizes automatically and enters the independe
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (path.endsWith('/batches') && request.method() === 'POST') return reply(batch)
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({id:`direct-p${batch.pages.length+1}`,order:batch.pages.length,width:1024,height:1536}); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({id:`direct-p${batch.pages.length+1}`,order:batch.pages.length,width:1024,height:1536}); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image') || path.endsWith('/source-image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
    if (path.endsWith('/locate')) { calls.push('locate'); if(batch.pages.length===1)batch.candidates=[candidate]; batch.revision++; return reply(batch) }
    if(path.endsWith('/acquisition')){const action=JSON.parse(request.postData()).action;assert.ok(['end','resume'].includes(action));if(action==='resume')assert.equal(candidate.sessionId,sid,'supplemental capture resumes the acquisition after a learned question');else assert.equal(candidate.sessionId,undefined,'only the initial unlearned question ends acquisition automatically');calls.push(action);batch.acquisitionStatus=action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
@@ -697,7 +697,7 @@ for (const mobile of [false, true]) for (const initialCount of [1, 3]) test(`sav
    const reply = data => request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (path.endsWith('/batches') && request.method() === 'POST') return reply(batch)
-   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { calls.push('upload'); batch.pages.push({ id: `p${batch.pages.length + 1}`, order: batch.pages.length, width: 1024, height: 1536 }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: image })
    if (path.endsWith('/transcribe')) {
     const pageId = path.split('/').at(-2), assessment = { verdict: 'pending', correctAnswer: '', analysis: '' }
@@ -814,7 +814,7 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['geometry'
    const reply = data => request.respond({ status:200, contentType:'application/json', body:JSON.stringify({ code:200,data }) })
    if (path === '/api/auth/me') return reply({ activeRole:'student', availableRoles:['student'] })
    if (path.endsWith('/batches') && request.method()==='POST') { assert.equal(JSON.parse(request.postData()).mode,'teacher'); return reply(batch) }
-   if (path.endsWith('/pages') && request.method()==='POST') { const source=sources[batch.pages.length]; calls.push('upload'); batch.pages.push({ id:`p${batch.pages.length+1}`,order:batch.pages.length,width:source.meta.size[0],height:source.meta.size[1] }); batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method()==='POST') { const source=sources[batch.pages.length]; calls.push('upload'); batch.pages.push({ id:`p${batch.pages.length+1}`,order:batch.pages.length,width:source.meta.size[0],height:source.meta.size[1] }); batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/image')) { const pageId=path.split('/').at(-2), source=sources[Number(pageId.slice(1))-1]; return request.respond({ status:200,contentType:'image/png',body:source.bytes }) }
    if (path.endsWith('/source-image')) { sourceRequests.push(path); return request.respond({ status:200,contentType:'image/png',body:sourceImage.bytes }) }
    if (path.endsWith('/locate')) { calls.push('locate'); batch.candidates=[candidate]; batch.revision++; return reply(batch) }
@@ -1337,7 +1337,7 @@ async function withPhotoSlowFixture({ restored = false, delayUpload = false, del
     if (delayUpload && state.uploadRequestIds.length === 1) { state.upload.enter(); await state.upload.released }
     if (rejectFirstUpload && state.uploadRequestIds.length === 1) return unavailable('测试：保存图片暂时失败')
     batch.pages = [{ id: 'slow-p1', order: 0, width: 1024, height: 1536 }]; batch.revision++
-    return reply(batch)
+    return reply({ ...batch, uploadedPageId: 'slow-p1' })
    }
    if (path.endsWith('/image')) { state.calls.push('image'); return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') }) }
    if (path.endsWith('/transcribe')) {

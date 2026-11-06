@@ -19,4 +19,5 @@ test('preview handles multiple complete questions and rejects malformed or overs
   assert.equal(photoPagePreview(JSON.stringify({ wrong: { questions: [question] } })), '')
   assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, card: { title: 'incomplete' } }] })), '')
   assert.equal(photoPagePreview(source + ' '.repeat(32000)), '')
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, card: { ...card, title: '每小题\n(1) 1+1\n(2) 2+2' } }] })), '', 'independent calculations may not appear as one question')
 })

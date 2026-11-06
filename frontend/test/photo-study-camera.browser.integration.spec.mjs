@@ -41,7 +41,7 @@ test('camera permission race, decoded region drag, failed-save leave guard, and 
     if (path === '/drafts') return void reply(request, { items: batch ? [batch] : [], nextOffset: null })
     if (path === '/draft') return void reply(request, batch)
     if (path === '/batches' && request.method() === 'POST') { batch = { id: 'batch-fixture', revision: 1, mode: 'collect', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }; return void reply(request, batch, 201) }
-    if (path === '/batches/batch-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: batch.revision + 1, pages: [{ id: 'page-fixture', order: 1, width: 100, height: 100 }] }; return void reply(request, batch, 201) }
+    if (path === '/batches/batch-fixture/pages' && request.method() === 'POST') { batch = { ...batch, revision: batch.revision + 1, pages: [{ id: 'page-fixture', order: 1, width: 100, height: 100 }] }; return void reply(request, { ...batch, uploadedPageId: batch.pages.at(-1).id }, 201) }
     if (path === '/pages/page-fixture/image') return void request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path === '/pages/page-fixture/locate') { batch = { ...batch, revision: batch.revision + 1, candidates: candidates.map(item => ({ ...item })) }; return void reply(request, batch) }
     if (path.startsWith('/candidates/') && path.endsWith('/recognize')) return void request.respond({ status: 500, body: 'browser fixture must not call recognition' })

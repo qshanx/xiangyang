@@ -4,7 +4,9 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
-for (const mode of ['1', 'combined']) for (const width of [320, 390, 430, 1024, 1440]) for (const outcome of ['done', 'disconnect', 'identity']) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' })
+for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
@@ -35,6 +37,7 @@ for (const mode of ['1', 'combined']) for (const width of [320, 390, 430, 1024, 
     if (request.method() === 'POST') writes.push(path)
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+    if (path.endsWith('/transcribe/cancel')) { batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
     return void reply([])
@@ -51,6 +54,12 @@ for (const mode of ['1', 'combined']) for (const width of [320, 390, 430, 1024, 
     assert.match(await page.$eval('.photo-transcription-preview', node => node.textContent), /完成后可逐题核对/)
     assert.equal(await page.$('.whole-page-review'), null)
     assert.equal(await page.$('.collection-primary:not(:disabled)'), null, 'preview cannot enable collection')
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.photo-transcription-preview > div')
+      if (!node) return false
+      const rect = node.getBoundingClientRect(), hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return rect.top >= 0 && rect.bottom <= innerHeight && !!hit && node.contains(hit)
+    })
     assert.equal(await page.$eval('.photo-transcription-preview > div', node => {
       const rect = node.getBoundingClientRect(), hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
       return rect.top >= 0 && rect.bottom <= innerHeight && !!hit && node.contains(hit)
@@ -62,14 +71,28 @@ for (const mode of ['1', 'combined']) for (const width of [320, 390, 430, 1024, 
     }
     assert.equal(batch.candidates.length, 0, 'stream preview does not persist a candidate')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
-    batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
+    const running = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
+    if (outcome === 'preclaim_cancel') {
+      await page.click('.photo-agent-action')
+      await new Promise(resolve => setTimeout(resolve, 500))
+      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 0, 'do not cancel a run that is not registered yet')
+      batch.pages[0].agent = running
+      await page.waitForFunction(() => document.body.textContent.includes('整页识别未完成'))
+      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+      assert.equal(batch.pages[0].agent.status, 'cancelled')
+      assert.equal(batch.candidates.length, 0)
+      return
+    }
+    if (outcome !== 'preclaim') batch.pages[0].agent = running
     const result = structuredClone(batch)
+    result.pages[0].agent = { ...running }
     result.acquisitionStatus = 'ended'; result.pages[0].agent.status = 'ready'; result.revision++
     result.candidates = [{ id: 'candidate-one', revision: 1, selected: true, status: 'source_ready', regions: [], wrongQuestionId: null, sessionId: null, error: null, verification: null, source: { kind: 'whole_page', pageId: batch.pages[0].id, questionKey: 'q1', questionNo: '1' }, card: { title: '已保存的最终题面 2x+3=11', type: 'fill_blank', subject: '数学', userAnswer: '5', options: [] }, review: { model: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, current: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, decision: 'pending' } }]
-    if (outcome === 'disconnect') {
+    if (outcome === 'disconnect' || outcome === 'preclaim') {
       await page.evaluate(() => window.__endPhotoStream())
       await page.waitForFunction(() => !document.querySelector('.photo-transcription-preview'))
       assert.equal(await page.$('.whole-page-review'), null)
+      if (outcome === 'preclaim') { await new Promise(resolve => setTimeout(resolve, 1200)); batch.pages[0].agent = running; await new Promise(resolve => setTimeout(resolve, 1200)) }
       Object.assign(batch, result)
       await page.waitForSelector('.whole-page-review')
       assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/, 'the page recovers the authoritative saved snapshot')
