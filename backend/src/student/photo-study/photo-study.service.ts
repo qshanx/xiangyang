@@ -1,3 +1,4 @@
+import { timePhotoPhase } from './photo-timing'
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
@@ -441,27 +442,27 @@ export class PhotoStudyService {
       const image = sharp(source.data, { limitInputPixels: MAX_SOURCE_IMAGE_PIXELS, failOn: 'warning' }).rotate()
       const metadata = await image.metadata()
       if (!metadata.width || !metadata.height || metadata.width < 1 || metadata.height < 1 || metadata.width > 20000 || metadata.height > 20000 || (metadata.pages || 1) !== 1) throw new Error('invalid dimensions')
-      normalized = await image.toBuffer()
+      normalized = await timePhotoPhase('image_normalize', () => image.toBuffer())
       const dimensions = await sharp(normalized).metadata()
       width = dimensions.width!; height = dimensions.height!
     } catch { throw new BadRequestException('图片无法解码或尺寸无效') }
     const sha256 = createHash('sha256').update(normalized).digest('hex')
-    return this.receipt(userId, `page:save:${validId(batchId)}`, requestId, digest({ batchId, sha256 }), async tx => {
+    return timePhotoPhase('upload_database', () => this.receipt(userId, `page:save:${validId(batchId)}`, requestId, digest({ batchId, sha256 }), async tx => {
       // Match learning/edit/structure order before clearing existing verifications.
       await tx.$queryRaw`SELECT id FROM photo_study_candidates WHERE batch_id = ${batchId}::uuid ORDER BY id FOR UPDATE`
       const batch = await this.owned(userId, batchId, tx)
       if (batch.status !== 'draft') throw new ConflictException('批次已结束')
       const duplicate = await tx.photoStudyPage.findFirst({ where: { batchId, sha256 }, select: { id: true } })
-      if (duplicate) return this.view(batch)
+      if (duplicate) return { ...await this.view(batch), uploadedPageId: duplicate.id }
       if (batch.pages.length >= 3) throw new BadRequestException('每批最多3张图片')
       const total = await tx.$queryRaw<Array<{ bytes: bigint }>>`SELECT COALESCE(SUM(octet_length(data)), 0)::bigint AS bytes FROM photo_study_pages WHERE batch_id = ${batchId}::uuid`
       if (Number(total[0].bytes) + normalized.length > 30 * 1024 * 1024) throw new BadRequestException('整批图片不能超过30MiB')
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: batchId, userId, revision: batch.revision, status: 'draft' }, data: { acquisitionStatus: batch.contractVersion >= 2 ? 'collecting' : 'ended', decisionRevision: { increment: 1 }, revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       if (batch.contractVersion >= 2) await tx.photoStudyCandidate.updateMany({ where: { batchId, session: { is: null }, wrongQuestionId: null }, data: { verification: Prisma.DbNull } })
-      await tx.photoStudyPage.create({ data: { batchId, uploadKey: requestId, sha256, mimeType: source.mimeType, data: normalized, width, height, order: batch.pages.length } })
-      return this.view(await this.owned(userId, batchId, tx))
-    })
+      const page = await tx.photoStudyPage.create({ data: { batchId, uploadKey: requestId, sha256, mimeType: source.mimeType, data: normalized, width, height, order: batch.pages.length } })
+      return { ...await this.view(await this.owned(userId, batchId, tx)), uploadedPageId: page.id }
+    }))
   }
 
   async readPageImage(userId: number, id: string): Promise<{ mimeType: string; data: Buffer }> {

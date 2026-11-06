@@ -1,0 +1,39 @@
+import { decodePhotoReviewCard } from './photo-agent-contract'
+import { validPhotoChoiceOptions } from './photo-choice-options'
+
+/** Only closed questions that the model marks complete become provisional previews.
+ * The full proposal still follows the normal validation and persistence path. */
+export function photoPagePreview(argumentsText: string): string {
+  const prefix = /^\s*\{\s*"questions"\s*:\s*\[/.exec(argumentsText)
+  if (!prefix || argumentsText.length > 32_000) return ''
+  const previews: string[] = []
+  let depth = 0, quoted = false, escaped = false, start = -1, index = 0
+  for (let position = prefix[0].length; position < argumentsText.length && index < 20; position++) {
+    const char = argumentsText[position]
+    if (quoted) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') quoted = false
+      continue
+    }
+    if (char === '"') { quoted = true; continue }
+    if (char === '[' && depth === 0 || char === ']' && depth === 0) break
+    if (char === '{') { if (depth === 0) start = position; depth++ }
+    else if (char === '}') {
+      if (depth < 1) break
+      depth--
+      if (depth === 0) {
+        try {
+          const question = JSON.parse(argumentsText.slice(start, position + 1))
+          const card = decodePhotoReviewCard(question.card)
+          if (question.complete === true && Array.isArray(question.missing) && question.missing.length === 0 && card && validPhotoChoiceOptions(card.options) && (!['single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) {
+            const number = typeof question.questionNo === 'string' && question.questionNo.trim() && question.questionNo.length <= 80 ? question.questionNo : String(index + 1)
+            previews[index] = [`第 ${number} 题`, card.title, ...card.options.map(option => `${option.label}. ${option.content}`)].join('\n')
+          }
+        } catch { /* Incomplete/malformed arguments never become a preview. */ }
+        index++
+      }
+    }
+  }
+  return previews.filter(Boolean).join('\n\n')
+}

@@ -91,4 +91,5 @@ nav a { color: var(--color-brand-ink); background: var(--color-bg-secondary); pa
 .version-caption, .version-picker { color: var(--color-text-secondary); font-size: 14px; } .version-picker { margin-top: 14px; } summary { cursor: pointer; min-height: 32px; } .version-picker label { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px; max-width: 100%; }
 .update-notice { padding: 12px; background: var(--color-primary-bg); border-radius: 8px; }
 @media(max-width: 600px) { .reader-actions { gap: 8px; } .reader-actions button { padding: 8px 10px; font-size: 14px; } nav { gap: 6px; } nav a { padding: 8px 10px; font-size: 14px; } }
+@media(max-width: 360px) { .report-reader :deep(.learning-report-content h1) { font-size: 22px; } }
 </style>

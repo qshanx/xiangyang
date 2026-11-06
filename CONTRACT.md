@@ -1,5 +1,13 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
+## 拍题性能诊断（#1154，本地增量，未部署）
+
+性能候选新增 `POST pages/:id/transcribe/stream`，同一拍题owner与幂等命令，机器请求契约为 `PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA`。SSE `delta.content` 是当前完整题面卡片的转录预览快照，不含参考答案和判分；`done` 才返回已保存的 BatchView；`error` 明确失败。未完整生成的工具参数不执行、不写库；完整提案继续通过原工具校验与事务。断线后既有有界任务可继续保存，重连读取权威批次；显式停止仍走原cancel接口。旧JSON接口保留，新旧前后端兼容部署需先服务端、后客户端；回退先客户端，无数据迁移。
+
+`PhotoStudyController` 在已授权请求携带合法 UUID v4 `X-Photo-Trace` 时记录请求级技术耗时，并在尚未发送响应头时附加 `X-Photo-Trace` / `Server-Timing`。缺少或非法追踪头沿用原行为；不改变 JSON、权限、状态、幂等键或数据库结构，无迁移。移除诊断代码即可回滚，旧前后端均兼容。追踪号仅用于诊断关联，不用于身份或业务去重。浏览器只在当前标签页显式开启诊断后生成追踪头，不增加遥测网络请求；保留最近 200 条内存记录。
+
+计时起点在 Nest Controller 拦截器，包含 multipart 接收与方法执行，不包括前置代理缓冲、鉴权前处理、响应序列化和回传。`agent_total` 包含工具保存及运行校验，不得与其子阶段直接相加或当作纯模型生成时间；HTTP 成功也不表示识别业务成功。使用方式、样本及真实站点基线见 [性能诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
+
 ## 整页拍题 Agent（#1109）
 
 新增网络字段与命令的唯一机器契约为 [photo-agent-contract.ts](backend/src/student/photo-study/photo-agent-contract.ts)，由拍题模块维护，前后端直接引用类型/解码；JSON Schema 校验实际序列化投影。旧 BatchView 基础字段仍沿原拍题接口，本文不复制其字段表。最低保证及验证合同见 [Spec](docs/specs/2026-10-26-photo-page-agent.md)。
@@ -1047,3 +1055,11 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 ### #1109 单题 Agent 内部边界（2026-10-29）
 
 整页/单题工具定义和解码唯一来源为 `backend/src/student/photo-study/photo-agent-tools.ts`。单题工具只转录题面、原作答及可准确描述的必要图形关系，或报告不确定，不写参考答案、批次/错题归属和正式收录。私有 `PhotoStudySourceRecognition.agentBinding` 保存当前模型ID与能力证明，候选owner在最终事务中调用分析服务复验；不投影到公开BatchView。未核验模型保留原识别协议，分发后不换模型或通路。模型输入副本通过 `preparePhotoModelImage` 适配，原图和区域身份不变；无新公开字段、端点或数据库迁移。
+
+### #1154 拍题流式诊断候选（未部署）
+
+增量 `POST /student/photo-study/pages/:id/transcribe/stream` 接受原转录命令加 `stage: photo_transcribe`、UUID `traceId`，可选布尔 `endAcquisition`。默认客户端关闭；旧JSON转录命令与响应保持不变。SSE `delta.content` 是替换式临时题面快照，`done` 是原已保存BatchView，`error` 是安全消息与状态码。客户端不得将delta收录或当最终判分。`endAcquisition=true` 顺序复用原采集与转录owner和receipt，保持归属、版本、预算、重试规则。无数据库迁移；回滚关闭标签页实验开关或退回原JSON路径。详细复测限制见 [#1154记录](docs/acceptance/photo-study-latency/issue1154.md)。
+
+#### #1154 上传回执兼容补充
+
+上传页面成功响应可增量包含 `uploadedPageId`，明确本次创建或去重命中的本人页面；请求重放返回同一 ID。旧客户端可忽略，旧服务端或历史回执缺字段时，新客户端不以尺寸推断身份，回源读取或安全拒绝无法确认的单题裁剪。无需 Schema 迁移；前后端可一并回滚。临时流式题面只在该题对象已闭合且 `complete=true`、`missing=[]` 时展示与计时，最终结果仍按既有事务校验。

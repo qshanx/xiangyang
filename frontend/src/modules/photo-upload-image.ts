@@ -5,6 +5,8 @@ export const PHOTO_IMAGE_MAX_LONG_EDGE = 4096
 const MAX_INPUT_BYTES = 64 * 1024 * 1024
 const MAX_INPUT_PIXELS = 80_000_000
 const optimized = new WeakMap<File, File>()
+const preparedSizes = new WeakMap<File, { width: number; height: number }>()
+export const preparedPhotoImageSize = (file: File) => preparedSizes.get(file)
 const guidance = '图片暂时无法清晰优化，原始选择已保留。请裁剪题目区域、重新拍摄或分图上传。'
 
 async function actualMime(file: File) {
@@ -65,7 +67,10 @@ export async function preparePhotoUpload(file: File, onOptimizing: () => void = 
     await image.decode()
     const { naturalWidth: width, naturalHeight: height } = image
     if (!width || !height || width * height > MAX_INPUT_PIXELS) throw new Error(guidance)
-    if (file.size <= PHOTO_IMAGE_TARGET_BYTES && Math.max(width, height) <= PHOTO_IMAGE_MAX_LONG_EDGE && !await needsOrientationNormalization(file)) return file
+    if (file.size <= PHOTO_IMAGE_TARGET_BYTES && Math.max(width, height) <= PHOTO_IMAGE_MAX_LONG_EDGE && !await needsOrientationNormalization(file)) {
+      preparedSizes.set(file, { width, height })
+      return file
+    }
     onOptimizing()
     const scale = Math.min(1, PHOTO_IMAGE_MAX_LONG_EDGE / Math.max(width, height))
     const canvas = document.createElement('canvas')
@@ -81,6 +86,7 @@ export async function preparePhotoUpload(file: File, onOptimizing: () => void = 
         if (blob?.size && blob.size <= PHOTO_IMAGE_TARGET_BYTES) {
           const result = new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified })
           optimized.set(file, result)
+          preparedSizes.set(result, { width: canvas.width, height: canvas.height })
           return result
         }
       }

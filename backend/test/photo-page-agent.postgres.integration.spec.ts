@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
+import { defer, lastValueFrom } from 'rxjs'
+import { PhotoTimingInterceptor } from '../src/student/photo-study/photo-timing'
 import sharp = require('sharp')
 import Ajv from 'ajv'
 import { createPrismaPhotoCollectionOwner, createPrismaWrongQuestionNotebookOwner } from '../src/learning-core/correction/adapters/prisma/uploaded-wrong-question-state'
@@ -43,7 +45,7 @@ async function fixture() {
   const user = await prisma.user.create({ data: { username: `page-agent-${randomUUID()}`, password: 'synthetic', name: 'page-agent' } })
   const other = await prisma.user.create({ data: { username: `page-foreign-${randomUUID()}`, password: 'synthetic', name: 'foreign' } })
   const model = await prisma.aiModel.create({ data: { name: `page-model-${randomUUID()}`, provider: 'synthetic', modelCode: 'synthetic-model', encryptedApiKey: 'synthetic-unused', maxTokensLimit: 8192 } })
-  let payload: unknown = { questions: [question('q1')] }, toolName = 'propose_page_questions', hold: Promise<void> | undefined, active = true
+  let payload: unknown = { questions: [question('q1')] }, toolName = 'propose_page_questions', hold: Promise<void> | undefined, holdAfterQuestion: Promise<void> | undefined, active = true
   const calls: ChatCompletionRequest[] = []
   const port: ChatCompletionPort = {
     complete: async () => { throw new Error('unexpected nonstreaming request') },
@@ -56,7 +58,14 @@ async function fixture() {
       if (wait) await wait
       yield { content: '', model: 'synthetic-model', routeRevision: 'synthetic-route' }
       if (name === 'text') yield { content: '普通文字不是完成的题卡。', finishReason: 'stop' }
-      else yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: JSON.stringify(response) } }], finishReason: 'tool_calls' }
+      else {
+        const args = JSON.stringify(response), firstQuestion = (response as { questions?: unknown[] } | null)?.questions?.[0], split = holdAfterQuestion && firstQuestion ? '{"questions":['.length + JSON.stringify(firstQuestion).length : -1
+        if (split > 0) {
+          yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args.slice(0, split) } }] }
+          await holdAfterQuestion
+          yield { content: '', toolCallDeltas: [{ index: 0, function: { arguments: args.slice(split) } }], finishReason: 'tool_calls' }
+        } else yield { content: '', toolCallDeltas: [{ index: 0, id: `call-${calls.length}`, type: 'function' as const, function: { name, arguments: args } }], finishReason: 'tool_calls' }
+      }
     },
   }
   const ai = { preparePhotoPageAgent: async (signal?: AbortSignal) => {
@@ -80,17 +89,77 @@ async function fixture() {
   const reviewCommand = (batch: BatchView, index: number, decision: PhotoReviewCommand['decision']): PhotoReviewCommand => ({ expectedRevision: batch.candidates[index].revision, expectedBatchRevision: batch.revision, requestId: randomUUID(), card: batch.candidates[index].card!, assessment: { ...batch.candidates[index].review!.current, ...(decision === 'correct' ? { verdict: 'correct' as const } : {}) }, decision })
   const collectCommand = (batch: BatchView, index = 0) => ({ expectedBatchRevision: batch.revision, targetNotebookId: batch.targetNotebookId, candidates: [{ id: batch.candidates[index].id, expectedRevision: batch.candidates[index].revision }] })
   return { prisma, user, other, photos, agent, refs, collection, image, calls, ai, owner, notebooks, stage, transcribe, reviewCommand, collectCommand,
-    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, revoke() { active = false },
+    setResponse(value: unknown, name = 'propose_page_questions') { payload = value; toolName = name }, setHold(value?: Promise<void>) { hold = value }, setHoldAfterQuestion(value?: Promise<void>) { holdAfterQuestion = value }, revoke() { active = false },
     async close() { await refs.onModuleDestroy(); await prisma.aiModel.delete({ where: { id: model.id } }); await prisma.$disconnect() },
   }
 }
+
+test('combined stream preserves acquisition receipts and previews before atomic persistence', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  try {
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    const pageId = batch.pages[0].id, command = { expectedBatchRevision: batch.revision, requestId: randomUUID() }, previews: string[] = []
+    await assert.rejects(f.agent.transcribeStream(f.other.id, pageId, command, true, () => {}), /图片不存在/)
+    f.setHoldAfterQuestion(gate.promise)
+    const pending = f.agent.transcribeStream(f.user.id, pageId, command, true, content => previews.push(content))
+    await eventually(async () => previews.some(content => content.includes('计算 1+1')))
+    const running = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(running.acquisitionStatus, 'ended')
+    assert.equal(running.pages[0].agent?.status, 'running')
+    assert.equal(running.candidates.length, 0, 'preview cannot persist partial candidates')
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    gate.resolve()
+    const ready = await pending
+    assert.equal(ready.pages[0].agent?.status, 'ready'); assert.equal(ready.candidates.length, 1)
+    const replay = await f.agent.transcribeStream(f.user.id, pageId, command, true, () => {})
+    assert.equal(replay.revision, ready.revision); assert.equal(replay.candidates[0].id, ready.candidates[0].id)
+    assert.equal(f.calls.length, 1, 'retry must not reset the acquisition or call the model again')
+    await assert.rejects(f.agent.transcribeStream(f.user.id, pageId, { ...command, expectedBatchRevision: ready.revision }, true, () => {}), /请求编号已用于其他内容/)
+  } finally { gate.resolve(); await f.close() }
+})
+
+test('combined request rejects incompatible batches without changing acquisition or receipts', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    for (const [mode, style] of [['teacher', 'batch'], ['collect', 'manual_single']] as const) {
+      let batch = await f.photos.createBatch(f.user.id, mode, randomUUID(), null, style)
+      batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+      const before = await f.photos.readBatch(f.user.id, batch.id)
+      const count = await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } })
+      await assert.rejects(f.agent.transcribeStream(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {}), /整批收录/)
+      assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
+      assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } }), count)
+    }
+    assert.equal(f.calls.length, 0)
+  } finally { await f.close() }
+})
+
+test('upload receipt identifies the actual deduplicated page across concurrent batch views', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    const pageA = batch.uploadedPageId
+    const second = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#000' } }).png().toBuffer()
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: second } as Express.Multer.File, randomUUID())
+    const pageB = batch.uploadedPageId, retryId = randomUUID()
+    assert.ok(pageA && pageB && pageA !== pageB)
+    const deduplicated = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, retryId)
+    assert.equal(deduplicated.uploadedPageId, pageA); assert.equal(deduplicated.pages.at(-1)?.id, pageB)
+    assert.equal((await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, retryId)).uploadedPageId, pageA)
+  } finally { await f.close() }
+})
 
 test('whole-page Agent persists all questions atomically, requires review, and retains source through collect and reload', { skip: !url, timeout: 20_000 }, async () => {
   const f = await fixture()
   try {
     f.setResponse({ questions: [question('q1'), question('q2', 'correct', '2'), question('q3', 'wrong', '')] })
     const initial = await f.stage(), requestId = randomUUID()
-    let batch = await f.transcribe(initial, requestId)
+    const previews: string[] = []
+    let batch = await f.agent.transcribe(f.user.id, initial.pages[0].id, { expectedBatchRevision: initial.revision, requestId }, content => { previews.push(content); if (content) throw new Error('synthetic closed viewer') })
+    assert.ok(previews.some(content => content.includes('计算 1+1')))
+    assert.ok(previews.every(content => !content.includes('1 加 1 得 2。')), 'preview excludes reference reasoning')
     assert.equal(batch.pages[0].agent?.status, 'ready')
     assert.equal(f.calls.length, 1, 'the committed terminal tool does not require a second model turn')
     assert.equal(batch.candidates.length, 3)
@@ -321,7 +390,10 @@ test('cancel and model binding changes fence delayed tools without inserting can
   try {
     const initial = await f.stage(), gate = deferred(), requestId = randomUUID()
     f.setHold(gate.promise)
-    const pending = f.transcribe(initial, requestId)
+    const logs: any[] = [], interceptor = new PhotoTimingInterceptor()
+    ;(interceptor as any).logger = { log: (value: string) => logs.push(JSON.parse(value)) }
+    const context: any = { getHandler: () => function transcribe() {}, switchToHttp: () => ({ getRequest: () => ({ headers: { 'x-photo-trace': randomUUID() } }), getResponse: () => ({ headersSent: false, setHeader() {} }) }) }
+    const pending = lastValueFrom(interceptor.intercept(context, { handle: () => defer(() => f.transcribe(initial, requestId)) }))
     await eventually(async () => f.calls.length === 1)
     let current = await f.photos.readBatch(f.user.id, initial.id)
     assert.equal(current.pages[0].agent?.status, 'running')
@@ -329,6 +401,7 @@ test('cancel and model binding changes fence delayed tools without inserting can
     current = await f.agent.cancel(f.user.id, initial.pages[0].id, { expectedBatchRevision: current.revision, requestId })
     gate.resolve()
     assert.equal((await pending).pages[0].agent?.status, 'cancelled')
+    assert.equal(logs[0].businessOutcome, 'cancelled')
     assert.equal(current.candidates.length, 0)
     f.setHold(undefined)
     current = await f.transcribe(current)

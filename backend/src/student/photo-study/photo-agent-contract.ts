@@ -9,6 +9,7 @@ export type PhotoPageAgentView = {
   requestId: string; deadlineAt: string; message: string | null
 }
 export type PhotoTranscribeCommand = { expectedBatchRevision: number; requestId: string }
+export type PhotoTranscribeStreamCommand = PhotoTranscribeCommand & { stage: 'photo_transcribe'; traceId: string; endAcquisition?: boolean }
 export type PhotoReviewCard = {
   title: string; type: string; subject: string | null
   options: Array<{ label: string; content: string }>; userAnswer: string
@@ -34,6 +35,7 @@ export const PHOTO_ASSESSMENT_SCHEMA = exact({ analysis: text(8000), correctAnsw
 export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { type: 'string', enum: photoQuestionTypes }, subject: { anyOf: [text(80), { type: 'null' }] }, options: { type: 'array', maxItems: 8, items: exact({ label: text(10, 1), content: text(4000, 1) }) }, userAnswer: text(8000) })
 export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: revision, requestId })
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
+export const PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA = { ...exact({ expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid }), properties: { expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid, endAcquisition: { type: 'boolean' } } }
 const nullableUuid = { anyOf: [uuid, { type: 'null' }] }
 export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
 export const PHOTO_COMPLETE_SELECTION_SCHEMA = { ...exact({ expectedRevision: revision, requestId }), properties: { expectedRevision: revision, requestId, discardRemaining: { type: 'boolean' } } }
@@ -79,6 +81,12 @@ export function decodePhotoSavedList(value: unknown): PhotoSavedQuestion[] | nul
 export function decodePhotoTranscribeCommand(value: unknown): PhotoTranscribeCommand | null {
   if (!object(value) || !keys(value, ['expectedBatchRevision', 'requestId']) || !positive(value.expectedBatchRevision) || typeof value.requestId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(value.requestId)) return null
   return value as PhotoTranscribeCommand
+}
+export function decodePhotoTranscribeStreamCommand(value: unknown): PhotoTranscribeStreamCommand | null {
+  if (!object(value)) return null
+  const fields = Object.prototype.hasOwnProperty.call(value, 'endAcquisition') ? ['expectedBatchRevision', 'requestId', 'stage', 'traceId', 'endAcquisition'] : ['expectedBatchRevision', 'requestId', 'stage', 'traceId']
+  if (!keys(value, fields) || fields.length === 5 && typeof value.endAcquisition !== 'boolean' || value.stage !== 'photo_transcribe' || !isUuid(value.traceId) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })) return null
+  return value as PhotoTranscribeStreamCommand
 }
 export function decodePhotoAssessment(value: unknown): PhotoAssessment | null {
   if (!object(value) || !keys(value, ['verdict', 'correctAnswer', 'analysis']) || typeof value.verdict !== 'string' || !['correct', 'wrong', 'pending'].includes(value.verdict) || !string(value.correctAnswer, 4000) || !string(value.analysis, 8000)) return null

@@ -1,0 +1,22 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { photoPagePreview } from '../src/student/photo-study/photo-page-preview'
+
+const card = { title: '计算 {1+2}，保留 "card": 字样与中文。', type: 'fill_blank', subject: '数学', options: [], userAnswer: 'private answer' }
+const question = { questionNo: '8', questionKey: 'q8', card, assessment: { correctAnswer: 'secret reference', analysis: 'secret reasoning', verdict: 'wrong' }, answerStatus: 'readable', complete: true, missing: [] }
+test('preview waits for a closed complete question and excludes answers', () => {
+  const source = '{"questions":[' + JSON.stringify(question)
+  for (let size = 0; size < source.length; size++) assert.equal(photoPagePreview(source.slice(0, size)), '')
+  assert.equal(photoPagePreview(source), '第 8 题\n' + card.title)
+  assert.ok(!photoPagePreview(source).includes('private answer'))
+  assert.ok(!photoPagePreview(source).includes('secret reference'))
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, complete: false, missing: ['缺少选项D'] }] })), '')
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, complete: true, missing: ['缺少题干'] }] })), '')
+})
+test('preview handles multiple complete questions and rejects malformed or oversized input', () => {
+  const source = JSON.stringify({ questions: [question, { ...question, questionNo: '2', card: { ...card, title: '第二题\\n与换行\n内容' } }] })
+  assert.equal(photoPagePreview(source), '第 8 题\n' + card.title + '\n\n第 2 题\n第二题\\n与换行\n内容')
+  assert.equal(photoPagePreview(JSON.stringify({ wrong: { questions: [question] } })), '')
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, card: { title: 'incomplete' } }] })), '')
+  assert.equal(photoPagePreview(source + ' '.repeat(32000)), '')
+})
