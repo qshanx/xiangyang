@@ -78,6 +78,10 @@ export class PhotoPageAgentService {
           const existing = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } } })
           if (existing) { if (existing.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容'); return false }
           this.available(current, command.expectedBatchRevision); abort.signal.throwIfAborted()
+          const previous = current.agentState as unknown as PageState | null
+          if (previous?.status === 'running' && Date.parse(previous.deadlineAt) <= Date.now()) {
+            await tx.photoStudyReceipt.updateMany({ where: { userId, operation, requestId: previous.requestId }, data: { result: { runId: previous.runId, status: 'failed' } } })
+          }
           const changed = await tx.photoStudyBatch.updateMany({ where: { id: current.batchId, userId, revision: command.expectedBatchRevision, status: 'draft', mode: 'collect', acquisitionStatus: 'ended' }, data: { revision: { increment: 1 } } })
           if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
           await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json(state) } })

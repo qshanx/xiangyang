@@ -634,13 +634,13 @@ async function cancelTranscribe() {
   const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
   const batchId = batch.value.id, generation = transcribeGeneration, attempt = transcribeAttempt
-  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && (!activeTranscribe.value || activeTranscribe.value.requestId === intent.requestId) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
+  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && (activeTranscribe.value?.requestId === intent.requestId || batch.value.pages.some(page => page.id === intent.pageId && page.agent?.requestId === intent.requestId && page.agent.status === 'running')) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
   cancellingTranscribe.value = true
   try {
     const current = await photoStudyApi.batch(batchId)
     if (!currentIntent()) return
     const view = await photoStudyApi.cancelTranscribe(intent.pageId, current.revision, intent.requestId)
-    if (!currentIntent()) return
+    if (!currentIntent() || view.revision < batch.value!.revision) return
     const tracked = transcribeIntents.get(intent.pageId)
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
@@ -664,7 +664,9 @@ function scheduleAgentRefresh() {
       if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && !activeOperation.value && !hasLocalChanges()) {
         setBatch(view)
         for (const [pageId, intent] of transcribeIntents) {
-          const state = view.pages.find(page => page.id === pageId)?.agent
+          const page = view.pages.find(page => page.id === pageId)
+          if (!page) { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, 'unknown'); transcribeIntents.delete(pageId); continue }
+          const state = page.agent
           if (state?.requestId === intent.requestId && state.status !== 'running') { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, state.status); transcribeIntents.delete(pageId) }
           else if (intent.rejected && state?.requestId !== intent.requestId) transcribeIntents.delete(pageId)
           else if (!state || state.requestId !== intent.requestId) {
@@ -672,6 +674,7 @@ function scheduleAgentRefresh() {
             if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId) return
             if (transcribeIntents.get(pageId) !== intent) continue
             if (outcome.status && outcome.status !== 'running') { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, outcome.status); transcribeIntents.delete(pageId) }
+            else if (!outcome.status && view.candidates.some(candidate => photoCandidateOnPage(candidate, pageId))) { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, 'unknown'); transcribeIntents.delete(pageId) }
           }
         }
         pendingTranscribeRecovery.value = transcribeIntents.size > 0

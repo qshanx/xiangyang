@@ -616,6 +616,7 @@ test('crashed expired page runs recover on reload and a new request; old receipt
     const restarted = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs)
     batch = await restarted.transcribe(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() })
     assert.equal(batch.pages[0].agent?.status, 'ready'); assert.equal(batch.candidates.length, 1)
+    assert.deepEqual(await restarted.readTranscriptionOutcome(f.user.id, batch.pages[0].id, oldId), { status: 'failed' }, 'expired prior receipt becomes terminal when a new request takes over')
     assert.equal(f.calls.length, 1)
     const tools = await f.prisma.photoStudyReceipt.findMany({ where: { userId: f.user.id, operation: `page:tool:${batch.pages[0].id}` } })
     assert.equal(tools.length, 1)
