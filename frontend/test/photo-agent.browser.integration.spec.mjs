@@ -382,13 +382,14 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/transcribe')) {
+      if (fixture.holdSecondPage && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'running', requestId: body.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++; fixture.releaseTranscribe = () => reply(batch); return }
       if (fixture.succeedSecondPage && path.includes('/agent-page-2/')) { const item = candidate(2, 'wrong'); item.source.pageId = 'agent-page-2'; batch.candidates.push(item); batch.pages[1].agent = { status: 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: null }; batch.revision++; return void reply(batch) }
       if (fixture.failSecondPage && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'failed', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: '第二页识别失败' }; batch.revision++; return void reply(batch) }
       batch.pages[0].agent = { status: fixture.fail ? 'failed' : 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: fixture.fail ? '整页识别未完成，请人工框选题目。' : null }
       if (!fixture.fail) batch.candidates = [candidate(1, 'wrong'), candidate(2, 'correct'), candidate(3, 'pending')]
       batch.revision++; return void reply(batch)
     }
-    if (path.endsWith('/transcribe/cancel')) { assert.equal(body.requestId, batch.pages[0].agent.requestId); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/transcribe/cancel')) { const target = batch.pages.find(item => path.includes(`/${item.id}/`)); assert.equal(body.requestId, target.agent.requestId); target.agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/saved-questions')) return void reply([])
     if (request.method() === 'PATCH' && path.includes('/candidates/')) { const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}`)); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
     if (path.endsWith('/save-to-book')) { if (fixture.failFavoriteOnce) { fixture.failFavoriteOnce = false; return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '合成收藏失败，请重试' }) }) } const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`)); item.status = 'collected'; item.savedQuestionId = item.id; item.revision++; batch.revision++; if (fixture.blockReadAfterCollection || fixture.loseFavoriteResponse) fixture.blockBatchRead = true; if (fixture.loseFavoriteResponse) return void request.abort('failed'); return void reply({ candidateId: item.id, savedQuestionId: item.id }) }
@@ -668,6 +669,29 @@ for (const width of [320, 1440]) test(`choice editing replaces the preview and k
     assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
     assert.deepEqual(f.errors, [])
   } finally { await f.browser.close() }
+})
+
+test('stop remains available while an advanced correction is open on another page', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    fixture.batch.candidates = [{ ...candidate(1, 'wrong'), source: null, review: null, regions: [{ pageId: 'agent-page', rect: { x: 0, y: 0, width: 100, height: 100 } }] }]
+    fixture.holdSecondPage = true
+  })
+  try {
+    await f.page.waitForSelector('.candidate-card')
+    await f.click('修改题目')
+    await f.click('更多调整')
+    await f.click('第 2 页')
+    await f.click('重试整页识别')
+    await f.page.waitForSelector('.photo-agent-action:not(:disabled)')
+    await f.click('停止整页识别')
+    const deadline = Date.now() + 8000
+    while (f.batch.pages[1].agent?.status !== 'cancelled' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(f.writes.filter(item => item.path.endsWith('/agent-page-2/transcribe/cancel')).length, 1)
+    assert.equal(f.batch.pages[1].agent.status, 'cancelled')
+  } finally { if (f.releaseTranscribe) await f.releaseTranscribe(); await f.browser.close() }
 })
 
 test('missing selected information reports the question without collecting it', { skip: !base || !chrome, timeout: 30_000 }, async () => {

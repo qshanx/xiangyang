@@ -634,13 +634,13 @@ async function cancelTranscribe() {
   const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
   const batchId = batch.value.id, generation = transcribeGeneration, attempt = transcribeAttempt
-  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && !adjusting.value && (activeTranscribe.value?.requestId === intent.requestId || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId || batch.value.pages.some(page => page.id === intent.pageId && page.agent?.requestId === intent.requestId && page.agent.status === 'running')) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
+  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && (activeTranscribe.value?.requestId === intent.requestId || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId || batch.value.pages.some(page => page.id === intent.pageId && page.agent?.requestId === intent.requestId && page.agent.status === 'running')) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
   cancellingTranscribe.value = true
   try {
     const current = await photoStudyApi.batch(batchId)
     if (!currentIntent()) return
     const view = await photoStudyApi.cancelTranscribe(intent.pageId, current.revision, intent.requestId)
-    if (!currentIntent() || view.revision < batch.value!.revision) return
+    if (!currentIntent() || adjusting.value || view.revision < batch.value!.revision) return
     const tracked = transcribeIntents.get(intent.pageId)
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
@@ -740,6 +740,22 @@ async function finishCapture(explicitCandidateId?: string) {
   try {
     const selectedPageId = pageId.value
     const selectedCandidateId = explicitCandidateId
+    // Resuming capture changes the batch revision. Fence any uncertain old
+    // commands before ending acquisition, then start fresh against that receipt.
+    if (mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && [...transcribeIntents.values()].some(intent => !intent.endAcquisition)) {
+      const batchId = batch.value.id
+      for (const [pageId, intent] of transcribeIntents) {
+        if (!batch.value!.pages.some(page => page.id === pageId)) { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, 'unknown'); transcribeIntents.delete(pageId); continue }
+        const stopped = await photoStudyApi.cancelTranscribe(pageId, batch.value!.revision, intent.requestId)
+        if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId) return
+        setBatch(stopped)
+        const state = stopped.pages.find(page => page.id === pageId)?.agent
+        const outcome = stopped.transcribeCancelled ? 'cancelled' : stopped.transcribeOutcome || (state?.requestId === intent.requestId ? state.status : 'unknown')
+        for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, outcome)
+        transcribeIntents.delete(pageId)
+      }
+      pendingTranscribeRecovery.value = false
+    }
     const pendingRetry = mode.value === 'collect' && transcribeIntents.size > 0
     const combineAcquisition = photoCombinedTranscriptionEnabled() && mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && batch.value.pages.some(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id)))
     let view = combineAcquisition || pendingRetry ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
