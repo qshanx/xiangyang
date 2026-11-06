@@ -183,6 +183,9 @@ test('a late stop cannot overwrite an earlier terminal transcription receipt', {
     const replay = await f.transcribe(batch, firstId)
     assert.equal('transcribeCancelled' in replay && replay.transcribeCancelled, false)
     assert.equal('transcribeOutcome' in replay && replay.transcribeOutcome, 'uncertain')
+    assert.deepEqual(await f.agent.readTranscriptionOutcome(f.user.id, pageId, firstId), { status: 'uncertain' })
+    assert.deepEqual(await f.agent.readTranscriptionOutcome(f.user.id, pageId, randomUUID()), { status: null })
+    await assert.rejects(f.agent.readTranscriptionOutcome(f.other.id, pageId, firstId), /图片不存在/)
     assert.equal(f.calls.length, 2)
   } finally { await f.close() }
 })

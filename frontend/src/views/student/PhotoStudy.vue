@@ -546,6 +546,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onPhotoVisibi
 const cancellingTranscribe = ref(false)
 const pendingTranscribeRecovery = ref(false)
 let transcribeGeneration = 0
+let transcribeAttempt = 0
 let agentTimer: ReturnType<typeof setTimeout> | null = null
 async function transcribePages(pageIds: string[]) {
   const generation = ++transcribeGeneration, batchId = batch.value!.id
@@ -558,8 +559,8 @@ async function transcribePages(pageIds: string[]) {
     const intent: { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean } = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting', traceIds: [] }
     transcribeIntents.set(id, intent)
     const attemptTraceId = crypto.randomUUID()
+    transcribeAttempt++
     intent.traceIds.push(attemptTraceId)
-    firstTranscriptionTraceId ||= attemptTraceId
     activeTranscribe.value = { pageId: id, requestId: intent.requestId }
     transcriptionPreview.value = ''
     transcriptionFirst.value = ''
@@ -582,7 +583,7 @@ async function transcribePages(pageIds: string[]) {
               const rect = element.getBoundingClientRect()
               const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
               const clip = element.parentElement?.getBoundingClientRect()
-              if (rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth && clip && rect.top >= clip.top && rect.bottom <= clip.bottom && hit && element.contains(hit)) { firstContent?.('success'); checkPreviewVisibility = undefined }
+              if (rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth && clip && rect.top >= clip.top && rect.bottom <= clip.bottom && hit && element.contains(hit)) { firstTranscriptionTraceId = attemptTraceId; firstContent?.('success'); checkPreviewVisibility = undefined }
             }))
           }) }
           checkPreviewVisibility()
@@ -632,8 +633,8 @@ async function cancelTranscribe() {
   const running = batch.value.pages.find(page => page.agent?.status === 'running')
   const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
-  const batchId = batch.value.id, generation = transcribeGeneration
-  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && (!activeTranscribe.value || activeTranscribe.value.requestId === intent.requestId) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
+  const batchId = batch.value.id, generation = transcribeGeneration, attempt = transcribeAttempt
+  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && (!activeTranscribe.value || activeTranscribe.value.requestId === intent.requestId) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
   cancellingTranscribe.value = true
   try {
     const current = await photoStudyApi.batch(batchId)
@@ -648,7 +649,7 @@ async function cancelTranscribe() {
     setBatch(view); stage.value = 'review'; error.value = view.transcribeCancelled ? '已停止识别，可重新识别或人工框选。' : ''
     const traceId = photoResponseTrace(view)
     if (traceId) recordPhotoBusinessOutcome(traceId, outcome)
-  } catch (cause) { if (!disposed && batch.value?.id === batchId) error.value = photoError(cause) }
+  } catch (cause) { if (currentIntent()) error.value = photoError(cause) }
   finally { cancellingTranscribe.value = false }
 }
 function scheduleAgentRefresh() {
@@ -666,6 +667,12 @@ function scheduleAgentRefresh() {
           const state = view.pages.find(page => page.id === pageId)?.agent
           if (state?.requestId === intent.requestId && state.status !== 'running') { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, state.status); transcribeIntents.delete(pageId) }
           else if (intent.rejected && state?.requestId !== intent.requestId) transcribeIntents.delete(pageId)
+          else if (!state || state.requestId !== intent.requestId) {
+            const outcome = await photoStudyApi.transcriptionOutcome(pageId, intent.requestId)
+            if (disposed || !captureIdentityCurrent() || batch.value?.id !== batchId) return
+            if (transcribeIntents.get(pageId) !== intent) continue
+            if (outcome.status && outcome.status !== 'running') { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, outcome.status); transcribeIntents.delete(pageId) }
+          }
         }
         pendingTranscribeRecovery.value = transcribeIntents.size > 0
       }

@@ -627,4 +627,4 @@ Agent整页输入和单题合成题区使用统一模型副本，处理EXIF、�
 PhotoStudy沿已有WrongQuestionStream处理认证代次、SSE分帧与断流，专属适配器为 `frontend/src/modules/photo-study-stream.ts`。PhotoPageAgentService装饰本次模型Port，只在Runner已接收校验的增量中提取已闭合且模型标记完整、无缺失的题面；完整提案的校验、原子保存、收录与学习事实所有权不变。流式控制器只转发临时快照和最终BatchView，断连不会提前完成或取消业务运行。组合请求先核验整页适用性，再调用PhotoStudyService.acquisition和原transcribe，稳定派生receipt确保丢响应重试不重开模型。上传回执给出已创建或去重命中的页面ID，客户端只有确认身份后才可复用本地图像。实验默认关闭，未上线；回滚与证据见 [#1154](docs/acceptance/photo-study-latency/issue1154.md)。
 
 
-拍题整页识别的提前停止使用业务服务持久化的页面和请求号回执，与任务领取共用页面锁；已领取任务按相同请求号终止并维持权威结果。回执不引入 Gateway 状态或新增数据库表，部署兼容与回滚见 `CONTRACT.md` 的 #1154 补充。
+拍题整页识别的提前停止使用业务服务持久化的页面和请求号回执，与任务领取共用页面锁；本人可按页面和原请求号只读查询回执结局以恢复跨标签页追踪；已领取任务按相同请求号终止并维持权威结果。回执不引入 Gateway 状态或新增数据库表，部署兼容与回滚见 `CONTRACT.md` 的 #1154 补充。

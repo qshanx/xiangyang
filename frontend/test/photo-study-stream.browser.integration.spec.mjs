@@ -5,12 +5,13 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), errors = [], writes = []
+  let receiptStatus = null
   page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
   const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
   page.on('pageerror', error => errors.push(error.message))
@@ -38,6 +39,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (request.method() === 'POST') writes.push(path)
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
+    if (path.endsWith('/outcome')) return void reply({ status: receiptStatus })
     if (path.endsWith('/transcribe/cancel')) { if (!batch.pages[0].agent) return void reply({ ...batch, transcribeCancelled: true }); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
@@ -50,7 +52,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     const command = await page.evaluate(() => window.__photoStreamCommand)
     assert.equal(command.endAcquisition, mode === 'combined'); assert.equal(writes.some(path => path.endsWith('/acquisition')), mode !== 'combined');
     assert.equal(command.stage, 'photo_transcribe'); assert.ok(command.requestId && command.traceId); assert.notEqual(command.traceId, command.requestId, 'diagnostic attempt identity is independent of the idempotency key')
-    if (outcome === 'running_replay') {
+    if (outcome === 'running_replay' || outcome === 'running_replay_takeover') {
       await page.evaluate(() => window.__endPhotoStream())
       await page.waitForSelector('.recognition-recovery button:not(:disabled)')
       await page.click('.recognition-recovery button')
@@ -61,9 +63,11 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
       await page.evaluate(result => window.__emitPhotoStream('done', result), { ...structuredClone(batch), transcribeOutcome: 'running' })
       await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(item => item.operation === 'recognition_business_outcome' && item.outcome === 'running'))
-      batch.pages[0].agent.status = 'ready'; batch.acquisitionStatus = 'ended'; batch.revision++
+      if (outcome === 'running_replay_takeover') { receiptStatus = 'uncertain'; batch.pages[0].agent = { ...batch.pages[0].agent, requestId: 'other-run', status: 'ready' } }
+      else batch.pages[0].agent.status = 'ready'
+      batch.acquisitionStatus = 'ended'; batch.revision++
       batch.candidates = [{ id: 'candidate-one', revision: 1, selected: true, status: 'source_ready', regions: [], wrongQuestionId: null, sessionId: null, error: null, verification: null, source: { kind: 'whole_page', pageId: batch.pages[0].id, questionKey: 'q1', questionNo: '1' }, card: { title: '已保存的最终题面 2x+3=11', type: 'fill_blank', subject: '数学', userAnswer: '5', options: [] }, review: { model: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, current: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, decision: 'pending' } }]
-      await page.waitForFunction(([first, second]) => { const m = window.__xiangyangPhotoTimings || []; return [first, second].every(id => m.some(item => item.operation === 'recognition_business_outcome' && item.traceId === id && item.outcome === 'ready')) }, {}, [command.traceId, retry.traceId])
+      await page.waitForFunction(([first, second, finalStatus]) => { const m = window.__xiangyangPhotoTimings || []; return [first, second].every(id => m.some(item => item.operation === 'recognition_business_outcome' && item.traceId === id && item.outcome === finalStatus)) }, {}, [command.traceId, retry.traceId, outcome === 'running_replay_takeover' ? 'uncertain' : 'ready'])
       assert.equal(await page.evaluate(() => window.__photoStreamRuns), 2)
       return
     }

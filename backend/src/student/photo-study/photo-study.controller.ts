@@ -178,6 +178,12 @@ export class PhotoStudyController {
     } finally { res.end() }
   }
 
+  @Get('pages/:id/transcribe/:requestId/outcome')
+  @Header('Cache-Control', 'private, no-store')
+  transcriptionOutcome(@Req() req: any, @Param('id') id: string, @Param('requestId') requestId: string) {
+    return this.pageAgent!.readTranscriptionOutcome(this.studentId(req), id, requestId)
+  }
+
   @Post('pages/:id/transcribe/cancel')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')

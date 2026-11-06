@@ -344,6 +344,8 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         const requests = transport.slice(beforeTransport).filter(item => item.event === 'request')
         assert.equal(requests.filter(item => String(item.path).endsWith('/transcribe/stream')).length, 1)
         assert.equal(requests.filter(item => String(item.path).endsWith('/acquisition')).length, 0)
+        const receipt = await call(`photo-study/pages/${initial.pages[0].id}/transcribe/${initial.pages[0].agent.requestId}/outcome`)
+        assert.deepEqual(receipt, { status: 'ready' }, 'the authenticated HTTP owner returns the original request outcome')
         t.diagnostic('combined SSE: actual authenticated HTTP and PostgreSQL, one model call, no separate browser acquisition request')
       }
       assert.deepEqual(initial.candidates.map((candidate: any) => candidate.selected), [true, false, false])

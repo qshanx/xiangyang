@@ -150,6 +150,18 @@ export class PhotoPageAgentService {
     })
   }
 
+  async readTranscriptionOutcome(userId: number, pageId: string, requestId: string) {
+    uuid(pageId)
+    if (!decodePhotoTranscribeCommand({ expectedBatchRevision: 1, requestId })) throw new BadRequestException('识别请求无效')
+    await this.page(this.prisma, userId, pageId)
+    const where = { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId } }
+    const receipt = await this.prisma.photoStudyReceipt.findUnique({ where })
+    const status = (receipt?.result as { status?: string } | undefined)?.status
+    if (status && ['running', 'ready', 'uncertain', 'failed', 'cancelled'].includes(status)) return { status }
+    const stopped = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId } } })
+    return { status: stopped ? 'cancelled' : null }
+  }
+
   async cancel(userId: number, pageId: string, value: PhotoTranscribeCommand) {
     uuid(pageId)
     const command = decodePhotoTranscribeCommand(value)
@@ -165,14 +177,14 @@ export class PhotoPageAgentService {
         await tx.photoStudyReceipt.upsert({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } }, create: { userId, operation, requestId: command.requestId, fingerprint: digest({ pageId, requestId: command.requestId }), result: { status: 'cancelled' } }, update: {} })
         return { batchId: page.batchId, runId: '', pending: true }
       }
-      if (state.status !== 'running') return { batchId: page.batchId, runId: state.runId, pending: false }
+      if (state.status !== 'running') return { batchId: page.batchId, runId: state.runId, pending: false, outcome: state.status }
       if (page.batch.status !== 'draft') throw new ConflictException('内容已更新，请重新加载')
       const revision = page.batch.revision
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, revision, status: 'draft' }, data: { revision: { increment: 1 } } })
       if (changed.count !== 1) throw new ConflictException('内容已更新，请重新加载')
       await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json({ ...state, status: 'cancelled', message: '已取消识别，可人工框选题目。', batchRevision: revision + 1 }) } })
       await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId } }, data: { result: { runId: state.runId, status: 'cancelled' } } })
-      return { batchId: page.batchId, runId: state.runId, pending: false }
+      return { batchId: page.batchId, runId: state.runId, pending: false, outcome: 'cancelled' as const }
     })
     this.running.get(result.runId)?.abort(new ConflictException('已取消识别，可人工框选题目。'))
     const batch = await this.photos.readBatch(userId, result.batchId)
