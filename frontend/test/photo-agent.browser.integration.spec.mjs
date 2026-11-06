@@ -691,6 +691,8 @@ test('stop remains available while an advanced correction is open on another pag
     while (f.batch.pages[1].agent?.status !== 'cancelled' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(f.writes.filter(item => item.path.endsWith('/agent-page-2/transcribe/cancel')).length, 1)
     assert.equal(f.batch.pages[1].agent.status, 'cancelled')
+    await f.page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]') && !document.querySelector('.photo-transcription-preview'))
+    assert.ok(f.releaseTranscribe, 'the original response is still held while the UI has exited recognition')
   } finally { if (f.releaseTranscribe) await f.releaseTranscribe(); await f.browser.close() }
 })
 

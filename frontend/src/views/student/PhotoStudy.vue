@@ -547,11 +547,15 @@ const cancellingTranscribe = ref(false)
 const pendingTranscribeRecovery = ref(false)
 let transcribeGeneration = 0
 let transcribeAttempt = 0
+let captureRunEpoch = 0
+let captureResumed = false
 let agentTimer: ReturnType<typeof setTimeout> | null = null
 async function transcribePages(pageIds: string[]) {
   const generation = ++transcribeGeneration, batchId = batch.value!.id
   const firstContent = firstTranscriptionContent
-  for (const id of pageIds) {
+  const busyDeadline = Date.now() + 45_000
+  for (let index = 0; index < pageIds.length; index++) {
+    const id = pageIds[index]
     if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId) return
     if (batch.value.candidates.some(item => photoCandidateOnPage(item, id))) continue
     const page = batch.value.pages.find(item => item.id === id)
@@ -612,6 +616,11 @@ async function transcribePages(pageIds: string[]) {
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       error.value = photoError(cause)
       const status = (cause as { status?: number; response?: { status?: number } })?.status ?? (cause as { response?: { status?: number } })?.response?.status
+      if (status === 409 && /本批次正在识别/.test(error.value) && Date.now() < busyDeadline) {
+        await new Promise(resolve => setTimeout(resolve, 250))
+        if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent()) return
+        error.value = ''; index--; continue
+      }
       intent.rejected ||= status === 409 && /内容已更新|10分钟预算|请在整批收录中结束采集后识别/.test(error.value)
       try {
         const view = await photoStudyApi.batch(batchId)
@@ -640,13 +649,15 @@ async function cancelTranscribe() {
     const current = await photoStudyApi.batch(batchId)
     if (!currentIntent()) return
     const view = await photoStudyApi.cancelTranscribe(intent.pageId, current.revision, intent.requestId)
-    if (!currentIntent() || adjusting.value || view.revision < batch.value!.revision) return
+    if (!currentIntent() || view.revision < batch.value!.revision) return
     const tracked = transcribeIntents.get(intent.pageId)
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
     for (const traceId of tracked?.traceIds || []) recordPhotoBusinessOutcome(traceId, outcome)
-    transcribeGeneration++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
-    setBatch(view); stage.value = 'review'; error.value = view.transcribeCancelled ? '已停止识别，可重新识别或人工框选。' : ''
+    transcribeGeneration++; captureRunEpoch++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
+    if (adjusting.value) patchQueue.reconcile(view)
+    else { setBatch(view); stage.value = 'review' }
+    busy.value = false; activity.value = ''; error.value = view.transcribeCancelled || outcome === 'cancelled' ? '已停止识别，可重新识别或人工框选。' : ''
     const traceId = photoResponseTrace(view)
     if (traceId) recordPhotoBusinessOutcome(traceId, outcome)
   } catch (cause) { if (currentIntent()) error.value = photoError(cause) }
@@ -735,6 +746,7 @@ async function locatePages(pageIds: string[]) {
 async function finishCapture(explicitCandidateId?: string) {
   if (!await waitForViewSave()) return
   if (initializing.value || !batch.value?.pages.length || busy.value || hasLocalChanges() || failedUploads.value.length || uploadRecoveryBlocked.value) return
+  const captureEpoch = ++captureRunEpoch
   if (mode.value === 'collect') { firstTranscriptionTraceId = undefined; firstTranscriptionContent = beginPhotoStep('recognition_first_content', () => firstTranscriptionTraceId) }
   busy.value = true; error.value = ''; activity.value = '正在准备题目…'
   try {
@@ -742,7 +754,7 @@ async function finishCapture(explicitCandidateId?: string) {
     const selectedCandidateId = explicitCandidateId
     // Resuming capture changes the batch revision. Fence any uncertain old
     // commands before ending acquisition, then start fresh against that receipt.
-    if (mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && [...transcribeIntents.values()].some(intent => !intent.endAcquisition)) {
+    if (mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && captureResumed && transcribeIntents.size) {
       const batchId = batch.value.id
       for (const [pageId, intent] of transcribeIntents) {
         if (!batch.value!.pages.some(page => page.id === pageId)) { for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, 'unknown'); transcribeIntents.delete(pageId); continue }
@@ -755,6 +767,7 @@ async function finishCapture(explicitCandidateId?: string) {
         transcribeIntents.delete(pageId)
       }
       pendingTranscribeRecovery.value = false
+      captureResumed = false
     }
     const pendingRetry = mode.value === 'collect' && transcribeIntents.size > 0
     const combineAcquisition = photoCombinedTranscriptionEnabled() && mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && batch.value.pages.some(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id)))
@@ -763,6 +776,7 @@ async function finishCapture(explicitCandidateId?: string) {
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
     if (mode.value === 'collect' && !manualSingle.value) await transcribePages(pagesToLocate)
     else await locatePages(pagesToLocate)
+    if (captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return
     view = batch.value!
     if (inlineTeacher.value && !explicitCandidateId) { stage.value = 'capture'; cameraVisible.value = false; return }
     const candidates = mode.value === 'teacher' ? view.candidates.filter(item => item.id === candidateId.value) : view.candidates
@@ -781,8 +795,8 @@ async function finishCapture(explicitCandidateId?: string) {
     const selected = mode.value === 'teacher' ? batch.value?.candidates.find(item => item.id === candidateId.value) : null
     if (selected?.sessionId || selected?.wrongQuestionId) { busy.value = false; await resumeLearning(selected.id); return }
     stage.value = 'review'
-  } catch (cause) { error.value = photoError(cause) }
-  finally { busy.value = false; activity.value = '' }
+  } catch (cause) { if (captureEpoch === captureRunEpoch) error.value = photoError(cause) }
+  finally { if (captureEpoch === captureRunEpoch) { busy.value = false; activity.value = '' } }
 }
 function collectionVerification(candidate: CandidateView): PhotoVerification | null {
   if (candidate.source?.kind === 'whole_page') return candidate.review?.decision === 'collect' ? candidate.verification || null : null
@@ -819,7 +833,7 @@ async function resumeCapture() {
   if (!await waitForViewSave()) return
   if (!batch.value || busy.value || hasLocalChanges()) return
   busy.value = true
-  try { setBatch(await photoStudyApi.acquisition(batch.value, 'resume')); collectionReviewOpen.value = true; stage.value = 'capture'; cameraVisible.value = mobile.value }
+  try { setBatch(await photoStudyApi.acquisition(batch.value, 'resume')); captureResumed = true; collectionReviewOpen.value = true; stage.value = 'capture'; cameraVisible.value = mobile.value }
   catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false }
 }
