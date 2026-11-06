@@ -148,9 +148,10 @@ export class PhotoPageAgentService {
         this.running.delete(state.runId); budgetSignal?.removeEventListener('abort', cancel); abort.abort()
       }
       const result = await this.photos.readBatch(userId, initial.batchId)
-      const actual = result.pages.find(page => page.id === pageId)?.agent?.status
-      if (claimed) photoTimingOutcome(actual || 'failed')
-      return result
+      const receipt = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } } })
+      const outcome = (receipt?.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' } | undefined)?.status || 'unknown'
+      if (claimed) photoTimingOutcome(outcome)
+      return { ...result, transcribeOutcome: outcome }
     })
   }
 

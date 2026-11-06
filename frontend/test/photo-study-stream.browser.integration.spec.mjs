@@ -5,13 +5,13 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), errors = [], writes = []
-  let receiptStatus = null
+  let receiptStatus = null, holdStopRead = false, heldStopRead
   page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
   const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
   page.on('pageerror', error => errors.push(error.message))
@@ -42,6 +42,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (path.endsWith('/outcome')) return void reply({ status: receiptStatus })
     if (path.endsWith('/transcribe/cancel')) { if (!batch.pages[0].agent) return void reply({ ...batch, transcribeCancelled: true }); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return void reply(batch) }
+    if (holdStopRead && request.method() === 'GET' && path.endsWith(batch.id)) { holdStopRead = false; heldStopRead = () => reply(batch); return }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
     return void reply([])
   })
@@ -137,6 +138,20 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     assert.equal(batch.candidates.length, 0, 'stream preview does not persist a candidate')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false)
     const running = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
+    if (outcome === 'stop_during_disconnect') {
+      holdStopRead = true
+      await page.click('.photo-agent-action')
+      const deadline = Date.now() + 3000
+      while (!heldStopRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+      assert.ok(heldStopRead, 'the stop operation is waiting for the batch read')
+      await page.evaluate(() => window.__endPhotoStream())
+      await page.waitForFunction(() => !document.querySelector('.photo-transcription-preview'))
+      await heldStopRead()
+      await page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
+      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+      assert.equal(batch.candidates.length, 0)
+      return
+    }
     if (outcome === 'preclaim_cancel') {
       await page.click('.photo-agent-action')
       await page.waitForFunction(() => document.body.textContent.includes('已停止识别'))

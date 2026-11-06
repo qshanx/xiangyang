@@ -604,6 +604,30 @@ test('unreadable work preserves the model suggestion but remains pending and can
   } finally { await f.close() }
 })
 
+test('late expired execution reports its own failed receipt after a new request succeeds', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  let pending: ReturnType<typeof f.transcribe> | undefined
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id, oldId = randomUUID()
+    f.setHold(gate.promise)
+    pending = f.transcribe(batch, oldId)
+    await eventually(async () => f.calls.length === 1)
+    const page = await f.prisma.photoStudyPage.findUniqueOrThrow({ where: { id: pageId } })
+    const oldState = page.agentState as any
+    await f.prisma.photoStudyPage.update({ where: { id: pageId }, data: { agentState: { ...oldState, deadlineAt: new Date(Date.now() - 1000).toISOString() } } })
+    await f.prisma.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId: f.user.id, operation: `batch:model:${batch.id}`, requestId: 'budget' } }, data: { result: { startedAt: Date.now(), busyUntil: 0 } } })
+    f.setHold(undefined)
+    const current = await f.photos.readBatch(f.user.id, batch.id)
+    const next = await f.transcribe(current)
+    assert.equal(next.pages[0].agent?.status, 'ready')
+    gate.resolve()
+    const late = await pending
+    assert.equal('transcribeOutcome' in late && late.transcribeOutcome, 'failed')
+    assert.equal(late.pages[0].agent?.status, 'ready')
+    assert.deepEqual(await f.agent.readTranscriptionOutcome(f.user.id, pageId, oldId), { status: 'failed' })
+  } finally { gate.resolve(); await pending?.catch(() => undefined); await f.close() }
+})
+
 test('crashed expired page runs recover on reload and a new request; old receipt cannot replay a write', { skip: !url, timeout: 15_000 }, async () => {
   const f = await fixture()
   try {
