@@ -384,7 +384,7 @@ for (const chooseNotebook of [true, false]) test(`teacher photo-study keeps note
   await page.waitForFunction(() => document.querySelector('.capture-intent button:last-child')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.capture-intent button:last-child')?.disabled === false)
   assert.equal(batch.mode, 'collect'); assert.equal(batch.targetNotebookId, target); assert.deepEqual({ id: batch.id, pages: batch.pages, candidates: batch.candidates }, retained, 'changing intent retains the same uploaded image and recognized candidate')
   assert.equal(new URL(page.url()).searchParams.get('batch'), batch.id); assert.equal(new URL(page.url()).searchParams.get('notebook'), chooseNotebook ? '7' : null)
-  assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize', 'intention:collect', 'end'], 'switching intent never confirms, teaches, collects or repeats recognition')
+  assert.deepEqual(calls, ['create', 'upload', 'locate', 'end', 'recognize', 'intention:collect'], 'switching intent never confirms, teaches, collects or repeats recognition')
   assert.equal(await page.$('.learning-map'), null); assert.equal(await page.$$eval('.region-box', nodes => nodes.length), 1); assert.equal(await page.$$eval('.candidate-summary', nodes => nodes.length), 1)
   assert.equal(await page.$('.target-row'), null, '收录前不要求选择归档容器')
   await page.waitForSelector('.collection-primary:not(:disabled)', { visible: true })
@@ -478,7 +478,7 @@ for (const flow of ['desktop', 'mobile', 'teacher-desktop', 'teacher-mobile', 'm
    const target = document.querySelector(manual ? '.simple-empty button' : '.region-box.active')
    return image?.complete && image.naturalWidth > 0 && document.querySelector('.capture-toolbar > button')?.disabled === false && target?.disabled === false
   }, {}, manual)
-  if (!manual && !teacherIntent && !single) { assert.equal(calls.includes('recognize'),false,'default multi-question capture first shows every frame');assert.equal(calls.includes('verify'),false);await page.click('.capture-intent button:last-child') }
+  if (!manual && !teacherIntent && !single) { assert.equal(calls.includes('recognize'),false,'default multi-question capture first shows every frame');assert.equal(calls.includes('verify'),false);await page.click('.capture-intent button:last-child'); await page.waitForSelector('.capture-recognize:not(:disabled)'); assert.equal(calls.includes('recognize'),false,'switching intent does not start recognition'); await page.click('.capture-recognize') }
   if (!manual && !teacherIntent) await page.waitForFunction(({count,single})=>document.querySelectorAll(single?'.manual-title-preview':'.candidate-summary').length===count&&document.querySelector('.region-box.active')?.disabled===false,{},{count:single?1:2,single})
   assert.equal(batch.pages.length, 2)
   assert.equal(calls.filter(call => call === 'upload').length, 2); assert.equal(calls.filter(call => call === 'locate').length, manual ? 0 : single ? 1 : 2)
