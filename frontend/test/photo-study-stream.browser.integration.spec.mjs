@@ -5,13 +5,13 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), errors = [], writes = []
-  let receiptStatus = null, holdStopRead = false, heldStopRead, jsonCalls = 0
+  let receiptStatus = null, holdStopRead = false, heldStopRead, heldJson, jsonCalls = 0
   page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
   const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
   page.on('pageerror', error => errors.push(error.message))
@@ -39,10 +39,11 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (request.method() === 'POST') writes.push(path)
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages.push({ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a115', order: 1, width: 1024, height: 1536 }); batch.revision++; return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
-    if (path.endsWith('/transcribe') && request.method() === 'POST' && outcome.startsWith('legacy_resume')) {
+    if (path.endsWith('/transcribe') && request.method() === 'POST' && (outcome.startsWith('legacy_resume') || outcome === 'legacy_stop_hung')) {
       jsonCalls++
+      if (outcome === 'legacy_stop_hung' && jsonCalls === 1) { const command = JSON.parse(request.postData()); batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++; heldJson = () => reply(batch); return }
       if (jsonCalls === 1) return void request.abort('failed')
-      if (outcome === 'legacy_resume_busy' && jsonCalls === 2) return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '本批次正在识别，请等待当前题目完成' }) })
+      if (outcome.startsWith('legacy_resume_busy') && jsonCalls === 2) return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '本批次正在识别，请等待当前题目完成' }) })
       const command = JSON.parse(request.postData()), pageId = path.split('/').at(-2), index = batch.pages.findIndex(item => item.id === pageId)
       assert.equal(command.expectedBatchRevision, batch.revision)
       batch.pages[index].agent = { status: 'ready', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
@@ -60,6 +61,17 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
   try {
     await page.goto(`${base}/student/photo-study?mode=collect&batch=${batch.id}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+    if (outcome === 'legacy_stop_hung') {
+      await page.waitForSelector('.photo-agent-action:not(:disabled)')
+      await page.click('.photo-agent-action')
+      await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
+      await page.waitForSelector('.collection-capture:not(:disabled)'); await page.click('.collection-capture')
+      await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
+      assert.equal(batch.pages[0].agent.status, 'cancelled')
+      assert.ok(heldJson, 'the original JSON response remains held during camera recovery')
+      await heldJson()
+      return
+    }
     if (outcome.startsWith('legacy_resume')) {
       await page.waitForSelector('.collection-capture:not(:disabled)')
       await page.click('.collection-capture')
@@ -67,6 +79,21 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
       try { await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2) } catch (error) { console.error('synthetic legacy upload diagnostic:', JSON.stringify({ writes, pages: batch.pages.length, body: (await page.evaluate(() => document.body.innerText)).slice(0, 700), errors })); throw error }
       await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+      if (outcome === 'legacy_resume_busy_stop') {
+        const deadline = Date.now() + 3000
+        while (jsonCalls < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+        assert.equal(jsonCalls, 2)
+        holdStopRead = true
+        await page.waitForSelector('.photo-agent-action:not(:disabled)'); await page.click('.photo-agent-action')
+        while (!heldStopRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+        assert.ok(heldStopRead)
+        await new Promise(resolve => setTimeout(resolve, 600))
+        assert.equal(jsonCalls, 2, 'automatic retries pause while the stop read is pending')
+        await heldStopRead()
+        await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
+        assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 2)
+        return
+      }
       await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 2)
       assert.equal(jsonCalls, outcome === 'legacy_resume_busy' ? 4 : 3, 'the first retry recognizes both pages after fencing the lost command and a temporary budget conflict')
       assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
@@ -76,17 +103,32 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     const command = await page.evaluate(() => window.__photoStreamCommand)
     assert.equal(command.endAcquisition, mode === 'combined'); assert.equal(writes.some(path => path.endsWith('/acquisition')), mode !== 'combined');
     assert.equal(command.stage, 'photo_transcribe'); assert.ok(command.requestId && command.traceId); assert.notEqual(command.traceId, command.requestId, 'diagnostic attempt identity is independent of the idempotency key')
-    if (outcome === 'combined_resume') {
+    if (outcome.startsWith('combined_resume')) {
       await page.evaluate(() => window.__endPhotoStream())
-      await page.waitForSelector('.collection-capture:not(:disabled)'); await page.click('.collection-capture')
-      await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
-      await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
+      await page.waitForSelector('.collection-capture:not(:disabled)')
+      if (outcome === 'combined_resume_drop') {
+        await page.evaluate(data => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(data), char => char.charCodeAt(0))], 'synthetic.png', { type: 'image/png' })); document.querySelector('.photo-study').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: transfer })) }, image.toString('base64'))
+      } else {
+        await page.click('.collection-capture')
+        await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
+        await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
+      }
       await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2)
       await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
       await page.waitForFunction(() => window.__photoStreamRuns === 2)
       const retry = await page.evaluate(() => window.__photoStreamCommand)
       assert.notEqual(retry.requestId, command.requestId)
       assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+      if (outcome === 'combined_resume_retry') {
+        await page.evaluate(() => window.__endPhotoStream())
+        await page.waitForSelector('.recognition-recovery button:not(:disabled)')
+        await page.click('.recognition-recovery button')
+        await page.waitForFunction(() => window.__photoStreamRuns === 3)
+        const third = await page.evaluate(() => window.__photoStreamCommand)
+        assert.equal(third.requestId, retry.requestId, 'a later disconnect replays the same command, not a new model request')
+        assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+        return
+      }
       for (let index = 0; index < 2; index++) {
         if (index) await page.waitForFunction(() => window.__photoStreamRuns === 3)
         const next = await page.evaluate(() => window.__photoStreamCommand), pageId = batch.pages[index].id

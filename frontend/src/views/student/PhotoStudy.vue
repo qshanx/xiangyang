@@ -150,6 +150,7 @@ let completionIntent: { batchId: string; revision: number; requestId: string } |
 const imageAttempts: Record<string,number> = {}
 const cameraSubmitting = ref(false)
 const captureSubmitting = ref(false)
+let captureSubmitEpoch = 0
 const cameraVisible = ref(true)
 const failedUploads = ref<PhotoCaptureUpload[]>([]), uploadRecoveryBlocked = ref(false)
 // Local selection is never a persisted candidate until the original upload is acknowledged.
@@ -457,10 +458,11 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
     if (singleUpload) await previewSingleUpload(intents[0].file, view, intents[0].requestId)
     await timePhotoStep('local_image_save', () => durable.save(intents), intents.map(intent => uploadTraces.get(intent.requestId)!))
     if (disposed || !durable.isCurrent()) return
-    if (!manualSingle.value && view.acquisitionStatus === 'ended') { view = await photoStudyApi.acquisition(view, 'resume'); if (disposed || !durable.isCurrent()) return; setBatch(view) }
+    if (!manualSingle.value && view.acquisitionStatus === 'ended') { view = await photoStudyApi.acquisition(view, 'resume'); if (disposed || !durable.isCurrent()) return; if (transcribeIntents.size) captureResumed = true; setBatch(view) }
     const uploadedPageIds: string[] = []
     for (const intent of intents) {
       activity.value = `正在保存图片 ${uploadedPageIds.length + 1} / ${intents.length}…`
+      const beforeUploadRevision = view.revision
       view = await photoStudyApi.page(view.id, intent.file, intent.requestId, uploadTraces.get(intent.requestId))
       if (disposed || !durable.isCurrent() || batch.value?.id !== view.id) return
       const draft = singleUpload ? singleDraft.value : null
@@ -470,6 +472,7 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
       const confirmed = uploadedPageId && view.pages.find(page => page.id === uploadedPageId)
       const page = confirmed
       if (!page) throw new Error('无法确认本次上传的原图，请重新读取批次后框选。')
+      if (transcribeIntents.size && view.revision > beforeUploadRevision) captureResumed = true
       const remaining = failedUploads.value.filter(item => item.requestId !== intent.requestId)
       await timePhotoStep('local_image_save', () => durable.save(remaining), uploadTraces.get(intent.requestId))
       if (disposed || !durable.isCurrent()) return
@@ -516,12 +519,13 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
 async function retryUploads() { if (!failedUploads.value.length) return; await uploadFiles(failedUploads.value.map(item => item.file), undefined, true) }
 async function submitCapture(value: 'teacher' | 'collect') {
   if (initializing.value || !batch.value?.pages.length || busy.value || captureSubmitting.value || hasLocalChanges() || failedUploads.value.length || uploadRecoveryBlocked.value) return
+  const submitEpoch = ++captureSubmitEpoch
   captureSubmitting.value = true
   error.value = ''
   try {
     if (mode.value !== value) await completeModeSwitch(value)
     if (mode.value === value && !error.value) await finishCapture()
-  } finally { captureSubmitting.value = false }
+  } finally { if (submitEpoch === captureSubmitEpoch) captureSubmitting.value = false }
 }
 async function adjustPreview() {
   if (!previewPage.value || busy.value || hasLocalChanges()) return
@@ -618,6 +622,7 @@ async function transcribePages(pageIds: string[]) {
       const status = (cause as { status?: number; response?: { status?: number } })?.status ?? (cause as { response?: { status?: number } })?.response?.status
       if (status === 409 && /本批次正在识别/.test(error.value) && Date.now() < busyDeadline) {
         await new Promise(resolve => setTimeout(resolve, 250))
+        while (cancellingTranscribe.value && !disposed && generation === transcribeGeneration && captureIdentityCurrent()) await new Promise(resolve => setTimeout(resolve, 50))
         if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent()) return
         error.value = ''; index--; continue
       }
@@ -654,7 +659,7 @@ async function cancelTranscribe() {
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
     for (const traceId of tracked?.traceIds || []) recordPhotoBusinessOutcome(traceId, outcome)
-    transcribeGeneration++; captureRunEpoch++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
+    transcribeGeneration++; captureRunEpoch++; captureSubmitEpoch++; captureSubmitting.value = false; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
     if (adjusting.value) patchQueue.reconcile(view)
     else { setBatch(view); stage.value = 'review' }
     busy.value = false; activity.value = ''; error.value = view.transcribeCancelled || outcome === 'cancelled' ? '已停止识别，可重新识别或人工框选。' : ''
@@ -774,7 +779,7 @@ async function finishCapture(explicitCandidateId?: string) {
     let view = combineAcquisition || pendingRetry ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
     if (mode.value === 'teacher' && selectedPageId) { selectPage(selectedPageId); if (selectedCandidateId) selectCandidate(selectedCandidateId, false) }
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
-    if (mode.value === 'collect' && !manualSingle.value) await transcribePages(pagesToLocate)
+    if (mode.value === 'collect' && !manualSingle.value) { captureResumed = false; await transcribePages(pagesToLocate) }
     else await locatePages(pagesToLocate)
     if (captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return
     view = batch.value!
