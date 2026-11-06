@@ -554,6 +554,7 @@ let transcribeGeneration = 0
 let transcribeAttempt = 0
 let captureRunEpoch = 0
 let captureResumed = false
+let captureStopRequested = false
 let agentTimer: ReturnType<typeof setTimeout> | null = null
 async function transcribePages(pageIds: string[]) {
   const generation = ++transcribeGeneration, batchId = batch.value!.id
@@ -561,7 +562,7 @@ async function transcribePages(pageIds: string[]) {
   const busyDeadline = Date.now() + 45_000
   for (let index = 0; index < pageIds.length; index++) {
     const id = pageIds[index]
-    if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId) return
+    if (disposed || captureStopRequested || generation !== transcribeGeneration || batch.value?.id !== batchId) return
     if (batch.value.candidates.some(item => photoCandidateOnPage(item, id))) continue
     const page = batch.value.pages.find(item => item.id === id)
     if (page?.agent?.status === 'running') { stage.value = 'review'; return }
@@ -608,6 +609,7 @@ async function transcribePages(pageIds: string[]) {
       const actual = view.pages.find(page => page.id === id)?.agent
       const businessOutcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
       for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, businessOutcome)
+      if (captureStopRequested) { transcribeIntents.delete(id); pendingTranscribeRecovery.value = transcribeIntents.size > 0; break }
       if (businessOutcome === 'running') { pendingTranscribeRecovery.value = true; stage.value = 'review'; break }
       transcribeIntents.delete(id)
       pendingTranscribeRecovery.value = transcribeIntents.size > 0
@@ -650,6 +652,7 @@ async function cancelTranscribe() {
   const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
   const batchId = batch.value.id, generation = transcribeGeneration, attempt = transcribeAttempt
+  captureStopRequested = true
   const trackedIntent = transcribeIntents.get(intent.pageId)
   if (trackedIntent?.requestId === intent.requestId) trackedIntent.stopRequested = true
   const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && attempt === transcribeAttempt && (activeTranscribe.value?.requestId === intent.requestId || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId || batch.value.pages.some(page => page.id === intent.pageId && page.agent?.requestId === intent.requestId && page.agent.status === 'running')) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
@@ -756,6 +759,7 @@ async function finishCapture(explicitCandidateId?: string) {
   if (!await waitForViewSave()) return
   if (initializing.value || !batch.value?.pages.length || busy.value || hasLocalChanges() || failedUploads.value.length || uploadRecoveryBlocked.value) return
   const captureEpoch = ++captureRunEpoch
+  captureStopRequested = false
   if (mode.value === 'collect') { firstTranscriptionTraceId = undefined; firstTranscriptionContent = beginPhotoStep('recognition_first_content', () => firstTranscriptionTraceId) }
   busy.value = true; error.value = ''; activity.value = '正在准备题目…'
   try {
@@ -785,7 +789,7 @@ async function finishCapture(explicitCandidateId?: string) {
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
     if (mode.value === 'collect' && !manualSingle.value) { captureResumed = false; await transcribePages(pagesToLocate) }
     else await locatePages(pagesToLocate)
-    if (captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return
+    if (captureStopRequested || captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return
     view = batch.value!
     if (inlineTeacher.value && !explicitCandidateId) { stage.value = 'capture'; cameraVisible.value = false; return }
     const candidates = mode.value === 'teacher' ? view.candidates.filter(item => item.id === candidateId.value) : view.candidates
