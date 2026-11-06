@@ -16,6 +16,7 @@ test('preview waits for a closed complete question and excludes answers', () => 
 test('preview handles multiple complete questions and rejects malformed or oversized input', () => {
   const source = JSON.stringify({ questions: [question, { ...question, questionNo: '2', card: { ...card, title: '第二题\\n与换行\n内容' } }] })
   assert.equal(photoPagePreview(source), '第 8 题\n' + card.title + '\n\n第 2 题\n第二题\\n与换行\n内容')
+  assert.equal(photoPagePreview(source, true), '第 8 题\n' + card.title)
   assert.equal(photoPagePreview(JSON.stringify({ wrong: { questions: [question] } })), '')
   assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, card: { title: 'incomplete' } }] })), '')
   assert.equal(photoPagePreview(source + ' '.repeat(32000)), '')

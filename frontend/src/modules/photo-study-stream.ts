@@ -10,7 +10,7 @@ export function createPhotoTranscriptionStream() {
   let active: ReturnType<typeof createWrongQuestionStream> | undefined
   let disposed = false
   return {
-    async run(pageId: string, revision: number, requestId: string, onPreview: (content: string) => void, endAcquisition = false, traceId = crypto.randomUUID()): Promise<BatchView> {
+    async run(pageId: string, revision: number, requestId: string, onPreview: (content: string, first?: string) => void, endAcquisition = false, traceId = crypto.randomUUID()): Promise<BatchView> {
       if (disposed) throw new Error('页面已关闭，请重新进入。')
       active?.dispose()
       const endpoint = `${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')}/student/photo-study/pages/${encodeURIComponent(pageId)}/transcribe/stream`
@@ -22,7 +22,7 @@ export function createPhotoTranscriptionStream() {
       active = stream
       try {
         const value = await stream.run(async () => ({ expectedBatchRevision: revision, requestId, stage: 'photo_transcribe', endAcquisition }), event => {
-          if (event.event === 'delta') onPreview(event.value.content)
+          if (event.event === 'delta') onPreview(event.value.content, typeof event.value.first === 'string' ? event.value.first : undefined)
         }, traceId)
         return unwrapPhotoResponse<BatchView>(value)
       } finally { stream.dispose(); if (active === stream) active = undefined }

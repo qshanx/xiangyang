@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -76,8 +76,18 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       assert.equal(opened, true, 'the original image control is available')
       await page.waitForSelector('.image-preview')
     }
-    await page.evaluate(() => window.__emitPhotoStream('delta', { content: '第 1 题\n求 $2x+3=11$ 中的 x。' }))
+    await page.evaluate(outcome => {
+      const first = outcome === 'long' ? '第 1 题\n' + Array.from({ length: 40 }, (_, index) => `条件 ${index + 1}`).join('\n') : '第 1 题\n求 $2x+3=11$ 中的 x。'
+      const rest = outcome === 'multicard' ? '\n\n' + Array.from({ length: 12 }, (_, index) => `第 ${index + 2} 题\n计算 ${index}+1。`).join('\n\n') : ''
+      window.__emitPhotoStream('delta', { content: first + rest, first })
+    }, outcome)
     await page.waitForSelector('.photo-transcription-preview')
+    if (outcome === 'long') {
+      await new Promise(resolve => setTimeout(resolve, 200))
+      assert.equal(await page.evaluate(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success')), false, 'a clipped first question is not recorded as visible')
+      return
+    }
+    if (outcome === 'multicard') await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success'))
     if (outcome === 'overlay') {
       await new Promise(resolve => setTimeout(resolve, 100))
       assert.equal(await page.evaluate(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success')), false)
@@ -132,7 +142,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       Object.assign(batch, result)
       await page.evaluate(result => window.__emitPhotoStream('done', result), result)
       await page.waitForFunction(() => !document.querySelector('.photo-transcription-preview'))
-      if (outcome === 'done' || outcome === 'overlay') { await page.waitForSelector('.whole-page-review'); assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/) }
+      if (outcome === 'done' || outcome === 'overlay' || outcome === 'multicard') { await page.waitForSelector('.whole-page-review'); assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/) }
       else assert.equal(await page.$('.whole-page-review'), null, 'late saved snapshot cannot cross an account change')
     }
     assert.ok(!writes.some(path => /\/(collect|save)$/.test(path)))

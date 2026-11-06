@@ -3,7 +3,7 @@ import { decodeCoachAgentUi, type CoachAgentUi } from './coach-agent-ui.ts'
 
 export type StreamLatency = { traceId: string; stage: string; messageKind: string; outcome: 'success' | 'failed' | 'cancelled' | 'timeout'; prepareMs: number | null; headersMs: number | null; acceptedMs: number | null; firstContentMs: number | null; elapsedMs: number }
 
-type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string } } | { event: 'agent_ui'; value: { agentUi: CoachAgentUi; agentUiUpdates?: unknown } }
+type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string; first?: string } } | { event: 'agent_ui'; value: { agentUi: CoachAgentUi; agentUiUpdates?: unknown } }
 export class WrongQuestionStreamError extends Error {
   readonly kind: 'cancelled' | 'timeout' | 'protocol' | 'server'
   readonly status?: number

@@ -4,7 +4,7 @@ import { PHOTO_PAGE_AGENT_TOOLS } from './photo-agent-tools'
 
 /** Only closed questions that the model marks complete become provisional previews.
  * The full proposal still follows the normal validation and persistence path. */
-export function photoPagePreview(argumentsText: string): string {
+export function photoPagePreview(argumentsText: string, firstOnly = false): string {
   const prefix = /^\s*\{\s*"questions"\s*:\s*\[/.exec(argumentsText)
   if (!prefix || argumentsText.length > 32_000) return ''
   const previews: string[] = []
@@ -36,5 +36,6 @@ export function photoPagePreview(argumentsText: string): string {
       }
     }
   }
-  return previews.filter(Boolean).join('\n\n')
+  const complete = previews.filter(Boolean)
+  return firstOnly ? complete[0] || '' : complete.join('\n\n')
 }

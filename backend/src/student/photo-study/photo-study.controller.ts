@@ -170,7 +170,7 @@ export class PhotoStudyController {
     try {
       // Preview is transient. The same owner still validates and commits the full
       // proposal; disconnects retain its existing bounded run/replay semantics.
-      const result = await this.pageAgent!.transcribeStream(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, command.endAcquisition === true, content => send('delta', { content }))
+      const result = await this.pageAgent!.transcribeStream(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, command.endAcquisition === true, (content, first) => send('delta', { content, ...(first ? { first } : {}) }))
       send('done', result)
     } catch (error) {
       photoTimingOutcome('failed')

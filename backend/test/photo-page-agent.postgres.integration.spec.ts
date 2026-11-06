@@ -128,6 +128,8 @@ test('combined request rejects incompatible batches without changing acquisition
       const before = await f.photos.readBatch(f.user.id, batch.id)
       const count = await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } })
       await assert.rejects(f.agent.transcribeStream(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {}), /整批收录/)
+      await assert.rejects(f.agent.cancel(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }), /识别请求已改变/)
+      assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `page:transcribe-stop:${batch.pages[0].id}` } }), 0)
       assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
       assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } }), count)
     }
@@ -158,6 +160,24 @@ test('a stop received before registration fences the same transcription request'
     await pending
     assert.equal(f.calls.length, 0, 'the page lock rechecks a stop that arrived after the initial receipt lookup')
     assert.equal((await f.photos.readBatch(f.user.id, next.id)).candidates.length, 0)
+  } finally { await f.close() }
+})
+
+test('a late stop cannot overwrite an earlier terminal transcription receipt', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id, firstId = randomUUID()
+    f.setResponse({ reason: '题面不清楚' }, 'report_uncertain')
+    const first = await f.transcribe(batch, firstId)
+    assert.equal(first.pages[0].agent?.status, 'uncertain')
+    const second = await f.transcribe(first, randomUUID())
+    assert.equal(second.pages[0].agent?.status, 'uncertain')
+    const result = await f.agent.cancel(f.user.id, pageId, { expectedBatchRevision: second.revision, requestId: firstId })
+    assert.equal('transcribeCancelled' in result && result.transcribeCancelled, false)
+    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `page:transcribe-stop:${pageId}`, requestId: firstId } }), 0)
+    const replay = await f.transcribe(batch, firstId)
+    assert.equal('transcribeCancelled' in replay && replay.transcribeCancelled, false)
+    assert.equal(f.calls.length, 2)
   } finally { await f.close() }
 })
 
@@ -424,7 +444,7 @@ test('cancel and model binding changes fence delayed tools without inserting can
     let current = await f.photos.readBatch(f.user.id, initial.id)
     assert.equal(current.pages[0].agent?.status, 'running')
     await assert.rejects(f.agent.cancel(f.other.id, initial.pages[0].id, { expectedBatchRevision: current.revision, requestId }), /图片不存在/)
-    current = await f.agent.cancel(f.user.id, initial.pages[0].id, { expectedBatchRevision: current.revision, requestId })
+    current = await f.agent.cancel(f.user.id, initial.pages[0].id, { expectedBatchRevision: initial.revision, requestId })
     gate.resolve()
     assert.equal((await pending).pages[0].agent?.status, 'cancelled')
     assert.equal(logs[0].businessOutcome, 'cancelled')
