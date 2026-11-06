@@ -540,6 +540,9 @@ let firstTranscriptionContent: ((outcome: string) => void) | undefined
 let firstTranscriptionTraceId: string | undefined
 let checkPreviewVisibility: (() => void) | undefined
 watch(previewIndex, value => { if (value === null) checkPreviewVisibility?.() })
+const onPhotoVisibilityChange = () => { if (document.visibilityState === 'visible') checkPreviewVisibility?.() }
+onMounted(() => document.addEventListener('visibilitychange', onPhotoVisibilityChange))
+onUnmounted(() => document.removeEventListener('visibilitychange', onPhotoVisibilityChange))
 const cancellingTranscribe = ref(false)
 const pendingTranscribeRecovery = ref(false)
 let transcribeGeneration = 0
@@ -593,8 +596,9 @@ async function transcribePages(pageIds: string[]) {
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       setBatch(view, attemptTraceId)
       const actual = view.pages.find(page => page.id === id)?.agent
-      const businessOutcome = view.transcribeCancelled ? 'cancelled' : actual?.requestId === intent.requestId ? actual.status : 'unknown'
+      const businessOutcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
       for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, businessOutcome)
+      if (businessOutcome === 'running') { pendingTranscribeRecovery.value = true; stage.value = 'review'; break }
       transcribeIntents.delete(id)
       pendingTranscribeRecovery.value = transcribeIntents.size > 0
       const state = view.pages.find(item => item.id === id)?.agent
@@ -607,7 +611,7 @@ async function transcribePages(pageIds: string[]) {
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       error.value = photoError(cause)
       const status = (cause as { status?: number; response?: { status?: number } })?.status ?? (cause as { response?: { status?: number } })?.response?.status
-      intent.rejected ||= status === 409 && /内容已更新/.test(error.value)
+      intent.rejected ||= status === 409 && /内容已更新|10分钟预算/.test(error.value)
       try {
         const view = await photoStudyApi.batch(batchId)
         if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
@@ -628,16 +632,17 @@ async function cancelTranscribe() {
   const running = batch.value.pages.find(page => page.agent?.status === 'running')
   const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
-  const batchId = batch.value.id
+  const batchId = batch.value.id, generation = transcribeGeneration
+  const currentIntent = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && generation === transcribeGeneration && (!activeTranscribe.value || activeTranscribe.value.requestId === intent.requestId) && (!transcribeIntents.get(intent.pageId) || transcribeIntents.get(intent.pageId)?.requestId === intent.requestId)
   cancellingTranscribe.value = true
   try {
     const current = await photoStudyApi.batch(batchId)
-    if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    if (!currentIntent()) return
     const view = await photoStudyApi.cancelTranscribe(intent.pageId, current.revision, intent.requestId)
-    if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    if (!currentIntent()) return
     const tracked = transcribeIntents.get(intent.pageId)
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
-    const outcome = view.transcribeCancelled ? 'cancelled' : actual?.requestId === intent.requestId ? actual.status : 'unknown'
+    const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
     for (const traceId of tracked?.traceIds || []) recordPhotoBusinessOutcome(traceId, outcome)
     transcribeGeneration++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
     setBatch(view); stage.value = 'review'; error.value = view.transcribeCancelled ? '已停止识别，可重新识别或人工框选。' : ''

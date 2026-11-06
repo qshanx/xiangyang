@@ -116,6 +116,10 @@ test('combined stream preserves acquisition receipts and previews before atomic 
     assert.equal(replay.revision, ready.revision); assert.equal(replay.candidates[0].id, ready.candidates[0].id)
     assert.equal(f.calls.length, 1, 'retry must not reset the acquisition or call the model again')
     await assert.rejects(f.agent.transcribeStream(f.user.id, pageId, { ...command, expectedBatchRevision: ready.revision }, true, () => {}), /请求编号已用于其他内容/)
+    await f.prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { status: 'completed' } })
+    const completedReplay = await f.agent.transcribeStream(f.user.id, pageId, command, true, () => {})
+    assert.equal('transcribeOutcome' in completedReplay && completedReplay.transcribeOutcome, 'ready')
+    assert.equal(f.calls.length, 1, 'completed batch still returns the original command receipt')
   } finally { gate.resolve(); await f.close() }
 })
 
@@ -174,9 +178,11 @@ test('a late stop cannot overwrite an earlier terminal transcription receipt', {
     assert.equal(second.pages[0].agent?.status, 'uncertain')
     const result = await f.agent.cancel(f.user.id, pageId, { expectedBatchRevision: second.revision, requestId: firstId })
     assert.equal('transcribeCancelled' in result && result.transcribeCancelled, false)
+    assert.equal('transcribeOutcome' in result && result.transcribeOutcome, 'uncertain')
     assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `page:transcribe-stop:${pageId}`, requestId: firstId } }), 0)
     const replay = await f.transcribe(batch, firstId)
     assert.equal('transcribeCancelled' in replay && replay.transcribeCancelled, false)
+    assert.equal('transcribeOutcome' in replay && replay.transcribeOutcome, 'uncertain')
     assert.equal(f.calls.length, 2)
   } finally { await f.close() }
 })

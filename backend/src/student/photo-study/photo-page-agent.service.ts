@@ -34,7 +34,7 @@ export class PhotoPageAgentService {
     if (!command) throw new BadRequestException('识别请求无效')
     if (!endAcquisition) return this.transcribe(userId, pageId, command, onPreview)
     const page = await this.page(this.prisma, userId, pageId)
-    if (page.batch.mode !== 'collect' || page.batch.collectionStyle === 'manual_single' || page.batch.status !== 'draft' || page.batch.contractVersion < 2) throw new ConflictException('请在整批收录中结束采集后识别')
+    if (page.batch.mode !== 'collect' || page.batch.collectionStyle === 'manual_single' || page.batch.contractVersion < 2) throw new ConflictException('请在整批收录中结束采集后识别')
     const stopped = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId: command.requestId } } })
     if (stopped) { photoTimingOutcome('cancelled'); return { ...await this.photos.readBatch(userId, page.batchId), transcribeCancelled: true } }
     const acquisitionId = digest(['transcribe-acquisition', pageId, command.requestId])
@@ -58,9 +58,9 @@ export class PhotoPageAgentService {
     if (replay) {
       if (replay.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容')
       const result = await this.photos.readBatch(userId, initial.batchId)
-      const actual = result.pages.find(page => page.id === pageId)?.agent
-      photoTimingOutcome(actual?.requestId === command.requestId ? actual.status : 'unknown')
-      return result
+      const outcome = (replay.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' }).status || 'unknown'
+      photoTimingOutcome(outcome)
+      return { ...result, transcribeOutcome: outcome }
     }
     this.available(initial, command.expectedBatchRevision)
     return this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, async (budgetSignal, budget) => {
@@ -159,7 +159,7 @@ export class PhotoPageAgentService {
       const page = await this.page(tx, userId, pageId), state = page.agentState as unknown as PageState | null
       if (!state || state.requestId !== command.requestId) {
         const prior = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: command.requestId } } })
-        if (prior) return { batchId: page.batchId, runId: '', pending: false }
+        if (prior) return { batchId: page.batchId, runId: '', pending: false, outcome: (prior.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' }).status || 'unknown' as const }
         if (state?.status === 'running' || page.batch.status !== 'draft' || page.batch.mode !== 'collect' || page.batch.collectionStyle === 'manual_single' || page.batch.contractVersion < 2) throw new ConflictException('识别请求已改变，请刷新')
         const operation = `page:transcribe-stop:${pageId}`
         await tx.photoStudyReceipt.upsert({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } }, create: { userId, operation, requestId: command.requestId, fingerprint: digest({ pageId, requestId: command.requestId }), result: { status: 'cancelled' } }, update: {} })
@@ -177,8 +177,9 @@ export class PhotoPageAgentService {
     this.running.get(result.runId)?.abort(new ConflictException('已取消识别，可人工框选题目。'))
     const batch = await this.photos.readBatch(userId, result.batchId)
     const actual = batch.pages.find(page => page.id === pageId)?.agent
-    photoTimingOutcome(result.pending ? 'cancelled' : actual?.requestId === command.requestId ? actual.status : 'unknown')
-    return result.pending ? { ...batch, transcribeCancelled: true } : batch
+    const outcome = result.pending ? 'cancelled' : result.outcome || (actual?.requestId === command.requestId ? actual.status : 'unknown')
+    photoTimingOutcome(outcome)
+    return result.pending ? { ...batch, transcribeCancelled: true, transcribeOutcome: outcome } : { ...batch, transcribeOutcome: outcome }
   }
 
   private async execute(userId: number, pageId: string, state: PageState, prepared: Prepared, input: CoachAgentExecution) {

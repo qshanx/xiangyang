@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -50,6 +50,23 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     const command = await page.evaluate(() => window.__photoStreamCommand)
     assert.equal(command.endAcquisition, mode === 'combined'); assert.equal(writes.some(path => path.endsWith('/acquisition')), mode !== 'combined');
     assert.equal(command.stage, 'photo_transcribe'); assert.ok(command.requestId && command.traceId); assert.notEqual(command.traceId, command.requestId, 'diagnostic attempt identity is independent of the idempotency key')
+    if (outcome === 'running_replay') {
+      await page.evaluate(() => window.__endPhotoStream())
+      await page.waitForSelector('.recognition-recovery button:not(:disabled)')
+      await page.click('.recognition-recovery button')
+      await page.waitForFunction(() => window.__photoStreamRuns === 2)
+      const retry = await page.evaluate(() => window.__photoStreamCommand)
+      assert.equal(retry.requestId, command.requestId)
+      assert.notEqual(retry.traceId, command.traceId)
+      batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
+      await page.evaluate(result => window.__emitPhotoStream('done', result), { ...structuredClone(batch), transcribeOutcome: 'running' })
+      await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(item => item.operation === 'recognition_business_outcome' && item.outcome === 'running'))
+      batch.pages[0].agent.status = 'ready'; batch.acquisitionStatus = 'ended'; batch.revision++
+      batch.candidates = [{ id: 'candidate-one', revision: 1, selected: true, status: 'source_ready', regions: [], wrongQuestionId: null, sessionId: null, error: null, verification: null, source: { kind: 'whole_page', pageId: batch.pages[0].id, questionKey: 'q1', questionNo: '1' }, card: { title: '已保存的最终题面 2x+3=11', type: 'fill_blank', subject: '数学', userAnswer: '5', options: [] }, review: { model: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, current: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, decision: 'pending' } }]
+      await page.waitForFunction(([first, second]) => { const m = window.__xiangyangPhotoTimings || []; return [first, second].every(id => m.some(item => item.operation === 'recognition_business_outcome' && item.traceId === id && item.outcome === 'ready')) }, {}, [command.traceId, retry.traceId])
+      assert.equal(await page.evaluate(() => window.__photoStreamRuns), 2)
+      return
+    }
     if (outcome === 'conflict') {
       batch.revision++
       await page.evaluate(() => window.__emitPhotoStream('error', { status: 409, message: '内容已更新，请重新加载' }))
