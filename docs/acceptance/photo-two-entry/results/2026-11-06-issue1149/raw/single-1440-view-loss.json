@@ -1,0 +1,188 @@
+{
+  "width": 1440,
+  "calls": [
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "at": 1793970973468
+    },
+    {
+      "path": "/api/student/wrong-question-notebooks",
+      "method": "GET",
+      "at": 1793970973548
+    },
+    {
+      "path": "/api/student/photo-study/batches",
+      "method": "POST",
+      "at": 1793970973560
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/pages",
+      "method": "POST",
+      "at": 1793970973587
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page/image",
+      "method": "GET",
+      "at": 1793970973604
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/pages",
+      "method": "POST",
+      "at": 1793970973668
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page-2/image",
+      "method": "GET",
+      "at": 1793970973676
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/presentation",
+      "method": "POST",
+      "at": 1793970974430
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970974597
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970974599
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/candidates",
+      "method": "POST",
+      "at": 1793970974613
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/acquisition",
+      "method": "POST",
+      "at": 1793970974615
+    },
+    {
+      "path": "/api/student/photo-study/candidates/single-candidate/recognize",
+      "method": "POST",
+      "at": 1793970974621
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970974626
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/presentation",
+      "method": "POST",
+      "at": 1793970975409
+    },
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "at": 1793970975465
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970975502
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page/image",
+      "method": "GET",
+      "at": 1793970975507
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page-2/image",
+      "method": "GET",
+      "at": 1793970975535
+    },
+    {
+      "path": "/api/student/wrong-question-notebooks",
+      "method": "GET",
+      "at": 1793970975536
+    }
+  ],
+  "creates": [
+    {
+      "regions": [
+        {
+          "pageId": "single-page-2",
+          "rect": {
+            "x": 92,
+            "y": 184,
+            "width": 860,
+            "height": 737
+          }
+        }
+      ],
+      "expectedRevision": 4,
+      "requestId": "e38b8b99-2bc4-49ae-b1d0-e657362ec5f8"
+    }
+  ],
+  "recognitionCalls": 1,
+  "batch": {
+    "id": "single-fast",
+    "revision": 8,
+    "contractVersion": 2,
+    "mode": "collect",
+    "collectionStyle": "batch",
+    "acquisitionStatus": "ended",
+    "status": "draft",
+    "pages": [
+      {
+        "id": "single-page",
+        "order": 0,
+        "width": 1024,
+        "height": 1536
+      },
+      {
+        "id": "single-page-2",
+        "order": 1,
+        "width": 1024,
+        "height": 1536
+      }
+    ],
+    "candidates": [
+      {
+        "id": "single-candidate",
+        "revision": 2,
+        "regions": [
+          {
+            "pageId": "single-page-2",
+            "rect": {
+              "x": 92,
+              "y": 184,
+              "width": 860,
+              "height": 737
+            }
+          }
+        ],
+        "selected": true,
+        "status": "source_ready",
+        "card": {
+          "title": "计算：$(-48)\\div 8-(-5)\\times(-6)$",
+          "subject": "数学",
+          "type": "short_answer",
+          "options": [],
+          "userAnswer": ""
+        },
+        "wrongQuestionId": null,
+        "sessionId": null,
+        "referenceStatus": "pending",
+        "recognitionEvidence": {
+          "complete": true,
+          "missing": [],
+          "answerStatus": "unanswered",
+          "source": "vision"
+        }
+      }
+    ],
+    "viewState": {
+      "selectedCandidateId": "single-candidate",
+      "pageId": "single-page-2",
+      "filter": "all",
+      "scrollTop": 0
+    }
+  },
+  "errors": []
+}

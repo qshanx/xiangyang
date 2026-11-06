@@ -1,0 +1,177 @@
+{
+  "width": 430,
+  "calls": [
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "at": 1793970971011
+    },
+    {
+      "path": "/api/student/wrong-question-notebooks",
+      "method": "GET",
+      "at": 1793970971123
+    },
+    {
+      "path": "/api/student/photo-study/batches",
+      "method": "POST",
+      "at": 1793970971132
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/pages",
+      "method": "POST",
+      "at": 1793970971159
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page/image",
+      "method": "GET",
+      "at": 1793970971182
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/candidates",
+      "method": "POST",
+      "at": 1793970971535
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970971546
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/candidates",
+      "method": "POST",
+      "at": 1793970971581
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/acquisition",
+      "method": "POST",
+      "at": 1793970971596
+    },
+    {
+      "path": "/api/student/photo-study/candidates/single-candidate/recognize",
+      "method": "POST",
+      "at": 1793970971602
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970971607
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast/presentation",
+      "method": "POST",
+      "at": 1793970972419
+    },
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "at": 1793970972529
+    },
+    {
+      "path": "/api/student/photo-study/batches/single-fast",
+      "method": "GET",
+      "at": 1793970972567
+    },
+    {
+      "path": "/api/student/photo-study/pages/single-page/image",
+      "method": "GET",
+      "at": 1793970972573
+    },
+    {
+      "path": "/api/student/wrong-question-notebooks",
+      "method": "GET",
+      "at": 1793970972600
+    }
+  ],
+  "creates": [
+    {
+      "regions": [
+        {
+          "pageId": "single-page",
+          "rect": {
+            "x": 92,
+            "y": 184,
+            "width": 860,
+            "height": 737
+          }
+        }
+      ],
+      "expectedRevision": 2,
+      "requestId": "e35b22fe-748f-45ca-9f76-8793fdb1d5e6"
+    },
+    {
+      "regions": [
+        {
+          "pageId": "single-page",
+          "rect": {
+            "x": 92,
+            "y": 184,
+            "width": 860,
+            "height": 737
+          }
+        }
+      ],
+      "expectedRevision": 3,
+      "requestId": "6fd66a31-dbef-4781-8324-7e86e34e6486"
+    }
+  ],
+  "recognitionCalls": 1,
+  "batch": {
+    "id": "single-fast",
+    "revision": 7,
+    "contractVersion": 2,
+    "mode": "collect",
+    "collectionStyle": "batch",
+    "acquisitionStatus": "ended",
+    "status": "draft",
+    "pages": [
+      {
+        "id": "single-page",
+        "order": 0,
+        "width": 1024,
+        "height": 1536
+      }
+    ],
+    "candidates": [
+      {
+        "id": "single-candidate",
+        "revision": 2,
+        "regions": [
+          {
+            "pageId": "single-page",
+            "rect": {
+              "x": 92,
+              "y": 184,
+              "width": 860,
+              "height": 737
+            }
+          }
+        ],
+        "selected": true,
+        "status": "source_ready",
+        "card": {
+          "title": "计算：$(-48)\\div 8-(-5)\\times(-6)$",
+          "subject": "数学",
+          "type": "short_answer",
+          "options": [],
+          "userAnswer": ""
+        },
+        "wrongQuestionId": null,
+        "sessionId": null,
+        "referenceStatus": "pending",
+        "recognitionEvidence": {
+          "complete": true,
+          "missing": [],
+          "answerStatus": "unanswered",
+          "source": "vision"
+        }
+      }
+    ],
+    "viewState": {
+      "selectedCandidateId": "single-candidate",
+      "pageId": "single-page",
+      "filter": "all",
+      "scrollTop": 0
+    }
+  },
+  "errors": []
+}
