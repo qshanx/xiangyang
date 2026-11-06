@@ -12,3 +12,34 @@
 合并前通过官方本地 CI 的配置归档检查，实际归档当前 HEAD、扫描前端外部导入、加载实际消费者、检查文件白名单及来源提交。旧版失败证据为运行 42229134655 的 TS2307 构建日志；不再重跑交互测试。
 
 合并后记录准确版本及正式发布运行结果。真实收录与辅导路径由阿磊上线试用，沿用 #1149 已接受限制。不升级服务器固定发布入口，不修复独立 #1150，不改业务源码。
+
+## 既有原始验证证据
+
+受测提交 `99f9914b076eb16e2b16dba3ed55abe5adaf6de3`；报告 `.runtime/local-ci/20261106-221718-96789`。以下为 configuration-archive.log 原文，未重新运行测试：
+
+```text
+TAP version 13
+# Subtest: a frontend-only release archive reproduces the missing public type dependency
+ok 1 - a frontend-only release archive reproduces the missing public type dependency
+  ---
+  duration_ms: 481.802875
+  type: 'test'
+  ...
+# Subtest: the actual frontend release archive resolves shared imports without backend services or private inputs
+ok 2 - the actual frontend release archive resolves shared imports without backend services or private inputs
+  ---
+  duration_ms: 553.406042
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1073.321125
+```
+
+同一测试的旧版红绿对照：未执行。阿磊明确要求不再重复跑测试，本次采用真实生产旧版运行 42229134655 的 TS2307 失败日志作为替代事故证据，以及以上修复后真实归档、消费者加载与白名单检查作为修复证据。它们不是同一测试的红绿对照，不能声称已完成该对照；原源码发布遗漏已由旧主干文件核对确认。线上正式部署与完整业务仍待验。
