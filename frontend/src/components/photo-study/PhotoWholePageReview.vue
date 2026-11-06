@@ -1,7 +1,7 @@
 <template>
   <section class="whole-page-review" aria-label="整页题目核对">
     <p class="model-verdict">模型初判：{{ verdictLabel(candidate.review?.model.verdict) }}。请对照整页原图核对。</p>
-    <div v-if="!editing" class="question-preview">
+    <div v-if="!editing" class="question-preview" role="region" aria-label="题目内容" tabindex="0">
       <div class="rich-question" v-html="renderRichMarkdown(previewTitle)" />
       <div v-for="option in card.options" :key="option.label" class="option"><b>{{ option.label }}</b><span v-html="renderRichInline(option.content)" /></div>
       <p>原作答：<span v-if="card.userAnswer.trim()" v-html="renderRichInline(card.userAnswer)" /><span v-else>未识别到，请核对或补录</span></p>

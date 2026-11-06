@@ -162,6 +162,7 @@ for (const verdict of ['wrong', 'correct']) for (const action of ['view', 'retry
     fixture.blockReadAfterCollection = true
   })
   try {
+    if (action === 'view') await f.page.setViewport({ width: 1440, height: 400 })
     await f.click('收录已选题目（1道）')
     await f.page.waitForSelector('.collection-retry-read:not(:disabled)')
     assert.equal(f.failedBatchReads, 2)
@@ -233,6 +234,7 @@ test('explicit finish keeps its command identity after a failed request and bloc
     await f.click('结束本次'); await f.click('确认结束', '[aria-label="结束本次收录"]')
     await f.page.waitForFunction(() => document.querySelector('[aria-label="结束本次收录"]')?.textContent.includes('结束未确认'))
     assert.equal(f.batch.status, 'draft')
+    await f.page.waitForSelector('[data-testid="photo-confirm-end-collection"]:not(:disabled)')
     await f.page.evaluate(() => { const button = document.querySelector('[data-testid="photo-confirm-end-collection"]'); button.click(); button.click() })
     await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
     const ends = f.writes.filter(write => write.path.endsWith('/complete-selection'))
@@ -380,6 +382,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/transcribe')) {
+      if (fixture.failSecondPage && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'failed', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: '第二页识别失败' }; batch.revision++; return void reply(batch) }
       batch.pages[0].agent = { status: fixture.fail ? 'failed' : 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: fixture.fail ? '整页识别未完成，请人工框选题目。' : null }
       if (!fixture.fail) batch.candidates = [candidate(1, 'wrong'), candidate(2, 'correct'), candidate(3, 'pending')]
       batch.revision++; return void reply(batch)
@@ -674,7 +677,10 @@ test('missing selected information reports the question without collecting it', 
   })
   try {
     await f.page.waitForSelector('.whole-page-review')
+    await f.page.waitForSelector('.candidate-card.active .candidate-top input[type=checkbox]:not(:disabled)')
+    const selected = f.page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/candidates/agent-c1') && response.ok())
     await f.page.click('.candidate-card.active .candidate-top input[type=checkbox]')
+    await selected
     await f.page.waitForSelector('.collection-primary:not(:disabled)')
     await f.click('收录已选题目（1道）')
     await f.page.waitForFunction(() => document.body.textContent.includes('第 1 题信息不完整'))
@@ -871,5 +877,127 @@ test('selection survives background view-position save', { skip: !base || !chrom
     await response
     assert.equal(f.batch.candidates[0].selected, true)
     assert.equal(f.writes.some(write => /\/(collect|save-to-book)$/.test(write.path)), false)
+  } finally { await f.browser.close() }
+})
+
+test('multi-page draft can resume an unprocessed image after collecting and pausing', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    fixture.batch.candidates = [candidate(1, 'wrong')]
+  })
+  try {
+    await f.click('收录已选题目（1道）')
+    await f.page.waitForSelector('[aria-label="收录结果"]')
+    assert.equal(f.batch.status, 'draft')
+    assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
+    await f.click('暂存退出')
+    await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    await f.open(); await f.page.waitForSelector('[aria-label="收录结果"]')
+    await f.click('处理剩余图片')
+    await f.page.waitForSelector('.capture-pages')
+    assert.equal(f.batch.acquisitionStatus, 'collecting')
+    assert.equal(await f.page.$eval('.capture-thumbnails button[aria-pressed=true]', node => node.getAttribute('aria-label')), '查看第 2 张图片')
+    assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
+    assert.equal(f.writes.some(write => write.path.endsWith('/complete-selection')), false)
+  } finally { await f.browser.close() }
+})
+
+test('second page recognition failure opens the failed page and its recovery', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    fixture.batch.candidates = [candidate(1, 'wrong')]
+    fixture.failSecondPage = true
+  })
+  try {
+    await f.click('继续补拍')
+    await f.page.waitForSelector('.photo-camera [aria-label=关闭拍题]')
+    await f.page.click('.photo-camera [aria-label=关闭拍题]')
+    await f.page.waitForSelector('.capture-thumbnails')
+    await f.click('2', '.capture-thumbnails')
+    await f.click('识别题框和剩余图片')
+    await f.page.waitForSelector('[aria-label="整页识别未完成"]')
+    assert.match(await f.page.$eval('[aria-label="整页识别未完成"]', node => node.textContent), /第二页识别失败/)
+    assert.equal(await f.page.$eval('.page-switch button[aria-pressed=true]', node => node.textContent.trim()), '第 2 页')
+    assert.equal(f.writes.filter(write => write.path.includes('/agent-page-2/') && write.path.endsWith('/transcribe')).length, 1)
+  } finally { await f.browser.close() }
+})
+
+test('manual candidate prevents misleading whole-page retry', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'failed', requestId: 'failed-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.candidates = []
+  })
+  try {
+    await f.click('人工框选题目', '[aria-label=整页识别未完成]')
+    await f.page.waitForSelector('.region-box.active')
+    assert.equal(f.batch.candidates.length, 1)
+    assert.equal(await f.page.$eval('[aria-label=整页识别未完成]', node => [...node.querySelectorAll('button')].some(button => button.textContent.includes('重试整页识别'))), false)
+    assert.equal(f.writes.some(write => write.path.endsWith('/transcribe')), false)
+  } finally { await f.browser.close() }
+})
+
+test('desktop long question remains readable with collection actions in view', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.candidates = [candidate(1, 'wrong')]
+    fixture.batch.candidates[0].card.title = Array.from({ length: 120 }, (_, i) => `题面第 ${i + 1} 行，请计算并解释原因。`).join('\n\n')
+    fixture.batch.candidates[0].review.current.analysis = '解析末尾可见。'
+  })
+  try {
+    await f.page.setViewport({ width: 1440, height: 768 })
+    await f.page.waitForSelector('.question-preview')
+    const result = await f.page.$eval('.question-preview', node => { const before = { height: node.clientHeight, total: node.scrollHeight }; node.scrollTop = node.scrollHeight; return { ...before, scrolled: node.scrollTop, text: node.textContent } })
+    assert.ok(result.total > result.height && result.scrolled > 0, JSON.stringify(result))
+    assert.match(result.text, /解析末尾可见/)
+    const visibleEnd = await f.page.$eval('.question-preview', node => { const area = node.getBoundingClientRect(), last = node.querySelector(':scope > .rich-question:last-child').getBoundingClientRect(); return { areaTop: area.top, areaBottom: area.bottom, lastTop: last.top, lastBottom: last.bottom, children: [...node.children].map(x => ({cls:x.className, text:x.textContent.slice(0,25), top:x.getBoundingClientRect().top, bottom:x.getBoundingClientRect().bottom})) } })
+    assert.ok(visibleEnd.lastTop >= visibleEnd.areaTop - 2 && visibleEnd.lastBottom <= visibleEnd.areaBottom + 2, JSON.stringify(visibleEnd))
+    const footer = await f.page.$eval('.review-footer', node => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom } })
+    assert.ok(footer.top >= 0 && footer.bottom <= 768, JSON.stringify(footer))
+  } finally { await f.browser.close() }
+})
+
+test('failed whole-page recognition can retry successfully', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'failed', requestId: 'failed-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.candidates = []
+  })
+  try {
+    await f.click('重试整页识别', '[aria-label=整页识别未完成]')
+    await f.page.waitForSelector('.whole-page-review', { visible: true })
+    assert.equal(f.batch.pages[0].agent.status, 'ready')
+    assert.equal(f.writes.filter(write => write.path.endsWith('/transcribe')).length, 1)
+    assert.equal(await f.page.$('[aria-label=整页识别未完成]'), null)
+    assert.deepEqual(f.errors, [])
+  } finally { await f.browser.close() }
+})
+
+for (const width of [320, 390, 430, 1024, 1440]) for (const state of ['running', 'failed', 'review']) test(`recognition ${state} keeps primary content in view ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(width, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: state === 'review' ? 'ready' : state, requestId: 'layout-run', deadlineAt: new Date(Date.now() + 60000).toISOString(), message: null }
+    fixture.batch.candidates = state === 'review' ? [candidate(1, 'wrong')] : []
+  })
+  try {
+    await f.page.setViewport({ width, height: 768, hasTouch: width < 769 })
+    const imageSelector = state === 'review' ? '.whole-page-original img' : '.photo-workspace .region-stage img'
+    const statusSelector = state === 'running' ? '[aria-label="整页识别进度"]' : state === 'failed' ? '[aria-label="整页识别未完成"]' : '.candidate-card.active .whole-page-review .question-preview .rich-question'
+    await f.page.waitForSelector(imageSelector, { visible: true })
+    await f.page.waitForSelector(statusSelector, { visible: true })
+    if (state === 'review') await f.page.waitForSelector('.collection-primary', { visible: true })
+    const selectors = [imageSelector, statusSelector, ...(state === 'review' ? ['.collection-primary', '[data-testid="photo-pause-collection"]'] : [])]
+    const rects = await f.page.evaluate(selectors => selectors.map(selector => { const node = document.querySelector(selector), r = node.getBoundingClientRect(); return { selector, top: r.top, bottom: r.bottom, height: r.height, viewport: innerHeight } }), selectors)
+    assert.ok(rects.every(r => r.top >= 0 && r.bottom <= r.viewport && r.height > 0), `${state} at ${width}: ${JSON.stringify(rects)}`)
+    if (state === 'review' && width <= 768) {
+      const footerTop = await f.page.$eval('.collection-review .review-footer', node => node.getBoundingClientRect().top)
+      assert.ok(rects[1].bottom <= footerTop, `question is obscured by the footer at ${width}px`)
+    }
+    if (state === 'running') assert.equal(await f.page.$('[aria-label="整页识别失败"]'), null, 'running recognition must not show failure')
+    const evidence = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-layout', 'issue1149-layout')
+    mkdirSync(evidence, { recursive: true })
+    await f.page.screenshot({ path: resolve(evidence, `${state}-${width}.png`) })
   } finally { await f.browser.close() }
 })
