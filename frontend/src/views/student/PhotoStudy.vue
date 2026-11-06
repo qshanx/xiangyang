@@ -530,13 +530,15 @@ async function adjustPreview() {
   if (stage.value !== 'capture') adjusting.value = true
   if (!busy.value && !error.value && !batch.value?.candidates.some(item => item.regions.some(region => region.pageId === pageId.value))) await addRegion()
 }
-const transcribeIntents = new Map<string, { revision: number; requestId: string; endAcquisition: boolean }>()
+const transcribeIntents = new Map<string, { revision: number; requestId: string; endAcquisition: boolean; traceId?: string; rejected?: boolean }>()
 const activeTranscribe = ref<{ pageId: string; requestId: string } | null>(null)
 const transcriptionPreview = ref('')
 const transcriptionStream = createPhotoTranscriptionStream()
 onUnmounted(() => transcriptionStream.dispose())
 let firstTranscriptionContent: ((outcome: string) => void) | undefined
 let firstTranscriptionTraceId: string | undefined
+let checkPreviewVisibility: (() => void) | undefined
+watch(previewIndex, value => { if (value === null) checkPreviewVisibility?.() })
 const cancellingTranscribe = ref(false)
 const pendingTranscribeRecovery = ref(false)
 let transcribeGeneration = 0
@@ -549,9 +551,10 @@ async function transcribePages(pageIds: string[]) {
     if (batch.value.candidates.some(item => photoCandidateOnPage(item, id))) continue
     const page = batch.value.pages.find(item => item.id === id)
     if (page?.agent?.status === 'running') { stage.value = 'review'; return }
-    const intent = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting' }
+    const intent: { revision: number; requestId: string; endAcquisition: boolean; traceId?: string; rejected?: boolean } = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting' }
     transcribeIntents.set(id, intent)
     const attemptTraceId = crypto.randomUUID()
+    intent.traceId = attemptTraceId
     firstTranscriptionTraceId ||= attemptTraceId
     activeTranscribe.value = { pageId: id, requestId: intent.requestId }
     transcriptionPreview.value = ''
@@ -563,21 +566,26 @@ async function transcribePages(pageIds: string[]) {
         transcriptionPreview.value = content
         if (content && !previewShown) {
           previewShown = true
-          void nextTick(() => {
-            if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent() || previewIndex.value !== null) return
+          checkPreviewVisibility = () => { void nextTick(() => {
+            if (disposed || generation !== transcribeGeneration || !captureIdentityCurrent() || previewIndex.value !== null || document.visibilityState !== 'visible') return
             const element = workspaceElement.value?.querySelector<HTMLElement>('.photo-transcription-preview > div')
             element?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
-            requestAnimationFrame(() => {
-              if (!element?.isConnected || disposed || generation !== transcribeGeneration || !captureIdentityCurrent()) return
+            // The second frame runs after at least one opportunity to paint.
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              if (!element?.isConnected || disposed || generation !== transcribeGeneration || !captureIdentityCurrent() || document.visibilityState !== 'visible') return
               const rect = element.getBoundingClientRect()
               const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-              if (rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth && hit && element.contains(hit)) firstContent?.('success')
-            })
-          })
+              if (rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth && hit && element.contains(hit)) { firstContent?.('success'); checkPreviewVisibility = undefined }
+            }))
+          }) }
+          checkPreviewVisibility()
         }
       }, intent.endAcquisition, attemptTraceId) : photoStudyApi.transcribe(id, intent.revision, intent.requestId, attemptTraceId))
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
-      if (transcriptionPreview.value) { await nextTick(); await new Promise<void>(resolve => requestAnimationFrame(() => resolve())) }
+      if (transcriptionPreview.value && document.visibilityState === 'visible') {
+        await nextTick()
+        await Promise.race([new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))), new Promise<void>(resolve => setTimeout(resolve, 200))])
+      }
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       setBatch(view, attemptTraceId)
       recordPhotoBusinessOutcome(attemptTraceId, view.pages.find(page => page.id === id)?.agent?.status || 'unknown')
@@ -592,18 +600,21 @@ async function transcribePages(pageIds: string[]) {
     } catch (cause) {
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       error.value = photoError(cause)
+      const status = (cause as { status?: number; response?: { status?: number } })?.status ?? (cause as { response?: { status?: number } })?.response?.status
+      intent.rejected ||= status === 409
       try {
         const view = await photoStudyApi.batch(batchId)
         if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
         setBatch(view)
         const state = view.pages.find(item => item.id === id)?.agent
-        if (state?.requestId === intent.requestId && state.status !== 'running') transcribeIntents.delete(id)
-        if (!state || state.requestId !== intent.requestId || state.status === 'running') { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() }
+        if (state?.requestId === intent.requestId && state.status !== 'running') { recordPhotoBusinessOutcome(attemptTraceId, state.status); transcribeIntents.delete(id) }
+        if (intent.rejected && state?.requestId !== intent.requestId) transcribeIntents.delete(id)
+        if (transcribeIntents.has(id) && (!state || state.requestId !== intent.requestId || state.status === 'running')) { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() }
         if (state?.status === 'ready' && view.candidates.some(item => photoCandidateOnPage(item, id))) { error.value = ''; continue }
       } catch { pendingTranscribeRecovery.value = true; scheduleAgentRefresh() /* Preserve the original request identity. */ }
       selectPage(id)
       break
-    } finally { if (generation === transcribeGeneration) { activeTranscribe.value = null; transcriptionPreview.value = '' } }
+    } finally { if (generation === transcribeGeneration) { checkPreviewVisibility = undefined; activeTranscribe.value = null; transcriptionPreview.value = '' } }
   }
 }
 async function cancelTranscribe() {
@@ -614,42 +625,32 @@ async function cancelTranscribe() {
   const batchId = batch.value.id
   cancellingTranscribe.value = true
   try {
-    let current = await photoStudyApi.batch(batchId)
-    // The stream can open before the durable run is registered. Wait for its
-    // authoritative state rather than reporting a cancellation that never took effect.
-    const deadline = Date.now() + 45_000
-    while (current.pages.find(page => page.id === intent.pageId)?.agent?.requestId !== intent.requestId && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 250))
-      if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
-      current = await photoStudyApi.batch(batchId)
-    }
+    const current = await photoStudyApi.batch(batchId)
     if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
-    const state = current.pages.find(page => page.id === intent.pageId)?.agent
-    if (!state || state.requestId !== intent.requestId) throw new Error('停止尚未确认，请等待识别状态同步后重试。')
-    if (state.status !== 'running') { setBatch(current); error.value = state.status === 'ready' ? '识别已完成，可核对结果。' : state.message || '识别已经结束。'; return }
     const view = await photoStudyApi.cancelTranscribe(intent.pageId, current.revision, intent.requestId)
     if (disposed || batch.value?.id !== batchId || !captureIdentityCurrent()) return
     transcribeGeneration++; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
-    setBatch(view); stage.value = 'review'; error.value = ''
+    setBatch(view); stage.value = 'review'; error.value = view.transcribeCancelled ? '已停止识别，可重新识别或人工框选。' : ''
     const traceId = photoResponseTrace(view)
-    if (traceId) recordPhotoBusinessOutcome(traceId, view.pages.find(page => page.id === intent.pageId)?.agent?.status || 'unknown')
+    if (traceId) recordPhotoBusinessOutcome(traceId, view.transcribeCancelled ? 'cancelled' : view.pages.find(page => page.id === intent.pageId)?.agent?.status || 'unknown')
   } catch (cause) { if (!disposed && batch.value?.id === batchId) error.value = photoError(cause) }
   finally { cancellingTranscribe.value = false }
 }
 function scheduleAgentRefresh() {
   if (agentTimer) clearTimeout(agentTimer)
   agentTimer = null
-  if (disposed || (!serverAgentRunning.value && !pendingTranscribeRecovery.value) || activeOperation.value || saving.value || cardDirty.value || !batch.value) return
+  if (disposed || !captureIdentityCurrent() || (!serverAgentRunning.value && !pendingTranscribeRecovery.value) || activeOperation.value || saving.value || cardDirty.value || !batch.value) return
   const batchId = batch.value.id
   agentTimer = setTimeout(async () => {
     agentTimer = null
     try {
       const view = await photoStudyApi.batch(batchId)
-      if (!disposed && batch.value?.id === batchId && !activeOperation.value && !hasLocalChanges()) {
+      if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && !activeOperation.value && !hasLocalChanges()) {
         setBatch(view)
         for (const [pageId, intent] of transcribeIntents) {
           const state = view.pages.find(page => page.id === pageId)?.agent
-          if (state?.requestId === intent.requestId && state.status !== 'running') transcribeIntents.delete(pageId)
+          if (state?.requestId === intent.requestId && state.status !== 'running') { if (intent.traceId) recordPhotoBusinessOutcome(intent.traceId, state.status); transcribeIntents.delete(pageId) }
+          else if (intent.rejected && state?.requestId !== intent.requestId) transcribeIntents.delete(pageId)
         }
         pendingTranscribeRecovery.value = transcribeIntents.size > 0
       }
@@ -716,7 +717,7 @@ async function finishCapture(explicitCandidateId?: string) {
     const selectedCandidateId = explicitCandidateId
     const pendingRetry = mode.value === 'collect' && transcribeIntents.size > 0
     const combineAcquisition = photoCombinedTranscriptionEnabled() && mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && batch.value.pages.some(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id)))
-    let view = combineAcquisition || pendingRetry || batch.value.acquisitionStatus === 'ended' ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
+    let view = combineAcquisition || pendingRetry ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
     if (mode.value === 'teacher' && selectedPageId) { selectPage(selectedPageId); if (selectedCandidateId) selectCandidate(selectedCandidateId, false) }
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
     if (mode.value === 'collect' && !manualSingle.value) await transcribePages(pagesToLocate)

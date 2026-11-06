@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -16,7 +16,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
   page.on('pageerror', error => errors.push(error.message))
   await page.evaluateOnNewDocument(mode => {
     localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`)
-    localStorage.setItem('xy-role', 'student'); sessionStorage.setItem('xy-photo-stream-preview', mode)
+    localStorage.setItem('xy-role', 'student'); sessionStorage.setItem('xy-photo-stream-preview', mode); sessionStorage.setItem('xy-photo-timing', '1')
     const native = window.fetch
     window.fetch = (input, init) => {
       if (!String(input).endsWith('/transcribe/stream')) return native(input, init)
@@ -25,6 +25,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       const body = new ReadableStream({ start(controller) {
         window.__emitPhotoStream = (event, value) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`))
         window.__endPhotoStream = () => controller.close()
+        window.__emitPhotoPair = (first, final) => controller.enqueue(new TextEncoder().encode(`event: delta\ndata: ${JSON.stringify(first)}\n\nevent: done\ndata: ${JSON.stringify(final)}\n\n`))
       } })
       return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
     }
@@ -37,7 +38,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (request.method() === 'POST') writes.push(path)
     if (path === '/api/auth/me') return void reply({ activeRole: 'student', availableRoles: ['student'] })
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
-    if (path.endsWith('/transcribe/cancel')) { batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/transcribe/cancel')) { if (!batch.pages[0].agent) return void reply({ ...batch, transcribeCancelled: true }); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
     return void reply([])
@@ -49,8 +50,40 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     const command = await page.evaluate(() => window.__photoStreamCommand)
     assert.equal(command.endAcquisition, mode === 'combined'); assert.equal(writes.some(path => path.endsWith('/acquisition')), mode !== 'combined');
     assert.equal(command.stage, 'photo_transcribe'); assert.ok(command.requestId && command.traceId); assert.notEqual(command.traceId, command.requestId, 'diagnostic attempt identity is independent of the idempotency key')
+    if (outcome === 'conflict') {
+      batch.revision++
+      await page.evaluate(() => window.__emitPhotoStream('error', { status: 409, message: '内容已更新，请重新加载' }))
+      await page.waitForSelector('.recognition-recovery button:not(:disabled)')
+      await page.click('.recognition-recovery button')
+      await page.waitForFunction(() => window.__photoStreamRuns === 2)
+      const retry = await page.evaluate(() => window.__photoStreamCommand)
+      assert.notEqual(retry.requestId, command.requestId)
+      assert.equal(retry.expectedBatchRevision, batch.revision)
+      return
+    }
+    if (outcome === 'sameframe') {
+      const result = structuredClone(batch)
+      result.acquisitionStatus = 'ended'; result.revision++
+      result.pages[0].agent = { status: 'ready', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
+      result.candidates = [{ id: 'candidate-one', revision: 1, selected: true, status: 'source_ready', regions: [], wrongQuestionId: null, sessionId: null, error: null, verification: null, source: { kind: 'whole_page', pageId: result.pages[0].id, questionKey: 'q1', questionNo: '1' }, card: { title: '已保存的最终题面 2x+3=11', type: 'fill_blank', subject: '数学', userAnswer: '5', options: [] }, review: { model: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, current: { verdict: 'wrong', correctAnswer: '4', analysis: '移项后除以2。' }, decision: 'pending' } }]
+      await page.evaluate(result => window.__emitPhotoPair({ content: '第 1 题\n求 $2x+3=11$ 中的 x。' }, result), result)
+      await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success'))
+      await page.waitForSelector('.whole-page-review')
+      return
+    }
+    if (outcome === 'overlay') {
+      const opened = await page.evaluate(() => { const button = [...document.querySelectorAll('button')].find(node => node.textContent.trim() === '放大原图'); if (!button) return false; button.click(); return true })
+      assert.equal(opened, true, 'the original image control is available')
+      await page.waitForSelector('.image-preview')
+    }
     await page.evaluate(() => window.__emitPhotoStream('delta', { content: '第 1 题\n求 $2x+3=11$ 中的 x。' }))
     await page.waitForSelector('.photo-transcription-preview')
+    if (outcome === 'overlay') {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      assert.equal(await page.evaluate(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success')), false)
+      await page.click('.image-preview button')
+      await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success'))
+    }
     assert.match(await page.$eval('.photo-transcription-preview', node => node.textContent), /完成后可逐题核对/)
     assert.equal(await page.$('.whole-page-review'), null)
     assert.equal(await page.$('.collection-primary:not(:disabled)'), null, 'preview cannot enable collection')
@@ -74,12 +107,9 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     const running = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
     if (outcome === 'preclaim_cancel') {
       await page.click('.photo-agent-action')
-      await new Promise(resolve => setTimeout(resolve, 500))
-      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 0, 'do not cancel a run that is not registered yet')
-      batch.pages[0].agent = running
-      await page.waitForFunction(() => document.body.textContent.includes('整页识别未完成'))
-      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
-      assert.equal(batch.pages[0].agent.status, 'cancelled')
+      await page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
+      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1, 'the server receives cancellation before the run registers')
+      assert.equal(batch.pages[0].agent, undefined)
       assert.equal(batch.candidates.length, 0)
       return
     }
@@ -102,7 +132,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       Object.assign(batch, result)
       await page.evaluate(result => window.__emitPhotoStream('done', result), result)
       await page.waitForFunction(() => !document.querySelector('.photo-transcription-preview'))
-      if (outcome === 'done') { await page.waitForSelector('.whole-page-review'); assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/) }
+      if (outcome === 'done' || outcome === 'overlay') { await page.waitForSelector('.whole-page-review'); assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/) }
       else assert.equal(await page.$('.whole-page-review'), null, 'late saved snapshot cannot cross an account change')
     }
     assert.ok(!writes.some(path => /\/(collect|save)$/.test(path)))

@@ -135,6 +135,32 @@ test('combined request rejects incompatible batches without changing acquisition
   } finally { await f.close() }
 })
 
+test('a stop received before registration fences the same transcription request', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id, requestId = randomUUID()
+    const command = { expectedBatchRevision: batch.revision, requestId }
+    const stopped = await f.agent.cancel(f.user.id, pageId, command)
+    assert.equal('transcribeCancelled' in stopped && stopped.transcribeCancelled, true)
+    const replay = await f.agent.transcribe(f.user.id, pageId, command)
+    assert.equal('transcribeCancelled' in replay && replay.transcribeCancelled, true)
+    assert.equal(f.calls.length, 0)
+    assert.equal((await f.photos.readBatch(f.user.id, batch.id)).candidates.length, 0)
+
+    const next = await f.stage(), nextPageId = next.pages[0].id
+    const nextCommand = { expectedBatchRevision: next.revision, requestId: randomUUID() }
+    const reached = deferred(), release = deferred(), withBudget = f.refs.withBudget.bind(f.refs)
+    ;(f.refs as any).withBudget = async (...args: any[]) => { reached.resolve(); await release.promise; return (withBudget as any)(...args) }
+    const pending = f.agent.transcribe(f.user.id, nextPageId, nextCommand)
+    await reached.promise
+    await f.agent.cancel(f.user.id, nextPageId, nextCommand)
+    release.resolve()
+    await pending
+    assert.equal(f.calls.length, 0, 'the page lock rechecks a stop that arrived after the initial receipt lookup')
+    assert.equal((await f.photos.readBatch(f.user.id, next.id)).candidates.length, 0)
+  } finally { await f.close() }
+})
+
 test('upload receipt identifies the actual deduplicated page across concurrent batch views', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
