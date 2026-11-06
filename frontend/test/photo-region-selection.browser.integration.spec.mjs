@@ -142,7 +142,7 @@ test('splitting a merged automatic frame replaces it with two editable successor
  } finally { await browser.close() }
 })
 
-for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }, { width: 430, kind: 'conflict' }, { width: 390, kind: 'camera' }, { width: 1440, kind: 'switch' }, { width: 1440, kind: 'switch-reject' }, { width: 1440, kind: 'multi' }]) test(`single crop after preview preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
+for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }, { width: 430, kind: 'conflict' }, { width: 1440, kind: 'view-loss' }, { width: 390, kind: 'camera' }, { width: 1440, kind: 'switch' }, { width: 1440, kind: 'switch-reject' }, { width: 1440, kind: 'multi' }]) test(`single crop after preview preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const { readFileSync, mkdirSync, writeFileSync } = await import('node:fs')
  const { fileURLToPath } = await import('node:url')
@@ -153,11 +153,11 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
  const calls = [], errors = [], uploads = [], creates = []
  let releaseConflict, conflictArrived
  const conflictRequest = new Promise(resolve => { conflictArrived = resolve })
- let heldUpload, savedPresentation = false, unexpectedDialog = false, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict'
+ let heldUpload, savedPresentation = false, unexpectedDialog = false, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict', losePosition = kind === 'view-loss'
  const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `single-${width}-${kind}`)
  mkdirSync(directory, { recursive: true })
  const secondFixture = resolve(directory, 'second-page.png'), secondImage = Buffer.from(png, 'base64')
- if (kind === 'multi') writeFileSync(secondFixture, secondImage)
+ if (kind === 'multi' || kind === 'view-loss') writeFileSync(secondFixture, secondImage)
  try {
   const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width, height: 768, hasTouch: width < 769 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 101, activeRole: 'student' }))}.signature`); localStorage.setItem('xy-role', 'student') })
@@ -183,7 +183,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    const body = request.headers()['content-type']?.includes('application/json') && request.postData() ? JSON.parse(request.postData()) : {}
    calls.push({ path, method: request.method(), at: Date.now() })
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
-   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: kind === 'multi' && path.includes('/single-page-2/') ? secondImage : image })
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: (kind === 'multi' || kind === 'view-loss') && path.includes('/single-page-2/') ? secondImage : image })
    if (path.endsWith('/drafts')) return reply({ items: [], nextOffset: null })
    if (path.endsWith('/draft')) return reply(null)
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(body.collectionStyle, undefined); return reply(batch) }
@@ -213,7 +213,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
     return reply(c)
    }
    if (path.endsWith('/intention')) { batch.mode = body.mode; batch.revision++; return reply(batch) }
-   if (path.endsWith('/presentation')) { batch.viewState = body.viewState; batch.revision++; return reply(batch) }
+   if (path.endsWith('/presentation')) { batch.viewState = body.viewState; batch.revision++; if (losePosition) { losePosition = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '位置已保存但回包丢失' }) }) }; return reply(batch) }
    if (path.endsWith('/single-fast')) return reply(batch)
    if (/\/(locate|transcribe|collect)$/.test(path)) { errors.push(`unexpected ${path}`); return reply([]) }
    return reply([])
@@ -229,7 +229,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    await waitForUpload(() => heldUpload)
    await heldUpload(); heldUpload = null
   }
-  if (kind === 'multi') {
+  if (kind === 'multi' || kind === 'view-loss') {
    await page.waitForSelector('.capture-toolbar > button:not(:disabled)')
    const chooser = page.waitForFileChooser()
    await page.click('.capture-toolbar > button')
@@ -246,7 +246,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    assert.equal(await page.$eval('.capture-thumbnails button:last-child', node => node.getAttribute('aria-pressed')), 'true')
   }
   await page.waitForSelector('.capture-next button:first-child:not(:disabled)')
-  if (kind === 'normal') {
+  if (kind === 'normal' || kind === 'multi') {
    const layout = await page.evaluate(() => {
     const selectors = ['.capture-pages .region-stage', '.capture-next button:first-child', '.capture-recognize']
     return selectors.map(selector => { const node = document.querySelector(selector), rect = node.getBoundingClientRect(); return { selector, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height, viewport: innerHeight } })
@@ -255,9 +255,11 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    await page.screenshot({ path: resolve(directory, 'preview.png') })
    await page.evaluate(() => [...document.querySelectorAll('.capture-next button')].find(button => button.textContent.includes('放大原图')).click())
    await page.waitForSelector('.image-preview[role=dialog]', { visible: true })
+   if (kind === 'multi') assert.equal(await page.$eval('.image-preview img', node => node.naturalWidth), 1)
    await page.click('.image-preview button:first-child')
    assert.equal(await page.$('.image-preview'), null, 'closing zoom returns to the saved preview')
   }
+  if (kind === 'view-loss') await page.waitForFunction(() => document.body.textContent.includes('位置已保存但回包丢失'))
   await page.click('.capture-next button:first-child')
   if (kind.startsWith('switch')) {
    await page.waitForFunction(() => typeof window.__releaseCropFetch === 'function')
@@ -274,7 +276,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   }
   await page.waitForSelector('.single-crop .camera-crop-frame', { visible: true })
   await page.waitForFunction(() => document.querySelector('.single-crop-image')?.getBoundingClientRect().width > 100)
-  assert.equal(batch.pages.length, kind === 'multi' ? 2 : 1, 'crop uses acknowledged preview images')
+  assert.equal(batch.pages.length, (kind === 'multi' || kind === 'view-loss') ? 2 : 1, 'crop uses acknowledged preview images')
   const frame = await page.$eval('.camera-crop-frame', node => node.getAttribute('style'))
   await page.focus('.camera-crop-move'); await page.keyboard.press('ArrowRight')
   assert.notEqual(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), frame)
@@ -346,6 +348,8 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => document.body.textContent.includes('(-48)'))
   assert.equal(unexpectedDialog, false, 'refresh does not encounter an unsaved-changes prompt')
   assert.equal(recognitionCalls, 1, 'refresh reads saved source without a second recognition')
+  if (kind === 'multi') { await page.waitForFunction(() => document.querySelector('.region-stage img')?.naturalWidth === 1); assert.equal(batch.candidates[0].regions[0].pageId, 'single-page-2') }
+  if (kind === 'view-loss') { const write = calls.findIndex(item => item.path.endsWith('/presentation')); const create = calls.findIndex(item => item.path.endsWith('/candidates')); assert.ok(calls.slice(write + 1, create).some(item => item.method === 'GET' && item.path.endsWith('/single-fast')), 'lost position acknowledgement is reconciled before creating a candidate'); assert.equal(creates.length, 1) }
   writeFileSync(resolve(directory, 'result.json'), JSON.stringify({ width, calls, creates, recognitionCalls, batch, errors }, null, 2))
  } finally { await browser.close() }
 })

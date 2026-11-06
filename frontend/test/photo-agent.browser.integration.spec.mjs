@@ -886,10 +886,15 @@ test('multi-page draft can resume an unprocessed image after collecting and paus
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
     fixture.batch.candidates = [candidate(1, 'wrong')]
+    fixture.blockReadAfterCollection = true; fixture.succeedSecondPage = true
   })
   try {
     await f.click('收录已选题目（1道）')
+    await f.page.waitForSelector('.collection-retry-read:not(:disabled)')
+    f.blockBatchRead = false
+    await f.click('重试读取收录结果')
     await f.page.waitForSelector('[aria-label="收录结果"]')
+    assert.match(f.page.url(), /photo-study/)
     assert.equal(f.batch.status, 'draft')
     assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
     await f.click('暂存退出')
@@ -901,6 +906,12 @@ test('multi-page draft can resume an unprocessed image after collecting and paus
     assert.equal(await f.page.$eval('.capture-thumbnails button[aria-pressed=true]', node => node.getAttribute('aria-label')), '查看第 2 张图片')
     assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
     assert.equal(f.writes.some(write => write.path.endsWith('/complete-selection')), false)
+    await f.click('识别题框和剩余图片')
+    await f.page.waitForFunction(() => document.querySelector('.whole-page-review')?.textContent.includes('第 2 题'))
+    await f.click('结束本次'); await f.click('确认结束', '[aria-label="结束本次收录"]')
+    await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
+    assert.equal(f.batch.candidates[0].wrongQuestionId, 987)
+    assert.equal(f.batch.candidates[0].status, 'collected')
   } finally { await f.browser.close() }
 })
 
@@ -914,6 +925,7 @@ test('remaining image recognition opens its new question', { skip: !base || !chr
   try {
     await f.click('处理剩余图片')
     await f.page.waitForSelector('.capture-pages')
+    await f.click('1', '.capture-thumbnails')
     await f.click('识别题框和剩余图片')
     await f.page.waitForFunction(() => document.querySelector('.whole-page-review')?.textContent.includes('第 2 题'))
     assert.equal(await f.page.$eval('.page-switch button[aria-pressed=true]', node => node.textContent.trim()), '第 2 页')
@@ -962,7 +974,7 @@ test('desktop long question remains readable with collection actions in view', {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.candidates = [candidate(1, 'wrong')]
     fixture.batch.candidates[0].card.title = Array.from({ length: 120 }, (_, i) => `题面第 ${i + 1} 行，请计算并解释原因。`).join('\n\n')
-    fixture.batch.candidates[0].review.current.analysis = '解析末尾可见。'
+    fixture.batch.candidates[0].review.current.analysis = Array.from({ length: 120 }, (_, i) => `解析第 ${i + 1} 段。`).join('\n\n') + '\n解析末尾可见。'
   })
   try {
     await f.page.setViewport({ width: 1440, height: 768 })
@@ -970,7 +982,7 @@ test('desktop long question remains readable with collection actions in view', {
     const result = await f.page.$eval('.question-preview', node => { const before = { height: node.clientHeight, total: node.scrollHeight }; node.scrollTop = node.scrollHeight; return { ...before, scrolled: node.scrollTop, text: node.textContent } })
     assert.ok(result.total > result.height && result.scrolled > 0, JSON.stringify(result))
     assert.match(result.text, /解析末尾可见/)
-    const visibleEnd = await f.page.$eval('.question-preview', node => { const area = node.getBoundingClientRect(), last = node.querySelector(':scope > .rich-question:last-child').getBoundingClientRect(); return { areaTop: area.top, areaBottom: area.bottom, lastTop: last.top, lastBottom: last.bottom, children: [...node.children].map(x => ({cls:x.className, text:x.textContent.slice(0,25), top:x.getBoundingClientRect().top, bottom:x.getBoundingClientRect().bottom})) } })
+    const visibleEnd = await f.page.$eval('.question-preview', node => { const area = node.getBoundingClientRect(); const walker = document.createTreeWalker(node.querySelector(':scope > .rich-question:last-child'), NodeFilter.SHOW_TEXT); let tail, text; while (text = walker.nextNode()) if (text.textContent.trim()) tail = text; const range = document.createRange(); range.setStart(tail, Math.max(0, tail.length - 8)); range.setEnd(tail, tail.length); const last = range.getBoundingClientRect(); return { areaTop: area.top, areaBottom: area.bottom, lastTop: last.top, lastBottom: last.bottom, children: [...node.children].map(x => ({cls:x.className, text:x.textContent.slice(0,25), top:x.getBoundingClientRect().top, bottom:x.getBoundingClientRect().bottom})) } })
     assert.ok(visibleEnd.lastTop >= visibleEnd.areaTop - 2 && visibleEnd.lastBottom <= visibleEnd.areaBottom + 2, JSON.stringify(visibleEnd))
     const footer = await f.page.$eval('.review-footer', node => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom } })
     assert.ok(footer.top >= 0 && footer.bottom <= 768, JSON.stringify(footer))

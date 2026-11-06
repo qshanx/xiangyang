@@ -19,7 +19,7 @@
       <PhotoRegionPicker v-if="currentPage && imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pending.length > 0 || !!saveError || cardDirty" :add-label="mode === 'collect' ? '添加题框（可多题）' : undefined" simple @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @split-region="splitCandidateFrame" @add-material="addMaterial" />
       <div v-else-if="currentPage" class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能调整题框。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div>
       <div v-if="currentPage && !busy && !pageCandidates.length" class="notice" role="status">{{ mode === 'collect' ? '图片已保存，点击下方识别全部题目。' : '未能自动框出题目，可以在原图上手动框选。' }}<button v-if="mode !== 'collect'" type="button" :disabled="!!pending.length || !!saveError" @click="retryLocate">重试自动框选</button></div>
-      <div class="capture-next"><button v-if="mode === 'collect'" type="button" :disabled="busy || singleCropOpening || !currentPage || imageStates[currentPage.id] !== 'ready' || !!pending.length || !!saveError || !!failedUploads.length" @click="cropCurrentPage">框选单题</button><button v-if="mode === 'collect'" type="button" class="capture-recognize" :disabled="initializing || busy || captureSubmitting || !currentPage || imageStates[currentPage.id] !== 'ready' || !!pending.length || !!saveError || !!failedUploads.length" @click="submitCapture('collect')">{{ batch?.candidates.length ? '识别题框和剩余图片' : '识别全部题目' }}</button><button v-else type="button" :disabled="busy || !!pending.length || !!saveError || !!failedUploads.length" @click="finishCapture()">继续解答</button><button v-if="mode === 'collect' && currentPage && imageStates[currentPage.id] === 'ready'" type="button" @click="previewIndex = batch.pages.findIndex(page => page.id === currentPage!.id)">放大原图</button></div>
+      <div class="capture-next"><ElButton v-if="mode === 'collect'" native-type="button" :disabled="busy || singleCropOpening || !currentPage || imageStates[currentPage.id] !== 'ready' || !!pending.length || !!saveError || !!failedUploads.length" @click="cropCurrentPage">框选单题</ElButton><button v-if="mode === 'collect'" type="button" class="capture-recognize" :disabled="initializing || busy || captureSubmitting || !currentPage || imageStates[currentPage.id] !== 'ready' || !!pending.length || !!saveError || !!failedUploads.length" @click="submitCapture('collect')">{{ batch?.candidates.length ? '识别题框和剩余图片' : '识别全部题目' }}</button><button v-else type="button" :disabled="busy || !!pending.length || !!saveError || !!failedUploads.length" @click="finishCapture()">继续解答</button><ElButton v-if="mode === 'collect' && currentPage && imageStates[currentPage.id] === 'ready'" native-type="button" @click="previewIndex = batch.pages.findIndex(page => page.id === currentPage!.id)">放大原图</ElButton></div>
     </section>
     <section v-if="inlineTeacher && batch?.pages.length" class="capture-pages inline-workspace" :class="{ 'has-study': showInlineStudy }" aria-label="拍题与核对">
       <div class="capture-toolbar"><div v-if="batch.pages.length > 1" class="capture-thumbnails" role="group" aria-label="切换题图"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :disabled="busy || !!pending.length || !!saveError" :aria-pressed="pageId === page.id" :aria-label="`查看第 ${index + 1} 张图片`" @click="selectPage(page.id)"><img :src="imageUrls[page.id]" :alt="`第 ${index + 1} 张图片`" /><span>{{ index + 1 }}</span></button></div><button type="button" :disabled="uploadLocked || busy || !!pending.length || !!saveError || !!failedUploads.length" @click="openCaptureInput">{{ mobile ? '继续拍' : '继续添加图片' }}</button></div>
@@ -292,6 +292,7 @@ let scrollContainer: HTMLElement | null = null
 const reviewFilter = ref<PhotoFilter>('all')
 let viewTimer: ReturnType<typeof setTimeout> | null = null
 let viewSavePromise: Promise<void> | null = null
+let uncertainViewBatch: string | null = null
 let referenceTimer: ReturnType<typeof setTimeout> | null = null
 let referenceGeneration = 0, referenceReading = false
 const referenceRouteChanging = ref(false)
@@ -660,7 +661,8 @@ async function finishCapture(explicitCandidateId?: string) {
     if (recognitionSyncPending.value) { stage.value = 'review'; return }
     if (mode.value === 'collect' && selectedPageId && !error.value) {
       selectPage(selectedPageId)
-      const next = batch.value?.candidates.find(item => photoCandidateOnPage(item, selectedPageId) && item.status !== 'collected' && !item.wrongQuestionId && !item.savedQuestionId)
+      const remaining = batch.value?.candidates.filter(item => item.status !== 'collected' && !item.wrongQuestionId && !item.savedQuestionId) || []
+      const next = remaining.find(item => photoCandidateOnPage(item, selectedPageId)) || remaining[0]
       if (next) selectCandidate(next.id)
     }
     const selected = mode.value === 'teacher' ? batch.value?.candidates.find(item => item.id === candidateId.value) : null
@@ -751,7 +753,16 @@ function setReviewFilter(value: PhotoFilter) { reviewFilter.value = value; sched
 async function waitForViewSave() {
   const id = batch.value?.id
   await viewSavePromise
-  return !disposed && captureIdentityCurrent() && batch.value?.id === id
+  if (disposed || !captureIdentityCurrent() || batch.value?.id !== id) return false
+  if (id && uncertainViewBatch === id) {
+    try {
+      const view = await photoStudyApi.batch(id)
+      if (disposed || !captureIdentityCurrent() || batch.value?.id !== id) return false
+      patchQueue.reconcile(view)
+      uncertainViewBatch = null
+    } catch (cause) { error.value = '查看位置尚未同步，请重试：' + photoError(cause); return false }
+  }
+  return true
 }
 async function persistViewState() {
   if (viewSavePromise) await viewSavePromise
@@ -767,7 +778,7 @@ async function persistViewState() {
       if (!stillCurrent()) return
       patchQueue.reconcile(view)
       viewPending.value = !sameViewState(currentViewState(), viewState)
-    } catch (cause) { if (stillCurrent()) error.value = '查看位置未保存：' + photoError(cause) }
+    } catch (cause) { if (stillCurrent()) { uncertainViewBatch = current.id; error.value = '查看位置未保存：' + photoError(cause) } }
   })()
   try { await viewSavePromise }
   finally { viewSavePromise = null; if (stillCurrent() && viewPending.value && !error.value) scheduleViewState() }
