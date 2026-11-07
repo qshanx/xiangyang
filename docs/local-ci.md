@@ -32,8 +32,6 @@ staging 内部使用 `--build backend --prepared`，只复用已安装依赖和�
 ```bash
 bash scripts/local-ci.sh --check frontend # 前端回归、构建及浏览器
 bash scripts/local-ci.sh --check backend  # 后端回归、RAG 和构建
-bash scripts/local-ci.sh --check photo-preview # 仅拍题预览单测，不启动数据库或签发证明
-bash scripts/local-ci.sh --check pr-entry # 仅 PR 入口契约，不启动数据库或签发证明
 bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
 bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
 bash scripts/local-ci.sh --check frontend-wrongbook # 错题本细组；强制实跑
@@ -116,8 +114,6 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 
 ## 对话任务的 PR 衔接
-
-#1154 电脑端这次经阿磊明确授权的手机另测例外，可在专用分支的 create / merge 命令前加 `--issue1154-desktop`。入口仍核对干净提交、Issue、独立审查、最新 main 和精确 PR head 与来源分支，不签发或登记 CI 证明；仅对已核对的任务分支与 SHA，在当前推送进程中允许例外。合并后仍须核对最终 main、运行必要检查并使用已授权的受限 SHA 直发。此选项不适用于其他分支、仓库或任务，也不改变生产工作流签名门禁。
 
 稳定提交通过默认 CI 后，使用统一入口，避免“签名登记失败，但下一条 PR 命令成功”掩盖错误：
 
