@@ -21,7 +21,7 @@ bash scripts/setup-local-ci.sh
 
 只需在本机生成构建产物时可运行 `bash scripts/local-ci.sh --build backend` 或 `bash scripts/local-ci.sh --build frontend`。该模式只准备锁定依赖、后端 Prisma Client 及编译产物，不启动业务服务或数据库、不运行测试、不签发/覆盖 CI 证明，也不要求安装 Chrome/PostgreSQL。它仍加入本机任务排队及 worktree 锁；不能把“仅构建完成”当成允许推送或部署。完整/部分 CI 仍核对原范围证据，测试阶段按后述复用规则执行；编译阶段可以复用 `.runtime/build-cache/` 中经校验的产物。
 
-缓存按实际文件内容及 Node/npm/平台、构建环境参数校验，每个组件只保留一份成功产物。输入改变、缓存损坏或缺少入口时重建；构建期间源码改变、编译失败时不会留下成功缓存。该目录只保存 `dist` 和摘要，不保存 `.env`、依赖或业务数据。回退时停用缓存调用即可恢复原始编译方式，无数据库迁移。
+本地发布的隔离构建与当前工作区共用构建缓存，仍逐项校验输入和产物，不匹配即重建。缓存按实际文件内容及 Node/npm/平台、构建环境参数校验，每个组件只保留一份成功产物。输入改变、缓存损坏或缺少入口时重建；构建期间源码改变、编译失败时不会留下成功缓存。该目录只保存 `dist` 和摘要，不保存 `.env`、依赖或业务数据。回退时停用缓存调用即可恢复原始编译方式，无数据库迁移。
 
 staging 内部使用 `--build backend --prepared`，只复用已安装依赖和生成的 Prisma Client，避免在旧后端仍运行时重装共享 `node_modules`。依赖或 Schema 变化时先停止 staging，再执行普通后端构建准备。其他绕过入口的 `nest start`/watch 编译不会遵守构建锁，不能与本入口同时写同一个 `dist`；缓存保存会复核输出，发现变化即失败，不登记不完整产物。
 
@@ -78,12 +78,11 @@ bash scripts/local-ci.sh --full --reason "建立新的完整基线" # 显式例�
 
 跨前后端的部分 CI 在后端（`backend` 或 `backend-student-learning`）与前端均成功构建后，追加现有 `browser-postgres` 集合；内部 `--prepared-browser-postgres` 模式只准备隔离数据库并复用构建，不重复跑普通浏览器及核心单元集合。Agent 页面专项使用独立 `coach_agent_browser` 数据库，只有身份与上游模型是合成夹具，实际 Controller/业务 owner/持久化路径仍执行。该阶段失败同样阻断部分 CI 证明；不扩大为未经授权的全量 CI。 `coach-agent-owner.browser.integration.spec.mjs` 登记为独立服务用例，不放入普通预览浏览器组；修改该资产同时选择前后端学习组件，仍经实际隔离 PostgreSQL 门禁执行。
 
-工作区未提交时可检查，但不会生成可推送的通过记录。提交后的干净工作区通过所选范围的全部检查，才生成绑定 HEAD SHA 与 Node 版本的 `.runtime/local-ci/success`。提交变化须重新运行入口核对；输入未变化的有效前端阶段可复用，不因仅提交已测字节而重跑。没有有效记录时 pre-push 先读取计划：明确的非全量范围自动运行 CI；全量、范围不明或计划失败时停止推送，不在推送命令内启动整套 CI。确需全量时先独立运行并取得有效证明，再推送。删除远端分支无需测试。一次只能推送当前已测提交，其他提交需检出后分别验证。
+任务分支推送前要求工作区干净，不自动运行 CI；正式 main 与发布标签的直接推送仍要求 CI。合并后，在最终 main 的干净工作区执行一次实际受影响的定向检查；只有通过才生成与 HEAD SHA 和 Node 版本绑定的证明。未知范围或全量需求停止并说明，未经阿磊明确同意不得运行全量。
 
 ```bash
-# 在项目允许提交的任务 worktree 内提交改动后：
+# 在最终 main 提交的干净工作区：
 bash scripts/local-ci.sh
-git push
 bash scripts/publish-local-ci.sh
 ```
 
@@ -93,7 +92,7 @@ bash scripts/publish-local-ci.sh
 
 ## 维护
 
-同一用户、同一临时目录下的新版 CI 按业务/配置两条队列跨 worktree 排队，每 15 秒报告等待。同仓库同 SHA 另在共享 Git 目录使用 `local-ci-run-<SHA>.lock`，直到进程清理、成功录证或失败撤证完成才释放，防止早启动的检查覆盖后发生的失败；不同 SHA 仍可分别使用两条队列。排队后重算计划，期间提交改变则拒绝执行。取消时回收测试进程组后才释放锁；锁拥有者异常退出或子进程未清理时保留锁并报错，先确认没有测试/临时数据库进程，再清理锁。工作区自身仍保留 `.runtime/local-ci/lock`。
+同一用户、同一临时目录下的新版 CI 按业务/配置两条队列跨 worktree 排队，每 15 秒报告等待。同仓库同 SHA 的正式 CI 或干净工作区诊断在共享 Git 目录使用 `local-ci-run-<SHA>.lock`；脏工作区诊断不能签证或撤销干净提交，不占用此锁，直到进程清理、成功录证或失败撤证完成才释放，防止早启动的检查覆盖后发生的失败；不同 SHA 仍可分别使用两条队列。排队后重算计划，期间提交改变则拒绝执行。取消时回收测试进程组后才释放锁；锁拥有者异常退出或子进程未清理时保留锁并报错，先确认没有测试/临时数据库进程，再清理锁。工作区自身仍保留 `.runtime/local-ci/lock`。
 
 已启动的旧版 CI 和绕过入口直接执行的命令不会自动加入队列。升级脚本后应等旧任务退出，再使用新入口，不要主动杀掉其他任务。
 
@@ -107,7 +106,7 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 ## 强制执行规范
 
-- 默认入口按规划运行：文档→docs，CI 配置→config，独立前端→frontend，独立后端→backend，OCR→ocr，网关→gateway；跨标准组件改动→partial。pre-push 只自动运行非全量、未阻断的计划。
+- 默认入口按规划运行：文档→docs，CI 配置→config，独立前端→frontend，独立后端→backend，OCR→ocr，网关→gateway；跨标准组件改动→partial。直接推 main 或标签时 pre-push 只自动运行非全量、未阻断的计划；任务分支不自动运行 CI。
 - 数据库结构/迁移、认证权限、公共接口契约、依赖与编译配置默认部分 CI；未知路径阻断，既有全量失败记录不能自动触发新的全量。分类由 `local-ci-plan.mjs` 和行为测试维护。
 - 全量须阿磊对本次任务明确同意：`--full` 必须同时传 `--reason`，原因写入该次 plan.json。
 - 缺少可信基线时：已知局部范围运行部分 CI，仅签发已完成组件的证明；未知范围仍阻断。未完成测试不得登记成功状态。
@@ -115,24 +114,9 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 ## 对话任务的 PR 衔接
 
-稳定提交通过默认 CI 后，使用统一入口，避免“签名登记失败，但下一条 PR 命令成功”掩盖错误：
+干净任务分支使用 `bash scripts/verified-pr.sh create "标题" /absolute/path/pr-body.md` 创建关联 Issue 的 PR；已获授权时以 `bash scripts/verified-pr.sh merge PR编号` 合并，入口锁定最新 main 与精确 head。任务分支推送不触发 CI，用户已有自定义推送钩子仍执行。自动独立审查为可选工具，不阻塞普通 PR。
 
-```bash
-bash scripts/verified-pr.sh create "PR 标题" /absolute/path/pr-body.md
-# 仅在已获合并授权时，检出该 PR 的已测分支后执行：
-bash scripts/verified-pr.sh merge 123
-```
-
-创建流程先验证本地证明并预检现有签发环境，再执行独立审查、推送当前分支、登记签名、校验远端证明，最后创建 PR；正文须包含“关联 #编号”。签发预检核验 runner、签发人、私钥/可信公钥匹配、仓库/范围和有效期，不输出密钥或可发布证明，不写远端状态；缺配置在审查与推送前停止。合并流程额外要求 PR head 与当前已测提交一致、目标为 main、非草稿且来自本仓库，并包含刚获取的 main，最终以精确 head SHA 调用合并。它不会自动部署或替新合并提交签发证明。发布登记失败可在原提交修复签发环境后重试，无需反复运行相同提交的 CI。
-
-需要提前发现问题时，加载现有签发配置后可在长检查前单独运行预检；scope 必须使用本次实际计划范围，例如 config。此命令不替代 CI：
-
-```bash
-node scripts/local-ci-attestation.mjs preflight --repository owner/repo \
-  --sha "$(git rev-parse HEAD)" --tree "$(git rev-parse HEAD^{tree})" --scope config
-```
-
-独立只读审查可在正式 CI 前先执行，verified-pr 会核验并复用相同输入的有效通过结果；命令、有效期和失效规则统一见 [独立 PR 审查](agents/pr-agent-review.md)。复用不替代 CI 证明或人工验收。
+合并后在最终 main 提交运行一次实际受影响的本地 CI 和构建，登记该提交的真实证明，再部署；失败或未检查的范围必须如实说明。只涉及发布流程封闭文件集时，自动规划为 `partial` 并运行发布入口、队列、规划、缓存及契约定向测试；混入其他文件或需要恢复失败范围时使用原组件检查。诊断只运行所选项、不重复安全扫描且不签发证明；正式 CI 仍运行仓库安全扫描。
 
 `frontend/src/modules/chat-turn.ts` 是已审查的前端聊天生命周期模块，使用前端测试、构建及核心浏览器回归。其他 modules、路由与 API 按所属组件；鉴权与跨端公共契约按 backend、frontend。
 

@@ -331,6 +331,7 @@ if [[ "$1" == --verify ]]; then
   [[ -z "$(git status --porcelain --untracked-files=normal)" ]]
 else
   [[ "$1" == --build && -z "\${VITE_NOT_ALLOWED:-}" && ! -e frontend/.env ]]
+  [[ "\${LOCAL_CI_BUILD_CACHE_ROOT:-}" == "${f.root}/.runtime/build-cache" ]]
   mkdir -p "$2/dist/assets"
   echo '<script src="/assets/app.js"></script>' > "$2/dist/index.html"
   printf 'surface=%s' "$VITE_AI_LEARNING_ROUND_SURFACE" > "$2/dist/assets/app.js"

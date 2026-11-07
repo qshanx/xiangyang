@@ -32,7 +32,7 @@ if [[ "${1:-}" == --build ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -85,7 +85,7 @@ if [[ "$build_only" == true ]]; then
     node scripts/local-ci-install.mjs backend --verify
     [[ -f "$state/prisma-build-inputs" ]] && shasum -a 256 -c "$state/prisma-build-inputs" >/dev/null 2>&1 || { echo 'Prisma Client 需要更新；请停止 staging 后运行 --build backend。' >&2; exit 1; }
   fi
-  node scripts/local-ci-build.mjs "$2"
+  node scripts/local-ci-build.mjs "$2" "${LOCAL_CI_BUILD_CACHE_ROOT:-$PWD/.runtime/build-cache}"
   echo "仅构建完成：$2/dist；未运行测试或签发发布证明。"
   exit 0
 fi
@@ -152,7 +152,9 @@ export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
 unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
-step repository-safety bash scripts/repository-safety-check.sh || true
+if [[ "$diagnostic" == false ]]; then
+  step repository-safety bash scripts/repository-safety-check.sh || true
+fi
 install_package() { step "install-${1//\//-}" node scripts/local-ci-install.mjs "$1" || exit 1; }
 backend_test_dependencies() {
   # The offline eval exercises the real frontend card parser, which imports
@@ -184,8 +186,19 @@ frontend_checks() {
   step frontend node scripts/local-ci-stage-cache.mjs frontend -- npm --prefix frontend run test:ci || true
   if step frontend-build node scripts/local-ci-build.mjs frontend; then frontend_browser_prepared=true; else return 1; fi
 }
+release_flow_checks() {
+  local result=0
+  step release-flow node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
+  step release-shell bash -n .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/local-release.sh || result=1
+  return "$result"
+}
 configuration_checks() {
   local result=0
+  if [[ "$retry_failed" == false && "$LOCAL_CI_SCOPE" != full ]] && printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(JSON.parse(s).releaseFlow===true?0:1))'; then
+    release_flow_checks
+    return "$?"
+  fi
+  install_package backend
   step configuration node scripts/local-ci-stage-cache.mjs configuration -- bash scripts/local-ci-config.sh || result=1
   step configuration-archive bash scripts/local-ci-config.sh --archive || result=1
   step configuration-postgres bash scripts/local-ci-config.sh --postgres || result=1
@@ -234,8 +247,19 @@ case "$LOCAL_CI_SCOPE" in
     step whitespace git diff --check "$base" || true
     ;;
   config)
-    install_package backend
     configuration_checks || true
+    ;;
+  pr-entry)
+    step pr-entry node --test scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs || true
+    ;;
+  ci-queue)
+    step ci-queue node --test scripts/test/local-ci-serial.spec.mjs || true
+    ;;
+  release-cache)
+    step release-cache node --test scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || true
+    ;;
+  release-flow)
+    release_flow_checks || true
     ;;
   frontend)
     if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi
@@ -276,7 +300,7 @@ case "$LOCAL_CI_SCOPE" in
     IFS=',' read -r -a components <<< "$LOCAL_CI_COMPONENTS"
     for component in "${components[@]}"; do
       case "$component" in
-        config) install_package backend; configuration_checks || true ;;
+        config) configuration_checks || true ;;
         frontend) if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi ;;
         coach-prompts)
           install_package backend

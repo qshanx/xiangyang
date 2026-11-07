@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -714,3 +714,11 @@ test('grade-eight raw evidence has exact docs scope without admitting neighbouri
   assert.equal(classify([...evidence, 'scripts/local-ci-plan.mjs']), 'config')
   for (const file of ['unknown.log', '1441-crop.png', 'runner.mjs']) assert.equal(classify([prefix + file]), 'full')
  })
+
+
+test('release flow fast gate applies only to the closed release file set', () => {
+  assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'scripts/local-ci.sh', 'AGENTS.md']), true)
+  assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'backend/src/student/student.service.ts']), false)
+  assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'scripts/local-ci-config.sh']), false)
+  assert.equal(isReleaseFlow(['docs/local-ci.md']), false)
+})

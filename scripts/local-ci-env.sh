@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Shared local prerequisites; no production credentials are required.
 set -euo pipefail
+# Desktop control socket is unrelated to CI and prevents safe cache reuse.
+unset BROWSER_USE_ACCESS_PIPE_PATH
 for candidate in /opt/homebrew/opt/postgresql@16/bin /opt/homebrew/opt/postgresql@15/bin /usr/local/opt/postgresql@16/bin; do
   if [[ -d "$candidate" ]]; then export PATH="$candidate:$PATH"; fi
 done
