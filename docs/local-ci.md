@@ -32,6 +32,7 @@ staging 内部使用 `--build backend --prepared`，只复用已安装依赖和�
 ```bash
 bash scripts/local-ci.sh --check frontend # 前端回归、构建及浏览器
 bash scripts/local-ci.sh --check backend  # 后端回归、RAG 和构建
+bash scripts/local-ci.sh --check photo-preview # 仅拍题预览单测，不启动数据库或签发证明
 bash scripts/local-ci.sh --check gateway  # 只检查 AI 网关
 bash scripts/local-ci.sh --check config   # CI 脚本与部署契约
 bash scripts/local-ci.sh --check frontend-wrongbook # 错题本细组；强制实跑

@@ -31,7 +31,7 @@ export function photoPagePreview(argumentsText: string, firstOnly = false): stri
           const title = card?.title.normalize('NFKC').toUpperCase() || ''
           const choice = !!card && ['single_choice', 'multiple_choice'].includes(card.type)
           const indicated = choice ? [...title.matchAll(/\b[A-H](?:\s*(?:[,、]|以及|或者|或|和|与|及)\s*[A-H]){1,7}/g)].flatMap(match => match[0].match(/[A-H]/g) || []) : []
-          const count = choice ? /([二三四五六七八2-8])\s*个?\s*选项|([二三四五六七八2-8])\s*项\s*(?:中|里)\s*(?:选|挑)/.exec(title) : undefined
+          const count = choice ? /([二三四五六七八2-8])\s*个?\s*选项|(?:以下|下列|上述|这些)\s*([二三四五六七八2-8])\s*项\s*(?:中|里)/.exec(title) : undefined
           const countValue = count?.[1] || count?.[2]
           const minimum = countValue ? ({ 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8 } as Record<string, number>)[countValue] || Number(countValue) : 0
           const explicitlyComplete = indicated.every(label => labels.includes(label)) && labels.length >= minimum

@@ -8,6 +8,7 @@ const root = process.cwd(), require = createRequire(resolve(root, 'frontend/pack
 const puppeteer = require('puppeteer-core')
 const label = process.argv[2] || 'baseline'
 if (!/^[a-z0-9-]+$/.test(label)) throw Error('invalid benchmark label')
+if (label.includes('combined')) throw Error('组合采集已停用，不能将分步流式结果标为组合实验')
 await mkdir(resolve(root, '.runtime/photo-latency-benchmark'), { recursive: true })
 const streamEnabled = label.includes('stream'), combined = label.includes('combined')
 const width = Number(process.env.PHOTO_BENCH_WIDTH || 1440), attempts = Number(process.env.PHOTO_BENCH_ATTEMPTS || 3)

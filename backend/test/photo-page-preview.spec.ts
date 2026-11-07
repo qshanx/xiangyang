@@ -50,6 +50,10 @@ test('preview respects explicit choice counts without treating mathematical poin
   }
   const sequence = { ...incomplete, card: { ...incomplete.card, title: '下面关于等差数列前四项的说法中，正确的是（ ）' } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [sequence] })), /等差数列/)
+  const selectingTerms = { ...incomplete, card: { ...incomplete.card, title: '从数列的前五项中选出三项，求其和的最大值' } }
+  assert.match(photoPagePreview(JSON.stringify({ questions: [selectingTerms] })), /前五项/)
+  const fourItems = { ...incomplete, card: { ...incomplete.card, title: '以下四项中，正确的是（ ）' } }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [fourItems] })), '')
   const calculation = { ...question, card: { ...card, title: '已知 A、B 两点坐标，求线段 AB 的长度。', type: 'short_answer', options: [] } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
 })

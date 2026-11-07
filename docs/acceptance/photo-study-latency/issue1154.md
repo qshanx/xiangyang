@@ -93,7 +93,6 @@ docs诊断 `.runtime/local-ci/20261107-002308-99789/` 通过。本地工作树�
 node frontend/test/benchmarks/photo-latency/preview-benchmark.mjs preview-candidate
 node frontend/test/benchmarks/photo-latency/recognition-benchmark.mjs recognition-rest
 node frontend/test/benchmarks/photo-latency/recognition-benchmark.mjs recognition-stream
-node frontend/test/benchmarks/photo-latency/recognition-benchmark.mjs recognition-stream-combined
 ```
 
 原卷通过 `PHOTO_BENCH_ORIGINAL` 指定，样本身份见 `frontend/test/benchmarks/photo-latency/samples.json`；合成图片随集合保存。基线预览须使用e28626e2对应构建，标签不会切换实现。所有输出在被忽略的 `.runtime/photo-latency-benchmark/`，只访问localhost受控接口，不调用生产模型。原始正式站数据来自前述已完成的浏览器观测。
