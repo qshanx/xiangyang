@@ -885,7 +885,7 @@ function scheduleViewState() {
   if (!viewSavePromise && !busy.value && sameViewState(currentViewState(), batch.value.viewState)) { viewPending.value = false; if (viewTimer) clearTimeout(viewTimer); viewTimer = null; return }
   viewPending.value = true
   if (viewTimer) clearTimeout(viewTimer)
-  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
+  viewTimer = setTimeout(() => { viewTimer = null; if (busy.value || pendingTranscribeRecovery.value || hasLocalChanges()) scheduleViewState(); else void persistViewState() }, 700)
 }
 function selectPage(id: string) { if (cardDirty.value && currentCandidate.value?.source && id !== pageId.value) return; pageId.value = id; if (!currentCandidate.value || !photoCandidateOnPage(currentCandidate.value, id)) candidateId.value = batch.value?.candidates.find(item => photoCandidateOnPage(item, id))?.id || null; scheduleViewState() }
 function openCaptureInput() { if (busy.value) return; if (mobile.value) { stage.value = 'capture'; cameraVisible.value = true } else fileInput.value?.click() }
@@ -919,7 +919,7 @@ async function waitForViewSave() {
 }
 async function persistViewState() {
   if (viewSavePromise) await viewSavePromise
-  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || hasLocalChanges()) return
+  if (disposed || !captureIdentityCurrent() || !batch.value || !viewPending.value || busy.value || pendingTranscribeRecovery.value || hasLocalChanges()) return
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null }
   const viewState = currentViewState()
   if (sameViewState(viewState, batch.value.viewState)) { viewPending.value = false; return }

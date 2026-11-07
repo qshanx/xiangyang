@@ -105,13 +105,13 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
         await new Promise(resolve => setTimeout(resolve, 600))
         assert.equal(jsonCalls, 2, 'automatic retries pause while the stop read is pending')
         await heldStopRead()
-        await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
         if (outcome === 'legacy_resume_busy_stop_fail') {
           await page.waitForFunction(() => document.body.textContent.includes('停止读取失败'))
+          await page.waitForSelector('[aria-label="整页识别进度"] .photo-agent-action:not(:disabled)')
           await new Promise(resolve => setTimeout(resolve, 600))
           assert.equal(jsonCalls, 2, 'a failed stop must not resume automatic recognition')
           assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
-        } else assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 2)
+        } else { await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]')); assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 2) }
         return
       }
       await page.waitForFunction(() => document.querySelectorAll('.candidate-card').length === 2)
@@ -317,6 +317,8 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (outcome === 'preclaim_disconnect_stop') {
       await page.evaluate(() => window.__endPhotoStream())
       await page.waitForSelector('[aria-label="整页识别进度"] .photo-agent-action:not(:disabled)')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      assert.equal(writes.filter(path => path.endsWith('/presentation')).length, 0, 'view position does not advance the batch while the request is uncertain')
       await page.click('[aria-label="整页识别进度"] .photo-agent-action')
       await page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
       assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
