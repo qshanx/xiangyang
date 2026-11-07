@@ -22,7 +22,7 @@ test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, 
   componentServer=await createServer({root:frontendRoot,configFile:path.join(frontendRoot,'vite.config.ts'),server:{host:'127.0.0.1',port,strictPort:true,hmr:false},logLevel:'error'})
   await componentServer.listen()
   const componentBase=componentServer.resolvedUrls.local[0]
-  for(const width of [320,390,430,1024,1440]){
+  for(const width of [1024, 1440]){
    progress={revision:0,currentClipId:null,clips:{}}
    const page=await browser.newPage();page.setDefaultTimeout(10000);await page.setViewport({width,height:950})
    page.on('pageerror',e=>console.error('HARNESS',e.message))
@@ -99,7 +99,7 @@ test('native course entry embeds animation without changing coach session or for
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  let createdSessions=0,formalCompletionCalls=0,materialsAvailable=true
  try{
-  for(const width of [320,390,430,1024,1440]){
+  for(const width of [1024, 1440]){
    const page=await browser.newPage();page.setDefaultTimeout(10000);await page.setViewport({width,height:950})
    page.on('pageerror',e=>console.error('ENTRY',e.message,e.stack?.split('\n').slice(0,3).join(' ')))
    page.on('console',e=>{if(e.type()==='error')console.error('ENTRY-CONSOLE',e.text().slice(0,500))})

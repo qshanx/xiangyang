@@ -32,7 +32,7 @@ if [[ "${1:-}" == --build ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -260,6 +260,13 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   release-flow)
     release_flow_checks || true
+    ;;
+  desktop-smoke)
+    install_package frontend
+    step desktop-unit node --experimental-strip-types --test frontend/test/install-shortcut.spec.mjs || true
+    if step frontend-build node scripts/local-ci-build.mjs frontend; then
+      step desktop-browser bash scripts/run-core-learning-browser.sh desktop-smoke || true
+    fi
     ;;
   frontend)
     if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi

@@ -146,6 +146,11 @@ test('configuration checks use their own serial queue; mixed business checks sti
     const heavy = start(root, `const fs=require('fs');fs.writeFileSync(${JSON.stringify(heavyMarker)},'1');const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(release)}))clearInterval(timer)},20)`)
     runs.push(heavy)
     await until(() => existsSync(heavyMarker))
+    const desktopMarker = join(root, 'desktop')
+    const desktop = startCommand(root, process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(desktopMarker)},'1')`], root, {LOCAL_CI_SCOPE:'desktop-smoke', LOCAL_CI_COMPONENTS:'desktop-smoke'})
+    runs.push(desktop)
+    await until(() => existsSync(desktopMarker))
+    assert.equal((await desktop.done).code, 0, 'isolated desktop smoke does not wait for business CI')
     const configEnv = {LOCAL_CI_SCOPE:'partial', LOCAL_CI_COMPONENTS:'config'}
     const script = name => `const fs=require('fs');fs.appendFileSync(${JSON.stringify(log)},'${name}-start\\n');setTimeout(()=>fs.appendFileSync(${JSON.stringify(log)},'${name}-end\\n'),200)`
     const first = startCommand(root, process.execPath, ['-e', script('first')], root, configEnv)

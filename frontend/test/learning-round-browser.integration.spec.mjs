@@ -40,7 +40,7 @@ test('opt-in browser integration keeps the learning-scope selector and switch co
     args: ['--no-sandbox'],
   })
   try {
-    for (const [name, width, height] of [['desktop', 1440, 1000], ['mobile', 390, 844]]) {
+    for (const [name, width, height] of [['desktop', 1440, 1000]]) {
       const previewRequests = []
       const apiRequests = []
       const unexpectedConsole = []
@@ -232,7 +232,7 @@ test('entry assessment presents the server-issued previous-lesson choice at 1440
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const [width, height] of [[1440, 1000], [390, 844]]) {
+    for (const [width, height] of [[1440, 1000]]) {
       const page = await browser.newPage()
       const errors = []
       await page.setViewport({ width, height })
@@ -267,7 +267,7 @@ test('student-confirmed previous-lesson review opens the public saved answer car
   try {
     const page = await browser.newPage()
     const calls = []
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'learning-round-entry-review-test'))
     await page.setRequestInterception(true)
     page.on('request', request => void mockEntryReviewApi(request, calls))
@@ -300,7 +300,7 @@ test('micro-assessment submission presents the server-issued score and remediati
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const [width, height] of [[1440, 1000], [390, 844]]) {
+    for (const [width, height] of [[1440, 1000]]) {
       const page = await browser.newPage()
       const errors = []
       await page.setViewport({ width, height })

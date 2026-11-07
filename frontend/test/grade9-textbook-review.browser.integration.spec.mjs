@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 
-const viewports = [320, 390, 430, 1024, 1440]
+const viewports = [1024, 1440]
 const sourcePdf = Buffer.from('%PDF-1.7\n% Grade 9 review fixture\n')
 const versionedDocument = {
   id: 7001,

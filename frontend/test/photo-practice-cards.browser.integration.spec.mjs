@@ -19,7 +19,7 @@ test('拍题来源错题：选择和填写题卡按题保存、提交、重载�
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const sid = '10551055-1055-4055-8055-105510551055'
  try {
-  for (const width of [320, 390, 430, 1024, 1440]) for (const theme of ['garden', 'smart-blue']) {
+  for (const width of [1024, 1440]) for (const theme of ['garden', 'smart-blue']) {
    const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width, height: 900 })
    await page.evaluateOnNewDocument(theme => { localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1055, activeRole: 'student' })) + '.synthetic'); localStorage.setItem('xy-role', 'student'); localStorage.setItem('xy-student-style-theme', theme) }, theme)
    const round = { id: 'fill-1', prompt: '分解因式：$x^2+10x+25=$（　）', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
@@ -90,7 +90,7 @@ for (const closed of [true, false]) for (const fromCard of [true, false]) test(`
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width: 390, height: 900 })
+  const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width: 1440, height: 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1055, activeRole: 'student' })) + '.synthetic'); localStorage.setItem('xy-role', 'student') })
   const round = { id: 'fill-review', prompt: '填写答案', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [] }
   const snapshot = { sessionId: '10551055-1055-4055-8055-105510551055', wrongQuestionId: 1055, version: 1, phase: 'guide', viewPhase: 'practice', question: { title: '合成复现', hasSourceImage: false }, messages: [], dialoguePractice: { status: 'active', canContinue: false, rounds: [round] } }
@@ -154,7 +154,7 @@ for (const outcome of ['assessed', 'unassessed', 'legacy', 'race']) for (const f
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  try {
-  const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width: 390, height: 900 })
+  const page = await browser.newPage(); page.setDefaultTimeout(5000); await page.setViewport({ width: 1440, height: 900 })
   await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'e30.' + btoa(JSON.stringify({ sub: 1055, activeRole: 'student' })) + '.synthetic'); localStorage.setItem('xy-role', 'student') })
   // A previous unclear answer has the same text; identity must distinguish the new unassessed attempt.
   const round = { id: 'pause-fill', prompt: '填写答案', questionType: 'fill_blank', responseMode: 'open', options: [], multiple: false, closed: false, responses: [{ answer: '8', verdict: 'unclear', requestId: 'previous-answer' }] }

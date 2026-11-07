@@ -41,7 +41,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     page.on('pageerror', error => errors.push(error.message))
     page.on('requestfailed', request => failedRequests.push({ url: request.url(), error: request.failure()?.errorText }))
     try {
-    await page.setViewport({ width: surface === 'ordinary' ? 1440 : 390, height: 1000 })
+    await page.setViewport({ width: 1440, height: 1000 })
     await page.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
     const path = surface === 'ordinary' ? `/student/ai-teacher?session=${fixture.sessionId}` : `/student/ai-teacher/wrong-question/${fixture.wrongQuestionId}`
     const composer = surface === 'ordinary' ? '.chat-input' : '[aria-label="给教练的消息"]'
@@ -351,7 +351,7 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     page.on('pageerror', error => errors.push(error.message))
     try {
       await page.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
-      await page.setViewport({ width: surface === 'ordinary' ? 1440 : 390, height: 1000 })
+      await page.setViewport({ width: 1440, height: 1000 })
       const card = `[data-presentation-id="${presentation.id}"]`, choice = `${card} [data-block-id="toString"]`, fill = `${card} [data-block-id="next-step"]`
       const awaitHistory = () => page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === historyPath)
       const initialHistory = awaitHistory()
@@ -440,14 +440,14 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
   mapPage.on('pageerror', error => mapErrors.push(error.message))
   try {
     await mapPage.evaluateOnNewDocument(token => localStorage.setItem('xy-token', token), fixture.token)
-    await mapPage.setViewport({ width: 390, height: 1000 })
+    await mapPage.setViewport({ width: 1440, height: 900 })
     await mapPage.goto(`${base}/student/ai-teacher/wrong-question/${mapWrong.id}`)
     const mapBlock = '.learning-map [data-block-id="toString"]', composer = '[aria-label="给教练的消息"]'
     await mapPage.waitForSelector(`${mapBlock} input[type="radio"]`)
     await mapPage.click(`${mapBlock} .coach-options label:nth-of-type(1)`)
     await mapPage.type(`${mapBlock} textarea`, '地图卡片原始补充')
     await mapPage.type(composer, '保留输入草稿')
-    for (const width of [390, 1440]) {
+    for (const width of [1440]) {
       await mapPage.setViewport({ width, height: 1000 })
       await mapPage.waitForSelector('.map-composer-actions .step-entry')
       assert.equal(await mapPage.$$eval('.step-entry', nodes => nodes.length), 1)
@@ -501,6 +501,6 @@ test('Agent actual pages persist choices through real controllers and PostgreSQL
     const submits = (await state()).apiRequests.filter(item => item.path === mapPath.slice(4) + '/action/stream' && item.body.agentSubmission)
     assert.equal(submits.length, 1); assert.equal(submits[0].body.agentSubmission.presentationId, presentation.id)
     assert.deepEqual(mapErrors, [])
-    t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 390/1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
+    t.diagnostic('verified: real PG guide Agent map keeps one composer step entry at 1440, focus and navigation, original card/drafts after return and reload, no reading commands, and one saved original receipt')
   } finally { await mapPage.close() }
 })

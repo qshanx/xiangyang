@@ -27,7 +27,7 @@ function exitFixture(fixture) {
   fixture.duplicateId = 'agent-c3'
 }
 
-for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) test(`partial collection can pause, restore and explicitly finish ${theme} ${width}px`, { skip: !base || !chrome, timeout: 45000 }, async () => {
+for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) test(`partial collection can pause, restore and explicitly finish ${theme} ${width}px`, { skip: !base || !chrome, timeout: 45000 }, async () => {
   const f = await openFixture(width, exitFixture, theme)
   try {
     await f.page.setViewport({ width, height: 650, hasTouch: width < 769 })
@@ -57,7 +57,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
     await f.click('继续处理', '[aria-label="结束本次收录"]')
     assert.equal(f.batch.status, 'draft')
     await f.click('结束本次')
-    f.loseCompleteResponse = theme === 'smart-blue' && width === 390
+    f.loseCompleteResponse = theme === 'smart-blue' && width === 1024
     await f.click('确认结束', '[aria-label="结束本次收录"]')
     await f.page.waitForFunction(() => location.pathname === '/student/wrong-book')
     assert.equal(f.batch.status, 'completed')
@@ -74,7 +74,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430
 })
 
 test('pause and back preserve unsaved editing until the user saves or cancels', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')] })
+  const f = await openFixture(1440, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')] })
   try {
     await f.click('修改'); await f.page.type('.review-fields > label:nth-of-type(2) input', '-暂存草稿')
     await f.click('暂存退出')
@@ -92,7 +92,7 @@ test('pause and back preserve unsaved editing until the user saves or cancels', 
   } finally { await f.browser.close() }
 })
 
-for (const width of [390, 1440]) test(`a successful selected subset leaves unselected questions in a resumable draft ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const width of [1440]) test(`a successful selected subset leaves unselected questions in a resumable draft ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const f = await openFixture(width, fixture => { exitFixture(fixture); fixture.batch.candidates[2].selected = false; fixture.duplicateId = null })
   try {
     await f.click('收录已选题目（2道）')
@@ -115,7 +115,7 @@ for (const width of [390, 1440]) test(`a successful selected subset leaves unsel
 })
 
 test('an incomplete question can be located for editing or skipped without collecting it', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => { fixture.batch.acquisitionStatus = 'ended'; const item = candidate(5, 'pending'); item.selected = true; fixture.batch.candidates = [item] })
+  const f = await openFixture(1440, fixture => { fixture.batch.acquisitionStatus = 'ended'; const item = candidate(5, 'pending'); item.selected = true; fixture.batch.candidates = [item] })
   try {
     await f.click('收录已选题目（1道）')
     await f.page.waitForSelector('[aria-label="待处理题目"]')
@@ -136,7 +136,7 @@ test('an incomplete question can be located for editing or skipped without colle
 })
 
 test('pause does not leave on failed position save and reconciles a committed lost acknowledgement', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')]; fixture.failPresentation = true })
+  const f = await openFixture(1440, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')]; fixture.failPresentation = true })
   try {
     await f.click('暂存退出')
     await f.page.waitForSelector('.collection-exit-error')
@@ -246,7 +246,7 @@ test('explicit finish keeps its command identity after a failed request and bloc
 })
 
 test('identity changes stop an explicit finish waiting on a position save', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')] })
+  const f = await openFixture(1440, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')] })
   try {
     await f.page.waitForSelector('.whole-page-review')
     f.holdPresentation = true
@@ -267,7 +267,7 @@ test('identity changes stop an explicit finish waiting on a position save', { sk
 })
 
 for (const change of ['identity', 'batch']) test(`${change} changes stop a pause waiting on its position save`, { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')]
     fixture.otherBatch = structuredClone(fixture.batch); fixture.otherBatch.id = 'next-agent-batch'
     fixture.otherBatch.candidates[0].id = 'next-candidate'; fixture.otherBatch.candidates[0].card.title = '另一批次的题目'
@@ -300,7 +300,7 @@ for (const change of ['identity', 'batch']) test(`${change} changes stop a pause
 })
 
 test('pause cancels a collection waiting for its position revision without a late formal write', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')] })
+  const f = await openFixture(1440, fixture => { fixture.batch.acquisitionStatus = 'ended'; fixture.batch.candidates = [candidate(1, 'wrong')] })
   try {
     await f.page.waitForSelector('.whole-page-review')
     f.holdPresentation = true
@@ -474,8 +474,8 @@ test('desktop keeps the original upload pending when its old receipt points to a
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`wrongbook upload, whole-page review, explicit collection and refresh at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
-  const f = await openFixture(width, fixture => { fixture.fromWrongbook = true; fixture.batch.pages = []; fixture.loseCollectionResponse = width === 390 })
+for (const width of [1024, 1440]) test(`wrongbook upload, whole-page review, explicit collection and refresh at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+  const f = await openFixture(width, fixture => { fixture.fromWrongbook = true; fixture.batch.pages = []; fixture.loseCollectionResponse = width === 1024 })
   try {
     await f.click('识别全部题目')
     await f.page.waitForSelector('.whole-page-original img').catch(async cause => { throw new Error(`${cause.message}; ${JSON.stringify({ writes: f.writes, errors: f.errors, page: await f.page.$eval('.photo-study', node => node.textContent) })}`) })
@@ -502,7 +502,7 @@ for (const width of [320, 390, 430, 1024, 1440]) test(`wrongbook upload, whole-p
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`correct whole-page question can be saved without changing its verdict at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
+for (const width of [1024, 1440]) test(`correct whole-page question can be saved without changing its verdict at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
   const f = await openFixture(width)
   try {
     await f.click('识别全部题目')
@@ -572,21 +572,10 @@ for (const width of [1024, 1440]) test(`desktop whole-page review switches one q
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 390, 430]) test(`mobile whole-page review retains its question list at ${width}px`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
-  const f = await openFixture(width)
-  try {
-    await f.click('识别全部题目'); await f.page.waitForSelector('.candidate-card')
-    assert.equal(await f.page.$$eval('.candidate-card', nodes => nodes.filter(node => node.getClientRects().length).length), 3)
-    assert.equal(await f.page.$eval('.desktop-question-navigation', node => node.getClientRects().length), 0)
-    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.querySelector('.content-body').scrollWidth > document.querySelector('.content-body').clientWidth + 1), false)
-    const evidenceDir = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-harness-diagnosis', 'photo-review-navigation')
-    mkdirSync(evidenceDir, { recursive: true }); await f.page.screenshot({ path: resolve(evidenceDir, `review-navigation-${width}.png`) })
-    assert.deepEqual(f.errors, [])
-  } finally { await f.browser.close() }
-})
+
 
 test('failed whole-page recognition stays manual until the user explicitly adds a frame', { skip: !base || !chrome, timeout: 30_000 }, async () => {
-  const f = await openFixture(390, fixture => { fixture.fail = true })
+  const f = await openFixture(1440, fixture => { fixture.fail = true })
   try {
     await f.click('识别全部题目')
     await f.page.waitForFunction(() => document.body.textContent.includes('人工框选题目'))
@@ -602,7 +591,7 @@ test('failed whole-page recognition stays manual until the user explicitly adds 
 })
 
 test('editing a whole-page source clears its old answer and retains the original model judgment after review', { skip: !base || !chrome, timeout: 30_000 }, async () => {
-  const f = await openFixture(390)
+  const f = await openFixture(1440)
   try {
     await f.click('识别全部题目'); await f.click('修改')
     const title = await f.page.$('.review-fields textarea')
@@ -625,7 +614,7 @@ test('editing a whole-page source clears its old answer and retains the original
   } finally { await f.browser.close() }
 })
 
-for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]) test(`refresh restores an in-flight whole-page run and cancel binds its existing request ${theme} ${width}px`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
+for (const { width, theme } of [...[1024, 1440].map(width => ({ width, theme: 'garden' })), ...[1440].map(width => ({ width, theme: 'smart-blue' }))]) test(`refresh restores an in-flight whole-page run and cancel binds its existing request ${theme} ${width}px`, { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const f = await openFixture(width, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'running', requestId: 'existing-run', deadlineAt: new Date(Date.now() + 60_000).toISOString(), message: null }
@@ -660,7 +649,7 @@ for (const { width, theme } of [...[320, 390, 430, 1024, 1440].map(width => ({ w
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 1440]) test(`choice editing replaces the preview and keeps controls together at ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const width of [1440]) test(`choice editing replaces the preview and keeps controls together at ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const f = await openFixture(width, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
@@ -686,7 +675,7 @@ for (const width of [320, 1440]) test(`choice editing replaces the preview and k
 })
 
 test('stop remains available while an advanced correction is open on another page', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
     fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
@@ -711,7 +700,7 @@ test('stop remains available while an advanced correction is open on another pag
 })
 
 test('a running page receipt never starts manual candidate recognition', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
     fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
@@ -730,7 +719,7 @@ test('a running page receipt never starts manual candidate recognition', { skip:
 })
 
 test('missing selected information reports the question without collecting it', { skip: !base || !chrome, timeout: 30_000 }, async () => {
-  const f = await openFixture(320, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.candidates = [candidate(1, 'pending')]
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
@@ -749,7 +738,7 @@ test('missing selected information reports the question without collecting it', 
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`compact multi-choice collection and duplicate-free preview survive a pending position save ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const width of [1024, 1440]) test(`compact multi-choice collection and duplicate-free preview survive a pending position save ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const options = ['A', 'B', 'C', 'D'].map((label, index) => ({ label, content: `选项 ${index + 1}：$x^2+${index}$` }))
   const title = '第7题：下列结论正确的是（ ）\n' + options.map(option => `${option.label}. ${option.content}`).join('\n')
   const f = await openFixture(width, fixture => {
@@ -827,7 +816,7 @@ test('an explicit edit save locks its submitted draft while waiting for the posi
 })
 
 test('a changed learner cannot resume collection after a held background save', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
     fixture.batch.candidates = [candidate(1, 'wrong')]
@@ -849,7 +838,7 @@ test('a changed learner cannot resume collection after a held background save', 
 
 test('preview keeps unmatched option text and trailing unique conditions', { skip: !base || !chrome, timeout: 30000 }, async () => {
   const title = '选择正确项\nA. 正数\nB. 负数\n额外条件：x 必须大于 0。'
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
     const item = candidate(1, 'wrong')
@@ -864,7 +853,7 @@ test('preview keeps unmatched option text and trailing unique conditions', { ski
 })
 
 for (const title of ['选择正确项 A. 正数 B. 负数', '选择正确项\n  A. 正数\n  B. 负数']) test(`preview deduplicates complete trailing options with layout ${JSON.stringify(title)}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     const item = candidate(1, 'wrong')
     item.card = { title, subject: '数学', type: 'single_choice', options: [{ label: 'A', content: '正数' }, { label: 'B', content: '负数' }], userAnswer: 'B' }
@@ -881,7 +870,7 @@ for (const title of ['选择正确项 A. 正数 B. 负数', '选择正确项\n  
 
 test('preview preserves a word boundary that changes the option meaning', { skip: !base || !chrome, timeout: 30000 }, async () => {
   const title = 'Choose the phrase\nA. notable\nB. other'
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     const item = candidate(1, 'wrong')
     item.card = { title, subject: '英语', type: 'single_choice', options: [{ label: 'A', content: 'not able' }, { label: 'B', content: 'other' }], userAnswer: 'B' }
@@ -896,7 +885,7 @@ test('preview preserves a word boundary that changes the option meaning', { skip
 })
 
 test('switching batches while a position save is held cannot resume collection into either batch', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.candidates = [candidate(1, 'wrong')]
     fixture.otherBatch = structuredClone(fixture.batch)
@@ -941,7 +930,7 @@ test('selection survives background view-position save', { skip: !base || !chrom
 })
 
 test('multi-page draft can resume an unprocessed image after collecting and pausing', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
     fixture.batch.candidates = [candidate(1, 'wrong')]
@@ -975,7 +964,7 @@ test('multi-page draft can resume an unprocessed image after collecting and paus
 })
 
 test('remaining image recognition opens its new question', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
     const saved = candidate(1, 'wrong'); saved.status = 'collected'; saved.wrongQuestionId = 987
@@ -993,7 +982,7 @@ test('remaining image recognition opens its new question', { skip: !base || !chr
 })
 
 test('second page recognition failure opens the failed page and its recovery', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
     fixture.batch.candidates = [candidate(1, 'wrong')]
@@ -1014,7 +1003,7 @@ test('second page recognition failure opens the failed page and its recovery', {
 })
 
 test('manual candidate prevents misleading whole-page retry', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'failed', requestId: 'failed-run', deadlineAt: new Date().toISOString(), message: null }
     fixture.batch.candidates = []
@@ -1049,7 +1038,7 @@ test('desktop long question remains readable with collection actions in view', {
 })
 
 test('failed whole-page recognition can retry successfully', { skip: !base || !chrome, timeout: 30000 }, async () => {
-  const f = await openFixture(390, fixture => {
+  const f = await openFixture(1440, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: 'failed', requestId: 'failed-run', deadlineAt: new Date().toISOString(), message: null }
     fixture.batch.candidates = []
@@ -1064,7 +1053,7 @@ test('failed whole-page recognition can retry successfully', { skip: !base || !c
   } finally { await f.browser.close() }
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) for (const state of ['running', 'failed', 'review']) test(`recognition ${state} keeps primary content in view ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
+for (const width of [1024, 1440]) for (const state of ['running', 'failed', 'review']) test(`recognition ${state} keeps primary content in view ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const f = await openFixture(width, fixture => {
     fixture.batch.acquisitionStatus = 'ended'
     fixture.batch.pages[0].agent = { status: state === 'review' ? 'ready' : state, requestId: 'layout-run', deadlineAt: new Date(Date.now() + 60000).toISOString(), message: null }

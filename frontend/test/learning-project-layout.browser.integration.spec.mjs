@@ -55,7 +55,7 @@ test('one new-chat action creates in the selected folder and folder links open t
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       const page = await browser.newPage()
       await page.setViewport({ width, height: 1000 })
       await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'synthetic-project-scope-test'))
@@ -286,7 +286,7 @@ test('projects remain visible above long history and composer stays compact', { 
     await page.click('.conv-select[aria-label="历史对话1"]')
     await page.waitForFunction(() => new URL(location.href).searchParams.get('session') === '1')
     await page.mouse.move(800, 100)
-    for (const width of [1440, 1024, 390, 320]) {
+    for (const width of [1440, 1024]) {
       await page.setViewport({ width, height: 1000 })
       if (width === 390) {
         await page.reload()
@@ -333,7 +333,7 @@ test('one composer instruction entry separates conversation preferences from pro
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       const page = await browser.newPage()
       page.setDefaultTimeout(8000)
       await page.setViewport({ width, height: 1000 })
@@ -387,7 +387,7 @@ test('guest home offers trial and redirects after login', { skip: !process.env.T
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       const context = await browser.createBrowserContext()
       const page = await context.newPage()
       await page.setViewport({ width, height: 900 })

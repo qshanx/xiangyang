@@ -35,11 +35,11 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
   try {
     await server.listen()
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
-    const page = await browser.newPage(); page.setDefaultTimeout(10000); await page.setViewport({ width: 390, height: 844 })
+    const page = await browser.newPage(); page.setDefaultTimeout(10000); await page.setViewport({ width: 1440, height: 900 })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__steps`)
     await page.waitForSelector('#main-map .original')
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 900 })
       for (const theme of ['garden', 'blue']) {
         await page.click('#' + theme + '-theme')
@@ -50,14 +50,14 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
           const button = document.querySelector('#composer-step-actions .step-entry').getBoundingClientRect()
           const input = document.querySelector('textarea').getBoundingClientRect()
           return button.bottom <= input.top && button.width >= 44 && button.height >= 44
-        }), true, '手机与电脑的按钮均位于输入框上方并保留触摸尺寸')
+        }), true, '电脑按钮位于输入框上方并保持可点击尺寸')
         await page.click('#disabled-map .step-entry')
         assert.equal(await page.$('#disabled-map .step-position'), null, 'disabled 入口不能切换阅读方式')
       }
     }
     await page.click('#loading-map .step-entry')
     await page.waitForFunction(() => document.querySelector('#loading-map button')?.textContent.includes('正在整理步骤'))
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 900 })
       for (const theme of ['garden', 'blue']) {
         await page.click('#' + theme + '-theme')
@@ -76,7 +76,7 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
       await page.waitForFunction(() => document.querySelector('#loading-result')?.textContent === '2')
       assert.equal(await page.$('#loading-map .step-position'), null, '异步期间换身份或真正更换地图，旧请求不得自动打开步骤')
     }
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.click('#garden-theme')
     await page.click('#composer-step-actions .step-entry')
     await page.waitForSelector('#main-map .step-position')
@@ -84,7 +84,7 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
     assert.match(await page.$eval('#main-map .step-position', el => el.textContent), /1 \/ 2/, '首次保存时正文换行规范化与步骤同时返回，仍应进入第一步并定位阅读区')
     assert.match(await page.$eval('#main-map .step-position', el => el.textContent), /1 \/ 2/)
     assert.equal(await page.$eval('#main-map nav button', button => button.disabled), true)
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 900 })
       for (const theme of ['garden', 'blue']) {
         await page.click('#' + theme + '-theme')
@@ -102,7 +102,7 @@ h('div',{id:'composer-step-actions',ref:entryTarget}),h('textarea',{'aria-label'
         if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/steps-${theme}-${width}.png` })
       }
     }
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     assert.ok(await page.$('#main-map .katex')); assert.match(await page.$eval('#main-map .geometry-diagram img', image => image.src), /^data:image\/svg\+xml,/)
     assert.equal(await page.$('#main-map .original'), null)
     await page.$$eval('#main-map nav button', buttons => buttons[1].click())

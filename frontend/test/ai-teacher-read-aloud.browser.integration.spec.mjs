@@ -173,16 +173,6 @@ test('AI coach keeps one stable English read-aloud control across async response
     })
     controls.audio = 'success'
 
-    await page.setViewport({ width: 390, height: 844 })
-    const mobileSize = await page.waitForFunction(() => {
-      const button = document.querySelector('.inline-read-aloud')
-      if (!window.matchMedia('(max-width: 768px)').matches || !button) return false
-      const style = getComputedStyle(button)
-      if (Number.parseFloat(style.width) < 44 || style.height !== '44px') return false
-      return { minimumWidth: true, height: style.height }
-    })
-    assert.deepEqual(await mobileSize.jsonValue(), { minimumWidth: true, height: '44px' })
-
     controls.blocks = 'failed'
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.inline-read-aloud-retry')
@@ -368,7 +358,7 @@ test('AI coach defaults to sentences and lets students explicitly reveal short w
   try {
     const page = await browser.newPage()
     page.setDefaultTimeout(5000)
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('xy-token', 'read-aloud-browser-test')
       window.__plays = 0

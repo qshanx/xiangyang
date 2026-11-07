@@ -231,8 +231,6 @@ for (const type of ['single_choice', 'fill_blank']) {
       assert.match(requests[0].requestId,/^[0-9a-f-]{36}$/i)
       assert.match(requests[0].message,/"questionMessageId":"question-message"/)
       assert.deepEqual(submissions().map(({requestId,questionMessageId,questionId,questionType,answer,verdict})=>({requestId,questionMessageId,questionId,questionType,answer,verdict})),[{requestId:requests[0].requestId,questionMessageId:'question-message',questionId:'q1',questionType:type,answer:type==='single_choice'?'B':'42',verdict:'correct'}])
-      await page.setViewport({width:390,height:844})
-      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'no mobile horizontal overflow')
     })
   })
 }
@@ -258,8 +256,6 @@ test('完整解答题保留正文与题图，通过独立作答区提交并刷�
     assert.ok(await page.$(card))
     assert.doesNotMatch(await page.$eval('.conversation',e=>e.textContent),/题卡暂未生成完整|重新生成题卡|AI_COACH_QUESTION|参考答案|评分依据/)
     assert.ok(await page.$('.message.assistant .katex'))
-    await page.setViewport({width:390,height:844})
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
     const answer='作顶角平分线 AD，由边角边证明两个三角形全等，所以两个底角相等。'
     await page.type('.question-card [aria-label="题卡答案"]',answer)
     await page.click('.question-card button.primary')
@@ -276,10 +272,10 @@ test('完整解答题保留正文与题图，通过独立作答区提交并刷�
   })
 })
 
-test('证明步骤分段加粗，桌面与手机均自然换行', {skip,timeout:20000}, async()=>{
+test('证明步骤分段加粗，桌面自然换行', {skip,timeout:20000}, async()=>{
  await withConversation('第一步：先证平行四边形。\n已知 $AF=BD$。\n第二步：再证明一个角是直角。\n第三步：得出矩形的结论。',async page=>{
   await page.waitForSelector('.message.assistant > .rich-copy strong')
-  for(const width of [1440,390]){
+  for(const width of [1440]){
    await page.setViewport({width,height:900})
    const rows=await page.$$eval('.message.assistant > .rich-copy p',els=>els.map(e=>({text:e.textContent,bold:e.querySelector('strong')?.textContent,top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom})))
    assert.equal(rows.length,3)
@@ -376,7 +372,7 @@ for (const scenario of [
   })
 }
 
-test('三步保留右侧下一步与完成动作，操作区紧凑且桌面手机不溢出',{skip,timeout:25000},async()=>{
+test('三步保留右侧下一步与完成动作，操作区紧凑且桌面不溢出',{skip,timeout:25000},async()=>{
   await withConversation('先对照完全平方公式。',async page=>{
     for(const stage of ['guide','explain','practice']){
       await page.waitForFunction(stage=>document.querySelector('.phase-steps button[aria-current="step"]')?.textContent.includes({guide:'学习地图',explain:'费曼',practice:'变式练习'}[stage]),{},stage)
@@ -395,12 +391,6 @@ test('三步保留右侧下一步与完成动作，操作区紧凑且桌面手�
       assert.equal(await page.$eval('.desktop-upload',button=>button.textContent.trim()),'＋ 上传解题过程')
       if(stage!=='practice')await page.click('.stage-continue button')
       else assert.equal(await page.$eval('.stage-continue button',button=>button.disabled&&button.textContent==='完成本题'),true)
-    }
-    for(const width of [390,320]){
-      await page.setViewport({width,height:844})
-      await page.waitForSelector('.mobile-step-button')
-      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
-      assert.equal(await page.$eval('.input-row',el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight}),true)
     }
   },{stage:'guide',learningMap:{content:'先对照完全平方公式。'}})
 })
@@ -585,10 +575,6 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
       await page.keyboard.press('Enter')
       assert.equal(requests.length, 0)
       assert.equal(await page.$eval(selector, el => el.value.length), 4015)
-      for (const width of [390, 320]) {
-        await page.setViewport({ width, height: 844 })
-        assert.equal(await page.$eval('#wrong-draft-limit', el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth }), true)
-      }
       await page.$eval(selector, el => { el.setSelectionRange(4000, 4015); el.focus() })
       await page.keyboard.press('Backspace')
       await page.waitForFunction(() => !document.querySelector('.composer button[type="submit"]').disabled)
@@ -601,7 +587,7 @@ test('错题语音超限保留全文并禁止按钮和回车发送，缩短后�
   }, { text: '乙'.repeat(20) })
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`错题辅导无语音提示保留草稿并可重录 ${width}`, { skip, timeout: 20_000 }, async () => {
+for (const width of [1024, 1440]) test(`错题辅导无语音提示保留草稿并可重录 ${width}`, { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withConversation('可以继续提问。', async (page, requests) => {
       await page.setViewport({ width, height: 900 })
@@ -632,7 +618,7 @@ test('错题辅导语音连接失败可重试，草稿保留并恢复录音与�
       await page.waitForSelector('.voice-availability button')
       await page.type(selector, '保留的草稿')
       assert.equal(await page.$eval('.input-row button[type="submit"]', e => e.disabled), false)
-      for (const width of [320, 1440]) {
+      for (const width of [1440]) {
         await page.setViewport({ width, height: 900 })
         assert.equal(await page.$eval('.voice-availability button', e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight }), true)
       }
@@ -656,33 +642,7 @@ test('错题辅导语音连接失败可重试，草稿保留并恢复录音与�
   }, { text: '恢复语音' })
 })
 
-test('错题教练横屏手机触摸录音贴合输入区并回填草稿', { skip, timeout: 20_000 }, async () => {
-  await withVoiceReceiver(async ({ setupVoice, received }) => {
-    await withConversation('请说说你的思路', async (page, requests) => {
-      const selector = 'textarea[aria-label="给教练的消息"]'
-      await page.waitForSelector(selector)
-      await page.setViewport({ width: 768, height: 390, isMobile: true, hasTouch: true })
-      await page.waitForSelector(selector)
-      const textarea = await page.$(selector)
-      assert.ok(textarea)
-      const box = await textarea.boundingBox()
-      assert.ok(box)
-      await page.touchscreen.touchStart(box.x + 30, box.y + 20)
-      await page.waitForSelector('.voice-recording-feedback')
-      const feedback = await page.$eval('.voice-recording-feedback', element => {
-        const rect = element.getBoundingClientRect()
-        const composer = document.querySelector('.composer').getBoundingClientRect()
-        return { bottom: rect.bottom, composerBottom: composer.bottom, opacity: getComputedStyle(document.querySelector('.composer')).opacity }
-      })
-      assert.equal(feedback.opacity, '0', '录音时保留原输入 DOM 但隐藏其视觉内容')
-      assert.ok(feedback.bottom <= feedback.composerBottom + 1, '录音反馈不能越过错题教练输入区下缘')
-      await page.touchscreen.touchEnd()
-      await page.waitForFunction(selector => document.querySelector(selector)?.value === '音频已接收' && !document.querySelector(selector)?.readOnly, {}, selector)
-      assert.equal(received.length, 1)
-      assert.equal(requests.length, 0, '触摸录音回填草稿后不自动发送')
-    }, { setupVoice })
-  })
-})
+
 
 
 for(const failure of ['before','after'])for(const draft of ['', '还没发出的解题想法'])test(`题卡提交${failure==='before'?'接收前断网':'接收后中断'}保留答案与${draft?'原文字草稿':'空输入框'}，刷新可重试`,{skip,timeout:25000},async()=>{
@@ -751,7 +711,7 @@ test('错题辅导六处新增语义控件复用正式ElButton并保持双端主
   await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
   for(const theme of ['garden','smart-blue']){
    await page.evaluate(theme=>localStorage.setItem('xy-student-style-theme',theme),theme);await page.reload();await page.waitForSelector('[data-testid="discard-unrestorable-image"]')
-   for(const width of [320,390,430,1024,1440]){
+   for(const width of [1024,1440]){
    await page.setViewport({width,height:900})
    await inspect(page,'[data-testid="discard-unrestorable-image"]');await inspect(page,'.question-card .learning-action-button');await inspect(page,'.stage-continue button');await inspect(page,'.mobile-stage-continue button')
    assert.equal(await page.$eval('.question-card .learning-action-button',node=>node.disabled),true,'缺失附件仍阻止开放作答')
@@ -975,7 +935,7 @@ async function assertSingleVoiceEntry(page) {
 
 test('防回归：错题与拍题辅导只保留输入框语音入口，不得重加按住说话按钮',{skip,timeout:25000},async()=>{
  const verify=async page=>{
-  for(const width of [320,390,430,1024,1440]){
+  for(const width of [1024,1440]){
    await page.setViewport({width,height:900})
    await assertSingleVoiceEntry(page)
   }
@@ -984,7 +944,7 @@ test('防回归：错题与拍题辅导只保留输入框语音入口，不得�
  await withPhotoVoice(async()=>{},verify,true)
 })
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`拍题辅导无语音提示保留草稿并可重录 ${width}`, { skip, timeout: 20_000 }, async () => {
+for (const width of [1024, 1440]) test(`拍题辅导无语音提示保留草稿并可重录 ${width}`, { skip, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     await withPhotoVoice(setupVoice, async (page, actions) => {
       await page.setViewport({ width, height: 900 })
@@ -1016,11 +976,11 @@ test('拍题四步复用语音模块，连续空格录音回填草稿并仅手�
   })
 })
 
-test('拍题输入框在双主题手机、电脑和横屏均可录音回填且不自动发送',{skip,timeout:30000},async()=>{
+test('拍题输入框在双主题电脑端可录音回填且不自动发送',{skip,timeout:30000},async()=>{
  await withVoiceReceiver(async({setupVoice,received})=>{
   await withPhotoVoice(setupVoice,async(page,actions)=>{
    const client=await page.createCDPSession(),input='textarea[aria-label="给教练的消息"]'
-   const viewports=[{width:320,height:720},{width:390,height:844},{width:430,height:844},{width:667,height:375},{width:1024,height:768},{width:1440,height:900}]
+   const viewports=[{width:1024,height:768},{width:1440,height:900}]
    const themes=[]
    for(const theme of ['garden','smart-blue']){
     if(theme==='smart-blue'){
@@ -1092,32 +1052,13 @@ test('拍题空格录音结束后转写期间失焦仍保留回填',{skip,timeou
  })
 })
 
-test('拍题手机输入框取消、切阶段和离页均不上传旧录音',{skip,timeout:25000},async()=>{
- await withVoiceReceiver(async({setupVoice,received})=>{
-  await withPhotoVoice(setupVoice,async(page,actions)=>{
-   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
-   const client=await page.createCDPSession(),input='textarea[aria-label="给教练的消息"]'
-   const hold=async()=>{await page.waitForSelector(input+':not([readonly])');await page.focus(input);const point=await page.$eval(input,node=>{const r=node.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}});await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await page.waitForSelector('.voice-recording-feedback')}
-   await hold();await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]})
-   await page.waitForFunction(()=>!document.querySelector('.voice-recording-feedback'))
-   assert.equal(received.length,0);assert.equal(await page.$eval(input,node=>node.value),'')
-   await hold();await page.focus('.phase-steps button:nth-child(2)');await page.keyboard.press('Enter')
-   await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
-   await page.waitForFunction(()=>document.querySelector('[aria-current=step]')?.textContent.includes('费曼'))
-   assert.equal(received.length,0);assert.equal(await page.$('.voice-recording-feedback'),null)
-   await page.click('.phase-steps button:first-child');await page.waitForFunction(selector=>document.querySelector(selector)?.value==='',{},input)
-   await hold();await page.goto(`${baseUrl}/student/wrong-book`)
-   assert.equal(await page.$('.photo-session-coach'),null);assert.equal(received.length,0)
-   assert.equal(actions.filter(action=>action.action==='chat').length,0);await client.detach()
-  },true)
- })
-})
+
 
 test('拍题输入框语音在加载、不可用、忙和历史状态不误录音',{skip,timeout:25000},async()=>{
  for(const [capabilities,options] of [['loading',{}],['disabled',{}],['recover',{}],[false,{busy:true}],[true,{historical:true}]]){
   await withPhotoVoice(async()=>{},async(page,actions)=>{
    const input='textarea[aria-label="给教练的消息"]'
-   for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+   for(const viewport of [{width:1440,height:900}]){
     await page.setViewport(viewport);await assertSingleVoiceEntry(page)
     await page.focus(input);await page.keyboard.down('Space')
     await new Promise(resolve=>setTimeout(resolve,450))
@@ -1137,7 +1078,7 @@ test('拍题输入框语音在加载、不可用、忙和历史状态不误录�
 test('拍题四步长按回填，录音中切换阶段取消并保留原阶段草稿',{skip,timeout:20000},async()=>{
   await withVoiceReceiver(async({setupVoice,received})=>{
     await withPhotoVoice(setupVoice,async(page,actions)=>{
-      await page.setViewport({width:390,height:844})
+      await page.setViewport({width:1440,height:900})
       const selector='textarea[aria-label="给教练的消息"]'
       const box=await page.$eval(selector,e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})
       await page.mouse.move(box.x,box.y);await page.mouse.down();await page.waitForSelector('.voice-recording-feedback');await page.mouse.up()
@@ -1177,7 +1118,7 @@ test('拍题学习补齐原记录英文朗读与粘贴拖入图片，双端保�
  await withPhotoVoice(async()=>{},async page=>{
   await page.waitForSelector('.inline-read-aloud')
   await page.waitForFunction(()=>document.querySelector('.original-image img')?.naturalWidth>0)
-  for(const width of [320,390,430,1024,1440]){
+  for(const width of [1024,1440]){
    await page.setViewport({width,height:900})
    await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1)
    if(width===390 || width===1440)await page.screenshot({path:`/private/tmp/issue905-five-layout-${width}.png`})

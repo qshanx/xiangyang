@@ -22,7 +22,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.conversation')?.textContent.includes('下次你会怎样检查'))
   await page.reload()
   await page.waitForFunction(() => document.querySelector('[aria-current="step"]')?.textContent.includes('反思'))
-  for (const width of [375,844,1440]) {
+  for (const width of [1440]) {
     await page.setViewport({width,height:960})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   }

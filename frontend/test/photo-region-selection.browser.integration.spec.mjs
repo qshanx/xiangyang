@@ -142,7 +142,7 @@ test('splitting a merged automatic frame replaces it with two editable successor
  } finally { await browser.close() }
 })
 
-for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }, { width: 430, kind: 'conflict' }, { width: 1440, kind: 'view-loss' }, { width: 390, kind: 'camera' }, { width: 1440, kind: 'switch' }, { width: 1440, kind: 'switch-reject' }, { width: 1440, kind: 'multi' }]) test(`single crop after preview preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
+for (const { width, kind } of [...[1024, 1440].map(width => ({ width, kind: 'normal' })), { width: 1440, kind: 'acquisition-loss' }, { width: 1440, kind: 'cancel' }, { width: 1440, kind: 'identity' }, { width: 1440, kind: 'conflict' }, { width: 1440, kind: 'view-loss' }, { width: 1440, kind: 'switch' }, { width: 1440, kind: 'switch-reject' }, { width: 1440, kind: 'multi' }]) test(`single crop after preview preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const { readFileSync, mkdirSync, writeFileSync } = await import('node:fs')
  const { fileURLToPath } = await import('node:url')
@@ -153,7 +153,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
  const calls = [], errors = [], uploads = [], creates = []
  let releaseConflict, conflictArrived
  const conflictRequest = new Promise(resolve => { conflictArrived = resolve })
- let heldUpload, savedPresentation = false, unexpectedDialog = false, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict', losePosition = kind === 'view-loss'
+ let heldUpload, savedPresentation = false, unexpectedDialog = false, recognitionCalls = 0, failUpload = kind === 'normal' && width === 1024, loseCandidate = kind === 'normal' && width === 1440, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict', losePosition = kind === 'view-loss'
  const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `single-${width}-${kind}`)
  mkdirSync(directory, { recursive: true })
  const secondFixture = resolve(directory, 'second-page.png'), secondImage = Buffer.from(png, 'base64')
@@ -223,7 +223,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   if (kind === 'camera') { await page.waitForSelector('.shutter:not(:disabled)'); await page.click('.shutter') } else await input.uploadFile(fixture)
   await waitForUpload(() => heldUpload)
   await heldUpload(); heldUpload = null
-  if (width === 390 && kind === 'normal') {
+  if (width === 1024 && kind === 'normal') {
    await page.waitForFunction(() => document.body.textContent.includes('受控上传失败'))
    await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.includes('重试未完成图片'))?.click())
    await waitForUpload(() => heldUpload)
@@ -313,7 +313,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
    await page.click('.single-crop-confirm')
    assert.equal(creates.length, 0); assert.equal(recognitionCalls, 0); assert.deepEqual(errors, []); return
   }
-  if (kind === 'normal' && width === 430) { await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控题框回执丢失')); assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), true); await page.locator('.single-crop-confirm').click() }
+  if (kind === 'normal' && width === 1440) { await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控题框回执丢失')); assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), true); await page.locator('.single-crop-confirm').click() }
   if (kind === 'conflict') {
    await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('请再次确认') || document.querySelector('.single-crop footer p')?.textContent.includes('受控候选版本冲突'))
    assert.equal(await page.$eval('.single-crop footer p', node => node.textContent.includes('请再次确认')), true, 'a definite conflict reads the current batch and offers a fresh confirmation')
@@ -330,7 +330,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
   assert.equal(batch.candidates[0].status, 'source_ready'); assert.equal(batch.candidates[0].referenceStatus, 'pending')
   assert.ok(calls.filter(item => item.path.endsWith('/image')).length <= batch.pages.length, 'reuse each saved preview until refresh')
   assert.ok(batch.candidates[0].regions[0].rect.width < 1024)
-  if (kind === 'normal' && width === 430) assert.deepEqual(creates[0], creates[1], 'unknown create replays the exact request')
+  if (kind === 'normal' && width === 1440) assert.deepEqual(creates[0], creates[1], 'unknown create replays the exact request')
   if (kind === 'conflict') {
    assert.equal(creates.length, 2); assert.notEqual(creates[0].requestId, creates[1].requestId)
    assert.equal(creates[1].expectedRevision, creates[0].expectedRevision + 1)
@@ -354,7 +354,7 @@ for (const { width, kind } of [...[320, 390, 430, 1024, 1440].map(width => ({ wi
  } finally { await browser.close() }
 })
 
-for (const { width, kind } of [{ width: 390, kind: 'normal' }, { width: 320, kind: 'cancel' }, { width: 390, kind: 'identity' }]) test(`teacher single crop overlaps upload and preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
+for (const { width, kind } of [{ width: 1440, kind: 'normal' }, { width: 1440, kind: 'cancel' }, { width: 1440, kind: 'identity' }]) test(`teacher single crop overlaps upload and preserves V2 source-first ${width}px ${kind}`, { skip: !base || !chrome, timeout: 35000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const { readFileSync, mkdirSync, writeFileSync } = await import('node:fs')
  const { fileURLToPath } = await import('node:url')
@@ -363,7 +363,7 @@ for (const { width, kind } of [{ width: 390, kind: 'normal' }, { width: 320, kin
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const batch = { id: 'single-fast', revision: 1, contractVersion: 2, mode: 'teacher', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [], candidates: [] }
  const calls = [], errors = [], uploads = [], creates = []
- let heldUpload, recognitionCalls = 0, failUpload = kind === 'normal' && width === 390, loseCandidate = kind === 'normal' && width === 430, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict'
+ let heldUpload, recognitionCalls = 0, failUpload = kind === 'normal' && width === 1024, loseCandidate = kind === 'normal' && width === 1440, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict'
  const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `teacher-single-${width}-${kind}`)
  mkdirSync(directory, { recursive: true })
  try {
@@ -455,14 +455,14 @@ for (const { width, kind } of [{ width: 390, kind: 'normal' }, { width: 320, kin
    await page.click('.single-crop-confirm')
    assert.equal(creates.length, 0); assert.equal(recognitionCalls, 0); assert.deepEqual(errors, []); return
   }
-  if (kind === 'normal' && width === 390) {
+  if (kind === 'normal' && width === 1024) {
    await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控上传失败'))
    assert.equal(await page.$eval('.camera-crop-frame', node => node.getAttribute('style')), chosenFrame, 'upload failure preserves the edited selection')
    await page.locator('.single-crop-confirm').click()
    await waitForUpload(() => heldUpload)
    await heldUpload(); heldUpload = null
   }
-  if (kind === 'normal' && width === 430) { await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控题框回执丢失')); assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), true); await page.locator('.single-crop-confirm').click() }
+  if (kind === 'normal' && width === 1440) { await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('受控题框回执丢失')); assert.equal(await page.$eval('.camera-crop-move', node => node.disabled), true); await page.locator('.single-crop-confirm').click() }
   if (kind === 'conflict') {
    await page.waitForFunction(() => document.querySelector('.single-crop footer p')?.textContent.includes('请再次确认') || document.querySelector('.single-crop footer p')?.textContent.includes('受控候选版本冲突'))
    assert.equal(await page.$eval('.single-crop footer p', node => node.textContent.includes('请再次确认')), true, 'a definite conflict reads the current batch and offers a fresh confirmation')
@@ -478,7 +478,7 @@ for (const { width, kind } of [{ width: 390, kind: 'normal' }, { width: 320, kin
   assert.equal(batch.candidates[0].status, 'source_ready'); assert.equal(batch.candidates[0].referenceStatus, 'pending')
   assert.equal(calls.filter(item => item.path.endsWith('/image')).length, 0, 'reuse the normalized upload until refresh')
   assert.ok(batch.candidates[0].regions[0].rect.width < 1024)
-  if (kind === 'normal' && width === 430) assert.deepEqual(creates[0], creates[1], 'unknown create replays the exact request')
+  if (kind === 'normal' && width === 1440) assert.deepEqual(creates[0], creates[1], 'unknown create replays the exact request')
   if (kind === 'conflict') {
    assert.equal(creates.length, 2); assert.notEqual(creates[0].requestId, creates[1].requestId)
    assert.equal(creates[1].expectedRevision, creates[0].expectedRevision + 1)

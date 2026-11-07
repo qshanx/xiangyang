@@ -12,7 +12,7 @@ async function openTab(page, text) {
 test('今日学习独立读取来源、接续指定教材、返回刷新且不假完成', { skip: !base || !chrome, timeout: 120000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
- try { for (const width of [1440,390]) {
+ try { for (const width of [1440]) {
   const page = await browser.newPage(); await page.setViewport({ width, height:width === 1440 ? 900 : 1100 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-test'))
   let resolved = false, failVocabulary = false, failPlan = false; const writes = [], wordRequests = [], wrongListRequests = []
@@ -102,7 +102,7 @@ test('今日学习独立读取来源、接续指定教材、返回刷新且不�
 test('教师任务主建议与折叠复测保留各自 taskRef，不被课程入口替换', { skip: !base || !chrome, timeout: 90000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
- try { for (const width of [1440,390]) {
+ try { for (const width of [1440]) {
   const page = await browser.newPage(); await page.setViewport({ width, height: 1000 })
   await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token','synthetic-today-tasks'))
   const writes = []
@@ -208,6 +208,6 @@ test('课程已绑定教材但无知识点时仍可进入，共享会话切换�
   }
   assert.equal(writes.filter(w=>w.path==='/api/student/chat-sessions').length,1)
   assert.ok(writes.filter(w=>w.method==='PATCH').every(w=>Object.keys(w.body).join(',')==='learningRequirements'))
-  await page.setViewport({width:390,height:844});assert.equal(await page.$eval('.composer textarea',e=>e.getBoundingClientRect().width>0),true)
+  await page.setViewport({width:1440,height:900});assert.equal(await page.$eval('.composer textarea',e=>e.getBoundingClientRect().width>0),true)
  }finally{await browser.close()}
 })

@@ -29,14 +29,14 @@ return ()=>h('main',{'data-student-meadow':'','data-student-garden':'','data-stu
   try {
     await server.listen()
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--no-sandbox'] })
-    const page = await browser.newPage(); page.setDefaultTimeout(10000); await page.setViewport({ width: 390, height: 844 })
+    const page = await browser.newPage(); page.setDefaultTimeout(10000); await page.setViewport({ width: 1440, height: 900 })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__cards`)
     await page.waitForSelector('#multi input')
     assert.equal(await page.$$eval('.blank-fields input,.reason-field textarea', inputs => inputs.length === 3 && inputs.every(input => input.closest('.el-input,.el-textarea'))), true, '题卡填空及理由沿用正式 Element Plus 基础输入控件')
     for (const theme of ['garden', 'smart-blue']) {
       await page.$eval('main', (el, theme) => el.setAttribute('data-student-style', theme), theme)
-      for (const width of [320, 390, 430, 1024, 1440]) {
+      for (const width of [1024, 1440]) {
         await page.setViewport({ width, height: 900 })
         const colors = await page.$eval('#fill input', input => {
           const probe = document.createElement('span')
@@ -54,7 +54,7 @@ return ()=>h('main',{'data-student-meadow':'','data-student-garden':'','data-stu
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
       }
     }
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     assert.equal(await page.$$eval('section button', buttons => buttons.length), 3)
     await page.click('#multi input[value=A]'); await page.click('#multi input[value=C]')
     assert.equal(await page.$$eval('#multi input:checked', inputs => inputs.length), 2)

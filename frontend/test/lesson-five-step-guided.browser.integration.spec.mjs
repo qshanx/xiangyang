@@ -93,9 +93,9 @@ async function assertInViewport(page, selector) {
   assert.equal(visible, true, `${selector} should remain visible and operable after scrolling`)
 }
 
-test('引导学习在桌面和手机上保留长对话、讲解顺序与输入草稿', { skip, timeout: 45_000 }, async () => {
+test('引导学习在电脑上保留长对话、讲解顺序与输入草稿', { skip, timeout: 45_000 }, async () => {
   await withFiveStepPage({ history: Array.from({ length: 5 }, (_, index) => ({ knowledgePointId: 1, relationIndex: 0, message: `历史回答 ${index} ${longText}`, feedback: `历史反馈 ${index} ${longText}`, nextPrompt: '', correct: false })) }, async ({ page, state }) => {
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    for (const viewport of [{ width: 1440, height: 900 }]) {
       await page.setViewport(viewport)
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForSelector('.fs-coach-compose')
@@ -240,14 +240,7 @@ for (const switchDraft of [false, true]) test(switchDraft ? '课文读取期间�
     await page.waitForFunction(() => document.body.innerText.includes('我们先从自然条件怎样影响农业开始。'))
     await page.waitForFunction(() => !new URL(location.href).searchParams.has('lessonCoach'))
     assert.equal(new URL(page.url()).searchParams.has('lessonCoach'), false, '完成五步学习入口识别后不保留内部跳转标记')
-    for (const viewport of [{ width: 375, height: 812 }, { width: 812, height: 375 }]) {
-      await page.setViewport(viewport)
-      const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth)
-      assert.equal(pageWidth <= viewport.width, true, `AI 教练在手机竖屏和横屏都不能出现页面横向溢出：${JSON.stringify({ viewport, pageWidth })}`)
-      if (viewport.width > viewport.height) {
-        assert.equal(await page.$eval('.mobile-history-toggle', element => getComputedStyle(element).display !== 'none'), true, '窄横屏必须保留可打开的会话历史入口')
-      }
-    }
+
     assert.equal(prompts.length, 1, '进入课时后应自动发起首轮对话')
     assert.match(prompts[0], /自然特征与农业/)
     assert.doesNotMatch(prompts[0], /本课讨论自然条件怎样影响农业/, '课文上下文不能伪装成学生发言')

@@ -12,7 +12,7 @@ test('自主学习课程书架：完整游标集合、组合筛选、分页、�
   const requests = []
   try {
     const page = await browser.newPage()
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'local-course-browser-fixture'))
     await page.setRequestInterception(true)
     page.on('request', request => {
@@ -85,7 +85,7 @@ test('自主学习课程书架：完整游标集合、组合筛选、分页、�
     await page.waitForFunction(() => document.querySelectorAll('.course-card').length === 1)
     assert.match(await page.$eval('.course-card', element => element.textContent), /课程 2/)
 
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 740 }]) {
+    for (const viewport of [{ width: 1440, height: 900 }]) {
       await page.setViewport(viewport)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     }

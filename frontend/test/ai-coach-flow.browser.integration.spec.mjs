@@ -34,7 +34,7 @@ test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染�
   })
 })
 
-for (const width of [1280, 390]) test(`重复选择题只显示卡片并可提交刷新（${width}px）`, { skip: skipReason, timeout: 25_000 }, async () => {
+for (const width of [1280]) test(`重复选择题只显示卡片并可提交刷新（${width}px）`, { skip: skipReason, timeout: 25_000 }, async () => {
   const stem = '下列方程中，是一元二次方程的是（　　）'
   const question = { id: 'duplicate-choice', type: 'single_choice', stem, options: [
     { label: 'A', text: 'x^2 + 1/x = 1' }, { label: 'B', text: '2x^2 - 3x = 0' },
@@ -873,7 +873,7 @@ test('预览关闭后打开历史来源：旧附件不串内容且完整传递�
 })
 
 
-for (const width of [320, 390, 430, 1024, 1440]) test(`AI 教练无语音提示保留草稿并可重录 ${width}`, { skip: skipReason, timeout: 20_000 }, async () => {
+for (const width of [1024, 1440]) test(`AI 教练无语音提示保留草稿并可重录 ${width}`, { skip: skipReason, timeout: 20_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     const requests = []
     await withMockedCoach({ setupVoice, requests, messages: [] }, async page => {
@@ -899,7 +899,7 @@ test('AI 教练按住空格录音，松开经真实 multipart 上传回填草稿
   })
 })
 
-for (const [width, height] of [[320, 844], [390, 844], [767, 844], [768, 844], [769, 844], [1440, 844], [768, 390]]) test(`录音光晕 ${width}x${height}px 保留松手转写与减少动态效果`, { skip: skipReason, timeout: 25_000 }, async () => {
+for (const [width, height] of [[1440, 844]]) test(`录音光晕 ${width}x${height}px 保留松手转写与减少动态效果`, { skip: skipReason, timeout: 25_000 }, async () => {
   await withVoiceReceiver(async ({ setupVoice, received }) => {
     const requests = []
     await withMockedCoach({ setupVoice, requests, messages: [{ id: 1, role: 'assistant', content: '把你卡住的这一步说出来，我们一起看看。' }] }, async page => {

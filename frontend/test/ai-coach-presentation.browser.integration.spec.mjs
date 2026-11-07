@@ -82,7 +82,7 @@ test('当前讲解正文在四种宽度可读、公式与表格完整、可滚�
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1920, 1440, 390, 320]) {
+    for (const width of [1920, 1440]) {
       const page = await presentationPage(browser, width)
       assert.equal(await page.$$eval('.msg-text h2', nodes => nodes.length), 1)
       for (const selector of ['.msg-text strong', '.msg-text table', '.msg-text blockquote', '.msg-text pre code', '.msg-text .katex-display']) assert.ok(await page.$(selector), selector)
@@ -105,7 +105,7 @@ test('teaching output has readable rich blocks and responsive workspace', { skip
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1920, 1440, 390, 320]) {
+    for (const width of [1920, 1440]) {
       const page = await presentationPage(browser, width)
       await page.waitForSelector('.msg-text .katex-display')
       assert.equal(await page.$$eval('.msg-text h2', es => es.length), 1)

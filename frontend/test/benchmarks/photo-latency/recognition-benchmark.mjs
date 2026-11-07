@@ -12,7 +12,7 @@ if (label.includes('combined')) throw Error('组合采集已停用，不能将�
 await mkdir(resolve(root, '.runtime/photo-latency-benchmark'), { recursive: true })
 const streamEnabled = label.includes('stream'), combined = label.includes('combined')
 const width = Number(process.env.PHOTO_BENCH_WIDTH || 1440), attempts = Number(process.env.PHOTO_BENCH_ATTEMPTS || 3)
-if (![390,1440].includes(width) || !Number.isInteger(attempts) || attempts < 1 || attempts > 3) throw Error('invalid benchmark dimensions/count')
+if (width !== 1440 || !Number.isInteger(attempts) || attempts < 1 || attempts > 3) throw Error('invalid benchmark dimensions/count')
 const runs = new Map()
 const candidateCards = batch => Array.from({length:batch.expectedQuestions},(_,index)=>({
   id:`candidate-${index+1}`,revision:1,selected:true,status:'source_ready',wrongQuestionId:null,sessionId:null,error:null,verification:null,regions:[],

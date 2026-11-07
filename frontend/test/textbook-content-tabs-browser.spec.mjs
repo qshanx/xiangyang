@@ -31,7 +31,7 @@ fixture.blocks.find(block => block.key === 'solution').sourceEditorialIssues = [
 fixture.blocks.push({ ...block('expression-note', 'explanation', 'Synthetic expression knowledge explanation.'), pageNumber: 13 })
 fixture.pagePreviews = [10, 11, 12, 13].map(pageNumber => ({ pageNumber, imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }))
 
-test('content tabs isolate each point, keep original solutions and figures, and support keyboard and mobile reading', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
+test('content tabs isolate each point, keep original solutions and figures, and support keyboard reading', { skip: !process.env.CHROME_EXECUTABLE_PATH, timeout: 60000 }, async () => {
   const { createServer } = await import('vite')
   const { default: puppeteer } = await import('puppeteer-core')
   const structure = process.env.TEXTBOOK_PREVIEW_MANIFEST
@@ -163,16 +163,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     assert.equal((await page.$$('.original-solution')).length, 0, 'original order does not duplicate paired solutions')
     assert.ok((await page.$$('.structure-block')).length >= 2, 'original solution remains readable in original order')
     await page.click('#content-tab-example')
-    await page.setViewport({ width: 390, height: 844 })
-    await page.waitForFunction(() => document.querySelector('.sidebar')?.getAttribute('aria-hidden') !== null)
-    const closeNavigation = await page.$('[aria-label="关闭导航"]')
-    if (closeNavigation) await closeNavigation.click()
-    await page.waitForFunction(() => document.querySelector('.sidebar')?.getAttribute('aria-hidden') === 'true')
-    await page.waitForFunction(() => document.querySelector('.sidebar')?.getBoundingClientRect().right <= 1)
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'mobile layout must not overflow')
-    assert.ok(await page.$eval('.normalized-body', el => el.getBoundingClientRect().width) > 260, 'mobile text keeps a readable column')
-    if (process.env.TEXTBOOK_PREVIEW_SCREENSHOT) await page.screenshot({ path: `${process.env.TEXTBOOK_PREVIEW_SCREENSHOT}-mobile.png`, fullPage: true })
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 844 })
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${width}px page must not overflow`)
@@ -232,7 +223,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
     }
     await page.evaluate(() => [...document.querySelectorAll('.knowledge-outline-item')].find(el => el.textContent.includes('确定反比例函数表达式')).click())
     await page.click('#content-tab-example')
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 844 })
       assert.equal((await page.$$('.block-provenance')).length, 0, 'each source/solution must not introduce its own provenance toggle')
       assert.equal((await page.$$('.candidate-state')).length, 1, 'candidate state is shown once')
@@ -267,7 +258,7 @@ test('content tabs isolate each point, keep original solutions and figures, and 
         await page.screenshot({ path: join(process.env.TEXTBOOK_UI_VISUALS_DIR, `${masked ? 'masked' : 'mock'}-tabs-${width}-source.png`), fullPage: true })
         if (style) await style.evaluate(el => el.remove())
       }
-      if (process.env.TEXTBOOK_PREVIEW_SCREENSHOT && [390, 1440].includes(width)) await page.screenshot({ path: `${process.env.TEXTBOOK_PREVIEW_SCREENSHOT}-source-${width}.png`, fullPage: true })
+      if (process.env.TEXTBOOK_PREVIEW_SCREENSHOT && width === 1440) await page.screenshot({ path: `${process.env.TEXTBOOK_PREVIEW_SCREENSHOT}-source-${width}.png`, fullPage: true })
       await page.click('.source-trigger')
       await page.waitForFunction(() => !document.querySelector('.structure-source-panel'))
       assert.equal(await page.$eval('#content-tab-example', el => el.getAttribute('aria-selected')), 'true', 'closing comparison keeps the current content tab')

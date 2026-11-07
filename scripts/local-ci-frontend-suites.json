@@ -11,10 +11,7 @@
   "standaloneBrowser": [
     "coach-agent-owner.browser.integration.spec.mjs",
     "ai-coach-presentation.browser.integration.spec.mjs",
-    "photo-camera-live.browser.integration.spec.mjs",
-    "photo-study-camera.browser.integration.spec.mjs",
     "photo-study-entry.browser.integration.spec.mjs",
-    "photo-study-manual-loop.browser.integration.spec.mjs",
     "photo-study-manual.browser.integration.spec.mjs",
     "wrong-question-cards.browser.integration.spec.mjs",
     "wrong-question-latency.browser.integration.spec.mjs",

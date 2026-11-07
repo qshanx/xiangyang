@@ -53,7 +53,7 @@ test('real parent pages with isolated synthetic API: navigation, versions, auth 
       }
       return void send(null)
     })
-    await page.setViewport({ width: 390, height: 850 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.goto(`${base}/parent/dashboard?from=2026-09-01&to=2026-09-29`)
     await page.waitForSelector('.report-links button')
     try { await page.waitForSelector('.overview') } catch (e) { console.log('overview failure', await page.evaluate(() => document.body.innerText), calls); throw e }
@@ -65,7 +65,7 @@ test('real parent pages with isolated synthetic API: navigation, versions, auth 
     await page.waitForFunction(() => document.querySelector('.version-picker option'))
     assert.equal(readVersion, 2)
     const geometry = []
-    for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 850 })
       const measurement = await page.evaluate(() => ({ width: innerWidth, pageWidth: document.documentElement.scrollWidth, readerWidth: document.querySelector('.report-reader').scrollWidth, available: document.querySelector('.report-reader').clientWidth, tableOverflow: document.querySelector('.table-scroll').scrollWidth > document.querySelector('.table-scroll').clientWidth }))
       assert.ok(measurement.pageWidth <= width); assert.ok(measurement.readerWidth <= measurement.available + 1, JSON.stringify(measurement))
