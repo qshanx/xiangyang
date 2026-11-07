@@ -27,9 +27,11 @@ try {
       const plan = read(process.argv[3])
       const base = plan.base ? git('rev-parse', `${plan.base}^{commit}`) : null
       if (!base && plan.scope !== 'full') throw Error('部分 CI 缺少验证基线，不能签发证明。')
+      if (plan.components?.includes('frontend-browser-files') && (!plan.browserFiles?.length || plan.browserFiles.some((_, i) => !existsSync(join(dirname(process.argv[3]), `browser-file-${i}.log`))))) throw Error('单文件 CI 缺少执行日志。')
       writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
         node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment(),
-        checks: plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : undefined }))
+        checks: plan.components?.includes('frontend-browser-files') ? ['frontend-browser-files'] : plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : undefined,
+        browserFiles: plan.browserFiles }))
       break
     }
     case 'verify': {
@@ -45,6 +47,7 @@ try {
       if (!proof.base || proof.components.includes('full')) throw Error('部分 CI 证明缺少有效基线或组件。')
       const required = changes(proof.base, 'coverage')
       if (!covers(proof.components, required.components)) throw Error('CI 证明未覆盖当前代码树所需组件。')
+      if (required.browserFiles?.length && proof.components.includes('frontend-browser-files') && JSON.stringify(proof.browserFiles) !== JSON.stringify(required.browserFiles)) throw Error('单文件 CI 证明与实际变更文件不一致。')
       break
     }
     default: throw Error('Use select, record or verify')

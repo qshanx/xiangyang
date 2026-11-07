@@ -195,7 +195,7 @@ frontend_checks() {
 }
 release_flow_checks() {
   local result=0
-  step release-flow node --test scripts/test/core-learning-runner.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
+  step release-flow node --test scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
   step release-shell bash -n .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/local-release.sh || result=1
   return "$result"
 }
@@ -320,6 +320,18 @@ case "$LOCAL_CI_SCOPE" in
     IFS=',' read -r -a components <<< "$LOCAL_CI_COMPONENTS"
     for component in "${components[@]}"; do
       case "$component" in
+        frontend-browser-files)
+          install_package frontend
+          if step frontend-build node scripts/local-ci-build.mjs frontend; then
+            mapfile_file="$report/browser-files.txt"
+            printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);if(!Array.isArray(p.browserFiles)||!p.browserFiles.length)process.exit(2);for(const f of p.browserFiles)console.log(f)})' > "$mapfile_file" || exit 1
+            index=0
+            while IFS= read -r file; do
+              step "browser-file-$index" bash scripts/run-core-learning-browser.sh browser-file "$file" || true
+              index=$((index + 1))
+            done < "$mapfile_file"
+          fi
+          ;;
         config) configuration_checks || true ;;
         frontend) if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi ;;
         coach-prompts)

@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
+import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
@@ -452,6 +452,17 @@ export function isReleaseFlow(files) {
   return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
     && files.every(file => releaseFlowFiles.has(file))
 }
+// Only already-registered browser files and documentation: never treat source,
+// deleted tests, unregistered fixtures, or shared configuration as this scope.
+export function focusedBrowserChanges(files, allowed, exists = file => {
+  try { return lstatSync(file).isFile() } catch { return false }
+}) {
+  const tests = files.filter(file => /^frontend\/test\/[A-Za-z0-9][A-Za-z0-9._-]*\.browser(?:\.integration)?\.spec\.mjs$/.test(file))
+  const docs = file => /^(?:docs\/.*\.md|README\.md|PROJECT_STATUS\.md|PROJECT_LOG\.md|TESTS\.md)$/.test(file)
+  if (!tests.length || files.some(file => !tests.includes(file) && !docs(file))) return []
+  if (tests.some(file => /mobile/i.test(file) || !allowed.has(file.slice('frontend/'.length)) || !exists(file))) return []
+  return [...tests].sort()
+}
 export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
@@ -479,6 +490,14 @@ export function changes(base, source) {
       const component = photoIntegrationComponent(file, before, readFileSync(file, 'utf8'))
       if (component) integrationComponents.set(file, component)
     } catch { /* Missing or different shared entrypoints keep their broad gate. */ }
+  }
+  if (files.some(file => /^frontend\/test\/.*\.browser(?:\.integration)?\.spec\.mjs$/.test(file))) {
+    try {
+      const registry = JSON.parse(readFileSync('scripts/core-learning-suites.json', 'utf8'))
+      const allowedBrowser = new Set([...registry.browser, ...moduleBrowserTests('frontend-student-learning')])
+      const browserFiles = focusedBrowserChanges(files, allowedBrowser)
+      if (browserFiles.length) return { scope: 'partial', components: ['frontend-browser-files'], base, source, files, browserFiles }
+    } catch { /* Missing/incomplete registries retain the existing conservative scope. */ }
   }
   const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents)
   if (scope === 'full' && reviewedManual911Partial(files, base)) {

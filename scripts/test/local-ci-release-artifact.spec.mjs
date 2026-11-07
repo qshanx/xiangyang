@@ -299,11 +299,11 @@ test('full release build section skips both compilers with an artifact but keeps
     const commands = join(f.root, 'commands')
     const run = artifact => {
       writeFileSync(commands, '')
-      return spawnSync('bash', ['-euc', section], { encoding: 'utf8', env: { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, TEST_COMMANDS: commands, release_dir: f.root, PROJECT_DIR: f.root, DEPLOY_PATH: f.root, backend_dir: f.root, backup_dir: f.root, AI_LEARNING_ROUND_ENABLED: 'false', XIANGYANG_RELEASE_ARTIFACT_FILE: artifact } })
+      return spawnSync('bash', ['-euc', 'phase_mark() { :; }\n' + section], { encoding: 'utf8', env: { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, TEST_COMMANDS: commands, release_dir: f.root, PROJECT_DIR: f.root, DEPLOY_PATH: f.root, backend_dir: f.root, backup_dir: f.root, AI_LEARNING_ROUND_ENABLED: 'false', XIANGYANG_RELEASE_ARTIFACT_FILE: artifact } })
     }
     const result = run('/verified/bundle.gz')
     assert.equal(result.status, 0, result.stderr)
-    assert.match(readFileSync(commands, 'utf8'), /npm ci/)
+    assert.match(readFileSync(commands, 'utf8'), /npm ci --prefer-offline --no-audit --no-fund/)
     assert.match(readFileSync(commands, 'utf8'), /npx prisma generate/)
     assert.doesNotMatch(readFileSync(commands, 'utf8'), /local-ci-build|run build/)
     assert.equal(run('').status, 0)

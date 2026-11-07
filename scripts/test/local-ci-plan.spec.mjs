@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -721,4 +721,17 @@ test('release flow fast gate applies only to the closed release file set', () =>
   assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'backend/src/student/student.service.ts']), false)
   assert.equal(isReleaseFlow(['scripts/verified-pr.sh', 'scripts/local-ci-config.sh']), false)
   assert.equal(isReleaseFlow(['docs/local-ci.md']), false)
+})
+
+test('only registered existing desktop browser-only diffs use single-file CI', () => {
+  const file = 'frontend/test/photo-study-stream.browser.integration.spec.mjs'
+  const allowed = new Set(['test/photo-study-stream.browser.integration.spec.mjs'])
+  const exists = () => true
+  assert.deepEqual(focusedBrowserChanges([file, 'PROJECT_STATUS.md'], allowed, exists), [file])
+  for (const extra of ['frontend/src/App.vue', 'backend/src/main.ts', 'scripts/local-ci.sh', 'frontend/test/new-helper.mjs']) {
+    assert.deepEqual(focusedBrowserChanges([file, extra], allowed, exists), [], extra)
+  }
+  assert.deepEqual(focusedBrowserChanges([file], new Set(), exists), [])
+  assert.deepEqual(focusedBrowserChanges([file], allowed, () => false), [])
+  assert.deepEqual(focusedBrowserChanges(['frontend/test/mobile-release.browser.integration.spec.mjs'], new Set(['test/mobile-release.browser.integration.spec.mjs']), exists), [])
 })

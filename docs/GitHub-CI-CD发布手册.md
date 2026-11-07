@@ -84,7 +84,9 @@ bash scripts/local-release.sh domestic-frontend "$release_sha"
 
 仅 `--via-github` 模式：工作流在等待 production 审批后再次校验最新 `local-ci` 状态，然后从 `build-<SHA>` 下载精确附件，经原有受限 SSH 以 stdin 传给 `xiangyang-release <domestic|domestic-frontend> <SHA> --artifact <SHA256>`。服务器仍要求当前 origin/main，先校验传输摘要，再校验清单签名并写入空的 dist。完整发布沿用 `/data/xiangyang-releases/<SHA>`，保持 OCR/Pi 的路径和镜像身份契约；重复同 SHA 时只先清理该源码发布副本的 backend/frontend dist，不清理正在运行的应用目录。后端仍安装 Linux 依赖、生成 Prisma、备份及迁移数据库；前端不安装依赖或编译，后端跳过 TypeScript 编译。旧的不带产物参数的发布方式继续可用。
 
-首次启用须将经审查版本的 `deploy/server-bootstrap/domestic-release.sh` 安装到服务器 `/usr/local/sbin/xiangyang-release`（root:root，0750），保留原有 `domestic *` / `domestic-frontend *` sudoers 范围，不授予通用 shell。安装前备份原程序；安装后只读执行 `sudo -n /usr/local/sbin/xiangyang-release domestic artifact-protocol`，应返回 `xiangyang-artifact-v1`。旧入口不能证明支持协议时，工作流停止，不能以“发布成功”掩盖重复编译。服务器升级和首次实际发布须已有授权。当前本机受限 SSH 登录已确认成功；只读协议探测返回旧版“非法 Git SHA”，说明固定入口尚未升级。管理员认证现已拒绝，阿磊确认服务器暂时连不上；恢复有效管理员通道后再升级，不借用受限发布入口扩大权限。
+首次启用须将经审查版本的 `deploy/server-bootstrap/domestic-release.sh` 安装到服务器 `/usr/local/sbin/xiangyang-release`（root:root，0750），保留原有 `domestic *` / `domestic-frontend *` sudoers 范围，不授予通用 shell。安装前备份原程序；安装后只读执行 `sudo -n /usr/local/sbin/xiangyang-release domestic artifact-protocol`，应返回 `xiangyang-artifact-v1`。旧入口不能证明支持协议时，工作流停止，不能以“发布成功”掩盖重复编译。服务器升级和首次实际发布须已有授权。2026-11-07 固定入口已升级并经受限账号验证协议；精确版本 `49f5787b53fb8c260fa63ea817dfd082af8889cf` 已完成一次本机构建产物直传发布，日志和边界见 Issue #1083。
+
+本地和服务器发布日志分别输出主要阶段耗时；完整发布的 Linux 依赖仍按锁文件安装，优先使用本机 npm 缓存并跳过在线审计请求。数据库备份、迁移、业务与健康检查及回滚不因此省略。
 
 服务器接收文件为 root 专有临时文件，任务退出时删除；失败沿用原有应用恢复点，不自动恢复数据库。停用产物后可继续使用不带产物参数的 SHA 构建方式（仍要求当前 main；业务回退须先形成新的 main 回退提交），或恢复原固定程序并停用产物参数。GitHub 附件和本机 `.runtime/local-release` 不自动清理，按实际发布留存需要手动清理；过期包应重新构建签发。生产速度、迁移与真实业务路径仍需首次线上发布验收。
 

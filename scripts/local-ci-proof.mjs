@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud', ...moduleComponents])
+const scopes = new Set(['full', 'partial', 'docs', 'config', 'frontend', 'backend', 'ocr', 'gateway', 'coach-prompts', 'read-aloud', 'frontend-browser-files', ...moduleComponents])
 const componentScopes = new Set([...scopes].filter(scope => !['full', 'partial', 'docs'].includes(scope)))
 // Git proof records are shared by every worktree.  Checking each record with a
 // subprocess makes planning grow linearly forever, while skipping an older
