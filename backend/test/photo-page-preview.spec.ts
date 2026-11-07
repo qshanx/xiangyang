@@ -22,3 +22,13 @@ test('preview handles multiple complete questions and rejects malformed or overs
   assert.equal(photoPagePreview(source + ' '.repeat(32000)), '')
   assert.equal(photoPagePreview(JSON.stringify({ questions: [{ ...question, card: { ...card, title: '每小题\n(1) 1+1\n(2) 2+2' } }] })), '', 'independent calculations may not appear as one question')
 })
+
+
+test('preview rejects a missing question number and gaps in multiple-choice options', () => {
+  const withoutNumber = { ...question, questionNo: '' }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [withoutNumber] })), '')
+  const choices = { ...question, card: { ...card, type: 'single_choice', options: [{ label: 'A', content: '1' }, { label: 'C', content: '3' }] } }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [choices] })), '')
+  choices.card.options = [{ label: 'A', content: '1' }, { label: 'B', content: '2' }, { label: 'C', content: '3' }]
+  assert.match(photoPagePreview(JSON.stringify({ questions: [choices] })), /B\. 2/)
+})

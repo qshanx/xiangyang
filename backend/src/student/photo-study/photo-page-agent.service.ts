@@ -5,9 +5,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/coach-agent/coach-agent-runner'
 import { StudentWrongQuestionAiAnalysisService } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
-import { PhotoStudyService } from './photo-study.service'
+import { PhotoStudyService, PhotoTranscriptionStoppedBeforeAcquisition } from './photo-study.service'
 import { PhotoReferenceService } from './photo-reference.service'
-import { candidatePageIds } from './photo-candidate-source'
+import { candidatePageIds, photoPageAgentView } from './photo-candidate-source'
 import { decodePhotoTranscribeCommand, type PhotoPageAgentView, type PhotoTranscribeCommand } from './photo-agent-contract'
 import { PHOTO_PAGE_AGENT_TOOLS, type PhotoPageProposal as Proposal } from './photo-agent-tools'
 import { preparePhotoModelImage } from './photo-regions'
@@ -42,7 +42,9 @@ export class PhotoPageAgentService {
     if (!receipt) this.available({ ...page, batch: { ...page.batch, acquisitionStatus: 'ended' } }, command.expectedBatchRevision)
     // Compose the existing owners and receipts; never bypass decision/budget rules.
     // The acquisition receipt retains its original revision on a lost-response retry.
-    const batch = await timePhotoPhase('acquisition', () => this.photos.acquisition(userId, page.batchId, 'end', command.expectedBatchRevision, acquisitionId))
+    let batch
+    try { batch = await timePhotoPhase('acquisition', () => this.photos.acquisition(userId, page.batchId, 'end', command.expectedBatchRevision, acquisitionId, { pageId, requestId: command.requestId })) }
+    catch (cause) { if (!(cause instanceof PhotoTranscriptionStoppedBeforeAcquisition)) throw cause; photoTimingOutcome('cancelled'); return { ...await this.photos.readBatch(userId, page.batchId), transcribeCancelled: true } }
     return this.transcribe(userId, pageId, { ...command, expectedBatchRevision: batch.revision }, onPreview)
   }
 
@@ -58,7 +60,9 @@ export class PhotoPageAgentService {
     if (replay) {
       if (replay.fingerprint !== fingerprint) throw new ConflictException('请求编号已用于其他内容')
       const result = await this.photos.readBatch(userId, initial.batchId)
-      const outcome = (replay.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' }).status || 'unknown'
+      const storedOutcome = (replay.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' }).status || 'unknown'
+      const pageView = photoPageAgentView(initial.agentState)
+      const outcome = storedOutcome === 'running' && pageView?.requestId === command.requestId && pageView.status === 'failed' ? 'failed' : storedOutcome
       photoTimingOutcome(outcome)
       return { ...result, transcribeOutcome: outcome }
     }
@@ -158,10 +162,12 @@ export class PhotoPageAgentService {
   async readTranscriptionOutcome(userId: number, pageId: string, requestId: string) {
     uuid(pageId)
     if (!decodePhotoTranscribeCommand({ expectedBatchRevision: 1, requestId })) throw new BadRequestException('识别请求无效')
-    await this.page(this.prisma, userId, pageId)
+    const page = await this.page(this.prisma, userId, pageId)
     const where = { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId } }
     const receipt = await this.prisma.photoStudyReceipt.findUnique({ where })
     const status = (receipt?.result as { status?: string } | undefined)?.status
+    const pageView = photoPageAgentView(page.agentState)
+    if (status === 'running' && pageView?.requestId === requestId && pageView.status === 'failed') return { status: 'failed' }
     if (status && ['running', 'ready', 'uncertain', 'failed', 'cancelled'].includes(status)) return { status }
     const stopped = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId } } })
     return { status: stopped ? 'cancelled' : null }

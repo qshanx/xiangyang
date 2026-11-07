@@ -1058,8 +1058,8 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 
 ### #1154 拍题流式诊断候选（未部署）
 
-增量 `POST /student/photo-study/pages/:id/transcribe/stream` 接受原转录命令加 `stage: photo_transcribe`、UUID `traceId`，可选布尔 `endAcquisition`。默认客户端关闭；旧JSON转录命令与响应保持不变。SSE `delta.content` 是替换式临时题面快照，`done` 是原已保存BatchView，`error` 是安全消息与状态码。客户端不得将delta收录或当最终判分。`endAcquisition=true` 顺序复用原采集与转录owner和receipt，保持归属、版本、预算、重试规则。无数据库迁移；回滚关闭标签页实验开关或退回原JSON路径。详细复测限制见 [#1154记录](docs/acceptance/photo-study-latency/issue1154.md)。
+增量 `POST /student/photo-study/pages/:id/transcribe/stream` 接受原转录命令加 `stage: photo_transcribe`、UUID `traceId`，可选布尔 `endAcquisition`。默认客户端关闭；旧JSON转录命令与响应保持不变。SSE `delta.content` 是替换式临时题面快照，`done` 是原已保存BatchView，`error` 是安全消息与状态码。客户端不得将delta收录或当最终判分。`endAcquisition=true` 顺序复用原采集与转录 owner 和 receipt；采集事务持页面锁核对停止和既有转录回执，保持归属、版本、预算、重试规则。无数据库迁移；回滚关闭标签页实验开关或退回原JSON路径。详细复测限制见 [#1154记录](docs/acceptance/photo-study-latency/issue1154.md)。
 
 #### #1154 上传回执兼容补充
 
-上传页面成功响应可增量包含 `uploadedPageId`，明确本次创建或去重命中的本人页面；请求重放返回同一 ID。旧客户端可忽略，旧服务端或历史回执缺字段时，新客户端不以尺寸推断身份，保留待上传状态并安全拒绝无法确认的页面；有 ID 但页面未包含在回执中时先回源读取。登记前的停止会写入所属页面及请求号的停止回执；转录领取时在页面锁内检查，重放不得调用模型。成功响应可包含 `transcribeCancelled=true`；旧客户端可忽略，新客户端遇旧服务端的明确拒绝时提示未确认。无需 Schema 迁移；前后端应一并回滚，回滚前须停止或等待进行中的识别及停止请求。新增只读 `GET /api/student/photo-study/pages/:id/transcribe/:requestId/outcome`，仅允许本人页面并返回该请求收据状态或 null，不返回题目；旧后端不支持此读取时客户端保持待恢复。识别或停止回执可增量携带 `transcribeOutcome`，按原请求收据表达运行中或终态，旧客户端可忽略；流式增量可增量携带 `first` 标识第一道完整题（旧客户端可忽略；缺字段时新客户端保守检查整个内容）；临时题面只在该题对象已闭合且 `complete=true`、`missing=[]` 时展示与计时，最终结果仍按既有事务校验。
+上传页面成功响应可增量包含 `uploadedPageId`，明确本次创建或去重命中的本人页面；请求重放返回同一 ID。旧客户端可忽略，旧服务端或历史回执缺字段时，新客户端不以尺寸推断身份，保留待上传状态并安全拒绝无法确认的页面；带 ID 的回执也先回读当前权威批次；页面已移除或无法读回时保留待上传文件，不确认成功。登记前的停止会写入所属页面及请求号的停止回执；转录领取时在页面锁内检查，重放不得调用模型。成功响应可包含 `transcribeCancelled=true`；旧客户端可忽略，新客户端遇旧服务端的明确拒绝时提示未确认。无需 Schema 迁移；前后端应一并回滚，回滚前须停止或等待进行中的识别及停止请求。新增只读 `GET /api/student/photo-study/pages/:id/transcribe/:requestId/outcome`，仅允许本人页面并返回该请求收据状态或 null，不返回题目；旧后端不支持此读取时客户端保持待恢复。识别或停止回执可增量携带 `transcribeOutcome`，按原请求收据表达运行中或终态，旧客户端可忽略；流式增量可增量携带 `first` 标识第一道完整题（旧客户端可忽略；缺字段时新客户端保守检查整个内容）；临时题面只在该题对象已闭合且 `complete=true`、`missing=[]` 时展示与计时，最终结果仍按既有事务校验。

@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_ready_race' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'preclaim_disconnect_stop' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 390, outcome: 'stop_ready_race' }, { mode: 'combined', width: 390, outcome: 'running_replay_stop' })
+scenarios.push({ mode: 'combined', width: 1440, outcome: 'partial_overlay' }, { mode: 'combined', width: 1440, outcome: 'preclaim_disconnect_stop' }, { mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_ready_race' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'preclaim_disconnect_stop' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 390, outcome: 'stop_ready_race' }, { mode: 'combined', width: 390, outcome: 'running_replay_stop' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -261,6 +261,17 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       assert.equal(opened, true, 'the original image control is available')
       await page.waitForSelector('.image-preview')
     }
+    if (outcome === 'partial_overlay') await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const first = document.querySelector('.photo-first-question')
+        if (!first) return
+        const parent = first.parentElement, overlay = document.createElement('div')
+        parent.style.position = 'relative'; overlay.id = 'synthetic-partial-overlay'
+        Object.assign(overlay.style, { position: 'absolute', left: `${first.offsetLeft}px`, top: `${first.offsetTop}px`, width: `${first.offsetWidth}px`, height: '20px', background: 'black', zIndex: '999999' })
+        parent.appendChild(overlay); observer.disconnect()
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    })
     await page.evaluate(outcome => {
       const first = outcome === 'long' ? '第 1 题\n' + Array.from({ length: 40 }, (_, index) => `条件 ${index + 1}`).join('\n') : '第 1 题\n求 $2x+3=11$ 中的 x。'
       const rest = outcome === 'multicard' ? '\n\n' + Array.from({ length: 12 }, (_, index) => `第 ${index + 2} 题\n计算 ${index}+1。`).join('\n\n') : ''
@@ -271,6 +282,13 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await new Promise(resolve => setTimeout(resolve, 200))
       assert.equal(await page.evaluate(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success')), false, 'a clipped first question is not recorded as visible')
       return
+    }
+    if (outcome === 'partial_overlay') {
+      await page.waitForSelector('#synthetic-partial-overlay')
+      await new Promise(resolve => setTimeout(resolve, 350))
+      assert.equal(await page.evaluate(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success')), false, 'partial occlusion must not be recorded as a fully visible question')
+      await page.$eval('#synthetic-partial-overlay', node => node.remove())
+      await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success'))
     }
     if (outcome === 'multicard') await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(metric => metric.operation === 'recognition_first_content' && metric.outcome === 'success'))
     if (outcome === 'overlay') {
@@ -317,6 +335,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (outcome === 'preclaim_disconnect_stop') {
       await page.evaluate(() => window.__endPhotoStream())
       await page.waitForSelector('[aria-label="整页识别进度"] .photo-agent-action:not(:disabled)')
+      if (width >= 1024) { const enabled = await page.evaluate(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === '框选单题' && !button.disabled)); assert.equal(enabled, false, 'uncertain whole-page recognition fences manual cropping') }
       await new Promise(resolve => setTimeout(resolve, 1000))
       assert.equal(writes.filter(path => path.endsWith('/presentation')).length, 0, 'view position does not advance the batch while the request is uncertain')
       await page.click('[aria-label="整页识别进度"] .photo-agent-action')

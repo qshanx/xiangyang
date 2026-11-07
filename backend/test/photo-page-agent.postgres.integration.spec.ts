@@ -167,6 +167,44 @@ test('a stop received before registration fences the same transcription request'
   } finally { await f.close() }
 })
 
+test('combined acquisition observes a stop before its transaction and does not mutate the batch', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  const reached = deferred(), release = deferred()
+  let pending: Promise<any> | undefined
+  try {
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    const before = await f.photos.readBatch(f.user.id, batch.id)
+    const command = { expectedBatchRevision: before.revision, requestId: randomUUID() }
+    const original = f.photos.acquisition.bind(f.photos)
+    ;(f.photos as any).acquisition = async (...args: any[]) => { reached.resolve(); await release.promise; return (original as any)(...args) }
+    pending = f.agent.transcribeStream(f.user.id, batch.pages[0].id, command, true, () => {})
+    await reached.promise
+    await f.agent.cancel(f.user.id, batch.pages[0].id, command)
+    release.resolve()
+    const result = await pending
+    assert.equal(result.transcribeCancelled, true)
+    assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
+    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } }), 0)
+    assert.equal(f.calls.length, 0)
+  } finally { release.resolve(); await pending?.catch(() => undefined); await f.close() }
+})
+
+test('combined replay of a legacy transcription never changes the acquisition', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id, requestId = randomUUID()
+    f.setResponse({ reason: '题面不清楚' }, 'report_uncertain')
+    const outcome = await f.transcribe(batch, requestId)
+    assert.equal(outcome.pages[0].agent?.status, 'uncertain')
+    const before = await f.photos.readBatch(f.user.id, batch.id)
+    const count = await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } })
+    await assert.rejects(f.agent.transcribeStream(f.user.id, pageId, { expectedBatchRevision: before.revision, requestId }, true, () => {}), /请求编号已用于其他内容/)
+    assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
+    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } }), count)
+  } finally { await f.close() }
+})
+
 test('a late stop cannot overwrite an earlier terminal transcription receipt', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
@@ -637,6 +675,7 @@ test('crashed expired page runs recover on reload and a new request; old receipt
     await f.prisma.photoStudyReceipt.create({ data: { userId: f.user.id, operation, requestId: oldId, fingerprint: 'crashed-synthetic-run', result: { status: 'running' } } })
     batch = await f.photos.readBatch(f.user.id, batch.id)
     assert.equal(batch.pages[0].agent?.status, 'failed')
+    assert.deepEqual(await f.agent.readTranscriptionOutcome(f.user.id, batch.pages[0].id, oldId), { status: 'failed' }, 'an expired receipt is terminal even before another request takes over')
     const restarted = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs)
     batch = await restarted.transcribe(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() })
     assert.equal(batch.pages[0].agent?.status, 'ready'); assert.equal(batch.candidates.length, 1)

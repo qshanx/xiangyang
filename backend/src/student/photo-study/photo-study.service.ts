@@ -25,6 +25,8 @@ const validRequestId = (id: unknown) => { if (typeof id !== 'string' || !/^[a-zA
 const solverFields = (card: Record<string, unknown>) => ({ title: card.title, type: card.type, options: Array.isArray(card.options) ? card.options.map(option => ({ label: option.label, content: option.content })) : card.options })
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
+export class PhotoTranscriptionStoppedBeforeAcquisition extends Error {}
+
 @Injectable()
 export class PhotoStudyService {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly notebooks: StudentNotebooksService, @Inject(PHOTO_COLLECTION_OWNER) private readonly collectionOwner: PhotoCollectionOwner, @Optional() private readonly uploads?: StudentUploadedWrongQuestionService, @Optional() private readonly references?: PhotoReferenceService) {}
@@ -297,14 +299,24 @@ export class PhotoStudyService {
     return this.changeDecision(userId, id, expectedRevision, requestId, 'intention', { mode })
   }
 
-  async acquisition(userId: number, id: string, action: 'end' | 'resume', expectedRevision: number, requestId: string): Promise<BatchView> {
+  async acquisition(userId: number, id: string, action: 'end' | 'resume', expectedRevision: number, requestId: string, transcription?: { pageId: string; requestId: string }): Promise<BatchView> {
     if (!['end', 'resume'].includes(action)) throw new BadRequestException('采集操作无效')
-    return this.changeDecision(userId, id, expectedRevision, requestId, 'acquisition', { acquisitionStatus: action === 'end' ? 'ended' : 'collecting' })
+    return this.changeDecision(userId, id, expectedRevision, requestId, 'acquisition', { acquisitionStatus: action === 'end' ? 'ended' : 'collecting' }, transcription)
   }
 
-  private async changeDecision(userId: number, id: string, expectedRevision: number, requestId: string, operation: string, data: { mode?: PhotoMode; acquisitionStatus?: string }): Promise<BatchView> {
+  private async changeDecision(userId: number, id: string, expectedRevision: number, requestId: string, operation: string, data: { mode?: PhotoMode; acquisitionStatus?: string }, transcription?: { pageId: string; requestId: string }): Promise<BatchView> {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
     return this.receipt(userId, `batch:${operation}:${validId(id)}`, requestId, digest({ expectedRevision, data }), async tx => {
+      if (transcription) {
+        const pageId = validId(transcription.pageId)
+        await tx.$queryRaw`SELECT id FROM photo_study_pages WHERE id = ${pageId}::uuid FOR UPDATE`
+        const page = await tx.photoStudyPage.findFirst({ where: { id: pageId, batchId: id, batch: { userId } }, select: { id: true } })
+        if (!page) throw new NotFoundException('图片不存在')
+        const stopped = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId: transcription.requestId } } })
+        if (stopped) throw new PhotoTranscriptionStoppedBeforeAcquisition()
+        const existing = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe:${pageId}`, requestId: transcription.requestId } } })
+        if (existing) throw new ConflictException('请求编号已用于其他内容')
+      }
       const batch = await this.owned(userId, id, tx)
       if (data.acquisitionStatus === 'ended') {
         const operation = `batch:model:${id}`

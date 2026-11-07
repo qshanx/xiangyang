@@ -365,7 +365,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (path.endsWith('/draft')) return void reply(null)
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/batches') && request.method() === 'POST') { batch.mode = body.mode; batch.collectionStyle = body.collectionStyle || 'batch'; batch.targetNotebookId = body.targetNotebookId; return void reply(batch) }
-    if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
+    if (path.endsWith('/agent-batch/pages') && request.method() === 'POST') { batch.pages = initialBatch().pages; batch.revision++; const result = structuredClone({ ...batch, uploadedPageId: batch.pages.at(-1).id }); if (fixture.staleUploadReceipt) { batch.pages = [{ id: 'replacement-page', order: 0, width: 1024, height: 1536 }]; batch.revision++ }; return void reply(result) }
     if (fixture.otherBatch && path.endsWith('/' + fixture.otherBatch.id)) return void reply(fixture.otherBatch)
     if (path.endsWith('/agent-batch')) {
       fixture.batchReads = (fixture.batchReads || 0) + 1
@@ -460,6 +460,19 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
   } else await fixture.open()
   return fixture
 }
+
+test('desktop keeps the original upload pending when its old receipt points to a removed page', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(1440, fixture => { fixture.batch.pages = []; fixture.staleUploadReceipt = true })
+  try {
+    const input = await f.page.waitForSelector('input[aria-label="选择题图"]')
+    await input.uploadFile(imagePath)
+    await f.page.waitForFunction(() => document.body.textContent.includes('1 张图片尚未确认上传'))
+    assert.ok(f.batchReads >= 2, 'the current batch was read after the historical receipt')
+    assert.equal(f.batch.pages[0].id, 'replacement-page')
+    assert.equal(f.writes.some(item => item.path.endsWith('/transcribe')), false)
+    assert.ok(await f.page.$('button[data-testid="discard-capture-uploads"]'), 'the original remains available for explicit recovery')
+  } finally { await f.browser.close() }
+})
 
 for (const width of [320, 390, 430, 1024, 1440]) test(`wrongbook upload, whole-page review, explicit collection and refresh at ${width}px`, { skip: !base || !chrome, timeout: 45_000 }, async () => {
   const f = await openFixture(width, fixture => { fixture.fromWrongbook = true; fixture.batch.pages = []; fixture.loseCollectionResponse = width === 390 })

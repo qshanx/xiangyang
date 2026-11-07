@@ -27,7 +27,9 @@ export function photoPagePreview(argumentsText: string, firstOnly = false): stri
         try {
           const question = JSON.parse(argumentsText.slice(start, position + 1))
           const card = decodePhotoReviewCard(question.card)
-          if (!PHOTO_PAGE_AGENT_TOOLS[0].validate?.({ questions: [question] }) && question.complete === true && Array.isArray(question.missing) && question.missing.length === 0 && card && validPhotoChoiceOptions(card.options) && (!['single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) {
+          const labels = card?.options.map(option => option.label.trim().toUpperCase()) || []
+          const contiguous = !labels.every(label => /^[A-Z]$/.test(label)) || labels.every((label, position) => label === String.fromCharCode(65 + position))
+          if (contiguous && PHOTO_PAGE_AGENT_TOOLS[0].decode({ questions: [question] }) && !PHOTO_PAGE_AGENT_TOOLS[0].validate?.({ questions: [question] }) && question.complete === true && Array.isArray(question.missing) && question.missing.length === 0 && card && validPhotoChoiceOptions(card.options) && (!['single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) {
             const number = typeof question.questionNo === 'string' && question.questionNo.trim() && question.questionNo.length <= 80 ? question.questionNo : String(index + 1)
             previews[index] = [`第 ${number} 题`, card.title, ...card.options.map(option => `${option.label}. ${option.content}`)].join('\n')
           }
