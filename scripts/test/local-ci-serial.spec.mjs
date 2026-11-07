@@ -188,3 +188,33 @@ test('failed and cancelled builds preserve existing CI proof files', async () =>
     } finally { rmSync(root, { recursive: true, force: true }) }
   }
 })
+
+test('dirty configuration diagnostic does not wait for a business check of its base commit', { timeout: 10000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-dirty-diagnostic-'))
+  const other = `${root}-other`
+  const runs = []
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    mkdirSync(join(root, 'scripts'))
+    writeFileSync(join(root, 'scripts/local-ci.sh'), `const fs=require('fs');fs.writeFileSync(process.env.TEST_MARKER,'1');if(process.env.TEST_HOLD==='1'){const t=setInterval(()=>{if(fs.existsSync(process.env.TEST_RELEASE))clearInterval(t)},20)}\n`)
+    execFileSync('git', ['add', '.'], { cwd: root })
+    execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture'], { cwd: root })
+    execFileSync('git', ['worktree', 'add', '--detach', other, 'HEAD'], { cwd: root, stdio: 'pipe' })
+    writeFileSync(join(other, 'dirty.txt'), 'uncommitted')
+    const heavyMarker = join(root, 'heavy'), diagnosticMarker = join(root, 'diagnostic'), release = join(root, 'release')
+    const heavy = startCommand(root, process.execPath, ['scripts/local-ci.sh', '--build', 'frontend'], root, { TEST_MARKER: heavyMarker, TEST_HOLD: '1', TEST_RELEASE: release })
+    runs.push(heavy)
+    await until(() => existsSync(heavyMarker))
+    const diagnostic = startCommand(root, process.execPath, ['scripts/local-ci.sh', '--check', 'config'], other, { LOCAL_CI_SCOPE: 'config', LOCAL_CI_COMPONENTS: 'config', TEST_MARKER: diagnosticMarker })
+    runs.push(diagnostic)
+    await until(() => existsSync(diagnosticMarker))
+    assert.equal((await diagnostic.done).code, 0)
+    writeFileSync(release, '1')
+    assert.equal((await heavy.done).code, 0)
+  } finally {
+    for (const run of runs) if (run.child.exitCode === null) run.child.kill('SIGTERM')
+    await Promise.all(runs.map(run => run.done))
+    rmSync(other, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -1,41 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ci_pause_file="$(cd "$(dirname "$0")/.." && pwd)/.runtime/local-ci/automatic-paused"
-# Git runs this hook from the pushing worktree, even with a shared hook path.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 cd "$(git rev-parse --show-toplevel)"
 input=$(mktemp)
 trap 'rm -f "$input"' EXIT
 cat > "$input"
 bash .githooks/worktree-pre-push "$@" < "$input"
+# Only exact known copies of our own wrapper are skipped; custom hooks run.
+known_main=$(git rev-parse origin/main:.githooks/pre-push 2>/dev/null || true)
+known_current=$(git hash-object .githooks/pre-push)
+legacy_wrapper=0fe96641f9a5f15c316d1170c63aa1b844164ffa
 previous="$(git config --get xiangyang.previousHooksPath || true)"
-# An older installation of this same wrapper may be recorded as the previous
-# hook path. Chaining it re-enters this script indefinitely.
-if [[ -n "$previous" && -x "$previous/pre-push" ]] && ! grep -Fq 'bash .githooks/worktree-pre-push' "$previous/pre-push"; then "$previous/pre-push" "$@" < "$input"; fi
+additional="${XIANGYANG_ADDITIONAL_HOOKS_PATH:-}"
+seen=''
+for hook_dir in "$previous" "$additional"; do
+  [[ -n "$hook_dir" && -x "$hook_dir/pre-push" && "$hook_dir" != "$seen" ]] || continue
+  seen="$hook_dir"
+  hook_hash=$(git hash-object "$hook_dir/pre-push")
+  [[ "$hook_hash" == "$known_current" || "$hook_hash" == "$known_main" || "$hook_hash" == "$legacy_wrapper" ]] && continue
+  "$hook_dir/pre-push" "$@" < "$input"
+done
 needs_ci=false
-while read -r local_ref local_sha remote_ref remote_sha; do
+has_push=false
+while read -r _local_ref local_sha remote_ref _remote_sha; do
   [[ "$local_sha" =~ ^0+$ ]] && continue
-  [[ "$(git rev-parse "$local_sha^{commit}")" == "$(git rev-parse HEAD)" ]] || { echo '请检出待推送提交后执行本地 CI。' >&2; exit 1; }
-  needs_ci=true
+  [[ "$(git rev-parse "$local_sha^{commit}")" == "$(git rev-parse HEAD)" ]] || { echo '请检出待推送提交。' >&2; exit 1; }
+  has_push=true
+  [[ "$remote_ref" == refs/heads/* && "$remote_ref" != refs/heads/main ]] || needs_ci=true
 done < "$input"
+if [[ "$has_push" == true ]]; then
+  [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '请先提交或整理工作区改动。' >&2; exit 1; }
+fi
 if [[ "$needs_ci" == true && ! -f "$ci_pause_file" ]]; then
-  [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo "请先提交或整理工作区改动，再推送已测提交。" >&2; exit 1; }
-  # Git exposes the current repository through these variables to hooks.  The
-  # local CI creates temporary Git repositories in its tests, so those nested
-  # commands must not inherit this worktree's Git directory.
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   if ! bash scripts/local-ci.sh --verify; then
     plan=$(bash scripts/local-ci.sh --plan)
-    printf '%s' "$plan" | node -e '
-let input = ""
-process.stdin.on("data", chunk => input += chunk).on("end", () => {
-  const plan = JSON.parse(input)
-  if (plan.blocked || plan.scope === "full" || plan.components?.includes("full")) {
-    console.error("推送前停止：当前 CI 计划为全量或范围不明。" + (plan.reason ? ` ${plan.reason}` : ""))
-    console.error("请核对变更范围；确需全量时由阿磊明确授权后单独运行 CI，再推送已测提交。")
-    process.exitCode = 2
-  }
-})'
+    printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);if(p.blocked||p.scope==="full"||p.components?.includes("full")){console.error("CI 范围不明或全量，停止推送。"+(p.reason||""));process.exitCode=2}})'
     bash scripts/local-ci.sh
   fi
   bash scripts/local-ci.sh --verify

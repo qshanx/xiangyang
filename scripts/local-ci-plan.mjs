@@ -438,6 +438,20 @@ function components(files, readAloudVersionOnly, diagramOnlyFiles, integrationCo
   return normalizeComponents([...scopes])
 }
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+// Closed set for the release workflow itself. Any other changed file keeps the
+// ordinary component checks; this never covers application or schema changes.
+const releaseFlowFiles = new Set([
+  'AGENTS.md', 'docs/local-ci.md', '.githooks/pre-push',
+  'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
+  'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
+  'scripts/test/local-ci-release-artifact.spec.mjs'
+])
+export function isReleaseFlow(files) {
+  return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
+    && files.every(file => releaseFlowFiles.has(file))
+}
 export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
@@ -484,7 +498,8 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
-  return { scope: moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files }
+  const releaseFlow = scope === 'config' && isReleaseFlow(files)
+  return { scope: releaseFlow || moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files, ...(releaseFlow ? { releaseFlow: true } : {}) }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate

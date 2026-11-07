@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { changes } from './local-ci-plan.mjs'
 import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
 import { revokedComponents, proofEnvironment, verifyCurrentProof } from './local-ci-proof.mjs'
@@ -27,7 +28,8 @@ try {
       const base = plan.base ? git('rev-parse', `${plan.base}^{commit}`) : null
       if (!base && plan.scope !== 'full') throw Error('部分 CI 缺少验证基线，不能签发证明。')
       writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
-        node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment() }))
+        node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment(),
+        checks: plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : undefined }))
       break
     }
     case 'verify': {

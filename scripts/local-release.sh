@@ -49,6 +49,7 @@ git -C "$source_dir" clean -ffdx -e .runtime/ -e backend/node_modules/ -e fronte
 build() {
   env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
     VITE_AI_LEARNING_ROUND_SURFACE="$surface" \
+    LOCAL_CI_BUILD_CACHE_ROOT="$root/.runtime/build-cache" \
     bash "$source_dir/scripts/local-ci.sh" --build "$1"
 }
 if [[ "$target" == domestic ]]; then build backend; fi

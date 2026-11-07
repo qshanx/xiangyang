@@ -10,8 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 const verifyOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--verify')
 const scope = process.env.LOCAL_CI_SCOPE || 'full'
 const components = (process.env.LOCAL_CI_COMPONENTS || scope).split(',')
-const configurationOnly = ['config', 'docs', 'partial'].includes(scope)
-  && components.every(component => ['config', 'docs'].includes(component))
+const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow'].includes(scope)
+  && components.every(component => ['config', 'docs', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow'].includes(component))
 const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : ''}.lock`)
 let child
 let ownsLock = false
@@ -20,6 +20,7 @@ let lockedHead = null
 let stopping = false
 let childReaped = false
 let diagnosticHead = null
+let dirtyDiagnostic = false
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const alive = pid => {
   try { process.kill(pid, 0); return true } catch (error) {
@@ -70,11 +71,13 @@ try {
   if (!verifyOnly) await acquire(lock)
   if (!stopping && process.argv[3] === 'scripts/local-ci.sh') {
     lockedHead = git('rev-parse', 'HEAD')
-    await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
+    // Dirty diagnostics cannot sign or revoke the clean base commit.
+    dirtyDiagnostic = process.argv.includes('--check') && !!git('status', '--porcelain', '--untracked-files=normal')
+    if (!dirtyDiagnostic) await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
   }
   if (!stopping) {
     if (lockedHead && lockedHead !== git('rev-parse', 'HEAD')) throw Error('排队期间提交变化，请重新运行本地 CI。')
-    if (process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--check')
+    if (!dirtyDiagnostic && process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--check')
       && !git('status', '--porcelain', '--untracked-files=normal')) diagnosticHead = git('rev-parse', 'HEAD')
     child = spawn(process.argv[2], process.argv.slice(3), {
       stdio: 'inherit', detached: true,
