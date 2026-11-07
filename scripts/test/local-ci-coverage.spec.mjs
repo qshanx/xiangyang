@@ -36,6 +36,12 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     assert.equal(select('frontend').status, 2)
     assert.equal(select('backend,frontend', '{"scope":"full","components":["full"]}').status, 2)
     assert.equal(select('backend,frontend', '{"scope":"frontend","components":["frontend"],"blocked":true}').status, 2)
+    const focused = { scope:'partial', components:['frontend-browser-files'], base, browserFiles:['frontend/test/example.browser.spec.mjs'] }
+    writeFileSync(join(root, '.runtime/local-ci/plan.json'), JSON.stringify(focused))
+    assert.equal(check('record', '.runtime/local-ci/plan.json').status, 2, 'missing focused-file execution log cannot be recorded')
+    writeFileSync(join(root, '.runtime/local-ci/browser-file-0.log'), 'real focused test output')
+    assert.equal(check('record', '.runtime/local-ci/plan.json').status, 0)
+    assert.deepEqual(JSON.parse(readFileSync(coverageFile, 'utf8')).checks, ['frontend-browser-files'])
     const selected = select('frontend,backend')
     assert.equal(selected.status, 0, selected.stderr)
     writeFileSync(join(root, '.runtime/local-ci/plan.json'), selected.stdout)

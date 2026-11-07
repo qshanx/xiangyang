@@ -281,3 +281,9 @@ test('real component runners execute only selected files and reject empty or fai
 test('verified textbook CLI shares the closed textbook module scope', () => {
   assert.equal(moduleComponent('backend/src/knowledge-admin/verified-textbook-import.cli.ts'), 'backend-textbook')
 })
+
+test('focused browser-file receipts never cover the whole frontend module', () => {
+  assert.equal(componentCovers('frontend-browser-files', 'frontend-student-learning'), false)
+  assert.equal(componentCovers('frontend-student-learning', 'frontend-browser-files'), false)
+  assert.deepEqual(normalizeComponents(['frontend-browser-files', 'frontend-student-learning']), ['frontend-browser-files', 'frontend-student-learning'])
+})

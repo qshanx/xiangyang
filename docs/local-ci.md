@@ -19,6 +19,8 @@ bash scripts/setup-local-ci.sh
 
 ## 修复与开发时的快速检查
 
+仅修改已登记的电脑浏览器测试文件（可含文档）时，正式自动规划只运行这些实际修改的文件和前端构建，证明标记 `frontend-browser-files` 与具体文件；源代码、依赖、配置、数据库、未登记测试、删除测试或手机文件混入时保持原规划。诊断与正式检查分别记录，失败仍阻止证明。
+
 复测一个已登记的电脑浏览器测试文件：`bash scripts/local-ci.sh --check-browser-file frontend/test/文件名.mjs`。该诊断运行该文件的全部用例，不签发发布证明；正式 CI 仍按受影响范围执行。
 
 电脑端拍题和错题本快速诊断：`bash scripts/local-ci.sh --check desktop-smoke`。只运行电脑快捷入口单测、拍题、错题本与归档浏览器用例及前端构建，不签发 CI 证明。

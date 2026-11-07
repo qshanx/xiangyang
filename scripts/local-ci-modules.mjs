@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 const frontendSuites = JSON.parse(readFileSync(new URL('./local-ci-frontend-suites.json', import.meta.url), 'utf8'))
 export const moduleComponents = ['backend-textbook', 'backend-student-learning', 'frontend-student-learning', ...Object.keys(frontendSuites.components)]
 export const componentParents = {
+  'frontend-browser-files': ['frontend'],
   'coach-prompts': ['backend'], 'read-aloud': ['backend'],
   'backend-textbook': ['backend'], 'backend-student-learning': ['backend'],
   'frontend-student-learning': ['frontend'],

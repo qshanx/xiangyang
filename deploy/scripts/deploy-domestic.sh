@@ -3,6 +3,9 @@
 set -Eeuo pipefail
 
 DEPLOY_SHA="${1:?deploy SHA is required}"
+phase_started=$SECONDS
+phase_mark() { printf '发布耗时 服务器/%s: %ss\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }
+
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/targets/domestic-production.env"
@@ -197,6 +200,7 @@ if [[ -n "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
     node "$PROJECT_DIR/scripts/release-artifact.mjs" extract "$XIANGYANG_RELEASE_ARTIFACT_FILE" "$DEPLOY_SHA" domestic "$release_dir"
 fi
 bash "$PROJECT_DIR/deploy/scripts/ensure-pdf-runtime.sh"
+phase_mark "归档及产物校验"
 
 mkdir -p "$backend_dir" "$frontend_dir"
 mkdir -p "$public_frontend_dir"
@@ -237,10 +241,11 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 # New OCR capability is proven before the backend reads its endpoint on restart.
 # The previous OCR stays live; rollback restores its URL and removes only our candidate.
 OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" start "$release_dir" "$backup_dir"
+phase_mark "网关和 OCR 准备"
 
 (
   cd "$release_dir/backend"
-  npm ci
+  npm ci --prefer-offline --no-audit --no-fund
   node "$PROJECT_DIR/deploy/scripts/ensure-document-version-cursor-secret.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-document-version-cursor-secret"
@@ -275,6 +280,7 @@ if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
       node "$PROJECT_DIR/scripts/local-ci-build.mjs" frontend "$PROJECT_DIR/.runtime/release-build-cache" --install
   )
 fi
+phase_mark "依赖安装及客户端生成"
 
 backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
 backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
@@ -285,6 +291,7 @@ backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
 if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
   backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
 fi
+phase_mark "应用文件备份"
 
 (
   cd "$release_dir/backend"
@@ -312,6 +319,7 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
+  phase_mark "数据库准备及备份"
   node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
     "$release_dir/backend" "$backup_dir/database.dump" \
@@ -803,6 +811,7 @@ fi
 )
 
 PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" start "$release_dir" "$backup_dir"
+phase_mark "数据库处理和配套服务（包含数据库备份）"
 
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
@@ -853,6 +862,7 @@ node "$PROJECT_DIR/deploy/scripts/assert-pm2-learning-round-flag.cjs" \
   "$BACKEND_PM2_NAME" \
   "$AI_LEARNING_ROUND_ENABLED"
 pm2 save
+phase_mark "启动验收和应用切换"
 health_ok=0
 for attempt in {1..15}; do
   if curl --fail --silent --show-error \
@@ -909,4 +919,5 @@ if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
 fi
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
+phase_mark "最终验收"
 echo "备份与数据库恢复点: $backup_dir"

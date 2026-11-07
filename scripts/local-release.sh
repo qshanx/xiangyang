@@ -7,6 +7,9 @@ if [[ "$#" -lt 2 || "$#" -gt 3 || ( "$#" == 3 && "$3" != --prepare && "$3" != --
   echo '用法: bash scripts/local-release.sh domestic|domestic-frontend <main完整SHA> [--prepare（只打包）|--via-github（经 GitHub 发布）]' >&2
   exit 2
 fi
+release_started=$SECONDS
+phase_started=$SECONDS
+phase_mark() { printf '发布耗时 本机/%s: %ss\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }
 root="$PWD"
 repo=qshanx/xiangyang
 signer_config="${XDG_CONFIG_HOME:-$HOME/.config}/xiangyang/local-ci/signer.env"
@@ -37,6 +40,7 @@ check_ci() {
   node "$(pwd -P)/scripts/local-ci-attestation.mjs" verify --repository "$repo" --sha "$sha" --tree "$tree" --statuses "$state/statuses.json"
 }
 check_ci
+phase_mark "预检"
 source_dir="$state/source"
 if [[ ! -d "$source_dir/.git" ]]; then
   git clone --shared --no-checkout "$root" "$source_dir"
@@ -52,8 +56,9 @@ build() {
     LOCAL_CI_BUILD_CACHE_ROOT="$root/.runtime/build-cache" \
     bash "$source_dir/scripts/local-ci.sh" --build "$1"
 }
-if [[ "$target" == domestic ]]; then build backend; fi
+if [[ "$target" == domestic ]]; then build backend; phase_mark "后端构建"; fi
 build frontend
+phase_mark "前端构建"
 # Refuse to sign a checkout whose inputs changed while the build was running.
 bash scripts/local-ci.sh --verify
 [[ "$(git rev-parse HEAD)" == "$sha" ]] || { echo '原工作区版本已变化。' >&2; exit 1; }
@@ -63,6 +68,7 @@ artifact_digest="$(VITE_AI_LEARNING_ROUND_SURFACE="$surface" node scripts/releas
 asset="$state/$target-$artifact_digest.xyb.gz"
 mv "$temporary" "$asset"
 temporary=""
+phase_mark "复核与打包"
 echo "已生成本地构建包：$asset"
 if [[ "${3:-}" == --prepare ]]; then exit 0; fi
 
@@ -79,6 +85,8 @@ if [[ "${3:-}" != --via-github ]]; then
   fi
   check_ci
   bash deploy/scripts/send-domestic-artifact.sh "$target" "$sha" "$artifact_digest" "$asset"
+  phase_mark "上传与服务器发布"
+  printf '发布耗时 本机/总计: %ss\n' "$((SECONDS - release_started))"
   echo "本机直传并部署成功：$target $sha"
   exit 0
 fi
