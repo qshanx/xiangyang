@@ -37,7 +37,7 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -96,13 +96,21 @@ if [[ "$build_only" == true ]]; then
   echo "仅构建完成：$2/dist；未运行测试或签发发布证明。"
   exit 0
 fi
+# Normalize the same environment used by checks before considering merge reuse.
+source scripts/local-ci-env.sh
+export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
+unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
+for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
+export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
+if [[ "$#" == 0 ]] && clean && node scripts/local-ci-tree-reuse.mjs promote; then
+  exit 0
+fi
 retry_failed=false
 if node --input-type=module -e 'import {revokedComponents} from "./scripts/local-ci-proof.mjs"; process.exit(revokedComponents() === null ? 1 : 0)'; then retry_failed=true; fi
 if [[ "$diagnostic" == false ]]; then
   node scripts/local-ci-proof.mjs revoke
   rm -f "$state/success" "$state/scope" "$state/coverage.json"
 fi
-source scripts/local-ci-env.sh
 was_clean=false
 clean && was_clean=true
 report="$state/$(date +%Y%m%d-%H%M%S)-$$"
@@ -155,10 +163,7 @@ step() {
     return 1
   fi
 }
-export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
-unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
-for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
-export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
+reuse_before=
 if [[ "$diagnostic" == false ]]; then
   step repository-safety bash scripts/repository-safety-check.sh || true
 fi
@@ -195,7 +200,7 @@ frontend_checks() {
 }
 release_flow_checks() {
   local result=0
-  step release-flow node --test scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
+  step release-flow node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
   step release-shell bash -n .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/local-release.sh deploy/scripts/deploy-domestic.sh || result=1
   return "$result"
 }
@@ -230,6 +235,9 @@ module_checks() {
   if [[ "$owner" == backend ]]; then
     backend_test_dependencies
     step prisma npm --prefix backend run prisma:generate || exit 1
+    if [[ "$diagnostic" == false && "$was_clean" == true && "$LOCAL_CI_SCOPE" == partial && "$LOCAL_CI_COMPONENTS" == backend-student-learning ]]; then
+      reuse_before=$(node scripts/local-ci-tree-reuse.mjs fingerprint 2>/dev/null || true)
+    fi
     if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
     step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
     if step backend-build node scripts/local-ci-build.mjs backend && [[ "$component" == backend-student-learning ]]; then backend_browser_prepared=true; fi
@@ -261,6 +269,9 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   ci-queue)
     step ci-queue node --test scripts/test/local-ci-serial.spec.mjs || true
+    ;;
+  tree-reuse)
+    step tree-reuse node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs || true
     ;;
   release-cache)
     step release-cache node --test scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || true
@@ -374,6 +385,10 @@ if [[ "$diagnostic" == true ]]; then
   exit 0
 fi
 if [[ "$was_clean" == true ]] && clean && [[ "$(git rev-parse HEAD)" == "$sha" ]]; then
+  if [[ -n "$reuse_before" ]]; then
+    reuse_after=$(node scripts/local-ci-tree-reuse.mjs fingerprint 2>/dev/null || true)
+    if [[ "$reuse_after" == "$reuse_before" ]]; then export LOCAL_CI_TREE_REUSE_CONTEXT="$reuse_before"; fi
+  fi
   node scripts/local-ci-coverage.mjs record "$report/plan.json"
   printf '%s\n' "$LOCAL_CI_SCOPE" > "$state/scope"
   printf '%s %s\n' "$sha" "$(node --version)" > "$state/success"

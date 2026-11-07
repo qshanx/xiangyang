@@ -31,7 +31,7 @@ try {
       writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
         node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment(),
         checks: plan.components?.includes('frontend-browser-files') ? ['frontend-browser-files'] : plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : undefined,
-        browserFiles: plan.browserFiles }))
+        browserFiles: plan.browserFiles, reuseContext: /^[a-f0-9]{64}$/.test(process.env.LOCAL_CI_TREE_REUSE_CONTEXT || '') ? process.env.LOCAL_CI_TREE_REUSE_CONTEXT : undefined }))
       break
     }
     case 'verify': {

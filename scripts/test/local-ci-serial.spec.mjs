@@ -223,3 +223,33 @@ test('dirty configuration diagnostic does not wait for a business check of its b
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('same-tree merge waits for the source commit lock before checking or recording reuse', { timeout: 15000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-tree-source-lock-')), source = `${root}-source`
+  const runs = []
+  const git = (...args) => execFileSync('git', args, { cwd:root, encoding:'utf8', stdio:['ignore','pipe','pipe'] }).trim()
+  try {
+    git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid')
+    mkdirSync(join(root, 'scripts'))
+    writeFileSync(join(root, 'scripts/local-ci.sh'), `const fs=require('fs');fs.writeFileSync(process.env.TEST_MARKER,'1');if(process.env.TEST_HOLD==='1'){const t=setInterval(()=>{if(fs.existsSync(process.env.TEST_RELEASE))clearInterval(t)},20)}\n`)
+    writeFileSync(join(root, 'scripts/local-ci-proof.mjs'), 'process.exit(0)\n')
+    git('add', '.'); git('commit', '-qm', 'base')
+    const base=git('rev-parse','HEAD')
+    git('checkout','-qb','feature'); writeFileSync(join(root,'change.txt'),'change'); git('add','.'); git('commit','-qm','feature')
+    git('worktree','add','--detach',source,'HEAD')
+    git('checkout','-qb','integration-fixture',base); git('merge','--no-ff','feature','-m','merge')
+    const held=join(root,'..',`source-held-${process.pid}`), entered=join(root,'..',`target-entered-${process.pid}`), release=join(root,'..',`release-${process.pid}`)
+    for(const f of [held,entered,release]) rmSync(f,{force:true})
+    const first=startCommand(root,process.execPath,['scripts/local-ci.sh','--check','config'],source,{LOCAL_CI_SCOPE:'config',LOCAL_CI_COMPONENTS:'config',TEST_MARKER:held,TEST_HOLD:'1',TEST_RELEASE:release});runs.push(first)
+    await until(()=>existsSync(held))
+    const second=startCommand(root,process.execPath,['scripts/local-ci.sh'],root,{LOCAL_CI_SCOPE:'partial',LOCAL_CI_COMPONENTS:'backend-student-learning',TEST_MARKER:entered});runs.push(second)
+    await delay(400); assert.equal(existsSync(entered),false,'target must wait for source proof lock')
+    writeFileSync(release,'1')
+    for(const run of runs) assert.equal((await run.done).code,0)
+    assert.equal(existsSync(entered),true)
+    for(const f of [held,entered,release]) rmSync(f,{force:true})
+  } finally {
+    for(const run of runs) if(run.child.exitCode===null) run.child.kill('SIGTERM')
+    await Promise.all(runs.map(run=>run.done)); rmSync(source,{recursive:true,force:true}); rmSync(root,{recursive:true,force:true})
+  }
+})

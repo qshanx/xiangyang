@@ -28,7 +28,7 @@ const ciFiles = new Set([
   'scripts/local-ci-contract.test.mjs', 'scripts/setup-local-ci.sh',
   'scripts/publish-local-ci.sh', 'scripts/require-successful-ci.sh', 'scripts/local-ci-attestation.mjs',
   'scripts/audit-release-protection.sh', 'scripts/verified-pr.sh',
-  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs',
+  'scripts/local-ci-serial.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-tree-reuse.mjs',
   'scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs',
   'scripts/textbook-deployment-benchmark.mjs',
   'scripts/textbook-upload.mjs', 'scripts/textbook-upload-contract.cjs',
@@ -443,10 +443,10 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const releaseFlowFiles = new Set([
   'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
-  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
   'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
   'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
-  'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs', 'scripts/test/local-ci-modules.spec.mjs'
+  'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs', 'scripts/test/local-ci-modules.spec.mjs', 'scripts/test/local-ci-tree-reuse.spec.mjs'
 ])
 // Compare the whole script after removing only the exact timing statements and
 // cache-preference flags. Any other deploy change keeps the broad safety gate.
@@ -583,6 +583,15 @@ export function plan() {
       reason: '已知变更按实际影响执行部分 CI；缺少可信基线，仅证明列出的组件，不覆盖未检查范围。' }
   }
   const select = candidate => {
+    // An equal-tree merge may reuse a receipt only through the dedicated guarded
+    // promotion path. If that fails, rerun the actual merge impact, not docs-only.
+    try {
+      const parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ')
+      if (!candidate.files.length && parents.length === 3
+          && git('rev-parse', `${parents[2]}^{tree}`) === git('rev-parse', 'HEAD^{tree}')) {
+        candidate = requireFailedScope(changes(parents[1], 'merge-impact'))
+      }
+    } catch { /* Retain the original plan if this is not a readable merge. */ }
     try {
       const partial = taskPartial()
       if (partial.scope !== 'full' && (candidate.scope === 'full'
