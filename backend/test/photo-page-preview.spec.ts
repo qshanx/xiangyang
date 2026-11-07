@@ -29,6 +29,12 @@ test('preview rejects a missing question number and gaps in multiple-choice opti
   assert.equal(photoPagePreview(JSON.stringify({ questions: [withoutNumber] })), '')
   const choices = { ...question, card: { ...card, type: 'single_choice', options: [{ label: 'A', content: '1' }, { label: 'C', content: '3' }] } }
   assert.equal(photoPagePreview(JSON.stringify({ questions: [choices] })), '')
+  choices.card.options = [{ label: 'Ａ', content: '1' }, { label: 'Ｃ', content: '3' }]
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [choices] })), '')
+  choices.card.title = '从 A、B、C、D 中选择正确答案'
+  choices.card.options = [{ label: 'A', content: '1' }, { label: 'B', content: '2' }]
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [choices] })), '')
+  choices.card.title = card.title
   choices.card.options = [{ label: 'A', content: '1' }, { label: 'B', content: '2' }, { label: 'C', content: '3' }]
   assert.match(photoPagePreview(JSON.stringify({ questions: [choices] })), /B\. 2/)
 })

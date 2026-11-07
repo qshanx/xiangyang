@@ -189,6 +189,11 @@ export class PhotoPageAgentService {
         return { batchId: page.batchId, runId: '', pending: true }
       }
       if (state.status !== 'running') return { batchId: page.batchId, runId: state.runId, pending: false, outcome: state.status }
+      if (Date.parse(state.deadlineAt) <= Date.now()) {
+        await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json({ ...state, status: 'failed', message: '识别已中断，请重试或人工框选。' }) } })
+        await tx.photoStudyReceipt.updateMany({ where: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId }, data: { result: { runId: state.runId, status: 'failed' } } })
+        return { batchId: page.batchId, runId: state.runId, pending: false, outcome: 'failed' as const }
+      }
       if (page.batch.status !== 'draft') throw new ConflictException('内容已更新，请重新加载')
       const revision = page.batch.revision
       const changed = await tx.photoStudyBatch.updateMany({ where: { id: page.batchId, userId, revision, status: 'draft' }, data: { revision: { increment: 1 } } })

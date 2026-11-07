@@ -322,6 +322,7 @@ export class PhotoStudyService {
         const operation = `batch:model:${id}`
         await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`${userId}:${operation}`}, 0))`
         const budget = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: 'budget' } } })
+        if (transcription && (budget?.result as any)?.busyUntil > Date.now()) throw new ConflictException('本批次正在识别，请等待当前题目完成')
         if (budget && !((budget.result as any)?.busyUntil > Date.now())) await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation, requestId: 'budget' } }, data: { result: { startedAt: Date.now() } } })
       }
       if (data.acquisitionStatus === 'ended' && !batch.pages.length) throw new BadRequestException('请先上传题图')
