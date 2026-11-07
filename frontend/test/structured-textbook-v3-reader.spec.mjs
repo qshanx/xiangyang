@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const widths = [320, 390, 430, 1024, 1440]
+const widths = [1024, 1440]
 const root = fileURLToPath(new URL('..', import.meta.url))
 const evidence = fileURLToPath(new URL('../../.runtime/v18-ui-evidence', import.meta.url))
 const image = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="160" height="90"%3E%3Cpath d="M10 80L80 10L150 80Z" fill="%23dbeafe" stroke="%232563eb" stroke-width="3"/%3E%3C/svg%3E'

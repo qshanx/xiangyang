@@ -9,7 +9,7 @@ const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_P
 const imagePath = fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
 const image = readFileSync(imagePath)
 
-for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024,'garden'],[1440,'garden'],[320,'smart-blue'],[390,'smart-blue'],[430,'smart-blue'],[1024,'smart-blue'],[1440,'smart-blue']]) test(`boxed review to original study, draft isolation and scrolling ${width} ${theme}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
+for (const [width, theme] of [[1024,'garden'], [1440,'garden'], [1024,'smart-blue'], [1440,'smart-blue']]) test(`boxed review to original study, draft isolation and scrolling ${width} ${theme}`, { skip: !base || !chrome, timeout: 40000 }, async () => {
  await withVoiceReceiver(async ({ setupVoice, received }) => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox', ...voiceBrowserArgs] })
@@ -37,7 +37,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    page.on('pageerror',error=>{pageErrors.push(error.message);if(pageErrors.length>5)pageErrors.shift()})
    page.on('requestfailed',request=>record({event:'requestfailed',path:new URL(request.url()).pathname,error:request.failure()?.errorText}))
    await setupVoice(page)
-   if(width===320)await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
+   if(width===1024)await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}])
    await page.evaluateOnNewDocument(theme=>{localStorage.setItem('xy-token','photo-inline-test');localStorage.setItem('xy-role','student');localStorage.setItem('xy-student-style-theme',theme)},theme)
    await page.setRequestInterception(true)
    page.on('request',request=>{
@@ -50,7 +50,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     if(path.endsWith('/image')||path.endsWith('/source-image'))return request.respond({status:200,contentType:'image/png',body:image})
     if(path.endsWith('/inline-batch'))return reply(batch)
     if(request.method()==='POST'&&path.endsWith('/pages')){calls.push('upload:p1');batch.pages.push({id:'p1',order:0,width:1024,height:1536});batch.revision++;return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id })}
-    if(path.endsWith('/locate')){calls.push('locate:p1');releaseLocate=()=>{if(width===430&&calls.filter(call=>call==='locate:p1').length===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'框选暂时失败，请重试'})});batch.candidates=locatedCandidates;batch.revision++;return reply(batch)};locateStarted();return}
+    if(path.endsWith('/locate')){calls.push('locate:p1');releaseLocate=()=>{if(width===1024&&calls.filter(call=>call==='locate:p1').length===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'框选暂时失败，请重试'})});batch.candidates=locatedCandidates;batch.revision++;return reply(batch)};locateStarted();return}
     if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
     if(path.endsWith('/acquisition')){batch.acquisitionStatus=JSON.parse(request.postData()).action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
     if(request.method()==='PATCH'&&path.includes('/candidates/')){const c=batch.candidates.find(c=>path.includes(c.id));Object.assign(c,JSON.parse(request.postData()).patch);c.revision++;batch.revision++;calls.push(`patch:${c.id}`);return reply(batch)}
@@ -73,12 +73,12 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    assert.equal(await page.$('.inline-status,.inline-placeholder'),null,'technical page progress is not rendered as a large card')
    assert.ok(await page.$('.original-panel [role="status"]'),'image-side waiting feedback remains accessible')
    assert.equal(await page.$eval('.capture-wait',el=>getComputedStyle(el).pointerEvents),'none','waiting feedback does not intercept the image')
-   if(width===320)assert.equal(await page.$eval('.capture-wait',el=>getComputedStyle(el,'::before').animationName),'none','reduced motion disables the waiting animation')
+   if(width===1024)assert.equal(await page.$eval('.capture-wait',el=>getComputedStyle(el,'::before').animationName),'none','reduced motion disables the waiting animation')
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'waiting state fits the viewport')
    assert.deepEqual(calls,['upload:p1','locate:p1'],'upload and a single locate run without premature recognition or teaching')
    checkpoint='release locate and wait for enabled boxes'
    await releaseLocate()
-   if(width===430){
+   if(width===1024){
     await page.waitForSelector('.original-panel .capture-retry button:not(:disabled)')
     assert.equal(await page.$('.inline-study'),null,'failed locating does not create an empty teaching panel')
     assert.equal(await page.$eval('.simple-empty button',el=>el.disabled),false,'failed locating preserves manual selection')
@@ -187,7 +187,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
    assert.deepEqual(calls.filter(c=>c.startsWith('recognize:')),['recognize:c1','recognize:c2'])
    const voice=await page.$('.photo-session-coach textarea[aria-label="给教练的消息"]');assert.ok(voice,'the original independent coaching page preserves voice input')
    await voice.evaluate(el=>el.scrollIntoView({block:'center'}))
-   if(width===390&&theme==='garden'){
+   if(width===1440&&theme==='garden'){
     await page.waitForSelector('.photo-session-coach textarea:not([readonly])')
     // Fake microphone, real MediaRecorder/HTTP transport; ASR is the fixed receiver above.
     const loadsBeforeRecording=loads.length,teachersBeforeRecording=calls.filter(call=>call.startsWith('teacher:')).length
@@ -217,7 +217,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
  })
 })
 
-for (const width of [320,390,430,1024,1440]) test(`single intake card reaches existing review and three-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
+for (const width of [1024, 1440]) test(`single intake card reaches existing review and three-step route without repeat recognition ${width}`, { skip: !base || !chrome, timeout: 25000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox']})
  const calls=[]

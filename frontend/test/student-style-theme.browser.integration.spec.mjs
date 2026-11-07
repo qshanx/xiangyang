@@ -93,16 +93,6 @@ test('晴日绿只覆盖默认主题，切换蓝色后跨页面和刷新保持',
     assert.equal(blueCoach.sendButton, 'rgb(226, 234, 242)')
     assert.deepEqual(blueCoach.geometry, gardenCoach.geometry, 'theme selection must not change AI workspace geometry')
 
-    await page.setViewport({ width: 390, height: 844 })
-    await page.waitForSelector('.mobile-coach-title', { visible: true })
-    const mobileHeader = await page.$eval('.mobile-coach-title', title => {
-      const header = title.closest('.chat-header')
-      return { height: header.getBoundingClientRect().height, fontSize: getComputedStyle(title).fontSize,
-        buttons: Array.from(header.querySelectorAll('.mobile-history-toggle, .mobile-new-chat')).map(button => ({ width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height })) }
-    })
-    assert.ok(mobileHeader.height <= 48, '手机导航栏不超过48px')
-    assert.equal(mobileHeader.fontSize, '16px')
-    assert.ok(mobileHeader.buttons.every(button => button.width >= 44 && button.height >= 44), '缩小视觉但保留点击区域')
     await page.goto(`${baseUrl}/student/profile`, { waitUntil: 'networkidle0' })
     await page.click('[aria-label="选择界面风格"]')
     await page.waitForSelector('.style-theme-options', { visible: true })

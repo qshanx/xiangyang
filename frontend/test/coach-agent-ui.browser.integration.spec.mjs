@@ -144,7 +144,7 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const surface of ['ordinary', 'wrong']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const surface of ['ordinary', 'wrong']) for (const width of [1024, 1440]) {
       const { page, requests, errors } = await openFixture(browser, surface, width)
       const choice = '[data-presentation-id="question"]'
       assert.equal(await page.$$eval(`${choice} input[type="radio"]`, elements => elements.length), 5)
@@ -176,7 +176,7 @@ test('Agent UI renders both real routes in five widths and preserves scoped draf
       assert.deepEqual(errors, [])
       await page.close()
     }
-    for (const surface of ['ordinary', 'wrong']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const surface of ['ordinary', 'wrong']) for (const width of [1024, 1440]) {
       const { page, requests, errors } = await openFixture(browser, surface, width, 'smart-blue')
       const choice = '[data-presentation-id="question"]'
       await assertMixedRendering(page)
@@ -204,7 +204,7 @@ test('Cross-message replacement disables the old draft and keeps the new card su
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) {
-      const fixture = await openFixture(browser, surface, 390), { page, requests, errors } = fixture
+      const fixture = await openFixture(browser, surface, 1440), { page, requests, errors } = fixture
       const oldCard = '[data-presentation-id="question"]', newCard = '[data-presentation-id="replacement-question"]'
       await page.locator(`${oldCard} .coach-options label:nth-of-type(5)`).click()
       await page.type(`${oldCard} textarea`, '旧卡里还没提交的想法')
@@ -249,7 +249,7 @@ test('Agent choice retries reuse identity, saved receipt wins, and free text nev
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) {
-      const fixture = await openFixture(browser, surface, 390), { page, requests, errors } = fixture
+      const fixture = await openFixture(browser, surface, 1440), { page, requests, errors } = fixture
       const choice = '[data-presentation-id="question"]'
       await page.locator(`${choice} .coach-options label:nth-of-type(5)`).click()
       assert.equal(await page.$eval(`${choice} input:checked`, element => element.value), 'E')
@@ -299,7 +299,7 @@ test('v2 two independent questions use one form and request across five widths a
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const surface of ['ordinary', 'wrong']) for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+    for (const surface of ['ordinary', 'wrong']) for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) {
       t.diagnostic(`group matrix ${surface}/${theme}/${width}`)
       const { page, requests, errors } = await openFixture(browser, surface, width, theme, true)
       const card = '[data-presentation-id="question"]', first = `${card} [data-block-id="toString"]`, second = `${card} [data-block-id="pace"]`
@@ -345,7 +345,7 @@ test('group reply failure and unknown save result recover the same logical messa
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) for (const unknown of [false, true]) {
-      const fixture = await openFixture(browser, surface, 390, 'garden', true), { page, requests, errors } = fixture
+      const fixture = await openFixture(browser, surface, 1440, 'garden', true), { page, requests, errors } = fixture
       const card = '[data-presentation-id="question"]'
       await page.click(`${card} [data-block-id="toString"] .coach-options label:nth-of-type(1)`)
       await page.click(`${card} [data-block-id="pace"] .coach-options label:nth-of-type(2)`)
@@ -375,7 +375,7 @@ test('unsaved group retry keeps its identity across refresh and replacement leav
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
     for (const surface of ['ordinary', 'wrong']) {
-      const fixture = await openFixture(browser, surface, 390, 'garden', true), { page, requests, errors } = fixture
+      const fixture = await openFixture(browser, surface, 1440, 'garden', true), { page, requests, errors } = fixture
       const oldCard = '[data-presentation-id="question"]', newCard = '[data-presentation-id="replacement-question"]'
       await page.click(`${oldCard} [data-block-id="toString"] .coach-options label:nth-of-type(5)`)
       await page.click(`${oldCard} [data-block-id="pace"] .coach-options label:nth-of-type(1)`)
@@ -439,7 +439,7 @@ test('stale group history cannot erase a newer completed free chat or its pendin
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    const { page, requests, errors, holdNextHistory } = await openFixture(browser, 'ordinary', 390, 'garden', true)
+    const { page, requests, errors, holdNextHistory } = await openFixture(browser, 'ordinary', 1440, 'garden', true)
     const card = '[data-presentation-id="question"]', hold = holdNextHistory()
     try {
       await fillWaitingGroup(page)
@@ -480,7 +480,7 @@ test('parallel card pre-reads returning in reverse order cannot erase the newer 
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
   try {
-    const { page, requests, errors, holdNextHistory } = await openFixture(browser, 'ordinary', 390, 'garden', true)
+    const { page, requests, errors, holdNextHistory } = await openFixture(browser, 'ordinary', 1440, 'garden', true)
     const card = '[data-presentation-id="question"]', fill = '[data-presentation-id="fill"]', first = holdNextHistory()
     let second
     try {

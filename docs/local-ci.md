@@ -19,6 +19,8 @@ bash scripts/setup-local-ci.sh
 
 ## 修复与开发时的快速检查
 
+电脑端拍题和错题本快速诊断：`bash scripts/local-ci.sh --check desktop-smoke`。只运行电脑快捷入口单测、拍题、错题本与归档浏览器用例及前端构建，不签发 CI 证明。
+
 只需在本机生成构建产物时可运行 `bash scripts/local-ci.sh --build backend` 或 `bash scripts/local-ci.sh --build frontend`。该模式只准备锁定依赖、后端 Prisma Client 及编译产物，不启动业务服务或数据库、不运行测试、不签发/覆盖 CI 证明，也不要求安装 Chrome/PostgreSQL。它仍加入本机任务排队及 worktree 锁；不能把“仅构建完成”当成允许推送或部署。完整/部分 CI 仍核对原范围证据，测试阶段按后述复用规则执行；编译阶段可以复用 `.runtime/build-cache/` 中经校验的产物。
 
 本地发布的隔离构建与当前工作区共用构建缓存，仍逐项校验输入和产物，不匹配即重建。缓存按实际文件内容及 Node/npm/平台、构建环境参数校验，每个组件只保留一份成功产物。输入改变、缓存损坏或缺少入口时重建；构建期间源码改变、编译失败时不会留下成功缓存。该目录只保存 `dist` 和摘要，不保存 `.env`、依赖或业务数据。回退时停用缓存调用即可恢复原始编译方式，无数据库迁移。

@@ -30,7 +30,7 @@
 ## TEST-COACH-SINGLE-VOICE-ENTRY-001
 
 - 来源：[#1066 输入区纠正](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6379011293)，阿磊要求为反复重加语音按钮建立防回归。
-- 资产：`frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`。两个辅导页在手机320/390/430、电脑1024/1440检查只有一个输入框、没有独立“按住说话”或语音/录音按钮；拍题页另以双主题、横屏、真实 MediaRecorder 与 HTTP 接收器验证空格/触摸录音、回填、手动发送及取消/切阶段/离页保护。短空格仍可输入，权限和可用性失败继续降级文字。
+- 资产：`frontend/test/wrong-question-coach-entry.browser.integration.spec.mjs`。辅导页以电脑尺寸检查输入框和语音交互；拍题页以双主题、真实 MediaRecorder 与 HTTP 接收器验证录音回填和手动发送。手机专项用例按阿磊要求移除，移动端行为未验证。短空格仍可输入，权限和可用性失败继续降级文字。
 - 执行：`bash scripts/local-ci.sh` 按受影响学习组件分流。ASR 内容与业务回复受控，不代表真实供应商转写或手机真机验收。测试资产存在不代表当前版本已通过，实际结果留在 Issue。
 
 ## TEST-PHOTO-INDEPENDENT-CHOICE-001
@@ -102,7 +102,7 @@
 
 ### TEST-CI-MOBILE-REFRESH-001
 
-- 来源：[#1066 原生离页确认复现](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6158809640)；资产：`frontend/test/mobile-release.browser.integration.spec.mjs` 的手机多图收录/刷新原用例。
+- 来源：[#1066 原生离页确认复现](https://github.com/qshanx/xiangyang/issues/1066#issuecomment-6158809640)；原手机多图收录/刷新用例已按阿磊要求移除；对应手机路径目前没有自动化验证。
 - 规则：明确刷新须处理原生beforeunload，并以新导航后的新GET验证完成批次；不能误用收录follow-up响应或悬置promise。只有该刷新期间的beforeunload可确认，其他dialog/处理失败仍断言失败；原图片、两题身份、唯一收录/核对、刷新恢复与布局断言不变。
 - 实际红绿：仅观察CDP即原例红、beforeunload后无导航；合成首次completed GET延迟1秒同样红。仅改驱动后同延迟输入1/1通过，去除临时注入后原完整文件连续两轮6/6、0skip/cancel、exit0（14666/10126ms）；8秒等待/60秒用例未增。属于真实浏览器+合成HTTP集成，不是生产代码修复；新固定提交统一CI另验。
 
@@ -139,7 +139,7 @@
 - #1101 合成样本的手机/电脑补正与完成截图、HTTP/PG 回读及源码指纹：[固定证据](docs/acceptance/photo-two-entry/results/issue1101-20261024/manifest.json)。实际运行结果与发布版本继续记在 Issue，不代表线上人工验收。
 
 - 真实持久化资产：`backend/test/wrongbook-organizer.browser.postgres.integration.spec.ts`，由 `backend-student-learning` 门禁在临时 loopback PostgreSQL 上发现，须显式设置 `WRONGBOOK_ORGANIZER_BROWSER=1` 激活Chrome/Vite路径；无浏览器的常规后端检查不隐式启动。使用合成学生、真实 Vue/Chrome→JWT/Nest/Prisma，覆盖单题收录自动返回、1440/390px列表加入已有本/新建本、刷新后的归属和学科回读、原题学习字段不变；仅AI供应商确定化，不操作真人账号或生产。结果以对应提交原始回执为准，不是人工验收。
-- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`。2026-10-24 按确认的列表归本流程增量覆盖手机/电脑下拉“整理错题”入口及键盘、原工具栏切换/恢复、列表直接选题、已有/新建本加入、失败重试、取消不写入、刷新和原题字段保护；合成身份的双主题五宽及44px/不溢出检查，不修改真实账号主题。收录成功改为直接返回错题本，不再要求独立归档页；未知学科保留未分类。
+- 同一来源及Element Plus组件合同。资产：`frontend/test/wrongbook-subject-archive.browser.integration.spec.mjs`。2026-10-24 按确认的列表归本流程增量覆盖电脑下拉“整理错题”入口及键盘、原工具栏切换/恢复、列表直接选题、已有/新建本加入、失败重试、取消不写入、刷新和原题字段保护；合成身份的双主题电脑尺寸及44px/不溢出检查，不修改真实账号主题。收录成功改为直接返回错题本，不再要求独立归档页；未知学科保留未分类。
 - 层级/状态：真实页面浏览器+受控HTTP，最终本轮执行结果见 #1066；新用例存在不代表已通过。同文件覆盖从单题裁框确认到收录返回、成功响应丢失后的权威回读和恢复已收录草稿不自动启动学习。历史归档组件原native缺el-select红绿及13528ms的2/2结果仅对应旧流程，不作为列表新路径证明；旧独立手工直进教练样例不作为当前收录路径证明。既有题卡详情归本用例仍保留；真实后端与Computer Use验收单列，不以受控HTTP替代。
 
 ## #28 PeriodicLearningSummary 自动化

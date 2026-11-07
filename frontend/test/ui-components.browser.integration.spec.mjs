@@ -7,7 +7,7 @@ import { accessSync, constants, realpathSync } from 'node:fs'
 
 // Real Vue components and the existing serve-only UI fixture. This verifies
 // presentation and component events; it is not backend or production evidence.
-test('正式组件合同：双主题、答案事件、完成反馈路由与桌面手机布局', { timeout: 90_000 }, async () => {
+test('正式组件合同：双主题、答案事件、完成反馈路由与电脑布局', { timeout: 90_000 }, async () => {
   const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
     || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '')
   assert.ok(chromeExecutablePath, '组件浏览器专项需要 CHROME_EXECUTABLE_PATH；缺少浏览器不能视为通过')
@@ -86,7 +86,7 @@ test('正式组件合同：双主题、答案事件、完成反馈路由与桌�
     await page.click('[data-voice-status="error"]')
     assert.ok(await page.$('.voice-availability'))
 
-    for (const width of [1440, 1024, 430, 390, 320]) {
+    for (const width of [1440, 1024]) {
       await page.setViewport({ width, height: 1000 })
       const geometryByTheme = []
       for (const theme of ['garden', 'smart-blue']) {
@@ -145,7 +145,7 @@ test('正式组件合同：双主题、答案事件、完成反馈路由与桌�
       assert.deepEqual(geometryByTheme[1], geometryByTheme[0], `${width}px 切换主题应保持组件几何`)
     }
 
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     const closesBefore = Number(await page.$eval('[data-testid="feedback-close-count"]', element => element.textContent))
     await openFeedback(page, 'lesson')
     assert.match(await page.$eval('.gf-changes', element => element.textContent), /课时学习.*已完成/s)
@@ -157,30 +157,15 @@ test('正式组件合同：双主题、答案事件、完成反馈路由与桌�
     assert.doesNotMatch(await page.$eval('.gf-changes', element => element.textContent), /正确率|NaN|%/)
     assert.match(await page.$eval('.gf-next', element => element.textContent), /暂未同步/)
     const unsynced = await readFeedbackLayout(page)
-    assert.equal(unsynced.cardFits && unsynced.buttonsFit, true, `无计数反馈在手机中应完整可用：${JSON.stringify(unsynced)}`)
+    assert.equal(unsynced.cardFits && unsynced.buttonsFit, true, `无计数反馈在电脑端应完整可用：${JSON.stringify(unsynced)}`)
     await page.click('.growth-feedback-overlay', { offset: { x: 4, y: 4 } })
     await page.waitForSelector('.growth-feedback-overlay', { hidden: true })
     assert.equal(Number(await page.$eval('[data-testid="feedback-close-count"]', element => element.textContent)), closesBefore + 2)
 
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
-    for (const width of [320, 390]) {
-      await page.setViewport({ width, height: 568 })
-      await openFeedback(page, 'lesson-long')
-      const longFeedback = await readFeedbackLayout(page)
-      assert.equal(longFeedback.cardFits && longFeedback.buttonsFit, true, `${width}x568 长标题反馈应局部滚动、保持卡片和按钮宽度：${JSON.stringify(longFeedback)}`)
-      assert.equal(await page.$eval('.growth-feedback-card', card => card.scrollHeight > card.clientHeight && getComputedStyle(card).overflowY === 'auto'), true, '长反馈内容应在卡片内纵向滚动')
-      const motion = await page.$eval('.growth-feedback-card', card => ({ animation: getComputedStyle(card).animationDuration, transition: getComputedStyle(card).transitionDuration }))
-      assert.equal(motion.animation, '0s', 'reduced-motion 下完成反馈不应播放缩放动画')
-      assert.ok(motion.transition.split(',').every(duration => parseFloat(duration) <= 0.00001), 'reduced-motion 保留现有 Meadow <= .01ms 的过渡兜底')
-      await page.$eval('.gf-btn-tertiary', button => button.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
-      assert.equal(await page.$eval('.gf-btn-tertiary', button => {
-        const box = button.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight
-      }), true, '短屏滚动后继续按钮应可见可点击')
-      await page.click('.gf-btn-tertiary')
-      await page.waitForSelector('.growth-feedback-overlay', { hidden: true })
-    }
+
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }])
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
 
     for (const [kind, button, route] of [
       ['lesson', '.gf-btn-primary', '/student/practice'],

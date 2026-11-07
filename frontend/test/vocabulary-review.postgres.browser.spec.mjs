@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdir } from 'node:fs/promises'
 const base = process.env.VOCABULARY_ACCEPTANCE_URL
-test('真实数据库浏览器：草稿恢复、错题订正、一次辨义、复习日期与移动端', { skip: !base, timeout: 90_000 }, async () => {
+test('真实数据库浏览器：草稿恢复、错题订正、一次辨义与复习日期', { skip: !base, timeout: 90_000 }, async () => {
   assert.equal(new URL(base).hostname, '127.0.0.1')
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
@@ -33,7 +33,7 @@ test('真实数据库浏览器：草稿恢复、错题订正、一次辨义、�
     await page.click('.pause'); await page.waitForSelector('.paused-state'); await page.click('.paused-state .primary')
     await page.waitForSelector('.result.incorrect'); await page.click('.result .primary')
     await page.waitForSelector('.context-options button')
-    await page.setViewport({ width: 390, height: 844 })
+    await page.setViewport({ width: 1440, height: 900 })
     await page.click('.context-options button:nth-child(2)'); await page.click('.answer-form .primary')
     await page.waitForFunction(() => document.querySelector('.answer-form h2')?.textContent === '再辨认一下词义')
     assert.equal(await page.$('.result'), null)
@@ -42,7 +42,7 @@ test('真实数据库浏览器：草稿恢复、错题订正、一次辨义、�
     await page.waitForSelector('.result.incorrect')
     assert.match(await page.$eval('.result', el => el.textContent), /不能归因/)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    await page.screenshot({ path: '.runtime/vocabulary-review/context-wrong-mobile.png', fullPage: true })
+    await page.screenshot({ path: '.runtime/vocabulary-review/context-wrong-desktop.png', fullPage: true })
     await page.click('.result .primary'); await page.waitForSelector('.completion .review-plan')
     assert.equal(await page.$$eval('.review-plan li', rows => rows.length), 2)
     const state = await (await fetch(`${base}/api/acceptance/state`)).json()

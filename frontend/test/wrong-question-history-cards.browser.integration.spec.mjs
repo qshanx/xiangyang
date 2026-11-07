@@ -30,7 +30,7 @@ test('历史题卡显示真实题型及已存答案，所有控件只读', { ski
     await server.listen()
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage(); page.setDefaultTimeout(10000)
-    await page.setViewport({ width: 390, height: 844 }); await page.setRequestInterception(true)
+    await page.setViewport({ width: 1440, height: 900 }); await page.setRequestInterception(true)
     page.on('request', request => { const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return void request.continue(); void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: history }) }) })
     await page.goto('http://127.0.0.1:55462/__history')
     await page.waitForSelector('[aria-label="历史题卡"] input')

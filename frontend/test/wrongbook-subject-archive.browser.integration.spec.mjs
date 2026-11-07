@@ -4,7 +4,7 @@ import test from 'node:test'
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJ1sAAAAASUVORK5CYII='
 
-test('列表选题在手机和电脑加入已有或新建本，失败保留选择且不改学科和原答', { skip: !base || !chrome, timeout: 45000 }, async () => {
+test('电脑列表选题加入已有或新建本，失败保留选择且不改学科和原答', { skip: !base || !chrome, timeout: 45000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   try {
@@ -71,7 +71,7 @@ test('列表选题在手机和电脑加入已有或新建本，失败保留选�
       await page.waitForSelector('.book-toolbar .list-archive', { visible: true })
       assert.equal(await page.$('.book-toolbar .command-bar'), null, '整理状态替换原工具栏，不叠加两套操作')
     }
-    for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024, 430, 390, 320]) {
+    for (const theme of ['garden', 'smart-blue']) for (const width of [1440, 1024]) {
       await page.setViewport({ width, height: 900 })
       await page.goto(`${base}/student/wrong-book?book=list&status=all`)
       await page.waitForSelector('.question-row', { visible: true })
@@ -153,8 +153,8 @@ test('单题录入确认加入后返回错题本，丢响应回读不重复收�
       if (path.endsWith('/manual-collect')) return void (readBlocked ? r.respond({ status: 503, contentType: 'application/json', body: '{}' }) : reply(batch))
       return void reply([])
     })
-    for (const [index, width] of [1440, 390, 430].entries()) {
-      candidate.status = 'located'; candidate.wrongQuestionId = null; loseResponse = width === 390; failRead = width === 430; readBlocked = false
+    for (const [index, width] of [1440, 1440, 1440].entries()) {
+      candidate.status = 'located'; candidate.wrongQuestionId = null; loseResponse = index === 1; failRead = index === 2; readBlocked = false
       await page.setViewport({ width, height: 900 })
       await page.goto(`${base}/student/photo-study?mode=collect&collectionStyle=manual_single&batch=manual-collect`)
       await page.waitForSelector('.manual-crop .manual-primary:not(:disabled)'); await page.click('.manual-crop .manual-primary')
@@ -193,7 +193,7 @@ test('收录返回列表按成功ID核对缺行，重试只读，空学科仍未
         : path === '/api/student/wrong-questions' && !missing ? [{ id: 42, questionId: 42, title: '已保存原题', notebookId: null, subject: null, resolved: false, wrongCount: 1, knowledgePoints: [] }] : []
       void r.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
     })
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       missing = true
       await page.setViewport({ width, height: 900 })
       await page.goto(`${base}/student/wrong-book?book=list&status=all&collected=42`)
@@ -238,7 +238,7 @@ test('无目标本收录后直接返回错题本，刷新保留后端学科且�
       if (path.endsWith('/image')) return void r.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
       return void reply([])
     })
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       candidate.status = 'ready'; candidate.wrongQuestionId = null; batch.status = 'draft'
       await page.setViewport({ width, height: 900 })
       await page.goto(`${base}/student/photo-study?mode=collect&batch=archive-batch`)
@@ -284,7 +284,7 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       if (path.endsWith('/8/questions') && request.method() === 'PATCH') { assert.deepEqual(JSON.parse(request.postData()), { wrongQuestionIds: [42] }); questions[1].notebookId = 8; return void reply({ success: true }) }
       return void reply([])
     })
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       await page.setViewport({ width, height: 900 })
       await page.goto(`${base}/student/wrong-book?book=list&status=all&subject=数学`)
       await page.waitForSelector('.question-row')
@@ -306,7 +306,7 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       return drawer && drawer.getBoundingClientRect().left >= -1 && drawer.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')
     })
     await page.click('[data-testid=move-question-menu]')
-    const createArchive = '#notebook-detail-more button:last-of-type'
+    const createArchive = '.create-question-notebook'
     await page.waitForSelector(createArchive, { visible: true })
     assert.equal(await page.$eval(createArchive, element => element.textContent.trim()), '新建错题本并归档')
     assert.equal(await page.$eval(createArchive, element => element.classList.contains('el-button')), true, '新增归档动作沿用 Element Plus 按钮')
@@ -314,8 +314,8 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       const rect = element.getBoundingClientRect()
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
       return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && !!hit && (hit === element || element.contains(hit))
-    }), true, '手机归档菜单必须实际可见且可由鼠标命中，不能被抽屉标题栏裁切')
-    for (const theme of ['garden', 'smart-blue']) for (const width of [320, 390, 430, 1024, 1440]) {
+    }), true, '电脑归档菜单必须实际可见且可由鼠标命中，不能被抽屉标题栏裁切')
+    for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) {
       await page.setViewport({ width, height: 900 })
       await page.$eval('[data-student-garden]', (root, theme) => { root.dataset.studentStyle = theme }, theme)
       await page.waitForFunction(() => document.querySelector('.notebook-detail-drawer')?.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running'))
@@ -334,9 +334,9 @@ test('同一选择器可按固定学科和未分类查看，详情新建本只�
       assert.equal(await page.$eval(action, element => element === document.activeElement && element.matches(':focus-visible') && parseFloat(getComputedStyle(element).outlineWidth) >= 2), true, '新建归档按钮键盘焦点可见')
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     }
-    await page.setViewport({ width: 390, height: 900 })
-    await page.waitForSelector('#notebook-detail-more')
-    if (await page.$eval('[data-testid=move-question-menu]', element => element.getAttribute('aria-expanded') !== 'true')) await page.click('[data-testid=move-question-menu]')
+    await page.setViewport({ width: 1440, height: 900 })
+    const menuOpen = await page.$eval('[data-testid=move-question-menu]', element => element.tagName === 'SUMMARY' ? element.parentElement.open : element.getAttribute('aria-expanded') === 'true')
+    if (!menuOpen) await page.click('[data-testid=move-question-menu]')
     await page.waitForSelector(createArchive, { visible: true })
     await page.click(createArchive)
     await page.waitForSelector('[aria-label="错题本名称"]', { visible: true })

@@ -8,7 +8,7 @@ const executablePath = process.env.CHROME_EXECUTABLE_PATH
 test('登录页和首页弹窗按所选身份进入正式页面', { skip: !base || !executablePath }, async () => {
   const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       for (const entry of ['/login?role=parent', '/login?role=parent&homeCoach=continue', '/login', '/login?homeCoach=continue', '/']) {
         for (const role of entry === '/' ? ['parent', 'student'] : [entry.includes('parent') ? 'parent' : 'student']) {
           const page = await browser.newPage()

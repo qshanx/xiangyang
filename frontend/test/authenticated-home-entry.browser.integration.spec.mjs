@@ -8,7 +8,7 @@ const executablePath = process.env.CHROME_EXECUTABLE_PATH
 test('访客看体验页，已登录和注册成功进入正式页面', { skip: !base || !executablePath }, async () => {
   const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
   try {
-    for (const width of [1440, 390]) {
+    for (const width of [1440]) {
       for (const role of [null, 'student', 'parent', 'teacher', 'expired']) {
         const page = await browser.newPage()
         await page.setViewport({ width, height: 900 })

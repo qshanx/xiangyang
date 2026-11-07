@@ -52,17 +52,7 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   assert.match(v2, /历史会话不会自动合并/)
 })
 
-test('AI coach collapses mobile history into a dismissible drawer', () => {
-  const coach = source('../src/views/student/AiTeacher.vue')
 
-  assert.match(coach, /const mobileHistoryOpen = ref\(false\)/)
-  assert.match(coach, /class="conversation-sidebar" :class="\{ 'mobile-open': mobileHistoryOpen \}"/)
-  assert.match(coach, /class="mobile-history-toggle"/)
-  assert.match(coach, /aria-controls="mobile-conversation-drawer"/)
-  assert.match(coach, /mobileHistoryOpen\.value = false/)
-  assert.match(coach, /\.conversation-sidebar\.mobile-open \{[\s\S]*height: min\(62dvh, 520px\)/)
-  assert.match(coach, /\.mobile-history-backdrop \{[\s\S]*inset: 54px 0 0/)
-})
 
 test('AI coach attaches a whole textbook or directly starts one routed knowledge point', () => {
   const coach = source('../src/views/student/AiTeacher.vue')

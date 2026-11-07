@@ -38,12 +38,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const suites = JSON.parse(readFileSync(resolve(root, 'scripts/core-learning-suites.json'), 'utf8'))
   const name = process.argv[2]
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
-  if (name === 'browser' && (process.env.LOCAL_CI_MODULE_COMPONENTS || process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning')) {
+  if (name === 'browser' && process.argv[3] === '--desktop-smoke') {
+    suites.browser = ['test/desktop-photo-study.browser.integration.spec.mjs', 'test/mobile-release.browser.integration.spec.mjs', 'test/wrongbook-subject-archive.browser.integration.spec.mjs']
+  }
+  if (name === 'browser' && process.argv[3] !== '--desktop-smoke' && (process.env.LOCAL_CI_MODULE_COMPONENTS || process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning')) {
     const components = process.env.LOCAL_CI_MODULE_COMPONENTS ? JSON.parse(process.env.LOCAL_CI_MODULE_COMPONENTS) : ['frontend-student-learning']
     if (!Array.isArray(components) || !components.length || components.some(c => !moduleComponents.includes(c) || !c.startsWith('frontend-'))) throw Error('无效的前端模块范围')
     suites[name] = [...new Set(normalizeComponents(components).flatMap(c => moduleBrowserTests(c, root)))].sort()
     if (!suites[name].length) throw Error('模块缺少真实浏览器验收')
-  } else if (name === 'browser') {
+  } else if (name === 'browser' && process.argv[3] !== '--desktop-smoke') {
     // A parent component must also execute newly discovered learning browsers
     // that would run in a focused child, even before the core list is updated.
     suites[name] = [...new Set([...suites[name], ...moduleBrowserTests('frontend-student-learning', root)])].sort()

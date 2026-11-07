@@ -39,7 +39,7 @@ test('指定教材和单元从原书顺序入口学习，复习独立且首次�
     assert.equal(plans.at(-1).learningMode, 'ordered')
     assert.match(await page.$eval('.learning-mode-entry', element => element.textContent), /按教材顺序学新词.*复习/s)
     assert.match(await page.$eval('.unit-action .practice', element => element.textContent), /按教材顺序/)
-    for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+    for (const [width, height] of [[1024, 768], [1440, 900]]) {
       await page.setViewport({ width, height })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 原序入口不横向溢出`)
       assert.ok(await page.$eval(width <= 1050 ? '.mobile-unit-action .practice' : '.unit-action .practice', element => { const rect = element.getBoundingClientRect(); return rect.height >= 44 && rect.top >= 0 && rect.bottom < innerHeight }), `${width}px 首屏学习主操作可见`)
@@ -54,7 +54,7 @@ test('指定教材和单元从原书顺序入口学习，复习独立且首次�
     assert.equal(rounds[0].learningMode, 'ordered')
     assert.equal(await page.$('.study-skip'), null)
     assert.ok(await page.$('.study-reveal'), '首次学习可看答案后继续，但没有跳词入口')
-    for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+    for (const [width, height] of [[1024, 768], [1440, 900]]) {
       await page.setViewport({ width, height })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px 学习页不横向溢出`)
       assert.ok(await page.$eval('.study-reveal', element => element.getBoundingClientRect().bottom <= innerHeight), `${width}px 看答案操作可达`)
@@ -86,7 +86,7 @@ test(`失效轮次等待修订后从明确恢复按钮进入后继轮次，暂�
     const query = new URLSearchParams({ grade: orderedScope.grade, edition: orderedScope.edition, volume: orderedScope.volume, unitCode: 'Unit 1', learningMode: 'ordered', roundId: 'round:invalidated' })
     await page.goto(`${baseUrl}/student/ai-teacher/vocabulary?${query}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.recover-round')
-    for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+    for (const [width, height] of [[1024, 768], [1440, 900]]) {
       await page.setViewport({ width, height })
       await page.$eval('.recover-round', element => element.scrollIntoView({ block: 'center' }))
       const button = await page.$eval('.recover-round', element => {
@@ -140,7 +140,7 @@ async function withVocabularyPage(resolve, run, theme = process.env.VOCABULARY_O
 async function saveStateScreenshots(page, state) {
   if (!process.env.VOCABULARY_ORDER_SCREENSHOT_DIR) return
   await mkdir(process.env.VOCABULARY_ORDER_SCREENSHOT_DIR, { recursive: true })
-  for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+  for (const [width, height] of [[1024, 768], [1440, 900]]) {
     await page.setViewport({ width, height })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px ${state} 不横向溢出`)
     await page.screenshot({ path: path.join(process.env.VOCABULARY_ORDER_SCREENSHOT_DIR, `${state}-${width}.png`), fullPage: true })
@@ -158,8 +158,6 @@ test('旧混合轮次只能明确继续原轮次，不能因切换到原序另�
     await page.goto(`${baseUrl}/student/ai-teacher/vocabulary`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.existing-round button')
     assert.equal(await page.$eval('.learning-mode-entry button', element => element.getAttribute('aria-pressed')), 'true')
-    await page.setViewport({ width: 320, height: 640 })
-    assert.ok(await page.$eval('.existing-round button', element => { const rect = element.getBoundingClientRect(); return rect.top >= 0 && rect.bottom < document.querySelector('.mobile-bottom-navigation').getBoundingClientRect().top }), '手机首屏能继续已有轮次')
     await saveStateScreenshots(page, 'existing-round')
     await page.click('.existing-round button')
     await page.waitForSelector('.study-card')
@@ -382,7 +380,7 @@ for (const theme of ['teacher', 'admin']) {
       await page.waitForSelector(`${submit}:not([disabled])`)
       assert.deepEqual(reads, [{}], '首次读取没有筛选参数；fixture 不验证服务端 recent200')
       await page.evaluate(value => { document.documentElement.dataset.workspaceTheme = value }, theme)
-      for (const [width, height] of [[320, 640], [390, 844], [430, 932], [1024, 768], [1440, 900]]) {
+      for (const [width, height] of [[1024, 768], [1440, 900]]) {
         await page.setViewport({ width, height })
         await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))))
         await page.$eval(form, element => { element.scrollIntoView({ block: 'center', inline: 'nearest' }); element.closest('.vocabulary-manage').scrollLeft = 0 })
