@@ -299,12 +299,12 @@ export class PhotoStudyService {
     return this.changeDecision(userId, id, expectedRevision, requestId, 'intention', { mode })
   }
 
-  async acquisition(userId: number, id: string, action: 'end' | 'resume', expectedRevision: number, requestId: string, transcription?: { pageId: string; requestId: string }): Promise<BatchView> {
+  async acquisition(userId: number, id: string, action: 'end' | 'resume', expectedRevision: number, requestId: string, transcription?: { pageId: string; requestId: string; budgetToken?: string }): Promise<BatchView> {
     if (!['end', 'resume'].includes(action)) throw new BadRequestException('采集操作无效')
     return this.changeDecision(userId, id, expectedRevision, requestId, 'acquisition', { acquisitionStatus: action === 'end' ? 'ended' : 'collecting' }, transcription)
   }
 
-  private async changeDecision(userId: number, id: string, expectedRevision: number, requestId: string, operation: string, data: { mode?: PhotoMode; acquisitionStatus?: string }, transcription?: { pageId: string; requestId: string }): Promise<BatchView> {
+  private async changeDecision(userId: number, id: string, expectedRevision: number, requestId: string, operation: string, data: { mode?: PhotoMode; acquisitionStatus?: string }, transcription?: { pageId: string; requestId: string; budgetToken?: string }): Promise<BatchView> {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new BadRequestException('版本号无效')
     return this.receipt(userId, `batch:${operation}:${validId(id)}`, requestId, digest({ expectedRevision, data }), async tx => {
       if (transcription) {
@@ -322,7 +322,9 @@ export class PhotoStudyService {
         const operation = `batch:model:${id}`
         await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`${userId}:${operation}`}, 0))`
         const budget = await tx.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: 'budget' } } })
-        if (transcription && (budget?.result as any)?.busyUntil > Date.now()) throw new ConflictException('本批次正在识别，请等待当前题目完成')
+        const activeBudget = budget?.result as { token?: string; busyUntil?: number } | undefined
+        if (transcription?.budgetToken && (activeBudget?.token !== transcription.budgetToken || !(activeBudget.busyUntil! > Date.now()))) throw new ConflictException('识别已超时，请重试')
+        if (transcription && activeBudget?.busyUntil && activeBudget.busyUntil > Date.now() && activeBudget.token !== transcription.budgetToken) throw new ConflictException('本批次正在识别，请等待当前题目完成')
         if (budget && !((budget.result as any)?.busyUntil > Date.now())) await tx.photoStudyReceipt.update({ where: { userId_operation_requestId: { userId, operation, requestId: 'budget' } }, data: { result: { startedAt: Date.now() } } })
       }
       if (data.acquisitionStatus === 'ended' && !batch.pages.length) throw new BadRequestException('请先上传题图')

@@ -6,7 +6,7 @@ import { CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/
 import { StudentWrongQuestionAiAnalysisService } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
 import { PhotoStudyService, PhotoTranscriptionStoppedBeforeAcquisition } from './photo-study.service'
-import { PhotoReferenceService } from './photo-reference.service'
+import { PhotoReferenceService, type PhotoReferenceBudget } from './photo-reference.service'
 import { candidatePageIds, photoPageAgentView } from './photo-candidate-source'
 import { decodePhotoTranscribeCommand, type PhotoPageAgentView, type PhotoTranscribeCommand } from './photo-agent-contract'
 import { PHOTO_PAGE_AGENT_TOOLS, type PhotoPageProposal as Proposal } from './photo-agent-tools'
@@ -42,13 +42,17 @@ export class PhotoPageAgentService {
     if (!receipt) this.available({ ...page, batch: { ...page.batch, acquisitionStatus: 'ended' } }, command.expectedBatchRevision)
     // Compose the existing owners and receipts; never bypass decision/budget rules.
     // The acquisition receipt retains its original revision on a lost-response retry.
-    let batch
-    try { batch = await timePhotoPhase('acquisition', () => this.photos.acquisition(userId, page.batchId, 'end', command.expectedBatchRevision, acquisitionId, { pageId, requestId: command.requestId })) }
-    catch (cause) { if (!(cause instanceof PhotoTranscriptionStoppedBeforeAcquisition)) throw cause; photoTimingOutcome('cancelled'); return { ...await this.photos.readBatch(userId, page.batchId), transcribeCancelled: true } }
-    return this.transcribe(userId, pageId, { ...command, expectedBatchRevision: batch.revision }, onPreview)
+    const acquireAndTranscribe = async (signal?: AbortSignal, budget?: PhotoReferenceBudget, created?: boolean) => {
+      let batch
+      try { signal?.throwIfAborted(); batch = await timePhotoPhase('acquisition', () => this.photos.acquisition(userId, page.batchId, 'end', command.expectedBatchRevision, acquisitionId, { pageId, requestId: command.requestId, budgetToken: budget?.token })) }
+      catch (cause) { if (created && budget) await this.references.discardUnstartedBudget(userId, page.batchId, budget); if (!(cause instanceof PhotoTranscriptionStoppedBeforeAcquisition)) throw cause; photoTimingOutcome('cancelled'); return { ...await this.photos.readBatch(userId, page.batchId), transcribeCancelled: true } }
+      return this.transcribe(userId, pageId, { ...command, expectedBatchRevision: batch.revision }, onPreview, budget ? { signal, budget } : undefined)
+    }
+    if (receipt) return acquireAndTranscribe()
+    return this.references.withBudget(userId, page.batchId, page.batch.contractVersion, acquireAndTranscribe)
   }
 
-  async transcribe(userId: number, pageId: string, value: PhotoTranscribeCommand, onPreview?: (content: string, first?: string) => void) {
+  async transcribe(userId: number, pageId: string, value: PhotoTranscribeCommand, onPreview?: (content: string, first?: string) => void, held?: { signal?: AbortSignal; budget: PhotoReferenceBudget }) {
     uuid(pageId)
     const command = decodePhotoTranscribeCommand(value)
     if (!command) throw new BadRequestException('识别请求无效')
@@ -67,7 +71,7 @@ export class PhotoPageAgentService {
       return { ...result, transcribeOutcome: outcome }
     }
     this.available(initial, command.expectedBatchRevision)
-    return this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, async (budgetSignal, budget) => {
+    const executeWithBudget = async (budgetSignal?: AbortSignal, budget?: PhotoReferenceBudget) => {
       const abort = new AbortController(), cancel = () => abort.abort(budgetSignal?.reason)
       budgetSignal?.addEventListener('abort', cancel, { once: true }); if (budgetSignal?.aborted) cancel()
       const state: PageState = { version: 1, runId: randomUUID(), requestId: command.requestId, status: 'running', batchRevision: command.expectedBatchRevision + 1, deadlineAt: new Date(budget?.deadlineAt ?? Date.now() + 45_000).toISOString(), message: null }
@@ -156,7 +160,8 @@ export class PhotoPageAgentService {
       const outcome = (receipt?.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' } | undefined)?.status || 'unknown'
       if (claimed) photoTimingOutcome(outcome)
       return { ...result, transcribeOutcome: outcome }
-    })
+    }
+    return held ? executeWithBudget(held.signal, held.budget) : this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, executeWithBudget)
   }
 
   async readTranscriptionOutcome(userId: number, pageId: string, requestId: string) {
@@ -189,6 +194,7 @@ export class PhotoPageAgentService {
         return { batchId: page.batchId, runId: '', pending: true }
       }
       if (state.status !== 'running') return { batchId: page.batchId, runId: state.runId, pending: false, outcome: state.status }
+      await tx.$queryRaw`SELECT id FROM photo_study_batches WHERE id = ${page.batchId}::uuid FOR UPDATE`
       if (Date.parse(state.deadlineAt) <= Date.now()) {
         await tx.photoStudyPage.update({ where: { id: pageId }, data: { agentState: json({ ...state, status: 'failed', message: '识别已中断，请重试或人工框选。' }) } })
         await tx.photoStudyReceipt.updateMany({ where: { userId, operation: `page:transcribe:${pageId}`, requestId: state.requestId }, data: { result: { runId: state.runId, status: 'failed' } } })

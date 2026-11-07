@@ -38,3 +38,12 @@ test('preview rejects a missing question number and gaps in multiple-choice opti
   choices.card.options = [{ label: 'A', content: '1' }, { label: 'B', content: '2' }, { label: 'C', content: '3' }]
   assert.match(photoPagePreview(JSON.stringify({ questions: [choices] })), /B\. 2/)
 })
+
+test('preview respects explicit choice counts without treating mathematical points as options', () => {
+  const incomplete = { ...question, card: { ...card, title: '从 A、B、C 和 D 四项中选择正确答案', type: 'single_choice', options: [{ label: 'A', content: '1' }, { label: 'B', content: '2' }, { label: 'C', content: '3' }] } }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [incomplete] })), '')
+  const four = { ...incomplete, card: { ...incomplete.card, title: '以下四个选项中，正确的是（ ）', options: incomplete.card.options.slice(0, 2) } }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [four] })), '')
+  const calculation = { ...question, card: { ...card, title: '已知 A、B 两点坐标，求线段 AB 的长度。', type: 'short_answer', options: [] } }
+  assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
+})

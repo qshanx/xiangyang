@@ -230,6 +230,27 @@ test('combined acquisition does not alter the batch while another page owns the 
   } finally { gate.resolve(); await pending?.catch(() => undefined); await f.close() }
 })
 
+test('combined acquisition retains its budget until its own page claims transcription', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), reached = deferred(), release = deferred()
+  let pending: Promise<any> | undefined
+  try {
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    const second = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#ddd' } }).png().toBuffer()
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: second } as Express.Multer.File, randomUUID())
+    const acquire = f.photos.acquisition.bind(f.photos)
+    ;(f.photos as any).acquisition = async (...args: any[]) => { const result = await (acquire as any)(...args); reached.resolve(); await release.promise; return result }
+    pending = f.agent.transcribeStream(f.user.id, batch.pages[1].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {})
+    await reached.promise
+    const current = await f.photos.readBatch(f.user.id, batch.id)
+    await assert.rejects(f.agent.transcribe(f.user.id, batch.pages[0].id, { expectedBatchRevision: current.revision, requestId: randomUUID() }), /本批次正在识别/)
+    release.resolve()
+    const result = await pending
+    assert.equal(result.pages[1].agent?.status, 'ready')
+    assert.equal(f.calls.length, 1)
+  } finally { release.resolve(); await pending?.catch(() => undefined); await f.close() }
+})
+
 test('a late stop cannot overwrite an earlier terminal transcription receipt', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture()
   try {
@@ -251,6 +272,31 @@ test('a late stop cannot overwrite an earlier terminal transcription receipt', {
     await assert.rejects(f.agent.readTranscriptionOutcome(f.other.id, pageId, firstId), /图片不存在/)
     assert.equal(f.calls.length, 2)
   } finally { await f.close() }
+})
+
+test('stop waiting on the batch lock preserves expiry as failure', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), locked = deferred(), release = deferred(), realNow = Date.now
+  let holder: Promise<any> | undefined, stopping: Promise<any> | undefined
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id, requestId = randomUUID(), runId = randomUUID()
+    const deadline = realNow() + 60_000
+    await f.prisma.photoStudyPage.update({ where: { id: pageId }, data: { agentState: { version: 1, runId, requestId, status: 'running', deadlineAt: new Date(deadline).toISOString(), batchRevision: batch.revision, message: null } } })
+    await f.prisma.photoStudyReceipt.create({ data: { userId: f.user.id, operation: `page:transcribe:${pageId}`, requestId, fingerprint: 'synthetic', result: { runId, status: 'running' } } })
+    holder = f.prisma.$transaction(async tx => { await tx.$queryRaw`SELECT id FROM photo_study_batches WHERE id = ${batch.id}::uuid FOR UPDATE`; locked.resolve(); await release.promise }, { timeout: 15000 })
+    await locked.promise
+    stopping = f.agent.cancel(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId })
+    await eventually(async () => {
+      const rows = await f.prisma.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint AS count FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+      return rows[0].count > 0n
+    })
+    Date.now = () => deadline + 1
+    assert.equal((await f.agent.readTranscriptionOutcome(f.user.id, pageId, requestId)).status, 'failed')
+    release.resolve(); await holder
+    const result = await stopping
+    assert.equal(result.transcribeOutcome, 'failed')
+    assert.equal(result.revision, batch.revision)
+    assert.equal((await f.agent.readTranscriptionOutcome(f.user.id, pageId, requestId)).status, 'failed')
+  } finally { Date.now = realNow; release.resolve(); await holder?.catch(() => undefined); await stopping?.catch(() => undefined); await f.close() }
 })
 
 test('upload receipt identifies the actual deduplicated page across concurrent batch views', { skip: !url, timeout: 20000 }, async () => {
