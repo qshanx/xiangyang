@@ -443,10 +443,10 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const releaseFlowFiles = new Set([
   'AGENTS.md', 'docs/local-ci.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
-  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
   'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
   'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
-  'scripts/test/local-ci-release-artifact.spec.mjs'
+  'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs'
 ])
 export function isReleaseFlow(files) {
   return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
