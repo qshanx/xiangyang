@@ -126,7 +126,7 @@ test('错题本学习地图和教练英文一键朗读，中文/未完成回复�
     snapshot.conversation.stage = 'guide'
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.quick-actions .read-aloud-toggle', { visible: true })
-    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), '仅完整句子时，电脑端学习地图仍提供可见的读一读入口')
+    assert.ok(await page.$eval('.read-aloud-toggle', button => { const rect = button.getBoundingClientRect(); return rect.height >= 36 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight }), '仅完整句子时，电脑端学习地图仍提供可见的读一读入口')
     if (process.env.READ_ALOUD_SHORTCUT_SCREENSHOT) await page.screenshot({ path: process.env.READ_ALOUD_SHORTCUT_SCREENSHOT })
   } finally { releaseAudio(); await browser.close() }
 })

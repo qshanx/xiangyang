@@ -1019,7 +1019,7 @@ test('拍题输入框在双主题电脑端可录音回填且不自动发送',{sk
     }
    }
    assert.notDeepEqual(themes[0],themes[1],'输入框实际消费当前主题')
-   assert.equal(received.length,12);assert.equal(actions.length,0,'两端识别只回填草稿')
+   assert.equal(received.length,2 * viewports.length);assert.equal(actions.length,0,'双主题电脑端识别只回填草稿')
    assert.ok(received.every(item=>item.surface==='photo_session'&&item.contextId==='11111111-1111-4111-8111-111111111111'&&item.size>0))
    await client.detach()
   },true)
