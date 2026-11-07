@@ -378,7 +378,7 @@ function setBatch(view: BatchView, traceId?: string) {
   else patchQueue.load(view)
   pageId.value = view.pages.find(page => page.id === pageId.value)?.id || view.pages[0]?.id || null
   if (view.collectionStyle === 'manual_single') candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value && candidate.selected && candidate.status !== 'collected' && candidate.regions.some(region => region.pageId === pageId.value))?.id || [...view.candidates].reverse().find(candidate => candidate.selected && candidate.status !== 'collected' && candidate.regions.some(region => region.pageId === pageId.value))?.id || [...view.candidates].reverse().find(candidate => candidate.status === 'collected' && candidate.regions.some(region => region.pageId === pageId.value))?.id || null
-  else candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value)?.id || view.candidates.find(candidate => !candidate.wrongQuestionId)?.id || view.candidates[0]?.id || null
+  else candidateId.value = view.candidates.find(candidate => candidate.id === candidateId.value)?.id || (firstLoad && view.viewState?.pageId && !view.viewState.selectedCandidateId ? null : view.candidates.find(candidate => !candidate.wrongQuestionId)?.id || view.candidates[0]?.id || null)
   if (candidateId.value) selectCandidate(candidateId.value, false)
   if (view.collectionStyle === 'manual_single') { const current = view.candidates.find(item => item.id === candidateId.value); stage.value = view.status === 'completed' || current?.status === 'collected' ? 'collected' : view.pages.length ? 'crop' : 'capture' }
   else stage.value = view.acquisitionStatus === 'collecting' || (!view.candidates.length && !view.acquisitionStatus) ? 'capture' : view.pages.length ? 'review' : 'capture'
@@ -795,7 +795,7 @@ async function finishCapture(explicitCandidateId?: string) {
     }
     const pendingRetry = mode.value === 'collect' && transcribeIntents.size > 0
     const combineAcquisition = photoCombinedTranscriptionEnabled() && mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && batch.value.pages.some(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id)))
-    let view = combineAcquisition || pendingRetry ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
+    let view = combineAcquisition || pendingRetry || (mode.value === 'collect' && batch.value.acquisitionStatus === 'ended') ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
     if (mode.value === 'teacher' && selectedPageId) { selectPage(selectedPageId); if (selectedCandidateId) selectCandidate(selectedCandidateId, false) }
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
     if (mode.value === 'collect' && !manualSingle.value) { captureResumed = false; await transcribePages(pagesToLocate) }
@@ -1337,8 +1337,11 @@ async function pauseCollection() {
   if (!compactCollection.value || batch.value.status !== 'draft') { await goNotebook(); return }
   if (hasLocalChanges()) { collectionExitError.value = '请先保存或取消当前题的修改；保存失败时请先重试，暂存退出不会放弃这些内容。'; return }
   if (pendingTranscribeRecovery.value) {
+    const originalBatch = batch.value.id, originalPage = pageId.value, originalCandidate = candidateId.value
     await cancelTranscribe()
+    if (disposed || !captureIdentityCurrent() || batch.value?.id !== originalBatch) return
     if (pendingTranscribeRecovery.value) { collectionExitError.value = '识别状态尚未确认，请先停止识别后再退出。'; return }
+    if (originalPage && batch.value.pages.some(page => page.id === originalPage)) { pageId.value = originalPage; candidateId.value = originalCandidate }
   }
   const id = batch.value.id, generation = ++collectionExitGeneration
   const current = () => !disposed && captureIdentityCurrent() && batch.value?.id === id && collectionExitGeneration === generation
@@ -1431,11 +1434,12 @@ function startNew() { stage.value = 'capture' }
 async function loadMoreDrafts() { if (nextDraftOffset.value === null || loadingDrafts.value) return; loadingDrafts.value = true; try { const result = await photoStudyApi.drafts(nextDraftOffset.value); drafts.value.push(...result.items); nextDraftOffset.value = result.nextOffset } catch (cause) { error.value = photoError(cause) } finally { loadingDrafts.value = false } }
 async function refreshDrafts() { const result = await photoStudyApi.drafts(0); drafts.value = result.items; nextDraftOffset.value = result.nextOffset; if (result.items.length) stage.value = 'draft-choice' }
 function beforeUnload(event: BeforeUnloadEvent) { if (busy.value || hasLocalChanges() || viewPending.value) { event.preventDefault(); event.returnValue = '' } }
-onBeforeRouteLeave(async to => { if (internalRoutePath === to.fullPath || (recognitionSyncPending.value && !activeOperation.value && !hasLocalChanges())) { referenceRouteChanging.value = true; return }; await persistViewState(); if (!busy.value && !hasLocalChanges() && !viewPending.value) { referenceRouteChanging.value = true; return }; askLeave({ kind: 'route', path: to.fullPath }); return false })
+onBeforeRouteLeave(async to => { if (pendingTranscribeRecovery.value && internalRoutePath !== to.fullPath) { const id = batch.value?.id; await cancelTranscribe(); if (disposed || batch.value?.id !== id || pendingTranscribeRecovery.value) { error.value = '识别状态尚未确认，请先停止识别后再离开。'; return false } }; if (internalRoutePath === to.fullPath || (recognitionSyncPending.value && !activeOperation.value && !hasLocalChanges())) { referenceRouteChanging.value = true; return }; await persistViewState(); if (!busy.value && !hasLocalChanges() && !viewPending.value) { referenceRouteChanging.value = true; return }; askLeave({ kind: 'route', path: to.fullPath }); return false })
 onBeforeRouteUpdate(async to => {
   const next = { batch: typeof to.query.batch === 'string' ? to.query.batch : null, mode: validMode(to.query.mode) }
   const decision = photoRouteDecision({ batch: typeof route.query.batch === 'string' ? route.query.batch : null, mode: mode.value }, next, hasLocalChanges(), activeOperation.value, internalRoutePath === to.fullPath)
   if (decision === 'internal' || decision === 'same') return
+  if (pendingTranscribeRecovery.value || cancellingTranscribe.value) { error.value = '请先停止识别再切换草稿。'; return false }
   if (decision === 'block') { askLeave({ kind: 'route', path: to.fullPath }); return false }
   referenceRouteChanging.value = true
   try {
