@@ -1142,7 +1142,9 @@ async function retryReadRecognition() {
     const view = await photoStudyApi.batch(batch.value.id)
     setBatch(view)
     const waiting = stoppedRecognition?.batchId === view.id && view.candidates.some(item => item.id === stoppedRecognition!.candidateId && (item.status === 'recognizing' || item.revision <= stoppedRecognition!.revision))
-    if (!waiting) { stoppedRecognition = null; recognitionSyncPending.value = false; recognizedCandidate.value = null; error.value = '' }
+    const saved = recognizedCandidate.value && view.candidates.find(item => item.id === recognizedCandidate.value!.id)
+    const stale = recognizedCandidate.value && (!saved || saved.revision < recognizedCandidate.value.revision)
+    if (!waiting && !stale) { stoppedRecognition = null; recognitionSyncPending.value = false; recognizedCandidate.value = null; error.value = '' }
     stage.value = 'review'
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }

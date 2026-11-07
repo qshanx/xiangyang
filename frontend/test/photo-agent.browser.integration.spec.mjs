@@ -720,8 +720,16 @@ test('stopping during a manual candidate prevents the next manual request', { sk
     while (f.batch.pages[1].agent?.status !== 'cancelled' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(f.batch.pages[1].agent.status, 'cancelled')
     await f.page.waitForSelector('[aria-label="识别结果同步失败"]')
+    f.holdNextRecognitionRead = true
+    await f.page.click('[aria-label="识别结果同步失败"] button')
+    while (!f.releaseRecognitionRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(f.releaseRecognitionRead, 'the retry read captured the old batch')
     await f.releaseRecognize(); f.releaseRecognize = null
+    await f.click('第 1 页')
+    await f.page.waitForFunction(() => document.body.textContent.includes('迟到保存的题面'))
+    await f.releaseRecognitionRead(); f.releaseRecognitionRead = null
     await f.page.waitForSelector('[aria-label="识别结果同步失败"] button:not(:disabled)')
+    await f.page.waitForFunction(() => document.body.textContent.includes('迟到保存的题面'))
     await f.page.click('[aria-label="识别结果同步失败"] button')
     await f.page.waitForFunction(() => !document.querySelector('[aria-label="识别结果同步失败"]'))
     await f.click('第 1 页')
