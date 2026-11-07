@@ -382,6 +382,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     }
     if (path.endsWith('/acquisition')) { batch.acquisitionStatus = body.action === 'end' ? 'ended' : 'collecting'; batch.revision++; return void reply(batch) }
     if (path.endsWith('/transcribe')) {
+      if (fixture.secondPageRunningReceipt && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'running', requestId: body.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++; return void reply({ ...batch, transcribeOutcome: 'running' }) }
       if (fixture.holdSecondPage && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'running', requestId: body.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }; batch.revision++; fixture.releaseTranscribe = () => reply(batch); return }
       if (fixture.succeedSecondPage && path.includes('/agent-page-2/')) { const item = candidate(2, 'wrong'); item.source.pageId = 'agent-page-2'; batch.candidates.push(item); batch.pages[1].agent = { status: 'ready', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: null }; batch.revision++; return void reply(batch) }
       if (fixture.failSecondPage && path.includes('/agent-page-2/')) { batch.pages[1].agent = { status: 'failed', requestId: body.requestId, deadlineAt: new Date().toISOString(), message: '第二页识别失败' }; batch.revision++; return void reply(batch) }
@@ -390,6 +391,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
       batch.revision++; return void reply(batch)
     }
     if (path.endsWith('/transcribe/cancel')) { const target = batch.pages.find(item => path.includes(`/${item.id}/`)); assert.equal(body.requestId, target.agent.requestId); target.agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/recognize') && fixture.holdFirstRecognize) { fixture.releaseRecognize = () => reply({ ...batch.candidates[0], status: 'source_ready' }); return }
     if (path.endsWith('/saved-questions')) return void reply([])
     if (request.method() === 'PATCH' && path.includes('/candidates/')) { const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}`)); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
     if (path.endsWith('/save-to-book')) { if (fixture.failFavoriteOnce) { fixture.failFavoriteOnce = false; return void request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: '合成收藏失败，请重试' }) }) } const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}/`)); item.status = 'collected'; item.savedQuestionId = item.id; item.revision++; batch.revision++; if (fixture.blockReadAfterCollection || fixture.loseFavoriteResponse) fixture.blockBatchRead = true; if (fixture.loseFavoriteResponse) return void request.abort('failed'); return void reply({ candidateId: item.id, savedQuestionId: item.id }) }
@@ -694,6 +696,32 @@ test('stop remains available while an advanced correction is open on another pag
     await f.page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]') && !document.querySelector('.photo-transcription-preview'))
     assert.ok(f.releaseTranscribe, 'the original response is still held while the UI has exited recognition')
   } finally { if (f.releaseTranscribe) await f.releaseTranscribe(); await f.browser.close() }
+})
+
+test('stopping during a manual candidate prevents the next manual request', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    fixture.batch.candidates = [1, 2].map(n => ({ ...candidate(n, 'wrong'), source: null, review: null, status: 'located', card: null, regions: [{ pageId: 'agent-page', rect: { x: 0, y: 0, width: 100, height: 100 } }] }))
+    fixture.secondPageRunningReceipt = true
+    fixture.holdFirstRecognize = true
+  })
+  try {
+    await f.page.waitForSelector('.candidate-card')
+    await f.click('第 2 页')
+    await f.click('重试整页识别')
+    const deadline = Date.now() + 8000
+    while (!f.releaseRecognize && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(f.releaseRecognize, 'the first manual candidate is still in flight')
+    await f.click('停止整页识别')
+    while (f.batch.pages[1].agent?.status !== 'cancelled' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(f.batch.pages[1].agent.status, 'cancelled')
+    await f.releaseRecognize(); f.releaseRecognize = null
+    await new Promise(resolve => setTimeout(resolve, 300))
+    assert.equal(f.writes.filter(item => item.path.endsWith('/recognize')).length, 1, 'the next manual candidate must not start')
+    assert.doesNotMatch(await f.page.$eval('body', node => node.textContent), /页面或登录身份已变化/)
+  } finally { if (f.releaseRecognize) await f.releaseRecognize(); await f.browser.close() }
 })
 
 test('missing selected information reports the question without collecting it', { skip: !base || !chrome, timeout: 30_000 }, async () => {

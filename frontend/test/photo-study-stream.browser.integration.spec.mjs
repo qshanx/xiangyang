@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 390, outcome: 'stop_ready_race' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 390, outcome: 'stop_ready_race' }, { mode: 'combined', width: 390, outcome: 'running_replay_stop' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -178,10 +178,18 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       batch.pages[0].agent = { status: 'ready', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
       batch.candidates = [{ id: 'candidate-one', revision: 1, selected: true, status: 'source_ready', regions: [], wrongQuestionId: null, sessionId: null, error: null, verification: null, source: { kind: 'whole_page', pageId: batch.pages[0].id, questionKey: 'q1', questionNo: '1' }, card: { title: '已完成的题目', type: 'fill_blank', subject: '数学', userAnswer: '5', options: [] }, review: { model: { verdict: 'wrong', correctAnswer: '4', analysis: '说明。' }, current: { verdict: 'wrong', correctAnswer: '4', analysis: '说明。' }, decision: 'pending' } }, { id: 'manual-one', revision: 1, selected: true, status: 'located', regions: [{ pageId: batch.pages[0].id, rect: { x: 0, y: 0, width: 100, height: 100 } }], wrongQuestionId: null, sessionId: null, source: null, card: null }]
       await page.evaluate(result => window.__emitPhotoStream('done', result), structuredClone(batch))
-      await new Promise(resolve => setTimeout(resolve, 400))
-      assert.equal(await page.evaluate(() => window.__photoStreamRuns), 1, 'stop must prevent starting the next page')
-      assert.equal(writes.some(path => path.endsWith('/recognize')), false, 'stop must prevent starting manual candidate recognition')
+      await new Promise(resolve => setTimeout(resolve, 250))
+      const runs = await page.evaluate(() => window.__photoStreamRuns)
+      if (runs > 1) {
+        batch.pages[1].agent = { status: 'ready', requestId: 'unexpected', deadlineAt: new Date().toISOString(), message: null }
+        await page.evaluate(result => window.__emitPhotoStream('done', result), structuredClone(batch))
+        await new Promise(resolve => setTimeout(resolve, 250))
+      }
+      assert.equal(writes.some(path => path.endsWith('/recognize')), false, 'stop must prevent starting manual candidate recognition even if a second page were to complete')
+      assert.equal(runs, 1, 'stop must prevent starting the next page')
       await heldStopRead()
+      await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
+      assert.equal(writes.some(path => path.endsWith('/recognize')), false)
       return
     }
     if (outcome.startsWith('running_replay')) {
@@ -193,8 +201,20 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       assert.equal(retry.requestId, command.requestId)
       assert.notEqual(retry.traceId, command.traceId)
       batch.pages[0].agent = { status: 'running', requestId: command.requestId, deadlineAt: new Date(Date.now() + 45000).toISOString(), message: null }
+      if (outcome === 'running_replay_stop') {
+        holdStopRead = true
+        await page.waitForSelector('.photo-agent-action:not(:disabled)'); await page.click('.photo-agent-action')
+        const deadline = Date.now() + 3000
+        while (!heldStopRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+        assert.ok(heldStopRead)
+      }
       await page.evaluate(result => window.__emitPhotoStream('done', result), { ...structuredClone(batch), transcribeOutcome: 'running' })
       await page.waitForFunction(() => (window.__xiangyangPhotoTimings || []).some(item => item.operation === 'recognition_business_outcome' && item.outcome === 'running'))
+      if (outcome === 'running_replay_stop') {
+        await heldStopRead()
+        await page.waitForFunction(([first, second]) => { const m = window.__xiangyangPhotoTimings || []; return [first, second].every(id => m.some(item => item.operation === 'recognition_business_outcome' && item.traceId === id && item.outcome === 'cancelled')) }, {}, [command.traceId, retry.traceId])
+        return
+      }
       if (outcome === 'running_replay_takeover' || outcome === 'running_replay_missing') { receiptStatus = outcome === 'running_replay_takeover' ? 'uncertain' : null; batch.pages[0].agent = { ...batch.pages[0].agent, requestId: 'other-run', status: 'ready' } }
       else batch.pages[0].agent.status = 'ready'
       batch.acquisitionStatus = 'ended'; batch.revision++

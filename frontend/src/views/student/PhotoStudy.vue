@@ -609,7 +609,7 @@ async function transcribePages(pageIds: string[]) {
       const actual = view.pages.find(page => page.id === id)?.agent
       const businessOutcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
       for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, businessOutcome)
-      if (captureStopRequested) { transcribeIntents.delete(id); pendingTranscribeRecovery.value = transcribeIntents.size > 0; break }
+      if (captureStopRequested) { if (businessOutcome !== 'running') transcribeIntents.delete(id); pendingTranscribeRecovery.value = transcribeIntents.size > 0; break }
       if (businessOutcome === 'running') { pendingTranscribeRecovery.value = true; stage.value = 'review'; break }
       transcribeIntents.delete(id)
       pendingTranscribeRecovery.value = transcribeIntents.size > 0
@@ -666,7 +666,7 @@ async function cancelTranscribe() {
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
     for (const traceId of tracked?.traceIds || []) recordPhotoBusinessOutcome(traceId, outcome)
-    transcribeGeneration++; captureRunEpoch++; captureSubmitEpoch++; captureSubmitting.value = false; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
+    transcribeGeneration++; captureRunEpoch++; captureSubmitEpoch++; captureSubmitting.value = false; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; recognizingCandidateId.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
     if (adjusting.value) patchQueue.reconcile(view)
     else { setBatch(view); stage.value = 'review' }
     busy.value = false; activity.value = ''; error.value = view.transcribeCancelled || outcome === 'cancelled' ? '已停止识别，可重新识别或人工框选。' : ''
@@ -795,8 +795,9 @@ async function finishCapture(explicitCandidateId?: string) {
     const candidates = mode.value === 'teacher' ? view.candidates.filter(item => item.id === candidateId.value) : view.candidates
     const unfinished = candidates.filter(item => !item.source && (item.status === 'located' || item.status === 'failed' || item.status === 'source_ready' && ['failed', 'unsolvable', 'cancelled'].includes(item.referenceStatus || '')) && !item.sessionId && !item.wrongQuestionId)
     for (const [index, candidate] of unfinished.entries()) {
+      if (captureStopRequested || captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return
       activity.value = `正在识别第 ${view.candidates.findIndex(item => item.id === candidate.id) + 1} 题（${index + 1} / ${unfinished.length}）…`
-      try { const result = await recognizeCandidate(candidate); if (result.error) error.value = result.error; if (result.error?.includes('10分钟预算')) break } catch (cause) { error.value = photoError(cause); if (recognitionSyncPending.value || error.value.includes('10分钟预算')) break }
+      try { const result = await recognizeCandidate(candidate, captureEpoch); if (captureStopRequested || captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return; if (result.error) error.value = result.error; if (result.error?.includes('10分钟预算')) break } catch (cause) { if (captureStopRequested || captureEpoch !== captureRunEpoch || disposed || !captureIdentityCurrent()) return; error.value = photoError(cause); if (recognitionSyncPending.value || error.value.includes('10分钟预算')) break }
     }
     if (recognitionSyncPending.value) { stage.value = 'review'; return }
     if (mode.value === 'collect' && selectedPageId && !error.value) {
@@ -1107,9 +1108,9 @@ async function splitCandidateFrame(id: string) {
   finally { busy.value = false; activity.value = '' }
 }
 function addMaterial(id: string) { const item = batch.value?.candidates.find(candidate => candidate.id === id), page = currentPage.value; if (!item || !page || !canEditPhotoRegion(imageStates[page.id])) return; queue(id, { regions: [...item.regions, { role: 'material', pageId: page.id, rect: { x: 0, y: 0, width: page.width, height: page.height } }] }) }
-async function recognizeCandidate(candidate: CandidateView) {
+async function recognizeCandidate(candidate: CandidateView, captureEpoch?: number) {
   const batchId = batch.value!.id
-  const current = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId
+  const current = () => !disposed && captureIdentityCurrent() && batch.value?.id === batchId && (captureEpoch === undefined || captureEpoch === captureRunEpoch)
   recognizingCandidateId.value = candidate.id
   try {
     const result = await photoStudyApi.recognize(candidate)
@@ -1117,9 +1118,9 @@ async function recognizeCandidate(candidate: CandidateView) {
     recognizedCandidate.value = result
     activity.value = '正在同步识别结果…'
     try { const view = await photoStudyApi.batch(batchId); if (!current()) throw new Error('页面或登录身份已变化，已停止同步识别结果。'); setBatch(view); recognizedCandidate.value = null }
-    catch (cause) { recognitionSyncPending.value = true; stage.value = 'review'; throw cause }
+    catch (cause) { if (current()) { recognitionSyncPending.value = true; stage.value = 'review' }; throw cause }
     return result
-  } finally { recognizingCandidateId.value = null }
+  } finally { if (captureEpoch === undefined || captureEpoch === captureRunEpoch) recognizingCandidateId.value = null }
 }
 async function retryReadRecognition() {
   if (!batch.value || !recognitionSyncPending.value || activeOperation.value) return
