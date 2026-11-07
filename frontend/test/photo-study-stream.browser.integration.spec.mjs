@@ -198,7 +198,8 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await page.waitForSelector('.recognition-recovery button:not(:disabled)')
       await page.click('.recognition-recovery button')
       await page.waitForFunction(() => window.__photoStreamRuns === 2)
-      await page.waitForSelector('.photo-agent-action:not(:disabled)') // Only the first stop handler's finally can re-enable this control.
+      await page.waitForSelector('[aria-label="整页识别进度"] .photo-agent-action:not(:disabled)') // Only the first stop handler's finally can re-enable this control.
+      assert.equal(writes.some(path => path.endsWith('/transcribe/cancel')), false)
       assert.match(await page.$eval('body', node => node.textContent), /已完成的题目/)
       return
     }

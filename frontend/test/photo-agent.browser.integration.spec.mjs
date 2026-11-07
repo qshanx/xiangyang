@@ -392,7 +392,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
       batch.revision++; return void reply(batch)
     }
     if (path.endsWith('/transcribe/cancel')) { const target = batch.pages.find(item => path.includes(`/${item.id}/`)); assert.equal(body.requestId, target.agent.requestId); target.agent.status = 'cancelled'; batch.revision++; if (fixture.holdCancel) { const snapshot = structuredClone(batch); fixture.releaseCancel = () => reply(snapshot); return }; return void reply(batch) }
-    if (path.endsWith('/recognize') && fixture.holdRecognitionRead) { fixture.holdNextRecognitionRead = true; return void reply({ ...batch.candidates[0], status: 'source_ready', card: { ...candidate(1, 'wrong').card, title: '旧临时题面' } }) }
+    if (path.endsWith('/recognize') && fixture.holdRecognitionRead) { fixture.holdNextRecognitionRead = true; return void reply({ ...batch.candidates[0], revision: 2, status: 'source_ready', card: { ...candidate(1, 'wrong').card, title: '旧临时题面' } }) }
     if (path.endsWith('/recognize') && fixture.holdFirstRecognize) { fixture.releaseRecognize = () => reply({ ...batch.candidates[0], status: 'source_ready' }); return }
     if (path.endsWith('/saved-questions')) return void reply([])
     if (request.method() === 'PATCH' && path.includes('/candidates/')) { const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}`)); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
@@ -743,7 +743,7 @@ test('stopping clears a transient manual candidate while its batch refresh is de
     const deadline = Date.now() + 8000
     while (!f.releaseRecognitionRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
     assert.ok(f.releaseRecognitionRead, 'manual recognition returned while its batch refresh is held')
-    f.batch.candidates[0] = { ...candidate(1, 'wrong'), card: { ...candidate(1, 'wrong').card, title: '最新权威题面' } }
+    f.batch.candidates[0] = { ...candidate(1, 'wrong'), revision: 2, card: { ...candidate(1, 'wrong').card, title: '最新权威题面' } }
     f.batch.revision++
     await f.click('停止整页识别')
     await f.page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
@@ -772,7 +772,7 @@ test('stopping clears a failed manual recognition sync after loading the authori
     const deadline = Date.now() + 8000
     while (!f.rejectRecognitionRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
     assert.ok(f.rejectRecognitionRead)
-    f.batch.candidates[0] = { ...candidate(1, 'wrong'), card: { ...candidate(1, 'wrong').card, title: '最新权威题面' } }
+    f.batch.candidates[0] = { ...candidate(1, 'wrong'), revision: 2, card: { ...candidate(1, 'wrong').card, title: '最新权威题面' } }
     f.batch.revision++
     await f.click('停止整页识别')
     while (!f.releaseCancel && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
@@ -785,6 +785,40 @@ test('stopping clears a failed manual recognition sync after loading the authori
     await f.click('第 1 页')
     await f.page.waitForFunction(() => document.body.textContent.includes('最新权威题面'))
     assert.doesNotMatch(await f.page.$eval('body', node => node.textContent), /旧临时题面/)
+  } finally { if (f.releaseRecognitionRead) await f.releaseRecognitionRead(); if (f.releaseCancel) await f.releaseCancel(); await f.browser.close() }
+})
+
+test('a stale stop receipt preserves a newer manual candidate for retry', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    fixture.batch.candidates = [1, 2].map(n => ({ ...candidate(n, 'wrong'), source: null, review: null, status: 'located', card: null, regions: [{ pageId: 'agent-page', rect: { x: 0, y: 0, width: 100, height: 100 } }] }))
+    fixture.secondPageRunningReceipt = true
+    fixture.holdRecognitionRead = true
+    fixture.holdCancel = true
+  })
+  try {
+    await f.page.waitForSelector('.candidate-card')
+    await f.click('第 2 页')
+    await f.click('重试整页识别')
+    const deadline = Date.now() + 8000
+    while (!f.rejectRecognitionRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(f.rejectRecognitionRead)
+    await f.click('停止整页识别')
+    while (!f.releaseCancel && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(f.releaseCancel, 'stop snapshot is captured before the recognition result is saved')
+    f.batch.candidates[0] = { ...candidate(1, 'wrong'), revision: 2, card: { ...candidate(1, 'wrong').card, title: '最新权威题面' } }
+    f.batch.revision++
+    await f.rejectRecognitionRead(); f.rejectRecognitionRead = null; f.releaseRecognitionRead = null
+    await f.page.waitForSelector('[aria-label="识别结果同步失败"]')
+    await f.releaseCancel(); f.releaseCancel = null
+    await f.page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
+    await f.page.waitForSelector('[aria-label="识别结果同步失败"] button:not(:disabled)')
+    await f.page.click('[aria-label="识别结果同步失败"] button')
+    await f.page.waitForFunction(() => !document.querySelector('[aria-label="识别结果同步失败"]'))
+    await f.click('第 1 页')
+    await f.page.waitForFunction(() => document.body.textContent.includes('最新权威题面'))
   } finally { if (f.releaseRecognitionRead) await f.releaseRecognitionRead(); if (f.releaseCancel) await f.releaseCancel(); await f.browser.close() }
 })
 
