@@ -122,7 +122,7 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 干净任务分支使用 `bash scripts/verified-pr.sh create "标题" /absolute/path/pr-body.md` 创建关联 Issue 的 PR；已获授权时以 `bash scripts/verified-pr.sh merge PR编号` 合并，入口锁定最新 main 与精确 head。任务分支推送不触发 CI，用户已有自定义推送钩子仍执行。自动独立审查为可选工具，不阻塞普通 PR。
 
-合并后在最终 main 提交运行一次实际受影响的本地 CI 和构建，登记该提交的真实证明，再部署；失败或未检查的范围必须如实说明。只涉及发布流程封闭文件集时，自动规划为 `partial` 并运行发布入口、队列、规划、缓存及契约定向测试；混入其他文件或需要恢复失败范围时使用原组件检查。诊断只运行所选项、不重复安全扫描且不签发证明；正式 CI 仍运行仓库安全扫描。
+合并后在最终 main 提交运行一次实际受影响的本地 CI 和构建，登记该提交的真实证明，再部署；失败或未检查的范围必须如实说明。只涉及发布流程封闭文件集时，自动规划为 `partial` 并运行发布入口、队列、规划、缓存及契约定向测试；服务器发布脚本只有经过逐字核对、仅增加本轮计时与 npm 缓存参数的差异可采用该范围，其他发布脚本变化、混入其他文件或需要恢复失败范围时使用原组件检查。诊断只运行所选项、不重复安全扫描且不签发证明；正式 CI 仍运行仓库安全扫描。
 
 `frontend/src/modules/chat-turn.ts` 是已审查的前端聊天生命周期模块，使用前端测试、构建及核心浏览器回归。其他 modules、路由与 API 按所属组件；鉴权与跨端公共契约按 backend、frontend。
 
