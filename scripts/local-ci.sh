@@ -32,7 +32,7 @@ if [[ "${1:-}" == --build ]]; then
 fi
 diagnostic=false
 if [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|photo-preview) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|photo-preview|pr-entry) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -54,6 +54,8 @@ if [[ "$build_only" == true ]]; then
 elif [[ "$diagnostic" == true ]]; then
   if [[ "$2" == photo-preview ]]; then
     plan='{"scope":"backend-student-learning","components":["backend-student-learning"],"base":"HEAD","reason":"仅题面预览测试，不签发发布证明"}'
+  elif [[ "$2" == pr-entry ]]; then
+    plan='{"scope":"config","components":["config"],"base":"HEAD","reason":"仅 PR 入口测试，不签发发布证明"}'
   else
     plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
   fi
@@ -238,8 +240,9 @@ case "$LOCAL_CI_SCOPE" in
     step whitespace git diff --check "$base" || true
     ;;
   config)
-    install_package backend
-    configuration_checks || true
+    if [[ "${1:-}" == --check && "${2:-}" == pr-entry ]]; then
+      step pr-entry node --test scripts/test/local-ci-verified-pr.spec.mjs
+    else install_package backend; configuration_checks || true; fi
     ;;
   frontend)
     if frontend_checks; then step browser node scripts/local-ci-stage-cache.mjs browser -- bash scripts/run-core-learning-browser.sh browser || true; fi

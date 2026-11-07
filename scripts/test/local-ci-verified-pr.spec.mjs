@@ -10,6 +10,7 @@ function run(mode, overrides = {}) {
   const root = mkdtempSync(join(tmpdir(), 'verified-pr-'))
   try {
     mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'bin'))
+    mkdirSync(join(root, 'hooks')); writeFileSync(join(root, 'hooks/pre-push'), '#!/bin/sh\n', { mode: 0o755 })
     mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
     writeFileSync(join(root, '.runtime/local-ci/scope'), 'config\n')
     writeFileSync(join(root, 'scripts/local-ci-attestation.mjs'), `import {appendFileSync} from 'node:fs';appendFileSync(process.env.CALLS,'signing-preflight\\n');if(process.env.FAIL_STEP==='signing-preflight')process.exit(1);\n`)
@@ -18,15 +19,20 @@ function run(mode, overrides = {}) {
     for (const [file, step] of [['local-ci.sh', 'verify'], ['publish-local-ci.sh', 'publish'], ['require-successful-ci.sh', 'trust']]) {
       writeFileSync(join(root, 'scripts', file), `#!/bin/bash\necho '${step}' >> "$CALLS"\n[[ "$FAIL_STEP" != '${step}' ]] || exit 1\n[[ '${step}' != verify || ! -f "$CALLS.proof-during-review" ]]\n`)
     }
-    writeFileSync(join(root, 'body.md'), '关联 #675\nCI repair\n')
+    writeFileSync(join(root, 'body.md'), overrides.DESKTOP === '1' ? '关联 #1154\n' : '关联 #675\nCI repair\n')
     writeFileSync(join(root, 'bin/git'), `#!/bin/bash
 echo "git $*" >> "$CALLS"
 case "$*" in
   'rev-parse HEAD') if [[ -f "$CALLS.head-during-review" ]]; then echo '${'b'.repeat(40)}'; else echo '${sha}'; fi ;;
-  'branch --show-current') echo codex/fixture ;;
+  'branch --show-current') if [[ -n "$BRANCH" ]]; then echo "$BRANCH"; else echo codex/fixture; fi ;;
+  'status --porcelain --untracked-files=normal') if [[ "$FAIL_STEP" == dirty ]]; then echo ' M dirty'; fi ;;
+  'config --path --get core.hooksPath') echo "$FIXTURE_HOOKS" ;;
+  'config --path --get xiangyang.previousHooksPath') exit 1 ;;
+  'hash-object '*|'rev-parse origin/main:.githooks/pre-push') echo fixture-hook ;;
   'rev-parse HEAD^{tree}') echo 'cccccccccccccccccccccccccccccccccccccccc' ;;
   'merge-base --is-ancestor origin/main '* ) [[ "$FAIL_STEP" != stale ]] ;;
   'push '* ) [[ "$FAIL_STEP" != push ]] ;;
+  '-c core.hooksPath='*' push '* ) [[ "$FAIL_STEP" != push ]] ;;
   'fetch origin main') if [[ -f "$CALLS.main-during-review" ]]; then touch "$CALLS.local-main-changed"; fi; exit 0 ;;
   *) exit 2 ;;
 esac
@@ -34,7 +40,7 @@ esac
     writeFileSync(join(root, 'bin/gh'), `#!/bin/bash
 echo "gh $*" >> "$CALLS"
 case "$*" in
-  'repo view '*) echo fixture/repo ;;
+  'repo view '*) if [[ "$DESKTOP" == 1 ]]; then echo qshanx/xiangyang; else echo fixture/repo; fi ;;
   'issue view '*) [[ "$FAIL_STEP" != issue ]] ;;
   'pr view '*'--json body'*)
     if [[ -f "$CALLS.body" && "$FAIL_STEP" == body-drift ]]; then echo '{"body":"关联 #999\\n"}'; else printf '%s\\n' "$PR_BODY_JSON"; fi
@@ -45,8 +51,8 @@ case "$*" in
 esac
 `, { mode: 0o755 })
     const calls = join(root, 'calls')
-    const result = spawnSync('bash', ['scripts/verified-pr.sh', ...(mode === 'create' ? ['create', 'CI repair', join(root, 'body.md')] : ['merge', '123'])], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GH_TOKEN: 'fixture', CALLS: calls, FAIL_STEP: '', PR_BODY_JSON: JSON.stringify({body: '关联 #675\n'}), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
+    const result = spawnSync('bash', ['scripts/verified-pr.sh', ...(overrides.DESKTOP === '1' ? ['--issue1154-desktop'] : []), ...(mode === 'create' ? ['create', 'CI repair', join(root, 'body.md')] : ['merge', '123'])], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GH_TOKEN: 'fixture', CALLS: calls, FIXTURE_HOOKS: join(root, 'hooks'), FAIL_STEP: '', PR_BODY_JSON: JSON.stringify({body: overrides.DESKTOP === '1' ? '关联 #1154\n' : '关联 #675\n'}), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
     })
     return { ...result, calls: readFileSync(calls, 'utf8') }
   } finally { rmSync(root, { recursive: true, force: true }) }
@@ -59,10 +65,25 @@ test('PR creation publishes and verifies CI before creating the PR', () => {
   assert.ok(result.calls.indexOf('git push') < result.calls.indexOf('publish'))
   assert.ok(result.calls.indexOf('trust') < result.calls.indexOf('gh pr create'))
   assert.ok(result.calls.indexOf('review\n') < result.calls.indexOf('git push'))
-  assert.match(result.calls, /review\ngit fetch origin main\nverify\ngit rev-parse HEAD\nreview-verify\ngit push/)
+  assert.match(result.calls, /review\ngit fetch origin main\nverify\ngit status --porcelain --untracked-files=normal\ngit rev-parse HEAD\nreview-verify\ngit push/)
   assert.equal(result.calls.match(/review-verify\n/g)?.length, 2)
   assert.ok(result.calls.indexOf('signing-preflight') < result.calls.indexOf('review\n'))
   assert.ok(result.calls.indexOf('review-verify') < result.calls.indexOf('gh pr create'))
+})
+test('desktop exception is limited to the authorized branch and never signs CI', () => {
+  const options = { DESKTOP: '1', BRANCH: 'codex/issue1154-desktop-stream-slice' }
+  for (const mode of ['create', 'merge']) {
+    const result = run(mode, options)
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.calls, /(?:^|\n)(?:verify|publish|trust|signing-preflight)\n/)
+    assert.ok(result.calls.includes('review\n'))
+    for (const step of ['dirty', 'review', 'review-verify', ...(mode === 'create' ? ['push'] : ['stale', 'body-drift'])]) {
+      const failed = run(mode, { ...options, FAIL_STEP: step })
+      assert.notEqual(failed.status, 0, `${mode} ${step}`)
+      assert.doesNotMatch(failed.calls, /gh pr (create|merge) /)
+    }
+  }
+  assert.notEqual(run('create', { DESKTOP: '1', BRANCH: 'codex/other' }).status, 0)
 })
 test('main, head or CI proof changes during review stop creation before push or publication', () => {
   for (const step of ['main-during-review', 'head-during-review', 'proof-during-review']) {
