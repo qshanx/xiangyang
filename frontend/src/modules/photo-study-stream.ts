@@ -4,7 +4,7 @@ import { unwrapPhotoResponse, type BatchView } from './photo-study'
 
 // A/B switch for the local benchmark candidate, independent of diagnostics.
 export const photoStreamPreviewEnabled = () => { try { return ['1', 'combined'].includes(sessionStorage.getItem('xy-photo-stream-preview') || '') } catch { return false } }
-export const photoCombinedTranscriptionEnabled = () => { try { return sessionStorage.getItem('xy-photo-stream-preview') === 'combined' } catch { return false } }
+export const photoCombinedTranscriptionEnabled = () => false
 
 export function createPhotoTranscriptionStream() {
   let active: ReturnType<typeof createWrongQuestionStream> | undefined

@@ -79,9 +79,9 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
     } finally { this.scanning = false }
   }
 
-  async withBudget<T>(userId: number, batchId: string, contractVersion: number, action: (signal?: AbortSignal, budget?: PhotoReferenceBudget, created?: boolean) => Promise<T>): Promise<T> {
+  async withBudget<T>(userId: number, batchId: string, contractVersion: number, action: (signal?: AbortSignal, budget?: PhotoReferenceBudget) => Promise<T>): Promise<T> {
     if (contractVersion < 2 || contractVersion === undefined) return action()
-    let budget: PhotoReferenceBudget, created = false
+    let budget: PhotoReferenceBudget
     while (true) {
       const acquired = await this.prisma.$transaction(async tx => {
         const operation = `batch:model:${batchId}`, requestId = 'budget', now = Date.now()
@@ -96,9 +96,9 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
         const result = { startedAt, busyUntil: deadlineAt, token }
         if (receipt) await tx.photoStudyReceipt.update({ where, data: { result } })
         else await tx.photoStudyReceipt.create({ data: { userId, operation, requestId, fingerprint: 'model-budget', result } })
-        return { budget: { startedAt, deadlineAt, token }, created: !receipt }
+        return { budget: { startedAt, deadlineAt, token } }
       })
-      if (acquired.budget) { budget = acquired.budget; created = !!acquired.created; break }
+      if (acquired.budget) { budget = acquired.budget; break }
       // Concurrent source calls remain rejected until a reference task is committed.
       const receipt = acquired.busyToken ? await this.prisma.photoStudyReceipt.findFirst({ where: { userId, operation: { startsWith: namespace }, requestId: 'current', result: { path: ['budget', 'token'], equals: acquired.busyToken } } }) : null
       const task = taskFrom(receipt?.result)
@@ -108,7 +108,7 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
     }
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(new ConflictException(timeoutMessage)), Math.max(1, budget.deadlineAt - Date.now()))
-    try { return await action(abort.signal, budget, created) }
+    try { return await action(abort.signal, budget) }
     catch (error) { if (abort.signal.aborted) throw abort.signal.reason; throw error }
     finally {
       clearTimeout(timer)
@@ -117,16 +117,6 @@ export class PhotoReferenceService implements OnModuleInit, OnModuleDestroy {
       const task = taskFrom(owner?.result)
       if (!task || !active(task)) await this.releaseBudget(userId, batchId, budget)
     }
-  }
-
-  async discardUnstartedBudget(userId: number, batchId: string, budget: PhotoReferenceBudget): Promise<void> {
-    await this.prisma.$transaction(async tx => {
-      const operation = `batch:model:${batchId}`
-      await this.lock(tx, `${userId}:${operation}`)
-      const where = { userId_operation_requestId: { userId, operation, requestId: 'budget' } }
-      const receipt = await tx.photoStudyReceipt.findUnique({ where })
-      if ((receipt?.result as { token?: string } | undefined)?.token === budget.token) await tx.photoStudyReceipt.delete({ where })
-    })
   }
 
   async createPending(tx: Tx, input: { userId: number; batchId: string; candidateId: string; source: PhotoStudySourceRecognition; regions: Region[] }, budget?: PhotoReferenceBudget): Promise<PhotoReferenceBinding> {

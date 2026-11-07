@@ -94,32 +94,28 @@ async function fixture() {
   }
 }
 
-test('combined stream preserves acquisition receipts and previews before atomic persistence', { skip: !url, timeout: 20000 }, async () => {
+test('separate acquisition streams previews before atomic persistence', { skip: !url, timeout: 20000 }, async () => {
   const f = await fixture(), gate = deferred()
   try {
     let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
     batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
-    const pageId = batch.pages[0].id, command = { expectedBatchRevision: batch.revision, requestId: randomUUID() }, previews: string[] = []
-    await assert.rejects(f.agent.transcribeStream(f.other.id, pageId, command, true, () => {}), /图片不存在/)
+    const pageId = batch.pages[0].id, before = await f.photos.readBatch(f.user.id, batch.id)
+    await assert.rejects(f.agent.transcribeStream(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {}), /组合采集已停用/)
+    assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    const command = { expectedBatchRevision: batch.revision, requestId: randomUUID() }, previews: string[] = []
+    await assert.rejects(f.agent.transcribeStream(f.other.id, pageId, command, false, () => {}), /图片不存在/)
     f.setHoldAfterQuestion(gate.promise)
-    const pending = f.agent.transcribeStream(f.user.id, pageId, command, true, content => previews.push(content))
+    const pending = f.agent.transcribeStream(f.user.id, pageId, command, false, content => previews.push(content))
     await eventually(async () => previews.some(content => content.includes('计算 1+1')))
     const running = await f.photos.readBatch(f.user.id, batch.id)
-    assert.equal(running.acquisitionStatus, 'ended')
-    assert.equal(running.pages[0].agent?.status, 'running')
-    assert.equal(running.candidates.length, 0, 'preview cannot persist partial candidates')
-    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    assert.equal(running.pages[0].agent?.status, 'running'); assert.equal(running.candidates.length, 0)
     gate.resolve()
     const ready = await pending
     assert.equal(ready.pages[0].agent?.status, 'ready'); assert.equal(ready.candidates.length, 1)
-    const replay = await f.agent.transcribeStream(f.user.id, pageId, command, true, () => {})
+    const replay = await f.agent.transcribeStream(f.user.id, pageId, command, false, () => {})
     assert.equal(replay.revision, ready.revision); assert.equal(replay.candidates[0].id, ready.candidates[0].id)
-    assert.equal(f.calls.length, 1, 'retry must not reset the acquisition or call the model again')
-    await assert.rejects(f.agent.transcribeStream(f.user.id, pageId, { ...command, expectedBatchRevision: ready.revision }, true, () => {}), /请求编号已用于其他内容/)
-    await f.prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { status: 'completed' } })
-    const completedReplay = await f.agent.transcribeStream(f.user.id, pageId, command, true, () => {})
-    assert.equal('transcribeOutcome' in completedReplay && completedReplay.transcribeOutcome, 'ready')
-    assert.equal(f.calls.length, 1, 'completed batch still returns the original command receipt')
+    assert.equal(f.calls.length, 1, 'retry does not call the model again')
   } finally { gate.resolve(); await f.close() }
 })
 
@@ -131,7 +127,7 @@ test('combined request rejects incompatible batches without changing acquisition
       batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
       const before = await f.photos.readBatch(f.user.id, batch.id)
       const count = await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } })
-      await assert.rejects(f.agent.transcribeStream(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {}), /整批收录/)
+      await assert.rejects(f.agent.transcribeStream(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {}), /组合采集已停用/)
       await assert.rejects(f.agent.cancel(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }), /识别请求已改变/)
       assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `page:transcribe-stop:${batch.pages[0].id}` } }), 0)
       assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
@@ -165,90 +161,6 @@ test('a stop received before registration fences the same transcription request'
     assert.equal(f.calls.length, 0, 'the page lock rechecks a stop that arrived after the initial receipt lookup')
     assert.equal((await f.photos.readBatch(f.user.id, next.id)).candidates.length, 0)
   } finally { await f.close() }
-})
-
-test('combined acquisition observes a stop before its transaction and does not mutate the batch', { skip: !url, timeout: 20000 }, async () => {
-  const f = await fixture()
-  const reached = deferred(), release = deferred()
-  let pending: Promise<any> | undefined
-  try {
-    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
-    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
-    const before = await f.photos.readBatch(f.user.id, batch.id)
-    const command = { expectedBatchRevision: before.revision, requestId: randomUUID() }
-    const original = f.photos.acquisition.bind(f.photos)
-    ;(f.photos as any).acquisition = async (...args: any[]) => { reached.resolve(); await release.promise; return (original as any)(...args) }
-    pending = f.agent.transcribeStream(f.user.id, batch.pages[0].id, command, true, () => {})
-    await reached.promise
-    await f.agent.cancel(f.user.id, batch.pages[0].id, command)
-    release.resolve()
-    const result = await pending
-    assert.equal(result.transcribeCancelled, true)
-    assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
-    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } }), 0)
-    assert.equal(f.calls.length, 0)
-  } finally { release.resolve(); await pending?.catch(() => undefined); await f.close() }
-})
-
-test('combined replay of a legacy transcription never changes the acquisition', { skip: !url, timeout: 20000 }, async () => {
-  const f = await fixture()
-  try {
-    const batch = await f.stage(), pageId = batch.pages[0].id, requestId = randomUUID()
-    f.setResponse({ reason: '题面不清楚' }, 'report_uncertain')
-    const outcome = await f.transcribe(batch, requestId)
-    assert.equal(outcome.pages[0].agent?.status, 'uncertain')
-    const before = await f.photos.readBatch(f.user.id, batch.id)
-    const count = await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } })
-    await assert.rejects(f.agent.transcribeStream(f.user.id, pageId, { expectedBatchRevision: before.revision, requestId }, true, () => {}), /请求编号已用于其他内容/)
-    assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
-    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation: `batch:acquisition:${batch.id}` } }), count)
-  } finally { await f.close() }
-})
-
-test('combined acquisition does not alter the batch while another page owns the model budget', { skip: !url, timeout: 20000 }, async () => {
-  const f = await fixture(), gate = deferred()
-  let pending: Promise<any> | undefined
-  try {
-    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
-    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
-    const secondImage = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#ddd' } }).png().toBuffer()
-    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: secondImage } as Express.Multer.File, randomUUID())
-    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
-    f.setHold(gate.promise)
-    pending = f.agent.transcribe(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() })
-    await eventually(async () => f.calls.length === 1)
-    const before = await f.photos.readBatch(f.user.id, batch.id)
-    const operation = `batch:acquisition:${batch.id}`
-    const count = await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation } })
-    await assert.rejects(f.agent.transcribeStream(f.user.id, batch.pages[1].id, { expectedBatchRevision: before.revision, requestId: randomUUID() }, true, () => {}), /本批次正在识别/)
-    assert.deepEqual(await f.photos.readBatch(f.user.id, batch.id), before)
-    assert.equal(await f.prisma.photoStudyReceipt.count({ where: { userId: f.user.id, operation } }), count)
-    gate.resolve()
-    const completed = await pending
-    assert.equal(completed.pages[0].agent?.status, 'ready')
-    assert.equal(completed.candidates.length, 1)
-  } finally { gate.resolve(); await pending?.catch(() => undefined); await f.close() }
-})
-
-test('combined acquisition retains its budget until its own page claims transcription', { skip: !url, timeout: 20000 }, async () => {
-  const f = await fixture(), reached = deferred(), release = deferred()
-  let pending: Promise<any> | undefined
-  try {
-    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
-    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
-    const second = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#ddd' } }).png().toBuffer()
-    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: second } as Express.Multer.File, randomUUID())
-    const acquire = f.photos.acquisition.bind(f.photos)
-    ;(f.photos as any).acquisition = async (...args: any[]) => { const result = await (acquire as any)(...args); reached.resolve(); await release.promise; return result }
-    pending = f.agent.transcribeStream(f.user.id, batch.pages[1].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, true, () => {})
-    await reached.promise
-    const current = await f.photos.readBatch(f.user.id, batch.id)
-    await assert.rejects(f.agent.transcribe(f.user.id, batch.pages[0].id, { expectedBatchRevision: current.revision, requestId: randomUUID() }), /本批次正在识别/)
-    release.resolve()
-    const result = await pending
-    assert.equal(result.pages[1].agent?.status, 'ready')
-    assert.equal(f.calls.length, 1)
-  } finally { release.resolve(); await pending?.catch(() => undefined); await f.close() }
 })
 
 test('a late stop cannot overwrite an earlier terminal transcription receipt', { skip: !url, timeout: 20000 }, async () => {

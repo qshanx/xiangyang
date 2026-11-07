@@ -44,6 +44,12 @@ test('preview respects explicit choice counts without treating mathematical poin
   assert.equal(photoPagePreview(JSON.stringify({ questions: [incomplete] })), '')
   const four = { ...incomplete, card: { ...incomplete.card, title: '以下四个选项中，正确的是（ ）', options: incomplete.card.options.slice(0, 2) } }
   assert.equal(photoPagePreview(JSON.stringify({ questions: [four] })), '')
+  for (const separator of ['或', '以及']) {
+    const explicit = { ...incomplete, card: { ...incomplete.card, title: `从 A、B、C ${separator} D 中选择正确答案` } }
+    assert.equal(photoPagePreview(JSON.stringify({ questions: [explicit] })), '')
+  }
+  const sequence = { ...incomplete, card: { ...incomplete.card, title: '下面关于等差数列前四项的说法中，正确的是（ ）' } }
+  assert.match(photoPagePreview(JSON.stringify({ questions: [sequence] })), /等差数列/)
   const calculation = { ...question, card: { ...card, title: '已知 A、B 两点坐标，求线段 AB 的长度。', type: 'short_answer', options: [] } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
 })

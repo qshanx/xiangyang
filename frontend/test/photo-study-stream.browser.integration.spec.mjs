@@ -121,7 +121,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     }
     await page.waitForFunction(() => typeof window.__emitPhotoStream === 'function')
     const command = await page.evaluate(() => window.__photoStreamCommand)
-    assert.equal(command.endAcquisition, mode === 'combined'); assert.equal(writes.some(path => path.endsWith('/acquisition')), mode !== 'combined');
+    assert.equal(command.endAcquisition, false); assert.equal(writes.some(path => path.endsWith('/acquisition')), true);
     assert.equal(command.stage, 'photo_transcribe'); assert.ok(command.requestId && command.traceId); assert.notEqual(command.traceId, command.requestId, 'diagnostic attempt identity is independent of the idempotency key')
     if (outcome.startsWith('combined_resume')) {
       await page.evaluate(() => window.__endPhotoStream())

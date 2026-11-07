@@ -5,8 +5,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { CoachAgentRunner, type CoachAgentExecution } from '../../learning-core/coach-agent/coach-agent-runner'
 import { StudentWrongQuestionAiAnalysisService } from '../student-wrong-question-ai-analysis.service'
 import { WrongQuestionAnalysisUnavailableError } from '../wrong-question-ai-errors'
-import { PhotoStudyService, PhotoTranscriptionStoppedBeforeAcquisition } from './photo-study.service'
-import { PhotoReferenceService, type PhotoReferenceBudget } from './photo-reference.service'
+import { PhotoStudyService } from './photo-study.service'
+import { PhotoReferenceService } from './photo-reference.service'
 import { candidatePageIds, photoPageAgentView } from './photo-candidate-source'
 import { decodePhotoTranscribeCommand, type PhotoPageAgentView, type PhotoTranscribeCommand } from './photo-agent-contract'
 import { PHOTO_PAGE_AGENT_TOOLS, type PhotoPageProposal as Proposal } from './photo-agent-tools'
@@ -32,27 +32,11 @@ export class PhotoPageAgentService {
     uuid(pageId)
     const command = decodePhotoTranscribeCommand(value)
     if (!command) throw new BadRequestException('识别请求无效')
-    if (!endAcquisition) return this.transcribe(userId, pageId, command, onPreview)
-    const page = await this.page(this.prisma, userId, pageId)
-    if (page.batch.mode !== 'collect' || page.batch.collectionStyle === 'manual_single' || page.batch.contractVersion < 2) throw new ConflictException('请在整批收录中结束采集后识别')
-    const stopped = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `page:transcribe-stop:${pageId}`, requestId: command.requestId } } })
-    if (stopped) { photoTimingOutcome('cancelled'); return { ...await this.photos.readBatch(userId, page.batchId), transcribeCancelled: true } }
-    const acquisitionId = digest(['transcribe-acquisition', pageId, command.requestId])
-    const receipt = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation: `batch:acquisition:${page.batchId}`, requestId: acquisitionId } } })
-    if (!receipt) this.available({ ...page, batch: { ...page.batch, acquisitionStatus: 'ended' } }, command.expectedBatchRevision)
-    // Compose the existing owners and receipts; never bypass decision/budget rules.
-    // The acquisition receipt retains its original revision on a lost-response retry.
-    const acquireAndTranscribe = async (signal?: AbortSignal, budget?: PhotoReferenceBudget, created?: boolean) => {
-      let batch
-      try { signal?.throwIfAborted(); batch = await timePhotoPhase('acquisition', () => this.photos.acquisition(userId, page.batchId, 'end', command.expectedBatchRevision, acquisitionId, { pageId, requestId: command.requestId, budgetToken: budget?.token })) }
-      catch (cause) { if (created && budget) await this.references.discardUnstartedBudget(userId, page.batchId, budget); if (!(cause instanceof PhotoTranscriptionStoppedBeforeAcquisition)) throw cause; photoTimingOutcome('cancelled'); return { ...await this.photos.readBatch(userId, page.batchId), transcribeCancelled: true } }
-      return this.transcribe(userId, pageId, { ...command, expectedBatchRevision: batch.revision }, onPreview, budget ? { signal, budget } : undefined)
-    }
-    if (receipt) return acquireAndTranscribe()
-    return this.references.withBudget(userId, page.batchId, page.batch.contractVersion, acquireAndTranscribe)
+    if (endAcquisition) throw new BadRequestException('组合采集已停用，请先结束采集')
+    return this.transcribe(userId, pageId, command, onPreview)
   }
 
-  async transcribe(userId: number, pageId: string, value: PhotoTranscribeCommand, onPreview?: (content: string, first?: string) => void, held?: { signal?: AbortSignal; budget: PhotoReferenceBudget }) {
+  async transcribe(userId: number, pageId: string, value: PhotoTranscribeCommand, onPreview?: (content: string, first?: string) => void) {
     uuid(pageId)
     const command = decodePhotoTranscribeCommand(value)
     if (!command) throw new BadRequestException('识别请求无效')
@@ -71,7 +55,7 @@ export class PhotoPageAgentService {
       return { ...result, transcribeOutcome: outcome }
     }
     this.available(initial, command.expectedBatchRevision)
-    const executeWithBudget = async (budgetSignal?: AbortSignal, budget?: PhotoReferenceBudget) => {
+    return this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, async (budgetSignal, budget) => {
       const abort = new AbortController(), cancel = () => abort.abort(budgetSignal?.reason)
       budgetSignal?.addEventListener('abort', cancel, { once: true }); if (budgetSignal?.aborted) cancel()
       const state: PageState = { version: 1, runId: randomUUID(), requestId: command.requestId, status: 'running', batchRevision: command.expectedBatchRevision + 1, deadlineAt: new Date(budget?.deadlineAt ?? Date.now() + 45_000).toISOString(), message: null }
@@ -160,8 +144,7 @@ export class PhotoPageAgentService {
       const outcome = (receipt?.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' } | undefined)?.status || 'unknown'
       if (claimed) photoTimingOutcome(outcome)
       return { ...result, transcribeOutcome: outcome }
-    }
-    return held ? executeWithBudget(held.signal, held.budget) : this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, executeWithBudget)
+    })
   }
 
   async readTranscriptionOutcome(userId: number, pageId: string, requestId: string) {
