@@ -47,7 +47,7 @@
       <p v-if="pending.length || saveError" class="notice" role="status">{{ saveError ? '题框保存失败，请重试保存后再确认。' : '正在保存题框，完成后可确认。' }}</p>
       </div>
     </section>
-    <section v-if="stage === 'review' && !showCollectionResult && (batch?.modelBudget?.paused || batch?.candidates.some(item => item.error?.includes('10分钟预算') || item.error?.includes('45秒')))" class="notice" aria-label="识别已暂停"><p>{{ inlineTeacher ? '识别已暂停，点选题框可重试。' : '识别已暂停，已完成题目与原图均已保存。可先核对可用题，或继续处理未完成题。' }}</p><button v-if="!inlineTeacher" type="button" :disabled="busy" @click="finishCapture()">继续识别未完成题目</button></section>
+    <section v-if="stage === 'review' && !showCollectionResult && (batch?.modelBudget?.paused || batch?.candidates.some(item => item.error?.includes('10分钟预算') || item.error?.includes('45秒')))" class="notice" aria-label="识别已暂停"><p>{{ inlineTeacher ? '识别已暂停，点选题框可重试。' : '识别已暂停，已完成题目与原图均已保存。可先核对可用题，或继续处理未完成题。' }}</p><button v-if="!inlineTeacher" type="button" :disabled="busy" @click="finishCapture(undefined, true)">继续识别未完成题目</button></section>
     <p v-if="compactCollection && stage === 'review' && batch?.status === 'draft'" class="collection-progress" role="status">已收录 {{ collectionSavedCount }} 道 · 待处理 {{ remainingCollectionCandidates.length }} 道 · 当前勾选 {{ remainingCollectionCandidates.filter(item => item.selected).length }} 道</p>
     <p v-if="collectionExitError" class="collection-exit-error" role="alert">{{ collectionExitError }}</p>
     <section v-if="showCollectionResult" class="notice collection-result" aria-label="收录结果" aria-live="polite">
@@ -650,7 +650,7 @@ async function cancelTranscribe() {
   if (!batch.value || cancellingTranscribe.value) return
   const running = batch.value.pages.find(page => page.agent?.status === 'running')
   const pendingIntent = transcribeIntents.entries().next().value
-  const intent = activeTranscribe.value || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null) || (pendingIntent ? { pageId: pendingIntent[0], requestId: pendingIntent[1].requestId } : null)
+  const intent = activeTranscribe.value || (pendingIntent ? { pageId: pendingIntent[0], requestId: pendingIntent[1].requestId } : null) || (running?.agent ? { pageId: running.id, requestId: running.agent.requestId } : null)
   if (!intent) return
   const batchId = batch.value.id, generation = transcribeGeneration, attempt = transcribeAttempt
   captureStopRequested = true
@@ -766,7 +766,7 @@ async function locatePages(pageIds: string[]) {
     catch (cause) { error.value = photoError(cause); if (/10分钟预算|内容已更新/.test(error.value)) break }
   }
 }
-async function finishCapture(explicitCandidateId?: string) {
+async function finishCapture(explicitCandidateId?: string, reopenBudget = false) {
   if (!await waitForViewSave()) return
   if (initializing.value || !batch.value?.pages.length || busy.value || hasLocalChanges() || failedUploads.value.length || uploadRecoveryBlocked.value) return
   const captureEpoch = ++captureRunEpoch
@@ -795,7 +795,7 @@ async function finishCapture(explicitCandidateId?: string) {
     }
     const pendingRetry = mode.value === 'collect' && transcribeIntents.size > 0
     const combineAcquisition = photoCombinedTranscriptionEnabled() && mode.value === 'collect' && !manualSingle.value && batch.value.acquisitionStatus === 'collecting' && batch.value.pages.some(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id)))
-    let view = combineAcquisition || pendingRetry || (mode.value === 'collect' && batch.value.acquisitionStatus === 'ended') ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
+    let view = combineAcquisition || pendingRetry || (mode.value === 'collect' && batch.value.acquisitionStatus === 'ended' && !reopenBudget) ? batch.value : await photoStudyApi.acquisition(batch.value, 'end'); setBatch(view)
     if (mode.value === 'teacher' && selectedPageId) { selectPage(selectedPageId); if (selectedCandidateId) selectCandidate(selectedCandidateId, false) }
     const pagesToLocate = mode.value === 'teacher' && currentPage.value ? [currentPage.value.id] : view.pages.map(page => page.id)
     if (mode.value === 'collect' && !manualSingle.value) { captureResumed = false; await transcribePages(pagesToLocate) }
@@ -1434,7 +1434,7 @@ function startNew() { stage.value = 'capture' }
 async function loadMoreDrafts() { if (nextDraftOffset.value === null || loadingDrafts.value) return; loadingDrafts.value = true; try { const result = await photoStudyApi.drafts(nextDraftOffset.value); drafts.value.push(...result.items); nextDraftOffset.value = result.nextOffset } catch (cause) { error.value = photoError(cause) } finally { loadingDrafts.value = false } }
 async function refreshDrafts() { const result = await photoStudyApi.drafts(0); drafts.value = result.items; nextDraftOffset.value = result.nextOffset; if (result.items.length) stage.value = 'draft-choice' }
 function beforeUnload(event: BeforeUnloadEvent) { if (busy.value || hasLocalChanges() || viewPending.value) { event.preventDefault(); event.returnValue = '' } }
-onBeforeRouteLeave(async to => { if (pendingTranscribeRecovery.value && internalRoutePath !== to.fullPath) { const id = batch.value?.id; await cancelTranscribe(); if (disposed || batch.value?.id !== id || pendingTranscribeRecovery.value) { error.value = '识别状态尚未确认，请先停止识别后再离开。'; return false } }; if (internalRoutePath === to.fullPath || (recognitionSyncPending.value && !activeOperation.value && !hasLocalChanges())) { referenceRouteChanging.value = true; return }; await persistViewState(); if (!busy.value && !hasLocalChanges() && !viewPending.value) { referenceRouteChanging.value = true; return }; askLeave({ kind: 'route', path: to.fullPath }); return false })
+onBeforeRouteLeave(async to => { if (pendingTranscribeRecovery.value && internalRoutePath !== to.fullPath && !serverAgentRunning.value && !activeOperation.value) { const id = batch.value?.id, savedPage = pageId.value, savedCandidate = candidateId.value; await cancelTranscribe(); if (disposed || batch.value?.id !== id || pendingTranscribeRecovery.value) { error.value = '识别状态尚未确认，请先停止识别后再离开。'; return false }; if (savedPage && batch.value?.pages.some(page => page.id === savedPage)) { pageId.value = savedPage; candidateId.value = savedCandidate; viewPending.value = true } }; if (internalRoutePath === to.fullPath || (recognitionSyncPending.value && !activeOperation.value && !hasLocalChanges())) { referenceRouteChanging.value = true; return }; await persistViewState(); if (!busy.value && !hasLocalChanges() && !viewPending.value) { referenceRouteChanging.value = true; return }; askLeave({ kind: 'route', path: to.fullPath }); return false })
 onBeforeRouteUpdate(async to => {
   const next = { batch: typeof to.query.batch === 'string' ? to.query.batch : null, mode: validMode(to.query.mode) }
   const decision = photoRouteDecision({ batch: typeof route.query.batch === 'string' ? route.query.batch : null, mode: mode.value }, next, hasLocalChanges(), activeOperation.value, internalRoutePath === to.fullPath)
