@@ -1,5 +1,5 @@
 import { createWrongQuestionStream } from './wrong-question-stream'
-import { photoTraceHeaders, recordPhotoStreamTiming } from './photo-study-timing'
+import { photoTraceHeaders, recordPhotoStreamTiming, recordPhotoServerTiming, observePhotoResource } from './photo-study-timing'
 import { unwrapPhotoResponse, type BatchView } from './photo-study'
 
 // A/B switch for the local benchmark candidate, independent of diagnostics.
@@ -20,12 +20,17 @@ export function createPhotoTranscriptionStream() {
         return fetch(input, { ...init, headers })
       }, recordPhotoStreamTiming)
       active = stream
+      const started = performance.now()
       try {
         const value = await stream.run(async () => ({ expectedBatchRevision: revision, requestId, stage: 'photo_transcribe', endAcquisition }), event => {
-          if (event.event === 'delta') onPreview(event.value.content, typeof event.value.first === 'string' ? event.value.first : undefined)
+          if (event.event === 'delta') {
+            const value = event.value as typeof event.value & { photoTiming?: unknown; diagnosticOnly?: boolean }
+            if (value.photoTiming) recordPhotoServerTiming(traceId, value.photoTiming)
+            if (value.diagnosticOnly !== true) onPreview(event.value.content, typeof event.value.first === 'string' ? event.value.first : undefined)
+          }
         }, traceId)
         return unwrapPhotoResponse<BatchView>(value)
-      } finally { stream.dispose(); if (active === stream) active = undefined }
+      } finally { try { observePhotoResource(new URL(endpoint, window.location.origin).href, traceId, started) } catch { /* Optional browser metric. */ } stream.dispose(); if (active === stream) active = undefined }
     },
     cancel() { active?.cancel() },
     dispose() { disposed = true; active?.dispose(); active = undefined },

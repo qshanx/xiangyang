@@ -1,9 +1,20 @@
-import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor } from '@nestjs/common'
+import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor, NestMiddleware } from '@nestjs/common'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Observable } from 'rxjs'
+import { PHOTO_TIMING_PHASES, type PhotoServerTiming } from './photo-agent-contract'
 import { latencyTrace } from '../wrong-question-latency'
 
 const timing = new AsyncLocalStorage<{ traceId: string; started: number; phases: Record<string, number>; businessOutcome?: string }>()
+const receivedAt = new WeakMap<object, number>()
+/** Route-scoped entry timestamp, before guards; never retains request content. */
+@Injectable()
+export class PhotoTimingMiddleware implements NestMiddleware {
+  use(req: any, _res: any, next: () => void) {
+    if (latencyTrace(req.headers?.['x-photo-trace'])) receivedAt.set(req, performance.now())
+    next()
+  }
+}
+
 /** Request-local diagnostics only. No image, body, identity or database write. */
 export async function timePhotoPhase<T>(name: string, work: () => Promise<T>): Promise<T> {
   const context = timing.getStore()
@@ -26,6 +37,14 @@ export function photoTimingOutcome(outcome: 'ready' | 'failed' | 'uncertain' | '
   if (context) context.businessOutcome = outcome
 }
 
+export function photoTimingSnapshot(): PhotoServerTiming | undefined {
+  const context = timing.getStore()
+  if (!context) return undefined
+  return { elapsedMs: Math.round(performance.now() - context.started), phases: Object.fromEntries(
+    PHOTO_TIMING_PHASES.filter(name => context.phases[name] !== undefined).map(name => [name, context.phases[name]])
+  ) }
+}
+
 @Injectable()
 export class PhotoTimingInterceptor implements NestInterceptor {
   private readonly logger = new Logger('PhotoTiming')
@@ -34,7 +53,7 @@ export class PhotoTimingInterceptor implements NestInterceptor {
     const traceId = req.headers['x-photo-trace']
     if (!latencyTrace(traceId)) return next.handle()
     return new Observable(subscriber => {
-      const started = performance.now(), observation: NonNullable<ReturnType<typeof timing.getStore>> = { traceId, started, phases: {} }
+      const started = performance.now(), observation: NonNullable<ReturnType<typeof timing.getStore>> = { traceId, started, phases: receivedAt.has(req) ? { before_handler: Math.round(started - receivedAt.get(req)!) } : {} }
       let finished = false
       const finish = (outcome: string) => {
         if (finished) return

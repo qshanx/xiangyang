@@ -181,3 +181,14 @@ test('photo public projections reject private run state and unsupported statuses
   assert.equal(viewCheck({ pages: [], candidates: [{ source, review: { ...assessment, decision: 'accepted' } }] }), false)
   assert.equal(viewCheck({ pages: [] }), false)
 })
+
+test('diagnostic schema and decoder reject private keys and invalid durations', () => {
+  const { PHOTO_SERVER_TIMING_SCHEMA, decodePhotoServerTiming } = require('../src/student/photo-study/photo-agent-contract')
+  const check = new Ajv().compile(PHOTO_SERVER_TIMING_SCHEMA)
+  for (const value of [{ elapsedMs: 200, phases: { model_request_at: 20, model_headers_at: 100 } }, { elapsedMs: 0, phases: {} }]) {
+    assert.equal(check(value), true); assert.deepEqual(decodePhotoServerTiming(value), value)
+  }
+  for (const value of [{ elapsedMs: -1, phases: {} }, { elapsedMs: 1, phases: { userId: 1 } }, { elapsedMs: 1, phases: {}, title: 'private' }, { elapsedMs: 1, phases: { model_headers_at: 0.5 } }]) {
+    assert.equal(check(value), false); assert.equal(decodePhotoServerTiming(value), null)
+  }
+})

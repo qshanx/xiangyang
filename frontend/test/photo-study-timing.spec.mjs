@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import axios from 'axios'
-import { installPhotoTiming, timePhotoStep, photoResponseTrace } from '../src/modules/photo-study-timing.ts'
+import { installPhotoTiming, timePhotoStep, photoResponseTrace, recordPhotoServerTiming } from '../src/modules/photo-study-timing.ts'
 
 test('photo diagnostics preserve unwrapped responses and errors, redact IDs and remain bounded', async () => {
   const originalInfo = console.info, originalWindow = globalThis.window, originalStorage = globalThis.sessionStorage
@@ -36,6 +36,12 @@ test('photo diagnostics preserve unwrapped responses and errors, redact IDs and 
     assert.equal(window.__xiangyangPhotoTimings.at(-1).traceId, traceId, 'the local preparation and upload share the server trace')
     await assert.rejects(request.get('/student/photo-study/fail'), error => error.code === 'ECONNABORTED')
     assert.equal(window.__xiangyangPhotoTimings.at(-1).outcome, 'timeout')
+    recordPhotoServerTiming(traceId, { elapsedMs: 30, phases: { model_first_delta_at: 10 } })
+    assert.equal(window.__xiangyangPhotoTimings.at(-1).phases.model_first_delta_at, 10)
+    const count = window.__xiangyangPhotoTimings.length
+    recordPhotoServerTiming(traceId, { elapsedMs: 30, phases: { secret: 'student text' } })
+    recordPhotoServerTiming(traceId, { elapsedMs: -1, phases: {} })
+    assert.equal(window.__xiangyangPhotoTimings.length, count)
     const before = window.__xiangyangPhotoTimings.length
     await request.get('/auth/login')
     assert.equal(window.__xiangyangPhotoTimings.length, before)

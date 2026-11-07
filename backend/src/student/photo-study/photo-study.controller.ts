@@ -1,4 +1,4 @@
-import { PhotoTimingInterceptor, markPhotoReceived, photoTimingOutcome } from './photo-timing'
+import { PhotoTimingInterceptor, markPhotoReceived, photoTimingOutcome, photoTimingSnapshot, photoTimingMilestone } from './photo-timing'
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, HttpException, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
@@ -170,10 +170,18 @@ export class PhotoStudyController {
     try {
       // Preview is transient. The same owner still validates and commits the full
       // proposal; disconnects retain its existing bounded run/replay semantics.
-      const result = await this.pageAgent!.transcribeStream(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, command.endAcquisition === true, (content, first) => send('delta', { content, ...(first ? { first } : {}) }))
+      const result = await this.pageAgent!.transcribeStream(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, command.endAcquisition === true, (content, first) => {
+        if (content) photoTimingMilestone('preview_sent_at')
+        const photoTiming = photoTimingSnapshot()
+        send('delta', { content, ...(first ? { first } : {}), ...(photoTiming ? { photoTiming } : {}) })
+      })
+      const photoTiming = photoTimingSnapshot()
+      if (photoTiming) send('delta', { content: '', photoTiming, diagnosticOnly: true })
       send('done', result)
     } catch (error) {
       photoTimingOutcome('failed')
+      const photoTiming = photoTimingSnapshot()
+      if (photoTiming) send('delta', { content: '', photoTiming, diagnosticOnly: true })
       send('error', { message: error instanceof HttpException ? error.message : '整页识别暂未完成，请重新读取结果后重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
     } finally { res.end() }
   }

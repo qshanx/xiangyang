@@ -1,6 +1,7 @@
+import { decodePhotoServerTiming } from '../../../backend/src/student/photo-study/photo-agent-contract.ts'
 import type { AxiosInstance } from 'axios'
 
-type Timing = { operation: string; elapsedMs: number; outcome: string; traceId?: string; uploadSentMs?: number; status?: number; serverTiming?: string; headersMs?: number | null; firstContentMs?: number | null }
+type Timing = { operation: string; elapsedMs: number; outcome: string; traceId?: string; uploadSentMs?: number; status?: number; serverTiming?: string; headersMs?: number | null; firstContentMs?: number | null; phases?: Record<string, number> }
 const records: Timing[] = []
 const responseTraces = new WeakMap<object, string>()
 export const photoResponseTrace = (value: object) => responseTraces.get(value)
@@ -15,6 +16,26 @@ function record(value: Timing) {
   } catch { /* Diagnostics must not interrupt learning. */ }
 }
 export const photoTraceHeaders = (traceId: string): Record<string, string> => enabled() ? { 'X-Photo-Trace': traceId } : {}
+/** Resource timings use the same browser clock; absent/restricted fields remain unknown. */
+export function observePhotoResource(url: string, traceId: string, started: number) {
+  if (!enabled()) return
+  setTimeout(() => {
+    try {
+      const resource = performance.getEntriesByName(url, 'resource').filter(entry => entry.startTime >= started - 1).at(-1) as PerformanceResourceTiming | undefined
+      if (!resource) return
+      const phases: Record<string, number> = {}
+      for (const name of ['fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'secureConnectionStart', 'connectEnd', 'requestStart', 'responseStart', 'responseEnd'] as const) {
+        if (resource[name] > 0) phases[name] = Math.round(resource[name] - resource.startTime)
+      }
+      record({ operation: 'browser_resource', traceId, outcome: 'observed', elapsedMs: Math.round(resource.duration), phases })
+    } catch { /* Resource timing may be unavailable; never fabricate a zero. */ }
+  }, 0)
+}
+export function recordPhotoServerTiming(traceId: string, value: unknown) {
+  if (!enabled()) return
+  const timing = decodePhotoServerTiming(value)
+  if (timing) record({ operation: 'server_recognition', traceId, outcome: 'observed', ...timing })
+}
 export function recordPhotoBusinessOutcome(traceId: string, outcome: string) {
   if (enabled()) record({ operation: 'recognition_business_outcome', traceId, outcome, elapsedMs: 0 })
 }
@@ -67,6 +88,7 @@ export function installPhotoTiming(request: AxiosInstance) {
           if (data.data && typeof data.data === 'object') responseTraces.set(data.data, traceId)
         }
         pending.delete(config)
+        try { observePhotoResource(new URL(`${config.baseURL || ''}${config.url}`, window.location.origin).href, traceId, start) } catch { /* Optional browser metric. */ }
         record({ ...metric, outcome: metric.status && metric.status >= 400 ? 'failed' : 'success', elapsedMs: Math.round(performance.now() - start) })
         return data
       })
