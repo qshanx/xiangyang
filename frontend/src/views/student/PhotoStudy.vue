@@ -595,7 +595,8 @@ async function transcribePages(pageIds: string[]) {
             previewObserver?.disconnect()
             previewObserver = new IntersectionObserver(entries => {
               const entry = entries[0] as IntersectionObserverEntry & { isVisible?: boolean }
-              if (entry?.isVisible && entry.intersectionRatio === 1 && element.isConnected && !disposed && generation === transcribeGeneration && captureIdentityCurrent() && previewIndex.value === null && document.visibilityState === 'visible') {
+              const clipped = element.scrollWidth > element.clientWidth + 1 || [...element.querySelectorAll<HTMLElement>('*')].some(node => { if (node.closest('.katex-mathml')) return false; const style = getComputedStyle(node); return ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) && node.scrollWidth > node.clientWidth + 1 })
+              if (!clipped && entry?.isVisible && entry.intersectionRatio === 1 && element.isConnected && !disposed && generation === transcribeGeneration && captureIdentityCurrent() && previewIndex.value === null && document.visibilityState === 'visible') {
                 firstTranscriptionTraceId = attemptTraceId; firstContent?.('success'); resolvePreviewVisible?.(); checkPreviewVisibility = undefined; previewObserver?.disconnect(); previewObserver = undefined
               }
             }, { threshold: [1], trackVisibility: true, delay: 100 } as IntersectionObserverInit)
