@@ -92,7 +92,7 @@ bash scripts/local-ci.sh
 bash scripts/publish-local-ci.sh
 ```
 
-登记脚本向 GitHub 写当前 SHA 的 `local-ci=success` 和 Ed25519 签名证明，不上传日志、环境文件或数据。证明绑定仓库、提交、Git tree、范围、受控 runner、签发人和有效期；配置及威胁边界见 [`security/issue-695-local-ci-trust.md`](security/issue-695-local-ci-trust.md)。同一 SHA 以 GitHub 返回的最新 `local-ci` 状态为准；新的等待、失败或错误状态会撤销历史成功，重跑通过后必须重新登记签名成功状态。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 经入口验证与登记，按代码树及实际输入判定可复用证据。
+登记脚本向 GitHub 写当前 SHA 的 `local-ci=success` 和 Ed25519 签名证明，不上传日志、环境文件或数据。证明绑定仓库、提交、Git tree、范围、受控 runner、签发人和有效期；配置及威胁边界见 [`security/issue-695-local-ci-trust.md`](security/issue-695-local-ci-trust.md)。同一 SHA 以 GitHub 返回的最新 `local-ci` 状态为准；新的等待、失败或错误状态会撤销历史成功，重跑通过后必须重新登记签名成功状态。普通 git push 不会自动登记：登记失败可在同一提交重试。登记成功后才能手动触发部署；使用 release 标签自动部署时，先推送提交并登记，再推送标签。合并生成的新提交也必须在集成 worktree 经入口验证与登记，按代码树及实际输入判定可复用证据。 对后端学生学习模块，如果合并提交与已通过定向检查的第二父提交代码树完全一致，且在同一工作区、依赖和检查环境均未变化，入口可复用原检查结果，为合并提交登记对应范围；条件不满足时按合并实际影响重新检查。旧记录缺少环境指纹时不会复用。
 
 本地钩子仍是开发工作流约束；commit status 只有携带受信 Ed25519 证明时才可进入发布门禁。直接修改主分支、发布工作流或可信公钥仍需由 GitHub 分支规则与 production Environment 审批阻断，当前平台缺口记录在 #695 安全文档中。
 

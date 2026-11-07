@@ -50,7 +50,15 @@ function localCommitTrees() {
     return [sha, tree]
   }))
 }
-function fromStamp(root, trees = localCommitTrees()) {
+function validReuse(proof, requireIdle = false) {
+  if (!proof?.reusedFrom) return true
+  if (requireIdle && existsSync(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${proof.reusedFrom}.lock`))) return false
+  const source = read(location(proof.reusedFrom))
+  return !!source && source.state === 'success' && !source.reusedFrom && source.sha === proof.reusedFrom
+    && source.tree === proof.tree && source.environment === proof.environment
+    && source.reuseContext === proof.reuseContext && /^[a-f0-9]{64}$/.test(proof.reuseContext || '')
+}
+function fromStamp(root, trees = localCommitTrees(), requireIdle = false) {
   try {
     const [sha, node] = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8').trim().split(/\s+/)
     const scope = readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim()
@@ -62,8 +70,9 @@ function fromStamp(root, trees = localCommitTrees()) {
       || coverage.scope !== scope || !Array.isArray(coverage.components) || coverage.environment !== proofEnvironment()) return null
     // Legacy partial stamps do not establish which components were tested.
     if (scope !== 'full' && (!coverage?.base || !Array.isArray(coverage.components))) return null
-    return { sha, tree, scope, components: coverage?.components || ['full'], base: coverage?.base,
-      environment: proofEnvironment(), state: 'success', source: root }
+    const proof = { sha, tree, scope, components: coverage?.components || ['full'], base: coverage?.base,
+      environment: proofEnvironment(), state: 'success', source: root, reuseContext: coverage?.reuseContext, reusedFrom: coverage?.reusedFrom }
+    return validReuse(proof, requireIdle) ? proof : null
   } catch { return null }
 }
 export function localProofs() {
@@ -74,7 +83,7 @@ export function localProofs() {
   const roots = git('worktree', 'list', '--porcelain', '-z').split('\0')
     .filter(value => value.startsWith('worktree ')).map(value => value.slice(9))
   for (const root of roots) {
-    const proof = fromStamp(root, trees)
+    const proof = fromStamp(root, trees, true)
     if (!proof) continue
     mkdirSync(proofDirectory, { recursive: true })
     // Planning runs outside the CI queue. Import only if absent atomically,
@@ -96,7 +105,7 @@ export function localProofs() {
     .map(entry => entry.name)
   return names.flatMap(name => {
     const proof = read(join(proofDirectory, name))
-    if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== proofEnvironment() || !scopes.has(proof.scope)) return []
+    if (!proof || name !== `${proof.sha}.json` || proof.state !== 'success' || proof.environment !== proofEnvironment() || !scopes.has(proof.scope) || !validReuse(proof, true)) return []
     if (proof.scope !== 'full' && (!proof.base || !Array.isArray(proof.components))) return []
     return trees.get(proof.sha) === proof.tree ? [proof] : []
   })
@@ -160,6 +169,7 @@ export function verifyCurrentProof() {
     || proof.tree !== git('rev-parse', 'HEAD^{tree}') || proof.environment !== context) {
     throw Error('共享成功凭据与当前本机、提交或代码树不一致。')
   }
+  if (!validReuse(proof)) throw Error('原始 CI 证明已撤销或变化，复用证明失效。')
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const actions = { record, revoke }

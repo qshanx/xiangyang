@@ -10,8 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 const verifyOnly = process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--verify')
 const scope = process.env.LOCAL_CI_SCOPE || 'full'
 const components = (process.env.LOCAL_CI_COMPONENTS || scope).split(',')
-const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow'].includes(scope)
-  && components.every(component => ['config', 'docs', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow'].includes(component))
+const configurationOnly = ['config', 'docs', 'partial', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(scope)
+  && components.every(component => ['config', 'docs', 'pr-entry', 'ci-queue', 'release-cache', 'release-flow', 'tree-reuse'].includes(component))
 const desktopSmoke = scope === 'desktop-smoke' && components.length === 1 && components[0] === 'desktop-smoke'
 const lock = join(tmpdir(), `xiangyang-ci-${process.getuid()}${configurationOnly ? '-config' : desktopSmoke ? '-desktop' : ''}.lock`)
 let child
@@ -75,6 +75,16 @@ try {
     // Dirty diagnostics cannot sign or revoke the clean base commit.
     dirtyDiagnostic = (process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !!git('status', '--porcelain', '--untracked-files=normal')
     if (!dirtyDiagnostic) await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
+    // A same-tree merge reuse must also exclude concurrent changes/revocations
+    // to the source parent proof until the promoted proof is recorded.
+    if (!dirtyDiagnostic && (process.argv.length === 4 || verifyOnly)) {
+      let parent
+      try {
+        const candidate = git('rev-parse', '--verify', 'HEAD^2')
+        if (git('rev-parse', `${candidate}^{tree}`) === git('rev-parse', 'HEAD^{tree}')) parent = candidate
+      } catch { /* Non-merge commits use ordinary CI. */ }
+      if (parent) await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${parent}.lock`))
+    }
   }
   if (!stopping) {
     if (lockedHead && lockedHead !== git('rev-parse', 'HEAD')) throw Error('排队期间提交变化，请重新运行本地 CI。')
