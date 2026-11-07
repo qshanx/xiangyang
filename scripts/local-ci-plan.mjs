@@ -441,16 +441,32 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 // Closed set for the release workflow itself. Any other changed file keeps the
 // ordinary component checks; this never covers application or schema changes.
 const releaseFlowFiles = new Set([
-  'AGENTS.md', 'docs/local-ci.md', '.githooks/pre-push',
+  'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
-  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
+  'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
   'scripts/test/local-ci-plan.spec.mjs', 'scripts/test/local-ci-coverage.spec.mjs', 'scripts/test/local-ci-pre-push.spec.mjs',
   'scripts/test/local-ci-verified-pr.spec.mjs', 'scripts/test/local-ci-serial.spec.mjs',
-  'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs'
+  'scripts/test/local-ci-release-artifact.spec.mjs', 'scripts/test/local-ci-build.spec.mjs', 'scripts/test/local-ci-modules.spec.mjs'
 ])
-export function isReleaseFlow(files) {
+// Compare the whole script after removing only the exact timing statements and
+// cache-preference flags. Any other deploy change keeps the broad safety gate.
+export function isReleaseTimingOnly(before, after) {
+  if (!before || !after) return false
+  const lines = [
+    `phase_started=$SECONDS\nphase_mark() { printf '发布耗时 服务器/%s: %ss\\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }\n\n`,
+    ...['归档及产物校验', '网关和 OCR 准备', '依赖安装及客户端生成', '应用文件备份', '数据库准备及备份', '数据库处理和配套服务（包含数据库备份）', '启动验收和应用切换', '最终验收'].map(name => `${name === '数据库准备及备份' ? '  ' : ''}phase_mark "${name}"\n`),
+  ]
+  for (const line of lines) {
+    if (after.split(line).length !== 2 || before.includes(line)) return false
+    after = after.replace(line, '')
+  }
+  const flags = '  npm ci --prefer-offline --no-audit --no-fund\n'
+  if (after.split(flags).length !== 2 || before.includes(flags)) return false
+  return before === after.replace(flags, '  npm ci\n')
+}
+export function isReleaseFlow(files, timingOnly = false) {
   return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
-    && files.every(file => releaseFlowFiles.has(file))
+    && files.every(file => releaseFlowFiles.has(file) || (timingOnly && file === 'deploy/scripts/deploy-domestic.sh'))
 }
 // Only already-registered browser files and documentation: never treat source,
 // deleted tests, unregistered fixtures, or shared configuration as this scope.
@@ -499,6 +515,14 @@ export function changes(base, source) {
       if (browserFiles.length) return { scope: 'partial', components: ['frontend-browser-files'], base, source, files, browserFiles }
     } catch { /* Missing/incomplete registries retain the existing conservative scope. */ }
   }
+  let releaseTimingOnly = false
+  if (files.includes('deploy/scripts/deploy-domestic.sh')) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:deploy/scripts/deploy-domestic.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      releaseTimingOnly = isReleaseTimingOnly(before, readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8'))
+      if (releaseTimingOnly) integrationComponents.set('deploy/scripts/deploy-domestic.sh', 'config')
+    } catch { /* Missing or different release scripts retain the broad gate. */ }
+  }
   const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents)
   if (scope === 'full' && reviewedManual911Partial(files, base)) {
     const affected = new Set(components(files.filter(file => !manual911Files.has(file)), readAloudVersionOnly, diagramOnlyFiles))
@@ -517,7 +541,7 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
-  const releaseFlow = scope === 'config' && isReleaseFlow(files)
+  const releaseFlow = scope === 'config' && isReleaseFlow(files, releaseTimingOnly)
   return { scope: releaseFlow || moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files, ...(releaseFlow ? { releaseFlow: true } : {}) }
 }
 export function requireFailedComponents(candidate, failedComponents) {

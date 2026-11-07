@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -734,4 +734,18 @@ test('only registered existing desktop browser-only diffs use single-file CI', (
   assert.deepEqual(focusedBrowserChanges([file], new Set(), exists), [])
   assert.deepEqual(focusedBrowserChanges([file], allowed, () => false), [])
   assert.deepEqual(focusedBrowserChanges(['frontend/test/mobile-release.browser.integration.spec.mjs'], new Set(['test/mobile-release.browser.integration.spec.mjs']), exists), [])
+})
+
+test('release timing scope permits only the audited timing and npm cache changes', () => {
+  const before = 'start\n  npm ci\nfinish\n'
+  const header = `phase_started=$SECONDS\nphase_mark() { printf '发布耗时 服务器/%s: %ss\\n' "$1" "$((SECONDS - phase_started))"; phase_started=$SECONDS; }\n\n`
+  const labels = ['归档及产物校验', '网关和 OCR 准备', '依赖安装及客户端生成', '应用文件备份', '数据库准备及备份', '数据库处理和配套服务（包含数据库备份）', '启动验收和应用切换', '最终验收']
+  const marks = labels.map(name => `${name === '数据库准备及备份' ? '  ' : ''}phase_mark "${name}"\n`).join('')
+  const after = header + marks + before.replace('npm ci\n', 'npm ci --prefer-offline --no-audit --no-fund\n')
+  assert.equal(isReleaseTimingOnly(before, after), true)
+  assert.equal(isReleaseTimingOnly(before, after + 'rm -rf /important\n'), false)
+  assert.equal(isReleaseTimingOnly(before, after.replace('--no-fund', '--ignore-scripts')), false)
+  assert.equal(isReleaseTimingOnly(before, after + marks), false)
+  assert.equal(isReleaseFlow(['scripts/local-ci.sh', 'deploy/scripts/deploy-domestic.sh'], false), false)
+  assert.equal(isReleaseFlow(['scripts/local-ci.sh', 'deploy/scripts/deploy-domestic.sh'], true), true)
 })
