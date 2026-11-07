@@ -1,3 +1,4 @@
+import { timePhotoPhase } from './photo-timing'
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
@@ -56,7 +57,7 @@ export class PhotoRecognitionService {
     return this.withModelBudget(userId, page.batchId, page.batch.contractVersion, async (signal, budget) => {
       const image = { mimeType: page.mimeType, data: Buffer.from(page.data) }
       const sourceFirst = page.batch.contractVersion >= 2 && !!this.references
-      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = sourceFirst ? await this.ai.locatePhotoStudyQuestionSource(image, signal) : await this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2)
+      const result: Awaited<ReturnType<StudentWrongQuestionAiAnalysisService['locateUploadedQuestionImage']>> = await timePhotoPhase('locate_model', () => sourceFirst ? this.ai.locatePhotoStudyQuestionSource(image, signal) : this.ai.locateUploadedQuestionImage(image, signal, page.batch.contractVersion >= 2))
       const detected = result.map(item => ({ ...item, recognizedCard: item.source?.displayCard || item.recognizedCard }))
       const source = result.length === 1 ? result[0].source : undefined
       const questions = validateLocatedQuestions(detected, page)
@@ -125,10 +126,10 @@ export class PhotoRecognitionService {
     let rawCard: UploadedWrongQuestionCard | undefined
     let reviewedAfterEdit = false
     try {
-      const image = await cropRegions(claimed.regions, claimed.pages)
+      const image = await timePhotoPhase('image_crop', () => cropRegions(claimed.regions, claimed.pages))
       if (claimed.contractVersion >= 2 && this.references && !claimed.editedCard) {
         return await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, async (signal, budget) => {
-          const source = await this.ai.recognizePhotoStudyQuestionSource(image, signal)
+          const source = await timePhotoPhase('recognition_model', () => this.ai.recognizePhotoStudyQuestionSource(image, signal))
           const displayCard = normalizeAnswerStatus(source.displayCard)
           if (displayCard.type === 'multiple_choice' && /^[A-Z]{2,}$/i.test(displayCard.correctAnswer?.trim() || '') && displayCard.options.every(option => /^[A-Z]$/i.test(option.label))) {
             displayCard.correctAnswer = displayCard.correctAnswer.trim().toUpperCase().split('').join(',')
@@ -139,7 +140,7 @@ export class PhotoRecognitionService {
           return this.settleRecognition(userId, candidateId, claimed, { status: sourceReady ? 'source_ready' : ready ? 'ready' : 'needs_review', rawCard: source.rawCard as unknown as Prisma.InputJsonValue, card: displayCard as unknown as Prisma.InputJsonValue, recognitionEvidence: displayCard.recognitionEvidence as unknown as Prisma.InputJsonValue, error: sourceReady || ready ? null : displayCard.recognitionEvidence?.missing.join('；') || '题面或参考答案不完整，请核对后重新识别' }, { source: { ...source, displayCard }, budget })
         })
       }
-      card = await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => this.ai.recognizePhotoStudyQuestionImage(image, signal, claimed.contractVersion >= 2))
+      card = await this.withModelBudget(userId, claimed.batchId, claimed.contractVersion, signal => timePhotoPhase('recognition_model', () => this.ai.recognizePhotoStudyQuestionImage(image, signal, claimed.contractVersion >= 2)))
       card = normalizeAnswerStatus(card)
       rawCard = structuredClone(card)
       if (card.type === 'multiple_choice' && typeof card.correctAnswer === 'string' && /^[A-Z]{2,}$/i.test(card.correctAnswer.trim()) && card.options.every(option => /^[A-Z]$/i.test(option.label))) {

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { readStructuredReviewBook, readStructuredReviewContent } from '../src/views/admin/structured-textbook-review.ts'
 
@@ -307,6 +308,7 @@ test('browser reads every book page and full body, then confirms the current sou
     await page.keyboard.down('Shift')
     await page.keyboard.press('Tab')
     await page.keyboard.up('Shift')
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
     // A loaded native PDF may have its own toolbar tab stops inside the iframe.
     // Every reverse step must remain in the modal and eventually reach Close.
     for (let step = 0; step < 24 && !await page.evaluate(() => document.activeElement?.classList.contains('source-close')); step++) {
@@ -683,7 +685,7 @@ test('native V18 review is visible separately from the old course and reads the 
     const open = query => page.goto(`${origin}teacher/textbook-knowledge-review${query || ''}`)
     const capture = async (role, width) => {
       const name = `review-native-${role}-${width}.png`, path = new URL(name, evidenceDir)
-      await page.screenshot({ path: path.pathname })
+      await page.screenshot({ path: fileURLToPath(path) })
       screenshots.push({ name, sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), syntheticOnly: true })
     }
     for (const width of widths) {

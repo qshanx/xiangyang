@@ -19,7 +19,7 @@ for (const restored of [false, true]) test(`desktop legacy solve preserves direc
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (request.method() === 'POST') calls.push(path)
    if (path.endsWith('/batches') && request.method() === 'POST') { assert.equal(JSON.parse(request.postData()).mode, 'solve'); return reply(batch) }
-   if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages = [{ id: 'p1', order: 0, width: 1, height: 1 }]; batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { batch.pages = [{ id: 'p1', order: 0, width: 1, height: 1 }]; batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = 'ended'; batch.revision++; return reply(batch) }
    if (path.endsWith('/locate')) { batch.candidates = [{ ...candidate, status: 'located', card: null }]; batch.revision++; return reply(batch) }
    if (path.endsWith('/recognize')) { batch.candidates = [candidate]; batch.revision++; return reply(candidate) }

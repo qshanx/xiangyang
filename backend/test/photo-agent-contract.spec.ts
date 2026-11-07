@@ -4,11 +4,11 @@ import Ajv from 'ajv'
 import { validPhotoChoiceAnswer } from '../src/student/photo-study/photo-choice-options'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
 import {
-  PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
+  PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
   PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
   PHOTO_SAVE_COMMAND_SCHEMA, PHOTO_COMPLETE_SELECTION_SCHEMA, PHOTO_SAVED_RESULT_SCHEMA, PHOTO_SAVED_LIST_SCHEMA,
   decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoSavedResult, decodePhotoSavedList,
-  decodePhotoTranscribeCommand, decodePhotoAssessment, decodePhotoReviewCard, decodePhotoReviewCommand,
+  decodePhotoTranscribeCommand, decodePhotoTranscribeStreamCommand, decodePhotoAssessment, decodePhotoReviewCard, decodePhotoReviewCommand,
   type PhotoTranscribeCommand, type PhotoReviewCommand, type WholePageSource, type WholePageReview, type PhotoPageAgentView,
 } from '../src/student/photo-study/photo-agent-contract'
 
@@ -139,6 +139,20 @@ test('photo commands reject unexpected, incomplete, malformed and unbounded inpu
   }
   assert.equal(decodePhotoAssessment({ ...review.assessment, verdict: { toString: () => 'wrong' } }), null)
   assert.equal(decodePhotoReviewCard({ ...review.card, title: '   ' }), null)
+})
+
+test('stream command has an additive exact contract while the legacy command remains unchanged', () => {
+  const command = { ...transcribe, stage: 'photo_transcribe', traceId: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113' }
+  const validate = ajv.compile(PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA)
+  assert.equal(validate(command), true)
+  assert.deepEqual(decodePhotoTranscribeStreamCommand(command), command)
+  assert.equal(validate({ ...command, endAcquisition: true }), true)
+  assert.deepEqual(decodePhotoTranscribeStreamCommand({ ...command, endAcquisition: true }), { ...command, endAcquisition: true })
+  assert.equal(decodePhotoTranscribeCommand(command), null)
+  for (const value of [{ ...command, traceId: 'bad' }, { ...command, stage: 'guide' }, { ...command, extra: true }, { ...command, endAcquisition: 'true' }, transcribe]) {
+    assert.equal(validate(value), false)
+    assert.equal(decodePhotoTranscribeStreamCommand(value), null)
+  }
 })
 
 test('photo review decoder enforces human collection evidence beyond the structural schema', () => {

@@ -63,7 +63,7 @@
       <button v-if="!manualSingle && !compactCollection" type="button" :disabled="busy || batch.status !== 'draft'" @click="$emit('continue')">继续补拍</button>
       <button v-if="manualSingle" type="button" :disabled="busy || Object.keys(dirty).length > 0" @click="$emit('recrop')">重新裁剪</button>
       <button v-if="!manualSingle && batch.mode === 'collect'" class="primary" :class="{ 'collection-primary': compactCollection }" type="button" :disabled="busy || hasWholeDirty || !readyIds.length" @click="collectConfirmed">{{ batch.candidates.some(item => item.source?.kind === 'whole_page') ? `收录已选题目（${readyIds.length}道）` : compactCollection ? `加入错题本（${readyIds.length}道）` : `确认加入错题本 ${readyIds.length} 道` }}</button>
-      <div v-if="compactCollection" class="collection-exit-actions"><ElButton data-testid="photo-pause-collection" native-type="button" :disabled="busy" @click="$emit('pause-collection')">暂存退出</ElButton><ElButton data-testid="photo-end-collection" native-type="button" :disabled="busy" @click="$emit('end-collection')">结束本次</ElButton></div>
+      <div v-if="compactCollection" class="collection-exit-actions"><ElButton data-testid="photo-pause-collection" native-type="button" :disabled="pauseBusy ?? busy" @click="$emit('pause-collection')">暂存退出</ElButton><ElButton data-testid="photo-end-collection" native-type="button" :disabled="busy" @click="$emit('end-collection')">结束本次</ElButton></div>
     </div>
   </section>
 </template>
@@ -75,7 +75,7 @@ import 'katex/dist/katex.min.css'
 import PhotoWholePageReview from './PhotoWholePageReview.vue'
 import { photoCandidateOnPage, photoSourceReady, photoReferenceReady, type BatchView, type CandidateView, type EditableCard, type PhotoVerification, type Region, type PhotoFilter, type PhotoAssessment, type PhotoReviewCommand } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
-const props = defineProps<{ batch: BatchView; candidateId: string | null; notebooks: WrongQuestionNotebook[]; busy: boolean; manualSingle?: boolean; targetLocked?: boolean; filter?: PhotoFilter; simple?: boolean; editRequest?: { id: string; key: number } }>()
+const props = defineProps<{ batch: BatchView; candidateId: string | null; notebooks: WrongQuestionNotebook[]; busy: boolean; pauseBusy?: boolean; manualSingle?: boolean; targetLocked?: boolean; filter?: PhotoFilter; simple?: boolean; editRequest?: { id: string; key: number } }>()
 const emit = defineEmits<{ 'review-whole-page': [string, EditableCard, PhotoAssessment, PhotoReviewCommand['decision']]; 'complete-reviewed': []; 'pause-collection': []; 'end-collection': []; select: [string]; toggle: [string, boolean]; recognize: [string]; collect: [string[]]; continue: []; recrop: []; 'start-study': []; target: [number | null]; 'create-notebook': [string]; 'save-card': [string, EditableCard]; 'dirty-state': [boolean]; learn: [string, PhotoVerification]; solve: [string]; resume: [string]; verify: [string, PhotoVerification]; structure: [string[], Array<{ regions: Region[] }>]; regions: [string, Region[]]; reorder: [string, number]; filter: [PhotoFilter]; editing: [boolean] }>()
 const corrections = ref(false), advanced = ref(false)
 const wholeDirty = reactive<Record<string, boolean>>({})

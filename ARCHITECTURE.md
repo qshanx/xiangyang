@@ -565,6 +565,8 @@ flowchart LR
 
 #### #1035 拍题学习耗时观测
 
+#1154 本地诊断增量（未部署）：上传/整页识别由 `PhotoStudyController` 内的请求级 `PhotoTimingInterceptor` 观测。合法 `X-Photo-Trace` 启用 AsyncLocalStorage 阶段计时及结构化日志；尚可写的响应附加 Server-Timing。前端当前标签页显式 opt-in 后保留最近200条内存耗时，不发送独立遥测请求，不写入学习事实或指标表。原服务继续拥有授权、状态与事务；不改变 AI Gateway 或数据库依赖。旧客户端无追踪头时保持原行为，无迁移，移除诊断增量可回滚。计时边界、样本和实测证据见 [#1154 诊断记录](docs/acceptance/photo-study-latency/issue1154.md)。
+
 正式四步学习页的地图和普通文字对话继续使用现有 SSE 接口；练习题进行中的文字追问继续使用现有非流式 `URL /coaching/action`。前端对每次请求生成 UUID trace，后端在现有 PhotoCoaching Controller 记录服务耗时，并把同一 trace 传给现有模型调用指标。本人会话授权的 `URL /coaching/map/latency` 与 `URL /coaching/action/latency` 仅收有界、无正文的浏览器耗时；指标写入失败不改变学习结果。练习中非流式追问的 client/server/model 三层也共用 trace，首个正文时间以完整响应到达时间表示，模型非流式调用不伪造首帧。指标都留在已有 `ai_call_metrics`，没有新的学习事实 owner 或数据表。自动定位、逐题识别分别使用 `photo_question_locate` 和 `photo_question_recognize`；旧上传识别仍为 `recognition`。
 
 兼容与迁移：旧客户端可不传 trace，原地图、对话和练习响应格式不变；新报送接口只在新客户端调用。先在低流量窗口运行 `20261006090000_photo_study_client_latency_trace`，为新的 `photo_client_%` 操作加部分唯一索引，再部署后端和前端。旧数据没有这些新操作，不回填耗时；管理员页面保留旧操作及旧记录。部署回退先回退前端和后端到兼容版本，索引可保留且不影响旧业务；如需移除，仅在写入新客户端指标停止后单独删除该索引，不做破坏性数据回滚。索引建立期间观察 `ai_call_metrics` 写入锁等待，失败则停止发布并保持旧代码。
@@ -619,3 +621,10 @@ PhotoStudy 的显式“框选单题”采集选择复用当前 V2 批次，不�
 已核验官方拍题模型的单题题面转录复用 CoachAgentRunner、PhotoOfficialChatCompletionPort、原45秒预算和取消，不先调用旧JSON再重试。单题/整页工具共用私有catalog；候选及参考任务仍由原owner拥有。候选最终事务锁定模型行并核对绑定，撤销结果不发布。未核验模型保留原兼容协议；不在失败后切换模型。
 
 Agent整页输入和单题合成题区使用统一模型副本，处理EXIF、透明底与8192px/10MiB输出限制；编码计入调用预算，不修改持久原图、哈希或框选坐标。此规则扩展上述#1038模型副本，仅影响Agent和题区合成消费处，旧识别器的其他编码策略保留。损坏/超限图片明确失败，尺寸适配不保证模糊、缺条件或超窄题区可识别。
+
+### 拍题首段预览实验 #1154（本地候选）
+
+PhotoStudy沿已有WrongQuestionStream处理认证代次、SSE分帧与断流，专属适配器为 `frontend/src/modules/photo-study-stream.ts`。PhotoPageAgentService装饰本次模型Port，只在Runner已接收校验的增量中提取已闭合且模型标记完整、无缺失的题面；完整提案的校验、原子保存、收录与学习事实所有权不变。流式控制器只转发临时快照和最终BatchView，断连不会提前完成或取消业务运行。组合采集入口停用；客户端先结束采集，再经原 transcribe owner 流式识别，原请求编号和回执继续负责恢复。上传回执给出已创建或去重命中的页面 ID，客户端回读当前批次确认页面仍存在后才可复用本地图像。实验默认关闭，未上线；回滚与证据见 [#1154](docs/acceptance/photo-study-latency/issue1154.md)。
+
+
+拍题整页识别的提前停止使用业务服务持久化的页面和请求号回执，与任务领取共用页面锁；本人可按页面和原请求号只读查询回执结局以恢复跨标签页追踪；已领取任务按相同请求号终止并维持权威结果。回执不引入 Gateway 状态或新增数据库表，部署兼容与回滚见 `CONTRACT.md` 的 #1154 补充。

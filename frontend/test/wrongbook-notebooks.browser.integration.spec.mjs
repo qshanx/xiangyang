@@ -27,7 +27,7 @@ test('旧整页错题可用原图进入逐题核对，保留原记录并复用�
         if (path === '/api/student/wrong-question-notebooks') return void reply([{ id: 1, name: '数学', count: 1 }])
         if (path === '/api/student/wrong-questions') return void reply([{ id: 1, questionId: 1, notebookId: 1, hasSourceImage: true, title: '计算（每小题10分）\n(1) 1+1\n(2) 2+2', knowledgePoints: [], wrongCount: 1, resolved: false }])
         if (path.endsWith('/batches') && request.method() === 'POST') return void reply(batch)
-        if (path.endsWith('/repair-batch/pages') && request.method() === 'POST') { batch.pages = [{ id: 'page-1', order: 0, width: 1, height: 1 }]; batch.revision++; return void reply(batch) }
+        if (path.endsWith('/repair-batch/pages') && request.method() === 'POST') { batch.pages = [{ id: 'page-1', order: 0, width: 1, height: 1 }]; batch.revision++; return void reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
         if (path.endsWith('/repair-batch')) return void reply(batch)
         if (path.endsWith('/draft')) return void reply(null)
         if (path.endsWith('/drafts')) return void reply({ items: [], nextOffset: null })

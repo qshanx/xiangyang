@@ -20,7 +20,7 @@ test('protected merge and explicit whole-page supplement retain successor review
    if (path === '/api/auth/me') return reply({ activeRole: 'student', availableRoles: ['student'] })
    if (path.endsWith('/wrong-question-notebooks')) return reply([{ id: 7, name: '数学', count: 0 }])
    if (path.endsWith('/batches') && request.method() === 'POST') { creates++; return reply({ ...batch, id: 'unexpected-new-batch', status: 'draft', pages: [], candidates: [] }) }
-   if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply(batch) }
+   if (path.endsWith('/pages') && request.method() === 'POST') { uploads++; batch.pages.push({ id: 'p2', order: 1, width: 1, height: 1 }); batch.acquisitionStatus = 'collecting'; batch.revision++; return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id }) }
    if (path.endsWith('/locate')) assert.fail('collection supplements use the whole-page agent without an automatic locate fallback')
    if (path.endsWith('/transcribe')) {
     const body = JSON.parse(request.postData()), pageId = path.split('/').at(-2), assessment = { verdict: 'wrong', correctAnswer: '2', analysis: '补拍题的完整参考说明。' }

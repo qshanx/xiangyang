@@ -68,7 +68,7 @@ test('real parent pages with isolated synthetic API: navigation, versions, auth 
     for (const width of [320, 390, 430, 1024, 1440]) {
       await page.setViewport({ width, height: 850 })
       const measurement = await page.evaluate(() => ({ width: innerWidth, pageWidth: document.documentElement.scrollWidth, readerWidth: document.querySelector('.report-reader').scrollWidth, available: document.querySelector('.report-reader').clientWidth, tableOverflow: document.querySelector('.table-scroll').scrollWidth > document.querySelector('.table-scroll').clientWidth }))
-      assert.ok(measurement.pageWidth <= width); assert.ok(measurement.readerWidth <= measurement.available + 1)
+      assert.ok(measurement.pageWidth <= width); assert.ok(measurement.readerWidth <= measurement.available + 1, JSON.stringify(measurement))
       geometry.push(measurement); await page.screenshot({ path: resolve(evidence, `reader-${width}.png`) })
     }
     await page.click('nav[aria-label="报告章节"] a:last-child')

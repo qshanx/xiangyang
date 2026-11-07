@@ -3,7 +3,7 @@ import { decodeCoachAgentUi, type CoachAgentUi } from './coach-agent-ui.ts'
 
 export type StreamLatency = { traceId: string; stage: string; messageKind: string; outcome: 'success' | 'failed' | 'cancelled' | 'timeout'; prepareMs: number | null; headersMs: number | null; acceptedMs: number | null; firstContentMs: number | null; elapsedMs: number }
 
-type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string } } | { event: 'agent_ui'; value: { agentUi: CoachAgentUi; agentUiUpdates?: unknown } }
+type Progress = { event: 'accepted'; value: any } | { event: 'delta'; value: { content: string; first?: string } } | { event: 'agent_ui'; value: { agentUi: CoachAgentUi; agentUiUpdates?: unknown } }
 export class WrongQuestionStreamError extends Error {
   readonly kind: 'cancelled' | 'timeout' | 'protocol' | 'server'
   readonly status?: number
@@ -25,12 +25,12 @@ export function createWrongQuestionStream(endpoint: string, transport: typeof fe
   const cancel = () => active?.abort(new WrongQuestionStreamError('回复已中断，内容已保留。', 'cancelled'))
   const unsubscribe = subscribeSessionEpoch(cancel)
 
-  async function run(prepare: (signal: AbortSignal) => Promise<unknown>, onProgress: (event: Progress) => void) {
+  async function run(prepare: (signal: AbortSignal) => Promise<unknown>, onProgress: (event: Progress) => void, traceId?: string) {
     if (disposed) throw new WrongQuestionStreamError('回复已中断，内容已保留。', 'cancelled')
     cancel()
     const started = now()
     const elapsed = () => Math.max(0, Math.round(now() - started))
-    const metric: StreamLatency = { traceId: crypto.randomUUID(), stage: '', messageKind: 'other', outcome: 'failed', prepareMs: null, headersMs: null, acceptedMs: null, firstContentMs: null, elapsedMs: 0 }
+    const metric: StreamLatency = { traceId: traceId || crypto.randomUUID(), stage: '', messageKind: 'other', outcome: 'failed', prepareMs: null, headersMs: null, acceptedMs: null, firstContentMs: null, elapsedMs: 0 }
     const controller = new AbortController(), epoch = captureSessionEpoch()
     active = controller
     const { signal } = controller

@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Controller, Get, Module, Req } from '@nestjs/common'
@@ -170,7 +170,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     }
     const writes: Array<{ path: string; body: any }> = []
     page.on('pageerror', (error: Error) => errors.push(error.message))
-    page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe|locate|recognize|verify|save-to-book|complete-selection)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
+    page.on('request', (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === 'POST' && /\/(collect|review|transcribe(?:\/stream)?|locate|recognize|verify|save-to-book|complete-selection)$/.test(path)) writes.push({ path, body: JSON.parse(request.postData() || '{}') }) })
     page.on('request', (request: any) => {
       const path = new URL(request.url()).pathname
       if (path.startsWith('/api/student/photo-study/')) transport.push({ event: 'request', method: request.method(), path })
@@ -246,10 +246,10 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const beforeTransport = transport.length, beforeSourceCalls = sourceCalls
       await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
-      const range = width < 769 ? '.photo-camera [aria-label="识别范围"] button:first-child' : '.desktop-upload [aria-label="识别范围"] button:first-child'
-      await page.waitForSelector(`${range}:not(:disabled)`); await page.click(range)
-      const input = width < 769 ? 'input[aria-label="选择题目图片"]' : 'input[aria-label="选择题图"]'
-      await (await page.$(input)).uploadFile(imageFile)
+      // #1149 moved collect cropping after the acknowledged image preview.
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await uploadPages([imageFile])
+      await click('框选单题')
       await page.waitForSelector('.single-crop .camera-crop-frame', { visible: true })
       await page.waitForFunction(() => document.querySelector('.single-crop-image')!.getBoundingClientRect().width > 100)
       await page.focus('.single-crop .camera-crop-move'); await page.keyboard.press('ArrowRight')
@@ -277,12 +277,45 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await page.screenshot({ path: join(evidence, `single-review-${theme}-${width}.png`), fullPage: true })
       t.diagnostic(`single-fast real HTTP/PostgreSQL ${width}px ${theme}: one persisted V2 candidate, source/card read back, no auto collection`)
     }
+    {
+      currentWidth = 1440; sample = 'duplicate-concurrent-page'
+      await page.setViewport({ width: 1440, height: 900 })
+      await page.evaluate(() => sessionStorage.setItem('xy-photo-timing', '1'))
+      await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await uploadPages([imageFile])
+      const batchId = new URL(page.url()).searchParams.get('batch')!, original = await call(`photo-study/batches/${batchId}`)
+      const form = new FormData(); form.append('file', new Blob([new Uint8Array(await readFile(secondImageFile))], { type: 'image/png' }), 'second.png'); form.append('requestId', randomUUID())
+      const added = await fetch(`${base}/api/student/photo-study/batches/${batchId}/pages`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+      assert.equal(added.status, 201)
+      const otherTab = (await added.json() as any).data
+      assert.equal(otherTab.pages.length, 2); assert.notEqual(otherTab.uploadedPageId, original.pages[0].id)
+      const response = page.waitForResponse((item: any) => item.request().method() === 'POST' && new URL(item.url()).pathname === `/api/student/photo-study/batches/${batchId}/pages` && item.status() === 201)
+      await (await page.$('input[aria-label="选择题图"]'))!.uploadFile(imageFile)
+      assert.equal((await (await response).json()).data.uploadedPageId, original.pages[0].id)
+      await page.waitForFunction(() => ((window as any).__xiangyangPhotoTimings || []).filter((item: any) => item.operation === 'POST /student/photo-study/batches/:id/pages').length === 2)
+      const metrics = await page.evaluate(() => (window as any).__xiangyangPhotoTimings || [])
+      const prepared = metrics.filter((item: any) => item.operation === 'image_prepare').map((item: any) => item.traceId)
+      const uploads = metrics.filter((item: any) => item.operation === 'POST /student/photo-study/batches/:id/pages').map((item: any) => item.traceId)
+      assert.equal(new Set(prepared).size, 2)
+      assert.deepEqual(uploads, prepared, 'each image preparation is correlated to its own actual upload request')
+      await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2 && !!document.querySelector('.capture-thumbnails button[aria-pressed="true"][aria-label="查看第 1 张图片"]'))
+      const positionSaved = page.waitForResponse((item: any) => item.request().method() === 'POST' && new URL(item.url()).pathname === `/api/student/photo-study/batches/${batchId}/presentation` && item.status() === 200 && JSON.parse(item.request().postData() || '{}').viewState?.pageId === otherTab.uploadedPageId)
+      await page.click('.capture-thumbnails button[aria-label="查看第 2 张图片"]')
+      await page.waitForFunction(() => { const img = document.querySelector<HTMLImageElement>('.capture-pages .region-stage img'), thumb = document.querySelector<HTMLImageElement>('.capture-thumbnails button[aria-label="查看第 2 张图片"] img'); return !!img?.complete && img.naturalWidth === 100 && !!thumb?.src && img.src === thumb.src })
+      const pixel = await page.$eval('.capture-pages .region-stage img', (img: HTMLImageElement) => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1; const context = canvas.getContext('2d')!; context.drawImage(img, 0, 0, 1, 1); return context.getImageData(0, 0, 1, 1).data[0] })
+      assert.equal(pixel, 250, 'the second page must show its own image, never the duplicate first page')
+      await positionSaved
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+      t.diagnostic('concurrent same-size page and duplicate upload preserve the confirmed page identity and image bytes')
+    }
     const scenarios = [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]
     for (const { width, theme } of scenarios) {
       currentWidth = width
       sample = `整页真实链路 ${theme} ${width}`
-      const beforeCalls = pageCalls, beforeWrites = writes.length
+      const beforeCalls = pageCalls, beforeWrites = writes.length, beforeTransport = transport.length
       await setTheme(theme)
+      await page.evaluate((enabled: boolean) => { if (enabled) { sessionStorage.setItem('xy-photo-stream-preview', 'combined'); sessionStorage.setItem('xy-photo-timing', '1') } else { sessionStorage.removeItem('xy-photo-stream-preview'); sessionStorage.removeItem('xy-photo-timing') } }, width === 390 && theme === 'garden')
       await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/wrong-book`, { waitUntil: 'domcontentloaded' })
       await click(null, width < 769 ? '.mobile-capture-button' : '.header-actions .capture-action.upload')
@@ -291,6 +324,13 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/student/wrong-book')
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await uploadPages([imageFile])
+      if (width === 390 && theme === 'garden') {
+        const metrics = await page.evaluate(() => (window as any).__xiangyangPhotoTimings || [])
+        const upload = metrics.find((item: any) => item.operation === 'POST /student/photo-study/batches/:id/pages')
+        const preparation = metrics.find((item: any) => item.operation === 'image_prepare')
+        assert.ok(upload?.traceId && preparation?.traceId === upload.traceId, 'local preparation and actual upload share a trace')
+        assert.match(upload.serverTiming || '', /upload_database/, 'the HTTP response carries server-side upload timing')
+      }
       await click('识别全部题目')
       await page.waitForSelector('.whole-page-review')
       assert.equal(await page.$eval('.app-main-layout', (node: HTMLElement) => node.dataset.studentStyle), theme, 'the real application must apply the requested theme')
@@ -300,6 +340,14 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const photoUrl = `${base}/student/photo-study?mode=collect&batch=${batchId}`
       const initial = await call(`photo-study/batches/${batchId}`)
       assert.equal(initial.pages[0].agent.status, 'ready'); assert.equal(pageCalls - beforeCalls, 1)
+      if (width === 390 && theme === 'garden') {
+        const requests = transport.slice(beforeTransport).filter(item => item.event === 'request')
+        assert.equal(requests.filter(item => String(item.path).endsWith('/transcribe/stream')).length, 1)
+        assert.equal(requests.filter(item => String(item.path).endsWith('/acquisition')).length, 1)
+        const receipt = await call(`photo-study/pages/${initial.pages[0].id}/transcribe/${initial.pages[0].agent.requestId}/outcome`)
+        assert.deepEqual(receipt, { status: 'ready' }, 'the authenticated HTTP owner returns the original request outcome')
+        t.diagnostic('SSE: actual authenticated HTTP and PostgreSQL, one model call after acquisition')
+      }
       assert.deepEqual(initial.candidates.map((candidate: any) => candidate.selected), [true, false, false])
       assert.equal(await page.$eval('.collection-primary', (button: HTMLButtonElement) => button.disabled), false)
       await page.waitForSelector('.whole-page-original img')
@@ -490,7 +538,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
         if (width < 769) await click(null, '.wrong-coach .mobile-source-close')
       }
       const requests = writes.slice(beforeWrites), collection = requests.find(item => item.path.endsWith('/collect'))!
-      assert.equal(requests.filter(item => item.path.endsWith('/transcribe')).length, 1)
+      assert.equal(requests.filter(item => /\/transcribe(?:\/stream)?$/.test(item.path)).length, 1)
       assert.ok(!requests.some(item => /\/(locate|recognize|verify)$/.test(item.path)))
       assert.equal((await call(`photo-study/batches/${batchId}/collect`, 'POST', collection.body))[0].wrongQuestionId, wrongId)
       await page.goto(photoUrl, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('[aria-label="整理已完成"]')
@@ -709,7 +757,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const secondPageFinished = page.waitForResponse((response: any) => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/student/photo-study/pages/${uploaded.pages[1].id}/transcribe` && response.status() === 200)
       await page.click('.capture-recognize')
       await secondPageFinished
-      await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !!document.querySelector('.whole-page-review'))
+      await page.waitForFunction(() => document.querySelectorAll('.page-switch button').length === 2 && !!document.querySelector('[aria-label="整页识别未完成"]'))
       const failed = await call(`photo-study/batches/${batchId}`)
       assert.equal(failed.pages[0].agent.status, 'ready'); assert.equal(failed.pages[1].agent.status, 'uncertain')
       assert.equal(failed.candidates.length, 2); assert.equal(failed.candidates.every((item: any) => item.source.kind === 'whole_page'), true)

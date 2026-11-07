@@ -49,7 +49,7 @@ for (const [width, theme] of [[320,'garden'],[390,'garden'],[430,'garden'],[1024
     if(path.endsWith('/voice-input/availability'))return reply({enabled:true})
     if(path.endsWith('/image')||path.endsWith('/source-image'))return request.respond({status:200,contentType:'image/png',body:image})
     if(path.endsWith('/inline-batch'))return reply(batch)
-    if(request.method()==='POST'&&path.endsWith('/pages')){calls.push('upload:p1');batch.pages.push({id:'p1',order:0,width:1024,height:1536});batch.revision++;return reply(batch)}
+    if(request.method()==='POST'&&path.endsWith('/pages')){calls.push('upload:p1');batch.pages.push({id:'p1',order:0,width:1024,height:1536});batch.revision++;return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id })}
     if(path.endsWith('/locate')){calls.push('locate:p1');releaseLocate=()=>{if(width===430&&calls.filter(call=>call==='locate:p1').length===1)return request.respond({status:503,contentType:'application/json',body:JSON.stringify({message:'框选暂时失败，请重试'})});batch.candidates=locatedCandidates;batch.revision++;return reply(batch)};locateStarted();return}
     if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}
     if(path.endsWith('/acquisition')){batch.acquisitionStatus=JSON.parse(request.postData()).action==='end'?'ended':'collecting';batch.revision++;return reply(batch)}
@@ -237,7 +237,7 @@ for (const width of [320,390,430,1024,1440]) test(`single intake card reaches ex
    if(path==='/api/auth/me')return reply({activeRole:'student',availableRoles:['student']})
    if(path.endsWith('/image')||path.endsWith('/source-image'))return request.respond({status:200,contentType:'image/png',body:image})
    if(path.endsWith('/single-intake'))return reply(batch)
-   if(path.endsWith('/pages')){calls.push('upload');batch.pages=[{id:'p1',order:0,width:1024,height:1536}];batch.revision++;return reply(batch)}
+   if(path.endsWith('/pages')){calls.push('upload');batch.pages=[{id:'p1',order:0,width:1024,height:1536}];batch.revision++;return reply({ ...batch, uploadedPageId: batch.pages.at(-1).id })}
    if(path.endsWith('/locate')){calls.push('intake');batch.candidates=[candidate];batch.revision++;return reply(batch)}
    if(path.endsWith('/acquisition')){batch.acquisitionStatus='ended';batch.revision++;return reply(batch)}
    if(path.endsWith('/presentation')){batch.viewState=JSON.parse(request.postData()).viewState;batch.revision++;return reply(batch)}

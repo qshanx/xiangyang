@@ -1,4 +1,6 @@
 import request from './request'
+import { installPhotoTiming, photoTraceHeaders } from '@/modules/photo-study-timing'
+installPhotoTiming(request)
 import { unwrapPhotoResponse, type BatchView, type BatchViewState, type CandidateView, type CollectionIntent, type CollectionResult, type EditableCard, type PhotoMode, type PhotoVerification, type Region, type PhotoReviewCommand } from '@/modules/photo-study'
 import type { WrongQuestionNotebook } from '@/modules/wrong-question-notebooks'
 
@@ -19,9 +21,10 @@ export const photoStudyApi = {
   drafts: (offset: number) => data<{ items: BatchView[]; nextOffset: number | null }>(request.get(`${base}/drafts`, { params: { offset } })),
   batch: (id: string) => data<BatchView>(request.get(`${base}/batches/${id}`)),
   target: (batch: BatchView, targetNotebookId: number | null) => data<BatchView>(request.patch(`${base}/batches/${batch.id}`, { targetNotebookId, expectedRevision: batch.revision, requestId: key() })),
-  page: (batchId: string, file: File, requestId: string = key()) => { const form = new FormData(); form.append('file', file); form.append('requestId', requestId); return data<BatchView>(request.post(`${base}/batches/${batchId}/pages`, form, { headers: { 'Content-Type': undefined } })) },
-  image: (pageId: string) => request.get<never, Blob>(`${base}/pages/${pageId}/image`, { responseType: 'blob' }),
-  transcribe: (pageId: string, revision: number, requestId: string) => data<BatchView>(request.post(`${base}/pages/${pageId}/transcribe`, { expectedBatchRevision: revision, requestId })),
+  page: (batchId: string, file: File, requestId: string = key(), traceId: string = requestId) => { const form = new FormData(); form.append('file', file); form.append('requestId', requestId); return data<BatchView>(request.post(`${base}/batches/${batchId}/pages`, form, { headers: { 'Content-Type': undefined, ...photoTraceHeaders(traceId) } })) },
+  image: (pageId: string, traceId: string = crypto.randomUUID()) => request.get<never, Blob>(`${base}/pages/${pageId}/image`, { responseType: 'blob', headers: photoTraceHeaders(traceId) }),
+  transcribe: (pageId: string, revision: number, requestId: string, traceId: string = crypto.randomUUID()) => data<BatchView>(request.post(`${base}/pages/${pageId}/transcribe`, { expectedBatchRevision: revision, requestId }, { headers: photoTraceHeaders(traceId) })),
+  transcriptionOutcome: (pageId: string, requestId: string) => data<{ status: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' | null }>(request.get(`${base}/pages/${encodeURIComponent(pageId)}/transcribe/${encodeURIComponent(requestId)}/outcome`)),
   cancelTranscribe: (pageId: string, revision: number, requestId: string) => data<BatchView>(request.post(`${base}/pages/${pageId}/transcribe/cancel`, { expectedBatchRevision: revision, requestId })),
   review: (candidateId: string, command: PhotoReviewCommand) => data<BatchView>(request.post(`${base}/candidates/${candidateId}/review`, command)),
   saveFavorite: (candidate: CandidateView, batch: BatchView, requestId: string) => data<PhotoSavedResult>(request.post(`${base}/candidates/${candidate.id}/save-to-book`, { expectedRevision: candidate.revision, expectedBatchRevision: batch.revision, requestId } satisfies PhotoSaveCommand)),

@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { PhotoTimingInterceptor, markPhotoReceived, photoTimingOutcome } from './photo-timing'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, HttpException, Optional, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ActiveRole } from '../../auth/decorators/active-role.decorator'
@@ -6,9 +7,10 @@ import { PhotoStudyService } from './photo-study.service'
 import { PhotoRecognitionService } from './photo-recognition.service'
 import { PhotoCollectionService } from './photo-collection.service'
 import { PhotoPageAgentService } from './photo-page-agent.service'
-import { decodePhotoSaveCommand, decodePhotoCompleteSelection, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
+import { decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoTranscribeStreamCommand, type PhotoReviewCommand, type PhotoTranscribeCommand } from './photo-agent-contract'
 import type { BatchViewState, CandidatePatch, CollectionCommand, CollectionStyle, PhotoMode, QuestionVerification, Region, StructureCommand } from './photo-study.types'
 
+@UseInterceptors(PhotoTimingInterceptor)
 @Controller('student/photo-study')
 @ActiveRole('student')
 export class PhotoStudyController {
@@ -117,6 +119,7 @@ export class PhotoStudyController {
   @UseInterceptors(FileInterceptor('file', { limits: { files: 1, fileSize: 10 * 1024 * 1024 } }))
   @Header('Cache-Control', 'private, no-store')
   savePage(@Req() req: any, @Param('id') id: string, @UploadedFile() file: Express.Multer.File, @Body() body: { requestId: string }) {
+    markPhotoReceived()
     return this.photos.savePage(this.studentId(req), id, file, body?.requestId)
   }
 
@@ -150,6 +153,35 @@ export class PhotoStudyController {
   @Header('Cache-Control', 'private, no-store')
   transcribe(@Req() req: any, @Param('id') id: string, @Body() body: PhotoTranscribeCommand) {
     return this.pageAgent!.transcribe(this.studentId(req), id, body)
+  }
+
+  @Post('pages/:id/transcribe/stream')
+  async transcribeStream(@Req() req: any, @Param('id') id: string, @Body() body: unknown, @Res() res: Response) {
+    const userId = this.studentId(req), command = decodePhotoTranscribeStreamCommand(body)
+    if (!command) throw new BadRequestException('识别请求无效')
+    res.status(200); res.setHeader('Content-Type', 'text/event-stream'); res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Connection', 'keep-alive'); res.setHeader('X-Accel-Buffering', 'no'); res.flushHeaders?.()
+    res.write(`:${' '.repeat(8192)}\n\n`)
+    const send = (event: string, value: unknown) => {
+      if (res.destroyed || res.writableEnded) return
+      res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`)
+      ;(res as Response & { flush?: () => void }).flush?.()
+    }
+    try {
+      // Preview is transient. The same owner still validates and commits the full
+      // proposal; disconnects retain its existing bounded run/replay semantics.
+      const result = await this.pageAgent!.transcribeStream(userId, id, { expectedBatchRevision: command.expectedBatchRevision, requestId: command.requestId }, command.endAcquisition === true, (content, first) => send('delta', { content, ...(first ? { first } : {}) }))
+      send('done', result)
+    } catch (error) {
+      photoTimingOutcome('failed')
+      send('error', { message: error instanceof HttpException ? error.message : '整页识别暂未完成，请重新读取结果后重试。', status: error instanceof HttpException ? error.getStatus() : 503 })
+    } finally { res.end() }
+  }
+
+  @Get('pages/:id/transcribe/:requestId/outcome')
+  @Header('Cache-Control', 'private, no-store')
+  transcriptionOutcome(@Req() req: any, @Param('id') id: string, @Param('requestId') requestId: string) {
+    return this.pageAgent!.readTranscriptionOutcome(this.studentId(req), id, requestId)
   }
 
   @Post('pages/:id/transcribe/cancel')

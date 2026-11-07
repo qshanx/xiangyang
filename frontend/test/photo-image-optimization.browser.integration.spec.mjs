@@ -17,12 +17,13 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
     await server.listen(); browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     for (const scenario of ['identity-during-create', 'restore-race', 'draft-restore-race', 'upload-503', 'response-lost', 'missing-blob', 'storage-failure', 'changed-identity', 'partial-upload']) {
       const context = await browser.createBrowserContext(), page = await context.newPage(); page.setDefaultTimeout(8000)
-      const uploads = [], errors = [], dialogs = []; let failUpload = true, storedImage
+      const uploads = [], uploadTraces = [], errors = [], dialogs = []; let failUpload = true, storedImage
       const batch = { id: 'capture-recovery', revision: 1, contractVersion: 2, acquisitionStatus: 'collecting', decisionRevision: 1, mode: 'collect', collectionStyle: scenario === 'draft-restore-race' ? 'manual_single' : 'batch', targetNotebookId: null, status: 'draft', pages: [], candidates: [] }
       page.on('pageerror', error => errors.push(error.message))
       page.on('dialog', dialog => { dialogs.push(dialog.type()); void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()) })
       await page.evaluateOnNewDocument(scenario => {
         if (!localStorage.getItem('xy-token')) localStorage.setItem('xy-token', 'header.' + btoa(JSON.stringify({ sub: 41, activeRole: 'student' })) + '.synthetic')
+        if (scenario === 'response-lost') sessionStorage.setItem('xy-photo-timing', '1')
         if (scenario === 'draft-restore-race' && !sessionStorage.getItem('fixture-capture-route')) sessionStorage.setItem('fixture-capture-route', '/student/photo-study?mode=collect&collectionStyle=manual_single')
         window.__captureUpload = null
         const send = XMLHttpRequest.prototype.send
@@ -36,12 +37,13 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
           return void reply(batch)
         }
         if (path.endsWith('/pages') && request.method() === 'POST') {
+          uploadTraces.push(request.headers()['x-photo-trace'])
           const actual = await page.evaluate(async () => { const { file, requestId } = window.__captureUpload; return { requestId, name: file.name, type: file.type, size: file.size, lastModified: file.lastModified, hash: [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].join(',') } })
           uploads.push(actual)
           const failThisUpload = failUpload && !(scenario === 'partial-upload' && uploads.length === 1)
           if (failThisUpload && scenario !== 'response-lost') return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成上传中断' }) })
           if (!batch.pages.some(item => item.id === actual.requestId)) { storedImage = Buffer.from(await page.evaluate(async () => [...new Uint8Array(await window.__captureUpload.file.arrayBuffer())])); batch.pages.push({ id: actual.requestId, order: batch.pages.length, width: 120, height: 80 }); batch.revision++ }
-          return void (failThisUpload ? request.abort('failed') : reply(batch))
+          return void (failThisUpload ? request.abort('failed') : reply({ ...batch, uploadedPageId: actual.requestId }))
         }
         if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: storedImage })
         if (path.endsWith('/presentation')) { batch.viewState = JSON.parse(request.postData()).viewState; batch.revision++; return void reply(batch) }
@@ -116,6 +118,7 @@ test('主拍题失败后刷新恢复同一prepared图片和request，缺附件�
         if (scenario === 'partial-upload') {
           assert.equal(uploads.length, 3); assert.deepEqual(uploads[2], uploads[1]); assert.notEqual(uploads[2].requestId, uploads[0].requestId); assert.equal(batch.pages.length, 2)
         } else { assert.equal(uploads.length, 2); assert.deepEqual(uploads[1], uploads[0]); assert.equal(batch.pages.length, 1) }
+        if (scenario === 'response-lost') { assert.ok(uploadTraces[0] && uploadTraces[1]); assert.notEqual(uploadTraces[0], uploadTraces[1], 'a retry preserves the upload receipt identity but receives a new diagnostic trace') }
         if (scenario === 'partial-upload') {
           for (const index of [0, 1]) {
             const presentation = page.waitForResponse(response => response.url().endsWith('/presentation'))
@@ -337,7 +340,7 @@ test('真实拍题页面选择大图后优化，上传失败保留并以相同�
         if (attempts === 1) return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成网络中断' }) })
         storedImage = Buffer.from(await page.evaluate(async () => [...new Uint8Array(await window.__uploads.at(-1).file.arrayBuffer())]))
         batch.pages = [{ id: 'synthetic-image-page', order: 1, width: 2300, height: 1700 }]; batch.revision++
-        return void reply(batch)
+        return void reply({ ...batch, uploadedPageId: 'synthetic-image-page' })
       }
       if (path.endsWith('/pages/synthetic-image-page/image')) return void request.respond({ status: 200, contentType: 'image/jpeg', body: storedImage })
       if (path.endsWith('/pages/synthetic-image-page/locate') || path.endsWith('/batches/synthetic-image-batch')) return void reply(batch)
