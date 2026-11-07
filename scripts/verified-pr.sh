@@ -26,17 +26,16 @@ fi
 review_receipt=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-review.XXXXXX")
 merge_body=''
 merge_body_latest=''
-owns_pause=false
-trap 'rm -f "$review_receipt"; [[ -z "$merge_body" ]] || rm -f "$merge_body"; [[ -z "$merge_body_latest" ]] || rm -f "$merge_body_latest"; [[ "$owns_pause" != true ]] || rm -f "$pause"' EXIT
+trap 'rm -f "$review_receipt"; [[ -z "$merge_body" ]] || rm -f "$merge_body"; [[ -z "$merge_body_latest" ]] || rm -f "$merge_body_latest"' EXIT
 assert_merge_metadata() {
   printf '%s' "$1" | node -e '
 let text="";process.stdin.on("data",d=>text+=d).on("end",()=>{
   const pr=JSON.parse(text)
-  if(pr.headRefOid!==process.argv[1] || pr.baseRefName!=="main" || pr.state!=="OPEN" || pr.isDraft || pr.isCrossRepository) {
+  if(pr.headRefOid!==process.argv[1] || pr.baseRefName!=="main" || pr.state!=="OPEN" || pr.isDraft || pr.isCrossRepository || (process.argv[2]==="true" && pr.headRefName!==process.argv[3])) {
     console.error("PR 必须是本仓库 main 的非草稿、未合并 PR，且 head 与当前已测提交一致。")
     process.exit(1)
   }
-})' "$sha"
+})' "$sha" "$desktop_exception" "$branch"
 }
 read_pr_body() {
   gh pr view "$1" --repo "$repo" --json body | node -e '
@@ -53,7 +52,7 @@ else
   merge_body=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-body.XXXXXX")
   read_pr_body "$2" > "$merge_body"
   review_body="$merge_body"
-  metadata=$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)
+  metadata=$(gh pr view "$2" --repo "$repo" --json headRefOid,headRefName,baseRefName,state,isDraft,isCrossRepository)
   assert_merge_metadata "$metadata"
   git fetch origin main
   git merge-base --is-ancestor origin/main "$sha" || { echo '请同步最新 main 后重新验证。' >&2; exit 1; }
@@ -73,13 +72,7 @@ if [[ "$1" == create ]]; then
     previous=$(git config --path --get xiangyang.previousHooksPath || true)
     [[ -n "$configured" && -f "$configured/pre-push" && "$(git hash-object "$configured/pre-push")" == "$(git rev-parse origin/main:.githooks/pre-push)" ]] || { echo '现有推送钩子不是已核对的项目钩子，停止例外。' >&2; exit 1; }
     [[ -z "$previous" || ! -x "$previous/pre-push" || "$(git hash-object "$previous/pre-push")" == 0fe96641f9a5f15c316d1170c63aa1b844164ffa ]] || { echo '存在未核对的既有钩子，停止例外。' >&2; exit 1; }
-    pause=.runtime/local-ci/automatic-paused
-    mkdir -p .runtime/local-ci
-    ( set -o noclobber; : > "$pause" ) 2>/dev/null || { echo 'CI 已暂停，请先核对。' >&2; exit 1; }
-    owns_pause=true
-    if ! git -c core.hooksPath="$PWD/.githooks" push -u origin "$branch"; then rm -f "$pause"; exit 1; fi
-    rm -f "$pause"
-    owns_pause=false
+    XIANGYANG_ISSUE1154_DESKTOP_SHA="$sha" git -c core.hooksPath="$PWD/.githooks" push -u origin "$branch"
   else git push -u origin "$branch"; fi
 fi
 # A failed publication must never be hidden by a later successful gh command.
@@ -95,7 +88,7 @@ if [[ "$1" == merge ]]; then
   merge_body_latest=$(mktemp "${TMPDIR:-/tmp}/xiangyang-pr-body-current.XXXXXX")
   read_pr_body "$2" > "$merge_body_latest"
   cmp -s "$merge_body" "$merge_body_latest" || { echo 'PR 正文已变化，请重新审查。' >&2; exit 1; }
-  assert_merge_metadata "$(gh pr view "$2" --repo "$repo" --json headRefOid,baseRefName,state,isDraft,isCrossRepository)"
+  assert_merge_metadata "$(gh pr view "$2" --repo "$repo" --json headRefOid,headRefName,baseRefName,state,isDraft,isCrossRepository)"
   git merge-base --is-ancestor origin/main "$sha" || { echo 'main 已变化，请同步后重新验证。' >&2; exit 1; }
 fi
 node scripts/pr-agent-review.mjs verify "$review_body" "$review_receipt"

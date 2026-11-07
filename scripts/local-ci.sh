@@ -241,7 +241,7 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   config)
     if [[ "${1:-}" == --check && "${2:-}" == pr-entry ]]; then
-      step pr-entry node --test scripts/test/local-ci-verified-pr.spec.mjs
+      step pr-entry node --test scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-pre-push.spec.mjs
     else install_package backend; configuration_checks || true; fi
     ;;
   frontend)

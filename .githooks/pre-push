@@ -16,7 +16,9 @@ needs_ci=false
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ "$local_sha" =~ ^0+$ ]] && continue
   [[ "$(git rev-parse "$local_sha^{commit}")" == "$(git rev-parse HEAD)" ]] || { echo '请检出待推送提交后执行本地 CI。' >&2; exit 1; }
-  needs_ci=true
+  if [[ "${XIANGYANG_ISSUE1154_DESKTOP_SHA:-}" == "$local_sha" && "$local_ref" == refs/heads/codex/issue1154-desktop-stream-slice && "$remote_ref" == refs/heads/codex/issue1154-desktop-stream-slice ]]; then
+    [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '工作区不干净。' >&2; exit 1; }
+  else needs_ci=true; fi
 done < "$input"
 if [[ "$needs_ci" == true && ! -f "$ci_pause_file" ]]; then
   [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo "请先提交或整理工作区改动，再推送已测提交。" >&2; exit 1; }

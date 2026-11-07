@@ -52,7 +52,7 @@ esac
 `, { mode: 0o755 })
     const calls = join(root, 'calls')
     const result = spawnSync('bash', ['scripts/verified-pr.sh', ...(overrides.DESKTOP === '1' ? ['--issue1154-desktop'] : []), ...(mode === 'create' ? ['create', 'CI repair', join(root, 'body.md')] : ['merge', '123'])], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GH_TOKEN: 'fixture', CALLS: calls, FIXTURE_HOOKS: join(root, 'hooks'), FAIL_STEP: '', PR_BODY_JSON: JSON.stringify({body: overrides.DESKTOP === '1' ? '关联 #1154\n' : '关联 #675\n'}), PR_META: JSON.stringify({headRefOid: sha, baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
+      cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GH_TOKEN: 'fixture', CALLS: calls, FIXTURE_HOOKS: join(root, 'hooks'), FAIL_STEP: '', PR_BODY_JSON: JSON.stringify({body: overrides.DESKTOP === '1' ? '关联 #1154\n' : '关联 #675\n'}), PR_META: JSON.stringify({headRefOid: sha, headRefName: overrides.DESKTOP === '1' ? 'codex/issue1154-desktop-stream-slice' : 'codex/fixture', baseRefName:'main', state:'OPEN', isDraft:false, isCrossRepository:false}), ...overrides },
     })
     return { ...result, calls: readFileSync(calls, 'utf8') }
   } finally { rmSync(root, { recursive: true, force: true }) }
@@ -84,6 +84,8 @@ test('desktop exception is limited to the authorized branch and never signs CI',
     }
   }
   assert.notEqual(run('create', { DESKTOP: '1', BRANCH: 'codex/other' }).status, 0)
+  const otherHead = { headRefOid: sha, headRefName: 'codex/other', baseRefName: 'main', state: 'OPEN', isDraft: false, isCrossRepository: false }
+  assert.notEqual(run('merge', { ...options, PR_META: JSON.stringify(otherHead) }).status, 0)
 })
 test('main, head or CI proof changes during review stop creation before push or publication', () => {
   for (const step of ['main-during-review', 'head-during-review', 'proof-during-review']) {

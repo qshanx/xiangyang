@@ -79,6 +79,17 @@ esac
     assert.notEqual(push('full', true).status, 0)
     assert.notEqual(push('backend', true).status, 0)
     assert.equal(existsSync(marker), false, 'full must not start CI')
+    const specialRef = 'refs/heads/codex/issue1154-desktop-stream-slice'
+    const special = run('bash', [join(root, '.githooks/pre-push'), 'origin'], sibling, {
+      input: `${specialRef} ${sha} ${specialRef} ${'0'.repeat(40)}\n`,
+      env: { ...env, XIANGYANG_ISSUE1154_DESKTOP_SHA: sha, CI_SCOPE: 'full', CI_BLOCKED: 'false', CI_MARKER: marker },
+    })
+    assert.equal(special.status, 0, special.stdout + special.stderr)
+    const other = run('bash', [join(root, '.githooks/pre-push'), 'origin'], sibling, {
+      input, env: { ...env, XIANGYANG_ISSUE1154_DESKTOP_SHA: sha, CI_SCOPE: 'full', CI_BLOCKED: 'false', CI_MARKER: marker },
+    })
+    assert.notEqual(other.status, 0, 'another ref keeps CI protection')
+    assert.equal(existsSync(marker), false, 'the exception never starts or certifies CI')
     mkdirSync(join(root, '.runtime/local-ci'), { recursive: true })
     writeFileSync(join(root, '.runtime/local-ci/automatic-paused'), 'user paused')
     assert.equal(push('full').status, 0, 'shared pause applies in linked worktree')
