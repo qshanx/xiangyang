@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const base = process.env.TEST_BASE_URL, chrome = process.env.CHROME_EXECUTABLE_PATH
 const scenarios = ['1', 'combined'].flatMap(mode => [320, 390, 430, 1024, 1440].flatMap(width => ['done', 'disconnect', 'identity'].map(outcome => ({ mode, width, outcome }))))
-scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_ready_race' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 390, outcome: 'stop_ready_race' }, { mode: 'combined', width: 390, outcome: 'running_replay_stop' })
+scenarios.push({ mode: 'combined', width: 390, outcome: 'preclaim' }, { mode: 'combined', width: 390, outcome: 'preclaim_ready_race' }, { mode: 'combined', width: 390, outcome: 'preclaim_cancel' }, { mode: 'combined', width: 390, outcome: 'preclaim_disconnect_stop' }, { mode: 'combined', width: 390, outcome: 'conflict' }, { mode: 'combined', width: 390, outcome: 'overlay' }, { mode: 'combined', width: 390, outcome: 'sameframe' }, { mode: 'combined', width: 390, outcome: 'multicard' }, { mode: 'combined', width: 390, outcome: 'long' }, { mode: 'combined', width: 390, outcome: 'running_replay' }, { mode: 'combined', width: 390, outcome: 'running_replay_takeover' }, { mode: 'combined', width: 390, outcome: 'running_replay_missing' }, { mode: 'combined', width: 390, outcome: 'running_replay_removed' }, { mode: 'combined', width: 390, outcome: 'stop_during_disconnect' }, { mode: 'off', width: 390, outcome: 'legacy_resume' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy' }, { mode: 'combined', width: 390, outcome: 'combined_resume' }, { mode: 'combined', width: 390, outcome: 'combined_resume_retry' }, { mode: 'combined', width: 390, outcome: 'combined_resume_drop' }, { mode: 'off', width: 390, outcome: 'legacy_stop_hung' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop' }, { mode: 'off', width: 390, outcome: 'legacy_resume_busy_stop_fail' }, { mode: 'combined', width: 390, outcome: 'combined_resume_lost_upload' }, { mode: 'combined', width: 390, outcome: 'stop_ready_race' }, { mode: 'combined', width: 390, outcome: 'running_replay_stop' })
 for (const { mode, width, outcome } of scenarios) test(`photo stream previews remain provisional and owned: ${mode} ${width}px ${outcome}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
@@ -312,6 +312,15 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
       assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
       assert.equal(batch.candidates.length, 0)
+      return
+    }
+    if (outcome === 'preclaim_disconnect_stop') {
+      await page.evaluate(() => window.__endPhotoStream())
+      await page.waitForSelector('[aria-label="整页识别进度"] .photo-agent-action:not(:disabled)')
+      await page.click('[aria-label="整页识别进度"] .photo-agent-action')
+      await page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
+      assert.equal(writes.filter(path => path.endsWith('/transcribe/cancel')).length, 1)
+      assert.equal(await page.evaluate(() => window.__photoStreamRuns), 1)
       return
     }
     if (outcome === 'preclaim_cancel') {
