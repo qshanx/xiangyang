@@ -15,7 +15,7 @@ fi
 [[ -f frontend/dist/index.html ]] || { echo 'Run the frontend build first' >&2; exit 1; }
 suite="${1:-browser}"
 case "$suite" in
-  browser|desktop-smoke)
+  browser|desktop-smoke|browser-file)
     port="${CORE_CI_PREVIEW_PORT:-0}"
     readiness_log="$CORE_CI_ARTIFACTS/preview.log"
     : >"$readiness_log"
@@ -37,7 +37,7 @@ trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || 
 ready_url=''
 for attempt in $(seq 1 30); do
   kill -0 "$server_pid" 2>/dev/null || { echo 'Test server exited before readiness' >&2; exit 1; }
-  if [[ "$suite" == browser || "$suite" == desktop-smoke ]]; then
+  if [[ "$suite" == browser || "$suite" == desktop-smoke || "$suite" == browser-file ]]; then
     ready_url="$(sed -nE 's@.*Local:.*(http://127[.]0[.]0[.]1:[0-9]+).*@\1@p' "$readiness_log" 2>/dev/null | head -1 || true)"
   elif grep -Fxq "Synthetic automation only ready on $port" "$readiness_log" 2>/dev/null; then
     ready_url="http://127.0.0.1:$port"
@@ -48,8 +48,10 @@ done
 [[ -n "$ready_url" ]] || { echo 'Our test server did not announce readiness' >&2; exit 1; }
 kill -0 "$server_pid"
 curl --fail --silent --max-time 2 "$ready_url/student/ai-teacher" >/dev/null
-if [[ "$suite" == browser || "$suite" == desktop-smoke ]]; then export TEST_BASE_URL="$ready_url"; fi
-if [[ "$suite" == desktop-smoke ]]; then
+if [[ "$suite" == browser || "$suite" == desktop-smoke || "$suite" == browser-file ]]; then export TEST_BASE_URL="$ready_url"; fi
+if [[ "$suite" == browser-file ]]; then
+  node scripts/run-core-learning-tests.mjs browser --browser-file "${2:?browser test file is required}"
+elif [[ "$suite" == desktop-smoke ]]; then
   node scripts/run-core-learning-tests.mjs browser --desktop-smoke
 else
   node scripts/run-core-learning-tests.mjs "$suite"

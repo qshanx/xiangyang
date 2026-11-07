@@ -3,7 +3,7 @@ import test from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runTests } from '../run-core-learning-tests.mjs'
+import { runTests, selectBrowserFile } from '../run-core-learning-tests.mjs'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:http'
@@ -299,4 +299,11 @@ test('focused browser groups run their union with protected and newly discovered
   const failing = f.run(selection)
   assert.notEqual(failing.status, 0)
   assert.match(failing.stdout, /new unknown browser failure must block/)
+})
+
+test('single browser diagnostics only select a registered file and reject traversal', () => {
+  const allowed = new Set(['test/known.browser.spec.mjs'])
+  assert.equal(selectBrowserFile('frontend/test/known.browser.spec.mjs', allowed), 'test/known.browser.spec.mjs')
+  assert.throws(() => selectBrowserFile('frontend/test/unknown.browser.spec.mjs', allowed), /未登记/)
+  assert.throws(() => selectBrowserFile('frontend/test/../private.mjs', allowed), /无效/)
 })

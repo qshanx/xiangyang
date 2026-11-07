@@ -73,12 +73,12 @@ try {
   if (!stopping && process.argv[3] === 'scripts/local-ci.sh') {
     lockedHead = git('rev-parse', 'HEAD')
     // Dirty diagnostics cannot sign or revoke the clean base commit.
-    dirtyDiagnostic = process.argv.includes('--check') && !!git('status', '--porcelain', '--untracked-files=normal')
+    dirtyDiagnostic = (process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !!git('status', '--porcelain', '--untracked-files=normal')
     if (!dirtyDiagnostic) await acquire(join(resolve(git('rev-parse', '--git-common-dir')), `local-ci-run-${lockedHead}.lock`))
   }
   if (!stopping) {
     if (lockedHead && lockedHead !== git('rev-parse', 'HEAD')) throw Error('排队期间提交变化，请重新运行本地 CI。')
-    if (!dirtyDiagnostic && process.argv[3] === 'scripts/local-ci.sh' && process.argv.includes('--check')
+    if (!dirtyDiagnostic && process.argv[3] === 'scripts/local-ci.sh' && (process.argv.includes('--check') || process.argv.includes('--check-browser-file'))
       && !git('status', '--porcelain', '--untracked-files=normal')) diagnosticHead = git('rev-parse', 'HEAD')
     child = spawn(process.argv[2], process.argv.slice(3), {
       stdio: 'inherit', detached: true,
@@ -101,7 +101,7 @@ try {
     }
     childReaped = true
     if (stopping && process.exitCode === 0) process.exitCode = 143
-    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !process.argv.includes('--check') && !process.argv.includes('--build') && !verifyOnly) {
+    if (!process.exitCode && process.argv[3] === 'scripts/local-ci.sh' && !(process.argv.includes('--check') || process.argv.includes('--check-browser-file')) && !process.argv.includes('--build') && !verifyOnly) {
       execFileSync(process.execPath, ['scripts/local-ci-proof.mjs', 'record'], { stdio: 'inherit' })
     }
   }
