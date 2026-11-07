@@ -124,6 +124,7 @@ const batchLoadFailed = ref(false)
 const uploadLocked = computed(() => (batch.value?.contractVersion || 1) >= 2 && batch.value?.status === 'completed')
 const activeOperation = ref(false), recognitionSyncPending = ref(false)
 const recognizingCandidateId = ref<string | null>(null), recognizedCandidate = ref<CandidateView | null>(null)
+let stoppedRecognition: { batchId: string; candidateId: string; revision: number } | null = null
 // A returned card is readable, but writes wait for the authoritative batch revision.
 const serverAgentRunning = computed(() => batch.value?.pages.some(page => page.agent?.status === 'running') === true)
 const busy = computed({ get: () => activeOperation.value || recognitionSyncPending.value || serverAgentRunning.value, set: (value: boolean) => { activeOperation.value = value } })
@@ -372,7 +373,7 @@ function setBatch(view: BatchView, traceId?: string) {
   const responseTraceId = traceId || photoResponseTrace(view)
   const finishRender = responseTraceId ? beginPhotoStep('batch_vue_flush', responseTraceId) : () => {}
   const firstLoad = batch.value?.id !== view.id
-  if (firstLoad) { recognizedCandidate.value = null; recognizingCandidateId.value = null; recognitionSyncPending.value = false; collectionReceipt.value = null; collectionReviewOpen.value = false; collectionProblems.value = []; collectionAttempted.value = false; collectionEditRequest.value = undefined; collectionExitAction.value = null; collectionExitError.value = ''; endCollectionVisible.value = false; endCollectionIntent = null; collectionExitGeneration++ }
+  if (firstLoad) { stoppedRecognition = null; recognizedCandidate.value = null; recognizingCandidateId.value = null; recognitionSyncPending.value = false; collectionReceipt.value = null; collectionReviewOpen.value = false; collectionProblems.value = []; collectionAttempted.value = false; collectionEditRequest.value = undefined; collectionExitAction.value = null; collectionExitError.value = ''; endCollectionVisible.value = false; endCollectionIntent = null; collectionExitGeneration++ }
   if (firstLoad) { reviewFilter.value = view.viewState?.filter || 'all'; pageId.value = view.viewState?.pageId || pageId.value; candidateId.value = typeof route.query.candidate === 'string' ? route.query.candidate : view.viewState?.selectedCandidateId || null }
   if (batch.value?.id === view.id) patchQueue.reconcile(view)
   else patchQueue.load(view)
@@ -666,6 +667,10 @@ async function cancelTranscribe() {
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
     for (const traceId of tracked?.traceIds || []) recordPhotoBusinessOutcome(traceId, outcome)
+    if (!recognizedCandidate.value && recognizingCandidateId.value) {
+      const candidate = batch.value!.candidates.find(item => item.id === recognizingCandidateId.value)
+      if (candidate) { stoppedRecognition = { batchId, candidateId: candidate.id, revision: candidate.revision }; recognitionSyncPending.value = true }
+    }
     if (recognizedCandidate.value) {
       const saved = view.candidates.find(candidate => candidate.id === recognizedCandidate.value!.id)
       if (saved && saved.revision >= recognizedCandidate.value.revision) { recognizedCandidate.value = null; recognitionSyncPending.value = false }
@@ -1119,20 +1124,26 @@ async function recognizeCandidate(candidate: CandidateView, captureEpoch?: numbe
   recognizingCandidateId.value = candidate.id
   try {
     const result = await photoStudyApi.recognize(candidate)
-    if (!current()) throw new Error('页面或登录身份已变化，已停止同步识别结果。')
+    if (!current()) {
+      if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && stoppedRecognition?.batchId === batchId && stoppedRecognition.candidateId === candidate.id && recognitionSyncPending.value) { recognizedCandidate.value = result; stoppedRecognition = null }
+      throw new Error('页面或登录身份已变化，已停止同步识别结果。')
+    }
     recognizedCandidate.value = result
     activity.value = '正在同步识别结果…'
     try { const view = await photoStudyApi.batch(batchId); if (!current()) throw new Error('页面或登录身份已变化，已停止同步识别结果。'); setBatch(view); recognizedCandidate.value = null }
     catch (cause) { if (current()) { recognitionSyncPending.value = true; stage.value = 'review' }; throw cause }
     return result
-  } finally { if (captureEpoch === undefined || captureEpoch === captureRunEpoch) recognizingCandidateId.value = null }
+  } finally { if (stoppedRecognition?.batchId === batchId && stoppedRecognition.candidateId === candidate.id) stoppedRecognition = null; if (captureEpoch === undefined || captureEpoch === captureRunEpoch) recognizingCandidateId.value = null }
 }
 async function retryReadRecognition() {
   if (!batch.value || !recognitionSyncPending.value || activeOperation.value) return
   busy.value = true; activity.value = '正在同步识别结果…'
   try {
-    setBatch(await photoStudyApi.batch(batch.value.id))
-    recognitionSyncPending.value = false; recognizedCandidate.value = null; error.value = ''; stage.value = 'review'
+    const view = await photoStudyApi.batch(batch.value.id)
+    setBatch(view)
+    const waiting = stoppedRecognition?.batchId === view.id && view.candidates.some(item => item.id === stoppedRecognition!.candidateId && (item.status === 'recognizing' || item.revision <= stoppedRecognition!.revision))
+    if (!waiting) { stoppedRecognition = null; recognitionSyncPending.value = false; recognizedCandidate.value = null; error.value = '' }
+    stage.value = 'review'
   } catch (cause) { error.value = photoError(cause) }
   finally { busy.value = false; activity.value = '' }
 }
