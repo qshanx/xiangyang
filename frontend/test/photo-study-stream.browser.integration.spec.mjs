@@ -187,8 +187,13 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       }
       assert.equal(writes.some(path => path.endsWith('/recognize')), false, 'stop must prevent starting manual candidate recognition even if a second page were to complete')
       assert.equal(runs, 1, 'stop must prevent starting the next page')
+      const stopReadResponse = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith(batch.id))
       await heldStopRead()
-      await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
+      await stopReadResponse
+      await new Promise(resolve => setTimeout(resolve, 250))
+      await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]') && document.body.textContent.includes('已完成的题目'))
+      await page.waitForSelector('.collection-capture:not(:disabled)')
+      assert.equal(writes.some(path => path.endsWith('/transcribe/cancel')), false, 'the obsolete stop cannot cancel the completed page')
       assert.equal(writes.some(path => path.endsWith('/recognize')), false)
       return
     }
