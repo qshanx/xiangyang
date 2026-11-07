@@ -66,6 +66,7 @@ case "\${1:-}" in
   *) echo run >> "$CI_MARKER"; mkdir -p .runtime/local-ci; touch .runtime/local-ci/success ;;
 esac
 `)
+    writeFileSync(join(root, 'scripts/pr-agent-review.mjs'), 'process.exit(process.argv[2] === "verify" && process.env.REVIEW_VALID === "1" ? 0 : 1)\n')
     writeFileSync(join(root, '.gitignore'), '.runtime/\n')
     git('init', '-q'); git('config', 'user.email', 'test@example.invalid'); git('config', 'user.name', 'Test')
     git('add', '.'); git('commit', '-qm', 'baseline')
@@ -80,11 +81,16 @@ esac
     assert.notEqual(push('backend', true).status, 0)
     assert.equal(existsSync(marker), false, 'full must not start CI')
     const specialRef = 'refs/heads/codex/issue1154-desktop-stream-slice'
-    const special = run('bash', [join(root, '.githooks/pre-push'), 'origin'], sibling, {
+    const specialEnv = { ...env, XIANGYANG_ISSUE1154_DESKTOP_SHA: sha, XIANGYANG_ISSUE1154_REVIEW_BODY: 'body', XIANGYANG_ISSUE1154_REVIEW_RECEIPT: 'receipt', REVIEW_VALID: '1', CI_SCOPE: 'full', CI_BLOCKED: 'false', CI_MARKER: marker }
+    const special = run('bash', [join(root, '.githooks/pre-push'), 'origin', 'https://github.com/Seekers2001/xiangyang.git'], sibling, {
       input: `${specialRef} ${sha} ${specialRef} ${'0'.repeat(40)}\n`,
-      env: { ...env, XIANGYANG_ISSUE1154_DESKTOP_SHA: sha, CI_SCOPE: 'full', CI_BLOCKED: 'false', CI_MARKER: marker },
+      env: specialEnv,
     })
     assert.equal(special.status, 0, special.stdout + special.stderr)
+    const badRemote = run('bash', [join(root, '.githooks/pre-push'), 'alternate', 'https://example.invalid/repo.git'], sibling, { input: `${specialRef} ${sha} ${specialRef} ${'0'.repeat(40)}\n`, env: specialEnv })
+    assert.notEqual(badRemote.status, 0, 'another remote is rejected')
+    const badReview = run('bash', [join(root, '.githooks/pre-push'), 'origin', 'https://github.com/Seekers2001/xiangyang.git'], sibling, { input: `${specialRef} ${sha} ${specialRef} ${'0'.repeat(40)}\n`, env: { ...specialEnv, REVIEW_VALID: '0' } })
+    assert.notEqual(badReview.status, 0, 'invalid review is rejected')
     const other = run('bash', [join(root, '.githooks/pre-push'), 'origin'], sibling, {
       input, env: { ...env, XIANGYANG_ISSUE1154_DESKTOP_SHA: sha, CI_SCOPE: 'full', CI_BLOCKED: 'false', CI_MARKER: marker },
     })

@@ -72,7 +72,7 @@ if [[ "$1" == create ]]; then
     previous=$(git config --path --get xiangyang.previousHooksPath || true)
     [[ -n "$configured" && -f "$configured/pre-push" && "$(git hash-object "$configured/pre-push")" == "$(git rev-parse origin/main:.githooks/pre-push)" ]] || { echo '现有推送钩子不是已核对的项目钩子，停止例外。' >&2; exit 1; }
     [[ -z "$previous" || ! -x "$previous/pre-push" || "$(git hash-object "$previous/pre-push")" == 0fe96641f9a5f15c316d1170c63aa1b844164ffa ]] || { echo '存在未核对的既有钩子，停止例外。' >&2; exit 1; }
-    XIANGYANG_ISSUE1154_DESKTOP_SHA="$sha" git -c core.hooksPath="$PWD/.githooks" push -u origin "$branch"
+    XIANGYANG_ISSUE1154_DESKTOP_SHA="$sha" XIANGYANG_ISSUE1154_REVIEW_BODY="$review_body" XIANGYANG_ISSUE1154_REVIEW_RECEIPT="$review_receipt" git -c core.hooksPath="$PWD/.githooks" push -u origin "$branch"
   else git push -u origin "$branch"; fi
 fi
 # A failed publication must never be hidden by a later successful gh command.

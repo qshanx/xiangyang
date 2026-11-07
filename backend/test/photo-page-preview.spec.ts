@@ -58,6 +58,10 @@ test('preview respects explicit choice counts without treating mathematical poin
   assert.equal(photoPagePreview(JSON.stringify({ questions: [given] })), '')
   const namedSequence = { ...incomplete, card: { ...incomplete.card, title: '在数列的以下五项中，偶数的个数为（ ）：2、3、4、5、6。' } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [namedSequence] })), /数列/)
+  const mixed = { ...incomplete, card: { ...incomplete.card, title: '在数列的以下五项中求偶数的个数，再从四个选项中选择答案（ ）' } }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [mixed] })), '')
+  const median = { ...incomplete, card: { ...incomplete.card, title: '从所给的五项中求中位数（ ）：1、2、3、4、5。' } }
+  assert.match(photoPagePreview(JSON.stringify({ questions: [median] })), /中位数/)
   const calculation = { ...question, card: { ...card, title: '已知 A、B 两点坐标，求线段 AB 的长度。', type: 'short_answer', options: [] } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
 })

@@ -18,6 +18,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [[ "$(git rev-parse "$local_sha^{commit}")" == "$(git rev-parse HEAD)" ]] || { echo '请检出待推送提交后执行本地 CI。' >&2; exit 1; }
   if [[ "${XIANGYANG_ISSUE1154_DESKTOP_SHA:-}" == "$local_sha" && "$local_ref" == refs/heads/codex/issue1154-desktop-stream-slice && "$remote_ref" == refs/heads/codex/issue1154-desktop-stream-slice ]]; then
     [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '工作区不干净。' >&2; exit 1; }
+    [[ "${1:-}" == origin && "${2:-}" == https://github.com/Seekers2001/xiangyang.git ]] || { echo '例外只允许推送已核对的向阳仓库。' >&2; exit 1; }
+    [[ -n "${XIANGYANG_ISSUE1154_REVIEW_BODY:-}" && -n "${XIANGYANG_ISSUE1154_REVIEW_RECEIPT:-}" ]] || { echo '例外缺少独立审查凭据。' >&2; exit 1; }
+    node scripts/pr-agent-review.mjs verify "$XIANGYANG_ISSUE1154_REVIEW_BODY" "$XIANGYANG_ISSUE1154_REVIEW_RECEIPT"
   else needs_ci=true; fi
 done < "$input"
 if [[ "$needs_ci" == true && ! -f "$ci_pause_file" ]]; then
