@@ -369,6 +369,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
     if (fixture.otherBatch && path.endsWith('/' + fixture.otherBatch.id)) return void reply(fixture.otherBatch)
     if (path.endsWith('/agent-batch')) {
       fixture.batchReads = (fixture.batchReads || 0) + 1
+      if (fixture.holdNextRecognitionRead) { fixture.holdNextRecognitionRead = false; const snapshot = structuredClone(batch); fixture.releaseRecognitionRead = () => reply(snapshot); return }
       if (fixture.blockBatchRead) { fixture.failedBatchReads = (fixture.failedBatchReads || 0) + 1; return void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '合成批次读取失败' }) }) }
       return void reply(batch)
     }
@@ -391,6 +392,7 @@ async function openFixture(width, configure = () => {}, theme = 'garden') {
       batch.revision++; return void reply(batch)
     }
     if (path.endsWith('/transcribe/cancel')) { const target = batch.pages.find(item => path.includes(`/${item.id}/`)); assert.equal(body.requestId, target.agent.requestId); target.agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/recognize') && fixture.holdRecognitionRead) { fixture.holdNextRecognitionRead = true; return void reply({ ...batch.candidates[0], status: 'source_ready', card: { ...candidate(1, 'wrong').card, title: '旧临时题面' } }) }
     if (path.endsWith('/recognize') && fixture.holdFirstRecognize) { fixture.releaseRecognize = () => reply({ ...batch.candidates[0], status: 'source_ready' }); return }
     if (path.endsWith('/saved-questions')) return void reply([])
     if (request.method() === 'PATCH' && path.includes('/candidates/')) { const item = batch.candidates.find(candidate => path.includes(`/${candidate.id}`)); Object.assign(item, body.patch); item.revision++; batch.revision++; return void reply(batch) }
@@ -717,11 +719,40 @@ test('stopping during a manual candidate prevents the next manual request', { sk
     await f.click('停止整页识别')
     while (f.batch.pages[1].agent?.status !== 'cancelled' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(f.batch.pages[1].agent.status, 'cancelled')
+    await f.page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
     await f.releaseRecognize(); f.releaseRecognize = null
     await new Promise(resolve => setTimeout(resolve, 300))
     assert.equal(f.writes.filter(item => item.path.endsWith('/recognize')).length, 1, 'the next manual candidate must not start')
     assert.doesNotMatch(await f.page.$eval('body', node => node.textContent), /页面或登录身份已变化/)
   } finally { if (f.releaseRecognize) await f.releaseRecognize(); await f.browser.close() }
+})
+
+test('stopping clears a transient manual candidate while its batch refresh is delayed', { skip: !base || !chrome, timeout: 30000 }, async () => {
+  const f = await openFixture(390, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'existing-run', deadlineAt: new Date().toISOString(), message: null }
+    fixture.batch.pages.push({ id: 'agent-page-2', order: 1, width: 1024, height: 1536 })
+    fixture.batch.candidates = [1, 2].map(n => ({ ...candidate(n, 'wrong'), source: null, review: null, status: 'located', card: null, regions: [{ pageId: 'agent-page', rect: { x: 0, y: 0, width: 100, height: 100 } }] }))
+    fixture.secondPageRunningReceipt = true
+    fixture.holdRecognitionRead = true
+  })
+  try {
+    await f.page.waitForSelector('.candidate-card')
+    await f.click('第 2 页')
+    await f.click('重试整页识别')
+    const deadline = Date.now() + 8000
+    while (!f.releaseRecognitionRead && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(f.releaseRecognitionRead, 'manual recognition returned while its batch refresh is held')
+    f.batch.candidates[0] = { ...candidate(1, 'wrong'), card: { ...candidate(1, 'wrong').card, title: '最新权威题面' } }
+    f.batch.revision++
+    await f.click('停止整页识别')
+    await f.page.waitForFunction(() => document.body.textContent.includes('已停止识别'))
+    await f.releaseRecognitionRead(); f.releaseRecognitionRead = null
+    await f.click('第 1 页')
+    await f.page.waitForFunction(() => document.body.textContent.includes('最新权威题面'))
+    assert.doesNotMatch(await f.page.$eval('body', node => node.textContent), /旧临时题面|页面或登录身份已变化/)
+    assert.equal(f.writes.filter(item => item.path.endsWith('/recognize')).length, 1)
+  } finally { if (f.releaseRecognitionRead) await f.releaseRecognitionRead(); await f.browser.close() }
 })
 
 test('missing selected information reports the question without collecting it', { skip: !base || !chrome, timeout: 30_000 }, async () => {

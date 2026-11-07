@@ -666,7 +666,7 @@ async function cancelTranscribe() {
     const actual = view.pages.find(page => page.id === intent.pageId)?.agent
     const outcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual?.requestId === intent.requestId ? actual.status : 'unknown')
     for (const traceId of tracked?.traceIds || []) recordPhotoBusinessOutcome(traceId, outcome)
-    transcribeGeneration++; captureRunEpoch++; captureSubmitEpoch++; captureSubmitting.value = false; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; recognizingCandidateId.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
+    transcribeGeneration++; captureRunEpoch++; captureSubmitEpoch++; captureSubmitting.value = false; transcriptionStream.cancel(); transcriptionPreview.value = ''; activeTranscribe.value = null; recognizingCandidateId.value = null; recognizedCandidate.value = null; transcribeIntents.delete(intent.pageId); pendingTranscribeRecovery.value = transcribeIntents.size > 0
     if (adjusting.value) patchQueue.reconcile(view)
     else { setBatch(view); stage.value = 'review' }
     busy.value = false; activity.value = ''; error.value = view.transcribeCancelled || outcome === 'cancelled' ? '已停止识别，可重新识别或人工框选。' : ''
