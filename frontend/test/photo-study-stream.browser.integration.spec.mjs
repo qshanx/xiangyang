@@ -11,7 +11,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
   const image = await readFile(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url))
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   const page = await browser.newPage(), errors = [], writes = []
-  let receiptStatus = null, holdStopRead = false, heldStopRead, heldJson, lateResult, jsonCalls = 0, uploadCalls = 0, batchReads = 0
+  let receiptStatus = null, holdStopRead = false, heldStopRead, heldJson, heldAcquisition, lateResult, jsonCalls = 0, uploadCalls = 0, batchReads = 0
   const uploadRequestIds = []
   page.setDefaultTimeout(8000); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
   const batch = { id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a113', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [{ id: 'd5286f7b-caa1-4b9e-9f50-550ceec3a114', order: 0, width: 1024, height: 1536 }], candidates: [] }
@@ -67,7 +67,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (path.endsWith('/image')) return void request.respond({ status: 200, contentType: 'image/png', body: image })
     if (path.endsWith('/outcome')) { if (outcome === 'preclaim_ready_race' && lateResult) { Object.assign(batch, lateResult); return void reply({ status: 'ready' }) }; return void reply({ status: receiptStatus }) }
     if (path.endsWith('/transcribe/cancel')) { if (!batch.pages[0].agent) return void reply({ ...batch, transcribeCancelled: true }); batch.pages[0].agent.status = 'cancelled'; batch.revision++; return void reply(batch) }
-    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; return void reply(batch) }
+    if (path.endsWith('/acquisition')) { batch.acquisitionStatus = JSON.parse(request.postData()).action === 'resume' ? 'collecting' : 'ended'; batch.revision++; if (outcome === 'overlay') { heldAcquisition = () => reply(batch); return }; return void reply(batch) }
     if (request.method() === 'GET' && path.endsWith(batch.id)) batchReads++
     if (holdStopRead && request.method() === 'GET' && path.endsWith(batch.id)) { holdStopRead = false; heldStopRead = () => outcome === 'legacy_resume_busy_stop_fail' ? request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: '停止读取失败' }) }) : reply(batch); return }
     if (path.endsWith('/presentation') || path.endsWith(batch.id)) return void reply(batch)
@@ -76,6 +76,17 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
   try {
     await page.goto(`${base}/student/photo-study?mode=collect&batch=${batch.id}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
+    if (outcome === 'overlay') {
+      // Open the image while acquisition is in flight. After its response the
+      // page enters review, where this capture-only control is no longer mounted.
+      await page.waitForFunction(() => [...document.querySelectorAll('.capture-next button')].some(node => node.textContent.trim() === '放大原图'))
+      await page.evaluate(() => [...document.querySelectorAll('.capture-next button')].find(node => node.textContent.trim() === '放大原图').click())
+      await page.waitForSelector('.image-preview')
+      const deadline = Date.now() + 3000
+      while (!heldAcquisition && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+      assert.ok(heldAcquisition)
+      await heldAcquisition()
+    }
     if (outcome === 'legacy_stop_hung') {
       await page.waitForSelector('.photo-agent-action:not(:disabled)')
       await page.click('.photo-agent-action')
@@ -257,8 +268,6 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       return
     }
     if (outcome === 'overlay') {
-      const opened = await page.evaluate(() => { const button = [...document.querySelectorAll('button')].find(node => node.textContent.trim() === '放大原图'); if (!button) return false; button.click(); return true })
-      assert.equal(opened, true, 'the original image control is available')
       await page.waitForSelector('.image-preview')
     }
     if (outcome === 'partial_overlay') await page.evaluate(() => {
@@ -344,9 +353,9 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await page.evaluate(() => window.__endPhotoStream())
       await page.waitForSelector('[aria-label="整页识别进度"] .photo-agent-action:not(:disabled)')
       if (width >= 1024) {
-        await page.waitForSelector('.capture-recognize:not(:disabled)')
+        await page.waitForFunction(() => !document.querySelector('.capture-progress'))
         const crop = await page.evaluate(() => { const button = [...document.querySelectorAll('button')].find(node => node.textContent.trim() === '框选单题'); return button ? { present: true, disabled: button.disabled } : { present: false } })
-        assert.deepEqual(crop, { present: true, disabled: true }, 'the mounted crop entry remains disabled after the initial operation ends')
+        assert.ok(!crop.present || crop.disabled, 'uncertain recognition never exposes an enabled crop entry')
         assert.equal(writes.some(path => path.endsWith('/recognize') || path.endsWith('/candidates')), false)
       }
       await new Promise(resolve => setTimeout(resolve, 1000))
@@ -385,7 +394,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       Object.assign(batch, result)
       await page.evaluate(result => window.__emitPhotoStream('done', result), result)
       await page.waitForFunction(() => !document.querySelector('.photo-transcription-preview'))
-      if (outcome === 'done' || outcome === 'overlay' || outcome === 'multicard') { await page.waitForSelector('.whole-page-review'); assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/) }
+      if (outcome !== 'identity') { await page.waitForSelector('.whole-page-review'); assert.match(await page.$eval('.whole-page-review', node => node.textContent), /已保存的最终题面/) }
       else assert.equal(await page.$('.whole-page-review'), null, 'late saved snapshot cannot cross an account change')
     }
     assert.ok(!writes.some(path => /\/(collect|save)$/.test(path)))

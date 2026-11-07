@@ -1063,3 +1063,9 @@ Schema 为 additive migration `20260904090000_pin_coach_instruction_version`，�
 #### #1154 上传回执兼容补充
 
 上传页面成功响应可增量包含 `uploadedPageId`，明确本次创建或去重命中的本人页面；请求重放返回同一 ID。旧客户端可忽略，旧服务端或历史回执缺字段时，新客户端不以尺寸推断身份，保留待上传状态并安全拒绝无法确认的页面；带 ID 的回执也先回读当前权威批次；页面已移除或无法读回时保留待上传文件，不确认成功。登记前的停止会写入所属页面及请求号的停止回执；转录领取时在页面锁内检查，重放不得调用模型。成功响应可包含 `transcribeCancelled=true`；旧客户端可忽略，新客户端遇旧服务端的明确拒绝时提示未确认。无需 Schema 迁移；前后端应一并回滚，回滚前须停止或等待进行中的识别及停止请求。新增只读 `GET /api/student/photo-study/pages/:id/transcribe/:requestId/outcome`，仅允许本人页面并返回该请求收据状态或 null，不返回题目；旧后端不支持此读取时客户端保持待恢复。识别或停止回执可增量携带 `transcribeOutcome`，按原请求收据表达运行中或终态，旧客户端可忽略；流式增量可增量携带 `first` 标识第一道完整题（旧客户端可忽略；缺字段时新客户端保守检查整个内容）；临时题面只在该题对象已闭合且 `complete=true`、`missing=[]` 时展示与计时，最终结果仍按既有事务校验。
+
+#1154 分段诊断增量：有效 X-Photo-Trace 请求的 SSE delta 可附带可选 photoTiming，机器定义为 photo-agent-contract.ts 的 PHOTO_SERVER_TIMING_SCHEMA / decodePhotoServerTiming。仅传当前请求计时白名单，无题文、身份、地址或模型凭据；空 content 的诊断帧不计作首内容。正常和异常终态前均发送最终诊断快照。旧客户端忽略该字段，新客户端兼容字段缺失；无迁移，可独立回滚，不改变 done 的 BatchView。
+
+该诊断的 `before_handler` 单独表示拍题路由中间件至业务拦截器的耗时（含 guards）；其余 `*_at` 与 `elapsedMs` 仍从业务拦截器开始，避免更改已有计时含义。它不覆盖请求到达应用之前的网络/反向代理，也不能单独等同于鉴权耗时。
+
+仅诊断快照的 delta 带 `diagnosticOnly=true` 和空 content；前端保留当前预览。普通空 content 仍按原有预览重置语义处理，诊断帧不计入首内容时间。

@@ -1,3 +1,4 @@
+import { photoTimingMilestone } from './photo-study/photo-timing'
 import { TEACHING_PRESENTATION_RULES } from '../rag/teaching-presentation.prompt'
 import { CoachAgentRunner, type CoachAgentRun } from '../learning-core/coach-agent/coach-agent-runner'
 import { COACH_UI_TOOL } from '../learning-core/coach-agent/coach-agent-tools'
@@ -1269,7 +1270,7 @@ export class StudentWrongQuestionAiAnalysisService {
     const model = await this.photoStudyRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('未配置可用的拍题模型，请人工框选或联系管理员。')
     this.assertPhotoStudyOfficialDestination(model)
-    const port = new PhotoOfficialChatCompletionPort(model, this.adapterRegistry, this.photoAgentFetcher)
+    const port = new PhotoOfficialChatCompletionPort(model, this.adapterRegistry, this.photoAgentFetcher, photoTimingMilestone)
     const { modelAlias, routeRevision } = port.route
     const capability = readVerifiedPhotoAgentCapability(model, modelAlias, routeRevision)
     if (!capability) throw new WrongQuestionAnalysisUnavailableError('拍题模型的图像与工具能力尚未验证，请管理员在模型管理中验证“拍题官方通道”；可继续人工框选。')

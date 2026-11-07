@@ -151,8 +151,9 @@ for (const { width, kind } of [...[1024, 1440].map(width => ({ width, kind: 'nor
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
  const batch = { id: 'single-fast', revision: 1, contractVersion: 2, mode: 'collect', collectionStyle: 'batch', acquisitionStatus: 'collecting', status: 'draft', pages: [], candidates: [] }
  const calls = [], errors = [], uploads = [], creates = []
- let releaseConflict, conflictArrived
+ let releaseConflict, conflictArrived, releaseLostCandidate, lostCandidateArrived
  const conflictRequest = new Promise(resolve => { conflictArrived = resolve })
+ const lostCandidateRequest = new Promise(resolve => { lostCandidateArrived = resolve })
  let heldUpload, savedPresentation = false, unexpectedDialog = false, recognitionCalls = 0, failUpload = kind === 'normal' && width === 1024, loseCandidate = kind === 'normal' && width === 1440, loseAcquisition = kind === 'acquisition-loss', conflict = kind === 'conflict', losePosition = kind === 'view-loss'
  const directory = resolve(process.env.CORE_CI_ARTIFACTS || '../.runtime/photo-single-fast', `single-${width}-${kind}`)
  mkdirSync(directory, { recursive: true })
@@ -198,7 +199,7 @@ for (const { width, kind } of [...[1024, 1440].map(width => ({ width, kind: 'nor
     }
     if (!batch.candidates.length && body.expectedRevision !== batch.revision) return request.respond({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 409, message: '受控候选版本冲突' }) })
     if (!batch.candidates.length) { batch.candidates.push({ id: 'single-candidate', revision: 1, regions: body.regions, selected: true, status: 'located', card: null, wrongQuestionId: null, sessionId: null }); batch.revision++ }
-    if (loseCandidate) { loseCandidate = false; return request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控题框回执丢失' }) }) }
+    if (loseCandidate) { loseCandidate = false; releaseLostCandidate = () => request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 503, message: '受控题框回执丢失' }) }); lostCandidateArrived(); return }
     return reply(batch)
    }
    if (path.endsWith('/acquisition')) {
@@ -300,6 +301,12 @@ for (const { width, kind } of [...[1024, 1440].map(width => ({ width, kind: 'nor
   if (kind === 'identity') await page.evaluate(() => localStorage.setItem('xy-token', `test.${btoa(JSON.stringify({ sub: 202, activeRole: 'student' }))}.signature`))
   await page.locator('.single-crop-confirm').click()
   if (kind !== 'identity') await page.$eval('.single-crop-confirm', node => node.click())
+  if (kind === 'normal' && width === 1440) {
+   // Keep the duplicate click in flight, rather than letting it retry a fast 503.
+   await lostCandidateRequest
+   assert.equal(creates.length, 1, 'an in-flight duplicate click does not retry the lost receipt')
+   await releaseLostCandidate()
+  }
   if (kind === 'conflict') {
    // Keep the first request in flight while testing the duplicate click.
    // Otherwise that click can become the explicit retry after a fast 409.

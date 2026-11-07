@@ -491,7 +491,7 @@ for (const flow of ['desktop', 'teacher-desktop', 'manual-desktop', 'single-desk
   if (manual) {
    await page.click('.simple-empty button'); await page.waitForSelector('.capture-recognize:not(:disabled)')
    assert.equal(calls.includes('manual-region'), true); assert.equal(calls.includes('verify'), false)
-   await page.click('.capture-recognize'); await page.waitForSelector('.manual-title-preview')
+   await page.click('.capture-recognize'); await page.waitForSelector('.page-switch button:nth-child(2)'); await page.click('.page-switch button:nth-child(2)'); await page.waitForSelector('.manual-title-preview')
    assert.equal(calls.filter(call => call === 'end').length, 1); assert.equal(calls.filter(call => call === 'recognize').length, 1); assert.equal(calls.includes('teacher'), false); assert.equal(batch.candidates[0].wrongQuestionId, null); assert.equal(calls.includes('verify'), false)
    assert.equal(await page.$('.verification'), null, 'collection presents one final confirmation rather than a per-question confirmation stop'); return
   }

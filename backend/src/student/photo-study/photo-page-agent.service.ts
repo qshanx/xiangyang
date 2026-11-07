@@ -54,6 +54,7 @@ export class PhotoPageAgentService {
       photoTimingOutcome(outcome)
       return { ...result, transcribeOutcome: outcome }
     }
+    photoTimingMilestone('request_read_at')
     this.available(initial, command.expectedBatchRevision)
     return this.references.withBudget(userId, initial.batchId, initial.batch.contractVersion, async (budgetSignal, budget) => {
       const abort = new AbortController(), cancel = () => abort.abort(budgetSignal?.reason)
@@ -86,6 +87,7 @@ export class PhotoPageAgentService {
           return this.photos.readBatch(userId, initial.batchId)
         }
         claimed = true
+        photoTimingMilestone('run_claimed_at')
         const prepared = await timePhotoPhase('model_prepare', () => this.ai.preparePhotoPageAgent(abort.signal))
         state.binding = prepared.binding
         await this.prisma.$transaction(async tx => {
@@ -106,6 +108,7 @@ export class PhotoPageAgentService {
               yield event
               if (event.toolCallDeltas?.length) photoTimingMilestone('model_first_delta_at')
               for (const delta of event.toolCallDeltas || []) {
+                if (delta.function?.arguments) photoTimingMilestone('model_first_arguments_at')
                 const call = calls.get(delta.index) || { name: '', arguments: '' }
                 call.name += delta.function?.name || ''; call.arguments += delta.function?.arguments || ''
                 calls.set(delta.index, call)
@@ -142,6 +145,7 @@ export class PhotoPageAgentService {
       const result = await this.photos.readBatch(userId, initial.batchId)
       const receipt = await this.prisma.photoStudyReceipt.findUnique({ where: { userId_operation_requestId: { userId, operation, requestId: command.requestId } } })
       const outcome = (receipt?.result as { status?: 'ready' | 'failed' | 'uncertain' | 'cancelled' | 'running' } | undefined)?.status || 'unknown'
+      photoTimingMilestone('result_read_at')
       if (claimed) photoTimingOutcome(outcome)
       return { ...result, transcribeOutcome: outcome }
     })

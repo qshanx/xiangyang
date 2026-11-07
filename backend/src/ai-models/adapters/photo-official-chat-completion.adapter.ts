@@ -35,10 +35,12 @@ export function photoOfficialRoute(model: PhotoOfficialModel) {
 export class PhotoOfficialChatCompletionPort implements ChatCompletionPort {
   private readonly model: PhotoOfficialModel
   readonly route: ReturnType<typeof photoOfficialRoute>
-  constructor(model: PhotoOfficialModel, private readonly adapters: AdapterRegistry, private readonly fetcher: PhotoOfficialFetcher = proxyFetch) {
+  constructor(model: PhotoOfficialModel, private readonly adapters: AdapterRegistry, private readonly fetcher: PhotoOfficialFetcher = proxyFetch, private readonly observe?: (phase: 'model_request_at' | 'model_headers_at' | 'model_first_chunk_at' | 'model_stream_end_at') => void) {
     this.model = { ...model }
     this.route = photoOfficialRoute(this.model)
   }
+
+  private mark(phase: 'model_request_at' | 'model_headers_at' | 'model_first_chunk_at' | 'model_stream_end_at') { try { this.observe?.(phase) } catch { /* Diagnostics cannot change model execution. */ } }
 
   async complete(request: ChatCompletionRequest): Promise<ChatCompletionResult> {
     const collector = new CoachToolCallCollector()
@@ -69,6 +71,7 @@ export class PhotoOfficialChatCompletionPort implements ChatCompletionPort {
     }
     let response: Response
     try {
+      this.mark('model_request_at')
       response = await this.fetcher(this.route.url, { method: 'POST', headers: built.headers, body: JSON.stringify(body),
         redirect: 'error', bypassProxy: true, streamResponse: true, signal: request.signal,
         timeout: Math.min(45_000, this.model.timeoutMs && this.model.timeoutMs > 0 ? this.model.timeoutMs : 45_000),
@@ -77,6 +80,7 @@ export class PhotoOfficialChatCompletionPort implements ChatCompletionPort {
       request.signal?.throwIfAborted()
       throw new ChatCompletionError('upstream_unavailable', '拍题模型连接未完成，请重试或人工框选。')
     }
+    this.mark('model_headers_at')
     if (!response.ok) {
       await response.body?.cancel().catch(() => {})
       throw new ChatCompletionError('upstream_rejected', '拍题模型暂时无法处理，请重试或人工框选。', response.status)
@@ -125,6 +129,7 @@ export class PhotoOfficialChatCompletionPort implements ChatCompletionPort {
         const chunk = await reader.read()
         request.signal?.throwIfAborted()
         if (chunk.done) break
+        if (!bytes && chunk.value.byteLength) this.mark('model_first_chunk_at')
         bytes += chunk.value.byteLength
         if (bytes > 1_000_000) throw invalid()
         buffer += decoder.decode(chunk.value, { stream: true })
@@ -147,6 +152,7 @@ export class PhotoOfficialChatCompletionPort implements ChatCompletionPort {
       if (error instanceof ChatCompletionError) throw error
       throw new ChatCompletionError('upstream_stream_failed', '拍题模型回复中断，请重试或人工框选。')
     } finally {
+      this.mark('model_stream_end_at')
       request.signal?.removeEventListener('abort', abort)
       await reader.cancel().catch(() => {})
       reader.releaseLock()

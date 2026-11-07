@@ -104,3 +104,22 @@ export function decodePhotoReviewCommand(value: unknown): PhotoReviewCommand | n
   if (value.decision === 'correct' && assessment.verdict !== 'correct') return null
   return value as PhotoReviewCommand
 }
+
+/** Opt-in diagnostic metadata; offsets are relative to this server request, never wall-clock times. */
+export const PHOTO_TIMING_PHASES = ['before_handler', 'request_read_at', 'run_claimed_at', 'model_prepare', 'model_image', 'model_request_at', 'model_headers_at', 'model_first_chunk_at', 'model_first_delta_at', 'model_first_arguments_at', 'model_first_card_at', 'preview_sent_at', 'model_stream_end_at', 'agent_total', 'agent_checks', 'tool_database', 'result_read_at'] as const
+export type PhotoServerTiming = { elapsedMs: number; phases: Partial<Record<typeof PHOTO_TIMING_PHASES[number], number>> }
+export const PHOTO_SERVER_TIMING_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['elapsedMs', 'phases'],
+  properties: { elapsedMs: { type: 'integer', minimum: 0, maximum: 600000 }, phases: {
+    type: 'object', additionalProperties: false,
+    properties: Object.fromEntries(PHOTO_TIMING_PHASES.map(name => [name, { type: 'integer', minimum: 0, maximum: 600000 }])),
+  } },
+}
+export function decodePhotoServerTiming(value: unknown): PhotoServerTiming | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const item = value as PhotoServerTiming
+  const valid = (n: unknown) => Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 600000
+  if (Object.keys(item).sort().join() !== 'elapsedMs,phases' || !valid(item.elapsedMs) || !item.phases || typeof item.phases !== 'object' || Array.isArray(item.phases)) return null
+  if (Object.entries(item.phases).some(([key, n]) => !(PHOTO_TIMING_PHASES as readonly string[]).includes(key) || !valid(n))) return null
+  return { elapsedMs: item.elapsedMs, phases: { ...item.phases } }
+}
