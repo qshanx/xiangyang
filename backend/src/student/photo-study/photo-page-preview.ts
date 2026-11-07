@@ -31,8 +31,12 @@ export function photoPagePreview(argumentsText: string, firstOnly = false): stri
           const title = card?.title.normalize('NFKC').toUpperCase() || ''
           const choice = !!card && ['single_choice', 'multiple_choice'].includes(card.type)
           const indicated = choice ? [...title.matchAll(/\b[A-H](?:\s*(?:[,、]|以及|或者|或|和|与|及)\s*[A-H]){1,7}/g)].flatMap(match => match[0].match(/[A-H]/g) || []) : []
-          const counts = choice ? [...title.matchAll(/([二三四五六七八2-8])\s*个?\s*选项|(?:以下|下列|上述|这些|所给(?:的)?)\s*([二三四五六七八2-8])\s*项\s*(?:中|里)\s*[,，、]?\s*(?:选择|选出|正确|错误|不正确)/g)] : []
-          const minimum = Math.max(0, ...counts.map(match => { const value = match[1] || match[2]; return ({ 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8 } as Record<string, number>)[value] || Number(value) }))
+          const counts = choice ? [...title.matchAll(/([二三四五六七八2-8])\s*个?\s*选项|(?:以下|下列|上述|这些|所给(?:的)?)\s*([二三四五六七八2-8])\s*项\s*(?:中|里)/g)] : []
+          const minimum = Math.max(0, ...counts.filter(match => {
+            if (match[1]) return true
+            const before = title.slice(0, match.index), after = title.slice(match.index! + match[0].length)
+            return !/(?:数列|序列)\s*的?\s*$/.test(before) && !/^\s*[,，、]?\s*求/.test(after) && /(?:选择|选出|正确|错误|不正确)/.test(after.slice(0, 40))
+          }).map(match => { const value = match[1] || match[2]; return ({ 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8 } as Record<string, number>)[value] || Number(value) }))
           const explicitlyComplete = indicated.every(label => labels.includes(label)) && labels.length >= minimum
           const contiguous = !labels.every(label => /^[A-Z]$/.test(label)) || labels.every((label, position) => label === String.fromCharCode(65 + position))
           if (contiguous && explicitlyComplete && PHOTO_PAGE_AGENT_TOOLS[0].decode({ questions: [question] }) && !PHOTO_PAGE_AGENT_TOOLS[0].validate?.({ questions: [question] }) && question.complete === true && Array.isArray(question.missing) && question.missing.length === 0 && card && validPhotoChoiceOptions(card.options) && (!['single_choice', 'multiple_choice'].includes(card.type) || card.options.length >= 2)) {

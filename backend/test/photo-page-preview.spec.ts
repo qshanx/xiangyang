@@ -62,6 +62,10 @@ test('preview respects explicit choice counts without treating mathematical poin
   assert.equal(photoPagePreview(JSON.stringify({ questions: [mixed] })), '')
   const median = { ...incomplete, card: { ...incomplete.card, title: '从所给的五项中求中位数（ ）：1、2、3、4、5。' } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [median] })), /中位数/)
+  const sequenceSelect = { ...incomplete, card: { ...incomplete.card, title: '从数列的以下五项中选出三项，求其和的最大值（ ）' } }
+  assert.match(photoPagePreview(JSON.stringify({ questions: [sequenceSelect] })), /数列/)
+  const givenCondition = { ...incomplete, card: { ...incomplete.card, title: '从所给的四项中，只有一项能被 3 整除，请选出该项（ ）。' } }
+  assert.equal(photoPagePreview(JSON.stringify({ questions: [givenCondition] })), '')
   const calculation = { ...question, card: { ...card, title: '已知 A、B 两点坐标，求线段 AB 的长度。', type: 'short_answer', options: [] } }
   assert.match(photoPagePreview(JSON.stringify({ questions: [calculation] })), /线段 AB/)
 })
