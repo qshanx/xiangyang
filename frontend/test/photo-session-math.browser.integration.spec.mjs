@@ -525,7 +525,7 @@ test('登录失效清除持久化会话并取消地图，不接受旧账号流�
  try {
   const stream = await fixture.stream()
   stream.send('delta', { content: '旧账号的临时讲解' }); await fixture.page.waitForSelector('.map-stream')
-  await fixture.page.click('.workspace aside summary')
+  if (!await fixture.page.$eval('.workspace aside details', node => node.open)) await fixture.page.click('.workspace aside summary')
   await fixture.page.waitForSelector('.workspace aside .original-image > button')
   options.sourceImageStatus = 401
   const rejected = fixture.page.waitForResponse(response => response.url().endsWith(`/sessions/${fixture.sid}/source-image`) && response.status() === 401)

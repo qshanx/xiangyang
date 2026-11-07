@@ -92,7 +92,7 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       await page.click('.photo-agent-action')
       await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]'))
       await page.waitForSelector('.collection-capture:not(:disabled)'); await page.click('.collection-capture')
-      await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       assert.equal(batch.pages[0].agent.status, 'cancelled')
       assert.ok(heldJson, 'the original JSON response remains held during camera recovery')
       await heldJson()
@@ -101,8 +101,9 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
     if (outcome.startsWith('legacy_resume')) {
       await page.waitForSelector('.collection-capture:not(:disabled)')
       await page.click('.collection-capture')
-      await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
-      await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
+      await page.waitForSelector('.capture-recognize:not(:disabled)')
+      await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+      await (await page.$('input[aria-label="选择题图"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
       try { await page.waitForFunction(() => document.querySelectorAll('.capture-thumbnails button').length === 2) } catch (error) { console.error('synthetic legacy upload diagnostic:', JSON.stringify({ writes, pages: batch.pages.length, body: (await page.evaluate(() => document.body.innerText)).slice(0, 700), errors })); throw error }
       await page.waitForSelector('.capture-recognize:not(:disabled)'); await page.click('.capture-recognize')
       if (outcome.startsWith('legacy_resume_busy_stop')) {
@@ -142,8 +143,9 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
         await page.evaluate(data => { const transfer = new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(data), char => char.charCodeAt(0))], 'synthetic.png', { type: 'image/png' })); document.querySelector('.photo-study').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: transfer })) }, image.toString('base64'))
       } else {
         await page.click('.collection-capture')
-        await page.waitForSelector('input[aria-label="选择题目图片"]:not(:disabled)')
-        await (await page.$('input[aria-label="选择题目图片"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
+        await page.waitForSelector('.capture-recognize:not(:disabled)')
+        await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
+        await (await page.$('input[aria-label="选择题图"]')).uploadFile((await import('node:url')).fileURLToPath(new URL('../public/acceptance/wrong-question-upload-fixture.png', import.meta.url)))
       }
       if (outcome === 'combined_resume_lost_upload') {
         await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.includes('重试未完成图片') && !button.disabled))

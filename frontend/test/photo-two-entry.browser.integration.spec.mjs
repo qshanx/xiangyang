@@ -299,14 +299,9 @@ test('new WrongBook capture enters manual collection before and after choosing a
       if (chooseNotebook) {
         const picker = '.notebook-picker input[role=combobox]'
         await page.waitForSelector(picker, { visible: true }); await page.click(picker); await page.type(picker, '数学')
-        const personalOption = await page.waitForFunction(() => {
-          const option = [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].find(option => option.getBoundingClientRect().height && option.textContent.trim() === '数学（个人本）')
-          const menu = option?.closest('.wrongbook-picker-menu')
-          if (!option || !menu || menu.getAnimations().some(animation => animation.playState === 'running')) return false
-          const rect = option.getBoundingClientRect(), target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-          return target === option || option.contains(target) ? option : false
-        })
-        await personalOption.asElement().click(); await personalOption.dispose()
+        await page.waitForFunction(() => [...document.querySelectorAll('.wrongbook-picker-menu [role=option]')].filter(option => option.getBoundingClientRect().height).length === 2)
+        assert.deepEqual(await page.$$eval('.wrongbook-picker-menu [role=option]', options => options.filter(option => option.getBoundingClientRect().height).map(option => option.textContent.trim())), ['数学（学科）', '数学（个人本）'])
+        await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
         await page.waitForFunction(() => new URL(location.href).searchParams.get('notebook') === '7')
         assert.match(await page.$eval('.notebook-picker', node => node.textContent), /数学/)
       }
@@ -874,7 +869,7 @@ for (const [kind, width, missingDiagram] of [['geometry',1440,false],['chart',14
 })
 
 const reviewSizes = [{ width: 1440, height: 900 }]
-const reviewCases = ['teacher', 'collect'].flatMap(mode => [...reviewSizes.map(size => ({ mode, size, incomplete: false })), { mode, size: reviewSizes[1], incomplete: true }, { mode, size: reviewSizes[1], incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size: reviewSizes[1], incomplete: false, recheck }))])
+const reviewCases = ['teacher', 'collect'].flatMap(mode => [...reviewSizes.map(size => ({ mode, size, incomplete: false })), { mode, size: reviewSizes[0], incomplete: true }, { mode, size: reviewSizes[0], incomplete: true, noEvidence: true }, ...['changed', 'incomplete', 'failed', 'rejected'].map(recheck => ({ mode, size: reviewSizes[0], incomplete: false, recheck }))])
 for (const { mode, size, incomplete, noEvidence, recheck = 'unchanged' } of reviewCases) test(`simple photo review ${mode} ${size.width}x${size.height}${incomplete ? noEvidence ? ' missing model evidence remains blocked' : ' missing material remains blocked' : ''}${recheck !== 'unchanged' ? ` edited recheck ${recheck} cannot infer confirmation` : ''}`, { skip: !base || !chrome, timeout: 30000 }, async () => {
  const { default: puppeteer } = await import('puppeteer-core')
  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })

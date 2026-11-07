@@ -599,7 +599,8 @@ test('editing a whole-page source clears its old answer and retains the original
     assert.deepEqual(await f.page.$$eval('.review-fields textarea', nodes => nodes.slice(2).map(node => node.value)), ['', ''])
     assert.equal(await f.page.$eval('[data-testid=photo-review-verdict]', node => node.textContent.trim()), '待判断')
     assert.equal(await f.page.$$eval('.review-actions button', nodes => nodes.some(node => node.textContent.trim() === '保存修改')), true)
-    await f.click(null, '.candidate-card:nth-child(2) .candidate-summary')
+    assert.equal(await f.page.$eval('[data-testid=photo-next-question]', node => node.disabled), true)
+    await f.page.click('[data-testid=photo-next-question]')
     assert.equal(await f.page.$eval('.candidate-card.active .candidate-summary strong', node => node.textContent), '第 1 题', 'an unsaved review cannot disappear by selecting a different question')
     await f.click(null, '[data-testid=photo-review-verdict] .el-select__wrapper'); await f.page.keyboard.press('ArrowDown'); await f.page.keyboard.press('Enter'); await f.page.waitForFunction(() => document.querySelector('[data-testid=photo-review-verdict]')?.textContent.includes('答错'))
     const fields = await f.page.$$('.review-fields textarea'); await fields[2].type('3'); await fields[3].type('先确认题面是 1+2，再将两个数相加。')
@@ -990,8 +991,6 @@ test('second page recognition failure opens the failed page and its recovery', {
   })
   try {
     await f.click('继续补拍')
-    await f.page.waitForSelector('.photo-camera [aria-label=关闭拍题]')
-    await f.page.click('.photo-camera [aria-label=关闭拍题]')
     await f.page.waitForSelector('.capture-thumbnails')
     await f.click('2', '.capture-thumbnails')
     await f.click('识别题框和剩余图片')
