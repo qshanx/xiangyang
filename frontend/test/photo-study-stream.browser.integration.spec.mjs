@@ -190,11 +190,16 @@ for (const { mode, width, outcome } of scenarios) test(`photo stream previews re
       const stopReadResponse = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith(batch.id))
       await heldStopRead()
       await stopReadResponse
-      await new Promise(resolve => setTimeout(resolve, 250))
       await page.waitForFunction(() => !document.querySelector('[aria-label="整页识别进度"]') && document.body.textContent.includes('已完成的题目'))
       await page.waitForSelector('.collection-capture:not(:disabled)')
       assert.equal(writes.some(path => path.endsWith('/transcribe/cancel')), false, 'the obsolete stop cannot cancel the completed page')
       assert.equal(writes.some(path => path.endsWith('/recognize')), false)
+      await page.evaluate(() => [...document.querySelectorAll('button')].find(button => button.textContent.trim() === '第 2 页').click())
+      await page.waitForSelector('.recognition-recovery button:not(:disabled)')
+      await page.click('.recognition-recovery button')
+      await page.waitForFunction(() => window.__photoStreamRuns === 2)
+      await page.waitForSelector('.photo-agent-action:not(:disabled)') // Only the first stop handler's finally can re-enable this control.
+      assert.match(await page.$eval('body', node => node.textContent), /已完成的题目/)
       return
     }
     if (outcome.startsWith('running_replay')) {
