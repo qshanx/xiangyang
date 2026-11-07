@@ -19,6 +19,8 @@ bash scripts/setup-local-ci.sh
 
 ## 修复与开发时的快速检查
 
+复测一个已登记的电脑浏览器测试文件：`bash scripts/local-ci.sh --check-browser-file frontend/test/文件名.mjs`。该诊断运行该文件的全部用例，不签发发布证明；正式 CI 仍按受影响范围执行。
+
 电脑端拍题和错题本快速诊断：`bash scripts/local-ci.sh --check desktop-smoke`。只运行电脑快捷入口单测、拍题、错题本与归档浏览器用例及前端构建，不签发 CI 证明。
 
 只需在本机生成构建产物时可运行 `bash scripts/local-ci.sh --build backend` 或 `bash scripts/local-ci.sh --build frontend`。该模式只准备锁定依赖、后端 Prisma Client 及编译产物，不启动业务服务或数据库、不运行测试、不签发/覆盖 CI 证明，也不要求安装 Chrome/PostgreSQL。它仍加入本机任务排队及 worktree 锁；不能把“仅构建完成”当成允许推送或部署。完整/部分 CI 仍核对原范围证据，测试阶段按后述复用规则执行；编译阶段可以复用 `.runtime/build-cache/` 中经校验的产物。

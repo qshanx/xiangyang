@@ -31,7 +31,12 @@ if [[ "${1:-}" == --build ]]; then
   build_only=true
 fi
 diagnostic=false
-if [[ "${1:-}" == --check && "$#" == 2 ]]; then
+browser_file=
+if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
+  [[ "$2" =~ ^frontend/test/[a-zA-Z0-9][a-zA-Z0-9._-]*\.mjs$ && -f "$2" ]] || { echo '无效的浏览器测试文件。' >&2; exit 2; }
+  browser_file="$2"
+  diagnostic=true
+elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
   case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
@@ -51,6 +56,8 @@ if [[ "$#" == 0 ]] && clean && [[ -f "$state/success" && "$(cat "$state/success"
 fi
 if [[ "$build_only" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"仅构建，不执行测试或签发发布证明\"}"
+elif [[ -n "$browser_file" ]]; then
+  plan=$(node -e 'console.log(JSON.stringify({scope:"browser-file",components:["browser-file"],base:"HEAD",file:process.argv[1],reason:"单文件诊断，不签发发布证明"}))' "$browser_file")
 elif [[ "$diagnostic" == true ]]; then
   plan="{\"scope\":\"$2\",\"components\":[\"$2\"],\"base\":\"HEAD\",\"reason\":\"组件诊断，不签发发布证明\"}"
 elif [[ "${1:-}" == --partial ]]; then
@@ -188,7 +195,7 @@ frontend_checks() {
 }
 release_flow_checks() {
   local result=0
-  step release-flow node --test scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
+  step release-flow node --test scripts/test/core-learning-runner.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
   step release-shell bash -n .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/local-release.sh || result=1
   return "$result"
 }
@@ -260,6 +267,12 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   release-flow)
     release_flow_checks || true
+    ;;
+  browser-file)
+    install_package frontend
+    if step frontend-build node scripts/local-ci-build.mjs frontend; then
+      step browser-file bash scripts/run-core-learning-browser.sh browser-file "$browser_file" || true
+    fi
     ;;
   desktop-smoke)
     install_package frontend
