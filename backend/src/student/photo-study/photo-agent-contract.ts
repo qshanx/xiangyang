@@ -10,6 +10,12 @@ export type PhotoPageAgentView = {
 }
 export type PhotoTranscribeCommand = { expectedBatchRevision: number; requestId: string }
 export type PhotoTranscribeStreamCommand = PhotoTranscribeCommand & { stage: 'photo_transcribe'; traceId: string; endAcquisition?: boolean }
+/** Request-scoped provisional projection; it is never a persisted candidate. */
+export type PhotoProgressCard = {
+  pageId: string; requestId: string; questionKey: string; questionNo: string
+  card: PhotoReviewCard; answerStatus: 'readable' | 'blank' | 'unreadable' | 'partial'
+  assessment: PhotoAssessment | null
+}
 export type PhotoReviewCard = {
   title: string; type: string; subject: string | null
   options: Array<{ label: string; content: string }>; userAnswer: string
@@ -37,6 +43,12 @@ export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: re
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
 export const PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA = { ...exact({ expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid }), properties: { expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid, endAcquisition: { type: 'boolean' } } }
 const nullableUuid = { anyOf: [uuid, { type: 'null' }] }
+export const PHOTO_PROGRESS_CARD_SCHEMA = exact({
+  pageId: uuid, requestId, questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: text(80, 1),
+  card: { ...PHOTO_REVIEW_CARD_SCHEMA, if: { properties: { type: { enum: ['single_choice', 'multiple_choice'] } } }, then: { properties: { options: { minItems: 2 } } } },
+  answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'] },
+  assessment: { anyOf: [PHOTO_ASSESSMENT_SCHEMA, { type: 'null' }] },
+})
 export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
 export const PHOTO_COMPLETE_SELECTION_SCHEMA = { ...exact({ expectedRevision: revision, requestId }), properties: { expectedRevision: revision, requestId, discardRemaining: { type: 'boolean' } } }
 export const PHOTO_SAVED_RESULT_SCHEMA = exact({ candidateId: uuid, savedQuestionId: uuid })
@@ -96,6 +108,17 @@ export function decodePhotoReviewCard(value: unknown): PhotoReviewCard | null {
   if (!object(value) || !keys(value, ['title', 'type', 'subject', 'options', 'userAnswer']) || !string(value.title, 16000, true) || typeof value.type !== 'string' || !photoQuestionTypes.includes(value.type) || !(value.subject === null || string(value.subject, 80)) || !string(value.userAnswer, 8000) || !Array.isArray(value.options) || value.options.length > 8) return null
   if (!value.options.every(option => object(option) && keys(option, ['label', 'content']) && string(option.label, 10, true) && string(option.content, 4000, true))) return null
   return value as PhotoReviewCard
+}
+export function decodePhotoProgressCard(value: unknown): PhotoProgressCard | null {
+  if (!object(value) || !keys(value, ['pageId', 'requestId', 'questionKey', 'questionNo', 'card', 'answerStatus', 'assessment'])
+    || !isUuid(value.pageId) || typeof value.requestId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(value.requestId)
+    || typeof value.questionKey !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(value.questionKey)
+    || !string(value.questionNo, 80, true) || !decodePhotoReviewCard(value.card)
+    || typeof value.answerStatus !== 'string' || !['readable', 'blank', 'unreadable', 'partial'].includes(value.answerStatus)
+    || !(value.assessment === null || decodePhotoAssessment(value.assessment))) return null
+  const card = decodePhotoReviewCard(value.card)!
+  if (['single_choice', 'multiple_choice'].includes(card.type) && card.options.length < 2) return null
+  return value as PhotoProgressCard
 }
 export function decodePhotoReviewCommand(value: unknown): PhotoReviewCommand | null {
   if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'card', 'assessment', 'decision']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId }) || !decodePhotoReviewCard(value.card) || !decodePhotoAssessment(value.assessment) || typeof value.decision !== 'string' || !['pending', 'collect', 'correct', 'excluded'].includes(value.decision)) return null

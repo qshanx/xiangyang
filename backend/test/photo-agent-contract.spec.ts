@@ -4,7 +4,7 @@ import Ajv from 'ajv'
 import { validPhotoChoiceAnswer } from '../src/student/photo-study/photo-choice-options'
 import { PHOTO_PAGE_AGENT_TOOLS } from '../src/student/photo-study/photo-page-agent.service'
 import {
-  PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
+  PHOTO_PROGRESS_CARD_SCHEMA, decodePhotoProgressCard, PHOTO_ASSESSMENT_SCHEMA, PHOTO_REVIEW_CARD_SCHEMA, PHOTO_TRANSCRIBE_COMMAND_SCHEMA, PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, PHOTO_REVIEW_COMMAND_SCHEMA,
   PHOTO_SOURCE_SCHEMA, PHOTO_REVIEW_SCHEMA, PHOTO_PAGE_AGENT_SCHEMA, PHOTO_AGENT_VIEW_SCHEMA,
   PHOTO_SAVE_COMMAND_SCHEMA, PHOTO_COMPLETE_SELECTION_SCHEMA, PHOTO_SAVED_RESULT_SCHEMA, PHOTO_SAVED_LIST_SCHEMA,
   decodePhotoSaveCommand, decodePhotoCompleteSelection, decodePhotoSavedResult, decodePhotoSavedList,
@@ -191,4 +191,15 @@ test('diagnostic schema and decoder reject private keys and invalid durations', 
   for (const value of [{ elapsedMs: -1, phases: {} }, { elapsedMs: 1, phases: { userId: 1 } }, { elapsedMs: 1, phases: {}, title: 'private' }, { elapsedMs: 1, phases: { model_headers_at: 0.5 } }]) {
     assert.equal(check(value), false); assert.equal(decodePhotoServerTiming(value), null)
   }
+})
+
+
+test('progress card requires at least two choice options', () => {
+  const validate = ajv.compile(PHOTO_PROGRESS_CARD_SCHEMA)
+  const value = { pageId: source.pageId, requestId: transcribe.requestId, questionKey: 'q1', questionNo: '1', answerStatus: 'blank', assessment: null, card: { ...review.card, type: 'single_choice', options: [{ label: 'A', content: '1' }, { label: 'B', content: '2' }] } }
+  assert.equal(validate(wire(value)), true)
+  assert.deepEqual(decodePhotoProgressCard(wire(value)), value)
+  const incomplete = { ...value, card: { ...value.card, options: value.card.options.slice(0, 1) } }
+  assert.equal(validate(wire(incomplete)), false)
+  assert.equal(decodePhotoProgressCard(wire(incomplete)), null)
 })
