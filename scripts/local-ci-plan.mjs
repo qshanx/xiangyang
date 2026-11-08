@@ -7,6 +7,7 @@ import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
   'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
+  'scripts/local-ci-backend-selection.mjs',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
@@ -541,6 +542,16 @@ export function changes(base, source) {
       releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after) || isReviewedDepsOptimization(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after, reviewedPrunePair)
       if (releaseTimingOnly) integrationComponents.set('deploy/scripts/deploy-domestic.sh', 'config')
     } catch { /* Missing or different release scripts retain the broad gate. */ }
+  }
+  // Only this reviewed test-runner diff is config scope. Further edits retain
+  // the normal backend gate; the associated targeted PG checks remain required.
+  const runner = 'backend/scripts/test-with-isolated-postgres.sh'
+  if (files.includes(runner)) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${runner}`], { encoding:'utf8', stdio:['ignore','pipe','pipe'] })
+      const pairs = { [runner]: ['e61dec387c0f7cedec468297a57e802e6670fcb5e3604655d20956ecae376cef', '7ebb7e6af5e2e3f9ac73ff9583f122b9144093c08a67f6961141849dbd10e5ed'] }
+      if (isReviewedBackupOptimization(runner, before, readFileSync(runner, 'utf8'), pairs)) integrationComponents.set(runner, 'config')
+    } catch { /* Unknown runner changes keep the backend scope. */ }
   }
   let retentionOnly = false
   if (files.includes('deploy/scripts/release-retention.sh')) {

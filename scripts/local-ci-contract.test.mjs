@@ -27,6 +27,7 @@ test('CI binds success to a clean commit and fails closed after a failed rerun',
     put('scripts/local-ci-serial.mjs', readFileSync(new URL('./local-ci-serial.mjs', import.meta.url)))
     put('scripts/local-ci.sh', readFileSync(new URL('./local-ci.sh', import.meta.url)))
     put('scripts/local-ci-stage-cache.mjs', readFileSync(new URL('./local-ci-stage-cache.mjs', import.meta.url)))
+    put('scripts/local-ci-backend-selection.mjs', 'console.log(process.env.LOCAL_CI_TEST_FILES)\n')
     put('scripts/local-ci-coverage.mjs', readFileSync(new URL('./local-ci-coverage.mjs', import.meta.url)))
     put('.githooks/pre-push', readFileSync(new URL('../.githooks/pre-push', import.meta.url)))
     put('.githooks/worktree-pre-push', readFileSync(new URL('../.githooks/worktree-pre-push', import.meta.url)))
