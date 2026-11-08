@@ -318,7 +318,8 @@ test('new WrongBook capture enters recognition before and after choosing a noteb
       assert.equal(target.searchParams.get('flow'), 'incremental', 'desktop entry uses the confirmed recognition flow')
       assert.equal(target.searchParams.get('collectionStyle'), null)
       assert.equal(target.searchParams.has('batch'), false)
-      assert.equal(await page.$('.capture-intent'), null, 'the selected intent is not repeated as a page-level switch')
+      assert.deepEqual(await page.$$eval('[aria-label="拍题用途"] button', buttons => buttons.map(button => button.textContent.trim())), ['解题', '识别题目'], 'the user can choose either action before uploading')
+      assert.equal(await page.$eval('[aria-label="拍题用途"] button:last-child', button => button.getAttribute('aria-pressed')), 'true', 'the WrongBook entry defaults to recognition')
       assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, 'recognition accepts uploaded pages')
       assert.deepEqual(photoWrites, [], 'opening capture cannot create, recognize, verify or teach a question')
     }

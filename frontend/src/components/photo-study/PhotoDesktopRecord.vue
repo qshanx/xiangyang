@@ -1,6 +1,6 @@
 <template>
   <section class="desktop-record" aria-label="识别结果">
-    <header><h2>识别结果</h2><span>已识别 {{ questions.length }} 题</span></header>
+    <header><h2>识别结果</h2><span><slot name="progress" /> 已识别 {{ questions.length }} 题</span></header>
     <div v-if="questions.length" class="summary" aria-label="批改概况">
       <span>正确 {{ counts.correct }}</span><span>错误 {{ counts.wrong }}</span><span>未判断 {{ counts.pending }}</span>
     </div>
@@ -21,7 +21,7 @@
       <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" /></label><button type="submit" :disabled="!!saving">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
       <p v-if="error" role="alert">{{ error }}</p>
     </article>
-    <div v-else class="empty" role="status">{{ running ? '正在识别题目…' : '识别结果会显示在这里' }}</div>
+    <div v-else class="empty" role="status">题目会显示在这里</div>
   </section>
 </template>
 <script setup lang="ts">

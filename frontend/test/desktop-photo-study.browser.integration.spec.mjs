@@ -73,3 +73,48 @@ for (const mode of ['solve', 'teacher']) test(`batch restore transient failure r
   assert.equal(new URL(page.url()).searchParams.get('batch'), 'recover-batch'); assert.equal(reads, 2); assert.equal(creates, 0)
  } finally { await browser.close() }
 })
+
+test('desktop incremental entry selects teaching or recognition before upload', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => { const path = new URL(request.url()).pathname; if (!path.startsWith('/api/')) return request.continue(); const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] } : []; return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) }) })
+  await page.goto(`${base}/student/photo-study?mode=collect&flow=incremental`)
+  await page.waitForSelector('[aria-label="拍题用途"]')
+  const buttons = await page.$$('[aria-label="拍题用途"] button'); assert.equal(buttons.length, 2)
+  assert.equal(await buttons[1].evaluate(node => node.getAttribute('aria-pressed')), 'true')
+  await buttons[0].click(); await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'teacher')
+  assert.equal(await buttons[0].evaluate(node => node.getAttribute('aria-pressed')), 'true')
+  await buttons[1].click(); await page.waitForFunction(() => new URL(location.href).searchParams.get('mode') === 'collect')
+  assert.equal(await buttons[1].evaluate(node => node.getAttribute('aria-pressed')), 'true')
+  assert.ok(await page.$('.desktop-upload button'))
+ } finally { await browser.close() }
+})
+
+test('desktop recognition shows one compact status beside results', { skip: !base || !chrome, timeout: 25000 }, async () => {
+ const { default: puppeteer } = await import('puppeteer-core')
+ const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
+ const batch = { id: 'status-batch', revision: 1, contractVersion: 3, mode: 'collect', status: 'draft', collectionStyle: 'batch', acquisitionStatus: 'ended', pages: [{ id: 'p1', order: 0, width: 1, height: 1, agent: { status: 'running', requestId: 'run-1', deadlineAt: new Date(Date.now() + 60000).toISOString(), message: null, visibleCandidateIds: [] } }], candidates: [] }
+ try {
+  const page = await browser.newPage(); page.setDefaultTimeout(8000); await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('xy-token', 'photo-test'); localStorage.setItem('xy-role', 'student') })
+  await page.setRequestInterception(true)
+  page.on('request', request => {
+   const path = new URL(request.url()).pathname
+   if (!path.startsWith('/api/')) return request.continue()
+   if (path.endsWith('/image')) return request.respond({ status: 200, contentType: 'image/png', body: Buffer.from(png, 'base64') })
+   const data = path === '/api/auth/me' ? { activeRole: 'student', availableRoles: ['student'] } : path.includes('status-batch') ? batch : []
+   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+  })
+  await page.goto(`${base}/student/photo-study?mode=collect&flow=incremental&batch=status-batch`)
+  await page.waitForSelector('.desktop-record [aria-label="整页识别进度"]')
+  assert.equal(await page.$('[aria-label="拍题用途"]'), null, 'the result page does not repeat the upload intent selector')
+  assert.equal(await page.$$eval('[aria-label="整页识别进度"]', nodes => nodes.length), 1)
+  assert.match(await page.$eval('[aria-label="整页识别进度"]', node => node.textContent), /正在识别.*停止整页识别/)
+  assert.equal(await page.$('.photo-transcription-preview'), null)
+  assert.ok(await page.$('.desktop-record [aria-label="整页识别进度"] button:not(:disabled)'))
+ } finally { await browser.close() }
+})
