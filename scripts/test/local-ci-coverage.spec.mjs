@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 
 test('coverage binds the real Git diff, components and tested tree', () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-coverage-'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_TREE_REUSE_CONTEXT'].includes(key)))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
   env.GIT_CONFIG_SYSTEM = '/dev/null'
   env.GIT_CONFIG_NOSYSTEM = '1'
@@ -100,4 +100,11 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     rmSync(coverageFile)
     assert.equal(check('verify').status, 2, 'legacy SHA-only evidence cannot certify coverage')
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('coverage fixture isolates an inherited desktop declaration', { skip: process.env.COVERAGE_FIXTURE_REENTRY === '1' }, () => {
+  const result = spawnSync(process.execPath, ['--test', fileURLToPath(import.meta.url)], {
+    env: { ...process.env, LOCAL_CI_DESKTOP_ONLY: '1', COVERAGE_FIXTURE_REENTRY: '1' }, encoding: 'utf8', timeout: 60_000,
+  })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
 })
