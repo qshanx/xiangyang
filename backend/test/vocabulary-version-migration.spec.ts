@@ -118,22 +118,22 @@ test('real Prisma vocabulary migration and guarded failed-release recovery', asy
   }
 })
 
-test('release phase backs up, recovers known failure, then runs the global migration guard', () => {
+test('release phase recovers known failure, then runs the global migration guard', () => {
   const release = readFileSync(resolve('../deploy/scripts/deploy-domestic.sh'), 'utf8')
-  const phase = release.slice(release.indexOf('  npx ts-node scripts/backup-postgres.ts'), release.indexOf('  cleanup_marker='))
+  const phase = release.slice(release.indexOf('  # Database backups are managed on a separate schedule, not on each release.'), release.indexOf('  cleanup_marker='))
   assert.ok(phase.includes('recover-vocabulary-version-migration.cjs'))
   // Execute the real release phase against stateful command boundaries. The RAG
   // hook rejects any unresolved failed migration, even when RAG is already applied.
   const result = spawnSync('bash', ['-c', `set -euo pipefail
-    backed_up=false; failed=true; guarded=false
+    phase_mark() { :; }
+    failed=true; guarded=false
     npx() {
-      if [[ "$1" == ts-node ]]; then backed_up=true
-      elif [[ "$1 $2 $3" == 'prisma migrate deploy' ]]; then [[ "$guarded" == true ]]
+      if [[ "$1 $2 $3" == 'prisma migrate deploy' ]]; then [[ "$guarded" == true ]]
       else return 2; fi
     }
     node() {
       case "$*" in
-        *recover-vocabulary-version-migration.cjs*) [[ "$backed_up" == true ]] || return 40; failed=false ;;
+        *recover-vocabulary-version-migration.cjs*) failed=false ;;
         *apply-rag-cutover.cjs*) [[ "$failed" == false ]] || return 41; guarded=true ;;
         *) return 2 ;;
       esac

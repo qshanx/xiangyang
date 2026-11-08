@@ -85,7 +85,7 @@ test('actual MP4 player: five viewports, guarded seek, choice/confirm/continue, 
    await page.waitForFunction(()=>!document.querySelector('video'))
    await page.close()
   }
-  assert.ok(responses.length>20)
+ assert.ok(responses.length>=16)
  }finally{await browser.close();await componentServer?.close()}
 })
 

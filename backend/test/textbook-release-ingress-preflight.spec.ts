@@ -202,11 +202,11 @@ test('linked ingress and marker parent directories are rejected before their chi
   })
 })
 
-test('domestic deployment invokes the preflight before storage, archive, dependencies, and database backup', () => {
+test('domestic deployment invokes the preflight before storage, archive, dependencies, and migration', () => {
   const source = readFileSync(resolve(__dirname, '../../deploy/scripts/deploy-domestic.sh'), 'utf8')
   const position = source.indexOf('verify-grade7-math-review-ingress.cjs')
   assert.ok(position >= 0)
-  for (const later of ['release_retention_prepare_storage', 'git -C "$PROJECT_DIR" archive', 'npm ci', 'scripts/backup-postgres.ts']) {
+  for (const later of ['release_retention_prepare_storage', 'git -C "$PROJECT_DIR" archive', 'npm ci', 'npx prisma migrate deploy']) {
     assert.ok(position < source.indexOf(later), `${later} must remain after textbook ingress preflight`)
   }
 })
