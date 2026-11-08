@@ -37,7 +37,7 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report|backend-db-selection) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -119,6 +119,7 @@ printf '%s\n' "$plan" > "$report/plan.json"
 echo "检查范围：${LOCAL_CI_SCOPE}；计划：$report/plan.json"
 failed=0
 photo_study_checked=false
+photo_study_passed=false
 backend_browser_prepared=false
 frontend_browser_prepared=false
 frontend_modules_checked=false
@@ -177,9 +178,10 @@ backend_test_dependencies() {
   fi
 }
 photo_study_checks() {
-  if [[ "$photo_study_checked" == true ]]; then return 0; fi
+  if [[ "$photo_study_checked" == true ]]; then [[ "$photo_study_passed" == true ]]; return; fi
   photo_study_checked=true
-  step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh
+  if step photo-study-migration bash backend/scripts/test-photo-study-postgres.sh; then photo_study_passed=true; return 0; fi
+  return 1
 }
 backend_checks() {
   install_package backend
@@ -250,8 +252,17 @@ module_checks() {
     if [[ "$diagnostic" == false && "$was_clean" == true && "$LOCAL_CI_SCOPE" == partial && "$LOCAL_CI_COMPONENTS" == backend-student-learning ]]; then
       reuse_before=$(node scripts/local-ci-tree-reuse.mjs fingerprint 2>/dev/null || true)
     fi
-    if [[ "$component" == backend-student-learning ]]; then photo_study_checks || true; fi
-    step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+    if [[ "$component" == backend-student-learning ]]; then
+      if photo_study_checks && [[ -z "${PHOTO_STUDY_TEST_DATABASE_URL:-}" ]]; then
+        remaining=$(node scripts/local-ci-backend-selection.mjs) || exit 1
+        printf '%s\n' "$remaining" > "$report/$component-remaining-tests.json"
+        LOCAL_CI_TEST_FILES="$remaining" step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+      else
+        step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+      fi
+    else
+      step "$component" bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+    fi
     if step backend-build node scripts/local-ci-build.mjs backend && [[ "$component" == backend-student-learning ]]; then backend_browser_prepared=true; fi
   else
     step "$component" node scripts/local-ci-stage-cache.mjs frontend-student-learning -- npm --prefix frontend run test:ci || true
@@ -284,6 +295,12 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   tree-reuse)
     step tree-reuse node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs || true
+    ;;
+  backend-db-selection)
+    install_package backend
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    LOCAL_CI_TEST_FILES='["test/wrong-question-book-http-adapter.spec.ts"]' step backend-db-without-textbook bash backend/scripts/test-with-isolated-postgres.sh --ci || true
+    LOCAL_CI_TEST_FILES='["test/learning-evidence-ask.spec.ts"]' step backend-db-with-textbook bash backend/scripts/test-with-isolated-postgres.sh --ci || true
     ;;
   learning-report)
     install_package backend

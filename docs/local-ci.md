@@ -157,7 +157,7 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 ## 业务模块检查（关联 #898）
 
-拍照、AI 错题本和 AI 教练的后端学习链路选择 `backend-student-learning`；前端按 `scripts/local-ci-frontend-suites.json` 登记的源码与依赖关系细分，选择器由 `scripts/local-ci-modules.mjs` 维护。各细组保留共享的便宜学习契约测试，浏览器按下表取组，两端保留构建，后端继续使用隔离 PostgreSQL。部分证明只覆盖列出的模块；模块证明不能覆盖整个组件。
+拍照、AI 错题本和 AI 教练的后端学习链路选择 `backend-student-learning`；前端按 `scripts/local-ci-frontend-suites.json` 登记的源码与依赖关系细分，选择器由 `scripts/local-ci-modules.mjs` 维护。各细组保留共享的便宜学习契约测试，浏览器按下表取组，两端保留构建，后端继续使用隔离 PostgreSQL。拍题 PostgreSQL 专项成功后，后续学生学习阶段不再重复加载专项已运行且内容未变化的测试文件（原有真实模型跳过条件不变）；专项失败、文件变化或外部数据库配置存在时保守保留。教材专用隔离库仅在相关测试被选中或宽范围检查时准备；`bash scripts/local-ci.sh --check backend-db-selection` 可在隔离数据库定向检查这两种情况，不签发发布证明。部分证明只覆盖列出的模块；模块证明不能覆盖整个组件。
 
 | 前端范围 | 组件 | 当前浏览器文件数 |
 | --- | --- | --- |
