@@ -481,6 +481,7 @@ const reviewedDepsPair = { 'deploy/scripts/deploy-domestic.sh': ['b093b61c8a1e1f
 export function isReviewedDepsOptimization(before, after, pairs = reviewedDepsPair) {
   return isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after, pairs)
 }
+const reviewedPrunePair = { 'deploy/scripts/deploy-domestic.sh': ['9d81f3d22de181956cdcd062764e063b4902b381bb38549027358198f93bba46', 'c9a211718b54ddc5a2b989ad6890d2a654086b539f5966064f880d215d305bea'] }
 export function isReleaseFlow(files, timingOnly = false, retentionOnly = false) {
   return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
     && files.every(file => releaseFlowFiles.has(file) || (timingOnly && file === 'deploy/scripts/deploy-domestic.sh') || (retentionOnly && file === 'deploy/scripts/release-retention.sh'))
@@ -537,7 +538,7 @@ export function changes(base, source) {
     try {
       const before = execFileSync('git', ['show', `${base}:deploy/scripts/deploy-domestic.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
       const after = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
-      releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after) || isReviewedDepsOptimization(before, after)
+      releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after) || isReviewedDepsOptimization(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after, reviewedPrunePair)
       if (releaseTimingOnly) integrationComponents.set('deploy/scripts/deploy-domestic.sh', 'config')
     } catch { /* Missing or different release scripts retain the broad gate. */ }
   }

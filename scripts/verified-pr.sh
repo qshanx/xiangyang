@@ -21,7 +21,7 @@ if [[ "$1" == create ]]; then
   done < <(rg -o '关联 #[0-9]+' "$3" | sort -u)
   [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=normal)" ]] || { echo '工作区已变化。' >&2; exit 1; }
   configured_hooks=$(git config --path --get core.hooksPath || git rev-parse --git-path hooks)
-  XIANGYANG_ADDITIONAL_HOOKS_PATH="$configured_hooks" git -c core.hooksPath="$PWD/.githooks" push -u origin "$branch"
+  XIANGYANG_ADDITIONAL_HOOKS_PATH="$configured_hooks" git -c core.hooksPath="$PWD/.githooks" push origin "$branch"
   gh pr create --repo "$repo" --base main --head "$branch" --title "$2" --body-file "$3"
 else
   body=$(gh pr view "$2" --repo "$repo" --json body --jq .body)

@@ -37,7 +37,7 @@ bash scripts/setup-local-ci.sh
 
 staging 内部使用 `--build backend --prepared`，只复用已安装依赖和生成的 Prisma Client，避免在旧后端仍运行时重装共享 `node_modules`。依赖或 Schema 变化时先停止 staging，再执行普通后端构建准备。其他绕过入口的 `nest start`/watch 编译不会遵守构建锁，不能与本入口同时写同一个 `dist`；缓存保存会复核输出，发现变化即失败，不登记不完整产物。
 
-国内全量和仅前端发布共用服务器 `/data/xiangyang-source/.runtime/release-build-cache/frontend`。前端源码、依赖锁、构建配置及 `VITE_*` 参数均一致时，校验并恢复静态产物，跳过前端 `npm ci` 和编译；未命中时照常在 Linux 上安装与构建。全量发布也复用同目录 `backend` 中未变化的后端编译产物，后端 Linux 完整依赖仅在锁文件、运行环境和配置一致且缓存完整时复用，否则重新安装；Prisma 生成、应用回滚副本、迁移与切换仍执行；数据库备份由管理员独立安排。服务器与 Mac 的缓存目录不会混用。新增签名产物通道默认由本机经 SSH 直接上传，仅传 dist；--via-github 可选附件中转；需先将新代码合入 main 并升级服务器固定入口，操作见 [发布手册](GitHub-CI-CD发布手册.md#本机构建与公网产物发布)。
+国内全量和仅前端发布共用服务器 `/data/xiangyang-source/.runtime/release-build-cache/frontend`。前端源码、依赖锁、构建配置及 `VITE_*` 参数均一致时，校验并恢复静态产物，跳过前端 `npm ci` 和编译；未命中时照常在 Linux 上安装与构建。全量发布也复用同目录 `backend` 中未变化的后端编译产物，后端 Linux 完整依赖仅在锁文件、运行环境和配置一致且缓存完整时复用，否则重新安装；Prisma 生成、应用回滚副本、迁移与切换仍执行；运行依赖裁剪跳过在线审计，同一文件系统内通过目录移动准备切换，跨文件系统回退复制；数据库备份由管理员独立安排。服务器与 Mac 的缓存目录不会混用。新增签名产物通道默认由本机经 SSH 直接上传，仅传 dist；--via-github 可选附件中转；需先将新代码合入 main 并升级服务器固定入口，操作见 [发布手册](GitHub-CI-CD发布手册.md#本机构建与公网产物发布)。
 
 修复过程中先做最小失败复现；代码与审查稳定后，默认入口运行一次受影响范围。只有新改动、失败或未覆盖的具体风险才重跑或扩大检查，不要求先诊断再重复跑正式门禁。`--check` 强制实际执行所选范围，失败立即停止；成功不签发发布证明，干净同提交的失败或取消会撤销旧证明，脏工作区诊断不会撤销共享的干净基线。诊断不需要联网查找 CI 基准。
 
@@ -126,7 +126,7 @@ git config --worktree core.hooksPath "$(git config --get xiangyang.previousHooks
 
 ## 对话任务的 PR 衔接
 
-干净任务分支使用 `bash scripts/verified-pr.sh create "标题" /absolute/path/pr-body.md` 创建关联 Issue 的 PR；已获授权时以 `bash scripts/verified-pr.sh merge PR编号` 合并，入口锁定最新 main 与精确 head。任务分支推送不触发 CI，用户已有自定义推送钩子仍执行。自动独立审查为可选工具，不阻塞普通 PR。
+干净任务分支使用 `bash scripts/verified-pr.sh create "标题" /absolute/path/pr-body.md` 创建关联 Issue 的 PR；已获授权时以 `bash scripts/verified-pr.sh merge PR编号` 合并，入口锁定最新 main 与精确 head。任务分支推送不触发 CI，用户已有自定义推送钩子仍执行；创建 PR 的推送不改写分支上游配置，避免使已验证环境指纹失效。自动独立审查为可选工具，不阻塞普通 PR。
 
 合并后在最终 main 提交运行一次实际受影响的本地 CI 和构建，登记该提交的真实证明，再部署；失败或未检查的范围必须如实说明。只涉及发布流程封闭文件集时，自动规划为 `partial` 并运行发布入口、队列、规划、缓存及契约定向测试；服务器发布脚本只有经过逐字核对、仅增加本轮计时与 npm 缓存参数的差异可采用该范围，其他发布脚本变化、混入其他文件或需要恢复失败范围时使用原组件检查。诊断只运行所选项、不重复安全扫描且不签发证明；正式 CI 仍运行仓库安全扫描。
 

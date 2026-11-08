@@ -472,3 +472,27 @@ test('routine release does not generate a database dump and exceptional cutover 
   assert.match(source, /apply-rag-cutover\.cjs"\s*\\\n\s*"\$release_dir\/backend" "\$backup_dir\/database\.dump"/)
   assert.match(source, /cleanup-release-test-accounts\.cjs[^\n]*\\\n\s*"\$backup_dir\/database\.dump"/)
 })
+
+// Same-filesystem staging must not copy the large dependency tree; the fallback
+// must still work when release and application paths are on different devices.
+test('dependency staging moves on one filesystem and copies across filesystems', () => {
+  const f = fixture()
+  try {
+    const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const start = script.indexOf('if [[ "$(stat -c %d "$release_dir/backend")"')
+    const end = script.indexOf('\nfi', start) + 3
+    assert.ok(start > 0 && end > start)
+    const section = script.slice(start, end)
+    for (const same of [true, false]) {
+      const release = join(f.root, 'release'), backend = join(f.root, 'app')
+      rmSync(release, { recursive:true, force:true }); rmSync(backend, { recursive:true, force:true })
+      mkdirSync(join(release, 'backend', 'node_modules'), { recursive:true }); mkdirSync(backend, { recursive:true })
+      writeFileSync(join(release, 'backend', 'node_modules', 'fixture'), 'dependency')
+      const stat = same ? 'stat() { echo 1; }' : 'stat() { [[ "$3" == *release* ]] && echo 1 || echo 2; }'
+      const result = spawnSync('bash', ['-euc', `${stat}\n${section}`], { encoding:'utf8', env:{ ...process.env, release_dir:release, backend_dir:backend } })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readFileSync(join(backend, 'node_modules.next', 'fixture'), 'utf8'), 'dependency')
+      assert.equal(existsSync(join(release, 'backend', 'node_modules')), !same)
+    }
+  } finally { f.clean() }
+})
