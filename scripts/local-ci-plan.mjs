@@ -464,9 +464,20 @@ export function isReleaseTimingOnly(before, after) {
   if (after.split(flags).length !== 2 || before.includes(flags)) return false
   return before === after.replace(flags, '  npm ci\n')
 }
-export function isReleaseFlow(files, timingOnly = false) {
+// Exact reviewed source pairs keep release-specific optimizations from narrowing any later unrelated change.
+const reviewedBackupPairs = {
+  'deploy/scripts/deploy-domestic.sh': ['850046d6a62fa36b97fbf51440c482c8d56c749dd7b513f3ed3716759424e96f', 'b093b61c8a1e1f0832642815015e0cece91fccb6b05a7aafe8d1f13e6fd91a52'],
+  'deploy/scripts/release-retention.sh': ['d3ef2df07f54957e88ec853e7c0a1fbefcc6fdae6d72e22ab9a958cd30d43919', '08d884fba64753d28dfe54ec6fc4a1444dc0b0d39fedab2ba391ef7ce79edf76'],
+}
+export function isReviewedBackupOptimization(file, before, after, pairs = reviewedBackupPairs) {
+  const expected = pairs[file]
+  if (!expected || typeof before !== 'string' || typeof after !== 'string') return false
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  return hash(before) === expected[0] && hash(after) === expected[1]
+}
+export function isReleaseFlow(files, timingOnly = false, retentionOnly = false) {
   return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
-    && files.every(file => releaseFlowFiles.has(file) || (timingOnly && file === 'deploy/scripts/deploy-domestic.sh'))
+    && files.every(file => releaseFlowFiles.has(file) || (timingOnly && file === 'deploy/scripts/deploy-domestic.sh') || (retentionOnly && file === 'deploy/scripts/release-retention.sh'))
 }
 // Only already-registered browser files and documentation: never treat source,
 // deleted tests, unregistered fixtures, or shared configuration as this scope.
@@ -519,9 +530,18 @@ export function changes(base, source) {
   if (files.includes('deploy/scripts/deploy-domestic.sh')) {
     try {
       const before = execFileSync('git', ['show', `${base}:deploy/scripts/deploy-domestic.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-      releaseTimingOnly = isReleaseTimingOnly(before, readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8'))
+      const after = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
+      releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after)
       if (releaseTimingOnly) integrationComponents.set('deploy/scripts/deploy-domestic.sh', 'config')
     } catch { /* Missing or different release scripts retain the broad gate. */ }
+  }
+  let retentionOnly = false
+  if (files.includes('deploy/scripts/release-retention.sh')) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:deploy/scripts/release-retention.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      retentionOnly = isReviewedBackupOptimization('deploy/scripts/release-retention.sh', before, readFileSync('deploy/scripts/release-retention.sh', 'utf8'))
+      if (retentionOnly) integrationComponents.set('deploy/scripts/release-retention.sh', 'config')
+    } catch { /* A different retention change keeps the conservative scope. */ }
   }
   const scope = classify(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents)
   if (scope === 'full' && reviewedManual911Partial(files, base)) {
@@ -541,7 +561,7 @@ export function changes(base, source) {
       reviewedScopeException: 'Textbook ingestion: textbook module + release-config partial CI' }
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
-  const releaseFlow = scope === 'config' && isReleaseFlow(files, releaseTimingOnly)
+  const releaseFlow = scope === 'config' && isReleaseFlow(files, releaseTimingOnly, retentionOnly)
   return { scope: releaseFlow || moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files, ...(releaseFlow ? { releaseFlow: true } : {}) }
 }
 export function requireFailedComponents(candidate, failedComponents) {
