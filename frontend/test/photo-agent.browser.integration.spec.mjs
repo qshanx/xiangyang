@@ -739,6 +739,23 @@ test('missing selected information reports the question without collecting it', 
   } finally { await f.browser.close() }
 })
 
+test('an incomplete selected question does not block other selected questions', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+  const f = await openFixture(1440, fixture => {
+    fixture.batch.acquisitionStatus = 'ended'
+    fixture.batch.pages[0].agent = { status: 'ready', requestId: 'previous-run', deadlineAt: new Date().toISOString(), message: null }
+    const incomplete = candidate(2, 'pending'); incomplete.selected = true
+    fixture.batch.candidates = [candidate(1, 'wrong'), incomplete, candidate(3, 'wrong')]
+  })
+  try {
+    await f.click('收录已选题目（3道）')
+    await f.page.waitForFunction(() => document.body.textContent.includes('已加入2题') && document.body.textContent.includes('第 2 题信息不完整'))
+    assert.deepEqual(f.batch.candidates.map(item => item.status), ['collected', 'source_ready', 'collected'])
+    assert.equal(f.writes.filter(write => write.path.endsWith('/collect')).length, 2)
+    assert.equal(f.batch.candidates[1].selected, true)
+    assert.match(await f.page.$eval('[aria-label="待处理题目"]', node => node.textContent), /原作答/)
+  } finally { await f.browser.close() }
+})
+
 for (const width of [1024, 1440]) test(`compact multi-choice collection and duplicate-free preview survive a pending position save ${width}px`, { skip: !base || !chrome, timeout: 30000 }, async () => {
   const options = ['A', 'B', 'C', 'D'].map((label, index) => ({ label, content: `选项 ${index + 1}：$x^2+${index}$` }))
   const title = '第7题：下列结论正确的是（ ）\n' + options.map(option => `${option.label}. ${option.content}`).join('\n')

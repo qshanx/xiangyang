@@ -1189,14 +1189,16 @@ async function collectWholePage(ids: string[]) {
     error.value = problems.map(problem => `第 ${batch.value!.candidates.findIndex(item => item.id === problem.id) + 1} 题信息不完整：${problem.fields.join('、')}`).join('；') + '。请修改后再收录。'
     collectionProblems.value = problems.map(problem => ({ id: problem.id, message: `信息不完整：${problem.fields.join('、')}。请修改后再收录。` }))
     collectionReviewOpen.value = false
-    return
   }
+  const blockedIds = new Set(problems.map(problem => problem.id))
+  const eligibleIds = ids.filter(id => !blockedIds.has(id))
+  if (!eligibleIds.length) return
   collectionReviewOpen.value = true
   const selectRemaining = () => { const next = batch.value?.candidates.find(item => ids.includes(item.id) && item.status !== 'collected'); if (next) selectCandidate(next.id, false) }
   busy.value = true; error.value = ''; activity.value = '正在收录所选题目…'
   let attemptingId: string | null = null
   try {
-    for (const id of ids) {
+    for (const id of eligibleIds) {
       attemptingId = id
       let candidate = batch.value!.candidates.find(item => item.id === id)!
       if (candidate.status === 'collected') continue
@@ -1250,11 +1252,11 @@ async function collectWholePage(ids: string[]) {
       if (!current() || !batch.value) return
       setBatch(view)
       if (collectionReceipt.value?.batchId === batchId) collectionReceipt.value.pendingRead = false
-      if (!ids.every(id => batch.value!.candidates.some(item => item.id === id && item.status === 'collected'))) { const failed = batch.value.candidates.find(item => item.id === attemptingId && item.status !== 'collected'); if (failed) collectionProblems.value = [{ id: failed.id, message: '：' + error.value, duplicate: error.value.includes('已有相同题目') }]; collectionReviewOpen.value = false; selectRemaining(); return }
+      if (!eligibleIds.every(id => batch.value!.candidates.some(item => item.id === id && item.status === 'collected'))) { const failed = batch.value.candidates.find(item => item.id === attemptingId && item.status !== 'collected'); if (failed) collectionProblems.value = [...collectionProblems.value.filter(item => item.id !== failed.id), { id: failed.id, message: '：' + error.value, duplicate: error.value.includes('已有相同题目') }]; collectionReviewOpen.value = false; selectRemaining(); return }
       collectionReviewOpen.value = false
       if (!remainingCollectionCandidates.value.length && !unprocessedCollectionPages.value.length && batch.value.status !== 'completed') setBatch(await photoStudyApi.completeSelection(batch.value.id, batch.value.revision, crypto.randomUUID()))
       error.value = ''
-    } catch { if (!current()) return; if (collectionReceipt.value?.batchId === batchId) collectionReceipt.value.pendingRead = true; if (attemptingId && !collectionSavedIds.value.has(attemptingId)) collectionProblems.value = [{ id: attemptingId, message: '收录结果暂未确认，请重试读取后再处理。', unknown: true }]; collectionReviewOpen.value = false; selectRemaining(); return /* Preserve confirmed receipts until an explicit read retry. */ }
+    } catch { if (!current()) return; if (collectionReceipt.value?.batchId === batchId) collectionReceipt.value.pendingRead = true; if (attemptingId && !collectionSavedIds.value.has(attemptingId)) collectionProblems.value = [...collectionProblems.value.filter(item => item.id !== attemptingId), { id: attemptingId, message: '收录结果暂未确认，请重试读取后再处理。', unknown: true }]; collectionReviewOpen.value = false; selectRemaining(); return /* Preserve confirmed receipts until an explicit read retry. */ }
   } finally { if (current()) { busy.value = false; activity.value = '' } }
   if (batch.value?.status === 'completed') await goNotebook()
 }
