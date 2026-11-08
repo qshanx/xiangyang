@@ -498,6 +498,11 @@ export function focusedBrowserChanges(files, allowed, exists = file => {
   if (tests.some(file => /mobile/i.test(file) || !allowed.has(file.slice('frontend/'.length)) || !exists(file))) return []
   return [...tests].sort()
 }
+export function previewEnvironmentOnly(before, after) {
+  const oldLine = '(cd frontend && exec node node_modules/vite/bin/vite.js preview'
+  const newLine = '(cd frontend && unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DESKTOP_ONLY LOCAL_CI_DIAGNOSTIC_FILE_REUSE && exec node node_modules/vite/bin/vite.js preview'
+  return before.includes(oldLine) && before.replace(oldLine, newLine) === after
+}
 export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
@@ -533,6 +538,16 @@ export function changes(base, source) {
       const browserFiles = focusedBrowserChanges(files, allowedBrowser)
       if (browserFiles.length) return { scope: 'partial', components: ['frontend-browser-files'], base, source, files, browserFiles }
     } catch { /* Missing/incomplete registries retain the existing conservative scope. */ }
+  }
+  // This exact preview-only environment cleanup does not alter the PostgreSQL runner.
+  // Any other change to the shared browser launcher keeps its full impact scope.
+  const browserLauncher = 'scripts/run-core-learning-browser.sh'
+  if (files.includes(browserLauncher)) {
+    try {
+      const before = execFileSync('git', ['show', `${base}:${browserLauncher}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const after = readFileSync(browserLauncher, 'utf8')
+      if (previewEnvironmentOnly(before, after)) integrationComponents.set(browserLauncher, 'config')
+    } catch { /* Unknown launcher changes keep their broad scope. */ }
   }
   let releaseTimingOnly = false
   if (files.includes('deploy/scripts/deploy-domestic.sh')) {

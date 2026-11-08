@@ -11,10 +11,16 @@ export function selectBrowserFile(file, allowed) {
   return selected
 }
 
+export function withoutReusedBrowserFile(files, cached) {
+  if (!Array.isArray(files) || !files.includes(cached)) throw Error('复用的浏览器文件不在本次选组')
+  return files.filter(file => file !== cached)
+}
+
 // Unlike the historical whole-repository runners, this gate has no failure whitelist.
 export function runTests(args, { cwd, logDirectory, name = 'tests', timeout = name === 'browser' ? 30 * 60_000 : 720_000 } = {}) {
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT // The gate can itself be exercised by node:test.
+  if (name === 'browser') for (const key of ['LOCAL_CI_TEST_FILES', 'LOCAL_CI_BUSINESS_MODULE', 'LOCAL_CI_MODULE_COMPONENTS', 'LOCAL_CI_REUSE_BROWSER_FILE', 'LOCAL_CI_SCOPE', 'LOCAL_CI_COMPONENTS', 'LOCAL_CI_REPORT', 'LOCAL_CI_FORCE_RUN', 'LOCAL_CI_SERIALIZED', 'LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_DIAGNOSTIC_FILE_REUSE']) delete env[key]
   const result = spawnSync(process.execPath, args, {
     cwd, env, encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024,
   })
@@ -69,6 +75,20 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // that would run in a focused child, even before the core list is updated.
     suites[name] = [...new Set([...suites[name], ...moduleBrowserTests('frontend-student-learning', root)])].sort()
   }
+  if (name === 'browser' && process.argv[3] === '--list') { console.log(JSON.stringify(suites.browser)); process.exit(0) }
+  const selectedBrowserFiles = name === 'browser' ? [...suites.browser] : null
+  const reusedBrowserFile = name === 'browser' && !singleBrowserFile ? process.env.LOCAL_CI_REUSE_BROWSER_FILE : null
+  if (reusedBrowserFile) {
+    suites.browser = withoutReusedBrowserFile(suites.browser, reusedBrowserFile)
+    if (!suites.browser.length) {
+      const logs = resolve(process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'))
+      mkdirSync(logs, { recursive:true })
+      writeFileSync(resolve(logs, 'browser-files.json'), JSON.stringify(selectedBrowserFiles, null, 2) + '\n')
+      writeFileSync(resolve(logs, 'browser-executed-files.json'), '[]\n')
+      console.log(`浏览器选组由有效单文件结果覆盖：${reusedBrowserFile}`)
+      process.exit(0)
+    }
+  }
   const backend = name === 'backend' || name === 'postgres'
   // Controlled HTTP browsers have isolated processes and fixtures; cap them at
   // two workers. Database browsers retain exclusive access to their fixture.
@@ -78,7 +98,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     cwd: resolve(root, backend ? 'backend' : 'frontend'), name,
     logDirectory: process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'),
   })
-  writeFileSync(resolve(process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'), `${name}-files.json`), JSON.stringify(suites[name], null, 2) + '\n')
+  const logs = resolve(process.env.CORE_CI_ARTIFACTS || resolve(root, 'artifacts/core-learning'))
+  writeFileSync(resolve(logs, `${name}-files.json`), JSON.stringify(selectedBrowserFiles || suites[name], null, 2) + '\n')
+  if (reusedBrowserFile) writeFileSync(resolve(logs, 'browser-executed-files.json'), JSON.stringify(suites[name], null, 2) + '\n')
   process.stdout.write(result.output)
   const summary = `Core learning ${name}: ${result.success ? 'PASS' : 'FAIL'} — ${JSON.stringify(result.report)}\n`
   process.stdout.write(summary)

@@ -52,11 +52,14 @@
         "frontend/src/composables/usePhotoCamera.ts",
         "frontend/src/modules/photo-camera-crop.ts",
         "frontend/src/modules/photo-study-image.ts",
+        "frontend/src/modules/photo-study-display.ts",
         "frontend/src/modules/photo-study-navigation.ts",
-        "frontend/src/modules/photo-study-save.ts"
+        "frontend/src/modules/photo-study-save.ts",
+        "frontend/src/components/photo-study/PhotoDesktopRecord.vue"
       ],
       "tests": [
-        "photo-camera-crop.spec.mjs"
+        "photo-camera-crop.spec.mjs",
+        "photo-study-state.spec.mjs"
       ],
       "browser": [
         "desktop-wrongbook.browser.integration.spec.mjs",
@@ -71,7 +74,8 @@
         "photo-source-first.browser.integration.spec.mjs",
         "photo-two-entry.browser.integration.spec.mjs",
         "wrongbook-capture-entry.browser.integration.spec.mjs",
-        "wrongbook-subject-archive.browser.integration.spec.mjs"
+        "wrongbook-subject-archive.browser.integration.spec.mjs",
+        "photo-study-stream.browser.integration.spec.mjs"
       ]
     },
     "frontend-wrong-coach": {

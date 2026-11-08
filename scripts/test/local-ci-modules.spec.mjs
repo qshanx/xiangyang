@@ -84,6 +84,10 @@ test('photo and wrongbook changes select their business chain, not whole compone
     assert.equal(classify([file]), 'frontend-student-learning')
   }
   assert.equal(classify(['frontend/src/views/student/WrongBook.vue']), 'frontend-wrongbook')
+  assert.equal(classify(['frontend/src/modules/photo-study-display.ts']), 'frontend-photo-study')
+  assert.equal(classify(['frontend/src/components/photo-study/PhotoDesktopRecord.vue']), 'frontend-photo-study')
+  assert.equal(classify(['frontend/test/photo-study-state.spec.mjs']), 'frontend-photo-study')
+  assert.equal(classify(['frontend/test/photo-study-stream.browser.integration.spec.mjs']), 'frontend-photo-study')
   assert.equal(classify(['frontend/src/views/student/PhotoStudyEntry.vue']), 'frontend-photo-study')
   assert.equal(classify(['frontend/src/components/photo-study/PhotoCamera.vue']), 'frontend-photo-study')
   assert.equal(classify(['backend/src/student/wrong-question-conversation.ts', 'frontend/src/views/student/WrongBook.vue']), 'partial')

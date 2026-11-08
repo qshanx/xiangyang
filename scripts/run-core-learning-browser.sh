@@ -19,7 +19,7 @@ case "$suite" in
     port="${CORE_CI_PREVIEW_PORT:-0}"
     readiness_log="$CORE_CI_ARTIFACTS/preview.log"
     : >"$readiness_log"
-    (cd frontend && exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port "$port" --strictPort) >"$CORE_CI_ARTIFACTS/preview.log" 2>&1 &
+    (cd frontend && unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DESKTOP_ONLY LOCAL_CI_DIAGNOSTIC_FILE_REUSE && exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port "$port" --strictPort) >"$CORE_CI_ARTIFACTS/preview.log" 2>&1 &
     ;;
   browser-postgres)
     : "${WRONG_QUESTION_ACCEPTANCE_DATABASE_URL:?Dedicated synthetic database URL is required}"
