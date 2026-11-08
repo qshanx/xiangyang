@@ -232,6 +232,17 @@ configuration_checks() {
     release_flow_checks
     return "$?"
   fi
+  local group
+  group=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).configGroup||""))')
+  if [[ "$retry_failed" == false && "$LOCAL_CI_SCOPE" == partial && "$LOCAL_CI_COMPONENTS" == config && -n "$group" ]]; then
+    case "$group" in
+      review) step config-review node --test scripts/test/pr-agent-review.spec.mjs scripts/test/pr-agent-review-runtime.spec.mjs scripts/test/pr-review-hook.spec.mjs || result=1 ;;
+      textbook) install_package backend; step config-textbook node --test scripts/test/textbook-deployment-verify.spec.mjs scripts/test/textbook-upload.spec.mjs scripts/test/import-verified-textbook-from-source-bundle.spec.mjs || result=1; step configuration-postgres bash scripts/local-ci-config.sh --postgres || result=1 ;;
+      staging) step config-staging node --test scripts/test/local-staging.spec.mjs scripts/test/local-staging-snapshot.spec.mjs scripts/test/local-staging-lease.spec.mjs scripts/test/local-staging-provenance.spec.mjs || result=1 ;;
+      *) echo '未知配置测试组' >&2; return 1 ;;
+    esac
+    return "$result"
+  fi
   install_package backend
   step configuration node scripts/local-ci-stage-cache.mjs configuration -- bash scripts/local-ci-config.sh || result=1
   step configuration-archive bash scripts/local-ci-config.sh --archive || result=1

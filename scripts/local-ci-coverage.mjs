@@ -36,6 +36,14 @@ try {
       }
       if (plan.components?.includes('frontend-browser-files') && (!plan.browserFiles?.length || plan.browserFiles.some((_, i) => !existsSync(join(dirname(process.argv[3]), `browser-file-${i}.log`))))) throw Error('单文件 CI 缺少执行日志。')
       const checks = plan.components?.includes('frontend-browser-files') ? ['frontend-browser-files'] : plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : []
+      if (plan.configGroup && existsSync(join(dirname(process.argv[3]), `config-${plan.configGroup}.log`))) {
+        const required = changes(base, 'record-config-group')
+        const summary = readFileSync(join(dirname(process.argv[3]), 'summary.txt'), 'utf8')
+        if (required.configGroup !== plan.configGroup || !new RegExp(`^PASS config-${plan.configGroup} \\(\\d+s\\)$`, 'm').test(summary)) throw Error('配置细组与真实变更或通过日志不一致。')
+        if (plan.configGroup === 'textbook' && !/^PASS configuration-postgres \([0-9]+s\)$/m.test(summary)) throw Error('教材配置缺少数据库检查。')
+        checks.push(`config-group:${plan.configGroup}`)
+      }
+      if (plan.configGroup && !checks.some(check => check.startsWith('config-group:')) && !/^PASS configuration \([0-9]+s\)$/m.test(readFileSync(join(dirname(process.argv[3]), 'summary.txt'), 'utf8'))) throw Error('配置细组缺少通过记录。')
       if (plan.desktopOnly) checks.push('desktop-only', 'mobile-not-run')
       writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
         node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment(),
@@ -56,6 +64,9 @@ try {
       if (proof.scope === 'full' && proof.components.length === 1 && proof.components[0] === 'full') break
       if (!proof.base || proof.components.includes('full')) throw Error('部分 CI 证明缺少有效基线或组件。')
       const required = changes(proof.base, 'coverage')
+      const groupChecks = (proof.checks || []).filter(check => check.startsWith('config-group:'))
+      const sharedGroups = (shared.checks || []).filter(check => check.startsWith('config-group:'))
+      if ((groupChecks.length || sharedGroups.length) && (groupChecks.length !== 1 || groupChecks[0] !== `config-group:${required.configGroup}` || JSON.stringify(groupChecks) !== JSON.stringify(sharedGroups))) throw Error('配置细组证明未覆盖当前变更。')
       if (!covers(proof.components, required.components)) throw Error('CI 证明未覆盖当前代码树所需组件。')
       if (required.browserFiles?.length && proof.components.includes('frontend-browser-files') && JSON.stringify(proof.browserFiles) !== JSON.stringify(required.browserFiles)) throw Error('单文件 CI 证明与实际变更文件不一致。')
       break
