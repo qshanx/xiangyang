@@ -290,19 +290,23 @@ test('full release build section skips both compilers with an artifact but keeps
     const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\n# Same-filesystem renames'))
     assert.ok(section.length > 100)
     for (const name of ['npm', 'npx', 'node']) {
-      put(f.root, `bin/${name}`, `#!/bin/bash\nprintf '%s\\n' '${name}'\" $*\" >> "$TEST_COMMANDS"\n`)
+      const rejectCache = name === 'node' ? `case "$*" in *release-deps-cache.cjs*restore*) [ "$CACHE_HIT" = 1 ] && exit 0 || exit 1;; esac\n` : ''
+      put(f.root, `bin/${name}`, `#!/bin/bash\nprintf '%s\\n' '${name}'" $*" >> "$TEST_COMMANDS"\n${rejectCache}`)
       chmodSync(join(f.root, 'bin', name), 0o755)
     }
     const commands = join(f.root, 'commands')
-    const run = artifact => {
+    const run = (artifact, cacheHit = false) => {
       writeFileSync(commands, '')
-      return spawnSync('bash', ['-euc', 'phase_mark() { :; }\n' + section], { encoding: 'utf8', env: { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, TEST_COMMANDS: commands, release_dir: f.root, PROJECT_DIR: f.root, DEPLOY_PATH: f.root, backend_dir: f.root, backup_dir: f.root, AI_LEARNING_ROUND_ENABLED: 'false', XIANGYANG_RELEASE_ARTIFACT_FILE: artifact } })
+      return spawnSync('bash', ['-euc', 'phase_mark() { :; }\n' + section], { encoding: 'utf8', env: { ...process.env, PATH: `${f.root}/bin:${process.env.PATH}`, TEST_COMMANDS: commands, CACHE_HIT: cacheHit ? '1' : '0', release_dir: f.root, PROJECT_DIR: f.root, DEPLOY_PATH: f.root, backend_dir: f.root, backup_dir: f.root, AI_LEARNING_ROUND_ENABLED: 'false', XIANGYANG_RELEASE_ARTIFACT_FILE: artifact } })
     }
     const result = run('/verified/bundle.gz')
     assert.equal(result.status, 0, result.stderr)
     assert.match(readFileSync(commands, 'utf8'), /npm ci --prefer-offline --no-audit --no-fund/)
     assert.match(readFileSync(commands, 'utf8'), /npx prisma generate/)
     assert.doesNotMatch(readFileSync(commands, 'utf8'), /local-ci-build|run build/)
+    assert.equal(run('/verified/bundle.gz', true).status, 0)
+    assert.doesNotMatch(readFileSync(commands, 'utf8'), /npm ci/)
+    assert.match(readFileSync(commands, 'utf8'), /npx prisma generate/)
     assert.equal(run('').status, 0)
     const fallback = readFileSync(commands, 'utf8')
     assert.match(fallback, /local-ci-build\.mjs backend/)

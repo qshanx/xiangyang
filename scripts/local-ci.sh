@@ -199,7 +199,7 @@ frontend_checks() {
 }
 release_flow_checks() {
   local result=0
-  step release-flow node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || result=1
+  step release-flow node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs scripts/test/core-learning-runner.spec.mjs scripts/test/local-ci-modules.spec.mjs scripts/local-ci-contract.test.mjs scripts/test/local-ci-plan.spec.mjs scripts/test/local-ci-coverage.spec.mjs scripts/test/local-ci-pre-push.spec.mjs scripts/test/local-ci-verified-pr.spec.mjs scripts/test/local-ci-serial.spec.mjs scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs scripts/test/release-deps-cache.spec.mjs || result=1
   step release-shell bash -n .githooks/pre-push scripts/verified-pr.sh scripts/local-ci.sh scripts/local-ci-env.sh scripts/local-release.sh deploy/scripts/deploy-domestic.sh || result=1
   step release-rag node --test deploy/scripts/rag-release-maintenance.spec.cjs || result=1
   return "$result"

@@ -6,6 +6,7 @@ import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeCompone
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
 
 const ciFiles = new Set([
+  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py',
   'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs',
   'scripts/local-staging-lease.mjs', 'scripts/test/local-staging-lease.spec.mjs',
@@ -441,6 +442,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 // Closed set for the release workflow itself. Any other changed file keeps the
 // ordinary component checks; this never covers application or schema changes.
 const releaseFlowFiles = new Set([
+  'deploy/scripts/release-deps-cache.cjs', 'scripts/test/release-deps-cache.spec.mjs',
   'AGENTS.md', 'docs/local-ci.md', 'docs/GitHub-CI-CD发布手册.md', '.githooks/pre-push',
   'scripts/local-ci.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-serial.mjs',
   'scripts/local-ci-plan.mjs', 'scripts/local-ci-coverage.mjs', 'scripts/local-ci-modules.mjs', 'scripts/local-ci-proof.mjs', 'scripts/local-ci-tree-reuse.mjs', 'scripts/local-ci-build.mjs', 'scripts/publish-local-ci.sh', 'scripts/local-release.sh', 'scripts/verified-pr.sh',
@@ -474,6 +476,10 @@ export function isReviewedBackupOptimization(file, before, after, pairs = review
   if (!expected || typeof before !== 'string' || typeof after !== 'string') return false
   const hash = value => createHash('sha256').update(value).digest('hex')
   return hash(before) === expected[0] && hash(after) === expected[1]
+}
+const reviewedDepsPair = { 'deploy/scripts/deploy-domestic.sh': ['b093b61c8a1e1f0832642815015e0cece91fccb6b05a7aafe8d1f13e6fd91a52', '9d81f3d22de181956cdcd062764e063b4902b381bb38549027358198f93bba46'] }
+export function isReviewedDepsOptimization(before, after, pairs = reviewedDepsPair) {
+  return isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after, pairs)
 }
 export function isReleaseFlow(files, timingOnly = false, retentionOnly = false) {
   return files.some(file => file.startsWith('scripts/') || file === '.githooks/pre-push')
@@ -531,7 +537,7 @@ export function changes(base, source) {
     try {
       const before = execFileSync('git', ['show', `${base}:deploy/scripts/deploy-domestic.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
       const after = readFileSync('deploy/scripts/deploy-domestic.sh', 'utf8')
-      releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after)
+      releaseTimingOnly = isReleaseTimingOnly(before, after) || isReviewedBackupOptimization('deploy/scripts/deploy-domestic.sh', before, after) || isReviewedDepsOptimization(before, after)
       if (releaseTimingOnly) integrationComponents.set('deploy/scripts/deploy-domestic.sh', 'config')
     } catch { /* Missing or different release scripts retain the broad gate. */ }
   }
