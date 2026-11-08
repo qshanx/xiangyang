@@ -244,7 +244,16 @@ phase_mark "网关和 OCR 准备"
 
 (
   cd "$release_dir/backend"
-  npm ci --prefer-offline --no-audit --no-fund
+  deps_cache="$PROJECT_DIR/.runtime/release-deps-cache"
+  if node "$PROJECT_DIR/deploy/scripts/release-deps-cache.cjs" restore "$deps_cache"; then
+    echo "复用服务器锁定依赖缓存"
+  else
+    echo "服务器依赖缓存未命中，执行 npm ci"
+    npm ci --prefer-offline --no-audit --no-fund
+    if ! node "$PROJECT_DIR/deploy/scripts/release-deps-cache.cjs" save "$deps_cache"; then
+      echo "服务器依赖缓存写入失败；本次使用已安装依赖继续。" >&2
+    fi
+  fi
   node "$PROJECT_DIR/deploy/scripts/ensure-document-version-cursor-secret.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-document-version-cursor-secret"
@@ -824,6 +833,7 @@ fi
 
 phase_mark "数据库处理和配套服务"
 
+smoke_started=$SECONDS
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
 if ss -ltn "sport = :$smoke_port" | grep -q LISTEN; then
@@ -846,6 +856,8 @@ fi
   exit 1
 )
 
+printf '发布耗时 服务器/切换前启动验收: %ss\n' "$((SECONDS - smoke_started))"
+staging_started=$SECONDS
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
 cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
@@ -855,6 +867,8 @@ if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
   stage_frontend_dist "$public_frontend_dir/dist" "$public_frontend_dir/dist.next"
 fi
 
+printf '发布耗时 服务器/切换文件准备: %ss\n' "$((SECONDS - staging_started))"
+swap_started=$SECONDS
 switched=1
 if (( defer_app_backups == 1 )); then
   move_previous_app() { [[ ! -e "$1" ]] || mv -- "$1" "$2"; }
@@ -884,7 +898,9 @@ node "$PROJECT_DIR/deploy/scripts/assert-pm2-learning-round-flag.cjs" \
   "$BACKEND_PM2_NAME" \
   "$AI_LEARNING_ROUND_ENABLED"
 pm2 save
+printf '发布耗时 服务器/应用切换与重启: %ss\n' "$((SECONDS - swap_started))"
 phase_mark "启动验收和应用切换"
+health_started=$SECONDS
 health_ok=0
 for attempt in {1..15}; do
   if curl --fail --silent --show-error \
@@ -900,6 +916,7 @@ if [[ "$health_ok" -ne 1 ]]; then
   false
 fi
 
+printf '发布耗时 服务器/正式服务健康检查: %ss\n' "$((SECONDS - health_started))"
 # Health only proves that the API process is alive. Verify the public SPA and
 # its versioned entry asset as well, otherwise a partially switched frontend
 # would make the browser receive index.html for /assets/*.js.
@@ -952,4 +969,4 @@ if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
 fi
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
 phase_mark "最终验收"
-echo "备份与数据库恢复点: $backup_dir"
+echo "应用回滚文件与发布记录: $backup_dir"
