@@ -828,7 +828,7 @@ fi
 
 (
   cd "$release_dir/backend"
-  npm prune --omit=dev
+  npm prune --omit=dev --no-audit --no-fund
 )
 
 phase_mark "数据库处理和配套服务"
@@ -860,7 +860,13 @@ printf '发布耗时 服务器/切换前启动验收: %ss\n' "$((SECONDS - smoke
 staging_started=$SECONDS
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
-cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
+# The smoke process has exited; the staged release dependencies are no longer
+# used by the release checkout. Rename on the same filesystem, copy otherwise.
+if [[ "$(stat -c %d "$release_dir/backend")" == "$(stat -c %d "$backend_dir")" ]]; then
+  mv "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
+else
+  cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
+fi
 cp -a "$release_dir/backend/prisma" "$backend_dir/prisma.next"
 stage_frontend_dist "$frontend_dir/dist" "$frontend_dir/dist.next"
 if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then

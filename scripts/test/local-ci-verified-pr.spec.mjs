@@ -46,7 +46,7 @@ esac
 test('clean task branch creates PR without running or claiming CI', () => {
   const result = run('create')
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.calls, / push -u origin codex\/fixture/)
+  assert.match(result.calls, / push origin codex\/fixture/)
   assert.match(result.calls, /gh pr create /)
   assert.doesNotMatch(result.calls, /local-ci|publish|pr-agent-review/)
 })
