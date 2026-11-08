@@ -461,7 +461,7 @@ test('desktop incremental candidate can be recorded while later questions are st
     await page.click('.edit-form button[type=submit]')
     await page.waitForFunction(() => !document.querySelector('.edit-form') && document.querySelector('[aria-label="识别结果"] .answer')?.textContent.includes('A'))
     assert.equal(batch.pages[0].agent.status, 'running', 'recording did not require the stream to finish')
-    batch.candidates.push({ ...structuredClone(batch.candidates[0]), id: secondId, revision: 1, status: 'needs_review', savedQuestionId: null, possibleDuplicate: true, regions: [{ pageId, rect: { x: 50, y: 250, width: 900, height: 120 } }], source: { kind: 'whole_page', pageId, questionKey: 'q2', questionNo: '2' }, card: { ...card, title: '第二道题' } })
+    batch.candidates.push({ ...structuredClone(batch.candidates[0]), id: secondId, revision: 1, status: 'needs_review', savedQuestionId: null, possibleDuplicate: true, regions: [{ pageId, rect: { x: 50, y: 250, width: 900, height: 120 } }], source: { kind: 'whole_page', pageId, questionKey: 'q2', questionNo: '2' }, card: { ...card, type: 'single_choice', title: '第二道题\nA. {1/2}\nB. {0, 1/2}\nC. {0, 1/4}\nD. {1/4}', options: [{ label: 'A', content: '{1/2}' }, { label: 'B', content: '{0, 1/2}' }, { label: 'C', content: '{0, 1/4}' }, { label: 'D', content: '{1/4}' }] } })
     batch.pages[0].agent.questionFrames.push({ candidateId: secondId, regions: structuredClone(batch.candidates[1].regions) })
     batch.revision++
     batch.pages[0].agent.visibleCandidateIds.push(secondId)
@@ -469,6 +469,9 @@ test('desktop incremental candidate can be recorded while later questions are st
     await page.waitForSelector('[aria-label="切换题目"] button[aria-label="第 2 题"]')
     await page.click('[aria-label="切换题目"] button[aria-label="第 2 题"]')
     assert.match(await page.$eval('[aria-label="识别结果"] .title', node => node.textContent), /第二道题/)
+    assert.doesNotMatch(await page.$eval('[aria-label="识别结果"] .title', node => node.textContent), /A\./, 'duplicated embedded options are not displayed twice')
+    assert.equal(await page.$$eval('[aria-label="识别结果"] .option', nodes => nodes.length), 4)
+    assert.match(batch.candidates[1].card.title, /A\./, 'display projection does not modify the saved model data')
     assert.match(await page.$eval('[aria-label="识别结果"] .duplicate-hint', node => node.textContent), /可能与已录入题重复/)
     assert.equal(await page.$eval('[aria-label="识别结果"] .record', button => button.disabled), false, 'duplicate hint never prevents recording')
     assert.equal(await page.$eval('[aria-label="选择第 2 题"]', node => node.classList.contains('active')), true)

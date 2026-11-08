@@ -79,7 +79,7 @@ fi
 if [[ "${1:-}" == --plan ]]; then echo "$plan"; exit 0; fi
 if [[ "$desktop_only" == true ]]; then
   [[ "$#" == 0 ]] || { echo '桌面发布检查仅支持 --desktop-only 自动规划。' >&2; exit 2; }
-  plan=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);if(p.scope!=="partial")process.exit(2);p.desktopOnly=true;p.reason="桌面发布检查；手机视口未执行";console.log(JSON.stringify(p))})') || { echo '桌面模式只允许部分检查。' >&2; exit 2; }
+  plan=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);if(p.scope!=="partial")process.exit(2);if(p.components.some(c=>c==="frontend"||c.startsWith("frontend-"))&&!p.components.some(c=>c==="backend"||c==="backend-student-learning"))p.components.unshift("backend-student-learning");p.desktopOnly=true;p.reason="桌面发布检查；手机视口未执行";console.log(JSON.stringify(p))})') || { echo '桌面模式只允许部分检查。' >&2; exit 2; }
 fi
 if ! printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);if(p.blocked){console.error(p.reason);process.exit(2)}})'; then
   exit 2

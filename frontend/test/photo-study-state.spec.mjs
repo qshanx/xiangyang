@@ -7,6 +7,18 @@ import { stopStream } from '../src/composables/usePhotoCamera.ts'
 import { createPhotoSaveQueue } from '../src/modules/photo-study-save.ts'
 import { canEditPhotoRegion, loadDecodedPhotoImage } from '../src/modules/photo-study-image.ts'
 import { photoRouteDecision } from '../src/modules/photo-study-navigation.ts'
+import { photoCardDisplayTitle } from '../src/modules/photo-study-display.ts'
+
+test('photo card displays embedded duplicate options only once without losing question text', () => {
+  const options = [{ label: 'A', content: '{1/2}' }, { label: 'B', content: '{0, 1/2}' }, { label: 'C', content: '{0, 1/4}' }, { label: 'D', content: '{1/4}' }]
+  const title = '已知集合 A={1,x,y}，求 x 的取值集合（ ）\nA. {1/2}\nB. {0, 1/2}\nC. {0, 1/4}\nD. {1/4}'
+  assert.equal(photoCardDisplayTitle(title, options), '已知集合 A={1,x,y}，求 x 的取值集合（ ）')
+  assert.equal(photoCardDisplayTitle('求 x 的值', options), '求 x 的值')
+  assert.equal(photoCardDisplayTitle(title, options.slice(0, 3)), title, 'do not hide unmatched content')
+  assert.equal(photoCardDisplayTitle(title, options.map((option, i) => i === 1 ? { ...option, content: 'different' } : option)), title)
+  assert.equal(photoCardDisplayTitle(title + '\n补充条件', options), title + '\n补充条件')
+  assert.equal(photoCardDisplayTitle('A. {1/2}\nB. {0, 1/2}\nC. {0, 1/4}\nD. {1/4}', options), 'A. {1/2}\nB. {0, 1/2}\nC. {0, 1/4}\nD. {1/4}', 'never erase the whole stem')
+})
 
 test('new entry defaults to four-step learning even with a notebook and preserves explicit historical intent', () => {
   for (const notebook of [null, 7]) {

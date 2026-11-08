@@ -15,7 +15,7 @@
     <article v-if="current?.card" class="card" :key="current.id">
       <div class="card-head"><div><strong>{{ isPrevious ? '此前编辑 · ' : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing" @click="$emit('record', current.id)">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : '录入' }}</button></div>
       <p v-if="current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
-      <div class="title" v-html="renderRichInline(current.card.title)" />
+      <div class="title" v-html="renderRichInline(photoCardDisplayTitle(current.card.title, current.card.options))" />
       <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
       <div class="answer"><span>原作答 <b>{{ current.card.userAnswer || '未识别' }}</b></span><span>参考答案 <b>{{ current.review?.current.correctAnswer || '暂未识别' }}</b></span><span class="verdict">{{ verdict(current) }}</span><button v-if="!editing" type="button" class="edit" :disabled="!!current.sessionId || !!saving" @click="startEdit">修改作答</button></div>
       <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" /></label><button type="submit" :disabled="!!saving">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
@@ -27,6 +27,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { renderRichInline } from '@/utils/richMarkdown'
+import { photoCardDisplayTitle } from '@/modules/photo-study-display'
 import type { BatchView, CandidateView } from '@/modules/photo-study'
 const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; saving: string | null; error: string; running: boolean }>()
 const emit = defineEmits<{ (event: 'select', id: string): void; (event: 'record', id: string): void; (event: 'edit', id: string, answer: string): void; (event: 'dirty-state', dirty: boolean): void }>()
