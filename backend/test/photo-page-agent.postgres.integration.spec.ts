@@ -80,8 +80,8 @@ async function fixture() {
   const agent = new PhotoPageAgentService(prisma, ai, photos, refs)
   const collection = new PhotoCollectionService(prisma, ai, owner, refs)
   const image = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
-  async function stage(userId = user.id) {
-    let batch = await photos.createBatch(userId, 'collect', randomUUID(), null, 'batch')
+  async function stage(userId = user.id, incremental = false) {
+    let batch = await photos.createBatch(userId, 'collect', randomUUID(), null, 'batch', incremental)
     batch = await photos.savePage(userId, batch.id, { mimetype: 'image/png', buffer: image } as Express.Multer.File, randomUUID())
     return photos.acquisition(userId, batch.id, 'end', batch.revision, randomUUID())
   }
@@ -778,5 +778,399 @@ test('uncertain, malformed and plain-text model results preserve the page and of
       assert.equal(batch.candidates.length, 1)
       assert.equal(batch.candidates[0].source, null, 'fallback remains the real manual crop path')
     }
+  } finally { await f.close() }
+})
+
+test('explicit recording preserves a blank-answer candidate without inventing a wrong occurrence', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const unanswered = question('q1', 'pending', '')
+    unanswered.assessment.correctAnswer = ''
+    unanswered.assessment.analysis = ''
+    f.setResponse({ questions: [unanswered] })
+    const batch = await f.transcribe(await f.stage())
+    const candidate = batch.candidates[0], requestId = randomUUID()
+    const saved = await f.photos.recordCandidate(f.user.id, candidate.id, candidate.revision, batch.revision, requestId)
+    assert.equal(saved.savedQuestionId, candidate.id)
+    assert.equal((await f.photos.readBatch(f.user.id, batch.id)).revision, batch.revision + 1)
+    assert.deepEqual(await f.photos.recordCandidate(f.user.id, candidate.id, candidate.revision, batch.revision, requestId), saved)
+    assert.equal((await f.photos.listFavorites(f.user.id)).some(item => item.id === candidate.id && item.card.userAnswer === '' && item.assessment.verdict === 'pending'), true)
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
+    await assert.rejects(f.photos.recordCandidate(f.other.id, candidate.id, candidate.revision, batch.revision, randomUUID()), /题目不存在/)
+  } finally { await f.close() }
+})
+
+test('recording a question does not interrupt recognition of another page', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  try {
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch')
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    const secondImage = await sharp({ create: { width: 65, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: secondImage } as Express.Multer.File, randomUUID())
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    batch = await f.agent.transcribe(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() })
+    f.setHold(gate.promise)
+    const inFlight = f.agent.transcribe(f.user.id, batch.pages[1].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() })
+    await eventually(async () => (await f.photos.readBatch(f.user.id, batch.id)).pages[1].agent?.status === 'running')
+    const running = await f.photos.readBatch(f.user.id, batch.id), first = running.candidates[0]
+    await f.photos.recordCandidate(f.user.id, first.id, first.revision, running.revision, randomUUID())
+    gate.resolve()
+    const finished = await inFlight
+    assert.equal(finished.pages[1].agent?.status, 'ready')
+    assert.equal(finished.candidates.length, 2)
+    assert.equal((await f.photos.listFavorites(f.user.id)).some(item => item.id === first.id), true)
+  } finally { gate.resolve(); await f.close() }
+})
+
+test('a question can be recorded before the remaining page transcription finishes', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  let inFlight: Promise<BatchView> | undefined
+  try {
+    const first = question('q1'), second = question('q2')
+    second.card.title = '计算 2+2'
+    f.setResponse({ questions: [first, second] })
+    f.setHoldAfterQuestion(gate.promise)
+    const batch = await f.stage(), requestId = randomUUID(), notifications: string[] = []
+    inFlight = f.agent.transcribeIncremental(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId }, id => notifications.push(id))
+    await eventually(async () => (await f.photos.readBatch(f.user.id, batch.id)).candidates.length === 1)
+    const current = await f.photos.readBatch(f.user.id, batch.id), candidate = current.candidates[0]
+    assert.equal(current.pages[0].agent?.status, 'running')
+    assert.deepEqual(notifications, [candidate.id])
+    await f.photos.recordCandidate(f.user.id, candidate.id, candidate.revision, current.revision, randomUUID())
+    gate.resolve()
+    const complete = await inFlight!
+    assert.equal(complete.pages[0].agent?.status, 'ready')
+    assert.equal(complete.candidates.length, 2)
+    assert.equal(complete.candidates.find(item => item.id === candidate.id)?.status, 'collected')
+    assert.equal((await f.photos.listFavorites(f.user.id)).some(item => item.id === candidate.id), true)
+  } finally { gate.resolve(); if (inFlight) await inFlight.catch(() => {}); await f.close() }
+})
+
+test('incremental transcription sends only the selected image range and retains its source', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id
+    const rect = { x: 0, y: 0, width: 16, height: 24 }
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {}, rect)
+    const content = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
+    const image = content.find(part => part.type === 'image_url')
+    assert.ok(image && image.type === 'image_url')
+    const dimensions = await sharp(Buffer.from(image.image_url.url.split(',')[1], 'base64')).metadata()
+    assert.equal(dimensions.width, rect.width); assert.equal(dimensions.height, rect.height)
+    assert.deepEqual(result.candidates[0].regions, [{ pageId, rect }])
+    assert.deepEqual(result.pages[0].agent?.region, rect)
+    assert.equal(validAgentView(JSON.parse(JSON.stringify(result))), true)
+  } finally { await f.close() }
+})
+
+test('incremental location matches OCR evidence to persisted questions without relying on region order', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id
+    const first = question('q1'), second = question('q2'); second.card.title = '计算 2+2'
+    f.setResponse({ questions: [first, second] })
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+      { id: 2, text: '2. 计算2+2', confidence: .9, rect: { x: 100, y: 600, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async () => [
+      { rect: { x: 3, y: 25, width: 55, height: 15 }, materialRects: [] },
+      { rect: { x: 3, y: 3, width: 55, height: 15 }, materialRects: [] },
+    ]
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any), events: string[] = []
+    const result = await agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, id => events.push(id))
+    const one = result.candidates.find(item => item.source?.questionNo === '1')!, two = result.candidates.find(item => item.source?.questionNo === '2')!
+    assert.deepEqual(result.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === one.id)?.regions, [{ pageId, rect: { x: 3, y: 3, width: 55, height: 15 } }])
+    assert.deepEqual(result.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === two.id)?.regions, [{ pageId, rect: { x: 3, y: 25, width: 55, height: 15 } }])
+    assert.deepEqual(one.regions, []); assert.deepEqual(two.regions, [])
+    assert.ok(events.filter(id => id === one.id).length >= 2)
+    assert.equal(validAgentView(JSON.parse(JSON.stringify(result))), true)
+  } finally { await f.close() }
+})
+
+test('location never changes the source of a question recorded while recognition continues', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  let running: Promise<BatchView> | undefined
+  try {
+    const first = question('q1'), second = question('q2'); second.card.title = '计算 2+2'
+    f.setResponse({ questions: [first, second] }); f.setHoldAfterQuestion(gate.promise)
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+      { id: 2, text: '2. 计算2+2', confidence: .9, rect: { x: 100, y: 600, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async () => [
+      { rect: { x: 3, y: 3, width: 55, height: 15 }, materialRects: [] },
+      { rect: { x: 3, y: 25, width: 55, height: 15 }, materialRects: [] },
+    ]
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any), batch = await f.stage()
+    running = agent.transcribeIncremental(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    await eventually(async () => (await f.photos.readBatch(f.user.id, batch.id)).candidates.length === 1)
+    const current = await f.photos.readBatch(f.user.id, batch.id), candidate = current.candidates[0]
+    await f.photos.recordCandidate(f.user.id, candidate.id, candidate.revision, current.revision, randomUUID())
+    gate.resolve()
+    const result = await running
+    assert.deepEqual(result.candidates.find(item => item.id === candidate.id)?.regions, [])
+    const other = result.candidates.find(item => item.source?.questionNo === '2')!
+    assert.deepEqual(result.candidates.find(item => item.id === candidate.id)?.regions, [])
+    assert.deepEqual(result.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === candidate.id)?.regions, [{ pageId: batch.pages[0].id, rect: { x: 3, y: 3, width: 55, height: 15 } }])
+    assert.deepEqual(result.pages[0].agent?.questionFrames?.find(frame => frame.candidateId === other.id)?.regions, [{ pageId: batch.pages[0].id, rect: { x: 3, y: 25, width: 55, height: 15 } }])
+  } finally { gate.resolve(); if (running) await running.catch(() => {}); await f.close() }
+})
+
+test('late location cannot attach frames after changing the selected range', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), gate = deferred()
+  let running: Promise<BatchView> | undefined
+  try {
+    const batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id, events: string[] = []
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async () => { await gate.promise; return [{ rect: { x: 3, y: 3, width: 55, height: 15 }, materialRects: [] }] }
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any)
+    running = agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, id => events.push(id))
+    await eventually(async () => (await f.photos.readBatch(f.user.id, batch.id)).pages[0].agent?.status === 'ready')
+    const ready = await f.photos.readBatch(f.user.id, batch.id), notified = events.length
+    await f.photos.reselectPage(f.user.id, pageId, ready.revision, randomUUID())
+    gate.resolve()
+    const result = await running
+    assert.equal(result.pages[0].agent?.questionFrames, undefined)
+    assert.equal(events.length, notified, 'late locator did not send a stale refresh')
+  } finally { gate.resolve(); if (running) await running.catch(() => {}); await f.close() }
+})
+
+test('cancelling recognition prevents late location from publishing frames', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), modelGate = deferred(), locatorGate = deferred()
+  let running: Promise<BatchView> | undefined, locatorStarted = false
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id, requestId = randomUUID(), events: string[] = []
+    f.setHold(modelGate.promise)
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async () => { locatorStarted = true; await locatorGate.promise; return [{ rect: { x: 3, y: 3, width: 55, height: 15 }, materialRects: [] }] }
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any)
+    running = agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId }, id => events.push(id))
+    await eventually(async () => locatorStarted && (await f.photos.readBatch(f.user.id, batch.id)).pages[0].agent?.status === 'running')
+    await agent.cancel(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId })
+    locatorGate.resolve(); modelGate.resolve()
+    const result = await running
+    assert.equal(result.pages[0].agent?.questionFrames, undefined)
+    assert.deepEqual(events, [])
+  } finally { locatorGate.resolve(); modelGate.resolve(); if (running) await running.catch(() => {}); await f.close() }
+})
+
+test('location timeout aborts the extra call without blocking the recognized result', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(), pageId = batch.pages[0].id
+    let cancelled = false
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async (_image: unknown, signal: AbortSignal) => new Promise(resolve => { signal.addEventListener('abort', () => { cancelled = true; resolve([]) }, { once: true }) })
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any)
+    const result = await agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(result.pages[0].agent?.status, 'ready')
+    assert.equal(result.candidates.length, 1)
+    assert.equal(result.pages[0].agent?.questionFrames, undefined)
+    assert.equal(cancelled, true)
+  } finally { await f.close() }
+})
+
+test('two concurrent page runs retain their revision fences while questions and frames arrive', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture(), firstGate = deferred(), secondGate = deferred()
+  let firstRun: Promise<BatchView> | undefined, secondRun: Promise<BatchView> | undefined
+  try {
+    // The production budget serializes model calls; exercise the independent
+    // database fences under concurrency without changing that budget policy.
+    ;(f.refs as any).withBudget = async (_userId: number, _batchId: string, _version: number, action: () => Promise<unknown>) => action()
+    let batch = await f.photos.createBatch(f.user.id, 'collect', randomUUID(), null, 'batch', true)
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: f.image } as Express.Multer.File, randomUUID())
+    const secondImage = await sharp({ create: { width: 65, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
+    batch = await f.photos.savePage(f.user.id, batch.id, { mimetype: 'image/png', buffer: secondImage } as Express.Multer.File, randomUUID())
+    batch = await f.photos.acquisition(f.user.id, batch.id, 'end', batch.revision, randomUUID())
+    const ocr = { recognizeImageLayout: async () => ({ version: 1, coordinateSpace: 'normalized_1000', lines: [
+      { id: 1, text: '1. 计算1+1', confidence: .9, rect: { x: 100, y: 100, width: 600, height: 80 } },
+    ] }) }
+    f.ai.locateUploadedQuestionImage = async () => [{ rect: { x: 3, y: 3, width: 55, height: 15 }, materialRects: [] }]
+    const agent = new PhotoPageAgentService(f.prisma, f.ai, f.photos, f.refs, ocr as any)
+    f.setHold(firstGate.promise)
+    firstRun = agent.transcribeIncremental(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    await eventually(async () => f.calls.length === 1)
+    const afterFirstClaim = await f.photos.readBatch(f.user.id, batch.id)
+    f.setHold(secondGate.promise)
+    secondRun = agent.transcribeIncremental(f.user.id, batch.pages[1].id, { expectedBatchRevision: afterFirstClaim.revision, requestId: randomUUID() }, () => {})
+    await eventually(async () => f.calls.length === 2)
+    firstGate.resolve(); await firstRun
+    const midway = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(midway.pages[0].agent?.status, 'ready')
+    assert.equal(midway.pages[0].agent?.questionFrames?.length, 1)
+    assert.equal(midway.pages[1].agent?.status, 'running')
+    secondGate.resolve(); const done = await secondRun
+    assert.deepEqual(done.pages.map(page => page.agent?.status), ['ready', 'ready'])
+    assert.deepEqual(done.pages.map(page => page.agent?.questionFrames?.length), [1, 1])
+    assert.equal(done.candidates.length, 2)
+  } finally { firstGate.resolve(); secondGate.resolve(); if (firstRun) await firstRun.catch(() => {}); if (secondRun) await secondRun.catch(() => {}); await f.close() }
+})
+
+test('reselect of a fully recorded page still allows the model to return reusable questions', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id, ids = Array.from({ length: 20 }, () => randomUUID())
+    for (const [index, id] of ids.entries()) {
+      const item = question(`q${index + 1}`)
+      await f.prisma.photoStudyCandidate.create({ data: { id, batchId: batch.id, regions: [], source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, card: item.card, review: { model: item.assessment, current: item.assessment, decision: 'pending' }, status: 'collected' } })
+      await f.prisma.photoSavedQuestion.create({ data: { candidateId: id, userId: f.user.id } })
+    }
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const input = f.calls[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : []).find(part => part.type === 'text')
+    assert.ok(input && input.type === 'text'); assert.match(input.text, /还能容纳 20 道题/)
+    assert.equal(result.pages[0].agent?.status, 'ready')
+    assert.equal(result.candidates.length, 20)
+    assert.deepEqual(result.pages[0].agent?.visibleCandidateIds, [ids[0]])
+  } finally { await f.close() }
+})
+
+test('changed recognition with the same page and number warns without blocking recording', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    let batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id
+    batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const original = batch.candidates[0]
+    await f.photos.recordCandidate(f.user.id, original.id, original.revision, batch.revision, randomUUID())
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    batch = await f.photos.reselectPage(f.user.id, pageId, batch.revision, randomUUID())
+    const changed = question('q1'); changed.card.title = '计算 1+2'
+    f.setResponse({ questions: [changed] })
+    batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const next = batch.candidates.find(item => item.id !== original.id)!
+    assert.equal(next.possibleDuplicate, true)
+    assert.equal(next.savedQuestionId, null)
+    await f.photos.recordCandidate(f.user.id, next.id, next.revision, batch.revision, randomUUID())
+    const reread = await f.photos.readBatch(f.user.id, batch.id)
+    assert.equal(reread.candidates.find(item => item.id === next.id)?.savedQuestionId, next.id)
+    assert.equal(reread.candidates.find(item => item.id === next.id)?.possibleDuplicate, undefined)
+    assert.equal((await f.photos.listFavorites(f.user.id)).length, 2)
+    assert.equal(validAgentView(JSON.parse(JSON.stringify(reread))), true)
+  } finally { await f.close() }
+})
+
+test('multiple identical saved candidates are not silently merged by array order', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id, item = question('q1')
+    for (let index = 0; index < 2; index++) {
+      const id = randomUUID()
+      await f.prisma.photoStudyCandidate.create({ data: { id, batchId: batch.id, regions: [], source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, card: item.card, review: { model: item.assessment, current: item.assessment, decision: 'pending' }, status: 'collected' } })
+      await f.prisma.photoSavedQuestion.create({ data: { candidateId: id, userId: f.user.id } })
+    }
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(result.candidates.length, 3)
+    const current = result.candidates.find(candidate => candidate.status !== 'collected')!
+    assert.equal(current.possibleDuplicate, true)
+    assert.deepEqual(result.pages[0].agent?.visibleCandidateIds, [current.id])
+  } finally { await f.close() }
+})
+
+test('retry reuses a uniquely matching unrecorded user edit without overwriting it', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    let batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id
+    batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const candidate = batch.candidates[0]
+    batch = await f.photos.editRecordedAnswer(f.user.id, candidate.id, '我的作答', candidate.revision, batch.revision, randomUUID())
+    batch = await f.photos.reselectPage(f.user.id, pageId, batch.revision, randomUUID())
+    assert.equal(batch.candidates.find(item => item.id === candidate.id)?.card?.userAnswer, '我的作答')
+    batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.deepEqual(batch.pages[0].agent?.visibleCandidateIds, [candidate.id])
+    assert.equal(batch.candidates.length, 1)
+    assert.equal(batch.candidates[0].card?.userAnswer, '我的作答')
+    assert.equal(batch.candidates[0].recognitionEvidence?.source, 'user')
+  } finally { await f.close() }
+})
+
+test('a prior unrecorded user edit remains recoverable when new recognition cannot match it', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    let batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id
+    batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const candidate = batch.candidates[0]
+    batch = await f.photos.editRecordedAnswer(f.user.id, candidate.id, '保留我的作答', candidate.revision, batch.revision, randomUUID())
+    batch = await f.photos.reselectPage(f.user.id, pageId, batch.revision, randomUUID())
+    assert.equal(batch.pages[0].agent, null)
+    assert.equal(batch.candidates.find(item => item.id === candidate.id)?.recognitionEvidence?.source, 'user')
+    const changed = question('q1'); changed.card.title = '无法确认是否相同的题面'
+    f.setResponse({ questions: [changed] })
+    batch = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(batch.candidates.find(item => item.id === candidate.id)?.card?.userAnswer, '保留我的作答')
+    assert.equal(batch.pages[0].agent?.visibleCandidateIds?.includes(candidate.id), false)
+    assert.equal(batch.candidates.length, 2)
+    const previous = batch.candidates.find(item => item.id === candidate.id)!
+    await f.photos.recordCandidate(f.user.id, previous.id, previous.revision, batch.revision, randomUUID())
+    assert.equal((await f.photos.listFavorites(f.user.id)).some(item => item.id === candidate.id && item.card.userAnswer === '保留我的作答'), true)
+  } finally { await f.close() }
+})
+
+test('full batch reports retained user edits and offers a new batch without deleting drafts', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const batch = await f.stage(f.user.id, true), pageId = batch.pages[0].id
+    for (let index = 0; index < 20; index++) {
+      const item = question(`q${index + 1}`)
+      await f.prisma.photoStudyCandidate.create({ data: { batchId: batch.id, regions: [], source: { kind: 'whole_page', pageId, questionKey: item.questionKey, questionNo: item.questionNo }, card: { ...item.card, userAnswer: `我的作答${index}` }, review: { model: item.assessment, current: item.assessment, decision: 'pending' }, recognitionEvidence: { complete: true, missing: [], answerStatus: 'readable', source: 'user' }, status: 'ready' } })
+    }
+    f.setResponse({ questions: [question('q21')] })
+    const result = await f.agent.transcribeIncremental(f.user.id, pageId, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(result.pages[0].agent?.status, 'failed')
+    assert.match(result.pages[0].agent?.message || '', /此前编辑的题已保留.*返回错题本.*再次拍题开始新一批/)
+    assert.equal(result.candidates.length, 20)
+    assert.equal(result.candidates.every(candidate => candidate.recognitionEvidence?.source === 'user' && candidate.card?.userAnswer.startsWith('我的作答')), true)
+  } finally { await f.close() }
+})
+
+test('changing a selected range preserves recorded questions and does not duplicate a recognized saved question', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const first = question('q1'), oldSecond = question('q2')
+    oldSecond.card.title = '旧范围第二题'
+    f.setResponse({ questions: [first, oldSecond] })
+    let batch = await f.stage()
+    await f.prisma.photoStudyBatch.update({ where: { id: batch.id }, data: { contractVersion: 3 } })
+    batch = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    const savedId = batch.candidates[0].id, outsideId = batch.candidates[1].id
+    await f.photos.recordCandidate(f.user.id, savedId, batch.candidates[0].revision, batch.revision, randomUUID())
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    await f.photos.recordCandidate(f.user.id, outsideId, batch.candidates[1].revision, batch.revision, randomUUID())
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    batch = await f.photos.reselectPage(f.user.id, batch.pages[0].id, batch.revision, randomUUID())
+    assert.deepEqual(new Set(batch.candidates.map(candidate => candidate.id)), new Set([savedId, outsideId]))
+    const fresh = question('q3'); fresh.card.title = '新范围第三题'
+    f.setResponse({ questions: [first, fresh] })
+    batch = await f.agent.transcribeIncremental(f.user.id, batch.pages[0].id, { expectedBatchRevision: batch.revision, requestId: randomUUID() }, () => {})
+    assert.equal(batch.candidates.length, 3)
+    assert.equal(batch.candidates.filter(candidate => candidate.id === savedId).length, 1)
+    assert.equal((await f.photos.listFavorites(f.user.id)).some(item => item.id === savedId), true)
+    assert.ok(batch.pages[0].agent?.visibleCandidateIds?.includes(savedId))
+    assert.ok(!batch.pages[0].agent?.visibleCandidateIds?.includes(outsideId))
+    assert.equal(batch.pages[0].agent?.visibleCandidateIds?.length, 2)
+  } finally { await f.close() }
+})
+
+test('editing a recorded answer updates the saved card without inventing a wrong occurrence', { skip: !url, timeout: 20000 }, async () => {
+  const f = await fixture()
+  try {
+    const choice = { ...question('q1', 'wrong', 'B'), card: { title: '1+1等于多少', type: 'single_choice', subject: '数学', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }], userAnswer: 'B' }, assessment: { verdict: 'wrong' as const, correctAnswer: 'A', analysis: '1+1等于2。' } }
+    f.setResponse({ questions: [choice] })
+    const staged = await f.stage()
+    await f.prisma.photoStudyBatch.update({ where: { id: staged.id }, data: { contractVersion: 3 } })
+    let batch = await f.agent.transcribeIncremental(f.user.id, staged.pages[0].id, { expectedBatchRevision: staged.revision, requestId: randomUUID() }, () => {})
+    const id = batch.candidates[0].id
+    await f.photos.recordCandidate(f.user.id, id, batch.candidates[0].revision, batch.revision, randomUUID())
+    batch = await f.photos.readBatch(f.user.id, batch.id)
+    batch = await f.photos.editRecordedAnswer(f.user.id, id, 'A', batch.candidates[0].revision, batch.revision, randomUUID())
+    assert.equal(batch.candidates[0].card?.userAnswer, 'A')
+    assert.equal(batch.candidates[0].review?.current.verdict, 'correct')
+    assert.equal((await f.photos.listFavorites(f.user.id))[0].card.userAnswer, 'A')
+    assert.equal(await f.prisma.wrongQuestion.count({ where: { userId: f.user.id } }), 0)
   } finally { await f.close() }
 })

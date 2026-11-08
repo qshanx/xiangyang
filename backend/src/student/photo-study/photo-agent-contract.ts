@@ -7,9 +7,13 @@ export type WholePageReview = { model: PhotoAssessment; current: PhotoAssessment
 export type PhotoPageAgentView = {
   status: 'running' | 'ready' | 'failed' | 'uncertain' | 'cancelled'
   requestId: string; deadlineAt: string; message: string | null
+  region?: { x: number; y: number; width: number; height: number }
+  visibleCandidateIds?: string[]
+  questionFrames?: Array<{ candidateId: string; regions: Array<{ pageId: string; rect: { x: number; y: number; width: number; height: number } }> }>
 }
 export type PhotoTranscribeCommand = { expectedBatchRevision: number; requestId: string }
 export type PhotoTranscribeStreamCommand = PhotoTranscribeCommand & { stage: 'photo_transcribe'; traceId: string; endAcquisition?: boolean }
+export type PhotoIncrementalStreamCommand = PhotoTranscribeStreamCommand & { region?: { x: number; y: number; width: number; height: number } }
 /** Request-scoped provisional projection; it is never a persisted candidate. */
 export type PhotoProgressCard = {
   pageId: string; requestId: string; questionKey: string; questionNo: string
@@ -42,6 +46,7 @@ export const PHOTO_REVIEW_CARD_SCHEMA = exact({ title: text(16000, 1), type: { t
 export const PHOTO_TRANSCRIBE_COMMAND_SCHEMA = exact({ expectedBatchRevision: revision, requestId })
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
 export const PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA = { ...exact({ expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid }), properties: { expectedBatchRevision: revision, requestId, stage: { const: 'photo_transcribe' }, traceId: uuid, endAcquisition: { type: 'boolean' } } }
+export const PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA = { ...PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA, properties: { ...PHOTO_TRANSCRIBE_STREAM_COMMAND_SCHEMA.properties, region: exact({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: revision, height: revision }) } }
 const nullableUuid = { anyOf: [uuid, { type: 'null' }] }
 export const PHOTO_PROGRESS_CARD_SCHEMA = exact({
   pageId: uuid, requestId, questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: text(80, 1),
@@ -49,6 +54,8 @@ export const PHOTO_PROGRESS_CARD_SCHEMA = exact({
   answerStatus: { enum: ['readable', 'blank', 'unreadable', 'partial'] },
   assessment: { anyOf: [PHOTO_ASSESSMENT_SCHEMA, { type: 'null' }] },
 })
+export const PHOTO_INCREMENTAL_DELTA_SCHEMA = exact({ content: { const: '' }, candidateId: uuid })
+export const PHOTO_EDIT_ANSWER_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, answer: text(8000) })
 export const PHOTO_SAVE_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId })
 export const PHOTO_COMPLETE_SELECTION_SCHEMA = { ...exact({ expectedRevision: revision, requestId }), properties: { expectedRevision: revision, requestId, discardRemaining: { type: 'boolean' } } }
 export const PHOTO_SAVED_RESULT_SCHEMA = exact({ candidateId: uuid, savedQuestionId: uuid })
@@ -57,14 +64,15 @@ export const PHOTO_SAVED_LIST_SCHEMA = { type: 'array', items: PHOTO_SAVED_QUEST
 export const PHOTO_REVIEW_COMMAND_SCHEMA = exact({ expectedRevision: revision, expectedBatchRevision: revision, requestId, card: PHOTO_REVIEW_CARD_SCHEMA, assessment: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
 export const PHOTO_SOURCE_SCHEMA = exact({ kind: { const: 'whole_page' }, pageId: text(36, 36), questionKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' }, questionNo: text(80, 1) })
 export const PHOTO_REVIEW_SCHEMA = exact({ model: PHOTO_ASSESSMENT_SCHEMA, current: PHOTO_ASSESSMENT_SCHEMA, decision: { enum: ['pending', 'collect', 'correct', 'excluded'] } })
-export const PHOTO_PAGE_AGENT_SCHEMA = exact({ status: { enum: ['running', 'ready', 'failed', 'uncertain', 'cancelled'] }, requestId, deadlineAt: text(40, 1), message: { anyOf: [text(1000), { type: 'null' }] } })
+const pageAgentFields = { status: { enum: ['running', 'ready', 'failed', 'uncertain', 'cancelled'] }, requestId, deadlineAt: text(40, 1), message: { anyOf: [text(1000), { type: 'null' }] } }
+export const PHOTO_PAGE_AGENT_SCHEMA = { ...exact(pageAgentFields), properties: { ...pageAgentFields, region: exact({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: revision, height: revision }), visibleCandidateIds: { type: 'array', items: uuid, maxItems: 20, uniqueItems: true }, questionFrames: { type: 'array', maxItems: 20, items: exact({ candidateId: uuid, regions: { type: 'array', minItems: 1, maxItems: 21, items: exact({ pageId: uuid, rect: exact({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: revision, height: revision }) }) } }) } } }
 
 /** Schema for the new serialized fields, composed with the existing BatchView by providers. */
 export const PHOTO_AGENT_VIEW_SCHEMA = {
   $schema: 'http://json-schema.org/draft-07/schema#', type: 'object', required: ['pages', 'candidates'],
   properties: {
     pages: { type: 'array', items: { type: 'object', properties: { agent: { anyOf: [PHOTO_PAGE_AGENT_SCHEMA, { type: 'null' }] } } } },
-    candidates: { type: 'array', items: { type: 'object', properties: { savedQuestionId: nullableUuid, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
+    candidates: { type: 'array', items: { type: 'object', properties: { possibleDuplicate: { type: 'boolean' }, savedQuestionId: nullableUuid, source: { anyOf: [PHOTO_SOURCE_SCHEMA, { type: 'null' }] }, review: { anyOf: [PHOTO_REVIEW_SCHEMA, { type: 'null' }] } } } },
   },
 } as const
 
@@ -73,6 +81,11 @@ const keys = (value: Record<string, unknown>, names: string[]) => Object.keys(va
 const string = (value: unknown, max: number, nonempty = false): value is string => typeof value === 'string' && value.length <= max && (!nonempty || !!value.trim())
 const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0
 const isUuid = (value: unknown): value is string => typeof value === 'string' && new RegExp(uuid.pattern).test(value)
+export function decodePhotoEditAnswerCommand(value: unknown): (PhotoSaveCommand & { answer: string }) | null {
+  if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId', 'answer']) || !string(value.answer, 8000)) return null
+  const command = decodePhotoSaveCommand({ expectedRevision: value.expectedRevision, expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })
+  return command ? { ...command, answer: value.answer } : null
+}
 export function decodePhotoSaveCommand(value: unknown): PhotoSaveCommand | null {
   if (!object(value) || !keys(value, ['expectedRevision', 'expectedBatchRevision', 'requestId']) || !positive(value.expectedRevision) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })) return null
   return value as PhotoSaveCommand
@@ -99,6 +112,15 @@ export function decodePhotoTranscribeStreamCommand(value: unknown): PhotoTranscr
   const fields = Object.prototype.hasOwnProperty.call(value, 'endAcquisition') ? ['expectedBatchRevision', 'requestId', 'stage', 'traceId', 'endAcquisition'] : ['expectedBatchRevision', 'requestId', 'stage', 'traceId']
   if (!keys(value, fields) || fields.length === 5 && typeof value.endAcquisition !== 'boolean' || value.stage !== 'photo_transcribe' || !isUuid(value.traceId) || !decodePhotoTranscribeCommand({ expectedBatchRevision: value.expectedBatchRevision, requestId: value.requestId })) return null
   return value as PhotoTranscribeStreamCommand
+}
+export function decodePhotoIncrementalStreamCommand(value: unknown): PhotoIncrementalStreamCommand | null {
+  if (!object(value)) return null
+  const { region, ...rest } = value
+  const command = decodePhotoTranscribeStreamCommand(rest)
+  if (!command) return null
+  if (region === undefined) return command
+  if (!object(region) || !keys(region, ['x', 'y', 'width', 'height']) || !Number.isSafeInteger(region.x) || Number(region.x) < 0 || !Number.isSafeInteger(region.y) || Number(region.y) < 0 || !positive(region.width) || !positive(region.height)) return null
+  return { ...command, region: region as PhotoIncrementalStreamCommand['region'] }
 }
 export function decodePhotoAssessment(value: unknown): PhotoAssessment | null {
   if (!object(value) || !keys(value, ['verdict', 'correctAnswer', 'analysis']) || typeof value.verdict !== 'string' || !['correct', 'wrong', 'pending'].includes(value.verdict) || !string(value.correctAnswer, 4000) || !string(value.analysis, 8000)) return null

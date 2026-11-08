@@ -37,7 +37,7 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|photo-desktop-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -330,6 +330,14 @@ case "$LOCAL_CI_SCOPE" in
     step backend-build npm --prefix backend run build
     step frontend-build npm --prefix frontend run build
     step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres
+    ;;
+  photo-desktop-postgres)
+    install_package backend
+    install_package frontend
+    step prisma npm --prefix backend run prisma:generate
+    step backend-build npm --prefix backend run build
+    step frontend-build npm --prefix frontend run build
+    step photo-desktop-postgres bash scripts/run-core-learning-ci.sh --prepared-photo-desktop-postgres
     ;;
   coach-agent)
     install_package backend

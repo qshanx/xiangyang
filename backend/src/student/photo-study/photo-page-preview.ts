@@ -51,3 +51,29 @@ export function photoPagePreview(argumentsText: string, firstOnly = false): stri
   const complete = previews.filter(Boolean)
   return firstOnly ? complete[0] || '' : complete.join('\n\n')
 }
+
+/** Extracts only independently closed, valid proposal objects from a streaming tool call. */
+export function photoPageClosedQuestions(argumentsText: string): import('./photo-agent-tools').PhotoPageProposal[] {
+  const prefix = /^\s*\{\s*"questions"\s*:\s*\[/.exec(argumentsText)
+  if (!prefix || argumentsText.length > 32_000) return []
+  const result: import('./photo-agent-tools').PhotoPageProposal[] = []
+  let depth = 0, quoted = false, escaped = false, start = -1
+  for (let position = prefix[0].length; position < argumentsText.length && result.length < 20; position++) {
+    const char = argumentsText[position]
+    if (quoted) { if (escaped) escaped = false; else if (char === '\\') escaped = true; else if (char === '"') quoted = false; continue }
+    if (char === '"') { quoted = true; continue }
+    if ((char === '[' || char === ']') && depth === 0) break
+    if (char === '{') { if (depth === 0) start = position; depth++ }
+    else if (char === '}') {
+      if (depth < 1) break
+      if (--depth !== 0) continue
+      try {
+        const question = JSON.parse(argumentsText.slice(start, position + 1))
+        const proposal = PHOTO_PAGE_AGENT_TOOLS[0].decode({ questions: [question] })
+        if (!proposal || PHOTO_PAGE_AGENT_TOOLS[0].validate?.(proposal) || result.some(item => item.questionKey === question.questionKey)) break
+        result.push(question)
+      } catch { break }
+    }
+  }
+  return result
+}

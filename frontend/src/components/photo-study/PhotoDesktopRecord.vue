@@ -1,0 +1,60 @@
+<template>
+  <section class="desktop-record" aria-label="识别结果">
+    <header><h2>识别结果</h2><span>已识别 {{ questions.length }} 题</span></header>
+    <div v-if="questions.length" class="summary" aria-label="批改概况">
+      <span>正确 {{ counts.correct }}</span><span>错误 {{ counts.wrong }}</span><span>未判断 {{ counts.pending }}</span>
+    </div>
+    <nav v-if="questions.length" aria-label="切换题目">
+      <button v-for="(item, index) in questions" :key="item.id" type="button" :disabled="editing && item.id !== candidateId" :aria-pressed="item.id === candidateId" :aria-label="`第 ${index + 1} 题`" :title="verdict(item)" @click="selectQuestion(item.id)">{{ index + 1 }}<span class="question-status" :class="item.review?.current.verdict || 'pending'" aria-hidden="true" /></button>
+    </nav>
+    <div v-if="previousQuestions.length" class="previous-questions" aria-label="此前编辑的题">
+      <button type="button" :aria-expanded="showPrevious" :disabled="editing" @click="showPrevious = !showPrevious">此前编辑的题 {{ previousQuestions.length }} 道</button>
+      <p v-if="showPrevious">这些题不属于当前识别结果，可继续查看或录入。</p>
+      <button v-for="(item, previousIndex) in showPrevious ? previousQuestions : []" :key="item.id" type="button" :disabled="editing && item.id !== candidateId" :aria-pressed="item.id === candidateId" @click="$emit('select', item.id)">第 {{ item.source?.questionNo || previousIndex + 1 }} 题</button>
+    </div>
+    <article v-if="current?.card" class="card" :key="current.id">
+      <div class="card-head"><div><strong>{{ isPrevious ? '此前编辑 · ' : '' }}第 {{ isPrevious ? current.source?.questionNo || previousIndex + 1 : index + 1 }} 题</strong><span class="kind">{{ typeName(current.card.type) }}</span></div><button class="record" type="button" :disabled="!!current.savedQuestionId || !!current.wrongQuestionId || !!saving || editing" @click="$emit('record', current.id)">{{ current.savedQuestionId || current.wrongQuestionId ? '已录入' : saving === current.id ? '处理中…' : saving ? '请稍候' : '录入' }}</button></div>
+      <p v-if="current.possibleDuplicate" class="duplicate-hint" role="status">可能与已录入题重复，请对照原图</p>
+      <div class="title" v-html="renderRichInline(current.card.title)" />
+      <div v-for="option in current.card.options" :key="option.label" class="option"><b>{{ option.label }}.</b><span v-html="renderRichInline(option.content)" /></div>
+      <div class="answer"><span>原作答 <b>{{ current.card.userAnswer || '未识别' }}</b></span><span>参考答案 <b>{{ current.review?.current.correctAnswer || '暂未识别' }}</b></span><span class="verdict">{{ verdict(current) }}</span><button v-if="!editing" type="button" class="edit" :disabled="!!current.sessionId || !!saving" @click="startEdit">修改作答</button></div>
+      <form v-if="editing" class="edit-form" @submit.prevent="saveEdit"><label>原作答 <input v-model="draftAnswer" maxlength="8000" /></label><button type="submit" :disabled="!!saving">{{ saving === current.id ? '保存中…' : '保存修改' }}</button><button type="button" :disabled="!!saving" @click="editing = false">取消</button><p>请先保存或取消修改，再切题或录入。</p></form>
+      <p v-if="error" role="alert">{{ error }}</p>
+    </article>
+    <div v-else class="empty" role="status">{{ running ? '正在识别题目…' : '识别结果会显示在这里' }}</div>
+  </section>
+</template>
+<script setup lang="ts">
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { renderRichInline } from '@/utils/richMarkdown'
+import type { BatchView, CandidateView } from '@/modules/photo-study'
+const props = defineProps<{ batch: BatchView; candidateId: string | null; pageId: string | null; saving: string | null; error: string; running: boolean }>()
+const emit = defineEmits<{ (event: 'select', id: string): void; (event: 'record', id: string): void; (event: 'edit', id: string, answer: string): void; (event: 'dirty-state', dirty: boolean): void }>()
+const questions = computed(() => {
+  const page = props.batch.pages.find(item => item.id === props.pageId)
+  const visible = page?.agent?.visibleCandidateIds
+  return props.batch.candidates.filter(item => item.source?.kind === 'whole_page' && item.source.pageId === props.pageId && !!item.card && (props.batch.contractVersion !== 3 || !!visible?.includes(item.id)))
+})
+const previousQuestions = computed(() => props.batch.contractVersion === 3 ? props.batch.candidates.filter(item => item.source?.kind === 'whole_page' && item.source.pageId === props.pageId && item.recognitionEvidence?.source === 'user' && (!item.savedQuestionId && !item.wrongQuestionId || item.id === props.candidateId) && !!item.card && !questions.value.some(visible => visible.id === item.id)) : [])
+const showPrevious = ref(false)
+function selectQuestion(id: string) { showPrevious.value = false; emit('select', id) }
+watch([questions, previousQuestions, showPrevious], ([items, previous, showing]) => { if (items.length && !items.some(item => item.id === props.candidateId) && !(showing && previous.some(item => item.id === props.candidateId))) emit('select', items[0].id) }, { immediate: true })
+const index = computed(() => questions.value.findIndex(item => item.id === props.candidateId))
+const previousIndex = computed(() => previousQuestions.value.findIndex(item => item.id === props.candidateId))
+const isPrevious = computed(() => index.value < 0 && previousIndex.value >= 0)
+const current = computed(() => questions.value[index.value] || (showPrevious.value ? previousQuestions.value[previousIndex.value] : null) || null)
+const editing = ref(false), draftAnswer = ref('')
+function startEdit() { draftAnswer.value = current.value?.card?.userAnswer || ''; editing.value = true }
+function saveEdit() { if (!current.value || props.saving) return; if (draftAnswer.value === (current.value.card?.userAnswer || '')) { editing.value = false; return }; emit('edit', current.value.id, draftAnswer.value) }
+watch(editing, value => emit('dirty-state', value), { flush: 'sync' })
+onUnmounted(() => emit('dirty-state', false))
+watch(() => current.value?.id, () => { editing.value = false })
+watch(() => current.value?.card?.userAnswer, value => { if (editing.value && value === draftAnswer.value) editing.value = false })
+const counts = computed(() => { const result = { correct: 0, wrong: 0, pending: 0 }; for (const item of questions.value) { const value = item.review?.current.verdict || 'pending'; result[value]++ }; return result })
+function verdict(item: CandidateView) { const value = item.review?.current.verdict; return value === 'correct' ? '回答正确' : value === 'wrong' ? '回答错误' : item.recognitionEvidence?.answerStatus === 'blank' ? '未识别到作答' : '暂无法判断' }
+function typeName(type: string) { return ({ single_choice: '单选题', multiple_choice: '多选题', fill_blank: '填空题', short_answer: '解答题', true_false: '判断题' } as Record<string,string>)[type] || '题目' }
+</script>
+<style scoped>
+.desktop-record{min-width:0;display:flex;flex-direction:column;gap:12px}header,.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}h2{font-size:18px;margin:0}header span,.summary{font-size:13px;color:var(--color-text-secondary)}.summary{display:flex;gap:8px;flex-wrap:wrap}.summary span,.kind{background:var(--color-bg-secondary);border-radius:6px;padding:5px 9px}nav{display:flex;gap:7px;flex-wrap:wrap}button{font:inherit;cursor:pointer;border:1px solid var(--color-control-border);background:var(--color-bg-card);color:var(--color-text-primary)}nav button{position:relative;width:36px;height:36px;border-radius:50%;padding:0}nav button[aria-pressed=true]{background:var(--color-bg-secondary);color:var(--color-secondary-dark);font-weight:700}.question-status{position:absolute;right:1px;bottom:1px;width:7px;height:7px;border-radius:50%;background:#aab9aa}.question-status.correct{background:#50aa70}.question-status.wrong{background:#d88170}.card{background:var(--color-bg-card);border:1px solid var(--color-border);border-radius:12px;padding:18px;overflow:auto;max-height:calc(100vh - 320px);line-height:1.7}.card-head{margin-bottom:16px}.card-head strong{color:var(--color-secondary-dark)}.kind{margin-left:8px;font-size:12px;color:var(--color-text-secondary)}.record{padding:8px 16px;border-radius:9px}.record:disabled{opacity:.6;cursor:default}.title,.option{overflow-wrap:anywhere}.option{display:flex;gap:8px;margin-top:9px}.answer{display:flex;gap:12px 18px;flex-wrap:wrap;border-top:1px solid var(--color-border);margin-top:16px;padding-top:14px;font-size:14px;color:var(--color-text-secondary)}.answer b{color:var(--color-text-primary)}.verdict{color:var(--color-secondary-dark)}.edit{border:0;background:transparent;color:var(--color-secondary-dark);padding:2px 4px}.edit-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:12px}.edit-form label{display:grid;gap:4px;flex:1;min-width:120px}.edit-form input{font:inherit;min-height:38px;border:1px solid var(--color-control-border);border-radius:8px;padding:6px 9px}.edit-form button{padding:7px 10px;border-radius:8px}.empty{padding:60px 20px;text-align:center;color:var(--color-text-secondary)}[role=alert]{color:var(--el-color-danger)}button:focus-visible{outline:3px solid var(--color-focus-ring);outline-offset:2px}
+.previous-questions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}.previous-questions button{border-radius:8px;padding:6px 10px}.previous-questions button[aria-pressed=true]{background:var(--color-bg-secondary);font-weight:700}.previous-questions p{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
+</style>

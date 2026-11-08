@@ -73,7 +73,7 @@
           <h3>收藏题</h3>
           <p v-if="savedError" role="alert">{{ savedError }} <button type="button" @click="loadSavedQuestions">重试</button></p>
           <article v-for="item in filteredSaved" :key="item.id" class="question-row">
-            <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : '待判断' }}</span></div>
+            <div class="card-meta"><span>{{ item.card.subject || '未分类' }}</span><span class="card-status">收藏题 · {{ item.assessment.verdict === 'correct' ? '答对' : item.assessment.verdict === 'wrong' ? '答错' : '待判断' }}</span></div>
             <div class="card-stem rich-copy" v-html="renderRichMarkdown(item.card.title)" />
             <div v-for="option in item.card.options" :key="option.label" class="card-option"><span>{{ option.label }}.</span><span class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div>
             <button type="button" class="primary" :disabled="!!savedBusy" @click="learnSavedQuestion(item)">{{ savedBusy === item.id ? '正在打开…' : item.sessionId ? '继续 AI 辅导' : '跟 AI 教练学习' }}</button>
@@ -203,8 +203,8 @@ import 'katex/dist/katex.min.css'
 const props = defineProps<{ previewItems?: WrongQuestionItem[] }>()
 const emit = defineEmits<{ 'login-required': [] }>()
 const isPreview = computed(() => props.previewItems !== undefined)
-function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
-function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
+function openCapture() { if (isPreview.value) { emit('login-required'); return }; void router.push({ path: '/student/photo-study', query: { mode: 'collect', flow: 'incremental', notebook: selectedNotebookId.value ? String(selectedNotebookId.value) : undefined, returnTo: route.fullPath } }) }
+function resumeCapture() { if (latestDraft.value) void router.push({ path: '/student/photo-study', query: { mode: 'collect', collectionStyle: latestDraft.value.collectionStyle === 'manual_single' ? 'manual_single' : undefined, flow: latestDraft.value.contractVersion === 3 ? 'incremental' : undefined, batch: latestDraft.value.id, returnTo: route.fullPath } }) }
 
 type Status = 'pending' | 'resolved' | 'saved' | 'all'
 const route = useRoute()
@@ -249,7 +249,7 @@ async function archiveListQuestions(ids = [...archiveIds.value]) {
 const sourcesOpen = ref(false), sourcesLoading = ref(false), sourcesError = ref(''), sources = ref<BatchView[]>([]), sourcesNextOffset = ref<number | null>(null)
 async function toggleSources() { sourcesOpen.value = !sourcesOpen.value; if (sourcesOpen.value && !sources.value.length) await loadSources(false) }
 async function loadSources(more: boolean) { if (sourcesLoading.value || isPreview.value) return; const epoch = captureSessionEpoch(); sourcesLoading.value = true; sourcesError.value = ''; try { const response = await photoStudyApi.sources(more ? sourcesNextOffset.value || 0 : 0); if (!current(epoch)) return; if (!Array.isArray(response.items)) throw new Error('invalid'); sources.value = more ? [...sources.value, ...response.items] : response.items; sourcesNextOffset.value = response.nextOffset } catch { if (current(epoch)) sourcesError.value = '上传组暂时无法读取，请重试。' } finally { sourcesLoading.value = false } }
-function openSource(item: BatchView) { void router.push({ path: '/student/photo-study', query: { batch: item.id, mode: item.mode, collectionStyle: item.collectionStyle === 'manual_single' ? 'manual_single' : undefined, returnTo: route.fullPath } }) }
+function openSource(item: BatchView) { void router.push({ path: '/student/photo-study', query: { batch: item.id, mode: item.mode, collectionStyle: item.collectionStyle === 'manual_single' ? 'manual_single' : undefined, flow: item.contractVersion === 3 ? 'incremental' : undefined, returnTo: route.fullPath } }) }
 const latestDraft = ref<BatchView | null>(null)
 const notebookFilter = computed(() => typeof route.query.notebook === 'string' ? route.query.notebook : '')
 const notebookPicker = ref<SelectInstance>()
