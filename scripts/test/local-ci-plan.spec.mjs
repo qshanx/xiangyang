@@ -19,6 +19,10 @@ test('only the registered textbook tab visual evidence is documentation', () => 
   assert.equal(classify(['docs/acceptance/issue984-grade9-content-tabs/visuals/run.mjs']), 'full')
 })
 
+test('repository safety entry and regression stay in config CI', () => {
+  assert.equal(classify(['scripts/repository-safety-check.sh', 'scripts/test/local-ci-repository-safety.spec.mjs']), 'config')
+})
+
 test('core learning runner and its regression tests belong to config CI', () => {
   assert.equal(classify(['scripts/run-core-learning-tests.mjs', 'scripts/run-core-learning-ci.sh', 'scripts/test/core-learning-runner.spec.mjs']), 'config')
 })

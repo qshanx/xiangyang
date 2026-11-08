@@ -187,10 +187,14 @@ writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],JSON
       assert.ok(args.some((arg, index) => arg === '-c' && args[index + 1] === 'model_reasoning_effort="medium"'))
     }
     delete process.env.PR_REVIEW_MODEL; delete process.env.PR_REVIEW_REASONING
+    // Large-input behavior is proved above; keep later identity cases small.
+    comments[0][0].body = 'original failure retained\n证据'
+    writeFileSync(commentsFile, JSON.stringify(comments))
+    receipt = await review(root, body)
     process.env.REVIEW_FIXTURE_ISSUE = 'changed'
     assert.throws(() => verify(root, body, receipt), /requirementsHash/)
     let current = await review(root, body)
-    assert.equal(calls(), 18, 'Issue changes must rerun even at identical HEAD')
+    assert.equal(calls(), 20, 'Issue changes must rerun even at identical HEAD')
     const interrupted = join(root, '.runtime/pr-agent-review', git('rev-parse', 'HEAD') + '-' + Date.now())
     cpSync(join(current, '..'), interrupted, { recursive: true })
     rmSync(join(interrupted, 'receipt.json'))
