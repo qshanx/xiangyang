@@ -71,7 +71,8 @@ test('错题本录入进入整页拍题路径并保留上下文', { skip: !proce
     assert.equal(target.searchParams.get('notebook'), '7')
     assert.equal(target.searchParams.get('returnTo'), '/student/wrong-book?notebook=7&status=pending')
     assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, '新录入允许整页多图上传')
-    assert.equal(await page.$('.capture-intent'), null, '页面不重复显示解题与识别题目入口')
+    assert.deepEqual(await page.$$eval('[aria-label="拍题用途"] button', buttons => buttons.map(button => button.textContent.trim())), ['解题', '识别题目'], '上传前可选择解题或识别题目')
+    assert.equal(await page.$eval('[aria-label="拍题用途"] button:last-child', button => button.getAttribute('aria-pressed')), 'true', '错题本入口默认识别题目')
     assert.deepEqual(photoWrites, [], '仅进入页面不会提前识别或写入题目')
   } finally {
     await browser?.close()
