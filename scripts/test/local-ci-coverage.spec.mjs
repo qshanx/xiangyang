@@ -8,13 +8,13 @@ import { spawnSync } from 'node:child_process'
 
 test('coverage binds the real Git diff, components and tested tree', () => {
   const root = mkdtempSync(join(tmpdir(), 'ci-coverage-'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_') && !['LOCAL_CI_DESKTOP_ONLY', 'LOCAL_CI_TREE_REUSE_CONTEXT'].includes(key)))
   env.GIT_CONFIG_GLOBAL = '/dev/null'
   env.GIT_CONFIG_SYSTEM = '/dev/null'
   env.GIT_CONFIG_NOSYSTEM = '1'
   env.GIT_ATTR_NOSYSTEM = '1'
   env.XDG_CONFIG_HOME = '/dev/null'
-  const run = (cmd, args, input) => spawnSync(cmd, args, { cwd: root, env, input, encoding: 'utf8' })
+  const run = (cmd, args, input, extraEnv = {}) => spawnSync(cmd, args, { cwd: root, env: { ...env, ...extraEnv }, input, encoding: 'utf8' })
   const git = (...args) => { const r = run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const helper = fileURLToPath(new URL('../local-ci-coverage.mjs', import.meta.url))
   const check = (...args) => run(process.execPath, [helper, ...args])
@@ -69,7 +69,42 @@ test('coverage binds the real Git diff, components and tested tree', () => {
     assert.equal(check('verify').status, 2, 'matching SHA cannot hide missing backend coverage')
     writeFileSync(coverageFile, JSON.stringify({ ...proof, tree: '0'.repeat(40) }))
     assert.equal(check('verify').status, 2, 'tested tree is checked')
+    const desktopPlan = { ...JSON.parse(selected.stdout), desktopOnly: true }
+    writeFileSync(join(root, '.runtime/local-ci/plan.json'), JSON.stringify(desktopPlan))
+    const desktopEnv = { LOCAL_CI_DESKTOP_ONLY: '1', LOCAL_CI_TREE_REUSE_CONTEXT: 'a'.repeat(64) }
+    assert.equal(check('record', '.runtime/local-ci/plan.json').status, 2, 'desktop mode requires an explicit declaration')
+    const desktopRecord = () => run(process.execPath, [helper, 'record', '.runtime/local-ci/plan.json'], undefined, desktopEnv)
+    assert.equal(desktopRecord().status, 2, 'the desktop database-browser check must actually finish')
+    writeFileSync(join(root, '.runtime/local-ci/core-learning-desktop-postgres.log'), 'DESKTOP_ONLY_MOBILE_NOT_RUN\n')
+    writeFileSync(join(root, '.runtime/local-ci/summary.txt'), 'PASS core-learning-desktop-postgres (1s)\n')
+    assert.equal(desktopRecord().status, 0)
+    const desktopCoverage = JSON.parse(readFileSync(coverageFile, 'utf8'))
+    assert.deepEqual(desktopCoverage.checks, ['desktop-only', 'mobile-not-run'])
+    assert.equal(desktopCoverage.reuseContext, undefined, 'desktop-only checks cannot become generic tree-reuse evidence')
+    assert.equal(run(process.execPath, [receipt, 'record']).status, 1, 'a desktop stamp is not accepted without a declaration')
+    assert.equal(run(process.execPath, [receipt, 'record'], undefined, desktopEnv).status, 0)
+    assert.equal(check('verify').status, 2, 'desktop evidence cannot verify an undeclared mode')
+    assert.equal(run(process.execPath, [helper, 'verify'], undefined, desktopEnv).status, 0)
+    const proofModule = new URL('../local-ci-proof.mjs', import.meta.url).href
+    const list = extra => run(process.execPath, ['--input-type=module', '-e', `import {localProofs} from ${JSON.stringify(proofModule)}; console.log(JSON.stringify(localProofs().map(p => p.sha)))`], undefined, extra)
+    const ordinaryList = list({}), desktopList = list(desktopEnv)
+    assert.equal(ordinaryList.status, 0, ordinaryList.stderr); assert.equal(desktopList.status, 0, desktopList.stderr)
+    assert.equal(JSON.parse(ordinaryList.stdout).includes(git('rev-parse', 'HEAD')), false, 'automatic planning cannot reuse desktop evidence in ordinary mode')
+    assert.equal(JSON.parse(desktopList.stdout).includes(git('rev-parse', 'HEAD')), true, 'desktop planning can identify the explicitly marked receipt')
+    writeFileSync(coverageFile, JSON.stringify({ ...desktopCoverage, checks: [] }))
+    assert.equal(run(process.execPath, [helper, 'verify'], undefined, desktopEnv).status, 2, 'local coverage cannot strip the shared desktop marker')
+    writeFileSync(coverageFile, JSON.stringify({ ...desktopCoverage, checks: ['desktop-only'] }))
+    assert.equal(run(process.execPath, [helper, 'verify'], undefined, desktopEnv).status, 2, 'partial mobile exclusion markers cannot verify')
+    writeFileSync(join(root, '.runtime/local-ci/plan.json'), JSON.stringify({ ...desktopPlan, scope: 'full', components: ['full'], base: null }))
+    assert.equal(desktopRecord().status, 2, 'desktop-only execution cannot be recorded as full')
     rmSync(coverageFile)
     assert.equal(check('verify').status, 2, 'legacy SHA-only evidence cannot certify coverage')
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('coverage fixture isolates an inherited desktop declaration', { skip: process.env.COVERAGE_FIXTURE_REENTRY === '1' }, () => {
+  const result = spawnSync(process.execPath, ['--test', fileURLToPath(import.meta.url)], {
+    env: { ...process.env, LOCAL_CI_DESKTOP_ONLY: '1', COVERAGE_FIXTURE_REENTRY: '1' }, encoding: 'utf8', timeout: 60_000,
+  })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
 })

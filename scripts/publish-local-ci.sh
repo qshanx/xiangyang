@@ -19,6 +19,9 @@ fi
 if node -e 'const c=require("./.runtime/local-ci/coverage.json");process.exit(c.checks?.includes("frontend-browser-files")?0:1)'; then
   description="$description; checks=frontend-browser-files"
 fi
+if node -e 'const c=require("./.runtime/local-ci/coverage.json");process.exit(c.checks?.includes("desktop-only")&&c.checks?.includes("mobile-not-run")?0:1)'; then
+  description="$description; desktop-only; mobile-not-run"
+fi
 gh api --method POST "repos/$repo/statuses/$sha" \
   -f state=success -f context=local-ci -f description="$description" -f target_url="$target_url" \
   --jq '{state, context, sha}'

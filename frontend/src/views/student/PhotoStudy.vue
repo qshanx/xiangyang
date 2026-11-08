@@ -1,9 +1,9 @@
 <template>
-  <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture', 'is-review': stage === 'review', 'is-inline': inlineTeacher && !!batch?.pages.length }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
+  <main ref="workspaceElement" class="photo-study" :class="{ 'is-manual': manualSingle, 'is-capture': stage === 'capture', 'is-review': stage === 'review', 'is-inline': inlineTeacher && !!batch?.pages.length, 'is-desktop-record': desktopRecordFlow }" @dragover.prevent @drop.prevent="dropFiles" @paste="pasteFile">
     <PhotoCamera v-if="stage === 'capture' && mobile && (manualSingle || cameraVisible) && !initializing && !batchLoadFailed" :mode="mode" :manual-single="manualSingle" :single-question="singleQuestion" @range="singleQuestion=$event" :count="batch?.pages.length || 0" :page-urls="batch?.pages.map(page => imageUrls[page.id] || '') || []" :busy="busy || captureSubmitting || uploadLocked" :error="error" :failed-uploads="activeOperation ? 0 : failedUploads.length" @retry-upload="retryUploads" @discard-uploads="discardCaptureUploads" @capture="(file, rect) => uploadFiles([file], rect)" @select="uploadFiles" @close="closeCamera" @finish="value => value ? submitCapture(value) : finishCapture()" @preview="previewCapturedPage" @intent="chooseIntent" />
     <PhotoSingleCrop v-if="singleDraft" :image-url="singleDraft.url" :width="singleDraft.width" :height="singleDraft.height" :waiting="!singleDraft.pageId && busy" :locked="singleSubmitting || !!singleDraft.confirmed && busy" :editing-locked="!!singleDraft.intent" :error="error" @confirm="confirmSingleCrop" @close="closeSingleCrop" />
     <header class="photo-header"><button type="button" @click="close">← 返回</button><h1>{{ stage === 'capture' ? '拍题' : mode === 'collect' ? '识别题目' : mode === 'solve' ? '直接解答' : '拍题' }}</h1><span v-if="batch && stage !== 'review'">{{ batch.pages.length }} 页</span></header>
-    <div v-if="!manualSingle && mode !== 'solve' && !initializing && !batchLoadFailed && !showCollectionResult" class="capture-intent" role="group" aria-label="拍题用途"><button type="button" :aria-pressed="mode === 'teacher'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError || batch?.candidates.some(item => item.source)" @click="chooseIntent('teacher')">解题</button><button type="button" :aria-pressed="mode === 'collect'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('collect')">识别题目</button></div>
+    <div v-if="(mobile || !desktopRecordFlow) && !manualSingle && mode !== 'solve' && !initializing && !batchLoadFailed && !showCollectionResult" class="capture-intent" role="group" aria-label="拍题用途"><button type="button" :aria-pressed="mode === 'teacher'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError || batch?.candidates.some(item => item.source)" @click="chooseIntent('teacher')">解题</button><button type="button" :aria-pressed="mode === 'collect'" :disabled="busy || pendingTranscribeRecovery || captureSubmitting || !!pending.length || !!saveError" @click="chooseIntent('collect')">识别题目</button></div>
     <p v-if="initializing" class="notice" role="status">正在检查未完成的整理…</p>
     <section v-if="batch?.status === 'completed' && (manualSingle || batch.candidates.some(item => item.source))" class="notice" aria-label="整理已完成"><p>{{ manualSingle ? '本批次已完成整理。' : compactCollection ? `本次收录已结束，已收录的${collectionSavedCount}题已保留${collectionUncollectedCount ? `；其余${collectionUncollectedCount}题本次未收录` : ''}。` : '本批次已完成核对，确认结果与已收录错题均已保存。' }}</p><button type="button" @click="goNotebook">{{ manualSingle ? '返回待订正' : '返回错题本' }}</button></section>
     <section v-else-if="batchLoadFailed" class="notice error" role="alert" aria-label="批次读取失败"><p>原批次暂时无法读取，图片与学习记录仍保留。请重试原批次，或明确开始新一批。</p><button type="button" :disabled="initializing" @click="loadRequestedBatch">重试读取原批次</button><button type="button" :disabled="initializing" @click="startNewAfterLoadFailure">保留原批次，开始新一批</button></section>
@@ -32,9 +32,9 @@
     <div v-if="notebookError && stage === 'review' && mode === 'collect'" class="notice" role="status">错题本目录暂时无法读取，拍题和学习可以继续。<button type="button" :disabled="loadingNotebooks" @click="loadNotebooks">重试目录</button></div>
     <section v-if="activeTranscribe || serverAgentRunning || pendingTranscribeRecovery" class="notice" aria-label="整页识别进度" role="status"><p>正在识别整页题目，结果会保存在本次上传中。</p><ElButton class="photo-agent-action" native-type="button" :disabled="cancellingTranscribe" @click="cancelTranscribe()">{{ cancellingTranscribe ? '正在停止…' : '停止整页识别' }}</ElButton></section>
     <section v-if="activeTranscribe && transcriptionPreview" class="notice photo-transcription-preview" aria-label="识别内容预览"><p>正在识别，完成后可逐题核对。</p><div class="photo-first-question" v-html="renderRichMarkdown(transcriptionFirst || transcriptionPreview)" /><div v-if="transcriptionFirst && transcriptionPreview.length > transcriptionFirst.length" v-html="renderRichMarkdown(transcriptionPreview.slice(transcriptionFirst.length).trimStart())" /></section>
-    <section v-if="currentPage?.agent && ['failed', 'uncertain', 'cancelled'].includes(currentPage.agent.status) && !serverAgentRunning" class="notice error" aria-label="整页识别未完成"><p>{{ currentPage.agent.message || '整页识别未完成，请在原图上人工框选题目。' }}</p><ElButton class="photo-agent-action" native-type="button" :disabled="busy || pendingTranscribeRecovery || hasLocalChanges()" @click="manualFallback">人工框选题目</ElButton><ElButton v-if="!pageCandidates.length" native-type="button" :disabled="busy || !!pending.length" @click="retryLocate">重试整页识别</ElButton></section>
+    <section v-if="currentPage?.agent && ['failed', 'uncertain', 'cancelled'].includes(currentPage.agent.status) && !serverAgentRunning && !(desktopRecordFlow && (scopeBusy || scopeError))" class="notice error" aria-label="整页识别未完成"><p>{{ currentPage.agent.message || '整页识别未完成，请在原图上人工框选题目。' }}</p><ElButton v-if="desktopRecordFlow" class="photo-agent-action" native-type="button" :disabled="scopeBusy || cardDirty" @click="retryDesktopRecognition">重新识别</ElButton><template v-else><ElButton class="photo-agent-action" native-type="button" :disabled="busy || pendingTranscribeRecovery || hasLocalChanges()" @click="manualFallback">人工框选题目</ElButton><ElButton v-if="!pageCandidates.length" native-type="button" :disabled="busy || !!pending.length" @click="retryLocate">重试整页识别</ElButton></template></section>
     <section v-if="recognitionSyncPending" class="notice error" role="alert" aria-label="识别结果同步失败"><p>题目已识别，结果暂未同步。</p><button type="button" :disabled="activeOperation" @click="retryReadRecognition">重试读取识别结果</button></section>
-    <div v-if="error && !recognitionSyncPending && (!showCollectionResult || saveError) && (!collectionProblems.length || saveError)" class="notice error" role="alert">{{ error }} <button type="button" :disabled="busy" @click="retryPending">{{ saveError ? '重试保存' : '关闭提示' }}</button></div>
+    <div v-if="error && !recognitionSyncPending && (!showCollectionResult || saveError) && (!collectionProblems.length || saveError) && !(desktopRecordFlow && currentPage?.agent && ['failed', 'uncertain', 'cancelled'].includes(currentPage.agent.status))" class="notice error" role="alert">{{ error }} <button type="button" :disabled="desktopRecordFlow ? scopeBusy || cardDirty : busy" @click="desktopRecordFlow ? retryDesktopRecognition() : retryPending()">{{ desktopRecordFlow ? '重新识别' : saveError ? '重试保存' : '关闭提示' }}</button></div>
     <div v-if="(saveError || latest) && batch" class="notice" role="status"><span v-if="saveError">本地修改尚未保存。</span><button type="button" :disabled="busy || saving" @click="checkLatest">查看服务端最新版本</button><button v-if="latest" type="button" :disabled="busy || saving" @click="replaceWithLatest">{{ unsaved ? '放弃本地未保存修改并载入最新版本' : '载入最新版本并重新核对' }}</button></div>
     <section v-if="stage === 'crop' && !cameraSubmitting && manualSingle && batch && currentPage" class="manual-crop">
       <div v-if="!currentCandidate" class="notice" role="status">图片已保存，题框尚未建立。<button type="button" :disabled="busy" @click="retryManualCandidate">重试创建题框</button></div>
@@ -48,7 +48,7 @@
       </div>
     </section>
     <section v-if="stage === 'review' && !showCollectionResult && (batch?.modelBudget?.paused || batch?.candidates.some(item => item.error?.includes('10分钟预算') || item.error?.includes('45秒')))" class="notice" aria-label="识别已暂停"><p>{{ inlineTeacher ? '识别已暂停，点选题框可重试。' : '识别已暂停，已完成题目与原图均已保存。可先核对可用题，或继续处理未完成题。' }}</p><button v-if="!inlineTeacher" type="button" :disabled="busy" @click="finishCapture(undefined, true)">继续识别未完成题目</button></section>
-    <p v-if="compactCollection && stage === 'review' && batch?.status === 'draft'" class="collection-progress" role="status">已收录 {{ collectionSavedCount }} 道 · 待处理 {{ remainingCollectionCandidates.length }} 道 · 当前勾选 {{ remainingCollectionCandidates.filter(item => item.selected).length }} 道</p>
+    <p v-if="compactCollection && !desktopRecordFlow && stage === 'review' && batch?.status === 'draft'" class="collection-progress" role="status">已收录 {{ collectionSavedCount }} 道 · 待处理 {{ remainingCollectionCandidates.length }} 道 · 当前勾选 {{ remainingCollectionCandidates.filter(item => item.selected).length }} 道</p>
     <p v-if="collectionExitError" class="collection-exit-error" role="alert">{{ collectionExitError }}</p>
     <section v-if="showCollectionResult" class="notice collection-result" aria-label="收录结果" aria-live="polite">
       <h2 role="status">已加入{{ collectionSavedCount }}题</h2>
@@ -66,8 +66,9 @@
     </ElDialog>
     <div v-if="stage === 'review' && !manualSingle && batch && currentPage && !activeTranscribe && !serverAgentRunning && !['failed', 'uncertain', 'cancelled'].includes(currentPage.agent?.status || '') && !batch.candidates.some(item => photoCandidateOnPage(item, currentPage!.id))" class="notice recognition-recovery" aria-label="整页识别失败">{{ mode === 'collect' ? '整页识别未完成，请在原图上人工框选题目。' : '未找到题目。' }} <button type="button" :disabled="busy || !!pending.length" @click="retryLocate">{{ mode === 'collect' ? '重试整页识别' : '重试自动定位' }}</button><button v-if="mode === 'collect'" type="button" :disabled="busy || pendingTranscribeRecovery || !!pending.length" @click="manualFallback">人工框选题目</button></div>
     <section v-if="stage === 'review' && !showCollectionResult && !manualSingle && !inlineTeacher && batch && batch.pages.length" class="photo-workspace">
-      <div class="original-panel"><button v-if="compactCollection" class="collection-capture" type="button" :disabled="busy || !!collectionExitAction || !!pending.length || !!saveError || cardDirty || batch.status !== 'draft'" @click="resumeCapture">继续补拍</button><div v-if="batch.pages.length > 1" class="page-switch" role="group" aria-label="题图页码"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :aria-pressed="pageId === page.id" @click="selectPage(page.id)">第 {{ index + 1 }} 页</button></div><div v-if="currentPage && wholePageVisible && imageStates[currentPage.id] === 'ready'" class="whole-page-original"><img :src="imageUrls[currentPage.id]" alt="本页原图，供逐题核对" /><ElButton class="photo-agent-action" native-type="button" @click="previewIndex = batch.pages.findIndex(page => page.id === currentPage!.id)">放大查看整页原图</ElButton></div><PhotoRegionPicker v-else-if="currentPage && imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pendingTranscribeRecovery || pending.length > 0 || !!saveError || cardDirty" :simple="!adjusting && mode !== 'solve'" @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @split-region="splitCandidateFrame" @add-material="addMaterial" /><div v-else-if="currentPage" class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能编辑题框。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div><div v-if="adjusting && currentPage && imageStates[currentPage.id] === 'ready'" class="zoom-actions"><button type="button" @click="zoom = Math.max(1, zoom - .25)">缩小原图</button><span>{{ Math.round(zoom * 100) }}%</span><button type="button" @click="zoom = Math.min(3, zoom + .25)">放大原图</button></div><div v-if="currentPage && imageStates[currentPage.id] === 'ready' && zoom > 1" class="zoom-window"><img :src="imageUrls[currentPage.id]" alt="放大的当前题图" :style="{ width: `${zoom * 100}%` }" /></div></div>
-      <PhotoBatchReview :key="reviewKey" :batch="reviewBatch!" :candidate-id="candidateId" :notebooks="notebooks" :busy="busy || pendingTranscribeRecovery || !!collectionExitAction || pending.length > 0 || !!saveError" :pause-busy="busy || !!collectionExitAction || pending.length > 0 || !!saveError" :manual-single="manualSingle" :edit-request="collectionEditRequest" @pause-collection="pauseCollection" @end-collection="requestEndCollection" :simple="mode !== 'solve'" @editing="adjusting=$event" :target-locked="collectedCount > 0" :filter="reviewFilter" @select="selectCandidate" @toggle="toggleSelected" @recognize="recognize" @collect="collect" @review-whole-page="reviewWholePage" @complete-reviewed="completeReviewed" @continue="resumeCapture" @recrop="stage='crop'" @target="setTarget" @create-notebook="createNotebook" @save-card="saveCard" @learn="confirmLearning" @resume="resumeLearning" @verify="confirmForCollection" @solve="directSolve" @structure="changeStructure" @regions="(id, regions) => queue(id, { regions })" @reorder="reorderQuestions" @filter="setReviewFilter" @dirty-state="cardDirty=$event" />
+      <div class="original-panel"><button v-if="compactCollection && !desktopRecordFlow" class="collection-capture" type="button" :disabled="busy || !!collectionExitAction || !!pending.length || !!saveError || cardDirty || batch.status !== 'draft'" @click="resumeCapture">继续补拍</button><div v-if="batch.pages.length > 1" class="page-switch" role="group" aria-label="题图页码"><button v-for="(page,index) in batch.pages" :key="page.id" type="button" :aria-pressed="pageId === page.id" @click="selectPage(page.id)">第 {{ index + 1 }} 页</button></div><PhotoScopePicker v-if="desktopRecordFlow && currentPage && imageStates[currentPage.id] === 'ready'" :key="currentPage.id" :image-url="imageUrls[currentPage.id]" :width="currentPage.width" :height="currentPage.height" :value="scopeFor(currentPage)" :disabled="scopeBusy || cardDirty" :error="scopeError" :reset-key="scopeResetKey" :question-frames="currentPage.agent?.questionFrames" :candidates="desktopPageCandidates" :candidate-id="candidateId" :page-id="currentPage.id" @change="queueScope" @select="selectCandidate" /><div v-else-if="currentPage && wholePageVisible && imageStates[currentPage.id] === 'ready'" class="whole-page-original"><img :src="imageUrls[currentPage.id]" alt="本页原图，供逐题核对" /><ElButton class="photo-agent-action" native-type="button" @click="previewIndex = batch.pages.findIndex(page => page.id === currentPage!.id)">放大查看整页原图</ElButton></div><PhotoRegionPicker v-else-if="currentPage && imageStates[currentPage.id] === 'ready'" :page="currentPage" :image-url="imageUrls[currentPage.id]" :candidates="batch.candidates" :candidate-id="candidateId" :saving="busy || pendingTranscribeRecovery || pending.length > 0 || !!saveError || cardDirty" :simple="!adjusting && mode !== 'solve'" @select-candidate="selectCandidate" @change-region="saveRegion" @add-region="addRegion" @split-region="splitCandidateFrame" @add-material="addMaterial" /><div v-else-if="currentPage" class="notice" role="status">{{ imageStates[currentPage.id] === 'failed' ? '原图加载失败，暂不能编辑题框。' : '正在加载原图…' }} <button v-if="imageStates[currentPage.id] === 'failed'" type="button" @click="loadImage(currentPage.id, true)">重试加载原图</button></div><div v-if="adjusting && currentPage && imageStates[currentPage.id] === 'ready'" class="zoom-actions"><button type="button" @click="zoom = Math.max(1, zoom - .25)">缩小原图</button><span>{{ Math.round(zoom * 100) }}%</span><button type="button" @click="zoom = Math.min(3, zoom + .25)">放大原图</button></div><div v-if="currentPage && imageStates[currentPage.id] === 'ready' && zoom > 1" class="zoom-window"><img :src="imageUrls[currentPage.id]" alt="放大的当前题图" :style="{ width: `${zoom * 100}%` }" /></div></div>
+      <PhotoDesktopRecord v-if="desktopRecordFlow && reviewBatch" :batch="reviewBatch" :candidate-id="candidateId" :page-id="pageId" :saving="recordingCandidate" :error="recordErrorCandidate === candidateId ? recordError : ''" :running="serverAgentRunning || !!activeTranscribe" @select="selectCandidate" @record="recordDesktopCandidate" @edit="editDesktopAnswer" @dirty-state="cardDirty = $event" />
+      <PhotoBatchReview v-else :key="reviewKey" :batch="reviewBatch!" :candidate-id="candidateId" :notebooks="notebooks" :busy="busy || pendingTranscribeRecovery || !!collectionExitAction || pending.length > 0 || !!saveError" :pause-busy="busy || !!collectionExitAction || pending.length > 0 || !!saveError" :manual-single="manualSingle" :edit-request="collectionEditRequest" @pause-collection="pauseCollection" @end-collection="requestEndCollection" :simple="mode !== 'solve'" @editing="adjusting=$event" :target-locked="collectedCount > 0" :filter="reviewFilter" @select="selectCandidate" @toggle="toggleSelected" @recognize="recognize" @collect="collect" @review-whole-page="reviewWholePage" @complete-reviewed="completeReviewed" @continue="resumeCapture" @recrop="stage='crop'" @target="setTarget" @create-notebook="createNotebook" @save-card="saveCard" @learn="confirmLearning" @resume="resumeLearning" @verify="confirmForCollection" @solve="directSolve" @structure="changeStructure" @regions="(id, regions) => queue(id, { regions })" @reorder="reorderQuestions" @filter="setReviewFilter" @dirty-state="cardDirty=$event" />
       <button v-if="manualSingle && collectedCount > 0 && currentCandidate?.status !== 'collected'" type="button" :disabled="busy || !!pending.length || !!saveError || cardDirty" @click="discardCurrent">放弃当前未收录题框</button>
     </section>
     <section v-if="stage === 'review' && manualSingle && batch && !showCollectionResult" class="manual-review">
@@ -91,6 +92,8 @@ import PhotoSingleCrop from '@/components/photo-study/PhotoSingleCrop.vue'
 import PhotoCamera from '@/components/photo-study/PhotoCamera.vue'
 import PhotoRegionPicker from '@/components/photo-study/PhotoRegionPicker.vue'
 import PhotoBatchReview from '@/components/photo-study/PhotoBatchReview.vue'
+import PhotoDesktopRecord from '@/components/photo-study/PhotoDesktopRecord.vue'
+import PhotoScopePicker from '@/components/photo-study/PhotoScopePicker.vue'
 import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import { photoStudyApi } from '@/api/photo-study'
 import { createPhotoSaveQueue } from '@/modules/photo-study-save'
@@ -290,6 +293,11 @@ const cameraRegions = new Map<string, Rect>()
 const currentPage = computed(() => batch.value?.pages.find(page => page.id === pageId.value) || batch.value?.pages[0])
 const manualSingle = computed(() => batch.value?.collectionStyle === 'manual_single' || (!batch.value && route.query.collectionStyle === 'manual_single'))
 const compactCollection = computed(() => mode.value === 'collect' && !manualSingle.value)
+const desktopRecordFlow = computed(() => !mobile.value && compactCollection.value && (batch.value ? batch.value.contractVersion === 3 : route.query.flow === 'incremental'))
+const recordingCandidate = ref<string | null>(null), recordErrorCandidate = ref<string | null>(null), recordError = ref('')
+const scopeBusy = ref(false), scopeError = ref(''), scopeResetKey = ref(0), pageScopes = reactive<Record<string, Rect>>({})
+let scopeTimer: ReturnType<typeof setTimeout> | null = null, scopeGeneration = 0
+function scopeFor(page: { id: string; width: number; height: number; agent?: { region?: Rect } | null }): Rect { return pageScopes[page.id] || page.agent?.region || { x: 0, y: 0, width: page.width, height: page.height } }
 const structureConfirmation = ref<{ batch: BatchView; candidates: CandidateView[]; groups: Array<{ regions: Region[] }>; requestId: string } | null>(null)
 const workspaceElement = ref<HTMLElement | null>(null)
 let scrollContainer: HTMLElement | null = null
@@ -307,6 +315,7 @@ const previewIndex = ref<number | null>(null)
 const previewPage = computed(() => previewIndex.value === null ? null : batch.value?.pages[previewIndex.value])
 const currentCandidate = computed(() => batch.value?.candidates.find(item => item.id === candidateId.value))
 const pageCandidates = computed(() => batch.value?.candidates.filter(item => photoCandidateOnPage(item, currentPage.value?.id)) || [])
+const desktopPageCandidates = computed(() => pageCandidates.value.filter(item => item.source?.kind === 'whole_page' && !!item.card && !!currentPage.value?.agent?.visibleCandidateIds?.includes(item.id)))
 const wholePageVisible = computed(() => pageCandidates.value.some(item => item.source?.kind === 'whole_page') && !adjusting.value)
 const inlineTeacher = computed(() => !manualSingle.value && mode.value === 'teacher')
 const showInlineStudy = computed(() => stage.value === 'review' && !!currentCandidate.value)
@@ -318,7 +327,7 @@ const collectionFailedCount = computed(() => collectionProblems.value.filter(ite
 const collectionUnconfirmedCount = computed(() => collectionProblems.value.filter(item => item.unknown).length + (collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id ? collectionReceipt.value.candidateIds.filter(id => !collectionReceipt.value!.results.some(item => item.candidateId === id && (item.wrongQuestionId || item.savedQuestionId || item.error))).length : 0))
 const remainingCollectionCandidates = computed(() => batch.value?.candidates.filter(item => !collectionSavedIds.value.has(item.id) && item.status !== 'excluded' && item.review?.decision !== 'excluded') || [])
 const unprocessedCollectionPages = computed(() => batch.value?.pages.filter(page => !batch.value!.candidates.some(item => photoCandidateOnPage(item, page.id))) || [])
-const showCollectionResult = computed(() => (compactCollection.value || manualSingle.value && collectionReceipt.value?.pendingRead) && stage.value === 'review' && !adjusting.value && !collectionReviewOpen.value && (collectionAttempted.value || collectionSavedCount.value > 0 || !!collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id))
+const showCollectionResult = computed(() => !desktopRecordFlow.value && (compactCollection.value || manualSingle.value && collectionReceipt.value?.pendingRead) && stage.value === 'review' && !adjusting.value && !collectionReviewOpen.value && (collectionAttempted.value || collectionSavedCount.value > 0 || !!collectionReceipt.value && collectionReceipt.value.batchId === batch.value?.id))
 function continueCollectionReview() { if (busy.value || collectionExitAction.value || collectionReceipt.value?.pendingRead) return; collectionEditRequest.value = undefined; collectionReviewOpen.value = true; const next = remainingCollectionCandidates.value.find(item => collectionProblems.value.some(problem => problem.id === item.id)) || remainingCollectionCandidates.value[0]; if (next) selectCandidate(next.id); reviewFilter.value = 'all' }
 async function editCollectionProblem(id: string) { if (busy.value || collectionExitAction.value || cardDirty.value) return; collectionReviewOpen.value = true; selectCandidate(id); collectionEditRequest.value = { id, key: (collectionEditRequest.value?.key || 0) + 1 }; await nextTick(); workspaceElement.value?.querySelector('.candidate-card.active textarea')?.scrollIntoView({ block: 'center' }) }
 function skipCollectionProblem(id: string) { if (busy.value || collectionExitAction.value || hasLocalChanges()) return; toggleSelected(id, false); collectionProblems.value = collectionProblems.value.filter(item => item.id !== id); error.value = '' }
@@ -431,7 +440,7 @@ async function updateRoute(view: BatchView) {
   delete query.collectionStyle
   await replaceInternalRoute({ path: '/student/photo-study', query: { ...query, ...(view.collectionStyle === 'manual_single' ? { collectionStyle: view.collectionStyle } : {}), mode: view.mode, batch: view.id, notebook: view.targetNotebookId || undefined } })
 }
-async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, requestedNotebook.value, manualSingle.value ? 'manual_single' : undefined); if (disposed || !captureIdentityCurrent()) throw new Error('登录身份已变化，已停止上传。'); setBatch(created); await updateRoute(created); return created }
+async function ensureBatch() { if (batch.value && batch.value.mode === mode.value && batch.value.status === 'draft') return batch.value; const created = await photoStudyApi.create(mode.value, requestedNotebook.value, manualSingle.value ? 'manual_single' : undefined, undefined, !mobile.value && mode.value === 'collect' && route.query.flow === 'incremental'); if (disposed || !captureIdentityCurrent()) throw new Error('登录身份已变化，已停止上传。'); setBatch(created); await updateRoute(created); return created }
 function validFile(file: File) { if (!['image/jpeg','image/png','image/webp'].includes(file.type)) { error.value = '请选择 JPEG、PNG 或 WebP 图片。'; return false }; return true }
 async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   let finishTiming: Array<(outcome: string) => void> = []
@@ -515,6 +524,7 @@ async function uploadFiles(files: File[], cameraRect?: Rect, retry = false) {
   finally { busy.value = false; cameraSubmitting.value = false; activity.value = '' }
   if (singleUpload && singleDraft.value?.confirmed && !failedUploads.value.length && !error.value) await confirmSingleCrop(singleDraft.value.confirmed)
   else if (reviewCandidateId) await finishCapture(reviewCandidateId)
+  else if (desktopRecordFlow.value && !singleUpload && !failedUploads.value.length && !error.value && batch.value?.pages.length) await finishCapture()
   } finally { finishTiming.forEach(end => end(error.value ? 'failed' : failedUploads.value.length ? 'incomplete' : 'settled')) }
 }
 async function retryUploads() { if (!failedUploads.value.length) return; await uploadFiles(failedUploads.value.map(item => item.file), undefined, true) }
@@ -557,6 +567,72 @@ let captureRunEpoch = 0
 let captureResumed = false
 let captureStopRequested = false
 let agentTimer: ReturnType<typeof setTimeout> | null = null
+function retryDesktopRecognition() { if (currentPage.value && !scopeBusy.value && !cardDirty.value) queueScope(scopeFor(currentPage.value)) }
+function queueScope(rect: Rect) {
+  if (!currentPage.value || scopeBusy.value) return
+  const page = currentPage.value, generation = ++scopeGeneration
+  if (scopeTimer) clearTimeout(scopeTimer)
+  scopeTimer = setTimeout(() => { scopeTimer = null; void applyScope(page.id, rect, generation) }, 650)
+}
+async function applyScope(page: string, rect: Rect, generation: number) {
+  if (!batch.value || scopeBusy.value || disposed || !captureIdentityCurrent()) return
+  scopeBusy.value = true; scopeError.value = ''
+  const batchId = batch.value.id
+  try {
+    if (activeTranscribe.value || serverAgentRunning.value || pendingTranscribeRecovery.value) await cancelTranscribe()
+    if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    if (activeTranscribe.value || serverAgentRunning.value || pendingTranscribeRecovery.value) throw new Error('当前识别尚未停止，请重试。')
+    error.value = ''
+    const fresh = await photoStudyApi.batch(batchId)
+    if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    const next = await photoStudyApi.reselectPage(page, fresh, crypto.randomUUID())
+    if (disposed || generation !== scopeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
+    pageScopes[page] = rect; setBatch(next); pageId.value = page; error.value = ''
+    // The new recognition may take time; users can adjust the selection again while it runs.
+    scopeBusy.value = false
+    await finishCapture()
+  } catch (cause) { if (!disposed && generation === scopeGeneration && captureIdentityCurrent()) { scopeError.value = photoError(cause); scopeResetKey.value++ } }
+  finally { if (generation === scopeGeneration) scopeBusy.value = false }
+}
+async function editDesktopAnswer(id: string, answer: string) {
+  if (recordingCandidate.value || !batch.value || !captureIdentityCurrent()) return
+  const current = batch.value.candidates.find(item => item.id === id)
+  if (!current) return
+  const batchId = batch.value.id
+  recordingCandidate.value = id; recordErrorCandidate.value = id; recordError.value = ''
+  try {
+    const view = await photoStudyApi.editCandidateAnswer(current, batch.value, answer, crypto.randomUUID())
+    if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && view.revision >= batch.value.revision) setBatch(view)
+  } catch (cause) {
+    try {
+      const view = await photoStudyApi.batch(batchId)
+      if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId) {
+        if (view.revision >= batch.value.revision) setBatch(view)
+        if (view.candidates.find(item => item.id === id)?.card?.userAnswer !== answer) recordError.value = photoError(cause)
+      }
+    } catch { recordError.value = '修改结果暂未确认，请稍后刷新查看。' }
+  } finally { if (!disposed && captureIdentityCurrent()) recordingCandidate.value = null }
+}
+async function recordDesktopCandidate(id: string) {
+  if (recordingCandidate.value || !batch.value || !captureIdentityCurrent()) return
+  const current = batch.value.candidates.find(item => item.id === id)
+  if (!current || current.savedQuestionId || current.wrongQuestionId) return
+  const batchId = batch.value.id, requestId = crypto.randomUUID()
+  recordingCandidate.value = id; recordErrorCandidate.value = id; recordError.value = ''
+  try {
+    await photoStudyApi.recordCandidate(current, batch.value, requestId)
+    const view = await photoStudyApi.batch(batchId)
+    if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId && view.revision >= batch.value.revision) setBatch(view)
+  } catch (cause) {
+    try {
+      const view = await photoStudyApi.batch(batchId)
+      if (!disposed && captureIdentityCurrent() && batch.value?.id === batchId) {
+        if (view.revision >= batch.value.revision) setBatch(view)
+        if (!view.candidates.some(item => item.id === id && (item.savedQuestionId || item.wrongQuestionId))) recordError.value = photoError(cause)
+      }
+    } catch { recordError.value = '录入结果暂未确认，请稍后刷新查看。' }
+  } finally { if (!disposed && captureIdentityCurrent()) recordingCandidate.value = null }
+}
 async function transcribePages(pageIds: string[]) {
   const generation = ++transcribeGeneration, batchId = batch.value!.id
   const firstContent = firstTranscriptionContent
@@ -564,8 +640,8 @@ async function transcribePages(pageIds: string[]) {
   for (let index = 0; index < pageIds.length; index++) {
     const id = pageIds[index]
     if (disposed || captureStopRequested || generation !== transcribeGeneration || batch.value?.id !== batchId) return
-    if (batch.value.candidates.some(item => photoCandidateOnPage(item, id))) continue
     const page = batch.value.pages.find(item => item.id === id)
+    if (batch.value.candidates.some(item => photoCandidateOnPage(item, id) && !(desktopRecordFlow.value && (item.status === 'collected' || item.recognitionEvidence?.source === 'user' && !page?.agent?.visibleCandidateIds?.includes(item.id))))) continue
     if (page?.agent?.status === 'running') { stage.value = 'review'; return }
     const intent: { revision: number; requestId: string; endAcquisition: boolean; traceIds: string[]; rejected?: boolean; stopRequested?: boolean } = transcribeIntents.get(id) || { revision: batch.value.revision, requestId: crypto.randomUUID(), endAcquisition: photoCombinedTranscriptionEnabled() && batch.value.acquisitionStatus === 'collecting', traceIds: [] }
     transcribeIntents.set(id, intent)
@@ -579,7 +655,14 @@ async function transcribePages(pageIds: string[]) {
     const previewVisible = new Promise<void>(resolve => { resolvePreviewVisible = resolve })
     activity.value = `正在识别第 ${batch.value.pages.findIndex(item => item.id === id) + 1} 页全部题目…`
     try {
-      const view = await (photoStreamPreviewEnabled() ? transcriptionStream.run(id, intent.revision, intent.requestId, (content, first) => {
+      let progressReads = Promise.resolve()
+      const onCandidate = desktopRecordFlow.value ? () => {
+        progressReads = progressReads.then(async () => {
+          const fresh = await photoStudyApi.batch(batchId)
+          if (!disposed && generation === transcribeGeneration && batch.value?.id === batchId && captureIdentityCurrent() && fresh.revision >= batch.value.revision) setBatch(fresh)
+        }).catch(() => { /* Final response or a later refresh remains authoritative. */ })
+      } : undefined
+      const view = await (photoStreamPreviewEnabled() || onCandidate ? transcriptionStream.run(id, intent.revision, intent.requestId, (content, first) => {
         if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
         transcriptionPreview.value = content
         transcriptionFirst.value = first && content.startsWith(first) ? first : ''
@@ -604,14 +687,15 @@ async function transcribePages(pageIds: string[]) {
           }) }
           checkPreviewVisibility()
         }
-      }, intent.endAcquisition, attemptTraceId) : photoStudyApi.transcribe(id, intent.revision, intent.requestId, attemptTraceId))
+      }, intent.endAcquisition, attemptTraceId, onCandidate, desktopRecordFlow.value ? pageScopes[id] || page?.agent?.region : undefined) : photoStudyApi.transcribe(id, intent.revision, intent.requestId, attemptTraceId))
+      await progressReads
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
       if (transcriptionPreview.value && document.visibilityState === 'visible') {
         await nextTick()
         await Promise.race([previewVisible, new Promise<void>(resolve => setTimeout(resolve, 250))])
       }
       if (disposed || generation !== transcribeGeneration || batch.value?.id !== batchId || !captureIdentityCurrent()) return
-      setBatch(view, attemptTraceId)
+      if (!batch.value || batch.value.id !== view.id || view.revision >= batch.value.revision) setBatch(view, attemptTraceId)
       const actual = view.pages.find(page => page.id === id)?.agent
       const businessOutcome = view.transcribeCancelled ? 'cancelled' : view.transcribeOutcome || (actual && actual.requestId === intent.requestId ? actual.status : 'unknown')
       for (const traceId of intent.traceIds) recordPhotoBusinessOutcome(traceId, businessOutcome)
@@ -1484,7 +1568,7 @@ onMounted(async () => {
   if (typeof route.query.batch === 'string') await loadRequestedBatch()
   else { try { if (mode.value === 'collect' && manualSingle.value) await refreshDrafts() } catch (cause) { error.value = photoError(cause) } finally { initializing.value = false } if (!manualSingle.value) void loadNotebooks() }
 })
-onUnmounted(() => { if (singleDraft.value) URL.revokeObjectURL(singleDraft.value.url); disposed = true; transcribeGeneration++; if (agentTimer) clearTimeout(agentTimer); uploadIntent?.dispose(); pauseReferenceRefresh(); stopReferenceNavigation(); if (viewTimer) clearTimeout(viewTimer); (scrollContainer || window).removeEventListener('scroll', recordScroll); patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
+onUnmounted(() => { if (scopeTimer) clearTimeout(scopeTimer); scopeGeneration++; if (singleDraft.value) URL.revokeObjectURL(singleDraft.value.url); disposed = true; transcribeGeneration++; if (agentTimer) clearTimeout(agentTimer); uploadIntent?.dispose(); pauseReferenceRefresh(); stopReferenceNavigation(); if (viewTimer) clearTimeout(viewTimer); (scrollContainer || window).removeEventListener('scroll', recordScroll); patchQueue.discard(); mobileQuery.removeEventListener('change', updateMobile); window.removeEventListener('beforeunload', beforeUnload); Object.values(imageUrls).forEach(url => URL.revokeObjectURL(url)) })
 watch(() => route.query.batch, () => { collectionMessage.value = '' })
 watch(() => [pending.length, currentCandidate.value?.selected, collectedCount.value], () => { if (manualSingle.value && (stage.value === 'crop' || stage.value === 'review') && !pending.length && !saveError.value && collectedCount.value && !batch.value?.candidates.some(item => item.selected && item.status !== 'collected')) stage.value = 'collected' })
 watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.value?.querySelector<HTMLButtonElement>('button')?.focus(); else if (returnFocus?.isConnected) returnFocus.focus() })
@@ -1551,4 +1635,12 @@ watch(leaveTarget, async target => { await nextTick(); if (target) leaveDialog.v
 .whole-page-original{display:grid;gap:10px;min-width:0}.whole-page-original img{display:block;width:100%;max-height:65vh;object-fit:contain;border:1px solid var(--color-border);border-radius:10px}.photo-agent-action.el-button{height:auto;min-height:44px;white-space:normal}.photo-agent-action.el-button:focus-visible{outline:2px solid var(--el-color-primary);outline-offset:2px}@media(max-width:768px){.is-review{gap:8px}.is-review .whole-page-original img{max-height:18svh}.is-review :deep(.whole-page-review p){line-height:1.4}}
 .collection-progress{margin:0;line-height:1.6;overflow-wrap:anywhere;color:var(--color-text-secondary)}.collection-exit-error{margin:0;line-height:1.6;color:var(--color-danger);overflow-wrap:anywhere}.collection-problems{display:grid;gap:12px}.collection-problems p{margin:0 0 8px;overflow-wrap:anywhere}.collection-problem-actions{display:flex;flex-wrap:wrap;gap:8px}.collection-problem-actions .el-button{margin:0;min-height:44px;white-space:normal}.collection-result-actions .el-button{margin:0}
 .photo-transcription-preview{max-height:30svh;overflow:auto;overflow-wrap:anywhere;flex-shrink:0}@media(min-width:769px){.photo-transcription-preview{max-height:none}}.photo-transcription-preview p{margin:0 0 8px}
+
+@media(min-width:769px){
+  .is-desktop-record{gap:8px;max-width:none;padding:12px 20px}
+  .is-desktop-record .photo-header{margin:0;gap:12px}
+  .is-desktop-record .photo-header h1{font-size:20px}
+  .is-desktop-record .photo-workspace{grid-template-columns:minmax(360px,1fr) minmax(360px,1fr);gap:16px;align-items:start}
+  .is-desktop-record .original-panel{min-width:0;padding:12px}
+}
 </style>

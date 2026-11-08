@@ -274,7 +274,7 @@ for (const theme of ['garden', 'smart-blue']) for (const width of [1024, 1440]) 
   } finally { await browser.close() }
 })
 
-test('new WrongBook capture enters manual collection before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
+test('new WrongBook capture enters recognition before and after choosing a notebook', { skip: !base || !chrome, timeout: 30_000 }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] })
   try {
@@ -315,9 +315,11 @@ test('new WrongBook capture enters manual collection before and after choosing a
       assert.equal(target.searchParams.get('notebook'), chooseNotebook ? '7' : null, 'the selected notebook context survives the actual new-capture entry')
       assert.equal(target.searchParams.get('returnTo'), returnTo)
       assert.equal(target.searchParams.get('mode'), 'collect')
+      assert.equal(target.searchParams.get('flow'), 'incremental', 'desktop entry uses the confirmed recognition flow')
       assert.equal(target.searchParams.get('collectionStyle'), null)
       assert.equal(target.searchParams.has('batch'), false)
-      assert.equal(await page.$eval('.capture-intent button[aria-pressed="true"]', button => button.textContent), '识别题目', 'new collection starts in whole-page recognition')
+      assert.equal(await page.$('.capture-intent'), null, 'the selected intent is not repeated as a page-level switch')
+      assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, 'recognition accepts uploaded pages')
       assert.deepEqual(photoWrites, [], 'opening capture cannot create, recognize, verify or teach a question')
     }
   } finally { await browser.close() }

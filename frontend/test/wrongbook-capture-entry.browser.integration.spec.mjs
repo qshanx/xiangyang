@@ -39,6 +39,8 @@ test('错题本录入进入整页拍题路径并保留上下文', { skip: !proce
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_EXECUTABLE_PATH, headless: true, args: ['--no-sandbox'] })
     const page = await browser.newPage()
+    const photoWrites = []
+    await page.setViewport({ width: 1440, height: 900 })
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('xy-token', 'wrongbook-capture-entry-fixture')
       localStorage.setItem('xy-role', 'student')
@@ -47,6 +49,7 @@ test('错题本录入进入整页拍题路径并保留上下文', { skip: !proce
     page.on('request', request => {
       const path = new URL(request.url()).pathname
       if (!path.startsWith('/api/')) return void request.continue()
+      if (path.startsWith('/api/student/photo-study/') && request.method() !== 'GET') photoWrites.push(path)
       const data = path === '/api/auth/me'
         ? { activeRole: 'student', availableRoles: ['student'] }
         : path === '/api/student/wrong-question-notebooks'
@@ -63,11 +66,13 @@ test('错题本录入进入整页拍题路径并保留上下文', { skip: !proce
     const target = new URL(page.url())
     assert.equal(target.pathname, '/student/photo-study')
     assert.equal(target.searchParams.get('mode'), 'collect')
+    assert.equal(target.searchParams.get('flow'), 'incremental', '电脑端从错题本进入确认过的识别流程')
     assert.equal(target.searchParams.get('collectionStyle'), null)
     assert.equal(target.searchParams.get('notebook'), '7')
     assert.equal(target.searchParams.get('returnTo'), '/student/wrong-book?notebook=7&status=pending')
     assert.equal(await page.$eval('input[aria-label="选择题图"]', input => input.multiple), true, '新录入允许整页多图上传')
-    assert.equal(await page.$eval('.capture-intent button[aria-pressed="true"]', button => button.textContent), '识别题目')
+    assert.equal(await page.$('.capture-intent'), null, '页面不重复显示解题与识别题目入口')
+    assert.deepEqual(photoWrites, [], '仅进入页面不会提前识别或写入题目')
   } finally {
     await browser?.close()
     await server.close()
