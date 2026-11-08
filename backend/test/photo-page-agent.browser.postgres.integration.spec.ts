@@ -42,6 +42,9 @@ import { PhotoPageAgentService } from '../src/student/photo-study/photo-page-age
 import { photoSse, syntheticPhotoModel, syntheticPhotoProbeFetcher } from './fixtures/photo-agent-official'
 
 const database = process.env.PHOTO_AGENT_BROWSER_DATABASE_URL
+// Default remains the complete cross-viewport suite. The desktop release gate
+// explicitly opts in and leaves all desktop and database checks in place.
+const desktopOnly = process.env.PHOTO_AGENT_DESKTOP_ONLY === '1'
 
 test('whole-page intake on five widths and two themes: real browser upload, verified model tools, correction, reload, review, collect and original image', { skip: !database, timeout: 240_000 }, async t => {
   assert.equal(new URL(database!).hostname, '127.0.0.1')
@@ -241,7 +244,8 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       }, {}, files.length)
     }
     // New single-question capture still uses the actual V2 owner and database.
-    for (const [width, theme] of [[390, 'garden'], [1440, 'smart-blue']] as const) {
+    if (desktopOnly) t.diagnostic('desktop-only: mobile 320/390/430 viewport, touch, mobile navigation and mobile source-drawer coverage not executed; default mode retains all')
+    for (const [width, theme] of ([[390, 'garden'], [1440, 'smart-blue']] as const).filter(([width]) => !desktopOnly || width >= 769)) {
       currentWidth = width; sample = `single-fast-${width}`
       const beforeTransport = transport.length, beforeSourceCalls = sourceCalls
       await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
@@ -309,22 +313,29 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
       t.diagnostic('concurrent same-size page and duplicate upload preserve the confirmed page identity and image bytes')
     }
-    const scenarios = [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))]
+    const scenarios = [...[320, 390, 430, 1024, 1440].map(width => ({ width, theme: 'garden' })), ...[390, 1440].map(width => ({ width, theme: 'smart-blue' }))].filter(({ width }) => !desktopOnly || width >= 769)
     for (const { width, theme } of scenarios) {
       currentWidth = width
       sample = `整页真实链路 ${theme} ${width}`
       const beforeCalls = pageCalls, beforeWrites = writes.length, beforeTransport = transport.length
       await setTheme(theme)
-      await page.evaluate((enabled: boolean) => { if (enabled) { sessionStorage.setItem('xy-photo-stream-preview', 'combined'); sessionStorage.setItem('xy-photo-timing', '1') } else { sessionStorage.removeItem('xy-photo-stream-preview'); sessionStorage.removeItem('xy-photo-timing') } }, width === 390 && theme === 'garden')
+      const timingScenario = width === (desktopOnly ? 1440 : 390) && theme === 'garden'
+      await page.evaluate((enabled: boolean) => { if (enabled) { sessionStorage.setItem('xy-photo-stream-preview', 'combined'); sessionStorage.setItem('xy-photo-timing', '1') } else { sessionStorage.removeItem('xy-photo-stream-preview'); sessionStorage.removeItem('xy-photo-timing') } }, timingScenario)
       await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/wrong-book`, { waitUntil: 'domcontentloaded' })
       await click(null, width < 769 ? '.mobile-capture-button' : '.header-actions .capture-action.upload')
       await page.waitForFunction(() => location.pathname === '/student/photo-study')
+      if (width >= 769) {
+        assert.equal(new URL(page.url()).searchParams.get('flow'), 'incremental', 'the actual WrongBook entry selects the current desktop flow')
+        // Keep exercising the established V2 review/collection and security
+        // contract below; the independent desktop E2E covers V3 end to end.
+        await page.goto(`${base}/student/photo-study?mode=collect&returnTo=${encodeURIComponent('/student/wrong-book')}`, { waitUntil: 'domcontentloaded' })
+      }
       assert.equal(new URL(page.url()).searchParams.get('collectionStyle'), null)
       assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/student/wrong-book')
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')
       await uploadPages([imageFile])
-      if (width === 390 && theme === 'garden') {
+      if (timingScenario) {
         const metrics = await page.evaluate(() => (window as any).__xiangyangPhotoTimings || [])
         const upload = metrics.find((item: any) => item.operation === 'POST /student/photo-study/batches/:id/pages')
         const preparation = metrics.find((item: any) => item.operation === 'image_prepare')
@@ -340,7 +351,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       const photoUrl = `${base}/student/photo-study?mode=collect&batch=${batchId}`
       const initial = await call(`photo-study/batches/${batchId}`)
       assert.equal(initial.pages[0].agent.status, 'ready'); assert.equal(pageCalls - beforeCalls, 1)
-      if (width === 390 && theme === 'garden') {
+      if (timingScenario) {
         const requests = transport.slice(beforeTransport).filter(item => item.event === 'request')
         assert.equal(requests.filter(item => String(item.path).endsWith('/transcribe/stream')).length, 1)
         assert.equal(requests.filter(item => String(item.path).endsWith('/acquisition')).length, 1)
@@ -574,7 +585,7 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
       }
       t.diagnostic(`${theme} ${width}px: real upload/Agent tool/keyboard correction/focus outline/review/collection/reload/detail and coaching source-image restoration passed; provider response synthetic; evidence ${evidence}`)
     }
-    for (const [width, theme] of [[390, 'garden'], [1440, 'smart-blue']] as const) {
+    for (const [width, theme] of ([[390, 'garden'], [1440, 'smart-blue']] as const).filter(([width]) => !desktopOnly || width >= 769)) {
       currentWidth = width; sample = `exit-flow-${width}`
       await setTheme(theme); await page.setViewport({ width, height: 900, hasTouch: width < 769 })
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
@@ -745,9 +756,9 @@ test('whole-page intake on five widths and two themes: real browser upload, veri
     // Mixed pages exercise the real failed Agent -> manual rectangle -> legacy
     // recognition/collection path before resolving the remaining whole-page cards.
     {
-      currentWidth = 390; sample = 'mixed-fallback'; mixedPageCalls = 0
+      currentWidth = desktopOnly ? 1440 : 390; sample = 'mixed-fallback'; mixedPageCalls = 0
       await setTheme('garden')
-      await page.setViewport({ width: 390, height: 900, hasTouch: true })
+      await page.setViewport({ width: currentWidth, height: 900, hasTouch: !desktopOnly })
       const beforeWrites = writes.length
       await page.goto(`${base}/student/photo-study?mode=collect`, { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('input[aria-label="选择题图"]:not(:disabled)')

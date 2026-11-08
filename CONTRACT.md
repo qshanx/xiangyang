@@ -60,6 +60,24 @@ Gateway 的 `AI_GATEWAY_MODEL_ROUTES` direct 路由新增可选布尔 `disableTh
 
 部署顺序为新增列→兼容读写代码/网关→合成能力验证→按配置启用。回滚先关闭新 Agent 调用并处理在途请求，保留新 UI 的兼容读取/有效提交和新增列；不执行破坏性 down migration，不回退到泄露私有状态或不认识新 UI 的旧读取器。真实模型、浏览器、PG 与线上状态分别记入 Issue，不以协议测试代替验收。
 
+## 拍题显式逐题记录接口（#1172，兼容增量）
+
+新客户端创建批次时在现有 `POST /student/photo-study/batches` 请求增加可选 `incremental: true`，仅允许 collect/batch，创建 contractVersion 3；缺省不变，旧批次继续原流程。请求身份包含该标记。
+
+`POST /student/photo-study/candidates/:id/record` 复用 `photo-agent-contract.ts` 的 `PHOTO_SAVE_COMMAND_SCHEMA` 和 `PHOTO_SAVED_RESULT_SCHEMA`。对已持久化且属于本人的整页候选，用户显式记录时保存 `PhotoSavedQuestion`，保留原图、题面与已有判断；空白作答、未完成判断、不完整题面或模型判错均不伪造错题发生，也不以完整性作记录门槛。它不改变旧 `save-to-book` 和批量错题收录语义。请求号以本人、候选、指纹保护回放，候选及批次版本、目标本归属需核对；重复请求不得创建重复记录。新记录由已有 `GET saved-questions` 读取。
+
+`POST /student/photo-study/pages/:id/transcribe/incremental-stream` 接受 `PHOTO_INCREMENTAL_STREAM_COMMAND_SCHEMA`（兼容既有流请求并支持可选原图像素选区）；新 `delta` 的机器形状为 `PHOTO_INCREMENTAL_DELTA_SCHEMA`，只通知已持久化 candidateId，客户端读取本人批次取得权威数据。最终 `done` 仍返回 BatchView；版本 3 的 Page agent 以可选 `visibleCandidateIds` 标识当前运行已识别的候选，避免上次范围中已录入的题混入当前展示；`region` 记录当前范围。旧 `transcribe/stream` 的预览和原子行为不变。
+
+版本 3 的 Page agent 可选 `questionFrames` 是仅供展示的逐题定位投影，每项以 `candidateId` 关联 `regions: [{pageId, rect}]`，坐标为原图像素。仅可信关联的题生成位置；定位失败、超时或歧义可缺省。此投影不更改候选的原图范围、作答及已保存事实；仅当前运行可更新，客户端读取批次并联动题框。
+
+`POST /student/photo-study/candidates/:id/edit-answer` 使用 `PHOTO_EDIT_ANSWER_COMMAND_SCHEMA`，仅由本人修改版本 3 的原作答；保留模型原判定，完整单/多选且作答及参考答案均合法时重算对错，其他情况如实标为待判断。更新候选和批次版本，已有学习会话受保护；新客户端负责失败回读。
+
+`POST /student/photo-study/pages/:id/reselect` 使用 `PHOTO_TRANSCRIBE_COMMAND_SCHEMA`。版本 3 批次须先停止目标页识别；重选后保留已录入题，停止展示旧范围内未录入候选，并递增批次版本；重复请求按本人、页面与请求身份回放。新识别以题号、题型、题干及选项完全匹配已有记录时复用，无法确认时不得猜测归属。
+
+版本 3 的 candidate 可选 `possibleDuplicate: true` 表示同页同题号存在已录入题但不能唯一确认相同；客户端仅提示用户对照原图，不自动合并或阻止录入。缺省表示不提供提示，不代表已排除所有重复。
+
+本增量不改变数据库 schema；新接口与旧客户端并存，先发布支持新接口的服务端再发布新客户端。回退时先停用新客户端再回退服务端，保留已保存数据；旧收藏列表对符合原候选契约的记录仍可读取。逐题实时识别持久化及在途并发另需完整方案和验证，本接口本身不构成首卡提速验收。
+
 ## 拍题文字坐标接口（#1066，兼容增量）
 
 拍题单题卡继续使用既有 `title`、`type`、`options`、`userAnswer` 字段及独立 candidate 身份，不增加子题或 HTTP 字段。每张题卡的选项标签按去除首尾空白及大小写归一后必须唯一，最多八项，每项正文须为非空字符串；源响应在旧通用解析截断/过滤前检查，缺失正文保留不完整状态及知识标签。识别、参考及收录新动作同样核对，拒绝混题或缺损选项，不能静默删项或将原作答作为参考答案。合法非选择题仍允许空选项。存量已完成学习/收录事实不回写；坏草稿沿已有编辑/结构修订后重新核对。无 Schema 迁移，回滚应用即可撤回这一限制；实际原图自动分题质量仍须独立验收。

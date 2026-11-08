@@ -23,6 +23,8 @@ bash scripts/setup-local-ci.sh
 
 ## 修复与开发时的快速检查
 
+明确获阿磊授权只验证电脑端时，可用 `bash scripts/local-ci.sh --desktop-only` 执行自动规划的部分发布检查。该模式保留真实数据库、桌面浏览器及数据安全检查，在本地覆盖记录和 GitHub 状态标明 `desktop-only`、`mobile-not-run`；不代表手机或全量检查通过，也不能作为未声明桌面模式的 CI 证明复用。默认运行不受影响。桌面真实数据库浏览器诊断使用 `bash scripts/local-ci.sh --check desktop-browser-postgres`，诊断本身不签发发布证明。
+
 仅修改已登记的电脑浏览器测试文件（可含文档）时，正式自动规划只运行这些实际修改的文件和前端构建，证明标记 `frontend-browser-files` 与具体文件；源代码、依赖、配置、数据库、未登记测试、删除测试或手机文件混入时保持原规划。诊断与正式检查分别记录，失败仍阻止证明。
 
 复测一个已登记的电脑浏览器测试文件：`bash scripts/local-ci.sh --check-browser-file frontend/test/文件名.mjs`。该诊断运行该文件的全部用例，不签发发布证明；正式 CI 仍按受影响范围执行。

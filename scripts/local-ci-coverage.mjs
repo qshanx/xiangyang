@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { changes } from './local-ci-plan.mjs'
 import { componentCovers, normalizeComponents } from './local-ci-modules.mjs'
-import { revokedComponents, proofEnvironment, verifyCurrentProof } from './local-ci-proof.mjs'
+import { revokedComponents, proofEnvironment, verifyCurrentProof, desktopModeDeclared, desktopProofMode } from './local-ci-proof.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 const file = '.runtime/local-ci/coverage.json'
@@ -27,22 +27,32 @@ try {
       const plan = read(process.argv[3])
       const base = plan.base ? git('rev-parse', `${plan.base}^{commit}`) : null
       if (!base && plan.scope !== 'full') throw Error('部分 CI 缺少验证基线，不能签发证明。')
+      if (plan.desktopOnly !== undefined && typeof plan.desktopOnly !== 'boolean') throw Error('桌面 CI 计划标识无效。')
+      if (plan.desktopOnly && (plan.scope !== 'partial' || !desktopModeDeclared())) throw Error('桌面 CI 只能在明确声明的部分检查模式下签发。')
+      if (desktopModeDeclared() && !plan.desktopOnly) throw Error('桌面模式的检查计划必须明确标注手机未执行。')
+      if (plan.desktopOnly) {
+        const report = dirname(process.argv[3]), log = join(report, 'core-learning-desktop-postgres.log'), summary = join(report, 'summary.txt')
+        if (!existsSync(log) || !existsSync(summary) || !readFileSync(log, 'utf8').includes('DESKTOP_ONLY_MOBILE_NOT_RUN') || !/^PASS core-learning-desktop-postgres \(\d+s\)$/m.test(readFileSync(summary, 'utf8'))) throw Error('桌面 CI 缺少实际通过的桌面数据库浏览器检查及手机未执行标记。')
+      }
       if (plan.components?.includes('frontend-browser-files') && (!plan.browserFiles?.length || plan.browserFiles.some((_, i) => !existsSync(join(dirname(process.argv[3]), `browser-file-${i}.log`))))) throw Error('单文件 CI 缺少执行日志。')
+      const checks = plan.components?.includes('frontend-browser-files') ? ['frontend-browser-files'] : plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : []
+      if (plan.desktopOnly) checks.push('desktop-only', 'mobile-not-run')
       writeFileSync(file, JSON.stringify({ sha: git('rev-parse', 'HEAD'), tree: git('rev-parse', 'HEAD^{tree}'),
         node: process.version, scope: plan.scope, components: plan.components, base, environment: proofEnvironment(),
-        checks: plan.components?.includes('frontend-browser-files') ? ['frontend-browser-files'] : plan.releaseFlow && existsSync(join(dirname(process.argv[3]), 'release-flow.log')) ? ['release-flow'] : undefined,
-        browserFiles: plan.browserFiles, reuseContext: /^[a-f0-9]{64}$/.test(process.env.LOCAL_CI_TREE_REUSE_CONTEXT || '') ? process.env.LOCAL_CI_TREE_REUSE_CONTEXT : undefined }))
+        checks: checks.length ? checks : undefined,
+        browserFiles: plan.browserFiles, reuseContext: !plan.desktopOnly && /^[a-f0-9]{64}$/.test(process.env.LOCAL_CI_TREE_REUSE_CONTEXT || '') ? process.env.LOCAL_CI_TREE_REUSE_CONTEXT : undefined }))
       break
     }
     case 'verify': {
       if (revokedComponents() !== null) throw Error('共享 CI 证明已撤销，请重新运行本地 CI。')
-      verifyCurrentProof()
+      const shared = verifyCurrentProof()
       const proof = read(file)
       if (proof.sha !== git('rev-parse', 'HEAD') || proof.tree !== git('rev-parse', 'HEAD^{tree}')
         || proof.node !== process.version || proof.scope !== readFileSync('.runtime/local-ci/scope', 'utf8').trim()
         || proof.environment !== proofEnvironment()) {
         throw Error('CI 证明与当前提交、代码树或运行环境不一致。')
       }
+      if (desktopProofMode(proof.scope, proof.checks) === 'invalid' || desktopProofMode(proof.scope, proof.checks) !== desktopProofMode(shared.scope, shared.checks)) throw Error('CI 本地覆盖范围与共享证明不一致。')
       if (proof.scope === 'full' && proof.components.length === 1 && proof.components[0] === 'full') break
       if (!proof.base || proof.components.includes('full')) throw Error('部分 CI 证明缺少有效基线或组件。')
       const required = changes(proof.base, 'coverage')
