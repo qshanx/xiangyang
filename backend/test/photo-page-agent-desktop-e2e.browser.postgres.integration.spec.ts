@@ -56,6 +56,7 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
   let resumeModel: (() => void) | undefined, failModel: (() => void) | undefined
   let pageCalls = 0, sourceCalls = 0, sample = 'desktop', mixedPageCalls = 0, failFavoriteOnce = false, pendingContextSeen = false
   let pausePresentation: (() => void) | null = null, resumePresentation: (() => void) | null = null
+  let reselectCalls = 0
   // The only synthetic dependency is the remote model HTTP response. Its official
   // adapter, administrator capability probe and Agent Runner remain real.
   const fetcher: typeof probe.fetcher = async (destination, options) => {
@@ -128,6 +129,7 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
   ] }) class FixtureModule {}
   const app = await NestFactory.create(FixtureModule, { logger: ['error'] })
   app.use((req: any, res: any, next: () => void) => {
+    if (req.method === 'POST' && req.url.endsWith('/reselect')) reselectCalls++
     if (pausePresentation && req.method === 'POST' && req.url.endsWith('/presentation')) {
       resumePresentation = next
       const ready = pausePresentation; pausePresentation = null; ready()
@@ -196,6 +198,7 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     assert.equal(saved.find((item: any) => item.id === firstId)?.notebookId, notebook.id)
     assert.equal(await prisma.wrongQuestion.count({ where: { userId: user.id } }), 0)
     assert.equal((await request(`photo-study/batches/${batchId}`, 'GET', undefined, outsiderToken)).status, 404)
+    const presentationBlocked = new Promise<void>(resolve => { pausePresentation = resolve })
     await page.click('[aria-label="切换题目"] button[aria-label="第 2 题"]')
     await page.click('[aria-label="识别结果"] .edit')
     await page.$eval('.edit-form input', (input: HTMLInputElement) => { input.value = '7'; input.dispatchEvent(new Event('input', { bubbles: true })) })
@@ -208,8 +211,13 @@ test('desktop real HTTP and PostgreSQL: incremental blank-answer save, switching
     assert.ok(failModel, 'controlled model is waiting for release')
     failModel!(); failModel = undefined; resumeModel = undefined
     await page.waitForSelector('[aria-label="整页识别未完成"] button', { visible: true })
+    await presentationBlocked
     const retryResponse = page.waitForResponse((response: any) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/transcribe/incremental-stream'), { timeout: 12000 })
     await page.click('[aria-label="整页识别未完成"] button')
+    await new Promise(resolve => setTimeout(resolve, 900))
+    assert.equal(reselectCalls, 0, 'retry waits for the in-flight view state save before reselecting')
+    assert.ok(resumePresentation)
+    ;(resumePresentation as unknown as () => void)(); resumePresentation = null
     const retry = await retryResponse.catch(async (error: Error) => { throw new Error(`${error.message}; modelCalls=${pageCalls}; batch=${JSON.stringify(await call(`photo-study/batches/${batchId}`))}; page=${(await page.$eval('main', (node: Element) => node.textContent || '')).slice(0, 1600)}`) })
     const retryId = JSON.parse(retry.request().postData() || '{}').requestId
     assert.ok(retryId, 'retry has its own request identity')
