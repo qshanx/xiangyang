@@ -2,6 +2,14 @@
 # --verify checks an existing successful, clean HEAD; never runs tests or publishes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+desktop_only=false
+if [[ "${1:-}" == --desktop-only ]]; then
+  desktop_only=true
+  shift
+  export LOCAL_CI_DESKTOP_ONLY=1
+elif [[ "${1:-}" != --verify ]]; then
+  unset LOCAL_CI_DESKTOP_ONLY
+fi
 # Hooks export repository-local Git variables. Tests create other repositories;
 # let Git discover each command's repository from cwd instead of the caller hook.
 for key in $(git rev-parse --local-env-vars); do unset "$key"; done
@@ -37,7 +45,7 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|photo-desktop-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|backend-learning-report|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|desktop-browser-postgres|photo-desktop-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -69,12 +77,17 @@ else
   plan=$(node scripts/local-ci-plan.mjs)
 fi
 if [[ "${1:-}" == --plan ]]; then echo "$plan"; exit 0; fi
+if [[ "$desktop_only" == true ]]; then
+  [[ "$#" == 0 ]] || { echo '桌面发布检查仅支持 --desktop-only 自动规划。' >&2; exit 2; }
+  plan=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);if(p.scope!=="partial")process.exit(2);p.desktopOnly=true;p.reason="桌面发布检查；手机视口未执行";console.log(JSON.stringify(p))})') || { echo '桌面模式只允许部分检查。' >&2; exit 2; }
+fi
 if ! printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);if(p.blocked){console.error(p.reason);process.exit(2)}})'; then
   exit 2
 fi
 export LOCAL_CI_SCOPE=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.parse(s).scope))')
 export LOCAL_CI_COMPONENTS=$(printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const p=JSON.parse(s);console.log((p.components || [p.scope]).join(","))})')
 if [[ "${LOCAL_CI_SERIALIZED:-}" != "$PPID" ]]; then
+  if [[ "$desktop_only" == true ]]; then exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh --desktop-only "$@"; fi
   exec node scripts/local-ci-serial.mjs bash scripts/local-ci.sh "$@"
 fi
 mkdir "$state/lock" 2>/dev/null || { echo '已有本地 CI 在运行；异常退出后请检查 .runtime/local-ci/lock。' >&2; exit 1; }
@@ -99,6 +112,7 @@ fi
 # Normalize the same environment used by checks before considering merge reuse.
 source scripts/local-ci-env.sh
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
+unset PHOTO_AGENT_DESKTOP_ONLY PHOTO_STUDY_REAL_BROWSER
 unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
@@ -339,6 +353,14 @@ case "$LOCAL_CI_SCOPE" in
     step frontend-build npm --prefix frontend run build
     step photo-desktop-postgres bash scripts/run-core-learning-ci.sh --prepared-photo-desktop-postgres
     ;;
+  desktop-browser-postgres)
+    install_package backend
+    install_package frontend
+    step prisma npm --prefix backend run prisma:generate
+    step backend-build npm --prefix backend run build
+    step frontend-build npm --prefix frontend run build
+    step core-learning-desktop-postgres bash scripts/run-core-learning-ci.sh --prepared-desktop-browser-postgres
+    ;;
   coach-agent)
     install_package backend
     install_package frontend
@@ -387,7 +409,11 @@ case "$LOCAL_CI_SCOPE" in
       esac
     done
     if [[ "$backend_browser_prepared" == true && "$frontend_browser_prepared" == true ]]; then
-      step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres || true
+      if [[ "$desktop_only" == true ]]; then
+        step core-learning-desktop-postgres bash scripts/run-core-learning-ci.sh --prepared-desktop-browser-postgres || true
+      else
+        step core-learning-browser-postgres bash scripts/run-core-learning-ci.sh --prepared-browser-postgres || true
+      fi
     fi
     ;;
   full)
