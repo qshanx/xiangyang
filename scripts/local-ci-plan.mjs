@@ -23,6 +23,7 @@ const ciFiles = new Set([
   'scripts/hooks/local-ci-guard.py',
   '.gitignore', 'deploy/scripts/pi-report-release.spec.mjs',
   'scripts/issue-closure-gate.mjs', 'scripts/issue-map-gate.mjs', 'scripts/test/issue-map-gate.spec.mjs', 'scripts/test/issue-closure-gate.spec.mjs', '.github/issue-closure-policy.json',
+  'scripts/repository-safety-check.sh',
   'scripts/local-ci.sh', 'scripts/local-ci-config.sh', 'scripts/local-ci-env.sh', 'scripts/local-ci-plan.mjs',
   'scripts/local-ci-build.mjs', 'scripts/local-release.sh', 'scripts/release-artifact.mjs',
   'deploy/server-bootstrap/domestic-release.sh', 'deploy/scripts/send-domestic-artifact.sh',

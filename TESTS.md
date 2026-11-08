@@ -554,3 +554,5 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 #1109 图片兼容和单题Agent：`photo-regions.spec.ts`保护横竖9000px模型副本与原坐标，`photo-model-image.spec.ts`覆盖EXIF、透明、损坏、取消及图形关系工具解码，`photo-study-official-routing.spec.ts`覆盖已核验模型直接Runner与失败不回退，`photo-source-first.postgres.integration.spec.ts`在真实owner最终事务前撤销证明，核对无题面发布和无参考入队。经 `local-ci.sh --check backend-student-learning` 定向诊断，结果与未覆盖项登记于 `docs/acceptance/issue1109-photo-agent/image-recovery-20261029.md`；受控Port不代表真实图片质量或线上验收。
 
 - 配置 CI 细组：已登记的审核、教材工具和隔离环境变更分别运行对应测试；未知、跨组或共享入口变更仍运行完整配置组。细组证明与实际变更绑定，教材组另跑隔离 PostgreSQL。
+
+- 仓库安全入口：`scripts/test/local-ci-repository-safety.spec.mjs` 在隔离仓库核验跟踪文件大小阈值、敏感配置与私钥拦截，并检查特殊文件名、删除文件及符号链接；不读取真实敏感文件。
