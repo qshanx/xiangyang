@@ -123,7 +123,14 @@ export function moduleComponent(file) {
 }
 export function moduleTests(component, root = process.cwd()) {
   if (Object.hasOwn(frontendSuites.components, component)) {
-    const shared = moduleTests('frontend-student-learning', root).filter(file => !file.includes('.browser.integration.'))
+    const allShared = moduleTests('frontend-student-learning', root).filter(file => !file.includes('.browser.integration.'))
+    // WrongBook's own pages consume auth, photo and wrong-question modules;
+    // changes to shared dependencies still select the broader parent scope.
+    const shared = component === 'frontend-wrongbook'
+      ? allShared.filter(file => /^test\/(?:auth-active-role|photo-|wrong[-])/.test(file))
+      : component === 'frontend-photo-study'
+        ? allShared.filter(file => /^test\/(?:auth-active-role|photo-|wrong[-]|ai-coach-(?:question|card-types|open-question|submission)|learning-(?:coach-action|completion-feedback))/.test(file))
+        : allShared
     const tests = [...new Set([...shared, ...moduleBrowserTests(component, root)])].sort()
     if (!shared.length) throw Error('模块缺少共享测试，拒绝空检查')
     return tests

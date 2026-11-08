@@ -166,6 +166,38 @@ export function validateFollowUp(report, context) {
   }
 }
 
+// Use only the latest formal attempt in this workspace. Never fall back to an
+// older success after a newer incomplete or unrelated attempt.
+function automaticFollowUp(cwd, state) {
+  const root = join(cwd, '.runtime', 'pr-agent-review')
+  if (!existsSync(root) || lstatSync(root).isSymbolicLink()) return null
+  const names = readdirSync(root).filter(name => /^[0-9a-f]{40}-[0-9]+$/.test(name))
+    .sort((a, b) => Number(b.split('-').at(-1)) - Number(a.split('-').at(-1)))
+  if (!names.length) return null
+  try {
+    const latest = join(root, names[0])
+    if (!lstatSync(latest).isDirectory() || lstatSync(latest).isSymbolicLink()) return null
+    const requirementsFile = join(latest, 'requirements.json')
+    if (!lstatSync(requirementsFile).isFile() || lstatSync(requirementsFile).isSymbolicLink()) return null
+    const previous = JSON.parse(readFileSync(requirementsFile, 'utf8'))
+    const sameScope = JSON.stringify(previous.issues.map(x => x.issue.number).sort()) === JSON.stringify(state.requirements.issues.map(x => x.issue.number).sort())
+      && JSON.stringify(previous.specs.map(x => x.path).sort()) === JSON.stringify(state.requirements.specs.map(x => x.path).sort())
+      && JSON.stringify(previous.criteria) === JSON.stringify(state.requirements.criteria)
+    if (!sameScope) return null
+    let selection = names[0]
+    if (names[0].slice(0,40) === state.head) {
+      if (!previous.followUp) return null
+      const identity = previous.followUp.parent.identity
+      selection = names.slice(1).find(name => {
+        if (name.slice(0,40) !== identity.head) return false
+        try { const file = join(root,name,'identity.json'); if (lstatSync(join(root,name)).isSymbolicLink() || !lstatSync(file).isFile() || lstatSync(file).isSymbolicLink()) return false; return JSON.stringify(JSON.parse(readFileSync(file,'utf8')).identity) === JSON.stringify(identity) } catch { return false }
+      })
+      if (!selection) return null
+    }
+    return followUpContext(cwd, selection, state)
+  } catch { return null } // Invalid baseline requires a fresh complete review.
+}
+
 function capture(cwd, bodyFile) {
   if (command('git', ['status', '--porcelain'], cwd)) throw new Error('独立审查只接受干净的已提交代码树。')
   const runtime = reviewRuntime(cwd)
@@ -194,7 +226,12 @@ function capture(cwd, bodyFile) {
     || command('git', ['ls-tree', '--name-only', base, '--', path], cwd))
     .map(path => ({ path, content: command('git', ['show', `${base}:${path}`], cwd) }))
   const requirements = { repo, body, specs, issues, standards, baselineStandards, criteria: sources.criteria, runtime }
-  if (process.env.PR_REVIEW_FOLLOWUP) requirements.followUp = followUpContext(cwd, process.env.PR_REVIEW_FOLLOWUP, { head, main, repo, runtime, requirements })
+  const reviewState = { head, main, repo, runtime, requirements }
+  if (process.env.PR_REVIEW_FOLLOWUP) requirements.followUp = followUpContext(cwd, process.env.PR_REVIEW_FOLLOWUP, reviewState)
+  else if (process.env.PR_REVIEW_AUTO_FOLLOWUP !== '0') {
+    const followUp = automaticFollowUp(cwd, reviewState)
+    if (followUp) requirements.followUp = followUp
+  }
   return { identity: { head, tree, base, requirementsHash: digest(JSON.stringify(requirements)), reviewPolicyHash: digest(readFileSync(new URL('./pr-agent-review.mjs', import.meta.url))) }, repo, main, runtime, requirements, diff }
 }
 
