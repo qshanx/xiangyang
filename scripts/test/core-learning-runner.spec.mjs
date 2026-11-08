@@ -3,7 +3,7 @@ import test from 'node:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runTests, selectBrowserFile } from '../run-core-learning-tests.mjs'
+import { runTests, selectBrowserFile, withoutReusedBrowserFile } from '../run-core-learning-tests.mjs'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer } from 'node:http'
@@ -324,4 +324,24 @@ test('default frontend test runner excludes separately named mobile tests', asyn
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.match(result.stdout, /desktop sentinel/)
   assert.doesNotMatch(result.stdout, /mobile test must not run/)
+})
+
+test('browser reuse excludes only a file actually in the selected suite', () => {
+  const selected = ['test/a.browser.integration.spec.mjs', 'test/b.browser.integration.spec.mjs']
+  assert.deepEqual(withoutReusedBrowserFile(selected, selected[0]), [selected[1]])
+  assert.deepEqual(withoutReusedBrowserFile([selected[0]], selected[0]), [])
+  assert.throws(() => withoutReusedBrowserFile(selected, 'test/other.browser.integration.spec.mjs'), /不在本次选组/)
+})
+
+test('browser test child does not inherit CI selection or desktop markers', t => {
+  const root = mkdtempSync(join(tmpdir(), 'browser-env-isolation-'))
+  t.after(() => rmSync(root, { recursive:true, force:true }))
+  const file = join(root, 'case.mjs')
+  writeFileSync(file, `import test from 'node:test'; import assert from 'node:assert/strict'; test('browser env', () => { for (const k of ['LOCAL_CI_DESKTOP_ONLY','LOCAL_CI_MODULE_COMPONENTS','LOCAL_CI_TEST_FILES','LOCAL_CI_REUSE_BROWSER_FILE']) assert.equal(process.env[k], undefined) })`)
+  const keys = ['LOCAL_CI_DESKTOP_ONLY','LOCAL_CI_MODULE_COMPONENTS','LOCAL_CI_TEST_FILES','LOCAL_CI_REUSE_BROWSER_FILE']
+  const prior = Object.fromEntries(keys.map(k => [k, process.env[k]]))
+  try {
+    for (const k of keys) process.env[k] = 'fixture'
+    assert.equal(runTests(['--test', '--test-reporter=tap', file], { cwd:root, name:'browser' }).success, true)
+  } finally { for (const k of keys) prior[k] === undefined ? delete process.env[k] : process.env[k] = prior[k] }
 })

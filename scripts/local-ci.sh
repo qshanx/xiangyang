@@ -113,7 +113,7 @@ fi
 source scripts/local-ci-env.sh
 export CI=true NODE_ENV=test LOCAL_CI_STRICT=1
 unset PHOTO_AGENT_DESKTOP_ONLY PHOTO_STUDY_REAL_BROWSER
-unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS
+unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DIAGNOSTIC_FILE_REUSE
 for key in $(node -e 'for(const k of Object.keys(process.env)) if(k.endsWith("DATABASE_URL")) console.log(k)'); do unset "$key"; done
 export DATABASE_URL='postgresql://codex@127.0.0.1:1/local_ci_unavailable'
 if [[ "$#" == 0 ]] && clean && node scripts/local-ci-tree-reuse.mjs promote; then
@@ -139,6 +139,8 @@ frontend_browser_prepared=false
 frontend_modules_checked=false
 export LOCAL_CI_REPORT="$report" LOCAL_CI_FORCE_RUN=0
 if [[ "$diagnostic" == true || "${1:-}" == --full || "$retry_failed" == true ]]; then export LOCAL_CI_FORCE_RUN=1; fi
+# A focused diagnostic still runs the group, but can reuse an identical successful file.
+if [[ "${1:-}" == --check && "$retry_failed" == false ]]; then export LOCAL_CI_DIAGNOSTIC_FILE_REUSE=1; fi
 step() {
   local label="$1"; shift
   local started=$SECONDS
@@ -332,7 +334,7 @@ case "$LOCAL_CI_SCOPE" in
   browser-file)
     install_package frontend
     if step frontend-build node scripts/local-ci-build.mjs frontend; then
-      step browser-file bash scripts/run-core-learning-browser.sh browser-file "$browser_file" || true
+      step browser-file node scripts/local-ci-stage-cache.mjs browser-file -- bash scripts/run-core-learning-browser.sh browser-file "$browser_file" || true
     fi
     ;;
   desktop-smoke)
@@ -404,7 +406,7 @@ case "$LOCAL_CI_SCOPE" in
             printf '%s' "$plan" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const p=JSON.parse(s);if(!Array.isArray(p.browserFiles)||!p.browserFiles.length)process.exit(2);for(const f of p.browserFiles)console.log(f)})' > "$mapfile_file" || exit 1
             index=0
             while IFS= read -r file; do
-              step "browser-file-$index" bash scripts/run-core-learning-browser.sh browser-file "$file" || true
+              step "browser-file-$index" node scripts/local-ci-stage-cache.mjs browser-file -- bash scripts/run-core-learning-browser.sh browser-file "$file" || true
               index=$((index + 1))
             done < "$mapfile_file"
           fi

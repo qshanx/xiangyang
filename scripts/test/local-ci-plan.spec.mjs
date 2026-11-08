@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization, previewEnvironmentOnly } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -759,4 +759,12 @@ test('reviewed backup optimization accepts only its exact before and after conte
   assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old!', 'new', pair), false)
   assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old', 'new!', pair), false)
   assert.equal(isReviewedBackupOptimization('deploy/other.sh', 'old', 'new', pair), false)
+})
+
+test('only preview environment cleanup narrows the shared browser launcher', () => {
+  const before = '(cd frontend && exec node node_modules/vite/bin/vite.js preview --port "$port")\nother backend runner\n'
+  const after = before.replace('(cd frontend && exec node', '(cd frontend && unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DESKTOP_ONLY LOCAL_CI_DIAGNOSTIC_FILE_REUSE && exec node')
+  assert.equal(previewEnvironmentOnly(before, after), true)
+  assert.equal(previewEnvironmentOnly(before, after + 'changed backend\n'), false)
+  assert.equal(previewEnvironmentOnly(before, before), false)
 })

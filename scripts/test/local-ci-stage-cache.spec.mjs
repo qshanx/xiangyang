@@ -24,12 +24,16 @@ function fixture() {
   put('frontend/node_modules/.package-lock.json', '{}')
   put('frontend/src/page.vue', '<p>first</p>')
   put('frontend/test/page.spec.mjs', '// test fixture')
+  put('frontend/test/page.browser.integration.spec.mjs', '// browser fixture')
+  put('frontend/test/other.browser.integration.spec.mjs', '// browser fixture')
+  put('scripts/run-core-learning-tests.mjs', `console.log(JSON.stringify(process.env.CACHE_LIST_OTHER ? ['test/other.browser.integration.spec.mjs'] : ['test/page.browser.integration.spec.mjs','test/other.browser.integration.spec.mjs']))`)
   put('frontend/dist/index.html', '<p>built first</p>')
   put('scripts/local-ci.sh', '# runner fixture')
   put('scripts/run-core-learning-browser.sh', '# browser fixture')
   put('frontend/scripts/fake-tests.cjs', `const fs=require('node:fs');
 fs.mkdirSync('.runtime',{recursive:true});
 fs.appendFileSync('.runtime/invocations','run\\n');
+fs.appendFileSync('.runtime/reuse-browser', (process.env.LOCAL_CI_REUSE_BROWSER_FILE || 'none') + '\\n');
 if(process.env.CACHE_TEST_MUTATE==='1'){const p='frontend/src/page.vue',s=fs.readFileSync(p);fs.writeFileSync(p,'changed while running');fs.writeFileSync(p,s);}
 if(process.env.CACHE_TEST_WAIT==='1'){fs.writeFileSync('.runtime/started','ready');setInterval(()=>{},1000);}
 else if(process.env.CACHE_TEST_FAIL==='1'){console.log('not ok 1 - deliberate failure');process.exitCode=1;}
@@ -432,5 +436,52 @@ test('old records without per-variable history remain conservative and explicitl
     assert.equal(report.cacheDecision, 'environment-changed')
     assert.deepEqual(report.environmentChanges, { available: false, reason: 'missing-history' })
     console.log('CI_EVIDENCE ' + JSON.stringify({ name: 'legacy-environment-diagnostics', result: report.result, cacheDecision: report.cacheDecision, environmentChanges: report.environmentChanges }))
+  } finally { f.cleanup() }
+})
+
+test('a passed single browser file is reused inside the matching suite only with unchanged inputs', async () => {
+  const f = fixture()
+  try {
+    const single = ['bash', 'scripts/run-core-learning-browser.sh', 'browser-file', 'frontend/test/page.browser.integration.spec.mjs']
+    assert.equal((await f.run({ LOCAL_CI_FORCE_RUN:'1' }, 'browser-file', single)).status, 0)
+    const suite = await f.run({ LOCAL_CI_MODULE_COMPONENTS:'["frontend-photo-study"]', LOCAL_CI_DESKTOP_ONLY:'1', LOCAL_CI_REPORT:'.runtime/local-ci/group-report' }, 'student-learning-browser', browser)
+    assert.equal(suite.status, 0); assert.match(suite.output, /REUSE browser-file frontend\/test\/page/)
+    assert.match(readFileSync(join(f.root,'.runtime/reuse-browser'),'utf8'), /test\/page\.browser\.integration\.spec\.mjs/)
+    assert.equal(f.count(), 2)
+    const report = JSON.parse(readFileSync(join(f.root,'.runtime/local-ci/group-report/student-learning-browser-execution.json'),'utf8'))
+    assert.equal(report.reusedBrowserFile.file, 'frontend/test/page.browser.integration.spec.mjs')
+    assert.equal(readFileSync(report.reusedBrowserFile.sourceLog,'utf8').trim(), tap.trim())
+    f.put('.runtime/local-ci/stage-cache/browser-file.log', 'later overwritten')
+    assert.equal(readFileSync(report.reusedBrowserFile.sourceLog,'utf8').trim(), tap.trim(), 'report retains its own evidence')
+    f.put('frontend/src/page.vue', '<p>changed after single file</p>')
+    const changed = await f.run({ LOCAL_CI_MODULE_COMPONENTS:'["frontend-photo-study"]' }, 'student-learning-browser', browser)
+    assert.equal(changed.status, 0); assert.doesNotMatch(changed.output, /REUSE browser-file/)
+    assert.equal(readFileSync(join(f.root,'.runtime/reuse-browser'),'utf8').trim().split('\n').at(-1), 'none')
+  } finally { f.cleanup() }
+})
+
+test('single browser evidence cannot bypass a forced run or a corrupted log', async () => {
+  const f = fixture()
+  try {
+    const single = ['bash', 'scripts/run-core-learning-browser.sh', 'browser-file', 'frontend/test/page.browser.integration.spec.mjs']
+    await f.run({ LOCAL_CI_FORCE_RUN:'1' }, 'browser-file', single)
+    const forced = await f.run({ LOCAL_CI_FORCE_RUN:'1' }, 'student-learning-browser', browser)
+    assert.equal(forced.status, 0); assert.doesNotMatch(forced.output, /REUSE browser-file/)
+    const diagnostic = await f.run({ LOCAL_CI_FORCE_RUN:'1', LOCAL_CI_DIAGNOSTIC_FILE_REUSE:'1' }, 'student-learning-browser', browser)
+    assert.equal(diagnostic.status, 0); assert.match(diagnostic.output, /REUSE browser-file/)
+    f.put('.runtime/local-ci/stage-cache/browser-file.log', 'corrupted')
+    const invalid = await f.run({ LOCAL_CI_MODULE_COMPONENTS:'["frontend-photo-study"]' }, 'student-learning-browser', browser)
+    assert.equal(invalid.status, 0); assert.doesNotMatch(invalid.output, /REUSE browser-file/)
+  } finally { f.cleanup() }
+})
+
+test('single file is not reused when it is outside the current browser selection', async () => {
+  const f = fixture()
+  try {
+    const single = ['bash', 'scripts/run-core-learning-browser.sh', 'browser-file', 'frontend/test/page.browser.integration.spec.mjs']
+    assert.equal((await f.run({ CACHE_LIST_OTHER:'1', LOCAL_CI_FORCE_RUN:'1' }, 'browser-file', single)).status, 0)
+    const suite = await f.run({ CACHE_LIST_OTHER:'1' }, 'student-learning-browser', browser)
+    assert.equal(suite.status, 0); assert.doesNotMatch(suite.output, /REUSE browser-file/)
+    assert.equal(readFileSync(join(f.root,'.runtime/reuse-browser'),'utf8').trim().split('\n').at(-1), 'none')
   } finally { f.cleanup() }
 })

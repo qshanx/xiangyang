@@ -77,7 +77,7 @@
 | TEST-PHOTO-CARD-DUPLICATE-001 | #1055：选择题按完整题干与选项内容判重，通用句相同的新数学选项不误报；忽略label/排列，其他类型与缺损旧数据保守拒绝 | `backend/test/wrong-question-dialogue-practice.spec.ts` | 真实失败稿同输入红绿；新选项在分析与owner保存两层通过且重放零新增调用、六种重复/缺损对照及owner安全回退/唯一重放；精确版本与全部失败登记 Issue #1055 |
 | TEST-PHOTO-CARD-RECOVERY-001 | #1055：卡内作答在响应丢失、重试409、同步及直接暂停/恢复/刷新后保留独立聊天草稿；unclear卡清除已提交旧值，公共框新补答实际提交，已提交公共文字仍清空，双主题五宽度填写控件边界≥3:1 | `frontend/test/photo-practice-cards.browser.integration.spec.mjs`，已在固定 browser 清单 | 最终Spec复审补公共输入来源P1，真实服务丢评估响应后暂停/恢复/刷新已复现；永久暂停矩阵覆盖两种来源及本地来源持久化；#1066合并后复用共享控件/身份围栏，追加安全讨论成功快照无评估时的双来源草稿恢复，以及旧版缺来源intent的closed/unclear加载/暂停/刷新、未知来源本地/服务端重试安全讨论及显式false持久化回归。三次复审P2均有目标失败，暂停反例同时覆盖同文不同请求、旧投影缺字段与暂停GET/POST间竞态中途刷新；恢复后聊天草稿P1旧行为4项失败，最终同例修复9/9通过；版本及最终部分CI见[恢复证据](docs/acceptance/issue1055/conflict-recovery.md)与 Issue #1055 |
 
-错题本与拍题页面细组使用对应单测子集及既有受影响桌面浏览器集；共享路径仍选择学习父组。拍题 PostgreSQL 专项成功后跳过学习阶段重复加载的未变测试文件（原有真实模型跳过条件不变），教材专用测试库按选择准备；选择器与失败回退见 `scripts/test/local-ci-modules.spec.mjs`、`scripts/test/local-ci-backend-selection.spec.mjs`。
+错题本与拍题页面细组使用对应单测子集及既有受影响桌面浏览器集；共享路径仍选择学习父组。拍题 PostgreSQL 专项成功后跳过学习阶段重复加载的未变测试文件（原有真实模型跳过条件不变），教材专用测试库按选择准备；选择器与失败回退见 `scripts/test/local-ci-modules.spec.mjs`、`scripts/test/local-ci-backend-selection.spec.mjs`；单文件浏览器诊断到组内复用见 `scripts/test/local-ci-stage-cache.spec.mjs`。
 
 ## CI 调度隔离回归
 
