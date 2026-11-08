@@ -1,4 +1,4 @@
-// Reuse only an unchanged, fully recorded backend-learning CI for an exact-tree merge.
+// Reuse only unchanged, fully recorded CI for a narrowly scoped exact-tree merge.
 import { createHmac, randomBytes } from 'node:crypto'
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -14,7 +14,8 @@ const transient = new Set(['_', 'OLDPWD', 'SHLVL', 'CODEX_TOOL_CALL_ID', 'LOCAL_
 const forbidden = /^(?:BASH_ENV|ENV|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONHOME|TS_NODE_.*|LD_PRELOAD|DYLD_INSERT_LIBRARIES|GIT_CONFIG_(?:GLOBAL|SYSTEM|COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)|NPM_CONFIG_.*|npm_config_.*)$/
 const allowedPaths = new Set(['CODEX_APP_RUNTIME_CLI_PATH','CODEX_APP_TOOLS_PIPE_PATH','CODEX_MCP_NODE_PATH','CODEX_TECTONIC_PATH'])
 
-export function runtimeContext(root = process.cwd(), env = process.env) {
+export function runtimeContext(root = process.cwd(), env = process.env, kind = 'backend') {
+  if (!['backend', 'config'].includes(kind)) throw Error('unknown reuse context')
   root = realpathSync(root)
   // Never inspect private local data or external fixture/config file contents.
   for (const dir of ['.', 'backend', 'frontend']) {
@@ -41,6 +42,7 @@ export function runtimeContext(root = process.cwd(), env = process.env) {
   const hash = createHmac('sha256', key)
   const add = value => hash.update(JSON.stringify(value) + '\n')
   add(['v1', root, proofEnvironment()])
+  if (kind === 'config') add(['kind', kind])
   add(Object.entries(env).filter(([name]) => !transient.has(name)).sort(([a], [b]) => a.localeCompare(b)))
   for (const name of ['node', 'npm', 'git', 'pg_ctl', 'initdb', 'createdb', 'psql']) {
     const file = (env.PATH || '').split(delimiter).map(dir => resolve(dir, name)).find(p => { try { accessSync(p, constants.X_OK); return lstatSync(realpathSync(p)).isFile() } catch { return false } })
@@ -67,7 +69,10 @@ export function runtimeContext(root = process.cwd(), env = process.env) {
     else if (!st.isFile()) throw Error('unsupported dependency file')
   }
   for (const dir of ['backend/node_modules', 'frontend/node_modules']) {
-    if (!existsSync(join(root, dir, '.package-lock.json'))) throw Error('locked dependencies missing')
+    if (!existsSync(join(root, dir, '.package-lock.json'))) {
+      if (kind !== 'config' || existsSync(join(root, dir))) throw Error('locked dependencies missing')
+      add(['dependencies', dir, 'absent']); continue
+    }
     walk(dir)
   }
   return hash.digest('hex')
@@ -91,9 +96,11 @@ export function promote(root = process.cwd(), env = process.env) {
     stamp = readFileSync(join(root, '.runtime/local-ci/success'), 'utf8').trim()
     scope = readFileSync(join(root, '.runtime/local-ci/scope'), 'utf8').trim()
   } catch { return false }
+  const backend = JSON.stringify(proof.components) === JSON.stringify(['backend-student-learning'])
+  const config = JSON.stringify(proof.components) === JSON.stringify(['config']) && JSON.stringify(proof.checks) === JSON.stringify(['release-flow']) && JSON.stringify(coverage.checks) === JSON.stringify(proof.checks)
   if (proof.state !== 'success' || proof.sha !== source || proof.tree !== tree || proof.source !== root
       || proof.environment !== proofEnvironment() || proof.scope !== 'partial' || proof.reusedFrom
-      || JSON.stringify(proof.components) !== JSON.stringify(['backend-student-learning'])
+      || (!backend && !config)
       || !/^[a-f0-9]{64}$/.test(proof.reuseContext || '') || coverage.reuseContext !== proof.reuseContext
       || coverage.sha !== source || coverage.tree !== tree || coverage.base !== proof.base
       || coverage.node !== process.version || coverage.scope !== proof.scope || coverage.environment !== proof.environment
@@ -101,17 +108,17 @@ export function promote(root = process.cwd(), env = process.env) {
       || scope !== proof.scope || stamp !== `${source} ${process.version}`) return false
   try { execFileSync('git', ['merge-base', '--is-ancestor', proof.base, first], { stdio: 'ignore' }) } catch { return false }
   const required = changes(proof.base, 'tree-reuse')
-  if (required.blocked || required.components.some(component => component !== 'docs' && !proof.components.some(selected => componentCovers(selected, component)))) return false
-  if (runtimeContext(root, env) !== proof.reuseContext) return false
+  if (required.blocked || (config && !required.releaseFlow) || required.components.some(component => component !== 'docs' && !proof.components.some(selected => componentCovers(selected, component)))) return false
+  if (runtimeContext(root, env, config ? 'config' : 'backend') !== proof.reuseContext) return false
   writeFileSync(join(root, '.runtime/local-ci/coverage.json'), JSON.stringify({ ...coverage, sha, tree, reusedFrom: source }))
   writeFileSync(join(root, '.runtime/local-ci/scope'), `${scope}\n`)
   writeFileSync(join(root, '.runtime/local-ci/success'), `${sha} ${process.version}\n`)
-  console.log(`复用相同代码树的后端检查：${source} → ${sha}；范围不扩大。`)
+  console.log(`复用相同代码树的 CI 检查：${source} → ${sha}；范围不扩大。`)
   return true
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv[2] === 'fingerprint') console.log(runtimeContext())
+    if (process.argv[2] === 'fingerprint') console.log(runtimeContext(process.cwd(), process.env, process.argv[3] || 'backend'))
     else if (process.argv[2] === 'promote') process.exitCode = promote() ? 0 : 1
     else throw Error('Use fingerprint or promote')
   } catch { process.exitCode = 1 } // Fallback to normal checks without exposing environment values.

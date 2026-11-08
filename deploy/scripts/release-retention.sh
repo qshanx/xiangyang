@@ -45,6 +45,11 @@ release_retention_prune_backups() {
 
   [[ -d "$backup_path" ]] || return 0
   while IFS= read -r -d '' backup; do
+    # Database snapshots are managed independently; never remove one via release cleanup.
+    if [[ -f "$backup/database.dump" ]]; then
+      echo "保留独立管理的数据库恢复点: $backup"
+      continue
+    fi
     echo "清理超过 ${BACKUP_RETENTION_DAYS} 天的发布备份: $backup"
     rm -rf -- "$backup" || return 1
   done < <(find "$backup_path" -mindepth 1 -maxdepth 1 -type d -mtime "+$((BACKUP_RETENTION_DAYS - 1))" -print0)

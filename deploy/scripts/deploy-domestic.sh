@@ -281,15 +281,28 @@ if [[ -z "${XIANGYANG_RELEASE_ARTIFACT_FILE:-}" ]]; then
 fi
 phase_mark "依赖安装及客户端生成"
 
-backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
-backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
-backup_path "$backend_dir/prisma" "$backup_dir/backend-prisma"
+# Same-filesystem renames preserve independent old app trees without copying them.
+# Across filesystems retain the original copy-based rollback path.
+defer_app_backups=1
+stat_device() { stat -c '%d' "$1" 2>/dev/null || stat -f '%d' "$1"; }
+backup_device=$(stat_device "$backup_dir")
+for app_tree in "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist" "$public_frontend_dir/dist"; do
+  if [[ -e "$app_tree" ]] && { [[ -L "$app_tree" ]] || [[ "$(stat_device "$app_tree")" != "$backup_device" ]]; }; then
+    defer_app_backups=0
+    break
+  fi
+done
+if (( defer_app_backups == 0 )); then
+  backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
+  backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
+  backup_path "$backend_dir/prisma" "$backup_dir/backend-prisma"
+  backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
+  if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+    backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
+  fi
+fi
 backup_path "$backend_dir/package.json" "$backup_dir/backend-package.json"
 backup_path "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
-backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
-if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
-  backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
-fi
 phase_mark "应用文件备份"
 
 (
@@ -316,9 +329,9 @@ phase_mark "应用文件备份"
     && docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then
     export PG_BACKUP_DOCKER_CONTAINER=xiangyang-postgres-recovery-20260901
   fi
-  npx ts-node scripts/backup-postgres.ts \
-    --output="$backup_dir/database.dump"
-  phase_mark "数据库准备及备份"
+  # Database backups are managed on a separate schedule, not on each release.
+  # Special one-off operations below still refuse to run without their required backup.
+  phase_mark "数据库准备（定时备份独立管理）"
   node -r dotenv/config "$PROJECT_DIR/deploy/scripts/recover-vocabulary-version-migration.cjs"
   node "$PROJECT_DIR/deploy/scripts/apply-rag-cutover.cjs" \
     "$release_dir/backend" "$backup_dir/database.dump" \
@@ -809,7 +822,7 @@ fi
   npm prune --omit=dev
 )
 
-phase_mark "数据库处理和配套服务（包含数据库备份）"
+phase_mark "数据库处理和配套服务"
 
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
@@ -843,7 +856,18 @@ if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
 fi
 
 switched=1
-rm -rf "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist"
+if (( defer_app_backups == 1 )); then
+  move_previous_app() { [[ ! -e "$1" ]] || mv -- "$1" "$2"; }
+  move_previous_app "$backend_dir/dist" "$backup_dir/backend-dist"
+  move_previous_app "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
+  move_previous_app "$backend_dir/prisma" "$backup_dir/backend-prisma"
+  move_previous_app "$frontend_dir/dist" "$backup_dir/frontend-dist"
+  if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+    move_previous_app "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
+  fi
+else
+  rm -rf "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist"
+fi
 mv "$backend_dir/dist.next" "$backend_dir/dist"
 mv "$backend_dir/node_modules.next" "$backend_dir/node_modules"
 mv "$backend_dir/prisma.next" "$backend_dir/prisma"

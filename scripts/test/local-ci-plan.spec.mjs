@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -748,4 +748,15 @@ test('release timing scope permits only the audited timing and npm cache changes
   assert.equal(isReleaseTimingOnly(before, after + marks), false)
   assert.equal(isReleaseFlow(['scripts/local-ci.sh', 'deploy/scripts/deploy-domestic.sh'], false), false)
   assert.equal(isReleaseFlow(['scripts/local-ci.sh', 'deploy/scripts/deploy-domestic.sh'], true), true)
+})
+
+
+test('reviewed backup optimization accepts only its exact before and after content', async () => {
+  const { createHash } = await import('node:crypto')
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  const pair = { 'deploy/example.sh': [hash('old'), hash('new')] }
+  assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old', 'new', pair), true)
+  assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old!', 'new', pair), false)
+  assert.equal(isReviewedBackupOptimization('deploy/example.sh', 'old', 'new!', pair), false)
+  assert.equal(isReviewedBackupOptimization('deploy/other.sh', 'old', 'new', pair), false)
 })

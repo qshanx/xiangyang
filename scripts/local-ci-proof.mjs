@@ -71,7 +71,7 @@ function fromStamp(root, trees = localCommitTrees(), requireIdle = false) {
     // Legacy partial stamps do not establish which components were tested.
     if (scope !== 'full' && (!coverage?.base || !Array.isArray(coverage.components))) return null
     const proof = { sha, tree, scope, components: coverage?.components || ['full'], base: coverage?.base,
-      environment: proofEnvironment(), state: 'success', source: root, reuseContext: coverage?.reuseContext, reusedFrom: coverage?.reusedFrom }
+      environment: proofEnvironment(), state: 'success', source: root, checks: coverage?.checks, reuseContext: coverage?.reuseContext, reusedFrom: coverage?.reusedFrom }
     return validReuse(proof, requireIdle) ? proof : null
   } catch { return null }
 }

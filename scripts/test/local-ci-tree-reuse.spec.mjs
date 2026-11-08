@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
-function fixture(t) {
+function fixture(t, config = false) {
   const root = mkdtempSync(join(tmpdir(), 'ci-tree-reuse-')), bin = join(root, 'bin'), home = join(root, 'home')
   for (const dir of ['scripts', 'backend/src/student/photo-study', 'backend/node_modules', 'frontend/node_modules', '.runtime/local-ci', 'bin', 'home']) mkdirSync(join(root, dir), { recursive:true })
   for (const name of ['local-ci-tree-reuse.mjs', 'local-ci-proof.mjs', 'local-ci-plan.mjs', 'local-ci-modules.mjs', 'local-ci-frontend-suites.json', 'local-ci-coverage.mjs', 'local-ci.sh', 'local-ci-env.sh', 'local-ci-serial.mjs']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
@@ -27,14 +27,14 @@ function fixture(t) {
   const run = (cmd, args, extra = {}) => spawnSync(cmd, args, { cwd:root, encoding:'utf8', env:{...env, ...extra} })
   const git = (...args) => { const r=run('git', ['-c', 'core.hooksPath=/dev/null', ...args]); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
   const node = (...args) => run(process.execPath, args)
-  const file = join(root, 'backend/src/student/photo-study/photo-page-agent.service.ts')
-  writeFileSync(file, 'before\n')
+  const file = join(root, config ? 'scripts/local-ci-env.sh' : 'backend/src/student/photo-study/photo-page-agent.service.ts')
+  if (!config) writeFileSync(file, 'before\n')
   git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid'); git('add', '.'); git('commit', '-qm', 'base')
-  const base=git('rev-parse','HEAD'); git('checkout','-qb','feature'); writeFileSync(file,'after\n'); git('add','.'); git('commit','-qm','feature')
+  const base=git('rev-parse','HEAD'); git('checkout','-qb','feature'); if (config) writeFileSync(file, readFileSync(file, 'utf8') + '\n# release fixture\n'); else writeFileSync(file,'after\n'); git('add','.'); git('commit','-qm','feature')
   const source=git('rev-parse','HEAD'), tree=git('rev-parse','HEAD^{tree}')
-  const context=run(process.execPath,['scripts/local-ci-tree-reuse.mjs','fingerprint'],fingerprintEnv); assert.equal(context.status,0,context.stderr); assert.match(context.stdout.trim(), /^[a-f0-9]{64}$/)
+  const context=run(process.execPath,['scripts/local-ci-tree-reuse.mjs','fingerprint', ...(config ? ['config'] : [])],fingerprintEnv); assert.equal(context.status,0,context.stderr); assert.match(context.stdout.trim(), /^[a-f0-9]{64}$/)
   const machine=node('--input-type=module','-e', 'import {proofEnvironment} from "./scripts/local-ci-proof.mjs";console.log(proofEnvironment())'); assert.equal(machine.status,0,machine.stderr)
-  const coverage={sha:source,tree,node:process.version,scope:'partial',components:['backend-student-learning'],base,environment:machine.stdout.trim(),reuseContext:context.stdout.trim()}
+  const coverage={sha:source,tree,node:process.version,scope:'partial',components:config ? ['config'] : ['backend-student-learning'],base,environment:machine.stdout.trim(),...(config ? {checks:['release-flow']} : {}),reuseContext:context.stdout.trim()}
   writeFileSync(join(root,'.runtime/local-ci/coverage.json'),JSON.stringify(coverage))
   writeFileSync(join(root,'.runtime/local-ci/scope'),'partial\n')
   writeFileSync(join(root,'.runtime/local-ci/success'),`${source} ${process.version}\n`)
@@ -92,7 +92,7 @@ test('normal CI entry promotes the same-tree merge without running tests again',
   f.git('update-ref','refs/remotes/origin/main',f.base)
   const result=f.run('bash',['scripts/local-ci.sh'])
   assert.equal(result.status,0,result.stdout + result.stderr)
-  assert.match(result.stdout,/复用相同代码树的后端检查/)
+  assert.match(result.stdout,/复用相同代码树的 CI 检查/)
   assert.doesNotMatch(result.stdout,/▶ repository-safety|▶ backend-student-learning/)
   const coverage=JSON.parse(readFileSync(join(f.root,'.runtime/local-ci/coverage.json'),'utf8'))
   assert.equal(coverage.sha,f.target); assert.equal(coverage.reusedFrom,f.source)
@@ -109,4 +109,21 @@ test('same-tree merge without reusable evidence still plans its actual backend i
   assert.equal(result.status,0,result.stderr)
   const plan=JSON.parse(result.stdout)
   assert.ok(plan.components.includes('backend-student-learning'), JSON.stringify(plan))
+})
+
+
+test('release-flow proof is promoted only with unchanged input and complete checks', t => {
+  const f=fixture(t,true)
+  f.git('update-ref','refs/remotes/origin/main',f.base)
+  const original=JSON.parse(readFileSync(f.sourceProof,'utf8'))
+  writeFileSync(f.sourceProof,JSON.stringify({...original,checks:undefined}))
+  assert.equal(f.run(process.execPath,['scripts/local-ci-tree-reuse.mjs','promote'],f.fingerprintEnv).status,1)
+  writeFileSync(f.sourceProof,JSON.stringify(original))
+  assert.equal(f.run(process.execPath,['scripts/local-ci-tree-reuse.mjs','promote'],{...f.fingerprintEnv,TZ:'different'}).status,1)
+  const result=f.run('bash',['scripts/local-ci.sh'])
+  assert.equal(result.status,0,result.stdout+result.stderr)
+  assert.match(result.stdout,/复用相同代码树的 CI 检查/)
+  const coverage=JSON.parse(readFileSync(join(f.root,'.runtime/local-ci/coverage.json'),'utf8'))
+  assert.equal(coverage.sha,f.target); assert.equal(coverage.reusedFrom,f.source)
+  assert.deepEqual(coverage.components,['config']); assert.deepEqual(coverage.checks,['release-flow'])
 })

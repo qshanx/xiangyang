@@ -287,7 +287,7 @@ test('full release build section skips both compilers with an artifact but keeps
   const f = fixture()
   try {
     const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
-    const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\nbackup_path "$backend_dir/dist"'))
+    const section = script.slice(script.indexOf('(\n  cd "$release_dir/backend"'), script.indexOf('\n# Same-filesystem renames'))
     assert.ok(section.length > 100)
     for (const name of ['npm', 'npx', 'node']) {
       put(f.root, `bin/${name}`, `#!/bin/bash\nprintf '%s\\n' '${name}'\" $*\" >> "$TEST_COMMANDS"\n`)
@@ -415,4 +415,56 @@ test('retiring Pi stops only its old containers after release and preserves volu
     assert.equal(failed.status, 0, 'retirement failure does not misreport the already healthy app as rolled back')
     assert.match(failed.stderr, /旧 Pi 容器停止失败/)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('release retention preserves database snapshots while pruning old app backups', () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-retention-db-'))
+  try {
+    const saved = join(root, 'saved'), ordinary = join(root, 'ordinary'), bin = join(root, 'bin'), calls = join(root, 'calls')
+    mkdirSync(saved); mkdirSync(ordinary); mkdirSync(bin)
+    writeFileSync(join(saved, 'database.dump'), 'fixture')
+    writeFileSync(join(bin, 'find'), '#!/bin/sh\nprintf "%s\\0" "$SAVED" "$ORDINARY"\n', { mode: 0o755 })
+    writeFileSync(join(bin, 'rm'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n', { mode: 0o755 })
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAVED: saved, ORDINARY: ordinary, CALLS: calls, BACKUP_RETENTION_DAYS: '7' }
+    const result = spawnSync('bash', ['-c', 'source "$1"; release_retention_prune_backups "$2"', 'test', join(project, 'deploy/scripts/release-retention.sh'), root], { env, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /保留独立管理的数据库恢复点/)
+    assert.equal(readFileSync(calls, 'utf8').trim(), `-rf -- ${ordinary}`)
+    assert.equal(existsSync(join(saved, 'database.dump')), true)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('same-device app rollback trees are moved at switch and restore after partial failure', () => {
+  const root = mkdtempSync(join(tmpdir(), 'app-swap-retention-'))
+  try {
+    const source = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const helpers = source.slice(source.indexOf('backup_path() {'), source.indexOf('# Preserve immutable hashed'))
+    const backup = source.slice(source.indexOf('# Same-filesystem renames'), source.indexOf('phase_mark "应用文件备份"'))
+    const swap = source.slice(source.indexOf('\nswitched=1\n') + 1, source.indexOf('\nAI_LEARNING_ROUND_ENABLED=', source.indexOf('\nswitched=1\n')))
+    assert.ok(helpers && backup && swap && swap.includes('move_previous_app'))
+    for (const failure of [false, true]) {
+      const caseRoot = join(root, failure ? 'failure' : 'success'), backend = join(caseRoot, 'backend'), frontend = join(caseRoot, 'frontend'), publicDir = join(caseRoot, 'public'), snapshot = join(caseRoot, 'backups'), release = join(caseRoot, 'release')
+      for (const dir of [backend, frontend, publicDir, snapshot, join(release, 'backend')]) mkdirSync(dir, { recursive: true })
+      for (const [parent, name] of [[backend,'dist'],[backend,'node_modules'],[backend,'prisma'],[frontend,'dist'],[publicDir,'dist']]) {
+        mkdirSync(join(parent, name)); writeFileSync(join(parent, name, 'version'), 'old')
+        mkdirSync(join(parent, `${name}.next`)); writeFileSync(join(parent, `${name}.next`, 'version'), 'new')
+      }
+      for (const name of ['package.json','package-lock.json']) { writeFileSync(join(backend,name),'old'); writeFileSync(join(release,'backend',name),'new') }
+      const prelude = `${helpers}\nbackend_dir="$1"; frontend_dir="$2"; public_frontend_dir="$3"; backup_dir="$4"; release_dir="$5"\n${backup}\n`
+      const injected = failure ? `\nmv() { if [[ "$1" == -- && "$2" == "$backend_dir/prisma" ]]; then return 17; fi; command mv "$@"; }\ntrap 'trap - ERR; restore_path "$backup_dir/backend-dist" "$backend_dir/dist"; restore_path "$backup_dir/backend-node_modules" "$backend_dir/node_modules"; restore_path "$backup_dir/backend-prisma" "$backend_dir/prisma"; restore_path "$backup_dir/frontend-dist" "$frontend_dir/dist"; restore_path "$backup_dir/public-frontend-dist" "$public_frontend_dir/dist"' ERR\n` : ''
+      const result = spawnSync('bash', ['-eEc', prelude + injected + swap, 'fixture', backend, frontend, publicDir, snapshot, release], { encoding: 'utf8' })
+      assert.equal(result.status, failure ? 17 : 0, result.stderr)
+      for (const [parent, name] of [[backend,'dist'],[backend,'node_modules'],[backend,'prisma'],[frontend,'dist'],[publicDir,'dist']]) {
+        assert.equal(readFileSync(join(parent, name, 'version'),'utf8'), failure ? 'old' : 'new')
+      }
+      if (!failure) assert.equal(readFileSync(join(snapshot,'backend-node_modules/version'),'utf8'), 'old')
+    }
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('routine release does not generate a database dump and exceptional cutover retains its backup guard', () => {
+  const source = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+  assert.doesNotMatch(source, /npx ts-node scripts\/backup-postgres\.ts/)
+  assert.match(source, /apply-rag-cutover\.cjs"\s*\\\n\s*"\$release_dir\/backend" "\$backup_dir\/database\.dump"/)
+  assert.match(source, /cleanup-release-test-accounts\.cjs[^\n]*\\\n\s*"\$backup_dir\/database\.dump"/)
 })
