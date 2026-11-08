@@ -7,10 +7,11 @@ const baselinePath = resolve('scripts/ci-known-failure-baseline.txt')
 const selectedFiles = process.env.LOCAL_CI_TEST_FILES ? JSON.parse(process.env.LOCAL_CI_TEST_FILES) : null
 if (selectedFiles && (!Array.isArray(selectedFiles) || !selectedFiles.length || selectedFiles.some(file => !/^test\/[^/]+\.spec\.mjs$/.test(file)))) throw Error('无效或空模块测试集合')
 const testFiles = (selectedFiles ? selectedFiles.map(file => file.replace(/^test\//, '')) : readdirSync(testDir))
-  .filter(file => file.endsWith('.spec.mjs'))
+  .filter(file => file.endsWith('.spec.mjs') && !/^mobile[-.]/i.test(file))
   .filter(file => !selectedFiles || !file.includes('.browser.integration.'))
   .sort()
   .map(file => resolve(testDir, file))
+if (!testFiles.length) throw Error('没有可运行的电脑端测试')
 const knownFailures = new Set(
   readFileSync(baselinePath, 'utf8')
     .split(/\r?\n/)

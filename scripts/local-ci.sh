@@ -37,7 +37,7 @@ if [[ "${1:-}" == --check-browser-file && "$#" == 2 ]]; then
   browser_file="$2"
   diagnostic=true
 elif [[ "${1:-}" == --check && "$#" == 2 ]]; then
-  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse) diagnostic=true ;;
+  case "$2" in docs|config|frontend|backend|ocr|gateway|coach-prompts|read-aloud|backend-textbook|backend-student-learning|frontend-student-learning|frontend-wrongbook|frontend-photo-study|frontend-wrong-coach|frontend-question-card|browser-postgres|coach-agent|pr-entry|ci-queue|release-cache|release-flow|desktop-smoke|tree-reuse|learning-report) diagnostic=true ;;
     *) echo '未知诊断范围。' >&2; exit 2 ;;
   esac
 elif [[ "$#" == 4 && "${1:-}" == --partial && "$3" == --reason && -n "${4//[[:space:]]/}" ]]; then
@@ -183,8 +183,6 @@ photo_study_checks() {
 backend_checks() {
   install_package backend
   backend_test_dependencies
-  install_package services/pi-report
-  step pi-report npm --prefix services/pi-report test || true
   step prisma npm --prefix backend run prisma:generate || exit 1
   photo_study_checks || true
   step backend bash backend/scripts/test-with-isolated-postgres.sh --ci || true
@@ -272,6 +270,13 @@ case "$LOCAL_CI_SCOPE" in
     ;;
   tree-reuse)
     step tree-reuse node --test scripts/test/local-ci-tree-reuse.spec.mjs scripts/test/local-ci-proof.spec.mjs || true
+    ;;
+  learning-report)
+    install_package backend
+    step prisma npm --prefix backend run prisma:generate || exit 1
+    step learning-report bash -c 'cd backend && node --test --require ts-node/register test/student-report-tool.spec.ts test/learning-report-generator.spec.ts' || true
+    step report-postgres bash backend/scripts/test-learning-report-postgres.sh || true
+    step staging-entry node --test scripts/test/local-staging.spec.mjs || true
     ;;
   release-cache)
     step release-cache node --test scripts/test/local-ci-build.spec.mjs scripts/test/local-ci-release-artifact.spec.mjs || true

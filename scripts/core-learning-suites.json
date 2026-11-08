@@ -49,7 +49,7 @@
   "browser": [
     "test/coach-agent-ui.browser.integration.spec.mjs",
     "test/ai-coach-formula-layout.browser.integration.spec.mjs",
-    "test/mobile-release.browser.integration.spec.mjs",
+    "test/desktop-wrongbook.browser.integration.spec.mjs",
     "test/wrongbook-notebooks.browser.integration.spec.mjs",
     "test/wrongbook-subject-archive.browser.integration.spec.mjs",
     "test/coach-card-types.browser.integration.spec.mjs",

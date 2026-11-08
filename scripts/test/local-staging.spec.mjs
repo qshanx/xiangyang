@@ -66,9 +66,9 @@ exec bash "$@"
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'staging-status-'))
   mkdirSync(join(root, 'scripts'))
-  for (const name of ['local-staging.sh', 'local-pi-report.sh', 'health-check.sh']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
+  for (const name of ['local-staging.sh', 'health-check.sh']) copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))
   const log = join(root, 'commands')
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BASH_ENV' && key !== 'ENV' && key !== 'PI_REPORT_ONLY' && !key.startsWith('LOCAL_STAGING_') && !key.startsWith('BASH_FUNC_')))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'BASH_ENV' && key !== 'ENV' && !key.startsWith('LOCAL_STAGING_') && !key.startsWith('BASH_FUNC_')))
   return {
     root,
     run: (script = 'local-staging.sh', extra = {}) => spawnSync('bash', ['-c', stubs, 'fixture', join(root, 'scripts', script), 'status'], {
@@ -202,28 +202,6 @@ for (const available of [true, false]) {
     } finally { f.remove() }
   })
 }
-
-test('Pi-only status preserves its existing uninitialized semantics without running normal staging checks', () => {
-  const f = fixture()
-  try {
-    const result = f.run('local-staging.sh', { PI_REPORT_ONLY: '1' })
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout, 'Pi local service not initialized\n')
-    assert.deepEqual(f.calls(), [])
-    assert.equal(existsSync(join(f.root, '.local-staging')), false)
-  } finally { f.remove() }
-})
-
-test('health-check preserves Pi-only dispatch and delegated failures', () => {
-  const f = fixture()
-  try {
-    writeFileSync(join(f.root, 'scripts/local-pi-report.sh'), 'printf "pi-forwarded:%s\\n" "$*"\nexit 23\n')
-    const result = f.run('health-check.sh', { PI_REPORT_ONLY: '1' })
-    assert.equal(result.status, 23, result.stderr)
-    assert.equal(result.stdout, 'pi-forwarded:status\n')
-    assert.deepEqual(f.calls(), [])
-  } finally { f.remove() }
-})
 
 test('health-check compatibility entry runs the same read-only isolated status checks', () => {
   const f = fixture()

@@ -88,7 +88,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
     && !(name === 'NPM_CONFIG_GLOBALCONFIG' && value === join(root, '.runtime/local-ci/stage-cache/npm-global-unset') && !existsSync(value))
     && !hostControlPaths.has(name))) return { disabled: 'external-input' }
   // Never open local environment files. Their presence disables reuse instead.
-  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service', 'services/pi-report'] : ['frontend']) {
+  for (const directory of configuration ? ['.', 'frontend', 'backend', 'ocr-service'] : ['frontend']) {
     if (existsSync(join(root, directory)) && readdirSync(join(root, directory)).some(name => /^\.env(?:\.|$)/.test(name) && !/\.(?:example|sample)$/.test(name))) return { disabled: 'local-env-file' }
   }
   const gitFiles = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...(configuration ? [] : roots)], { cwd: root, env: selectionEnv, encoding: 'utf8' }).split('\0').filter(Boolean)
@@ -114,7 +114,7 @@ function snapshot(root, phase, command, env, selectionEnv = env) {
   const installedStat = lstatSync(installed)
   observations.push(['installed-lock', installedStat.ino, installedStat.mtimeMs, installedStat.ctimeMs])
   if (configuration) {
-    for (const directory of ['frontend', 'ocr-service', 'services/pi-report']) {
+    for (const directory of ['frontend', 'ocr-service']) {
       const path = join(root, directory, 'node_modules/.package-lock.json')
       hash.update(JSON.stringify([directory, existsSync(path)]))
       if (existsSync(path)) {

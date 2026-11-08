@@ -8,7 +8,6 @@ import { LlmService } from '../../../rag/llm.service'
 import { PrismaReportStore, ClaimedReportJob, ReportAssetSnapshot } from '../adapters/prisma-report-store'
 import { PrivateReportFiles } from '../adapters/private-report-files'
 import { renderReportDocx } from '../adapters/report-docx-writer'
-import { PiReportClient } from '../adapters/pi-report-client'
 import { ReportGenerator } from './report-generator'
 import { ReportSourceReader } from './report-source-reader'
 import { ReportWorker } from './report-worker'
@@ -23,7 +22,6 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
   private repairCursor?: string
   private cleanupAt = 0
   private readonly worker: ReportWorker
-  private readonly pi = process.env.PI_REPORT_URL ? new PiReportClient(process.env.PI_REPORT_URL, process.env.PI_REPORT_SECRET || '') : undefined
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient, private readonly store: PrismaReportStore,
     private readonly files: PrivateReportFiles, private readonly llm: LlmService, private readonly assets: LearningAssetOwner) {
     this.worker = new ReportWorker(store, job => this.generate(job), async (content, job) => {
@@ -52,7 +50,7 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
         }
       }
       if (!frozen) await store.freezeAssets(job, manifest)
-      const bytes = this.pi ? await this.pi.export(job, content, images) : await renderReportDocx(content, images)
+      const bytes = await renderReportDocx(content, images)
       const file = await files.writeReportFile(job.id, bytes)
       return { fileKey: file.fileKey, contentHash: file.sha256 }
     })
@@ -71,14 +69,14 @@ export class ReportLifecycle implements OnApplicationBootstrap, OnApplicationShu
     const { input } = job
     const session = await this.prisma.chatSession.findFirst({ where: { id: input.scope.sessionId, userId: job.learnerId, status: 1 }, include: { user: { select: { name: true, username: true } } } })
     if (!session) throw new Error('report_source_forbidden')
-    const model = this.pi ? await this.prisma.aiModel.findFirst({ where: { id: Number(process.env.PI_REPORT_MODEL_ID), provider: 'deepseek', isActive: 1 } }) : await selectStudentSessionModel(this.prisma, session)
+    const model = await selectStudentSessionModel(this.prisma, session)
     if (!model) throw new Error('report_model_unconfigured')
     const source = await new ReportSourceReader(this.prisma, this.assets).readSource(input.scope, job.learnerId, { messageIds: job.sourceMessageIds, fingerprint: job.sourceFingerprint })
     const previous = job.baseVersion ? (await this.store.published(job.learnerId, job.reportId, job.baseVersion)).content : null
     const context = { scope: input.scope, learnerName: session.user.name || session.user.username }
     return new ReportGenerator(messages => this.llm.completeWithModelMessages(model.id, messages, Math.min(model.maxTokensLimit || 16000, 24000), 0.2), {
       ...context,
-    }, this.pi ? () => this.pi!.generate(job, source, context, previous) : undefined).generateReport(source, input.instruction, previous)
+    }).generateReport(source, input.instruction, previous)
   }
   private async drain() {
     await this.repairMessages()

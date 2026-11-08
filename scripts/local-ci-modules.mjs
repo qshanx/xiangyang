@@ -109,7 +109,7 @@ export function moduleComponent(file) {
   const focused = focusedFrontendComponent(file)
   if (focused) return focused
   // This cross-cutting browser suite is already part of the learning module gate.
-  if (file === 'frontend/test/mobile-release.browser.integration.spec.mjs') return 'frontend-student-learning'
+  if (file === 'frontend/test/desktop-wrongbook.browser.integration.spec.mjs') return 'frontend-student-learning'
   if (textbookSource.test(file)
     || textbookScripts.has(file)
     || /^backend\/test\/[^/]+\.spec\.ts$/.test(file) && (textbookTest.test(file.split('/').at(-1)) || /grade[0-9].*-review-/i.test(file.split('/').at(-1)))
@@ -138,11 +138,11 @@ export function moduleTests(component, root = process.cwd()) {
   const core = JSON.parse(readFileSync(resolve(root, 'scripts/core-learning-suites.json'), 'utf8'))
   // Preserve existing cross-cutting learning contracts; discover new module tests.
   const names = new Set(core[owner].map(file => file.replace(/^test\//, '')))
-  if (owner === 'frontend') names.add('mobile-release.browser.integration.spec.mjs')
+  if (owner === 'frontend') names.add('desktop-wrongbook.browser.integration.spec.mjs')
   for (const name of readdirSync(resolve(root, owner, 'test'))) {
     if (name.endsWith(extension) && learningTestFile(name)) names.add(name)
   }
-  const tests = [...names].sort().map(name => `test/${name}`)
+  const tests = [...names].filter(name => owner !== 'frontend' || !/^mobile[-.]/i.test(name)).sort().map(name => `test/${name}`)
   if (!tests.length) throw Error('模块缺少测试，拒绝空检查')
   return tests
 }
@@ -164,6 +164,7 @@ export function moduleBrowserTests(component, root = process.cwd()) {
     tests = [...new Set([...frontendSuites.protectedBrowser, ...suite.browser].map(file => `test/${file}`)
       .concat(available.filter(file => !registered.has(file))))]
   }
+  tests = tests.filter(file => !/^test\/mobile[-.]/i.test(file))
   if (!tests.length || tests.some(file => !existsSync(resolve(root, 'frontend', file)))) throw Error('模块浏览器测试缺失或为空，拒绝检查')
   return tests.sort()
 }

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { moduleBrowserTests, moduleComponent, moduleComponents, normalizeComponents } from './local-ci-modules.mjs'
 import { localProofs, revokedComponents } from './local-ci-proof.mjs'
@@ -562,7 +562,11 @@ export function plan() {
       reason: '存在未知变更范围：先确定受影响组件；未经阿磊对本次任务明确同意，不得运行全量 CI。' }
   }
   // A failed/aborted run cannot be bypassed using another equal-tree receipt.
-  const requireFailedScope = candidate => requireFailedComponents(candidate, revokedComponents())
+  const requireFailedScope = candidate => {
+    const required = requireFailedComponents(candidate, revokedComponents())
+    if (required.files.some(file => /^frontend\/test\/mobile[-.]/i.test(file) && existsSync(file))) return { ...required, blocked: true, reason: '手机端测试不属于当前电脑端 CI；请在单独的手机适配任务中配置并验证。' }
+    return required
+  }
   const taskPartial = () => {
     // A task branch based on local main should not inherit unrelated, unverified
     // commits merely because origin/main is behind that integration branch.

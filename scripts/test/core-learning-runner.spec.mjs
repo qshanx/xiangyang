@@ -194,7 +194,7 @@ async function moduleBrowserFixture(t) {
   writeFileSync(join(root, 'scripts/core-learning-suites.json'), JSON.stringify({ frontend: [], browser: [] }))
   const put = (file, body = '') => writeFileSync(join(root, 'frontend/test', file),
     `import test from 'node:test'; test(${JSON.stringify(file)}, () => { ${body} });\n`)
-  put('mobile-release.browser.integration.spec.mjs')
+  put('desktop-wrongbook.browser.integration.spec.mjs')
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('LOCAL_CI_')))
   const run = (selection, suite = 'browser') => spawnSync(process.execPath, ['scripts/run-core-learning-tests.mjs', suite], {
     cwd: root, env: { ...env, ...selection, CORE_CI_ARTIFACTS: join(root, 'artifacts') },
@@ -264,13 +264,14 @@ try{Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500)}finally{close
 test('parent and whole frontend discover browser cases while standalone environments stay excluded', async t => {
   const f = await moduleBrowserFixture(t)
   const discovered = 'ai-coach-discovered.browser.integration.spec.mjs'
+  f.put('mobile-photo-future.browser.integration.spec.mjs', "throw Error('mobile test must not run')")
   f.put(discovered)
   f.put(f.suites.standaloneBrowser[0], "throw Error('standalone environment must not run')")
   const selections = [{ LOCAL_CI_BUSINESS_MODULE: 'student-learning' }, {}]
   for (const selection of selections) {
     const passing = f.run(selection)
     assert.equal(passing.status, 0, passing.stdout + passing.stderr)
-    assert.deepEqual(f.files(), ['test/' + discovered, 'test/mobile-release.browser.integration.spec.mjs'])
+    assert.deepEqual(f.files(), ['test/' + discovered, 'test/desktop-wrongbook.browser.integration.spec.mjs'])
     assert.doesNotMatch(passing.stdout, /standalone environment must not run/)
   }
   f.put(discovered, "throw Error('discovered failure must block')")
@@ -294,7 +295,7 @@ test('focused browser groups run their union with protected and newly discovered
   const passing = f.run(selection)
   assert.equal(passing.status, 0, passing.stdout + passing.stderr)
   assert.deepEqual(f.files(), selected.map(file => 'test/' + file))
-  assert.equal(f.files().filter(file => file.endsWith('mobile-release.browser.integration.spec.mjs')).length, 1)
+  assert.equal(f.files().filter(file => file.endsWith('desktop-wrongbook.browser.integration.spec.mjs')).length, 1)
   f.put(discovered, "throw Error('new unknown browser failure must block')")
   const failing = f.run(selection)
   assert.notEqual(failing.status, 0)
@@ -306,4 +307,21 @@ test('single browser diagnostics only select a registered file and reject traver
   assert.equal(selectBrowserFile('frontend/test/known.browser.spec.mjs', allowed), 'test/known.browser.spec.mjs')
   assert.throws(() => selectBrowserFile('frontend/test/unknown.browser.spec.mjs', allowed), /未登记/)
   assert.throws(() => selectBrowserFile('frontend/test/../private.mjs', allowed), /无效/)
+})
+
+test('default frontend test runner excludes separately named mobile tests', async t => {
+  const { mkdirSync, copyFileSync } = await import('node:fs')
+  const { spawnSync } = await import('node:child_process')
+  const root = mkdtempSync(join(tmpdir(), 'frontend-desktop-only-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'test'))
+  copyFileSync(new URL('../../frontend/scripts/run-ci-tests.js', import.meta.url), join(root, 'scripts/run-ci-tests.mjs'))
+  writeFileSync(join(root, 'scripts/ci-known-failure-baseline.txt'), '')
+  writeFileSync(join(root, 'test/desktop.spec.mjs'), "import test from 'node:test'; test('desktop sentinel',()=>{})\n")
+  writeFileSync(join(root, 'test/mobile-photo.spec.mjs'), "throw Error('mobile test must not run')\n")
+  const env = { ...process.env, LOCAL_CI_STRICT: '1' }; delete env.LOCAL_CI_TEST_FILES; delete env.NODE_TEST_CONTEXT
+  const result = spawnSync(process.execPath, ['scripts/run-ci-tests.mjs'], { cwd: root, env, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /desktop sentinel/)
+  assert.doesNotMatch(result.stdout, /mobile test must not run/)
 })
