@@ -503,6 +503,17 @@ export function previewEnvironmentOnly(before, after) {
   const newLine = '(cd frontend && unset LOCAL_CI_TEST_FILES LOCAL_CI_BUSINESS_MODULE LOCAL_CI_MODULE_COMPONENTS LOCAL_CI_REUSE_BROWSER_FILE LOCAL_CI_DESKTOP_ONLY LOCAL_CI_DIAGNOSTIC_FILE_REUSE && exec node node_modules/vite/bin/vite.js preview'
   return before.includes(oldLine) && before.replace(oldLine, newLine) === after
 }
+// A narrow group is valid only when every changed non-document file belongs to it.
+const configGroupFiles = {
+  review: new Set(['scripts/pr-agent-review.mjs', 'scripts/install-pr-review-hook.mjs', 'scripts/hooks/pr-review-guard.py', 'scripts/test/pr-agent-review.spec.mjs', 'scripts/test/pr-agent-review-runtime.spec.mjs', 'scripts/test/pr-review-hook.spec.mjs']),
+  textbook: new Set(['scripts/textbook-deployment-verify.mjs', 'scripts/test/textbook-deployment-verify.spec.mjs', 'scripts/textbook-upload.mjs', 'scripts/textbook-upload-contract.cjs', 'scripts/textbook-upload-server.cjs', 'scripts/textbook-upload-askpass.cjs', 'scripts/test/textbook-upload.spec.mjs', 'scripts/test/textbook-upload.postgres.spec.mjs', 'scripts/import-verified-textbook-from-source-bundle.mjs', 'scripts/test/import-verified-textbook-from-source-bundle.spec.mjs']),
+  staging: new Set(['scripts/local-staging-lease.mjs', 'scripts/local-staging-provenance.mjs', 'scripts/test/local-staging.spec.mjs', 'scripts/test/local-staging-snapshot.spec.mjs', 'scripts/test/local-staging-lease.spec.mjs', 'scripts/test/local-staging-provenance.spec.mjs']),
+}
+export function focusedConfigGroup(files, exists = existsSync) {
+  const relevant = files.filter(file => !/^(?:docs\/.*\.md|README\.md|TESTS\.md|PROJECT_STATUS\.md|PROJECT_LOG\.md)$/.test(file))
+  if (!relevant.length || relevant.some(file => !exists(file))) return null
+  return Object.entries(configGroupFiles).find(([, allowed]) => relevant.every(file => allowed.has(file)))?.[0] || null
+}
 export function changes(base, source) {
   // Compare complete trees (including dirty and untracked files), not just HEAD~1.
   // A tested worktree/rebased commit need not have the same history to be a baseline.
@@ -595,7 +606,8 @@ export function changes(base, source) {
   }
   const selected = scope === 'partial' ? components(files, readAloudVersionOnly, diagramOnlyFiles, integrationComponents) : [scope]
   const releaseFlow = scope === 'config' && isReleaseFlow(files, releaseTimingOnly, retentionOnly)
-  return { scope: releaseFlow || moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files, ...(releaseFlow ? { releaseFlow: true } : {}) }
+  const configGroup = scope === 'config' && !releaseFlow ? focusedConfigGroup(files) : null
+  return { scope: releaseFlow || configGroup || moduleComponents.includes(scope) ? 'partial' : scope, components: selected, base, source, files, ...(releaseFlow ? { releaseFlow: true } : {}), ...(configGroup ? { configGroup } : {}) }
 }
 export function requireFailedComponents(candidate, failedComponents) {
   if (candidate.scope === 'full' || !failedComponents?.length) return candidate

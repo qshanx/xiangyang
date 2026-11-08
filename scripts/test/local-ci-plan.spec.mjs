@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization, previewEnvironmentOnly } from '../local-ci-plan.mjs'
+import { classify, isCritical, isReadAloudVersionOnly, isDiagramPromptOnly, photoIntegrationComponent, reviewedVocabulary650Partial, textbookIngestionPartial, isReleaseFlow, focusedBrowserChanges, isReleaseTimingOnly, isReviewedBackupOptimization, previewEnvironmentOnly, focusedConfigGroup } from '../local-ci-plan.mjs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -767,4 +767,14 @@ test('only preview environment cleanup narrows the shared browser launcher', () 
   assert.equal(previewEnvironmentOnly(before, after), true)
   assert.equal(previewEnvironmentOnly(before, after + 'changed backend\n'), false)
   assert.equal(previewEnvironmentOnly(before, before), false)
+})
+
+test('configuration groups only narrow exact related existing files', () => {
+  const exists = () => true
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/test/pr-review-hook.spec.mjs'], exists), 'review')
+  assert.equal(focusedConfigGroup(['scripts/textbook-upload.mjs'], exists), 'textbook')
+  assert.equal(focusedConfigGroup(['scripts/local-staging-provenance.mjs'], exists), 'staging')
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/textbook-upload.mjs'], exists), null)
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs', 'scripts/local-ci.sh'], exists), null)
+  assert.equal(focusedConfigGroup(['scripts/pr-agent-review.mjs'], () => false), null)
 })

@@ -187,6 +187,8 @@ PR #900 评审修复：手工 `--partial` 必须覆盖自动规划的必需组�
 
 证明和阶段缓存共用稳定本机身份：macOS 读取 `IOPlatformUUID`，Linux 读取 `/etc/machine-id`，仅保存项目专用 HMAC 摘要，不保存或输出原值。网络 hostname 变化不再使相同机器失配；不同机器、Node/系统、真实输入变化仍失效。身份不可读取或无效时不建立复用、拒绝保存证明，不回退到 hostname。证明环境格式为 v3；默认成功快捷路径与 `--verify` 同时核对共享凭据及覆盖元数据的当前本机环境。旧格式或缺少完整环境元数据的 stamp 不导入、不静默迁移；旧记录保留，升级后重新经过正常门禁。身份不可用时保留撤证标记，恢复后必须实跑才能重新签证。显式 `--verify` 与默认成功快捷校验沿用同 SHA 锁，避免身份失败覆盖另一工作区的撤证范围；仅校验不占全局配置/业务执行队列、不运行测试或重录成功。
 
+配置变更中，只有审核工具、教材上传工具或隔离环境工具的已登记文件（可附文档）分别执行对应测试组；跨组、共享入口、未登记或删除文件保持完整配置检查。细组证明记录组名并在验证时重新核对实际差异；教材组仍运行隔离 PostgreSQL，失败重试和全量不使用细组。测试夹具使用短定时模拟心跳，不改变正式提示间隔。
+
 配置中的真实 PostgreSQL 上传/回滚集成用例由同一入口拆为 `configuration-postgres`，始终实跑且不进入缓存；内部通过 `local-ci-config.sh --postgres` 选择。即使 `configuration` 命中，它失败也会阻断/撤销正式证明。数据库、迁移及真实业务验收不因配置复用而跳过。
 
 消费当前提交树的前端发布归档检查单列为 `configuration-archive`，内部使用 `local-ci-config.sh --archive`，每次核对实际 HEAD，不缓存。脏诊断检查的旧 HEAD 不可代替提交后的归档验证。`BASH_ENV`/`ENV`、Node/Python 加载参数、大小写不敏感的 npm node-options/script-shell/cafile 外部入口、ts-node的PROJECT/CWD/COMPILER/COMPILER_OPTIONS、证书/动态库及 Git 外部配置等外部文件入口也禁用配置复用，不读取文件内容；配置子进程将默认用户/系统 Git 和用户 npm 配置隔离到 `/dev/null`，默认全局 npm 配置使用保留的不存在路径（该处一旦出现文件即禁用缓存），Git测试夹具清理环境后及Python hook的Git元数据查询也保留系统隔离，不继承本机默认签名、hooks 或 npm script-shell；不能仅绑定路径字符串。
