@@ -28,7 +28,7 @@
         "wrong-book-compact-layout.spec.mjs"
       ],
       "browser": [
-        "mobile-release.browser.integration.spec.mjs",
+        "desktop-wrongbook.browser.integration.spec.mjs",
         "photo-two-entry.browser.integration.spec.mjs",
         "wrongbook-capture-entry.browser.integration.spec.mjs",
         "wrongbook-notebooks.browser.integration.spec.mjs",
@@ -59,7 +59,7 @@
         "photo-camera-crop.spec.mjs"
       ],
       "browser": [
-        "mobile-release.browser.integration.spec.mjs",
+        "desktop-wrongbook.browser.integration.spec.mjs",
         "desktop-photo-study.browser.integration.spec.mjs",
         "photo-image-optimization.browser.integration.spec.mjs",
         "photo-agent.browser.integration.spec.mjs",

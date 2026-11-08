@@ -17,7 +17,7 @@ const allowedPaths = new Set(['CODEX_APP_RUNTIME_CLI_PATH','CODEX_APP_TOOLS_PIPE
 export function runtimeContext(root = process.cwd(), env = process.env) {
   root = realpathSync(root)
   // Never inspect private local data or external fixture/config file contents.
-  for (const dir of ['.', 'backend', 'frontend', 'services/pi-report']) {
+  for (const dir of ['.', 'backend', 'frontend']) {
     const folder = join(root, dir)
     if (existsSync(folder) && readdirSync(folder).some(n => /^\.env(?:\.|$)/.test(n) && !/\.(?:example|sample)$/.test(n))) throw Error('local environment file present')
   }

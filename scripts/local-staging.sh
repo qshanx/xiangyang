@@ -6,9 +6,6 @@ set -Eeuo pipefail
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-if [[ "${PI_REPORT_ONLY:-0}" == 1 ]]; then
-  exec bash "$root/scripts/local-pi-report.sh" "${1:-status}"
-fi
 staging="$root/.local-staging"
 runtime="$staging/runtime"
 pg_root="$staging/postgres"

@@ -229,7 +229,7 @@ test('frontend deploy consumes signed output without npm, preserves old assets a
   } finally { f.clean() }
 })
 
-test('full release directory satisfies the unchanged OCR and Pi identity contracts', () => {
+test('full release directory satisfies the unchanged OCR identity contract', () => {
   const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
   const sha = 'a'.repeat(40)
   const assignment = script.match(/^release_dir=.*$/m)[0]
@@ -251,10 +251,7 @@ test('full release directory satisfies the unchanged OCR and Pi identity contrac
   })
   assert.equal(dockerCalls.length, 1, 'OCR must accept the caller directory before its first Docker operation')
   assert.ok(dockerCalls[0].includes(`xiangyang/ocr:${sha}`), 'OCR image identity remains the source SHA')
-  const pi = readFileSync(join(project, 'deploy/scripts/deploy-pi-report.sh'), 'utf8')
-  const guard = pi.slice(pi.indexOf('action=${1:?}'), pi.indexOf('\nruntime='))
-  const checked = spawnSync('bash', ['-euc', guard, 'fixture', 'start', release, '/data/xiangyang-backups/fixture'], { encoding: 'utf8' })
-  assert.equal(checked.status, 0, 'Pi must accept the same caller directory')
+
 })
 
 test('repeating a full artifact release replaces only generated dist in the owned SHA archive', () => {
@@ -394,4 +391,28 @@ fi
     assert.notEqual(run([]).status, 0)
     assert.equal(readFileSync(join(f.root, 'commands'), 'utf8'), before)
   } finally { f.clean() }
+})
+
+test('retiring Pi stops only its old containers after release and preserves volumes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pi-retirement-'))
+  try {
+    const runtime = join(root, 'runtime'), bin = join(root, 'bin'), calls = join(root, 'calls')
+    mkdirSync(runtime); mkdirSync(bin)
+    writeFileSync(join(runtime, 'image-id'), 'sha256:fixture\n')
+    writeFileSync(join(runtime, 'compose.yml'), 'fixture\n')
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nexit "${DOCKER_FAIL:-0}"\n', { mode: 0o755 })
+    const script = readFileSync(join(project, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+    const begin = script.indexOf('# Retire the former Pi containers')
+    const end = script.indexOf('if ! release_retention_prune', begin)
+    assert.ok(begin > script.indexOf('trap - ERR EXIT', script.indexOf('health_ok=0')) && end > begin)
+    const fragment = script.slice(begin, end).replace('pi_runtime=/data/xiangyang-pi-report', `pi_runtime=${JSON.stringify(runtime)}`)
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CALLS: calls }
+    const stopped = spawnSync('bash', ['-euc', fragment], { env, encoding: 'utf8' })
+    assert.equal(stopped.status, 0, stopped.stderr)
+    assert.equal(readFileSync(calls, 'utf8').trim(), `compose -f ${runtime}/compose.yml stop service launcher`)
+    assert.equal(existsSync(join(runtime, 'image-id')), true)
+    const failed = spawnSync('bash', ['-euc', fragment], { env: { ...env, DOCKER_FAIL: '1' }, encoding: 'utf8' })
+    assert.equal(failed.status, 0, 'retirement failure does not misreport the already healthy app as rolled back')
+    assert.match(failed.stderr, /旧 Pi 容器停止失败/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

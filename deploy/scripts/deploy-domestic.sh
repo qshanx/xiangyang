@@ -153,7 +153,6 @@ rollback() {
     exit "$exit_code"
   fi
   OCR_RELEASE_ENTRY=domestic node "$release_dir/deploy/scripts/deploy-ocr.cjs" rollback "$release_dir" "$backup_dir" || echo "OCR rollback requires operator attention" >&2
-  PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" rollback "$release_dir" "$backup_dir" || echo "Pi rollback requires operator attention" >&2
   if (( backend_env_mutated == 1 )); then
     restore_path "$backup_dir/backend.env" "$backend_dir/.env"
   fi
@@ -810,7 +809,6 @@ fi
   npm prune --omit=dev
 )
 
-PI_REPORT_RELEASE_ENTRY=domestic bash "$PROJECT_DIR/deploy/scripts/deploy-pi-report.sh" start "$release_dir" "$backup_dir"
 phase_mark "数据库处理和配套服务（包含数据库备份）"
 
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
@@ -915,6 +913,16 @@ fi
 
 rm -f "$rag_maintenance_marker"
 trap - ERR EXIT
+# Retire the former Pi containers only after the new application is healthy.
+# Keep its volumes and files intact so historical data is not deleted.
+pi_runtime=/data/xiangyang-pi-report
+if [[ -s "$pi_runtime/image-id" && -f "$pi_runtime/compose.yml" ]]; then
+  if ! PI_REPORT_PROJECT=xiangyang-pi-production PI_REPORT_VOLUME_PREFIX=xiangyang_pi_production \
+    PI_REPORT_DEPLOYMENT=pi-report-production PI_REPORT_IMAGE="$(cat "$pi_runtime/image-id")" \
+    docker compose -f "$pi_runtime/compose.yml" stop service launcher; then
+    echo "应用已发布，但旧 Pi 容器停止失败，需要人工处理。" >&2
+  fi
+fi
 if ! release_retention_prune "$RELEASE_PATH" "$BACKUP_PATH"; then
   echo "发布已成功，但历史发布目录清理失败；请在下次发布前检查磁盘。" >&2
 fi

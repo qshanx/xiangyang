@@ -80,7 +80,7 @@ test('photo and wrongbook changes select their business chain, not whole compone
   for (const file of ['backend/src/student/photo-study/photo-study.service.ts', 'backend/src/student/wrong-question-conversation.ts', 'backend/src/learning-core/correction/implementation/wrong-question-progress-history.ts']) {
     assert.equal(classify([file]), 'backend-student-learning')
   }
-  for (const file of ['frontend/src/modules/wrong-question-correction.ts', 'frontend/test/mobile-release.browser.integration.spec.mjs']) {
+  for (const file of ['frontend/src/modules/wrong-question-correction.ts', 'frontend/test/desktop-wrongbook.browser.integration.spec.mjs']) {
     assert.equal(classify([file]), 'frontend-student-learning')
   }
   assert.equal(classify(['frontend/src/views/student/WrongBook.vue']), 'frontend-wrongbook')
@@ -106,7 +106,7 @@ test('focused frontend gates retain all shared unit tests and the actual consumi
   const parent = moduleTests('frontend-student-learning')
   const shared = parent.filter(file => !file.includes('.browser.integration.'))
   const expected = {
-    'frontend-wrongbook': ['photo-two-entry', 'wrongbook-notebooks', 'wrongbook-subject-archive', 'mobile-release'],
+    'frontend-wrongbook': ['photo-two-entry', 'wrongbook-notebooks', 'wrongbook-subject-archive', 'desktop-wrongbook'],
     'frontend-photo-study': ['photo-two-entry', 'photo-inline-study', 'photo-region-unlink', 'photo-source-first'],
     'frontend-wrong-coach': ['photo-image-optimization', 'wrongbook-notebooks', 'wrong-question-stream', 'wrong-question-history-cards', 'wrongbook-read-aloud'],
     'frontend-question-card': ['ai-coach-flow', 'coach-card-types', 'wrong-question-history-cards'],
@@ -206,7 +206,7 @@ test('module includes database, shared contracts and browser cases but excludes 
   assert.ok(!backend.includes('test/document-version-artifact-compiler.spec.ts'))
   assert.ok(!backend.includes('test/test-center.service.spec.ts'))
   const frontend = moduleTests('frontend-student-learning')
-  for (const file of ['wrong-question-coach-entry.browser.integration.spec.mjs', 'desktop-photo-study.browser.integration.spec.mjs', 'mobile-release.browser.integration.spec.mjs', 'wrong-book-compact-layout.spec.mjs']) assert.ok(frontend.includes(`test/${file}`), file)
+  for (const file of ['wrong-question-coach-entry.browser.integration.spec.mjs', 'desktop-photo-study.browser.integration.spec.mjs', 'desktop-wrongbook.browser.integration.spec.mjs', 'wrong-book-compact-layout.spec.mjs']) assert.ok(frontend.includes(`test/${file}`), file)
   assert.ok(!frontend.includes('test/today-learning.browser.integration.spec.mjs'))
   assert.throws(() => moduleTests('unknown'), /未知/)
 })

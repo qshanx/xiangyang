@@ -44,6 +44,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const suites = JSON.parse(readFileSync(resolve(root, 'scripts/core-learning-suites.json'), 'utf8'))
   const name = process.argv[2]
+  // Mobile suites are maintained separately from the default desktop gate.
+  for (const suite of ['frontend', 'browser', 'browser-postgres']) {
+    if (Array.isArray(suites[suite])) suites[suite] = suites[suite].filter(file => !/^test\/mobile[-.]/i.test(file))
+  }
   if (!Object.hasOwn(suites, name)) throw new Error(`Choose a suite: ${Object.keys(suites).join(', ')}`)
   const singleBrowserFile = name === 'browser' && process.argv[3] === '--browser-file'
   if (singleBrowserFile) {
@@ -53,7 +57,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     suites.browser = [selectBrowserFile(file, allowed)]
   }
   if (name === 'browser' && process.argv[3] === '--desktop-smoke') {
-    suites.browser = ['test/desktop-photo-study.browser.integration.spec.mjs', 'test/mobile-release.browser.integration.spec.mjs', 'test/wrongbook-subject-archive.browser.integration.spec.mjs']
+    suites.browser = ['test/desktop-photo-study.browser.integration.spec.mjs', 'test/desktop-wrongbook.browser.integration.spec.mjs', 'test/wrongbook-subject-archive.browser.integration.spec.mjs']
   }
   if (name === 'browser' && process.argv[3] !== '--desktop-smoke' && !singleBrowserFile && (process.env.LOCAL_CI_MODULE_COMPONENTS || process.env.LOCAL_CI_BUSINESS_MODULE === 'student-learning')) {
     const components = process.env.LOCAL_CI_MODULE_COMPONENTS ? JSON.parse(process.env.LOCAL_CI_MODULE_COMPONENTS) : ['frontend-student-learning']
